@@ -37,6 +37,14 @@ test('a stale feature branch is told to rebase before testing or opening a PR', 
   assert.match(String(warnings[1]), /has 3 commits this checkout lacks/);
 });
 
+test('a maintainer shell whose CLI runs would count as a customer is reported', () => {
+  assert.match(
+    String(describeFreshness({ ...current, telemetryKeptOut: false }).warnings[0]),
+    /STP_DISABLE_TELEMETRY=1/
+  );
+  assert.deepEqual(describeFreshness({ ...current, telemetryKeptOut: true }).warnings, []);
+});
+
 test('a failed fetch and a stale Console checkout are reported', () => {
   const { warnings } = describeFreshness({
     ...current,

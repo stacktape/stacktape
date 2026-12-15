@@ -52,7 +52,8 @@ Agents are detected by PATH executable or app/settings folder (GitHub Copilot CL
 
 - **User level only:** entries go into your user config, never the repo. Claude Code and Codex use their own `mcp add` commands (`~/.claude.json` is never edited directly).
 - **Safe in-place edits:** in JSON/JSONC files, only the `stacktape` entry changes. Comments, formatting, and other servers stay intact, with a backup saved as `<file>.bak.<timestamp>`. Unparseable files are left untouched and reported.
-- **Resolved binary path:** if `stacktape` on PATH is the install-script binary (`~/.stacktape/bin/stacktape` or `stacktape.exe`), `mcp add` writes its full path so GUI agents find it without your shell PATH. Otherwise it writes `stacktape mcp` (or the running binary's path if missing from PATH).
+- **Resolved binary path:** if `stacktape` on PATH is the install-script binary (`~/.stacktape/bin/stacktape` or `stacktape.exe`), `mcp add` writes its full path so GUI agents find it without your shell PATH. Another installation, such as `npm install -g stacktape`, is written as `stacktape mcp`.
+- **No installation needed:** run through `npx`, `bunx`, or `uvx`, `mcp add` writes that runner (for example, `npx -y stacktape mcp`), so the agent can still start the server later.
 - **Startup check:** starts the configured command, completes an MCP handshake, and lists the tools.
 
 Re-running `mcp add` is idempotent. If a repo has a committed project-level entry (such as an older `.mcp.json`), that entry takes precedence inside the project and `mcp add` warns you where it is.

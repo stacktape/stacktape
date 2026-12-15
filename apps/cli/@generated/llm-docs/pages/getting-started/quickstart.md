@@ -93,15 +93,15 @@ On a desktop, `init` opens a local setup wizard in your browser (keep the termin
 
 ## Deploy and open your stage in the Console
 
-Run any package install command the CLI printed, then deploy the `dev` stage from your terminal:
+On the wizard's **Deploy** step, check the AWS account and the secrets it asks for, then click **Deploy to dev**. It deploys through your connected AWS account, so you don't need AWS keys on your computer. With several connected accounts, choose one there first.
+
+Prefer the terminal? Run any package install command the CLI printed, then:
 
 ```bash cli-check=defaults:region
 npx stacktape deploy --stage dev
 ```
 
 Keep `--config` if `init` wrote a generated copy, and pass `--aws-account <name>` if your organization has multiple connected accounts. Look for `DEPLOYMENT SUCCESSFUL` and your live URLs.
-
-The browser wizard deploys only with AWS credentials on your machine; without them, its Deploy step shows **Connect AWS to deploy**. If you only connected AWS in the Console, expand **Deploy from your terminal instead** on the wizard's Deploy step and run that command. If you also have local AWS credentials for that same connected account, clicking **Deploy to dev** in the wizard deploys signed in and shows **Open in the Console** on the **Live** step.
 
 ### View your stage in the Console
 

@@ -24,6 +24,8 @@ export type PersistedState = {
   telemetryNoticeVersion?: number;
   /** The Console users this install's ID was linked to in telemetry, so each is linked once. */
   telemetryLinkedUserIds?: string[];
+  /** One of Stacktape's own machines: a run here once had `STP_TELEMETRY_INTERNAL=1`. */
+  internalMachine?: boolean;
 };
 
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';

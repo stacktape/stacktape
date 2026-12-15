@@ -7,13 +7,20 @@ import { createRoot } from 'react-dom/client';
 // lose its padding and corners.
 import './styles.css';
 import { App } from './App';
+import { reportCrash, watchForCrashes } from './crash-report';
 
 const root = document.getElementById('root');
 if (root === null) {
   throw new Error('The wizard has nowhere to mount.');
 }
 
-createRoot(root).render(
+watchForCrashes();
+
+createRoot(root, {
+  // A step that could not be drawn (`StepBoundary` says so), and a failure outside the steps, which empties the page.
+  onCaughtError: (error) => reportCrash(error, { stopped: true }),
+  onUncaughtError: (error) => reportCrash(error, { stopped: true })
+}).render(
   <StrictMode>
     <App />
   </StrictMode>

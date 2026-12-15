@@ -1,19 +1,35 @@
 import { describe, expect, test } from 'bun:test';
 import { ANALYTICS_EVENTS } from '@stacktape/analytics/events';
-import { getTimeZone, isCiEnvironment, toAccountFreeTelemetryProperties } from './telemetry-allowlist';
+import {
+  ACCOUNT_FREE_TELEMETRY_FIELDS,
+  getTimeZone,
+  isCiEnvironment,
+  toAccountFreeTelemetryProperties
+} from './telemetry-allowlist';
 
 /** Written out, so that a field added to the allowlist also has to be added here and to the public telemetry page. */
 const common = ['app', 'environment', 'schema_version', 'app_version', 'internal'];
 const expectedFields = {
   cli_command_completed: [
     ...common,
-    ...['command', 'outcome', 'error_code', 'error_category', 'duration_ms', 'resource_types', 'resource_count'],
+    ...['command', 'outcome', 'error_code', 'error_category', 'failed_phase'],
+    ...['aws_error_code', 'failed_resource_types', 'duration_ms', 'resource_types', 'resource_count'],
     ...['platform', 'arch', 'is_ci', 'is_tty', 'agent', 'host_kind', 'timezone', 'invocation_id']
   ],
   init_completed: [
     ...common,
     ...['invocation_id', 'presentation', 'agent', 'agent_skipped', 'mode', 'capacity', 'availability'],
-    ...['data_protection', 'database_access', 'reached', 'frameworks', 'dependency_kinds', 'resource_types'],
+    ...[
+      'data_protection',
+      'database_access',
+      'reached',
+      'analysis_failure',
+      'failed_actions',
+      'page_crashes',
+      'frameworks',
+      'dependency_kinds',
+      'resource_types'
+    ],
     ...['service_count', 'decision_count', 'decisions_changed', 'preferences_changed', 'gap_count'],
     ...['analysis_duration_ms', 'deploy_duration_ms', 'repairs', 'deploy_error_code', 'existing_deployment_tools'],
     ...['verification', 'verification_passed_services', 'verification_failed_services'],
@@ -31,6 +47,12 @@ const everyField = Object.fromEntries(
 );
 
 describe('toAccountFreeTelemetryProperties', () => {
+  test('the allowlist is the one written out above', () => {
+    const sorted = (fields: Record<string, readonly string[]>) =>
+      Object.fromEntries(Object.entries(fields).map(([event, names]) => [event, names.toSorted()]));
+    expect(sorted(ACCOUNT_FREE_TELEMETRY_FIELDS)).toEqual(sorted(expectedFields));
+  });
+
   test.each(Object.entries(expectedFields))('%s carries exactly its allowlisted fields', (event, fields) => {
     expect(Object.keys(toAccountFreeTelemetryProperties(event, everyField)!).toSorted()).toEqual(fields.toSorted());
   });

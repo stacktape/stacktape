@@ -9,11 +9,22 @@ describe('the identity the wizard shows after signing in', () => {
         user: { id: 'user-1', name: 'Jane Doe', email: 'jane@acme.test' },
         organization: { id: 'org-1', name: 'Acme' },
         role: 'Owner',
-        connectedAwsAccounts: []
+        connectedAwsAccounts: [
+          { id: 'a', name: 'production', awsAccountId: '111111111111', state: 'ACTIVE', connectionMode: 'PRIVILEGED' },
+          { id: 'b', name: 'legacy', awsAccountId: '222222222222', state: 'ACTIVE', connectionMode: 'BASIC' },
+          { id: 'c', name: 'half-done', state: 'PENDING', connectionMode: 'PRIVILEGED' }
+        ]
       }
     };
 
-    expect(identityFrom(data)).toEqual({ email: 'jane@acme.test', organization: 'Acme' });
+    expect(identityFrom(data)).toEqual({
+      email: 'jane@acme.test',
+      organization: 'Acme',
+      connectedAwsAccounts: [
+        { name: 'production', awsAccountId: '111111111111', isManaged: true },
+        { name: 'legacy', awsAccountId: '222222222222', isManaged: false }
+      ]
+    });
   });
 
   test.each([

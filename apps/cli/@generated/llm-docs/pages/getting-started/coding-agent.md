@@ -16,13 +16,10 @@ You enter secrets yourself with `npx stacktape secret set`, so the values stay o
 ## Connect it to Stacktape
 
 ```bash
-npm install -g stacktape
-stacktape mcp add
+npx stacktape mcp add
 ```
 
-Install the CLI first instead of using `npx`: your agent starts the installed `stacktape` command each time it runs.
-
-`mcp add` finds Claude Code, Codex, Cursor, VS Code, GitHub Copilot CLI, Windsurf, and OpenCode, asks which to connect, and checks that the connection works. Open a new session in your coding agent afterwards.
+It finds Claude Code, Codex, Cursor, VS Code, GitHub Copilot CLI, Windsurf, and OpenCode, asks which to connect, and checks that the connection works. Open a new session in your coding agent afterwards.
 
 It gives the agent six tools (in preview) from a server on your machine using your CLI sign-in, so no keys go in the chat. The docs it searches are bundled with your CLI version. See [MCP server setup](/using-with-ai/mcp-server-setup), or [manual setup](/using-with-ai/mcp-server-setup#manual-setup) for other clients.
 
