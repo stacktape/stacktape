@@ -470,7 +470,7 @@ function FixAction({
     const account = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;
     const request = [
       `I'm trying to deploy ${state.projectName} to AWS${account === undefined ? '' : ` account ${account}`} with Stacktape, and AWS denied access. ${cause.replaceAll('`', '')}`,
-      'Can you give this identity administrator access to the account, or add the permissions Stacktape needs to deploy? Docs: https://docs.stacktape.com/stacktape-console/aws-permissions'
+      'Can you give this identity administrator access to the account, or add the permissions Stacktape needs to deploy? Docs: https://docs.stacktape.com/for-ctos/aws-permissions'
     ].join('\n\n');
     return (
       <div className="w-fix-actions">

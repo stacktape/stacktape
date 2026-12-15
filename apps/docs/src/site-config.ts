@@ -4,6 +4,7 @@ import {
   LuBoxes,
   LuBookOpen,
   LuBrainCircuit,
+  LuClipboardCheck,
   LuCloudUpload,
   LuContainer,
   LuCpu,
@@ -86,6 +87,7 @@ const siteConfig = {
       '/using-with-ai',
       '/stacktape-console',
       '/without-an-account',
+      '/for-ctos',
       '/cli'
     ],
     groups: [
@@ -129,7 +131,8 @@ const siteConfig = {
       { order: 11, path: '/using-with-ai', title: 'Using with AI', icon: LuBot },
       { order: 12, path: '/stacktape-console', title: 'Stacktape Console', icon: LuLayoutDashboard },
       { order: 13, path: '/without-an-account', title: 'Without a Stacktape account', icon: LuUnplug },
-      { order: 14, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
+      { order: 14, path: '/for-ctos', title: 'For CTOs', icon: LuClipboardCheck },
+      { order: 15, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
     ] satisfies SidebarGroup[]
   },
   /** Sidebar of the frozen v3 archive: v3's own groups, in v3's order. */
