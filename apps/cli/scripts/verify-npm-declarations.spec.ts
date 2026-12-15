@@ -34,10 +34,18 @@ const installMinimalPackage = ({ plainDeclarations }: { plainDeclarations: strin
       "export declare class HttpApiGateway extends BaseResource<'http-api-gateway'> { constructor(properties: Record<string, unknown>); }",
       "export declare class StateMachine extends BaseResource<'state-machine'> { constructor(properties: { definition: unknown; connectTo?: Array<string | BaseResource<'function'>> }); }",
       "export declare class LocalScript { constructor(properties: { executeCommand: string; connectTo?: Array<string | BaseResource<'bucket' | 'function'>> }); }",
-      "export declare class HttpApiIntegration { constructor(properties: { httpApiGatewayName: string | BaseResource<'http-api-gateway'>; method: 'GET' | 'POST'; path: string }); readonly type: 'http-api-gateway'; }",
+      "export declare class HttpApiIntegration { constructor(properties: { httpApiGatewayName: string | BaseResource<'http-api-gateway'>; method: 'GET' | 'POST'; path: string; authorizer?: IamAuthorizer }); readonly type: 'http-api-gateway'; }",
+      "export declare class IamAuthorizer { constructor(); readonly type: 'aws-iam'; }",
+      "export declare class WebSocketLambdaAuthorizer { constructor(properties: { functionName: string | BaseResource<'function'> }); readonly type: 'lambda'; }",
+      "export declare class ValkeyServerlessEngine { constructor(); readonly type: 'valkey-serverless'; }",
+      "export declare class Redis extends BaseResource<'redis'> { constructor(properties: { engine: ValkeyServerlessEngine; defaultUserPassword?: string }); readonly host: string; readonly port: string; }",
+      "export declare class WebServiceAlbLoadBalancing { constructor(properties: { healthcheckPath?: string }); readonly type: 'application-load-balancer'; }",
+      "export declare class SlackAppIntegration { constructor(properties: { channel: string }); readonly type: 'slack-app'; }",
+      "export declare class ApplicationLoadBalancerUnhealthyTargetsTrigger { constructor(properties: { thresholdPercent: number; onlyIncludeTargets?: unknown[] }); readonly type: 'application-load-balancer-unhealthy-targets'; }",
+      "export declare class DurableWorkflowFailedRunsTrigger { constructor(properties?: { thresholdCount?: number }); readonly type: 'durable-workflow-failed-runs'; }",
       'export declare class Convex { constructor(properties: Record<string, unknown>); }',
       "export declare class LambdaErrorRateTrigger { constructor(properties: { thresholdPercent: number }); readonly type: 'lambda-error-rate'; readonly properties: { thresholdPercent: number }; }",
-      'export declare class Alarm<Trigger extends LambdaErrorRateTrigger> { constructor(properties: { trigger: Trigger; includeInHistory?: boolean; description?: string }); readonly trigger: Trigger; readonly includeInHistory?: boolean; readonly description?: string; }',
+      'export declare class Alarm<Trigger extends { type: string }> { constructor(properties: { trigger: Trigger; notificationChannels?: SlackAppIntegration[]; includeInHistory?: boolean; description?: string }); readonly trigger: Trigger; readonly includeInHistory?: boolean; readonly description?: string; }',
       "export declare class LambdaS3FilesMount { constructor(properties: { accessPointArn: string; mountPath: string }); readonly type: 's3files'; readonly properties: { accessPointArn: string; mountPath: string }; }",
       // Typed exactly as the real generator emits it, so the fixture exercises the class/type pair together.
       "export declare class IotIntegration { constructor(properties: import('./plain').IotIntegrationProps); readonly type: 'iot'; readonly properties: import('./plain').IotIntegrationProps; }",
@@ -45,6 +53,7 @@ const installMinimalPackage = ({ plainDeclarations }: { plainDeclarations: strin
       "export type { AnyCloudFormationResource, CloudFormationTemplate, Intrinsic } from './cloudformation';",
       "export type FinalTransform = <Template extends import('./cloudformation').CloudFormationTemplate>(template: Template) => Template;",
       'export declare function defineConfig<T>(settings: { projectName?: string; region?: string }, factory: (params: { projectName: string }) => T): (params: Record<string, unknown>) => { config: T };',
+      'export declare function $CfFormat(format: string, ...values: unknown[]): string;',
       'export declare function $Secret(name: string): string;'
     ].join('\n'),
     'utf-8'

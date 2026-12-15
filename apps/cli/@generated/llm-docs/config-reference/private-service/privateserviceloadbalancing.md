@@ -1,5 +1,7 @@
 # PrivateServiceLoadBalancing API Reference
 
+How other resources reach the service.
+
 Resource type: `private-service`
 
 ## TypeScript definition

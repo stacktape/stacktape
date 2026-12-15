@@ -3117,6 +3117,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/analyze-bundle.spec.ts',
       'apps/cli/scripts/build-npm-declarations.spec.ts',
       'apps/cli/scripts/cloudformation-diff-artifact.spec.ts',
+      'apps/cli/scripts/code-generation/config-options.spec.ts',
       'apps/cli/scripts/code-generation/config-schema-overrides.spec.ts',
       'apps/cli/scripts/code-generation/generate-zod-schema.spec.ts',
       'apps/cli/scripts/code-generation/jsdoc-extractor.spec.ts',
@@ -4206,6 +4207,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/scripts/generate-starter-projects-metadata.spec.ts',
       'apps/cli/scripts/generate-llm-docs.spec.ts',
       'apps/cli/scripts/generation/generated-files.spec.ts',
+      'apps/cli/scripts/code-generation/config-options.spec.ts',
       'apps/cli/scripts/code-generation/config-schema-overrides.spec.ts',
       'apps/cli/scripts/code-generation/generate-zod-schema.spec.ts',
       'apps/cli/scripts/code-generation/jsdoc-extractor.spec.ts',
@@ -4716,6 +4718,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/cli/scripts/build-npm-declarations.spec.ts',
+      'apps/cli/scripts/code-generation/config-options.spec.ts',
       'apps/cli/scripts/code-generation/config-schema-overrides.spec.ts',
       'apps/cli/scripts/code-generation/generate-zod-schema.spec.ts',
       'apps/cli/scripts/code-generation/jsdoc-extractor.spec.ts',

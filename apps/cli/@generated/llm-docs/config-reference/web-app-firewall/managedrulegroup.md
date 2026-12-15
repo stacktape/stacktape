@@ -1,5 +1,7 @@
 # ManagedRuleGroup API Reference
 
+Check requests against rules maintained by AWS or a vendor.
+
 Resource type: `web-app-firewall`
 
 ## TypeScript definition

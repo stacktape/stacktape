@@ -1,5 +1,7 @@
 # RelationalDatabaseConnectionCountTrigger API Reference
 
+Triggers an alarm when the number of database connections exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript

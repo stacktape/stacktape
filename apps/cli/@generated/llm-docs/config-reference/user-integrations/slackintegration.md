@@ -1,5 +1,7 @@
 # SlackIntegration API Reference
 
+Notify a Slack channel with the bot token of your own Slack app.
+
 ## TypeScript definition
 
 ```typescript

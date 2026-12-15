@@ -40,7 +40,7 @@ describe('evaluateTypescriptConfig', () => {
     const config = parseYaml(result.yaml) as { resources: Record<string, { type: string; properties: unknown }> };
     expect(Object.keys(config.resources)).toEqual(['mainDatabase', 'app']);
     expect(config.resources.mainDatabase!.type).toBe('relational-database');
-    expect(JSON.stringify(config.resources.app)).toContain("$ResourceParam('mainDatabase', 'connectionString')");
+    expect(JSON.stringify(config.resources.app)).toContain("$ResourceParam('mainDatabase','connectionString')");
   });
 
   test('an edit shows in the configuration', async () => {

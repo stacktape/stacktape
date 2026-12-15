@@ -1,5 +1,7 @@
 # Expiration API Reference
 
+Delete objects a number of days after upload.
+
 Resource type: `bucket`
 
 ## TypeScript definition

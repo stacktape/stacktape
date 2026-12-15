@@ -1,5 +1,7 @@
 # CdnCustomDomainRoute API Reference
 
+Serve the matching requests from any other domain.
+
 Resource type: `cdn`
 
 ## TypeScript definition

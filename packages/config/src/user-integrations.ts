@@ -18,6 +18,7 @@ export interface SlackIntegrationProps {
 }
 
 
+/** #### Notify a Slack channel with the bot token of your own Slack app. */
 export interface SlackIntegration {
   type: 'slack';
   properties: SlackIntegrationProps;
@@ -41,6 +42,7 @@ export interface SlackAppIntegrationProps {
 }
 
 
+/** #### Notify a Slack channel through the Stacktape Slack app. No bot token in your config. */
 export interface SlackAppIntegration {
   type: 'slack-app';
   properties: SlackAppIntegrationProps;
@@ -59,12 +61,14 @@ export interface MsTeamsIntegrationProps {
 }
 
 
+/** #### Notify a Microsoft Teams channel through an incoming webhook. */
 export interface MsTeamsIntegration {
   type: 'ms-teams';
   properties: MsTeamsIntegrationProps;
 }
 
 
+/** #### Send the notification by email. */
 export interface EmailIntegration {
   type: 'email';
   properties: EmailIntegrationProps;
@@ -95,6 +99,7 @@ export interface DiscordIntegrationProps {
 }
 
 
+/** #### Notify a Discord channel through a webhook. */
 export interface DiscordIntegration {
   type: 'discord';
   properties: DiscordIntegrationProps;
@@ -121,6 +126,7 @@ export interface WebhookIntegrationProps {
 }
 
 
+/** #### Send the notification to your own URL as an HTTP POST request. */
 export interface WebhookIntegration {
   type: 'webhook';
   properties: WebhookIntegrationProps;

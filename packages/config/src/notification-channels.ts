@@ -25,6 +25,7 @@ export interface ConsoleChannelIntegrationProps {
 }
 
 
+/** #### Notify a channel configured in the Stacktape Console, referenced by its name. */
 export interface ConsoleChannelIntegration {
   type: 'console-channel';
   properties: ConsoleChannelIntegrationProps;

@@ -1,5 +1,7 @@
 # CustomRuleGroup API Reference
 
+Check requests against a rule group you created in AWS WAF.
+
 Resource type: `web-app-firewall`
 
 ## TypeScript definition

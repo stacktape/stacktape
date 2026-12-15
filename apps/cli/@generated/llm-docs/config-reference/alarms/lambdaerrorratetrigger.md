@@ -1,5 +1,7 @@
 # LambdaErrorRateTrigger API Reference
 
+Triggers an alarm when the percentage of failed function invocations exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript

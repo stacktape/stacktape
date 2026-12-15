@@ -3,13 +3,10 @@ import type { JSDocComment, PropertyInfo } from './types';
 import { existsSync, readFileSync } from 'node:fs';
 
 import * as ts from 'typescript';
-import {
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
-  RESOURCES_CONVERTIBLE_TO_CLASSES
-} from '@stacktape/config-authoring/class-config';
+import { RESOURCES_CONVERTIBLE_TO_CLASSES } from '@stacktape/config-authoring/class-config';
 import { resolveConfigSourceFile, SHARED_CONFIG_SOURCE } from './config-sources';
 
-function extractJSDocFromNode(node: ts.Node): JSDocComment | undefined {
+export function extractJSDocFromNode(node: ts.Node): JSDocComment | undefined {
   const jsDocTags = ts.getJSDocTags(node);
   const jsDocComments = ts.getJSDocCommentsAndTags(node);
 
@@ -251,32 +248,6 @@ const RESOURCE_INTERFACE_MAP: Record<string, { interfaceName: string; file: stri
  */
 export function getResourceClassDescription(className: ResourceClassName): JSDocComment | undefined {
   const mapping = RESOURCE_INTERFACE_MAP[className as string];
-  if (!mapping) {
-    return undefined;
-  }
-
-  const filePath = resolveConfigSourceFile(mapping.file);
-  const sourceFile = getSourceFile(filePath);
-
-  if (!sourceFile) {
-    return undefined;
-  }
-
-  return findInterfaceJSDoc(mapping.interfaceName, sourceFile);
-}
-
-// Build TYPE_PROPERTIES_INTERFACE_MAP from class-config (single source of truth)
-const TYPE_PROPERTIES_INTERFACE_MAP: Record<string, { interfaceName: string; file: string }> = Object.fromEntries(
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES.map((t) => [t.className, { interfaceName: t.interfaceName, file: t.sourceFile }])
-);
-
-/**
- * Extracts the JSDoc description for a type-properties class from its interface definition
- * @param className - The type-properties class name (e.g., 'JsBundleLambdaPackaging')
- * @returns The JSDoc comment or undefined if not found
- */
-export function getTypePropertiesDescription(className: string): JSDocComment | undefined {
-  const mapping = TYPE_PROPERTIES_INTERFACE_MAP[className];
   if (!mapping) {
     return undefined;
   }

@@ -223,6 +223,7 @@ export interface LifecycleRuleBase {
 }
 
 
+/** #### Delete objects a number of days after upload. */
 export interface Expiration {
   type: 'expiration';
   properties: ExpirationProps;
@@ -237,6 +238,7 @@ export interface ExpirationProps extends LifecycleRuleBase {
 }
 
 
+/** #### Delete old object versions a number of days after they become non-current. */
 export interface NonCurrentVersionExpiration {
   type: 'non-current-version-expiration';
   properties: NonCurrentVersionExpirationProps;
@@ -251,6 +253,7 @@ export interface NonCurrentVersionExpirationProps extends LifecycleRuleBase {
 }
 
 
+/** #### Move objects to a cheaper storage class a number of days after upload. */
 export interface ClassTransition {
   type: 'class-transition';
   properties: ClassTransitionProps;
@@ -276,6 +279,7 @@ export interface ClassTransitionProps extends LifecycleRuleBase {
 }
 
 
+/** #### Move old object versions to a cheaper storage class after they become non-current. */
 export interface NonCurrentVersionClassTransition {
   type: 'non-current-version-class-transition';
   properties: NonCurrentVersionClassTransitionProps;
@@ -294,6 +298,7 @@ export interface NonCurrentVersionClassTransitionProps extends LifecycleRuleBase
 }
 
 
+/** #### Clean up multipart uploads that were never finished. */
 export interface AbortIncompleteMultipartUpload {
   type: 'abort-incomplete-multipart-upload';
   properties: AbortIncompleteMultipartUploadProps;

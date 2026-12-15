@@ -55,8 +55,8 @@ run's results.
 so runs are faster and cheaper.
 
 Choices:
-- `browser` (`SyntheticBrowserTest`). Properties: `scriptPath: string`.
-- `api` (`SyntheticApiTest`). Properties: `scriptPath: string`.
+- `browser` (`SyntheticBrowserTest`) — Run a Playwright script in a real browser.. Properties: `scriptPath: string`.
+- `api` (`SyntheticApiTest`) — Run a script that makes HTTP calls, without a browser.. Properties: `scriptPath: string`.
 
 ## Property: `environment`
 
@@ -92,13 +92,13 @@ Accepts the same channels as alarms and uptime checks: inline `slack`, `ms-teams
 Stacktape Console. Without a channel, failures are still visible in the Console.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ## Property: `retentionDays`
 
