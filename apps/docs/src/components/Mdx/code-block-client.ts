@@ -1,8 +1,10 @@
+import {
+  COPY_FEEDBACK_MS,
+  copyToClipboard,
+  loadCopyMorph,
+  showCopyState
+} from '@stacktape/ui-react/copy-button/feedback';
 import { trackCopiedCode } from '@/utils/analytics';
-
-/** As long as the Console's copy icon shows its check mark (`@stacktape/ui-react` `COPY_FEEDBACK_MS`). */
-const COPY_FEEDBACK_MS = 1500;
-type CopyState = 'idle' | 'copied' | 'failed';
 
 // A code example's tabs are the shared tabs, drawn static (DocsCodeBlock). Selecting one shows its panel; the panels
 // share one grid cell, so the next paragraph never moves.
@@ -44,17 +46,7 @@ const selectTab = (group: HTMLElement, tab: HTMLElement) => {
   }
 };
 
-/** The shared copy icon's state: the copy glyph, or the check mark or cross it turns into. */
-const showCopyState = (button: HTMLElement, state: CopyState) => {
-  const icon = button.querySelector<HTMLElement>('.stp-ui-copy-icon');
-  if (!icon) return;
-  icon.dataset.copyState = state;
-  icon.querySelectorAll('.stp-ui-copy-icon__glyph').forEach((glyph, index) => {
-    glyph.toggleAttribute('data-shown', ['idle', 'copied', 'failed'][index] === state);
-  });
-  const announcement = button.parentElement?.querySelector('output');
-  if (announcement) announcement.textContent = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : '';
-};
+const COPY_BUTTON = '.copy-button, .stp-ui-command-line__copy';
 
 const copyTimers = new WeakMap<HTMLElement, number>();
 
@@ -64,34 +56,13 @@ const copy = async (group: HTMLElement, button: HTMLElement) => {
     : group.querySelector<HTMLElement>('.stacktape-code-block[aria-hidden="false"]');
   const code = panel?.dataset.code;
   if (!code) return;
-  // The async clipboard first; where a browser refuses it, a selected field and `copy`, as the shared copy button does.
-  const copied = await navigator.clipboard?.writeText(code).then(
-    () => true,
-    () => false
-  );
-  let state: CopyState = 'copied';
-  if (!copied) {
-    const field = document.createElement('textarea');
-    field.style.position = 'fixed';
-    field.style.opacity = '0';
-    field.value = code;
-    document.body.append(field);
-    field.select();
-    try {
-      if (!document.execCommand('copy')) state = 'failed';
-    } catch {
-      state = 'failed';
-    } finally {
-      field.remove();
-      button.focus({ preventScroll: true });
-    }
-  }
-  if (state === 'copied') trackCopiedCode(code, panel);
-  showCopyState(button, state);
+  const copied = await copyToClipboard(code);
+  if (copied) trackCopiedCode(code, panel);
+  void showCopyState(button, copied ? 'copied' : 'failed');
   window.clearTimeout(copyTimers.get(button));
   copyTimers.set(
     button,
-    window.setTimeout(() => showCopyState(button, 'idle'), COPY_FEEDBACK_MS)
+    window.setTimeout(() => void showCopyState(button, 'idle'), COPY_FEEDBACK_MS)
   );
 };
 
@@ -122,7 +93,7 @@ export function setupCodeBlocks() {
   showSavedLanguage();
   document.addEventListener('astro:after-swap', showSavedLanguage);
   const popup = document.createElement('div');
-  popup.className = 'twoslash-popup-container stp-pretty-scrollbar';
+  popup.className = 'twoslash-popup-container stp-ui-text-links stp-pretty-scrollbar';
   popup.id = 'code-hover';
   popup.setAttribute('role', 'tooltip');
   let anchor: HTMLElement | undefined;
@@ -151,6 +122,7 @@ export function setupCodeBlocks() {
   };
 
   document.addEventListener('pointerover', (event) => {
+    if (event.target instanceof Element && event.target.closest(COPY_BUTTON)) void loadCopyMorph();
     if (event.pointerType === 'touch') return;
     if (popup.contains(event.target as Node)) window.clearTimeout(hideTimer);
     const token = getToken(event.target);
@@ -180,7 +152,7 @@ export function setupCodeBlocks() {
     if (!group) return;
     const tab = event.target.closest<HTMLElement>('.stp-code-tabs [role="tab"]');
     if (tab) selectTab(group, tab);
-    const button = event.target.closest<HTMLElement>('.copy-button, .stp-ui-command-line__copy');
+    const button = event.target.closest<HTMLElement>(COPY_BUTTON);
     if (button) void copy(group, button);
   });
 

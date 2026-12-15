@@ -37,40 +37,35 @@ const CopyButton = () => (
 export default function DocsCodeBlock({
   tabs,
   configExample,
-  intellisense,
-  wide
+  intellisense
 }: {
   tabs: RenderedTab[];
   configExample?: CodeBlockProps['configExample'];
   intellisense?: boolean;
-  wide?: boolean;
 }) {
   const onlyLabel = tabs.length === 1 && isShownAlone(tabs[0].label) ? tabs[0].label : undefined;
   const hasBar = tabs.length > 1 || onlyLabel !== undefined;
   return (
-    <div
-      className={wide ? 'docs-code stp-wide' : 'docs-code'}
-      data-config-languages={isConfigInBoth(tabs) || undefined}
-    >
+    <div className="docs-code" data-config-languages={isConfigInBoth(tabs) || undefined}>
       {hasBar && (
         <div className="stp-code-bar">
           {onlyLabel ? (
             <span className="stp-code-file">{onlyLabel}</span>
           ) : (
             <Tabs
-              appearance="underline"
+              appearance="segmented"
               ariaLabel="Code example"
-              className="stp-doc-tabs stp-code-tabs"
+              className="brand-tabs stp-code-tabs"
               size="small"
               tabs={tabs.map(({ label }, index) => ({ label, value: index }))}
               value={0}
-              width="fill"
+              width="fit"
             />
           )}
           <CopyButton />
         </div>
       )}
-      <div className="stacktape-code-block-shell stp-box">
+      <div className="stacktape-code-block-shell">
         {!hasBar && <CopyButton />}
         {tabs.map(({ label, lang, html, code, popups }, index) => (
           <div

@@ -5,6 +5,7 @@
   /* Code reads as a terminal: an inset deeper than the page, where callouts sit on a faint lift above it. */
   --code-bg: var(--docs-code);
   --code-border: var(--docs-code-border);
+  --code-rim: 5px;
   --code-divider: rgb(255 255 255 / 6%);
   --code-accent: var(--brand-teal);
   --code-highlight: rgb(54 190 190 / 9%);
@@ -28,34 +29,65 @@
 .stp-tab-panel > .docs-code:last-child {
   margin-bottom: 0;
 }
-/* The tabs, or the example's file name, are the panel's top edge, with Copy at its end. The tabs are the docs' one tab
- * style for content (`.stp-doc-tabs` in global.css): quiet labels, the selected one in full text over a teal rule. */
+/* An example is a well carved into a panel. The panel is the Console's material (a soft gradient under a light top edge)
+ * and carries the tabs or the file name with Copy at its end; the code lies in the well below, where the panel's edge
+ * casts its shadow and the lower lip catches the light. */
+.docs-code {
+  background: var(--docs-panel);
+  box-shadow: var(--docs-panel-shadow);
+}
+.docs-code {
+  padding: var(--code-rim);
+}
+.docs-code:has(.stp-code-bar, .stp-ui-command-line__header) {
+  padding-top: 0;
+}
+/* In a tab panel, which is that material already, only the well remains. */
+.stp-tab-panel .docs-code:not(:has(.stp-code-bar, .stp-ui-command-line__header)) {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
 .docs-code .stp-code-bar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
   min-width: 0;
-  min-height: 2.25rem;
-  border: 1px solid var(--code-border);
-  border-bottom-color: var(--code-divider);
-  background: var(--code-bg);
+  height: 2.75rem;
 }
-.docs-code .stp-code-tabs {
-  flex: 1;
+/* Every tab in the docs is the Console's: pieces of one strip of tape in a well, the selected one filled. The first
+ * label starts where the code below it starts. A strip wider than its room scrolls sideways (`@stacktape/ui-react`). */
+:is(.docs-code, .stp-doc-tabs-group) .brand-tabs.stp-ui-tabs {
+  --stp-tabs-padding: 2px;
+  --stp-tab-height: 1.625rem;
+  --stp-tab-padding-x: 1rem;
+  --stp-tab-font-size: 0.8125rem;
+  flex: 0 1 auto;
   min-width: 0;
-  --stp-tabs-border: transparent;
+}
+:is(.docs-code, .stp-doc-tabs-group) .brand-tabs .stp-ui-tabs__list {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* A reader of YAML finds its tab selected in the first paint, before the script sets the tabs' state. */
+html[data-config-language='yaml'] [data-config-languages] .stp-code-tabs .stp-ui-tab:first-of-type::before {
+  background: none;
+  box-shadow: none;
+}
+html[data-config-language='yaml'] [data-config-languages] .stp-code-tabs .stp-ui-tab:last-of-type::before {
+  background: var(--brand-control);
+  box-shadow: var(--brand-edge);
 }
 .docs-code .stp-code-file {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
-  padding: 0 1.125rem;
-  color: var(--docs-soft);
-  font: 500 0.8125rem / 2.25rem var(--font-mono);
+  padding-inline: 1.125rem;
+  color: var(--docs-text);
+  font: 500 0.8125rem / 2.75rem var(--font-mono);
   white-space: nowrap;
   scrollbar-width: none;
-}
-.docs-code .stp-code-bar + .stacktape-code-block-shell {
-  border-top: 0;
 }
 .docs-code [data-hover]:focus-visible {
   outline: 2px solid var(--code-accent);
@@ -69,12 +101,13 @@
   align-items: start;
 }
 .docs-code .stacktape-code-block-shell {
-  border: 1px solid var(--code-border);
   background: var(--code-bg);
+  box-shadow: var(--docs-well-shadow);
 }
 
-/* Copy: the Console's copy icon, which turns into a check mark. It fades in while the pointer is over the example or the
- * example has focus, and stays on touch screens, which have no hover. The starter gallery's commands use it too. */
+/* Copy: the Console's copy icon, which turns into a check mark. In a panel's bar it is always there. Beside code or a
+ * command it fades in while the pointer is over the example or the example has focus, and stays on touch screens, which
+ * have no hover. The starter gallery's commands use it too. */
 .copy-button,
 .docs-command .stp-ui-command-line__copy.stp-ui-button {
   color: var(--docs-quiet);
@@ -89,7 +122,7 @@
   color: var(--brand-text);
 }
 @media (hover: hover) {
-  :is(.docs-code, .stp-starter-command) :is(.copy-button, .stp-ui-command-line__copy) {
+  :is(.docs-code, .stp-starter-command) :is(.stacktape-code-block-shell .copy-button, .stp-ui-command-line__copy) {
     opacity: 0;
   }
   :is(.docs-code, .stp-starter-command):is(:hover, :focus-within) :is(.copy-button, .stp-ui-command-line__copy),
@@ -109,7 +142,7 @@
 }
 .stp-code-bar .copy-button {
   flex: none;
-  margin: 0 0.25rem 0 0.375rem;
+  margin: 0 0.0625rem 0 0;
 }
 @media (pointer: coarse) {
   .copy-button {
@@ -121,10 +154,11 @@
   }
 }
 
-/* A command a reader types: the Console's command line (`@stacktape/ui-react`) on the code inset, as wide as the text. */
+/* A command a reader types: the Console's command line (`@stacktape/ui-react`) on the same panel, in the same well. The
+ * ways to run it are its tabs. */
 .docs-command {
-  --stp-ui-command-background: var(--code-bg);
-  --stp-ui-command-border: var(--code-border);
+  --stp-ui-command-background: none;
+  --stp-ui-command-border: transparent;
   --stp-ui-command-radius: 0;
   --stp-ui-code-font: var(--code-font);
   --stp-ui-code-size: 13.5px;
@@ -132,26 +166,21 @@
   --stp-ui-command-program: var(--brand-teal);
   font-variant-ligatures: none;
 }
+.docs-command .stp-ui-command-line {
+  border: 0;
+}
+.docs-command .stp-ui-command-line__header {
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+}
 .docs-command .stp-ui-command-line__body {
   padding: 0.4375rem 0.4375rem 0.4375rem 1.125rem;
+  background: var(--code-bg);
+  box-shadow: var(--docs-well-shadow);
 }
 .docs-command .stp-ui-command-line__text {
   padding-block: 0.1875rem;
-}
-/* The ways to run it: the shared tabs in the Console's tape, on the strip above the command. */
-.docs-command .stp-ui-command-line__header {
-  padding: 0.3125rem 0.375rem;
-  overflow: hidden;
-}
-.docs-command .brand-tabs.stp-ui-tabs {
-  --stp-tabs-padding: 2px;
-  --stp-tab-height: 1.75rem;
-  --stp-tab-padding-x: 0.5625rem;
-  --stp-tab-font-size: 0.8125rem;
-}
-.docs-command .stp-ui-tabs__list {
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .stacktape-code-block {
@@ -266,7 +295,7 @@ html[data-config-language='yaml'] [data-config-languages] .stacktape-code-block[
     opacity: 0;
   }
 }
-.twoslash-popup-container :is(p, li, a) {
+.twoslash-popup-container :is(p, li) {
   font: inherit;
   color: inherit;
 }
@@ -314,11 +343,6 @@ html[data-config-language='yaml'] [data-config-languages] .stacktape-code-block[
   white-space: pre-wrap;
   color: inherit;
 }
-.twoslash-popup-container a {
-  color: var(--code-accent);
-  text-decoration: underline;
-}
-
 /* On a phone a line is often narrower than one option: a command keeps its lines, as the Console shows it there, and
  * scrolls sideways to the rest. Every way to run it is then one line high, so its box reserves no empty lines. */
 @media (width < 640px) {

@@ -103,6 +103,7 @@
  * sits in an inset a step below it, so the two never read alike.
  */
 :root {
+  --stp-link-text-color: var(--brand-text);
   --docs-chrome: #101515;
   --docs-page: #141919;
   --docs-text: color-mix(in srgb, var(--brand-text), transparent 12%);
@@ -115,8 +116,13 @@
   --docs-sheet-border: rgb(255 255 255 / 8%);
   --docs-popup: #1c2323;
   /* Code examples and commands: an inset darker than the page, like a terminal. */
-  --docs-code: #0d1111;
+  --docs-code: #0c1010;
   --docs-code-border: rgb(255 255 255 / 8%);
+  /* The Console's materials (its `styles/surfaces.ts`): a raised panel, and a well pressed into it or into the page. */
+  --docs-panel: linear-gradient(180deg, rgb(33 39 39), rgb(29 35 35));
+  --docs-panel-shadow: 0 2px 6px rgb(0 0 0 / 35%), inset 0 1px 0 rgb(255 255 255 / 9%);
+  --docs-well-shadow:
+    inset 0 2px 7px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(0 0 0 / 30%), 0 1px 0 rgb(255 255 255 / 5.5%);
   --docs-well: rgb(255 255 255 / 7%);
   --docs-hover: rgb(255 255 255 / 5.5%);
   --docs-header: 3.5rem;
@@ -132,10 +138,12 @@
     --docs-toc: 0px;
   }
 }
-/* Where the window has room, the page's outline takes some of it, so its longer entries keep to one line. */
+/* Where the window has room, the text takes some of it, and the page's outline too, so its longer entries keep to one
+ * line. */
 @media (min-width: 1700px) {
   :root {
     --docs-toc: 19rem;
+    --docs-column: 54rem;
   }
 }
 
@@ -148,6 +156,8 @@
 /* ───────────────────────────── Base / global document styles ───────────────────────────── */
 @layer base {
   html {
+    /* A page shorter than the window keeps the scrollbar's room, so going to it moves nothing sideways. */
+    scrollbar-gutter: stable;
     scroll-behavior: smooth;
     scroll-padding-top: calc(var(--docs-header) + 1.5rem);
   }
@@ -196,12 +206,10 @@
     border: none;
   }
 
+  /* Links in text are the Console's (`@stacktape/ui-react` `stp-ui-text-links`): the text's colour on a dotted line. */
   a {
-    color: var(--brand-teal);
+    color: inherit;
     text-decoration: none;
-  }
-  a:hover {
-    color: var(--brand-text);
   }
   a,
   button {
@@ -338,21 +346,7 @@
     font-style: italic;
   }
 
-  /* Links inside running text. Component links (buttons, cards, the pager) keep their own look. */
-  .mdx-content :is(p, li, td, dd, blockquote) a:not(.stp-ui-button) {
-    color: var(--brand-teal);
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--brand-teal), transparent 55%);
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.22em;
-  }
-  .mdx-content :is(p, li, td, dd, blockquote) a:not(.stp-ui-button):hover {
-    color: var(--brand-text);
-    text-decoration-color: currentcolor;
-  }
-
-  /* Code inside a link is the link: teal mono text on the link's underline, without its own well. Code in a heading
-   * is set in the heading's colour, also without a well, so the heading keeps its left edge. */
+  /* Code inside a link is the link: mono text on the link's dotted line, without its own well. Code in a heading is set in the heading's colour, also without a well, so the heading keeps its left edge. */
   .mdx-content a code,
   .mdx-content :is(h1, h2, h3, h4) code {
     padding: 0;
@@ -435,7 +429,7 @@
     opacity: 1;
   }
   .mdx-content .heading-anchor:hover {
-    color: var(--brand-teal);
+    color: var(--brand-text);
   }
   @media (hover: none) {
     .mdx-content .heading-anchor {
@@ -522,7 +516,7 @@
   /* The Introduction's points: two columns as wide as the pictures beside them, each point under a hairline. */
   .mdx-content .stp-points ul {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
     gap: 0 2.5rem;
     margin-block: 1.5rem 0;
     padding: 0;
@@ -739,12 +733,24 @@
 }
 
 /* ───────────────────────────── Page shell (DocsLayout.astro) ─────────────────────────────
- * The Console's frame: the header and the sidebar are one surface along the window's top and left edges, and the page is
- * a sheet laid into it, a step lighter, with a hairline where the two meet. In the sheet, the reading column and the
- * table of contents keep one block, centred on a window wider than it, as the Console centres its page column. The
- * header repeats the sheet's columns, so the search field starts where the text starts. */
+ * The Console's frame: the header and the sidebar are one surface, and the page is a sheet laid into it, a step lighter,
+ * with a hairline where the two meet. The sidebar, the text and the table of contents are one group in the middle of the
+ * window, so on a wide one the sidebar stays beside the text. The frame's shade runs on from the sidebar to the window's
+ * left edge and the sheet's to its right one, so neither reads as a box on the page. The header, the frame and the sheet
+ * share one set of columns, with nothing in them that depends on the page. */
+:root {
+  --docs-columns: minmax(0, 1fr) var(--docs-sidebar) minmax(0, calc(var(--docs-column) + 2 * var(--docs-main-padding)))
+    var(--docs-toc) minmax(0, 1fr);
+}
+/* The frame and the sheet also show in the scrollbar's strip, past every element: the header's height of one, then the
+ * other. */
+html.brand {
+  background:
+    linear-gradient(var(--docs-chrome) 0 0) 0 0 / 100% var(--docs-header) no-repeat fixed,
+    linear-gradient(to right, var(--docs-chrome) 50%, var(--docs-page) 50%) var(--docs-page);
+}
 html.brand body {
-  background: var(--docs-chrome);
+  background: none;
 }
 .docs-header {
   position: fixed;
@@ -753,18 +759,9 @@ html.brand body {
   height: var(--docs-header);
   background: var(--docs-chrome);
 }
-.docs-header__inner,
-.docs-sheet {
-  display: grid;
-  grid-template-columns:
-    minmax(0, 1fr) minmax(0, calc(var(--docs-column) + 2 * var(--docs-main-padding)))
-    var(--docs-toc) minmax(0, 1fr);
-}
 .docs-header__inner {
-  grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) minmax(
-      0,
-      calc(var(--docs-column) + 2 * var(--docs-main-padding))
-    ) var(--docs-toc) minmax(0, 1fr);
+  display: grid;
+  grid-template-columns: var(--docs-columns);
   align-items: center;
   height: 100%;
   font-size: var(--brand-type-sm);
@@ -775,6 +772,7 @@ html.brand body {
   flex: none;
   align-items: center;
   gap: 0.625rem;
+  grid-column: 2;
   justify-self: start;
   margin-inline-start: var(--docs-gutter);
   color: var(--brand-text);
@@ -795,14 +793,16 @@ html.brand body {
 }
 .docs-header__search {
   grid-column: 3;
+  grid-row: 1;
   padding-inline: var(--docs-main-padding);
 }
 .docs-header__search .DocSearch-Button {
   max-width: 26rem;
 }
-/* At the window's right edge, as the Console keeps its controls. */
+/* At the group's right edge, above the end of the table of contents. */
 .docs-header__actions {
-  grid-column: 4 / 6;
+  grid-column: 3 / 5;
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: var(--brand-space-4);
@@ -889,11 +889,13 @@ html.brand body {
  * and the reading column must already be where it stays. */
 .page-wrapper {
   display: grid;
-  grid-template-columns: var(--docs-sidebar) minmax(0, 1fr);
+  grid-template-columns: var(--docs-columns);
   margin-block-start: var(--docs-header);
 }
 .docs-sheet {
-  grid-column: 2;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 3 / -1;
   min-width: 0;
   min-height: calc(100vh - var(--docs-header));
   background: var(--docs-page);
@@ -901,19 +903,11 @@ html.brand body {
 }
 /* A column at least as tall as the window, so a short page (404) still ends with its footer at the bottom. */
 #main-content {
-  grid-column: 2;
+  grid-column: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   padding: 2.5rem var(--docs-main-padding) 0;
-}
-/* A page without a table of contents (DocsLayout) lends that column to its galleries (`.stp-wide`). Everything else
- * keeps the reading width and starts where it starts on every other page. */
-.page-wrapper--wide #main-content {
-  grid-column: 2 / 4;
-}
-.page-wrapper--wide .mdx-content > :not(.stp-wide) {
-  max-width: var(--docs-column);
 }
 #main-content > .mdx-content {
   padding-block-end: 4.5rem;
@@ -923,6 +917,7 @@ html.brand body {
     grid-template-columns: minmax(0, 1fr);
   }
   .docs-sheet {
+    grid-template-columns: minmax(0, 1fr);
     grid-column: 1;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 7.5%);
   }
@@ -978,7 +973,7 @@ html.brand body {
 .docs-sidebar {
   position: sticky;
   top: var(--docs-header);
-  grid-column: 1;
+  grid-column: 2;
   align-self: start;
   display: flex;
   flex-direction: column;
@@ -1067,6 +1062,11 @@ html.brand body {
   text-align: left;
   text-decoration: none;
   cursor: pointer;
+}
+/* A branch is a button, which is as wide as its label unless told otherwise: its chevron belongs at the row's end. */
+button.stp-nav-row {
+  width: -webkit-fill-available;
+  width: stretch;
 }
 .stp-nav-row:hover {
   color: var(--brand-text);
@@ -1319,7 +1319,7 @@ html.brand body {
 .docs-toc {
   position: sticky;
   top: var(--docs-header);
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
   align-self: start;
   width: var(--docs-toc);
@@ -1327,6 +1327,7 @@ html.brand body {
   padding: 2.625rem 1rem 2rem 0.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-behavior: smooth;
   scrollbar-width: none;
   /* A long list fades out at the bottom of the window instead of being cut off. */
   mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
@@ -1359,23 +1360,18 @@ html.brand body {
 }
 .docs-toc__line path {
   fill: none;
-  stroke: var(--docs-line);
+  stroke: rgb(255 255 255 / 13%);
   stroke-width: 1;
+}
+/* The window's place on the page: a piece of the rail itself, so it runs through the bends (TableOfContents.tsx). */
+.docs-toc__line .docs-toc__slider {
+  stroke: var(--brand-teal);
+  stroke-width: 2;
 }
 @keyframes docs-toc-line-in {
   from {
     opacity: 0;
   }
-}
-.docs-toc__marker {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 2px;
-  background: var(--brand-teal);
-  transition:
-    transform 200ms ease-out,
-    height 200ms ease-out;
 }
 .docs-toc__link {
   display: block;
@@ -1387,17 +1383,19 @@ html.brand body {
   text-wrap: pretty;
   transition: color 120ms ease;
 }
-.docs-toc__link:hover {
-  color: var(--brand-text);
+.docs-toc__link.is-visible {
+  color: var(--docs-soft);
 }
+.docs-toc__link:hover,
 .docs-toc__link.is-active {
   color: var(--brand-text);
 }
 @media (prefers-reduced-motion: reduce) {
-  .docs-toc__marker,
   .docs-toc__line {
-    transition: none;
     animation: none;
+  }
+  .docs-toc {
+    scroll-behavior: auto;
   }
 }
 @media (max-width: 1200px) {
@@ -1482,10 +1480,6 @@ html.brand body {
     font-family: var(--font-sans);
     font-size: 0.9375rem;
     line-height: 1.65;
-  }
-
-  .stp-doc-link {
-    font-weight: 500;
   }
 
   /* Callouts are the Console's notice (`@stacktape/ui-react` `Alert`): a panel a step above the page, edged in its
@@ -1582,34 +1576,21 @@ html.brand body {
     background: var(--docs-sheet);
   }
 
-  /* The docs' one tab style, shared with the tabs on code examples (code-block.css): the strip is the top edge of the
-   * panel it switches. Tabs that do not fit (a phone) scroll sideways and fade where more wait (`@stacktape/ui-react`). */
+  /* Text under tabs: the panel a code example has, with the same tabs in its bar (code-block.css). */
   .stp-doc-tabs-group {
     margin-block: 1.5rem 1.75rem;
-    border: 1px solid var(--docs-sheet-border);
-    background: var(--docs-sheet);
+    background: var(--docs-panel);
+    box-shadow: var(--docs-panel-shadow);
   }
   .stp-doc-tabs {
-    --stp-tabs-border: var(--docs-line);
-    --stp-tab-height: 2.1875rem;
-    --stp-tab-text-hover: var(--brand-text);
-    --stp-tab-padding-x: 0.875rem;
-    --stp-tab-font-size: var(--brand-type-sm);
-    --stp-tab-font-weight: 500;
-    --stp-tab-text: var(--docs-quiet);
-    --stp-tab-text-active: var(--brand-text);
-    --stp-tab-border-active: var(--brand-teal);
-  }
-  .stp-doc-tabs .stp-ui-tabs__list {
-    padding-inline: 0.25rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .stp-doc-tabs .stp-ui-tab {
-    flex: none;
+    display: flex;
+    align-items: center;
+    height: 2.75rem;
+    padding-inline: 5px;
+    border-bottom: 1px solid var(--docs-line);
   }
   .stp-doc-tabs-panels {
-    padding: 1.125rem 1.25rem 1.25rem;
+    padding: 1.25rem 1.4375rem 1.4375rem;
   }
   /* A panel's first and last blocks (often a code example) sit on its padding. */
   .stp-doc-tabs-panels .stp-tab-panel > :first-child {

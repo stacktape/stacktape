@@ -170,7 +170,7 @@ export function StarterProjectGallery() {
   }, [query, activeCategory]);
 
   return (
-    <div className="stp-wide mt-[24px]">
+    <div className="mt-[24px]">
       <div className="flex flex-col gap-[14px] mb-[22px]">
         <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px]">
           <LuSearch size={18} color={colors.quiet} className="shrink-0" />

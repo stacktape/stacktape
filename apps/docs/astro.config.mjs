@@ -91,8 +91,9 @@ export default defineConfig({
     ssr: {
       // The infographics draw the Console's resource icons, which come from `aws-react-icons`. Its ESM index imports
       // files without extensions, which Node cannot load from an external package: Vite bundles it, pre-bundled
-      // through `@stacktape/ui-react` because pnpm links it only there. The website does the same.
-      noExternal: ['aws-react-icons'],
+      // through `@stacktape/ui-react` because pnpm links it only there. The website does the same. Loaded by Node,
+      // `morphicons/react` (the copy icon) would bring that package's own React, a second copy.
+      noExternal: ['aws-react-icons', 'morphicons'],
       optimizeDeps: { include: ['@stacktape/ui-react > aws-react-icons'] }
     },
     resolve: {

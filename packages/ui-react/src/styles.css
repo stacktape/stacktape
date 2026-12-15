@@ -527,6 +527,25 @@
     text-decoration-line: none;
   }
 
+  /* A link in running text: it keeps the text's colour and says it is a link with a dotted line (owner, 9 Nov 2026), so
+   * a sentence with five links still reads as a sentence. Code inside it is underlined with it. The second selector is
+   * the same link in text rendered from Markdown, where a class on each link is not possible. */
+  .stp-ui-link--text,
+  .stp-ui-text-links a:not([class]) {
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    font-weight: inherit;
+    text-decoration: underline dotted var(--stp-link-underline, rgba(255, 255, 255, 0.5));
+    text-underline-offset: 3px;
+    transition: text-decoration-color 140ms ease;
+  }
+
+  .stp-ui-link--text:hover,
+  .stp-ui-text-links a:not([class]):hover {
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    text-decoration-style: solid;
+    text-decoration-color: var(--stp-link-underline-hover, currentcolor);
+  }
+
   /* ── Responsive grid list ─────────────────────────────────────────────────────────────────── */
   .stp-ui-grid-list {
     box-sizing: border-box;
@@ -746,8 +765,11 @@
   .stp-ui-tab__label {
     min-width: 0;
     overflow: hidden;
-    /* Room for the descenders, which the tab's own line height of 1 would cut off. */
+    /* Room for the descenders, which the tab's own line height of 1 would cut off, and for the last letter, whose edge
+     * falls outside its width ("Windows", "uv"). */
     line-height: 1.35;
+    padding-inline-end: 1px;
+    margin-inline-end: -1px;
     text-overflow: ellipsis;
   }
 
@@ -1858,8 +1880,7 @@
   }
 
   /* ── Copy buttons ──────────────────────────────────────────────────────────────────────────────
-   * The copy icon turns into a check mark (copied) or a cross (the browser refused) and back. The three
-   * glyphs are stacked; the one for the state scales and fades in. */
+   * The copy icon's outline turns into a check mark (copied) or a cross (the browser refused) and back. */
   .stp-ui-visually-hidden {
     position: absolute;
     width: 1px;
@@ -1870,30 +1891,12 @@
   }
 
   .stp-ui-copy-icon {
-    position: relative;
-    display: inline-grid;
+    display: inline-flex;
     flex: none;
-    place-items: center;
+    transition: color var(--stp-motion-duration-fast) var(--stp-motion-easing);
   }
 
-  .stp-ui-copy-icon__glyph {
-    grid-area: 1 / 1;
-    opacity: 0;
-    transform: scale(0.6);
-    transition:
-      opacity 140ms var(--stp-motion-easing),
-      transform 220ms var(--stp-motion-easing-out);
-  }
-
-  .stp-ui-copy-icon__glyph[data-shown] {
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  .stp-ui-copy-icon[data-copy-state='copied'] {
-    color: var(--stp-ui-copy-success, color-mix(in srgb, var(--stp-color-brand) 75%, white));
-  }
-
+  /* The check mark keeps the button's colour: a green one read as a status, not as "copied". */
   .stp-ui-copy-icon[data-copy-state='failed'] {
     color: var(--stp-status-error);
   }
@@ -2080,12 +2083,6 @@
 
   .stp-ui-command-line__copy.stp-ui-button:hover {
     color: var(--stp-text-primary);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .stp-ui-copy-icon__glyph {
-      transition: none;
-    }
   }
 }
 
