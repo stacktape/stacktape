@@ -3,10 +3,24 @@
 @layer components {
   .w-account-modal.is-c {
     --stp-dialog-width: 640px;
+    --stp-dialog-padding: 24px;
   }
 
-  .w-account-modal.is-c.is-f2 {
-    --stp-dialog-width: 760px;
+  .w-account-modal.is-c.is-f5 {
+    --stp-dialog-width: 680px;
+  }
+
+  .w-account-modal.is-c:is(.is-f2, .is-f3, .is-f4) {
+    --stp-dialog-width: 840px;
+  }
+
+  /* The tallest layout: the window and the diagram come shorter in the account's card. */
+  .w-account-modal.is-c .w-feat-window {
+    --w-feat-window-h: 112px;
+  }
+
+  .w-account-modal.is-c .w-feat-stack-body {
+    --w-feat-stack-band: 150px;
   }
 
   .w-modal-c-ways {
@@ -43,15 +57,15 @@
   }
 
   .w-modal-c-ways .w-choice-body {
-    padding: 2px 18px 18px;
+    padding: 2px 18px 14px;
   }
 
   /* What the account gives and its small print, then the form under a hairline. */
   .w-modal-c-gives {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    margin-bottom: 16px;
+    gap: 12px;
+    margin-bottom: 14px;
   }
 
   .w-modal-c-ways .w-choice-body > .w-account-step {

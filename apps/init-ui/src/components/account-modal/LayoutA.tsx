@@ -15,7 +15,7 @@ export function LayoutA(props: LayoutProps) {
       {parts.isAtForm && (
         <div className="w-modal-a-intro">
           {props.features('compact')}
-          <p className="w-modal-fine">{FINE_PRINT}</p>
+          {props.hasFinePrint && <p className="w-modal-fine">{FINE_PRINT}</p>}
         </div>
       )}
       {parts.steps(parts.actionSlot)}

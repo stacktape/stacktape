@@ -17,7 +17,7 @@ export function LayoutB(props: LayoutProps) {
     <ModalFrame props={props} title={parts.askTitle} variant={props.variant}>
       <div className="w-modal-b-panel">{props.features(isStacked ? 'compact' : 'roomy')}</div>
       <div className="w-modal-b-main">
-        {parts.isAtForm && <p className="w-modal-fine">{FINE_PRINT}</p>}
+        {parts.isAtForm && props.hasFinePrint && <p className="w-modal-fine">{FINE_PRINT}</p>}
         {parts.steps(parts.actionSlot)}
         <div className="w-modal-b-actions">
           <ActionSlot parts={parts} />

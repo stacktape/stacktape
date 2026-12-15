@@ -162,5 +162,7 @@ export function AskActions({ props, parts }: { props: AccountModalProps; parts: 
  */
 export type LayoutProps = AccountModalProps & {
   features: (density: Density) => ReactNode;
+  /** The comparison has rows for the price and the access, so the small print that says them goes. */
+  hasFinePrint: boolean;
   variant: string;
 };

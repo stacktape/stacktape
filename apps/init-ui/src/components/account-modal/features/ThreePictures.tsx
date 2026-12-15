@@ -1,8 +1,8 @@
 import { DrawingOf } from './drawings';
 import { sceneOf, type FeaturesProps } from './scene';
-import { PICTURES, type Drawing } from './words';
+import { PICTURES } from './words';
 
-const ORDER: readonly Drawing[] = ['incident', 'preview', 'resource'];
+const ORDER = ['incident', 'preview', 'resource'] as const;
 
 /**
  * 2. Three small pictures, one per lead feature: the Console's incident, Stacktape's comment on a pull request, and a

@@ -56,8 +56,30 @@
     grid-column: 1 / -1;
   }
 
+  /* "I already have an account" at the end of the row of other ways in, not on a row of its own. */
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-error-text {
+    grid-row: 2;
+  }
+
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > :is(.w-account-ways, .w-link) {
+    grid-row: 3;
+  }
+
   .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-link {
-    justify-self: start;
+    grid-column: 2;
+    align-self: center;
+    justify-self: end;
+  }
+
+  .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-account-terms {
+    grid-row: 4;
+  }
+
+  /* Without a problem to say, the row kept for it takes no room. */
+  .w-account-modal:is(.is-a, .is-c)
+    .w-account-step.is-modal:not(:has(> .w-error-text))
+    > :is(.w-account-ways, .w-link) {
+    margin-top: -14px;
   }
 
   /* ── For the owner's review only: removed with the layouts and versions he does not pick ──────── */

@@ -58,7 +58,12 @@ export function AccountModal(props: AccountModalProps) {
   const features = (density: Density) => <Features density={density} region={region} stage={stage} state={state} />;
   return (
     <>
-      <Layout {...props} features={features} variant={`is-${choice.layout} is-f${choice.features}`} />
+      <Layout
+        {...props}
+        features={features}
+        hasFinePrint={choice.features !== 5}
+        variant={`is-${choice.layout} is-f${choice.features}`}
+      />
       {isOpen && <VersionSwitch choice={choice} />}
     </>
   );

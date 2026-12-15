@@ -60,7 +60,7 @@ export function LayoutC(props: LayoutProps) {
           >
             <div className="w-modal-c-gives">
               {props.features('compact')}
-              <p className="w-modal-fine">{FINE_PRINT}</p>
+              {props.hasFinePrint && <p className="w-modal-fine">{FINE_PRINT}</p>}
             </div>
             {parts.steps(chosen === 'account' ? parts.actionSlot : null)}
           </ChoiceCard>

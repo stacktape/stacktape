@@ -94,19 +94,18 @@
 
   /* ── 2. Three small pictures ─────────────────────────────────────────────────────────────── */
 
-  /* A drawing in its frame, cropped where the frame ends: it starts inset and runs past the right and bottom edges. */
+  /* A drawing in its frame, cropped where the frame ends: inset at the top and sides, it runs past the bottom edge. */
   .w-feat-frame {
     position: relative;
-    height: var(--w-feat-frame-h, 112px);
+    height: var(--w-feat-frame-h, 150px);
     overflow: hidden;
-    padding: 14px 0 0 14px;
+    padding: 14px 14px 0;
     border: 1px solid var(--w-line);
     background: var(--w-page);
   }
 
   .w-feat-frame > .w-pic {
-    width: 300px;
-    min-height: 100%;
+    min-height: calc(100% + 8px);
   }
 
   .w-feat-tiles.is-compact {
@@ -143,11 +142,7 @@
   }
 
   .w-feat-tiles.is-roomy .w-feat-frame {
-    --w-feat-frame-h: 108px;
-  }
-
-  .w-feat-tiles.is-roomy .w-feat-frame > .w-pic {
-    width: 400px;
+    --w-feat-frame-h: 138px;
   }
 
   /* ── 3. One Console window with tabs ─────────────────────────────────────────────────────── */
@@ -234,9 +229,9 @@
   }
 
   .w-feat-window-body {
-    height: var(--w-feat-window-h, 232px);
+    height: var(--w-feat-window-h, 250px);
     overflow: hidden;
-    padding: 18px 0 0 18px;
+    padding: 18px 18px 0;
   }
 
   .w-feat-window.is-compact {
@@ -244,8 +239,7 @@
   }
 
   .w-feat-window-picture > .w-pic {
-    width: 520px;
-    min-height: calc(var(--w-feat-window-h, 232px) - 18px);
+    min-height: calc(var(--w-feat-window-h, 250px) - 10px);
   }
 
   .w-feat-window > figcaption,
@@ -317,58 +311,106 @@
     font-size: 11px;
   }
 
+  /* The diagram with the labels around it: under it in a panel of its own, beside it over the form. */
+  .w-feat-stack-body {
+    display: grid;
+    grid-template:
+      'preview preview' auto
+      'canvas canvas' var(--w-feat-stack-h, 280px)
+      'failing operated' auto
+      / minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 14px;
+    padding: 12px 14px 14px;
+  }
+
+  /* Over the form: the labels in the margins beside the diagram, each on the side of what it points at. */
+  .w-feat-stack.is-compact .w-feat-stack-body {
+    grid-template:
+      'preview canvas operated' auto
+      'failing canvas operated' 1fr
+      / 210px minmax(0, 1fr) 210px;
+    gap: 10px 16px;
+    min-height: var(--w-feat-stack-band, 200px);
+    padding: 12px 14px;
+  }
+
   .w-feat-stack-canvas {
-    height: var(--w-feat-stack-h, 330px);
+    grid-area: canvas;
+    min-width: 0;
     pointer-events: none;
   }
 
-  .w-feat-stack.is-compact {
-    --w-feat-stack-h: 170px;
-  }
-
-  .w-feat-stack-canvas .stp-diagram__controls {
+  .w-feat-stack-canvas :is(.stp-diagram__controls, .stp-diagram__attention) {
     display: none;
   }
 
-  /* A label pinned to what it is about: a dot on it, a short line, the label beside. */
-  .w-feat-pin {
+  .w-feat-stack-leaders {
     position: absolute;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    max-width: 180px;
-    padding: 6px 10px 7px;
-    border: 1px solid var(--w-line-strong);
-    border-left: 2px solid var(--w-pin-tone, var(--w-text));
-    background: var(--w-panel-raised);
-    box-shadow: var(--w-shadow-rest);
-    transform: translate(22px, -50%);
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
   }
 
-  .w-feat-pin.is-left {
-    transform: translate(calc(-100% - 22px), -50%);
+  .w-feat-stack-leaders line {
+    stroke: var(--w-pin-tone);
+    stroke-width: 1;
   }
 
-  .w-feat-pin::before {
-    position: absolute;
-    top: 50%;
-    right: 100%;
-    width: 18px;
-    border-top: 1px solid var(--w-pin-tone, var(--w-text));
-    content: '';
+  .w-feat-stack-leaders circle {
+    fill: var(--w-pin-tone);
   }
 
-  .w-feat-pin.is-left::before {
-    right: auto;
-    left: calc(100% + 2px);
-  }
-
-  .w-feat-pin.is-failing {
+  .is-failing {
     --w-pin-tone: var(--w-error);
   }
 
-  .w-feat-pin.is-preview {
+  .is-preview {
     --w-pin-tone: var(--w-ok);
+  }
+
+  .is-operated {
+    --w-pin-tone: var(--w-muted);
+  }
+
+  /* A label in the frame's margin, its tone down its side. */
+  .w-feat-pin {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-self: end;
+    min-width: 0;
+    padding: 6px 10px 7px;
+    border: 1px solid var(--w-line-strong);
+    border-left: 2px solid var(--w-pin-tone);
+    background: var(--w-panel);
+  }
+
+  .w-feat-pin.is-preview {
+    grid-area: preview;
+    justify-self: start;
+    align-self: start;
+  }
+
+  .w-feat-pin.is-failing {
+    grid-area: failing;
+  }
+
+  .w-feat-pin.is-operated {
+    grid-area: operated;
+  }
+
+  .w-feat-stack.is-compact .w-feat-pin {
+    align-self: end;
+  }
+
+  .w-feat-stack.is-compact .w-feat-pin.is-operated {
+    align-self: center;
+  }
+
+  .w-feat-stack.is-compact .w-feat-pin > .w-pic-example {
+    display: none;
   }
 
   .w-feat-pin > b {
@@ -382,6 +424,14 @@
     color: var(--w-muted);
     font-size: 11px;
     line-height: 16px;
+  }
+
+  .w-feat-pin > .w-pic-example {
+    position: static;
+    align-self: flex-start;
+    order: 3;
+    margin-top: 5px;
+    font-style: normal;
   }
 
   /* ── 5. With and without an account ─────────────────────────────────────────────────────── */
@@ -403,8 +453,8 @@
   }
 
   .w-compare.is-compact :is(th, td) {
-    padding-top: 7px;
-    padding-bottom: 7px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 
   .w-compare tbody th {
@@ -426,7 +476,7 @@
 
   /* A fixed table takes its column widths from the first row. */
   .w-compare thead td {
-    width: 40%;
+    width: 44%;
     border-bottom-color: var(--w-line-strong);
   }
 

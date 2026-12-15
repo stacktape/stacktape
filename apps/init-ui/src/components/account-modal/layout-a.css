@@ -5,13 +5,16 @@
     --stp-dialog-width: 640px;
   }
 
-  .w-account-modal.is-a.is-f1,
-  .w-account-modal.is-a.is-f5 {
+  .w-account-modal.is-a.is-f1 {
     --stp-dialog-width: 600px;
   }
 
-  .w-account-modal.is-a.is-f2 {
-    --stp-dialog-width: 760px;
+  .w-account-modal.is-a.is-f5 {
+    --stp-dialog-width: 680px;
+  }
+
+  .w-account-modal.is-a:is(.is-f2, .is-f4) {
+    --stp-dialog-width: 840px;
   }
 
   .w-modal-a-intro {
@@ -21,5 +24,12 @@
     margin-bottom: 20px;
     padding-bottom: 20px;
     border-bottom: 1px solid var(--w-line);
+  }
+}
+
+@layer components {
+  /* One column has room for a taller diagram than the account's card. */
+  .w-account-modal.is-a .w-feat-stack-body {
+    --w-feat-stack-band: 232px;
   }
 }
