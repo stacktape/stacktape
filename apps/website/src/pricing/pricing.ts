@@ -77,8 +77,8 @@ export const PLANS: Plan[] = [
     note: 'For teams that need data residency',
     lines: [
       'Everything in Flexible',
-      'Single-tenant Console in your AWS account and region',
-      'Up to 24×7 premium support'
+      'Single-tenant Console in your AWS account, by agreement',
+      'Support hours agreed in your contract'
     ],
     action: { label: 'Book a call', href: BOOK_A_CALL }
   }

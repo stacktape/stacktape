@@ -119,7 +119,7 @@ Channels are the destinations where alerts are delivered, such as a Slack channe
 | Metrics | Observability → Metrics | [`stacktape metrics`](/cli/metrics) | None |
 | Alarms | Alerting → Alarms | [`stacktape alarm list`](/cli/alarms) | `alarms` on resources in config |
 | Error tracking | Observability → Error tracking | [`stacktape error list`](/cli/errors-list) | None — on by default for signed-in deploys |
-| Costs | Costs → AWS spend | [`stacktape cost`](/cli/cost) (AWS-backed estimate) | Connected AWS account; CUR reports arrive daily |
+| Costs | Costs → AWS spend | [`stacktape cost`](/cli/cost) (AWS-backed estimate) | Connected AWS account; CUR reports arrive daily. The CLI command needs only a sign-in and local AWS credentials |
 | Secrets | Configuration → Secrets | [`stacktape secret set`](/cli/secret-set) | Connected AWS account + AWS region |
 
 ## Permission-gated navigation
@@ -181,7 +181,7 @@ Some sidebar items are permission-gated. If you don't see an item (for example, 
 
 ### Do I need the Console to use Stacktape?
 
-No. [API keys](/stacktape-console/api-keys) let you authenticate with Stacktape from the CLI or CI/CD pipelines, and `stacktape deploy` does the deploying. The Console adds member access, cost visibility, incidents, error tracking, security findings, budgets and guardrails on top. Most teams use both: the CLI (directly or through GitOps) for deploying, and the Console for visibility and operational control.
+No. The CLI deploys with your own AWS credentials and needs no Stacktape account; see [Use the CLI without an account](/without-an-account/overview). The Console adds member access, cost visibility, incidents, error tracking, security findings, budgets and guardrails on top. Most teams use both: the CLI (directly or through GitOps) for deploying, and the Console for visibility and operational control.
 
 ### Does Stacktape deploy into my own AWS account?
 

@@ -163,7 +163,7 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 
 ### Does my code leave my machine?
 
-Stacktape never receives your source code or generated configuration; prices are calculated locally. If you pick Claude Code or Codex, that agent sends files it reads to its own model provider under your account; **Stacktape, without AI** sends no code anywhere. Anonymous outcome telemetry can be disabled with `STP_DISABLE_TELEMETRY=1`.
+Stacktape never receives your source code or generated configuration; prices are calculated locally. If you pick Claude Code or Codex, that agent sends files it reads to its own model provider under your account; **Stacktape, without AI** sends no code anywhere. Outcome telemetry is linked to your account when you are signed in; turn it off with `STP_DISABLE_TELEMETRY=1`.
 
 ### What about my .env files?
 

@@ -7,7 +7,7 @@ seoDescription: 'Enforce organization-wide Stacktape guardrails in the Console f
 
 # Guardrails Overview
 
-Guardrails are organization-wide rules you configure in the [Stacktape Console](/stacktape-console/console-overview) under **Security → Guardrails**. The CLI checks every active rule before modifying AWS resources, including deploys triggered from the Console. (Guardrails require a Stacktape account; see [using Stacktape without an account](/without-an-account/overview).)
+Guardrails are organization-wide rules you configure in the [Stacktape Console](/stacktape-console/console-overview) under **Security → Guardrails**. The CLI checks every active rule before modifying AWS resources, including deploys triggered from the Console. A CLI without a login or an API key doesn't load guardrails; see [using Stacktape without an account](/without-an-account/overview).
 
 <GuardrailRulesPicture />
 
@@ -15,10 +15,10 @@ Guardrails are organization-wide rules you configure in the [Stacktape Console](
 
 | | Guardrails | [Security scanning](/stacktape-console/security-scanning) | [Alarms](/observability/alarms) |
 |---|---|---|---|
-| **When** | Before AWS changes | After each deploy | At runtime |
+| **When** | Before AWS changes | Configuration during each deploy, packages after it | At runtime |
 | **Action** | Blocks the deploy | Reports findings without blocking | Sends an alert |
 | **Scope** | Organization (every stage or production stages) | Organization / stage | Per resource, per stack |
-| **Managed in** | Console (**Security → Guardrails**) | Console (**Security → Overview**) | Stacktape config or Console |
+| **Managed in** | Console (**Security → Guardrails**) | Console (**Security → Overview**) | Stacktape config |
 
 To turn a recurring security finding into a blocking rule, open the finding under **Security → Overview** and choose **Turn on guardrail** from its menu (Owners and Admins).
 
@@ -91,4 +91,4 @@ Yes. Every guardrail except **Stage restriction** can be set to **Production sta
 
 ### Do guardrails block changes made directly in the AWS Console?
 
-No. Guardrails run in the Stacktape CLI (including Console-triggered deploys). To also block stack deletion from the AWS Console or AWS API, turn on **Protect stacks from deletion** so stacks deploy with CloudFormation `terminationProtection: true`.
+No. Guardrails run in the Stacktape CLI (including Console-triggered deploys). To also block stack deletion from the AWS Console or AWS API, turn on **Protect stacks from deletion** so stacks deploy with CloudFormation `terminationProtection: true`. For limits that AWS itself enforces, see [Who can change production](/for-ctos/who-can-change-production).

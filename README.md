@@ -33,10 +33,11 @@ DevOps-free cloud development framework with the community!
 - **Built-in CI/CD**: Supports both Push-to-deploy and Preview deployments.
 - **Development Mode**: Run services locally while connected to cloud resources
 - **Smart Builds**: Zero-config, optimized parallel builds with advanced caching
-- **Security Built-in**: Secret management, least privilege permissions, private networking
+- **Security Built-in**: Secret management, a separate IAM role for each workload, and optional private networking
 - **Cost Optimization**: Detailed cost breakdown across all stacks and accounts
 - **Easy Debugging**: Connect to running containers, access logs and metrics instantly
-- **Production-grade**: Configured according to all of the AWS well-architected best practices
+- **Production-grade**: Sensible defaults for production, with settings for private networking, backups and deletion
+  protection
 
 ## Quick Start
 
