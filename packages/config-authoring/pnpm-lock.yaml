@@ -23,6 +23,9 @@ importers:
       '@stacktape/config':
         specifier: workspace:*
         version: link:../config
+      '@stacktape/console-api':
+        specifier: workspace:*
+        version: link:../console-api
       '@stacktape/naming':
         specifier: workspace:*
         version: link:../naming

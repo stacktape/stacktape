@@ -153,6 +153,8 @@ const source = [
   '  api:',
   '    type: function',
   '    properties:',
+  "      memory: $IfProd($File('memory.json').production, 512)",
+  '      timeout: "$IfProd(30, $File(\'timeout.json\').other)"',
   '      connectTo:',
   '        - postsTable',
   '        - typoo',
@@ -195,6 +197,7 @@ try {
   )) as { diagnostics: Array<{ message: string }> };
   const messages = diagnosticParams.diagnostics.map((diagnostic) => diagnostic.message);
   checks.push(['schema validation runs', messages.some((message) => /Missing property|required/i.test(message))]);
+  checks.push(['directive values are left to Stacktape', !messages.some((message) => message.includes('number'))]);
   checks.push(['unknown resource references are diagnosed', messages.some((message) => message.includes('typoo'))]);
   checks.push(['valid resource references are accepted', !messages.some((message) => message.includes('postsTable'))]);
 

@@ -16,6 +16,9 @@ const ALL_CONNECTABLE_RESOURCES = [
   ...new Set(getResourcesWithAugmentedProps().flatMap((resource) => resource.canConnectTo ?? []))
 ];
 
+/** Variables as an object, or as the list that YAML also accepts. */
+const ENVIRONMENT_TYPE = "{ [envVarName: string]: string | number | boolean } | import('./plain').EnvironmentVar[]";
+
 /**
  * Default JSDoc for connectTo property (used as fallback)
  */
@@ -91,7 +94,7 @@ function getEnvironmentPropertyInfo(sdkTypeName: string): PropertyInfo {
 
   return {
     name: 'environment',
-    type: '{ [envVarName: string]: string | number | boolean }',
+    type: ENVIRONMENT_TYPE,
     optional: true,
     jsdoc: sdkPropertyInfo?.jsdoc || DEFAULT_ENVIRONMENT_JSDOC
   };
@@ -209,7 +212,7 @@ export type ContainerWithObjectEnv = Omit<import('./plain').ContainerWorkloadCon
    * Environment variables to inject into the container.
    * Specified as key-value pairs: { PORT: '3000', NODE_ENV: 'production' }
    */
-  environment?: { [envVarName: string]: string | number | boolean };
+  environment?: ${ENVIRONMENT_TYPE};
 };
 
 /**
@@ -221,7 +224,7 @@ export type BatchJobContainerWithObjectEnv = Omit<import('./plain').BatchJobCont
    * Environment variables to inject into the batch job container.
    * Specified as key-value pairs: { PORT: '3000', NODE_ENV: 'production' }
    */
-  environment?: { [envVarName: string]: string | number | boolean };
+  environment?: ${ENVIRONMENT_TYPE};
 };
 `;
 }
@@ -252,7 +255,7 @@ function generateWithOverridesAndTransformsType(propsType: string, className: st
     // Add object-style injectEnvironment
     const injectEnvProperty: PropertyInfo = {
       name: 'injectEnvironment',
-      type: '{ [envVarName: string]: string | number | boolean }',
+      type: ENVIRONMENT_TYPE,
       optional: true,
       jsdoc: DEFAULT_INJECT_ENVIRONMENT_JSDOC
     };
@@ -392,7 +395,7 @@ import type { StacktapeResourceDefinition } from './plain';
 import type { AnyCloudFormationResource } from './cloudformation';
 
 export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources' | 'cloudformationResources' | 'scripts' | 'hooks' | 'stackConfig'> & WithAuthoringNamedResourceReferences<Pick<import('./plain').StacktapeConfig, 'hooks' | 'stackConfig'>> & {
-  resources: { [resourceName: string]: ${resourceClassNames.join(' | ')} | StacktapeResourceDefinition };
+  resources: { [resourceName: string]: ${resourceClassNames.join(' | ')} | WithAuthoringNamedResourceReferences<StacktapeResourceDefinition> };
   /**
    * #### Scripts that can be executed using the \`stacktape script:run\` command.
    *
@@ -400,7 +403,7 @@ export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources
    *
    * Scripts can be either shell commands or files written in JavaScript, TypeScript, or Python.
    */
-  scripts?: { [scriptName: string]: ${scriptClasses.join(' | ')} | NonNullable<import('./plain').StacktapeConfig['scripts']>[string] };
+  scripts?: { [scriptName: string]: ${scriptClasses.join(' | ')} | WithAuthoringNamedResourceReferences<NonNullable<import('./plain').StacktapeConfig['scripts']>[string]> };
   /**
    * #### Raw CloudFormation resources that will be deployed in this stack.
    *

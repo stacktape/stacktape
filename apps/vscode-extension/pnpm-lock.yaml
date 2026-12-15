@@ -26,6 +26,9 @@ importers:
 
   .:
     dependencies:
+      '@stacktape/config-authoring':
+        specifier: workspace:*
+        version: link:../../packages/config-authoring
       vscode-languageclient:
         specifier: 9.0.1
         version: 9.0.1

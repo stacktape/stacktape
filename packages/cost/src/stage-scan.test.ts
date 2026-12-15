@@ -171,6 +171,31 @@ describe('directives the scan can resolve itself', () => {
     });
   });
 
+  test.each([
+    ['production', undefined, { instanceSize: 'db.r6g.large', multiAz: true }],
+    ['staging', undefined, { instanceSize: 'db.t4g.micro', multiAz: false }],
+    ['staging', 'production', { instanceSize: 'db.r6g.large', multiAz: true }]
+  ])(
+    '`$IsProd()` and `$IfProd()` on %s with the stage type %s give what was deployed',
+    (stage, stageType, expected) => {
+      const primaryInstance = { instanceSize: "$IfProd('db.r6g.large', 'db.t4g.micro')", multiAz: '$IsProd()' };
+      const config = configOf(
+        {
+          db: {
+            type: 'relational-database',
+            properties: { engine: { type: 'postgres', properties: { primaryInstance } } }
+          }
+        },
+        stageType ? { stageType } : undefined
+      );
+      const resolved = resolveKnownDirectives(config, { stage, region: 'eu-west-1', awsAccountId: '1' });
+      expect(findPricedDirectives(resolved)).toEqual([]);
+      expect(resolved.resources.db).toMatchObject({
+        properties: { engine: { properties: { primaryInstance: expected } } }
+      });
+    }
+  );
+
   test('other directives, and a directive inside a longer value, stay as written', () => {
     const config = configOf({
       api: { type: 'web-service', properties: { resources: { cpu: ARGS }, name: 'api-$Stage()' } }

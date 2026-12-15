@@ -359,6 +359,7 @@ export default defineConfig({ projectName: 'directive-project' }, () => ({
     for (const name of [
       'STAGE',
       'REGION',
+      'IS_PRODUCTION',
       'TABLE_NAME',
       'TABLE_ARN',
       'GATEWAY_URL',
@@ -369,6 +370,15 @@ export default defineConfig({ projectName: 'directive-project' }, () => ({
       expect(typescriptEnvironment[name]).toEqual(yamlEnvironment[name]);
     }
     expect(Object.keys(typescriptTemplate.Resources).sort()).toEqual(Object.keys(yamlTemplate.Resources).sort());
+    const stagingTemplate = await synthesizeFixture({
+      configPath: join(typescriptDir, 'stacktape.ts'),
+      workingDir: typescriptDir,
+      identity: { ...identity, stage: 'staging' }
+    });
+    expect([typescriptEnvironment, functionEnvironment(stagingTemplate, 'ApiFunction')]).toMatchObject([
+      { IS_PRODUCTION: true },
+      { IS_PRODUCTION: false }
+    ]);
     expect(typescriptEnvironment.FORMATTED_LITERAL).toEqual({
       'Fn::Sub': ['${sub0}-${sub1}', { sub0: `it's "ready"`, sub1: 0 }]
     });
@@ -487,6 +497,94 @@ ${properties}`);
     expect(error.message).toContain('ResourceParam');
     expect((error.hints ?? []).join('\n')).toContain('$CfFormat');
   });
+
+  test('$IsProd and $IfProd keep value types and read only the chosen argument', async () => {
+    const dir = await fixtureWithConfig(
+      functionWith(`      memory: $IfProd(2048, 256)
+      logging:
+        disabled: $IsProd()
+        retentionDays: $IfProd($File('./data/settings.json').nested, $File('./data/small.json').nested).retention
+      environment:
+        - name: SIZE
+          value: $IfProd('db.r6g.large', "it's (small), ok")
+        - name: NESTED
+          value: $Format('{}-{}', $IfProd($Stage(), 'other'), $IsProd())
+        - name: TABLE
+          value: $IfProd($ResourceParam('records', 'name'), $Region())
+        - name: URL
+          value: $CfFormat('{}/{}', $IfProd($ResourceParam('records', 'name'), 'none'), $IfProd(1, $IfProd(2, 3)))`)
+    );
+    const memoryOf = (template: CloudFormationTemplate) =>
+      (template.Resources.ApiFunction as { Properties: { MemorySize: unknown } }).Properties.MemorySize;
+
+    const production = await synthesizeYaml('prod-eu', dir);
+    expect(memoryOf(production)).toBe(2048);
+    expect(production.Resources.ApiLogGroup).toBeUndefined();
+    expect(functionEnvironment(production, 'ApiFunction')).toMatchObject({
+      SIZE: 'db.r6g.large',
+      NESTED: 'prod-eu-true',
+      TABLE: { Ref: 'RecordsGlobalTable' },
+      URL: { 'Fn::Sub': ['${sub0}/${sub1}', { sub0: { Ref: 'RecordsGlobalTable' }, sub1: 1 }] }
+    });
+
+    // Production never noticed that the file for other stages is missing.
+    const error = await captureError(() => synthesizeYaml('staging', dir));
+    expect(error.message).toContain('small.json');
+    await writeFile(join(dir, 'data', 'small.json'), '{ "nested": { "retention": 3 } }');
+    const staging = await synthesizeYaml('staging', dir);
+    expect(memoryOf(staging)).toBe(256);
+    expect(staging.Resources.ApiLogGroup).toMatchObject({ Properties: { RetentionInDays: 3 } });
+    expect(functionEnvironment(staging, 'ApiFunction')).toMatchObject({
+      SIZE: "it's (small), ok",
+      NESTED: 'other-false',
+      TABLE: 'us-east-1',
+      URL: { 'Fn::Sub': ['${sub0}/${sub1}', { sub0: 'none', sub1: 3 }] }
+    });
+  });
+
+  test.each([
+    ['production', undefined, 'yes'],
+    ['pre-prod', undefined, 'no'],
+    ['acme', undefined, 'no'],
+    ['acme', 'production', 'yes'],
+    ['production', 'non-production', 'no'],
+    // Only a type written out counts.
+    ['production', "$Format('non-{}', 'production')", 'yes']
+  ])('stage %s with the stage type %s: $IfProd says %s', async (stage, stageType, expected) => {
+    const stackConfig = stageType ? `stackConfig:\n  stageType: ${stageType}\n` : '';
+    const dir = await fixtureWithConfig(
+      stackConfig +
+        functionWith(`      environment:
+        - name: PRODUCTION
+          value: $IfProd('yes', 'no')`)
+    );
+    expect(functionEnvironment(await synthesizeYaml(stage, dir), 'ApiFunction').PRODUCTION).toBe(expected);
+  });
+
+  test('a $Secret in $IfProd is looked up only on the stage that uses it', async () => {
+    const dir = await fixtureWithConfig(
+      functionWith(`      environment:
+        - name: KEY
+          value: $IfProd($Secret('live-key'), 'test-key')`)
+    );
+    expect(functionEnvironment(await synthesizeYaml('dev', dir), 'ApiFunction').KEY).toBe('test-key');
+    const error = await captureError(() => synthesizeYaml('production', dir));
+    expect(error.message).toContain("$Secret('live-key')");
+  });
+
+  test.each(["$IfProd('only')", "$IfProd('a', 'b', 'c')", "$IfProd('a', 'b').size", "$Format('{}', $IfProd('a'))"])(
+    'a malformed %s says what it needs',
+    async (value) => {
+      const dir = await fixtureWithConfig(
+        functionWith(`      environment:
+        - name: X
+          value: ${value}`)
+      );
+      const error = await captureError(() => synthesizeYaml('production', dir));
+      expect(error.code).toBe('DIRECTIVE_IF_PROD_INVALID');
+      expect(error.message).toContain('needs two arguments');
+    }
+  );
 
   test('a TypeScript config importing a package that is not installed names the package', async () => {
     const dir = await fixtureWithConfig('projectName: directive-project\nresources: {}\n');
