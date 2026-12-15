@@ -1,0 +1,98 @@
+.share {
+  display: grid;
+  gap: 0.875rem;
+  min-inline-size: 0;
+}
+
+:is(.ig-sheet, .cs-panel__body:not(.cs-panel__body--padded)) .share {
+  padding: 0.875rem 0.75rem;
+}
+
+.share__total {
+  margin: 0;
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.share__bar {
+  display: flex;
+  gap: 2px;
+  block-size: 2rem;
+}
+
+.share__bar i {
+  flex: 1 1 0;
+  min-inline-size: 3px;
+  background: var(--chart-lit), var(--mark);
+  box-shadow:
+    var(--chart-edge),
+    0 3px 8px rgb(0 0 0 / 45%);
+}
+
+.share__parts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share__parts--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.share__parts--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.share__parts li {
+  display: grid;
+  grid-template-columns: 0.625rem minmax(0, 1fr);
+  gap: 0 0.5rem;
+  align-content: start;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.share__parts li::before {
+  content: none;
+}
+
+.share__parts i {
+  block-size: 0.625rem;
+  margin-block-start: 0.25rem;
+  background: var(--chart-lit), var(--mark);
+}
+
+.share__parts :is(b, strong, span) {
+  grid-column: 2;
+}
+
+.share__parts b {
+  color: var(--ig-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.share__parts strong {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.share__parts span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+@container ig (max-width: 34rem) {
+  .share__parts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -33,12 +33,11 @@ const stack = `${project}-${stage}`;
       <Sheet title="stacktape.ts" mono>
         <Code
           lines={[
-            'defineConfig(() => ({',
-            '  resources: {',
-            '    api: new WebService(…),',
-            '    mainDb: new RelationalDatabase(…)',
-            '  }',
-            '}));'
+            'const mainDb = new RelationalDatabase(…);',
+            'const api = new WebService({',
+            '  packaging: …,',
+            '  connectTo: [mainDb]',
+            '});'
           ]}
         />
       </Sheet>

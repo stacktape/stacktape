@@ -18,19 +18,18 @@ import Sheet from './kit/Sheet.astro';
 ---
 
 <Figure
-  label="The web service api lists connectTo: ['mainDb', 'uploads']. Stacktape adds an IAM policy to api's role that lets it read, write, list and delete in the uploads bucket, a security group rule that lets api reach the mainDb database in the VPC, and environment variables such as STP_MAIN_DB_CONNECTION_STRING and STP_UPLOADS_NAME."
+  label="The web service api lists connectTo: [mainDb, uploads]. Stacktape adds an IAM policy to api's role that lets it read, write, list and delete in the uploads bucket, a security group rule that lets api reach the mainDb database in the VPC, and environment variables such as STP_MAIN_DB_CONNECTION_STRING and STP_UPLOADS_NAME."
 >
   <Flow align="stretch">
     <Sheet title="stacktape.ts" mono class="connect__config">
       <Code
         lines={[
-          'api: new WebService({',
-          '  …',
-          '  connectTo: [',
-          { text: "    'mainDb',", kind: 'on' },
-          { text: "    'uploads'", kind: 'on' },
-          '  ]',
-          '})'
+          'const mainDb = new RelationalDatabase(…);',
+          'const uploads = new Bucket();',
+          'const api = new WebService({',
+          '  packaging: …,',
+          { text: '  connectTo: [mainDb, uploads]', kind: 'on' },
+          '});'
         ]}
       />
     </Sheet>

@@ -1,131 +1,36 @@
 ---
-import Figure from './kit/Figure.astro';
-import Grid from './kit/Grid.astro';
-import Sheet from './kit/Sheet.astro';
+import Compare from './kit/Compare.astro';
 
 /*
- * The three engine families of `relational-database`, drawn by what runs and where the data lives: standard RDS is one
- * fixed instance on its own gp3 volume, with an optional Multi-AZ standby (`databases/utils.ts`: `StorageType: 'gp3'`);
- * Aurora is a writer and optional read replicas over one cluster storage that AWS copies across three Availability
- * Zones; Aurora Serverless v2 is the same storage with capacity that scales between `minCapacity` (default 0) and
- * `maxCapacity` (default 10) ACUs and pauses when idle at 0 (`databases/utils.ts`, the page's "Aurora Serverless v2"
- * section: about 5 minutes after the last connection, ~15 s to resume).
+ * The three engine families of `relational-database`, by what decides between them. From the page's engine table and its
+ * "Aurora Serverless v2" section (0 to 10 ACUs by default, pauses about 5 minutes after the last connection, about 15
+ * seconds to resume), and `databases/utils.ts` for the storage.
  */
 ---
 
-<Figure
-  label="Standard RDS runs one fixed-size instance on its own storage volume, with an optional standby in a second Availability Zone. Aurora runs a writer and read replicas over one cluster storage copied across three Availability Zones. Aurora Serverless v2 uses the same storage, scales between 0 and 10 ACUs by default and pauses when idle."
->
-  <Grid columns={3} class="engines">
-    <Sheet title="RDS">
-      <div class="engines__body">
-        <p class="engines__nodes">
-          <span class="engines__node">Primary</span>
-          <span class="engines__node engines__node--quiet">Standby</span>
-        </p>
-        <p class="engines__note">Standby in a second zone with Multi-AZ (optional, doubles the cost)</p>
-        <p class="engines__disk">Its own gp3 volume</p>
-      </div>
-    </Sheet>
-    <Sheet title="Aurora">
-      <div class="engines__body">
-        <p class="engines__nodes">
-          <span class="engines__node">Writer</span>
-          <span class="engines__node engines__node--quiet">Reader</span>
-          <span class="engines__node engines__node--quiet">Reader</span>
-        </p>
-        <p class="engines__note">Read replicas are optional and read the same data</p>
-        <p class="engines__disk">Cluster storage <span>copied across 3 zones</span></p>
-      </div>
-    </Sheet>
-    <Sheet title="Aurora Serverless v2" tone="on">
-      <div class="engines__body">
-        <p class="engines__gauge" aria-hidden="true"><span></span></p>
-        <p class="engines__scale"><span>0 ACU</span><span>10 ACUs</span></p>
-        <p class="engines__note">Scales with traffic; at 0 it pauses about 5 min after the last connection</p>
-        <p class="engines__disk">Cluster storage <span>copied across 3 zones</span></p>
-      </div>
-    </Sheet>
-  </Grid>
-</Figure>
-
-<style>
-/* The three sheets stand as tall as each other, so their storage bands line up. */
-:global(.ig-grid.engines) {
-  align-items: stretch;
-}
-
-.engines__body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem;
-}
-
-.engines__body p {
-  margin: 0;
-}
-
-.engines__nodes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.engines__node {
-  padding: 0.375rem 0.5rem;
-  border: 1px solid var(--ig-faint);
-  background: var(--ig-inset);
-  color: var(--ig-text);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.engines__node--quiet {
-  border: 1px dashed var(--ig-sheet-line);
-  color: var(--ig-quiet);
-}
-
-.engines__note {
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-/* The storage under the compute: a band at the foot of each sheet. */
-.engines__disk {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 0.375rem;
-  margin-block-start: auto !important;
-  padding: 0.375rem 0.5rem;
-  border-block-start: 2px solid var(--ig-faint);
-  background: var(--ig-bar);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-}
-
-.engines__disk span {
-  color: var(--ig-quiet);
-}
-
-.engines__gauge {
-  block-size: 0.625rem;
-  background: rgb(255 255 255 / 6%);
-}
-
-/* Capacity at a moment: about a third of the default maximum. */
-.engines__gauge span {
-  display: block;
-  inline-size: 35%;
-  block-size: 100%;
-  background: var(--ig-teal);
-}
-
-.engines__scale {
-  display: flex;
-  justify-content: space-between;
-  color: var(--ig-faint);
-  font-size: 0.75rem;
-}
-</style>
+<Compare
+  label="Three engine families. Aurora Serverless v2, for most new projects: bills per hour of capacity used, pauses about 5 minutes after the last connection, its storage is copied across three zones. Standard RDS, for steady load or an engine Aurora does not offer: from about $12 a month, always on, a standby in a second zone with multiAz. Aurora, for high steady load: bills per instance, always on, a reader takes over when the writer fails."
+  facts={['Price', 'With no traffic', 'When a zone fails', 'Engines']}
+  options={[
+    {
+      name: 'Aurora Serverless v2',
+      type: 'relational-database',
+      on: true,
+      text: 'Most new projects. Capacity follows the load.',
+      facts: ['Per hour of capacity used', 'Pauses after 5 minutes, back in 15 s', 'Data is in 3 zones', 'PostgreSQL, MySQL']
+    },
+    {
+      name: 'Standard RDS',
+      type: 'relational-database',
+      text: 'Steady load, or an engine Aurora does not have.',
+      facts: ['From ~$12 a month', 'Runs and bills', 'A standby with multiAz', 'Also MariaDB, Oracle, SQL Server']
+    },
+    {
+      name: 'Aurora',
+      type: 'relational-database',
+      copies: 2,
+      text: 'High, steady load with readers.',
+      facts: ['Per instance', 'Runs and bills', 'A reader takes over', 'PostgreSQL, MySQL']
+    }
+  ]}
+/>

@@ -1,8 +1,8 @@
 ---
 import Button from './kit/console/Button.astro';
+import Setting from './kit/console/Setting.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import { Status } from './kit/console/Status';
 
 /*
  * The Sleeping stages tab of Savings: how many stages sleep now and what sleeping saved in the last 7 days, then a row
@@ -23,80 +23,22 @@ import { Status } from './kit/console/Status';
     tabs={['Suggestions', 'Sleeping stages', 'History']}
     tab="Sleeping stages"
   >
-    <p class="stages__summary">
+    <p class="cs-intro">
       <b>1</b> of <b>2</b> stages asleep at last report, <b>$38</b> estimated saving in the last 7 days
     </p>
-    <ul class="stages__list">
-      <li>
-        <Status tone="off" text="Asleep" />
-        <p><b>acme-shop / staging</b>Asleep 98 h in the last 7 days · about $27 estimated saving, at list prices</p>
-        <Button text="Wake" small />
-      </li>
-      <li>
-        <Status tone="ok" text="Awake" />
-        <p><b>acme-shop / pr-142</b>Asleep 41 h in the last 7 days · about $11 estimated saving, at list prices</p>
-        <Button text="Sleep now" small />
-      </li>
-    </ul>
+    <Setting
+      label="acme-shop / staging"
+      status={{ tone: 'off', text: 'Asleep' }}
+      detail="Asleep 98 h in the last 7 days · about $27 estimated saving, at list prices"
+    >
+      <Button text="Wake" />
+    </Setting>
+    <Setting
+      label="acme-shop / pr-142"
+      status={{ tone: 'ok', text: 'Awake' }}
+      detail="Asleep 41 h in the last 7 days · about $11 estimated saving, at list prices"
+    >
+      <Button text="Sleep now" />
+    </Setting>
   </ConsoleWindow>
 </Figure>
-
-<style>
-.stages__summary {
-  margin: 0;
-  padding: 0.75rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.stages__summary b {
-  color: var(--ig-text);
-  font-weight: 600;
-}
-
-.stages__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.stages__list li {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
-  align-items: center;
-  justify-items: start;
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0.625rem 0.75rem;
-  border-block-start: 1px solid var(--ig-hair);
-}
-
-.stages__list li::before,
-.stages__list li::marker {
-  content: none;
-}
-
-.stages__list p {
-  display: grid;
-  margin: 0;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.stages__list p b {
-  color: var(--ig-text);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-@container ig (max-width: 34rem) {
-  .stages__list li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .stages__list p {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-</style>

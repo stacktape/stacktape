@@ -4,6 +4,9 @@ A `LambdaFunction` deploys an AWS Lambda function triggered by HTTP requests, qu
 
 **Pricing:** AWS bills per request and per GB-second. `architecture: 'arm64'` is ~20% cheaper per GB-second than the default `x86_64`. `provisionedConcurrency` bills even while instances sit idle.
 
+At steady traffic a container costs less. For a 100 ms request with 1,024 MB, a function and the smallest web service cost the same at about 11 million requests a month:
+
+
 ## When to use
 
 Use a Lambda function for stateless, event-driven code that finishes within 30 minutes and does not need an always-on process:
@@ -14,6 +17,11 @@ Use a Lambda function for stateless, event-driven code that finishes within 30 m
 - **Pay-per-use workloads:** without provisioned concurrency, idle functions cost nothing for compute.
 
 ## When NOT to use
+
+Three questions settle most cases:
+
+
+Other needs that point away from a function:
 
 | Need | Use instead |
 |---|---|
@@ -463,6 +471,9 @@ export default defineConfig(() => {
 ```
 
 
+> Picture: Limits of a Lambda function. Timeout: up to 30 minutes, 20 seconds by default. Memory: up to 10,240 MB, 1,024 MB by default, with one vCPU for every 1,769 MB. Files in /tmp: up to 10,240 MB, 512 MB by default.
+
+
 - **`memory`:** `128` to `10,240` MB (default `1024` MB). CPU scales proportionally (`1,769` MB = 1 vCPU), so raising memory on CPU-bound code often lowers total cost.
 - **`architecture`:** `'x86_64'` (default) or `'arm64'` (AWS Graviton, ~20% cheaper per GB-second). `js-bundle` and `buildpack` build for the chosen architecture automatically.
 - **`storage`:** ephemeral `/tmp` size from `512` MB (default) to `10,240` MB. Files persist across warm invocations in the same environment, but Lambda can discard that environment at any time.
@@ -492,6 +503,9 @@ export default defineConfig(() => {
   };
 });
 ```
+
+
+Three instances stay warm, and never more than 25 run:
 
 
 ## Networking

@@ -28,16 +28,14 @@ const errorRate = [0.6, 0.4, 0.8, 0.5, 0.7, 0.4, 0.6, 0.9, 0.5, 2.4, 6.1, 8.3, 7
     <Fragment slot="before">
       <Sheet title="api" mono meta="Lambda function">
         <Code
-          lines={['alarms: [{', '  trigger: { … },', '  notificationChannels: [', "    { type: 'slack', … }", '  ]', '}]']}
+          lines={['alarms: [{', '  trigger: …,', '  notificationChannels: [', '    new SlackIntegration(…)', '  ]', '}]']}
         />
         <Rows rows={[{ name: 'A message in Slack', detail: 'A person reads it and decides what to do' }]} />
       </Sheet>
     </Fragment>
     <Fragment slot="after">
       <Sheet title="alarmHandler" mono meta="Lambda function" tone="on">
-        <Code
-          lines={['events: [{', "  type: 'cloudwatch-alarm',", '  properties: {', "    alarmName: 'api.alarms.0'", '  }', '}]']}
-        />
+        <Code lines={['events: [', '  new AlarmIntegration({', "    alarmName: 'api.alarms.0'", '  })', ']']} />
         <Rows
           rows={[
             { name: 'Your code runs', detail: 'Clears a cache, opens a ticket', status: { tone: 'busy', text: 'Invoked' } }

@@ -700,6 +700,20 @@ const cliCommandReferenceData = Object.fromEntries(
     ])
 );
 
+/** The parts of `apps/docs/src/components/infographics/kit` that a page can use without a picture file of its own. */
+const INFOGRAPHIC_PARTS = [
+  'Architecture',
+  'Bars',
+  'Compare',
+  'Decision',
+  'Limits',
+  'LineChart',
+  'Scale',
+  'Sequence',
+  'Share',
+  'Timeline'
+];
+
 const transformComponents = (body: string): string => {
   let result = body;
 
@@ -734,6 +748,14 @@ const transformComponents = (body: string): string => {
   // Infographics (`apps/docs/src/components/infographics`) only illustrate: the text around each one states its facts,
   // so the corpus leaves them out.
   result = result.replace(/^[ \t]*<[A-Z][A-Za-z0-9]*Picture\b[^>]*\/>[ \t]*$/gm, '');
+
+  // A chart or diagram written in the page itself says in its `label` what it shows.
+  for (const part of INFOGRAPHIC_PARTS)
+    result = replaceSelfClosingMdxComponent(result, part, (fullMatch, propsRaw) => {
+      const label = propStringValue(propsRaw, 'label');
+      if (!label) throw new Error(`${part} needs a label that says what it shows: ${fullMatch.slice(0, 120)}`);
+      return `\n\n> Picture: ${label}\n\n`;
+    });
 
   result = result.replace(/<ApiReference\s+definitionName="([^"]+)"\s*\/>/g, (_, definitionName) =>
     apiReferenceSummaryToMarkdown(definitionName)

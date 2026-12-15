@@ -1,0 +1,61 @@
+/*
+ * What the charts share: the series colours, the legend and the note. A mark is lit from above like the panels it
+ * stands on; text never wears a series colour, the mark beside it does.
+ */
+.ig {
+  --chart-teal: #2ba8a6;
+  --chart-orange: #d9822b;
+  --chart-blue: #5b82f5;
+  --chart-pink: #d4588c;
+  --chart-grey: #5f6c6c;
+  --chart-grid: rgb(255 255 255 / 7%);
+  --chart-lit: linear-gradient(180deg, rgb(255 255 255 / 17%), rgb(255 255 255 / 0%) 55%, rgb(0 0 0 / 13%));
+  --chart-edge: inset 0 1px 0 rgb(255 255 255 / 28%);
+}
+
+.ig .chart-teal {
+  --mark: var(--chart-teal);
+}
+
+.ig .chart-orange {
+  --mark: var(--chart-orange);
+}
+
+.ig .chart-blue {
+  --mark: var(--chart-blue);
+}
+
+.ig .chart-pink {
+  --mark: var(--chart-pink);
+}
+
+.ig .chart-grey {
+  --mark: var(--chart-grey);
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.125rem;
+  margin: 0;
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+
+.chart-legend i {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  background: var(--chart-lit), var(--mark);
+}
+
+.chart-note {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}

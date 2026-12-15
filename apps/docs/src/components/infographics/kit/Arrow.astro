@@ -71,7 +71,7 @@ const { label, note, mono = false, tone = 'teal', dashed = false, back = false }
   grid-row: 2;
   justify-self: stretch;
   block-size: 0;
-  border-block-start: 1.5px solid var(--ig-arrow-color);
+  border-block-start: 1.75px solid var(--ig-arrow-color);
 }
 
 .ig-arrow--dashed .ig-arrow__line {
@@ -92,6 +92,39 @@ const { label, note, mono = false, tone = 'teal', dashed = false, back = false }
 .ig-arrow--back .ig-arrow__line::after {
   inset-inline: -1px auto;
   clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+/* Light moves along the action the picture is about, as it does in the architecture drawing. */
+@media (prefers-reduced-motion: no-preference) {
+  .ig-arrow--teal .ig-arrow__line::before {
+    position: absolute;
+    inset: -2.125px 0.5rem auto 0;
+    block-size: 2.5px;
+    background: linear-gradient(#c9fbf8, #c9fbf8) 0 0 / 0.4375rem 100% no-repeat;
+    animation: ig-arrow-light 2.2s linear infinite;
+    content: '';
+  }
+
+  .ig-arrow--back .ig-arrow__line::before {
+    animation-direction: reverse;
+  }
+}
+
+@keyframes ig-arrow-light {
+  0% {
+    background-position: 0 0;
+    opacity: 0;
+  }
+
+  15%,
+  80% {
+    opacity: 0.9;
+  }
+
+  100% {
+    background-position: 100% 100%;
+    opacity: 0;
+  }
 }
 
 /* Down the column: the line stands up in the middle and the words go beside it, the label over the note. */
@@ -122,7 +155,14 @@ const { label, note, mono = false, tone = 'teal', dashed = false, back = false }
     block-size: auto;
     min-block-size: 2rem;
     border-block-start: 0;
-    border-inline-start: 1.5px solid var(--ig-arrow-color);
+    border-inline-start: 1.75px solid var(--ig-arrow-color);
+  }
+
+  :global(.ig-flow) > .ig-arrow .ig-arrow__line::before {
+    inset: 0 auto 0.5rem -2.125px;
+    inline-size: 2.5px;
+    block-size: auto;
+    background-size: 100% 0.4375rem;
   }
 
   :global(.ig-flow) > .ig-arrow--dashed .ig-arrow__line {

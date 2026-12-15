@@ -1,6 +1,7 @@
 ---
-import Bars from './kit/Bars.astro';
 import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
@@ -9,47 +10,54 @@ import Figure from './kit/Figure.astro';
  * the largest first, each with its share of the stage. Charges AWS could not tie to one resource (a NAT gateway's
  * data, for example) are "Other AWS costs". In most stages one or two always-on resources make most of the bill.
  *
- * The words are the Console's (`ProjectsPage/StageDetails/Costs.tsx` and `CostsAndUsagePage/CostSummary.tsx`). The
- * stage is the `production` stage of `acme-shop` from the AWS spend picture; its rows add up to its total.
+ * The words and columns are the Console's (`ProjectsPage/StageDetails/Costs.tsx` and
+ * `CostsAndUsagePage/CostSummary.tsx`). The stage is the `production` stage of `acme-shop` from the AWS spend picture;
+ * its rows add up to its total.
  */
+const TOTAL = 842.6;
+const costs = [
+  { name: 'mainDb', icon: 'relational-database', type: 'SQL database', usd: 498.3 },
+  { name: 'api', icon: 'web-service', type: 'Web service', usd: 211.7 },
+  { name: 'Not tied to one resource', type: 'Other AWS costs', usd: 122.75 },
+  { name: 'web', icon: 'hosting-bucket', type: 'Website', usd: 9.85 }
+];
+const columns = [
+  { label: 'Resource', width: 'minmax(0, 1.2fr)' },
+  { label: 'Type', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Share', width: '6.5rem', align: 'end', phoneWidth: '5rem' },
+  { label: 'So far', width: '4.5rem', align: 'end', phoneWidth: '4rem' }
+] as const;
+const rows = costs.map(({ name, icon, type, usd }) => [
+  { text: name, icon, strong: Boolean(icon), wrap: true },
+  type,
+  { share: usd / TOTAL },
+  { text: `$${usd.toFixed(2)}`, strong: true }
+]);
 ---
 
 <Figure
   label="The Costs tab of the acme-shop production stage: $842.60 so far in December, $2,009.28 at that pace. The relational database mainDb is 59% of it, the api web service 25%, other AWS costs 15% and the web hosting bucket 1%."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production']} tabs={PAGE_TABS.stage} tab="Costs">
-    <p class="stage-costs__total">
-      <span>December so far</span>
-      <b>$842.60</b>
-      <span>By Dec 31, at the pace through Dec 13: $2,009.28</span>
-    </p>
-    <Bars
-      bars={[
-        { label: 'mainDb', detail: 'Relational database · 59%', value: 498.3, text: '$498.30', on: true },
-        { label: 'api', detail: 'Web service · 25%', value: 211.7, text: '$211.70' },
-        { label: 'Other AWS costs', detail: 'Not tied to one resource · 15%', value: 122.75, text: '$122.75' },
-        { label: 'web', detail: 'Hosting bucket · 1%', value: 9.85, text: '$9.85' }
-      ]}
-    />
+  <ConsoleWindow crumbs={['acme-shop', 'production']} tabs={PAGE_TABS.stage} tab="Costs" open>
+    <Panel>
+      <div class="stage-costs__total">
+        <p>December so far</p>
+        <p class="stage-costs__sum"><b>$842.60</b></p>
+        <p>By Dec 31, at the pace through Dec 13: $2,009.28</p>
+      </div>
+      <Table columns={columns} rows={rows} />
+    </Panel>
   </ConsoleWindow>
 </Figure>
 
 <style>
 .stage-costs__total {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.75rem;
-  margin: 0;
-  padding: 0.875rem 0.75rem 0.25rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-block-end: 1px solid var(--cs-rule);
 }
 
-.stage-costs__total b {
-  color: var(--ig-text);
-  font-family: var(--brand-font-heading);
+.stage-costs__sum b {
   font-size: 1.25rem;
-  font-weight: 700;
+  line-height: 1.5;
 }
 </style>

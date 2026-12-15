@@ -1,0 +1,38 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { dollars, fargateTaskMonth, PRICES, PRICE_SOURCE } from './list-prices';
+
+/*
+ * What an API costs a month as its requests grow: a Lambda function (1,024 MB, 100 ms a request) against the smallest
+ * web service that stays up (0.5 vCPU, 1 GB, one task, the web service page's basic example). Both sit behind the same
+ * HTTP API, so its dollar per million requests is left out, and so is Lambda's free tier.
+ */
+const perMillion = 1_000_000 * (PRICES.lambdaRequest + 0.1 * PRICES.lambdaGbSecond);
+const service = fargateTaskMonth({ cpu: 0.5, memoryGb: 1 });
+const crossing = service / perMillion;
+const end = 20;
+---
+
+<LineChart
+  label={`What an API costs a month. A Lambda function costs ${dollars(perMillion * 5)} at 5 million requests and ${dollars(perMillion * end)} at 20 million. One container of a web service costs ${dollars(service)} at any of them. They cost the same at about ${Math.round(crossing)} million requests a month.`}
+  title="A function until the traffic is steady, then a container"
+  meta="Compute a month"
+  unit="$"
+  x={{
+    to: end,
+    title: 'Requests a month',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 5, label: '5 million' },
+      { at: 10, label: '10 million' },
+      { at: 15, label: '15 million' },
+      { at: 20, label: '20 million' }
+    ]
+  }}
+  marks={[{ at: crossing, label: `The same at ${Math.round(crossing)} million` }]}
+  series={[
+    { name: 'Lambda function', points: [[0, 0], [end, perMillion * end]], text: `${dollars(perMillion * end)} a month` },
+    { name: 'Web service', points: [[0, service], [end, service]], text: `${dollars(service)} a month`, color: 'grey' }
+  ]}
+  source={`Function: 1,024 MB, 100 ms a request, no free tier. Web service: one task, 0.5 vCPU, 1 GB. ${PRICE_SOURCE}`}
+/>

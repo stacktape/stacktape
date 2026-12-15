@@ -1,9 +1,11 @@
 ---
+import Button from './kit/console/Button.astro';
+import { Facts } from './kit/console/Facts';
+import Panel from './kit/console/Panel.astro';
+import { Status } from './kit/console/Status';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
-import { Status } from './kit/console/Status';
 import type { Row } from './kit/types';
 
 /*
@@ -25,13 +27,13 @@ const tabsByType = {
   'nextjs-web': ['Overview', 'Logs', 'Metrics', 'CDN', 'Settings', 'Outputs', 'AWS']
 };
 
-const serving: Row[] = [
-  { name: 'Your domain', detail: 'www.acme-shop.com' },
-  { name: 'CloudFront address', detail: 'd2x8k4q1v7example.cloudfront.net' }
+const serving = [
+  { label: 'Your domain', value: 'www.acme-shop.com' },
+  { label: 'CloudFront address', value: 'd2x8k4q1v7example.cloudfront.net' }
 ];
 
 const clears: Row[] = [
-  { name: '/pricing, /blog/*', mono: true, value: 'just now', status: { tone: 'busy', text: 'Clearing' } },
+  { name: '/pricing, /blog/*', value: 'just now', status: { tone: 'busy', text: 'Clearing' } },
   { name: 'Everything', value: 'yesterday', status: { tone: 'ok', text: 'Cleared' } }
 ];
 ---
@@ -39,49 +41,17 @@ const clears: Row[] = [
 <Figure
   label={`The CDN tab of the ${type} resource ${name} in the Stacktape Console. The Serving panel says the CDN is up to date, lists the custom domain and the CloudFront address, and has a Clear cache button. Recent cache clears lists one clear of two paths in progress and one of everything that finished.`}
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', name]} tabs={tabsByType[type]} tab="CDN">
-    <div class="cdn__page">
-      <Sheet title="Serving" meta="Clear cache" class="cdn__serving">
-        <p class="cdn__state">
-          <Status tone="ok" text="Up to date" />
-          Every edge location has its latest settings. Cached files stay until they expire or you clear them.
-        </p>
-        <Rows rows={serving} />
-      </Sheet>
-      <Sheet title="Recent cache clears">
-        <Rows rows={clears} />
-      </Sheet>
-    </div>
+  <ConsoleWindow crumbs={['acme-shop', 'production', name]} tabs={tabsByType[type]} tab="CDN" open>
+    <Panel title="Serving">
+      <Button slot="actions" text="Clear cache" />
+      <p class="cs-intro">
+        <Status tone="ok" text="Up to date" />
+        Every edge location has its latest settings. Cached files stay until they expire or you clear them.
+      </p>
+      <Facts facts={serving} />
+    </Panel>
+    <Panel title="Recent cache clears">
+      <Rows rows={clears} />
+    </Panel>
   </ConsoleWindow>
 </Figure>
-
-<style>
-.cdn__page {
-  display: grid;
-  gap: 0.75rem;
-  padding: 0.75rem;
-}
-
-/* The panel's action: the bar's quiet text drawn as the Console's secondary button. */
-:global(.cdn__serving .ig-sheet__bar) {
-  align-items: center;
-}
-
-:global(.cdn__serving .ig-sheet__bar > span) {
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-text);
-  font-weight: 500;
-}
-
-.cdn__state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.5rem;
-  margin: 0;
-  padding: 0.625rem 0.75rem 0.25rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-</style>

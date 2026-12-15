@@ -1,13 +1,18 @@
 ---
+import { LuClock } from 'react-icons/lu';
+import Field from './kit/console/Field.astro';
+import { LogLines } from './kit/console/LogLines';
 import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
 /*
  * A resource's Logs tab in the Console: the resource's tabs (a container service's, `StageDetails/Overview/
- * resource-tabs.ts`, the first five), the toolbar with History and Live tail (`components/Logs/LogModes.tsx`), the
- * search field with its placeholder (`components/Logs/LogsView.tsx`) and the time range (`components/Observability/
- * time-range.ts`), then the CloudWatch events of the `api` web service, newest last.
+ * resource-tabs.ts`), the toolbar with History and Live tail (`components/Logs/LogModes.tsx`), the search field
+ * (`components/Logs/LogsView.tsx`) and the time range (`components/Observability/time-range.ts`), then the CloudWatch
+ * events of the `api` web service, newest last.
  */
 type Props = {
   project?: string;
@@ -15,32 +20,26 @@ type Props = {
 };
 
 const { project = 'acme-shop', stage = 'dev' } = Astro.props;
-const events = [
-  { time: '14:02:11', text: 'GET /orders 200 in 12 ms' },
-  { time: '14:02:13', text: 'POST /orders 201 in 48 ms' },
-  { time: '14:02:15', text: "TypeError: Cannot read properties of undefined (reading 'id')", css: 'resource-logs__error' },
-  { time: '14:02:20', text: 'GET /health 200 in 2 ms' }
-];
+const lines = [
+  { time: '14:02:11.204', level: 'info', text: 'GET /orders 200 in 12 ms' },
+  { time: '14:02:13.871', level: 'info', text: 'POST /orders 201 in 48 ms' },
+  { time: '14:02:15.336', level: 'error', text: "TypeError: Cannot read properties of undefined (reading 'id')" },
+  { time: '14:02:20.018', level: 'info', text: 'GET /health 200 in 2 ms' }
+] as const;
 ---
 
 <Figure
   label={`The Logs tab of the api web service in the ${stage} stage of the Stacktape Console: History and Live tail, a search field and the last hour, over api's CloudWatch log events, one of them an error.`}
 >
-  <ConsoleWindow
-    crumbs={[project, stage, 'api']}
-    tabs={['Overview', 'Tasks', 'Logs', 'Metrics', 'Environment']}
-    tab="Logs"
-    tabs={PAGE_TABS.container}
-    tab="Logs"
-  >
-    <div class="resource-logs__bar">
-      <p class="resource-logs__modes"><b>History</b><span>Live tail</span></p>
-      <p class="resource-logs__search">Search logs, e.g. "exact phrase"</p>
-      <p class="resource-logs__range">Last 1 hour</p>
-    </div>
-    <div class="resource-logs__events">
-      {events.map((event) => <p class={event.css}><span>{event.time}</span><code>{event.text}</code></p>)}
-    </div>
+  <ConsoleWindow crumbs={[project, stage, 'api']} tabs={PAGE_TABS.container} tab="Logs" open>
+    <Panel>
+      <div class="resource-logs__bar">
+        <Segments items={['History', 'Live tail']} active="History" />
+        <Field kind="search" placeholder="Search logs" class="resource-logs__search" />
+        <p class="cs-field__box"><LuClock size={15} />Last 1 hour<i class="cs-caret"></i></p>
+      </div>
+      <LogLines lines={lines} requests={false} />
+    </Panel>
   </ConsoleWindow>
 </Figure>
 
@@ -48,81 +47,13 @@ const events = [
 .resource-logs__bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  font-size: 0.75rem;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
+  padding: 0.5rem;
+  border-block-end: 1px solid var(--cs-rule);
 }
 
-.resource-logs__bar p {
-  margin: 0;
-}
-
-.resource-logs__modes {
-  display: flex;
-  border: 1px solid var(--ig-sheet-line);
-}
-
-.resource-logs__modes :is(b, span) {
-  padding: 0.25rem 0.625rem;
-  color: var(--ig-quiet);
-  font-weight: 500;
-}
-
-.resource-logs__modes b {
-  background: rgb(255 255 255 / 8%);
-  color: var(--ig-text);
-}
-
-.resource-logs__search {
-  flex: 1 1 12rem;
-  padding: 0.25rem 0.625rem;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-inset);
-  color: var(--ig-faint);
-}
-
-.resource-logs__range {
-  padding: 0.25rem 0.625rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-soft);
-}
-
-.resource-logs__events {
-  padding-block: 0.375rem 0.625rem;
-  border-block-start: 1px solid var(--ig-hair);
-  background: var(--ig-inset);
-  font-family: var(--brand-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.7;
-}
-
-.resource-logs__events p {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 1rem;
-  margin: 0;
-  padding-inline: 0.75rem;
-}
-
-.resource-logs__events span {
-  color: var(--ig-faint);
-}
-
-.resource-logs__events code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ig-soft);
-  font: inherit;
-  overflow-wrap: anywhere;
-}
-
-.resource-logs__events .resource-logs__error {
-  background: var(--ig-red-ground);
-}
-
-.resource-logs__error code {
-  color: color-mix(in srgb, var(--ig-red), white 30%);
+.resource-logs__bar > :global(.resource-logs__search) {
+  flex: 1 1 9rem;
 }
 </style>

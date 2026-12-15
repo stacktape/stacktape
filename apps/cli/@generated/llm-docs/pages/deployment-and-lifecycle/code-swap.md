@@ -33,6 +33,9 @@ export default defineConfig(() => {
 ```
 
 
+In Stacktape's public deploy benchmarks, a code change to a Node.js service answers requests after about 4 seconds:
+
+
 Deploy as usual (`stacktape deploy --stage production --region eu-west-1`). The first deploy installs the task supervisor using a normal image rollout; later code-only changes can swap inside the same tasks. The CLI prints whether it swapped code or fell back to an image deploy and why.
 
 

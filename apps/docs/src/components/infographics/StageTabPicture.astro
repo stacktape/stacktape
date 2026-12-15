@@ -1,5 +1,6 @@
 ---
 import type { StacktapeConfig } from '@stacktape/config';
+import type { ComponentProps } from 'astro/types';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Isometric from './kit/Isometric.astro';
@@ -63,6 +64,22 @@ const stage = {
     }
   }
 } as unknown as StacktapeConfig;
+// The same stack for a phone, where the Console's drawing has no room.
+const phone = {
+  zones: [{ id: 'vpc', kind: 'vpc', name: 'VPC' }],
+  nodes: [
+    { id: 'gateway', type: 'http-api-gateway', name: 'api GW', detail: 'HTTP API' },
+    { id: 'api', in: 'vpc', type: 'web-service', name: 'api', mono: true, detail: 'Web service' },
+    { id: 'mainDb', in: 'vpc', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Postgres database' },
+    { id: 'uploads', type: 'bucket', name: 'uploads', mono: true, detail: 'Bucket' }
+  ],
+  links: [
+    { from: 'gateway', to: 'api' },
+    { from: 'api', to: 'mainDb' },
+    { from: 'api', to: 'uploads' }
+  ],
+  room: 270
+} satisfies ComponentProps<typeof Isometric>['phone'];
 const labels = {
   diagram:
     'The Diagram tab of the production stage in the Stacktape Console: the web service api, connected to the Postgres database mainDb and the bucket uploads, behind the HTTP API and inside the VPC that Stacktape adds.',
@@ -72,7 +89,7 @@ const labels = {
 ---
 
 <Figure label={labels[tab]}>
-  <ConsoleWindow crumbs={crumbs} title={title} tabs={TAB_NAMES[tab]} tab={active}>
+  <ConsoleWindow crumbs={crumbs} title={title} tabs={TAB_NAMES[tab]} tab={active} bare={isDiagram}>
     <p class="restab__head" hidden={!isAws}><span>Name</span><span>Status</span></p>
     <p class="restab__head" hidden={tab !== 'outputs'}><span>Reference in your config, output and value</span></p>
     <div hidden={!isAws}><Rows rows={opened} /></div>
@@ -90,6 +107,7 @@ const labels = {
         label="api, mainDb and uploads"
         infrastructure
         resourceTitles={{ api: 'Web service', mainDb: 'Postgres database', uploads: 'Bucket' }}
+        phone={phone}
       />
     </div>
   </ConsoleWindow>

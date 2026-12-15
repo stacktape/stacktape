@@ -24,11 +24,11 @@ const stages = [
   { text: 'pr-142', dot: 'busy' }
 ] as const;
 const columns = [
-  { label: 'Resource', width: 'minmax(0, 1fr)' },
-  { label: 'Status', width: '7.5rem', phoneWidth: 'minmax(0, 1fr)' },
-  { label: 'Type or trigger', width: 'minmax(0, 1.15fr)', wide: true },
-  { label: 'Requests', width: '4rem', align: 'end', wide: true },
-  { label: 'This month', width: '4.75rem', align: 'end', wide: true }
+  { label: 'Resource', width: 'minmax(5.75rem, 1fr)' },
+  { label: 'Status', width: '7rem', phoneWidth: 'minmax(0, 1fr)' },
+  { label: 'Type', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Requests', width: '3.75rem', align: 'end', wide: true },
+  { label: 'This month', width: '4.5rem', align: 'end', wide: true }
 ] as const;
 const rows = [
   [{ icon: 'web-service', text: 'api', strong: true }, { status: { tone: 'ok', text: '2 of 2 running' } }, 'Web service', '130K', '$21.40'],
@@ -66,7 +66,7 @@ const rows = [
     </Panel>
     <Panel title="Resources" note="Traffic from the last 24 hours">
       <u slot="actions" class="stage__link">Open diagram</u>
-      <Table columns={columns} rows={rows} opens />
+      <Table columns={columns} rows={rows} />
     </Panel>
   </ConsoleWindow>
 </Figure>

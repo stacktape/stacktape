@@ -617,6 +617,9 @@ These **consumer** resources accept `connectTo`:
 
 ## VPC and networking
 
+Containers and databases stand in the VPC's public subnets, where security groups decide who may connect. A function that joins the VPC stands in the private subnets and reaches the internet through a NAT:
+
+
 For [relational databases](/resources/databases/relational-database) and [Redis caches](/resources/databases/redis), `accessibilityMode: scoping-workloads-in-vpc` limits access to the workloads that list the target in `connectTo` and any other sources you explicitly allow. Workloads connecting to VPC-only databases or Redis must run in the same VPC; see [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), and [relational database](/resources/databases/relational-database) for VPC placement options.
 
 
@@ -662,6 +665,9 @@ export default defineConfig(() => {
 | Throughput | 5 Gbps burst on `t4g.nano` (pick a larger `instanceSize` for sustained load) | Same, per zone | Up to 100 Gbps |
 | Instance failure | AWS replaces it (~3 min outage) | Fails over to another zone within ~1 min, then back once healthy (open connections reset) | AWS-managed, no visible impact |
 | Updates | Replaced on new Amazon Linux image or `instanceSize` (~3 min outage) | One zone at a time (~1 min failover per zone) | None needed |
+
+A gateway costs about six times as much as two NAT instances, and it charges for every gigabyte:
+
 
 - Use `ec2` for dev stages, `ha-ec2` for most production stacks, and `gateway` for high sustained throughput or zero-failover requirements.
 - You can switch NAT types on a deployed stack without replacing the VPC: the old NAT serves until the new one is ready, only open connections reset, and the outbound Elastic IPs change (update any external allowlists).

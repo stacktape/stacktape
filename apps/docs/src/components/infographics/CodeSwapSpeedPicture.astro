@@ -1,0 +1,15 @@
+---
+import Bars from './kit/Bars.astro';
+import { BENCHMARK_SOURCE, containerDeploy } from './deploy-benchmarks';
+
+/* One code change to a Node.js container service, until the new code serves: the public deploy benchmarks. */
+---
+
+<Bars
+  label="Seconds from starting a deploy until the changed code of a Node.js container service answers, median of 10 runs. Stacktape with code swap 4.1, Heroku 26.6, AWS CDK hotswap 44.5, SST 54.5, AWS CDK 63."
+  title="One code change to a Node.js service"
+  meta="Seconds until the new code answers"
+  unit="s"
+  bars={containerDeploy}
+  source={BENCHMARK_SOURCE}
+/>

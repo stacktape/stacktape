@@ -6,9 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 /*
  * The isometric diagram the init wizard and the Console draw, rendered once at build time for a docs picture. Only the
  * diagram's SVG is kept, so the page ships no script for it, and every name in it is real text.
- *
- * A picture draws it twice, at two text sizes, and shows one of them by its width (`Isometric.astro`): a phone shows
- * the picture at about two thirds of its size, so its copy has larger names.
+ * A phone gets the kit's architecture drawing in its place (`Isometric.astro`).
  */
 
 /** The diagram's canvas: the first `<svg>` and everything up to its own closing tag. */
@@ -47,7 +45,8 @@ export const drawIsometric = (
       createElement(IsometricDiagram, {
         config,
         ariaLabel: label,
-        animateConnectors: false,
+        // Light moves along the links; `Figure` stops it for readers who ask for less motion.
+        animateConnectors: true,
         hint: '',
         framePadding: 10,
         layerChoices: infrastructure ? ['infrastructure'] : [],

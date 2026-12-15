@@ -1,0 +1,20 @@
+---
+import './charts/chart.css';
+import './parts/decision.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import Framed from './Framed.astro';
+import { Decision, type DecisionProps } from './parts/Decision';
+
+/*
+ * Which one to choose: up to five yes-or-no questions about the reader's own app. A yes leads to the answer, a no to the
+ * next question, and whoever says no to everything gets `otherwise`. Put the question that rules out the most first, and
+ * make `otherwise` the choice most readers should make. Names link to their pages through `href`.
+ */
+type Props = DecisionProps & FrameProps;
+
+const { questions, otherwise, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)} readable>
+  <Decision questions={questions} otherwise={otherwise} note={note} />
+</Framed>
