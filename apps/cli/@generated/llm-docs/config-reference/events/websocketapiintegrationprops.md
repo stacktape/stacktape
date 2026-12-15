@@ -3,6 +3,8 @@
 ## TypeScript definition
 
 ```typescript
+import type { WebSocketIamAuthorizer, WebSocketLambdaAuthorizer } from 'stacktape';
+
 type WebSocketApiIntegrationProps = {
   /** Route key handled by this function, for example `sendMessage`, `$connect`, or `$default`. */
   routeKey: string;
@@ -16,8 +18,8 @@ type WebSocketApiIntegrationProps = {
 
 /** Union choices used by the properties above. */
 type WebSocketApiIntegrationAuthorizer =
-  | "aws-iam"
-  | "lambda";
+  | WebSocketIamAuthorizer
+  | WebSocketLambdaAuthorizer;
 ```
 
 ## Property: `routeKey`
@@ -45,8 +47,8 @@ Authorizers are supported only on the `$connect` route. Existing connections are
 messages. Use `aws-iam` for SigV4 clients or a Lambda function for application-specific authentication.
 
 Choices:
-- `aws-iam`
-- `lambda`. Properties: `functionName: string`, `identitySources?: Array<string>`.
+- `aws-iam` (`WebSocketIamAuthorizer`)
+- `lambda` (`WebSocketLambdaAuthorizer`). Properties: `functionName: string`, `identitySources?: Array<string>`.
 
 ## Property: `returnResponse`
 
@@ -59,3 +61,6 @@ Send the Lambda handler's returned `body` directly back to the client that invok
 Keep this disabled for lifecycle routes, one-way events, broadcasts, and replies sent through the API Gateway
 Management API. Enable it on `$default` or a custom message route for simple request-response interactions where
 the handler should answer only the calling connection.
+
+For example, a `getStatus` route can return a body of `{ "status": "ready" }` so the requesting client receives
+that JSON as the response message.

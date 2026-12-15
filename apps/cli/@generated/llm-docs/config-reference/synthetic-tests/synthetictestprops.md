@@ -55,34 +55,8 @@ run's results.
 so runs are faster and cheaper.
 
 Choices:
-- `browser` (`SyntheticBrowserTest`). Properties: `scriptPath: string`.
-- `api` (`SyntheticApiTest`). Properties: `scriptPath: string`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } }
-  });
-  return { resources: { checkoutFlow } };
-});
-```
+- `browser` (`SyntheticBrowserTest`) — Run a Playwright script in a real browser.. Properties: `scriptPath: string`.
+- `api` (`SyntheticApiTest`) — Run a script that makes HTTP calls, without a browser.. Properties: `scriptPath: string`.
 
 ## Property: `environment`
 
@@ -94,41 +68,6 @@ Environment variables available to the test script.
 Available via `process.env` in the script. Values are limited to 4 KB in total and are not
 encrypted — put secrets in [Stacktape secrets](https://docs.stacktape.com/configuration/secrets/)
 and reference them with `$Secret()` instead of pasting them here.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      environment:
-        - name: BASE_URL
-          value: https://app.example.com
-        - name: TEST_USER_PASSWORD
-          value: $Secret('synthetic-test-user', 'password')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-    environment: [
-      { name: 'BASE_URL', value: 'https://app.example.com' },
-      { name: 'TEST_USER_PASSWORD', value: "$Secret('synthetic-test-user', 'password')" }
-    ]
-  });
-  return { resources: { checkoutFlow } };
-});
-```
 
 ## Property: `memory`
 
@@ -153,44 +92,13 @@ Accepts the same channels as alarms and uptime checks: inline `slack`, `ms-teams
 Stacktape Console. Without a channel, failures are still visible in the Console.
 
 Choices:
-- `slack` (`SlackIntegration`). Properties: `conversationId: string`, `accessToken: string`.
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `ms-teams` (`MsTeamsIntegration`). Properties: `webhookUrl: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `discord` (`DiscordIntegration`). Properties: `webhookUrl: string`.
-- `webhook` (`WebhookIntegration`). Properties: `url: string`, `secret?: string`, `headers?: unknown`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: on-call-slack
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-    notificationChannels: [{ type: 'console-channel', properties: { channelName: 'on-call-slack' } }]
-  });
-  return { resources: { checkoutFlow } };
-});
-```
+- `slack` (`SlackIntegration`) — Notify a Slack channel with the bot token of your own Slack app.. Properties: `conversationId: string`, `accessToken: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `ms-teams` (`MsTeamsIntegration`) — Notify a Microsoft Teams channel through an incoming webhook.. Properties: `webhookUrl: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `discord` (`DiscordIntegration`) — Notify a Discord channel through a webhook.. Properties: `webhookUrl: string`.
+- `webhook` (`WebhookIntegration`) — Send the notification to your own URL as an HTTP POST request.. Properties: `url: string`, `secret?: string`, `headers?: unknown`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ## Property: `retentionDays`
 
@@ -221,34 +129,6 @@ Cost scales with frequency: CloudWatch Synthetics charges ~$0.0012 per run, so a
 at `rate(5 minutes)` costs about $11/month in run charges plus a few dollars of Lambda and
 storage — budget roughly $15–20/month. An `api` test runs shorter and lands closer to
 $11–13/month. Slower schedules cost proportionally less.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  checkoutFlow:
-    type: synthetic-test
-    properties:
-      test:
-        type: browser
-        properties:
-          scriptPath: ./e2e/checkout.canary.ts
-      scheduleRate: rate(15 minutes)
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { SyntheticTest, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const checkoutFlow = new SyntheticTest({
-    test: { type: 'browser', properties: { scriptPath: './e2e/checkout.canary.ts' } },
-    scheduleRate: 'rate(15 minutes)'
-  });
-  return { resources: { checkoutFlow } };
-});
-```
 
 ## Property: `timeoutSeconds`
 

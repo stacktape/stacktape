@@ -31,8 +31,8 @@ The authentication method for connecting to the Kafka cluster.
 `MTLS`: Authenticate using a client-side TLS certificate.
 
 Choices:
-- `KafkaSASLAuth` (`KafkaSASLAuth`). Properties: `authenticationSecretArn: string`.
-- `KafkaMTLSAuth` (`KafkaMTLSAuth`). Properties: `clientCertificate: string`, `serverRootCaCertificate?: string`.
+- `KafkaSASLAuth` (`KafkaSASLAuth`) — Authenticate to the Kafka cluster with a username and password.. Properties: `authenticationSecretArn: string`.
+- `KafkaMTLSAuth` (`KafkaMTLSAuth`) — Authenticate to the Kafka cluster with a client TLS certificate.. Properties: `clientCertificate: string`, `serverRootCaCertificate?: string`.
 
 ## Property: `bootstrapServers`
 

@@ -210,6 +210,8 @@ export const commandDiff = async () => {
   const replacedCount = resourceChanges.filter(({ action }) => action === 'replace').length;
   const updatedCount = resourceChanges.filter(({ action }) => action === 'update').length;
 
+  // The preview prints its own result below. Without closing the phase, the exit summary reports it as failed.
+  tui.finishPhase();
   await tui.stop();
 
   if (isAgentMode()) {

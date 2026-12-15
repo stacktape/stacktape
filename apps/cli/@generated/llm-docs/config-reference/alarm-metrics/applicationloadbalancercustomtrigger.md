@@ -1,5 +1,7 @@
 # ApplicationLoadBalancerCustomTrigger API Reference
 
+Triggers an alarm based on any Application Load Balancer CloudWatch metric.
+
 ## TypeScript definition
 
 ```typescript

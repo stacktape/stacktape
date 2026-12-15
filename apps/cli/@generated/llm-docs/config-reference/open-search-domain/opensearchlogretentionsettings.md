@@ -27,54 +27,6 @@ created, so use this for new resources or stages. */
 
 Disable this log type.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 2
-      storage:
-        size: 50
-      logging:
-        errorLogs:
-          retentionDays: 30
-        searchSlowLogs:
-          disabled: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 2
-    },
-    storage: {
-      size: 50
-    },
-    logging: {
-      errorLogs: {
-        retentionDays: 30
-      },
-      searchSlowLogs: {
-        disabled: true
-      }
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
-
 ## Property: `logClass`
 
 - Required: no
@@ -87,37 +39,6 @@ Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect 
 filters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is
 created, so use this for new resources or stages.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  archiveWorker:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/archive.ts
-      logging:
-        logClass: infrequent-access
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const archiveWorker = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/archive.ts' }),
-    logging: {
-      logClass: 'infrequent-access'
-    }
-  });
-  return { resources: { archiveWorker } };
-});
-```
-
 ## Property: `retentionDays`
 
 - Required: no
@@ -125,45 +46,5 @@ export default defineConfig(() => {
 
 Days to keep logs in CloudWatch before automatic deletion.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  searchEngine:
-    type: open-search-domain
-    properties:
-      version: '2.17'
-      clusterConfig:
-        instanceType: r6g.large.search
-        instanceCount: 2
-      storage:
-        size: 50
-      logging:
-        errorLogs:
-          retentionDays: 90
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { OpenSearchDomain, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const searchEngine = new OpenSearchDomain({
-    version: '2.17',
-    clusterConfig: {
-      instanceType: 'r6g.large.search',
-      instanceCount: 2
-    },
-    storage: {
-      size: 50
-    },
-    logging: {
-      errorLogs: {
-        retentionDays: 90
-      }
-    }
-  });
-  return { resources: { searchEngine } };
-});
-```
+When omitted, Stacktape retains `errorLogs` for 30 days and `searchSlowLogs` and `indexSlowLogs` for 5 days.
+The default depends on the containing log type and is applied during synthesis.

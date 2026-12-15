@@ -1,5 +1,7 @@
 # BodyContainsAssertion API Reference
 
+Require the response body to contain a text.
+
 ## TypeScript definition
 
 ```typescript

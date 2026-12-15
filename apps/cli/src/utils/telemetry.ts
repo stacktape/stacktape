@@ -1,4 +1,5 @@
 import type { StacktapeArgs, StacktapeCommand } from 'src/config/cli/types';
+import type { PageCrash } from 'src/init/server/page-crash';
 import { randomUUID } from 'node:crypto';
 import type { ProductAnalyticsEventMap } from '@stacktape/analytics/events';
 import { ANALYTICS_EVENTS, getCommonEventProperties } from '@stacktape/analytics/events';
@@ -23,6 +24,7 @@ import { getTimeZone, toAccountFreeTelemetryProperties } from '@utils/telemetry-
 import {
   detectCiProvider,
   getConfigResourceProperties,
+  getFailureProperties,
   getRunContextProperties,
   hasReportableErrorMessage,
   isInternalRun,
@@ -82,7 +84,9 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
               ? sanitizeExceptionTelemetryValue(restoreExecutableFramePaths(event.properties))
               : sanitizeTelemetryValue(event.properties)) as object),
             // Here rather than where events are built, so that no event can miss it.
-            ...(isInternalRun() ? { internal: true } : {})
+            ...(isInternalRun({ rememberedOnMachine: globalStateManager.persistedState?.internalMachine })
+              ? { internal: true }
+              : {})
           }
         } as typeof event)
       : null
@@ -221,9 +225,10 @@ export const reportTelemetryEvent = async ({
   outcome: string;
   /**
    * The failure the user saw. Its message is sent only for a signed-in user, masked like a crash report, and only for
-   * categories that do not quote the user's configuration, code or command output.
+   * categories that do not quote the user's configuration, code or command output. `thrown` is the error as it was
+   * thrown, which names the AWS error code, and `phase` the deployment phase it ended.
    */
-  error?: { category: string; message: string };
+  error?: { category: string; message: string; thrown?: unknown; phase?: string };
   args: StacktapeArgs;
   command: StacktapeCommand;
   invocationId: string;
@@ -241,6 +246,7 @@ export const reportTelemetryEvent = async ({
     ...(normalizedOutcome === 'error' && error
       ? {
           error_category: error.category,
+          ...getFailureProperties({ error: error.thrown, phase: error.phase }),
           ...(hasReportableErrorMessage(error.category)
             ? { error_message: toTelemetryErrorMessage(redactErrorTelemetryText(error.message)) }
             : {})
@@ -281,6 +287,68 @@ const registerErrorTrackingChunk = () => {
   const registry = globalThis as { _posthogChunkIds?: Record<string, string> };
   registry._posthogChunkIds ??= {};
   registry._posthogChunkIds[stack] = chunkId;
+};
+
+/**
+ * Reports a crash of the init wizard's page. Only code of ours runs there, so unlike the CLI's own exceptions the type
+ * and the places in our bundle are sent without an account too. The message can quote the user's project: it is sent
+ * for a signed-in user only, masked.
+ */
+export const reportInitPageCrash = async ({
+  type,
+  message,
+  frames,
+  screen,
+  stopped,
+  invocationId
+}: PageCrash & { invocationId: string }) => {
+  const mode = telemetryMode();
+  if (!posthogClient || mode === 'off') return;
+  const { distinctId, hasIdentifiedUser, groups } = getIdentity();
+  const isSignedIn = mode === 'signed-in';
+  await deliver(
+    (client) =>
+      client.capture({
+        distinctId,
+        event: '$exception',
+        properties: {
+          ...getCommonProperties(),
+          $exception_list: [
+            {
+              type,
+              value: isSignedIn && message ? message : `The init page crashed on "${screen}"`,
+              mechanism: { type: 'generic', handled: false, synthetic: false },
+              stacktrace: {
+                type: 'raw',
+                // PostHog groups by these. `custom` frames are taken as they are: the bundle keeps its function names.
+                frames: frames.map(({ functionName, file, line, column }) => ({
+                  platform: 'custom',
+                  lang: 'javascript',
+                  function: functionName,
+                  filename: `init-ui/${file}`,
+                  lineno: line,
+                  colno: column,
+                  in_app: true,
+                  resolved: true
+                }))
+              }
+            }
+          ],
+          $exception_level: 'error',
+          mechanism: 'init_page',
+          screen,
+          // The step could not be drawn; otherwise the page went on working.
+          page_stopped: stopped,
+          command: 'init',
+          invocation_id: isSignedIn ? invocationId : accountFreeInvocationId,
+          platform: process.platform,
+          ...(isSignedIn && groups ? { $groups: groups } : {}),
+          ...(isSignedIn && hasIdentifiedUser ? {} : { $process_person_profile: false })
+        }
+      }),
+    // The wizard runs on, and a crash is often followed by Ctrl+C, which would end a detached sender too.
+    { waitForDelivery: true }
+  );
 };
 
 export const reportErrorToPostHog = async ({

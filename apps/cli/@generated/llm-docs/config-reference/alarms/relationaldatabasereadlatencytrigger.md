@@ -1,5 +1,7 @@
 # RelationalDatabaseReadLatencyTrigger API Reference
 
+Triggers an alarm when the average time of database read operations exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript

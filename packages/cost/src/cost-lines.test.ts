@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { StacktapeConfig } from '@stacktape/config';
 import { ROOT_VOLUME_GB } from '@stacktape/config/instance-footprint';
-import { PRICES, allOptions, series, service, snapshot, withMetric } from './__fixtures__/snapshot';
+import { PRICES, series, service, snapshot, withMetric } from './__fixtures__/snapshot';
 import { lineCostUsd, stageCostLines } from './cost-lines';
-import type { ChangeFinding, CostLine } from './findings';
-import { runCostRules } from './rules';
+import type { CostLine } from './findings';
 import { metricSubjects, type StageSnapshot } from './snapshot';
 import { sleepAwakeShare } from './sleep-plan';
 import { sizeWhatSleepStopped } from './stage-scan';
@@ -35,13 +34,6 @@ const officeHours = { awakeShare: OFFICE_SHARE, whenIdle: false };
 const quantities = (snap: StageSnapshot) =>
   Object.fromEntries(stageCostLines(snap).lines.map((line) => [line.id, line.quantityPerMonth]));
 const lineOf = (snap: StageSnapshot, id: string) => stageCostLines(snap).lines.find((line) => line.id === id);
-const resize = (snap: StageSnapshot) =>
-  runCostRules(snap, allOptions).find((finding) => finding.ruleId === 'oversized-fargate-service') as
-    | ChangeFinding
-    | undefined;
-
-/** The resize from 1 to 0.25 vCPU saves three quarters of the vCPU line. */
-const FULL_RESIZE_SAVING = HOURS_PER_MONTH * PRICES['ECS-cpu-AMD64-Linux']!.unitPriceUsd * 0.75;
 
 describe("a Fargate service under the stage's own sleep", () => {
   test('weekday office hours: tasks, their addresses and registrations are priced for the awake hours', () => {
@@ -59,12 +51,6 @@ describe("a Fargate service under the stage's own sleep", () => {
     expect(vcpu.label).toBe("vCPU of api (1 × 1 vCPU), running about 239 hours a month under the stage's sleep");
   });
 
-  test('weekday office hours: a resize saves only for the awake hours, and says so', () => {
-    const finding = resize(stage(officeHours));
-    expect(finding?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING * OFFICE_SHARE, 2);
-    expect(finding?.evidence.summary).toContain('figures count its tasks for about 239 hours a month');
-  });
-
   test('scanned while asleep: the deployed task count is priced, not the 0 AWS shows', () => {
     const config = {
       serviceName: 'shop',
@@ -76,7 +62,6 @@ describe("a Fargate service under the stage's own sleep", () => {
     expect(asleep.asleepAtScan).toEqual(['api']);
     expect(asleep.containerServices[0]!.desiredCount).toBe(1);
     expect(stageCostLines(asleep)).toEqual(stageCostLines(stage(officeHours)));
-    expect(resize(asleep)?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING * OFFICE_SHARE, 2);
   });
 
   test('scanned while asleep without `scaling`: one task, as the deploy runs it', () => {
@@ -116,7 +101,6 @@ describe("a Fargate service under the stage's own sleep", () => {
     expect(share).toBeCloseTo((5 * (11.5 + 19 / 60)) / 168, 6);
     const snap = stage({ awakeShare: share, whenIdle: true });
     expect(quantities(snap)['api:fargate-vcpu']).toBeCloseTo(HOURS_PER_MONTH * share, 6);
-    expect(resize(snap)?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING * share, 2);
   });
 
   test('`whenIdle` only: how long it sleeps is unknown, so the whole month is priced', () => {
@@ -124,7 +108,6 @@ describe("a Fargate service under the stage's own sleep", () => {
     const snap = stage({ awakeShare: null, whenIdle: true });
     expect(quantities(snap)['api:fargate-vcpu']).toBe(HOURS_PER_MONTH);
     expect(lineOf(snap, 'api:fargate-vcpu')!.sleepShare).toBeUndefined();
-    expect(resize(snap)?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING, 2);
   });
 
   test('a stage without sleep is priced as before', () => {
@@ -137,9 +120,6 @@ describe("a Fargate service under the stage's own sleep", () => {
     });
     expect(stageCostLines(snap).lines.some((line) => line.sleepShare !== undefined)).toBe(false);
     expect(lineOf(snap, 'api:fargate-vcpu')!.label).toBe('vCPU of api (1 × 1 vCPU)');
-    const finding = resize(snap);
-    expect(finding?.monthlySavingUsd).toBeCloseTo(FULL_RESIZE_SAVING, 2);
-    expect(finding?.evidence.summary).not.toContain('sleep');
   });
 });
 

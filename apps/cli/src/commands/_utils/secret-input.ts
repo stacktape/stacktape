@@ -1,16 +1,21 @@
+import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
+import { argumentOrPrompt } from './argument-or-prompt';
 
-export const requireSecretName = (secretName: string | undefined) => {
-  if (!secretName) {
-    throw new CliError({
-      category: 'CLI',
-      code: 'CLI_SECRET_NAME_REQUIRED',
-      message: 'Missing required flag `--secret-name`.',
-      hints: 'Provide `--secret-name <name>`.'
-    });
-  }
-  return secretName;
-};
+/** The secret a command works with: the one on the command line, otherwise the one typed at the prompt. */
+export const resolveSecretName = ({
+  secretName,
+  description
+}: {
+  secretName: string | undefined;
+  description: string;
+}) =>
+  argumentOrPrompt({
+    argName: 'secretName',
+    value: secretName,
+    code: 'CLI_SECRET_NAME_REQUIRED',
+    ask: () => tuiManager.promptText({ message: 'Secret name:', description })
+  });
 
 export const requireSecretValueInput = ({
   secretFile,

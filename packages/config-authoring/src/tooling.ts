@@ -1,12 +1,4 @@
-import {
-  ENGINE_TYPE_TO_CLASS,
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
-  CONTAINER_PACKAGING_TYPE_TO_CLASS,
-  LAMBDA_PACKAGING_TYPE_TO_CLASS,
-  getPackagingTypeToClass,
-  RESOURCE_TYPE_TO_CLASS,
-  SCRIPT_TYPE_TO_CLASS
-} from './class-config.js';
+import { RESOURCE_TYPE_TO_CLASS } from './class-config.js';
 import {
   compileAuthoringConfig,
   defineConfig,
@@ -18,10 +10,10 @@ import type {
   AuthoringStacktapeConfig,
   CloudFormationTemplate,
   CompiledStacktapeConfig,
+  ConfigRunParams,
   ConfigSettings,
   DefinedStacktapeConfig,
   FinalTransform,
-  GetConfigParams,
   ResourceTransform
 } from './config.js';
 import {
@@ -40,10 +32,10 @@ export type {
   AuthoringStacktapeConfig,
   CloudFormationTemplate,
   CompiledStacktapeConfig,
+  ConfigRunParams,
   ConfigSettings,
   DefinedStacktapeConfig,
   FinalTransform,
-  GetConfigParams,
   ResourceTransform
 };
 export {
@@ -57,14 +49,8 @@ export {
   compileAuthoringConfig,
   defineConfig,
   getConfigSettings,
-  ENGINE_TYPE_TO_CLASS,
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
-  CONTAINER_PACKAGING_TYPE_TO_CLASS,
-  LAMBDA_PACKAGING_TYPE_TO_CLASS,
-  getPackagingTypeToClass,
   RESOURCE_TYPE_TO_CLASS,
   resourceClasses,
-  SCRIPT_TYPE_TO_CLASS,
   isCompiledStacktapeConfig,
   transformConfigWithResources,
   typePropertyClasses

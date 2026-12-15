@@ -53,49 +53,6 @@ stops responding successfully. Use a literal URL, or reference a deployed resour
 Must be a publicly reachable `https://` or `http://` URL. Monitoring of VPC-internal endpoints is not
 supported yet.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: $ResourceParam('api', 'url')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, WebService, defineConfig, $ResourceParam } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: {
-      type: 'js-bundle',
-      properties: { entryfilePath: 'src/server.ts' }
-    },
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  const apiHealth = new UptimeCheck({
-    url: $ResourceParam('api', 'url'),
-  });
-
-  return { resources: { api, apiHealth } };
-});
-```
-
 ## Property: `assertions`
 
 - Required: no
@@ -109,42 +66,8 @@ TLS certificate expiry is tracked automatically on every `https://` check and sh
 check's Console page; expiry alerts are planned.
 
 Choices:
-- `status-code` (`StatusCodeAssertion`). Properties: `accepted: Array<number>`.
-- `body-contains` (`BodyContainsAssertion`). Properties: `value: string`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      assertions:
-        - type: status-code
-          properties:
-            accepted: [200]
-        - type: body-contains
-          properties:
-            value: '"status":"ok"'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    assertions: [
-      { type: 'status-code', properties: { accepted: [200] } },
-      { type: 'body-contains', properties: { value: '"status":"ok"' } }
-    ]
-  });
-  return { resources: { apiHealth } };
-});
-```
+- `status-code` (`StatusCodeAssertion`) — Require the response to have one of the listed status codes.. Properties: `accepted: Array<number>`.
+- `body-contains` (`BodyContainsAssertion`) — Require the response body to contain a text.. Properties: `value: string`.
 
 ## Property: `enabled`
 
@@ -157,31 +80,6 @@ Temporarily pause the check without deleting it.
 A paused check keeps its history and incidents but stops probing and alerting. Useful during planned
 maintenance.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      enabled: false
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    enabled: false
-  });
-  return { resources: { apiHealth } };
-});
-```
-
 ## Property: `evaluation`
 
 - Required: no
@@ -192,33 +90,6 @@ How many consecutive failed or successful evaluations flip the check between up 
 Failures must be confirmed by multiple monitoring regions within the same evaluation window before the
 check is considered down — a blip in a single region never pages you.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      evaluation:
-        consecutiveFailures: 3
-        consecutiveSuccesses: 2
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    evaluation: { consecutiveFailures: 3, consecutiveSuccesses: 2 }
-  });
-  return { resources: { apiHealth } };
-});
-```
-
 ## Property: `followRedirects`
 
 - Required: no
@@ -228,36 +99,6 @@ export default defineConfig(() => {
 Whether the probe follows HTTP redirects (up to 5).
 
 When disabled, a `3xx` response is evaluated directly against your assertions.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  wwwRedirect:
-    type: uptime-check
-    properties:
-      url: https://example.com
-      followRedirects: false
-      assertions:
-        - type: status-code
-          properties:
-            accepted: [301]
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const wwwRedirect = new UptimeCheck({
-    url: 'https://example.com',
-    followRedirects: false,
-    assertions: [{ type: 'status-code', properties: { accepted: [301] } }]
-  });
-  return { resources: { wwwRedirect } };
-});
-```
 
 ## Property: `intervalSeconds`
 
@@ -270,31 +111,6 @@ How often each monitoring region probes the URL, in seconds.
 With the default 3 monitoring regions, an interval of `60` means the endpoint is probed 3 times per
 minute in total (once per region).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      intervalSeconds: 30
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    intervalSeconds: 30
-  });
-  return { resources: { apiHealth } };
-});
-```
-
 ## Property: `method`
 
 - Required: no
@@ -305,31 +121,6 @@ HTTP method used for the probe.
 
 `HEAD` is cheaper for endpoints that support it (no response body is transferred), but `body-contains`
 assertions require `GET`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  homepage:
-    type: uptime-check
-    properties:
-      url: https://example.com
-      method: HEAD
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const homepage = new UptimeCheck({
-    url: 'https://example.com',
-    method: 'HEAD'
-  });
-  return { resources: { homepage } };
-});
-```
 
 ## Property: `notificationChannels`
 
@@ -345,44 +136,9 @@ MS Teams, Discord or a webhook, create the channel in the Console and reference 
 State changes always appear in the Console's monitoring history, even with no channels configured.
 
 Choices:
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      notificationChannels:
-        - type: console-channel
-          properties:
-            channelName: engineering-slack
-        - type: email
-          properties:
-            sender: alerts@example.com
-            recipient: oncall@example.com
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    notificationChannels: [
-      { type: 'console-channel', properties: { channelName: 'engineering-slack' } },
-      { type: 'email', properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' } }
-    ]
-  });
-  return { resources: { apiHealth } };
-});
-```
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ## Property: `regions`
 
@@ -397,34 +153,6 @@ triggering a false alert.
 
 When omitted, the check runs from the stack's region plus two distant regions.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      regions:
-        - eu-west-1
-        - us-east-1
-        - ap-southeast-1
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    regions: ['eu-west-1', 'us-east-1', 'ap-southeast-1']
-  });
-  return { resources: { apiHealth } };
-});
-```
-
 ## Property: `timeoutSeconds`
 
 - Required: no
@@ -438,28 +166,3 @@ Allowed range: 1 to 30.
 Probes run inside shared per-minute workers. When a worker is near its time budget — many slow
 checks at once, or 30-second-interval checks sharing the region — a probe that cannot get its
 full timeout is dropped for that tick instead of being reported as down.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiHealth:
-    type: uptime-check
-    properties:
-      url: https://api.example.com/health
-      timeoutSeconds: 5
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { UptimeCheck, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiHealth = new UptimeCheck({
-    url: 'https://api.example.com/health',
-    timeoutSeconds: 5
-  });
-  return { resources: { apiHealth } };
-});
-```

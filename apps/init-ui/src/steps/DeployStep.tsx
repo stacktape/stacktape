@@ -90,6 +90,7 @@ export function DeployStep({
   onConfirmSecrets,
   onAwsKeys,
   onAwsProfile,
+  onAwsConnectedAccount,
   onAwsSignIn,
   onDismissSecret,
   onRecheck,
@@ -112,6 +113,7 @@ export function DeployStep({
   onConfirmSecrets: (confirmed: boolean) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
   onAwsProfile: (profile: string) => void;
+  onAwsConnectedAccount: (name: string) => void;
   onAwsSignIn: (action: 'start' | 'cancel') => void;
   onDismissSecret: (name: string, dismissed: boolean) => Promise<void>;
   onRecheck: () => Promise<void>;
@@ -140,6 +142,8 @@ export function DeployStep({
   const isConnected = identity?.available === true;
   // A profile picked in the account control, until the identity check for it answers.
   const selectedProfile = state.awsProfiles?.selected;
+  // Several connected accounts, and none picked yet.
+  const isUndecided = identity?.available === false && identity.reason === 'choose-account';
   const isSwitching =
     busy === 'aws-profile' ||
     (selectedProfile !== undefined && (identity === undefined || identity.profile !== selectedProfile));
@@ -191,7 +195,7 @@ export function DeployStep({
   // Someone who fixed it somewhere else (signed in from a terminal, started Docker, deleted the stack) comes back to
   // this window: it looks again by itself.
   const waitsForOutside =
-    (identity?.available === false && state.awsSignIn?.status !== 'running') ||
+    (identity?.available === false && !isUndecided && state.awsSignIn?.status !== 'running') ||
     stackProblem === 'broken' ||
     stackProblem === 'unchecked';
   useEffect(() => {
@@ -372,21 +376,23 @@ export function DeployStep({
 
   // ── Where each part stands ─────────────────────────────────────────────────────────────────────
 
-  const awsProblem = identity?.available === false ? awsProblemOf(identity) : undefined;
+  const awsProblem = identity?.available === false && !isUndecided ? awsProblemOf(identity) : undefined;
   const awsReadiness =
     identity === undefined || isSwitching
       ? 'checking'
-      : awsProblem === undefined
-        ? 'connected'
-        : awsProblem === 'missing'
-          ? 'missing'
-          : awsProblem === 'expired'
-            ? 'expired'
-            : 'refused';
+      : isUndecided
+        ? 'undecided'
+        : awsProblem === undefined
+          ? 'connected'
+          : awsProblem === 'missing'
+            ? 'missing'
+            : awsProblem === 'expired'
+              ? 'expired'
+              : 'refused';
   const awsState: SectionState =
     awsReadiness === 'checking'
       ? 'checking'
-      : awsReadiness === 'missing'
+      : awsReadiness === 'missing' || awsReadiness === 'undecided'
         ? 'todo'
         : awsReadiness !== 'connected'
           ? state.awsSignIn?.status === 'running'
@@ -744,12 +750,14 @@ export function DeployStep({
                     {(awsProblem === undefined ||
                       isSwitching ||
                       awsProblem !== 'missing' ||
+                      state.awsConnectedAccounts !== undefined ||
                       (state.awsProfiles?.available.length ?? 0) > 1) && (
                       <DeployTarget
                         identity={isSwitching ? undefined : identity}
                         isLocked={isFormLocked}
                         isSwitching={isSwitching}
                         isRechecking={busy === 'recheck'}
+                        onConnectedAccount={onAwsConnectedAccount}
                         onEditFile={onEditFile}
                         onProfile={onAwsProfile}
                         onRecheck={() => void recheck()}
@@ -812,7 +820,7 @@ export function DeployStep({
                   summary={
                     <p className="w-check-meta">
                       {secretsState === 'waiting'
-                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you connect AWS.`
+                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you ${isUndecided ? 'choose an AWS account' : 'connect AWS'}.`
                         : areSavedByUser
                           ? 'You marked these as already in AWS (not checked).'
                           : plan.entries.length === 0

@@ -64,54 +64,6 @@ A fixed JSON object to be passed as the event payload.
 If you need to customize the payload based on the event, use `inputTransformer` instead.
 You can only use one of `input`, `inputPath`, or `inputTransformer`.
 
-**Example (YAML):**
-
-```yaml
-resources:
-  orderEvents:
-    type: event-bus
-  orderProcessor:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/process-order.ts
-      events:
-        - type: event-bus
-          properties:
-            eventBusName: orderEvents
-            eventPattern:
-              source:
-                - my.orders
-            input:
-              source: my-custom-event
-```
-
-**Example (TypeScript):**
-
-```ts
-import { LambdaFunction, EventBus, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const orderEvents = new EventBus({});
-  const orderProcessor = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/process-order.ts' }),
-    events: [
-      {
-        type: 'event-bus',
-        properties: {
-          eventBusName: 'orderEvents',
-          eventPattern: { source: ['my.orders'] },
-          input: { source: 'my-custom-event' }
-        }
-      }
-    ]
-  });
-  return { resources: { orderEvents, orderProcessor } };
-});
-```
-
 ## Property: `inputPath`
 
 - Required: no
@@ -122,53 +74,6 @@ A JSONPath expression to extract a portion of the event to pass to the target.
 This is useful for forwarding only a specific part of the event payload.
 You can only use one of `input`, `inputPath`, or `inputTransformer`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  orderEvents:
-    type: event-bus
-  orderProcessor:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/process-order.ts
-      events:
-        - type: event-bus
-          properties:
-            eventBusName: orderEvents
-            eventPattern:
-              source:
-                - my.orders
-            inputPath: $.detail
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, EventBus, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const orderEvents = new EventBus({});
-  const orderProcessor = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/process-order.ts' }),
-    events: [
-      {
-        type: 'event-bus',
-        properties: {
-          eventBusName: 'orderEvents',
-          eventPattern: { source: ['my.orders'] },
-          inputPath: '$.detail'
-        }
-      }
-    ]
-  });
-  return { resources: { orderEvents, orderProcessor } };
-});
-```
-
 ## Property: `inputTransformer`
 
 - Required: no
@@ -178,64 +83,6 @@ Customizes the event payload sent to the target.
 
 This allows you to extract values from the original event and use them to construct a new payload.
 You can only use one of `input`, `inputPath`, or `inputTransformer`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  orderEvents:
-    type: event-bus
-  orderProcessor:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/process-order.ts
-      events:
-        - type: event-bus
-          properties:
-            eventBusName: orderEvents
-            eventPattern:
-              source:
-                - my.orders
-            inputTransformer:
-              inputPathsMap:
-                instanceId: $.detail.instance-id
-                instanceState: $.detail.state
-              inputTemplate:
-                message: Instance <instanceId> is now in state <instanceState>.
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, EventBus, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const orderEvents = new EventBus({});
-  const orderProcessor = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/process-order.ts' }),
-    events: [
-      {
-        type: 'event-bus',
-        properties: {
-          eventBusName: 'orderEvents',
-          eventPattern: { source: ['my.orders'] },
-          inputTransformer: {
-            inputPathsMap: {
-              instanceId: '$.detail.instance-id',
-              instanceState: '$.detail.state'
-            },
-            inputTemplate: { message: 'Instance <instanceId> is now in state <instanceState>.' }
-          }
-        }
-      }
-    ]
-  });
-  return { resources: { orderEvents, orderProcessor } };
-});
-```
 
 ## Property: `onDeliveryFailure`
 

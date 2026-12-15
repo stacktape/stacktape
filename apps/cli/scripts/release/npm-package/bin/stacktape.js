@@ -24,7 +24,7 @@ const {
 } = require('node:fs');
 const { get: httpsGet } = require('node:https');
 const { platform, arch, homedir } = require('node:os');
-const { join } = require('node:path');
+const { dirname, join } = require('node:path');
 
 const PACKAGE_VERSION = require('../package.json').version;
 
@@ -356,6 +356,8 @@ async function ensureBinary() {
 
   const acquireInstallLock = async () => {
     const start = Date.now();
+    // ~/.stacktape/bin doesn't exist yet when a read-only package (installed with sudo, or run by `yarn dlx`) first runs.
+    mkdirSync(dirname(lockDirPath), { recursive: true });
     while (true) {
       try {
         mkdirSync(lockDirPath);
@@ -514,9 +516,15 @@ function executeBinary(binaryPath, args) {
   // for that instead of giving the shell its prompt back in the middle of it.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {});
 
+  // `stacktape upgrade` reads where this package is installed from these, not from the binary's own path: the binary
+  // may be a native installation of the same version or a copy cached in ~/.stacktape/bin.
   const result = spawnSync(binaryPath, args, {
     stdio: 'inherit',
-    env: process.env
+    env: {
+      ...process.env,
+      STACKTAPE_LAUNCHER_SCRIPT: process.argv[1] || '',
+      STACKTAPE_LAUNCHER_PACKAGE_DIR: join(__dirname, '..')
+    }
   });
 
   if (result.error) {

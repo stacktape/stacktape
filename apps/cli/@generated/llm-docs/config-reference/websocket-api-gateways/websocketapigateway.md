@@ -25,46 +25,8 @@ Each key is the logical ID of one of the resource's CloudFormation child resourc
 (`stacktape synth` writes it). Each path inside it is relative to that child resource's `Properties`: write
 `StorageEncrypted`, not `Properties.StorageEncrypted`. Use dot-notation for nested properties.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t3.micro
-    overrides:
-      MainDbDbInstance:
-        StorageEncrypted: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, RdsEnginePostgres, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t3.micro' }
-    }),
-    overrides: {
-      MainDbDbInstance: { StorageEncrypted: true }
-    }
-  });
-
-  return { resources: { mainDb } };
-});
-```
+For example, to reach `Resources.MainTableGlobalTable.Properties.TimeToLiveSpecification.Enabled` in the
+synthesized template, use the logical ID `MainTableGlobalTable` and the path `TimeToLiveSpecification.Enabled`.
 
 ## Property: `properties`
 

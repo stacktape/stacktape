@@ -78,6 +78,8 @@ export default defineConfig({
     assetsInlineLimit: 8192,
     rollupOptions: {
       output: {
+        // A crash report names the functions it went through (`crash-report.ts`); minified, they would be `a` and `t`.
+        keepNames: true,
         entryFileNames: 'assets/[name].js',
         chunkFileNames: 'assets/[name].js',
         assetFileNames: 'assets/[name][extname]'

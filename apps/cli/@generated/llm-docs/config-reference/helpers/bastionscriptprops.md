@@ -50,54 +50,6 @@ The resource must be deployed before the script is executed. Stacktape injects t
 `tanstack-web`
 `remix-web`
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  invokeAsApi:
-    type: local-script
-    properties:
-      executeScript: scripts/admin-task.ts
-      assumeRoleOfResource: api
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      connectTo:
-        - dataBucket
-  dataBucket:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, Bucket, LocalScript, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const dataBucket = new Bucket({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    connectTo: [dataBucket]
-  });
-  const invokeAsApi = new LocalScript({
-    executeScript: 'scripts/admin-task.ts',
-    assumeRoleOfResource: 'api'
-  });
-
-  return { scripts: { invokeAsApi }, resources: { api, dataBucket } };
-});
-```
-
 ## Property: `bastionResource`
 
 - Required: no
@@ -106,59 +58,6 @@ export default defineConfig(() => {
 Bastion Resource Name
 
 The name of the bastion resource on which the commands will be executed.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  runOnBastion:
-    type: bastion-script
-    properties:
-      bastionResource: jumpBox
-      executeCommand: psql -h $STP_PRIVATE_DB_HOST -c 'SELECT 1'
-      connectTo:
-        - privateDb
-resources:
-  jumpBox:
-    type: bastion
-    properties:
-      instanceSize: t3.micro
-  privateDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      accessibility:
-        accessibilityMode: scoping-workloads-in-vpc
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bastion, RelationalDatabase, RdsEnginePostgres, BastionScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-  const privateDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const runOnBastion = new BastionScript({
-    bastionResource: 'jumpBox',
-    executeCommand: "psql -h $STP_PRIVATE_DB_HOST -c 'SELECT 1'",
-    connectTo: [privateDb]
-  });
-
-  return { scripts: { runOnBastion }, resources: { jumpBox, privateDb } };
-});
-```
 
 ## Property: `connectTo`
 
@@ -189,49 +88,6 @@ Environment variable names are in the format `STP_[RESOURCE_NAME]_[VARIABLE_NAME
 **`PrivateService`**: `ADDRESS`
 **`WebService`**: `URL`
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  migrate:
-    type: local-script
-    properties:
-      executeCommand: npx prisma migrate deploy
-      connectTo:
-        - mainDb
-resources:
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, RdsEnginePostgres, LocalScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const migrate = new LocalScript({
-    executeCommand: 'npx prisma migrate deploy',
-    connectTo: [mainDb]
-  });
-
-  return { scripts: { migrate }, resources: { mainDb } };
-});
-```
-
 ## Property: `cwd`
 
 - Required: no
@@ -241,40 +97,6 @@ export default defineConfig(() => {
 Working Directory
 
 The directory on the bastion host where the command will be executed.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  runScript:
-    type: bastion-script
-    properties:
-      bastionResource: jumpBox
-      executeCommand: ./maintenance.sh
-      cwd: /opt/scripts
-resources:
-  jumpBox:
-    type: bastion
-    properties:
-      instanceSize: t3.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bastion, BastionScript, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-  const runScript = new BastionScript({
-    bastionResource: 'jumpBox',
-    executeCommand: './maintenance.sh',
-    cwd: '/opt/scripts'
-  });
-
-  return { scripts: { runScript }, resources: { jumpBox } };
-});
-```
 
 ## Property: `environment`
 
@@ -292,48 +114,6 @@ The result of a [custom directive](https://docs.stacktape.com/configuration/dire
 A reference to another resource's parameter using the [`$ResourceParam` directive](https://docs.stacktape.com/configuration/referenceable-parameters/).
 A value from a [secret](https://docs.stacktape.com/configuration/secrets/) using the [`$Secret` directive](https://docs.stacktape.com/configuration/directives/#secret).
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  seed:
-    type: local-script
-    properties:
-      executeScript: scripts/seed.ts
-      environment:
-        - name: NODE_ENV
-          value: production
-        - name: API_KEY
-          value: $Secret('seed-api-key')
-resources:
-  table:
-    type: dynamo-db-table
-    properties:
-      primaryKey:
-        partitionKey:
-          name: id
-          type: string
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { DynamoDbTable, LocalScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const table = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } });
-  const seed = new LocalScript({
-    executeScript: 'scripts/seed.ts',
-    environment: {
-      NODE_ENV: 'production',
-      API_KEY: $Secret('seed-api-key')
-    }
-  });
-
-  return { scripts: { seed }, resources: { table } };
-});
-```
-
 ## Property: `executeCommand`
 
 - Required: no
@@ -345,59 +125,6 @@ A single terminal command to execute on the bastion host. Logs from the executio
 
 You can use either `executeCommand` or `executeCommands`, but not both.
 
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  pingDb:
-    type: bastion-script
-    properties:
-      bastionResource: jumpBox
-      executeCommand: pg_isready -h $STP_PRIVATE_DB_HOST
-      connectTo:
-        - privateDb
-resources:
-  jumpBox:
-    type: bastion
-    properties:
-      instanceSize: t3.micro
-  privateDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      accessibility:
-        accessibilityMode: scoping-workloads-in-vpc
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bastion, RelationalDatabase, RdsEnginePostgres, BastionScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-  const privateDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const pingDb = new BastionScript({
-    bastionResource: 'jumpBox',
-    executeCommand: 'pg_isready -h $STP_PRIVATE_DB_HOST',
-    connectTo: [privateDb]
-  });
-
-  return { scripts: { pingDb }, resources: { jumpBox, privateDb } };
-});
-```
-
 ## Property: `executeCommands`
 
 - Required: no
@@ -408,61 +135,3 @@ Execute Commands
 A list of terminal commands to execute sequentially as a script on the bastion host. Logs from the execution are streamed to your terminal.
 
 You can use either `executeCommand` or `executeCommands`, but not both.
-
-### Example 1 (yaml)
-
-```yaml
-scripts:
-  dbMaintenance:
-    type: bastion-script
-    properties:
-      bastionResource: jumpBox
-      executeCommands:
-        - psql -h $STP_PRIVATE_DB_HOST -c 'VACUUM ANALYZE;'
-        - psql -h $STP_PRIVATE_DB_HOST -c 'REINDEX DATABASE postgres;'
-      connectTo:
-        - privateDb
-resources:
-  jumpBox:
-    type: bastion
-    properties:
-      instanceSize: t3.micro
-  privateDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      accessibility:
-        accessibilityMode: scoping-workloads-in-vpc
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bastion, RelationalDatabase, RdsEnginePostgres, BastionScript, $Secret, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const jumpBox = new Bastion({ instanceSize: 't3.micro' });
-  const privateDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const dbMaintenance = new BastionScript({
-    bastionResource: 'jumpBox',
-    executeCommands: [
-      "psql -h $STP_PRIVATE_DB_HOST -c 'VACUUM ANALYZE;'",
-      "psql -h $STP_PRIVATE_DB_HOST -c 'REINDEX DATABASE postgres;'"
-    ],
-    connectTo: [privateDb]
-  });
-
-  return { scripts: { dbMaintenance }, resources: { jumpBox, privateDb } };
-});
-```

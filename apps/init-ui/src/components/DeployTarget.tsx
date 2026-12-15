@@ -38,9 +38,25 @@ export const principalWords = (arn: string): string => {
   return resource || arn;
 };
 
+/** Option values of accounts connected to Stacktape, apart from the profile names. */
+const CONNECTED = 'stacktape:';
+
+/** An account connected to Stacktape: its name there, then its ID. */
+function ConnectedValue({ name, accountId }: { name: string; accountId: string }) {
+  return (
+    <span className="w-acct">
+      <span className="w-acct-name">{name}</span>
+      <span className="w-acct-id">{groupedAccount(accountId)}</span>
+    </span>
+  );
+}
+
 /** The account as a person recognises it: its alias, then its ID; or the ID alone. */
 function AccountValue({ profile, identity }: { profile: string | undefined; identity: Identity | undefined }) {
   const checking = identity === undefined;
+  if (identity?.available === true && identity.connectedAccount !== undefined) {
+    return <ConnectedValue accountId={identity.accountId} name={identity.connectedAccount} />;
+  }
   return (
     <span className="w-acct">
       {profile !== undefined && <span className="w-acct-profile">{profile}</span>}
@@ -70,7 +86,7 @@ function AccountValue({ profile, identity }: { profile: string | undefined; iden
 
 /**
  * Where a deploy goes, as three controls that are always there: the AWS account (picked by its profile on this
- * machine), the region and the stage. The account shows what people know it by (the profile name, the account's alias),
+ * machine, or by its name in the Stacktape organization), the region and the stage. The account shows what people know it by (the profile name, the account's alias),
  * with the ID beside it and who the credentials sign in as under it. Under the three, what stops a deploy there.
  */
 export function DeployTarget({
@@ -81,6 +97,7 @@ export function DeployTarget({
   isLocked,
   isSwitching,
   onProfile,
+  onConnectedAccount,
   onRegion,
   onStageChange,
   onEditFile,
@@ -95,9 +112,11 @@ export function DeployTarget({
   region: string;
   stage: string;
   isLocked: boolean;
-  /** A profile was just picked and its identity is being checked. */
+  /** A profile or a connected account was just picked and is being checked. */
   isSwitching: boolean;
   onProfile: (profile: string) => void;
+  /** Deploys to an account connected to Stacktape, by its name there. */
+  onConnectedAccount: (name: string) => void;
   onRegion: (region: string) => void;
   onStageChange: (stage: string) => void;
   /** Opens the file, when a change to the region cannot be written into the user's own edits. */
@@ -116,9 +135,12 @@ export function DeployTarget({
   const [showStageRule, setShowStageRule] = useState(false);
   const [showAnother, setShowAnother] = useState(false);
   const profiles = state.awsProfiles?.available ?? [];
-  const current = state.awsProfiles?.selected ?? identity?.profile;
+  const connected = state.awsConnectedAccounts;
+  /** The connected account in use, or the one just picked. */
+  const through = identity?.available === true ? identity.connectedAccount : connected?.selected;
+  const current = through === undefined ? (state.awsProfiles?.selected ?? identity?.profile) : `${CONNECTED}${through}`;
   const refused = state.configEdit?.refused;
-  const options: Array<SelectOption<string>> = profiles.map((profile) => {
+  const profileOptions: Array<SelectOption<string>> = profiles.map((profile) => {
     const isCurrent = profile.name === current;
     const known = isCurrent && identity?.available === true ? identity : undefined;
     return {
@@ -138,12 +160,34 @@ export function DeployTarget({
       valueLabel: <AccountValue identity={isCurrent && !isSwitching ? identity : undefined} profile={profile.name} />
     };
   });
+  const options: Array<SelectOption<string>> = [
+    ...(connected?.available ?? []).map((account) => ({
+      value: `${CONNECTED}${account.name}`,
+      label: account.name,
+      searchText: `${account.name} ${account.accountId}`,
+      description: `${groupedAccount(account.accountId)} · Connected to Stacktape`,
+      valueLabel: <ConnectedValue accountId={account.accountId} name={account.name} />
+    })),
+    ...profileOptions
+  ];
   const selected = options.find((option) => option.value === current) ?? null;
-  const principal = identity?.available === true ? principalWords(identity.arn) : undefined;
+  // One choice needs no list, unless it is not the one in use.
+  const hasChoice = selected === null ? connected !== undefined : options.length > 1;
+  // Who the deploy acts as: the IAM principal of this machine's credentials, or the connection to Stacktape.
+  const actsAs =
+    identity?.available !== true
+      ? undefined
+      : identity.connectedAccount !== undefined
+        ? `Connected to ${state.stacktapeAccount?.organization ?? 'your organization'} in Stacktape`
+        : identity.arn === undefined
+          ? undefined
+          : `Signed in as ${principalWords(identity.arn)}`;
 
   const accountHelp = (
     <InfoTip about="the AWS account">
-      Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from{' '}
+      {connected === undefined
+        ? 'Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from '
+        : 'This account gets the stack and the AWS bill. Accounts connected to Stacktape need no AWS credentials on this machine. AWS profiles come from '}
       <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
     </InfoTip>
   );
@@ -156,8 +200,8 @@ export function DeployTarget({
           {accountHelp}
         </span>
         <div className="w-target-control">
-          {selected !== null && profiles.length > 1 ? (
-            <div data-testid="aws-target-switch">
+          {hasChoice ? (
+            <div data-testid="aws-target-switch" id={FIELD.account}>
               <Select<string>
                 disabled={isLocked}
                 hideLabel
@@ -168,10 +212,13 @@ export function DeployTarget({
                 onChange={(picked) => {
                   if (picked !== null && !Array.isArray(picked)) {
                     const value = (picked as SelectOption<string>).value;
-                    if (value !== current) onProfile(value);
+                    if (value === current) return;
+                    if (value.startsWith(CONNECTED)) onConnectedAccount(value.slice(CONNECTED.length));
+                    else onProfile(value);
                   }
                 }}
                 options={options}
+                placeholder="Choose an AWS account"
                 reserveMessageSpace={false}
                 value={selected}
               />
@@ -188,13 +235,13 @@ export function DeployTarget({
               &nbsp;
             </p>
           ) : undefined}
-          {principal !== undefined && !isSwitching && identity?.available === true && (
+          {actsAs !== undefined && !isSwitching && identity?.available === true && (
             <p className="w-target-hint">
               {/* On a phone the control has room for the profile and the alias only; the ID moves here. */}
-              {identity.accountAlias !== undefined && (
+              {(identity.accountAlias ?? identity.connectedAccount) !== undefined && (
                 <span className="w-target-hint-id">Account {groupedAccount(identity.accountId)} · </span>
               )}
-              Signed in as {principal}
+              {actsAs}
               <span aria-hidden className="w-target-hint-dot">
                 {' · '}
               </span>
@@ -209,7 +256,7 @@ export function DeployTarget({
               </button>
             </p>
           )}
-          {principal !== undefined && (
+          {actsAs !== undefined && (
             <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
               <div className="w-target-another">
                 <p className="w-check-meta">Run this in your terminal to add another AWS profile.</p>

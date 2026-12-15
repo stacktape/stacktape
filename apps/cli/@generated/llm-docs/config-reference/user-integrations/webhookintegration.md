@@ -1,5 +1,7 @@
 # WebhookIntegration API Reference
 
+Send the notification to your own URL as an HTTP POST request.
+
 ## TypeScript definition
 
 ```typescript

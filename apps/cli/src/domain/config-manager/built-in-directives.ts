@@ -113,6 +113,8 @@ const LOCAL_DIRECTIVES = new Set([
   'FileRaw',
   'CliArgs',
   'Stage',
+  'IsProd',
+  'IfProd',
   'Region',
   'Profile',
   'Format',
@@ -213,6 +215,27 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       isRuntime: false,
       requiredParams: {},
       resolveFunction: () => () => context.stage
+    },
+    {
+      name: 'IsProd',
+      isRuntime: false,
+      requiredParams: {},
+      resolveFunction: (configResolver) => () => configResolver.isProduction
+    },
+    {
+      // The resolver puts the chosen argument in place of `$IfProd` first, so only a malformed one gets here.
+      name: 'IfProd',
+      isRuntime: false,
+      requiredParams: {},
+      resolveFunction: () => () => {
+        throw new CliError({
+          category: 'PARAMETER',
+          code: 'DIRECTIVE_IF_PROD_INVALID',
+          message: 'Directive `$IfProd` needs two arguments: the value for production and the value for other stages.',
+          hints:
+            "For example `$IfProd('db.r6g.large', 'db.t4g.micro')`. A property path after it, such as `.memory`, works only when the arguments are directives."
+        });
+      }
     },
     {
       name: 'Region',

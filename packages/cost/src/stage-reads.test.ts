@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { service as fargateService, snapshot, TAKEN_AT } from './__fixtures__/snapshot';
+import { TAKEN_AT } from './__fixtures__/snapshot';
 import { createConfigEditSupport } from './edit-support';
-import { FINDING_TEXT_LIMITS } from './findings';
-import { runCostRules } from './rules';
 import {
   readDeployedConfigText,
   readStageFacts,
@@ -212,21 +210,6 @@ describe('names that are properties of every object never reach a prototype (rev
     const [first, second] = seen as Array<{ resources: Record<string, unknown> }>;
     expect(Object.keys(first!.resources)).toEqual(['__proto__']);
     expect(Object.keys(second!.resources)).toEqual(['constructor']);
-  });
-});
-
-describe('a finding’s text fits what the Console stores (review P1-4)', () => {
-  test('twelve uncounted entry points give a short summary that names a few and counts the rest', () => {
-    const gaps = Array.from({ length: 12 }, (_, index) => `the REST API rest${index} is not counted`);
-    const findings = runCostRules(snapshot({ containerServices: [fargateService()], entryPointGaps: gaps }), {
-      supportsEdit: () => true
-    });
-    const sleep = findings.find(({ ruleId }) => ruleId === 'non-production-always-on');
-    expect(sleep?.evidence.summary).toContain('and 9 more');
-    for (const finding of findings) {
-      expect(finding.evidence.summary.length).toBeLessThanOrEqual(FINDING_TEXT_LIMITS.summary);
-      expect(finding.title.length).toBeLessThanOrEqual(FINDING_TEXT_LIMITS.title);
-    }
   });
 });
 

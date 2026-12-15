@@ -35,7 +35,7 @@ export const generateSchemas = async ({
   restoreNullableStatePaths({ schema: jsonSchema });
 
   // Embedded examples are authored with focus markers (# stp-focus) and escaped `*\/`. Strip both from
-  // the published descriptions (clean editor hover) and record focus ranges as `x-stp-focus` (web docs).
+  // the published descriptions (clean editor hover).
   stripExampleMarkersInSchema(jsonSchema);
   await writeJSON(configSchemaPath, jsonSchema);
 

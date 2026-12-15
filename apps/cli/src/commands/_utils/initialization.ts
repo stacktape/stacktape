@@ -48,7 +48,7 @@ import { assertCommandPermissions, assertScopedProjectAccess } from './permissio
 import type { StackContext } from '@domain-services/stack-context';
 import type { ConfigResolverContext } from '@domain-services/config-manager/config-resolver';
 import type { ConfigManagerInitContext } from '@domain-services/config-manager/context';
-import type { GetConfigParams } from '@stacktape/config-authoring/tooling';
+import type { ConfigRunParams } from '@stacktape/config-authoring/tooling';
 import type { StacktapeCliArgs } from '../../config/cli/types';
 import type { GlobalConfigResponse } from '@stacktape-api/api-key-protected';
 import { getConfigPath } from '@utils/file-loaders';
@@ -78,7 +78,7 @@ export const getConfigResolverContext = (stackContext?: StackContext): ConfigRes
   const args = globalStateManager.args;
   const user = globalStateManager.userData;
   const target = globalStateManager.invocationTarget;
-  const authoringParams: GetConfigParams = {
+  const authoringParams: ConfigRunParams = {
     projectName: stackContext?.projectName || globalStateManager.targetStack?.projectName || args.projectName,
     stage: stackContext?.stage || globalStateManager.targetStack?.stage || args.stage,
     region: stackContext?.region || globalStateManager.region,
@@ -464,7 +464,9 @@ export const initializeStackOperationLifecycle = async ({
               domainManager.loadDefaultDomainsInfo({
                 stackName: stackContext.stackName,
                 deployedTemplate: stackManager.existingStackDetails ? templateManager.oldTemplate : undefined,
-                fromControlPlane: usesConsole
+                fromControlPlane: usesConsole,
+                // The configuration is loaded above, so the names the stack needs are known.
+                addresses: configManager.stacktapeAppAddresses
               })
             ),
           deploymentArtifactManager.init({
@@ -767,11 +769,11 @@ export const initializeStackServicesForDevPhase1 = async () => {
 
   if (isLocalOnlyMode) {
     // Local-only mode: set defaults for stage/region to avoid prompts and API calls
-    if (!globalStateManager.args.stage) {
+    if (!globalStateManager.stage) {
       globalStateManager.args.stage = DEFAULT_LOCAL_STAGE;
     }
-    // A region declared in the config is already among the arguments, so this fallback never replaces it.
-    if (!globalStateManager.args.region && !process.env.AWS_DEFAULT_REGION) {
+    // Both fallbacks come after the config, the environment and the saved defaults.
+    if (!globalStateManager.region) {
       globalStateManager.args.region = DEFAULT_LOCAL_REGION;
     }
   }
@@ -838,7 +840,9 @@ export const initializeStackServicesForDevPhase2 = async (stackContext: StackCon
     stackName: stackContext.stackName,
     deployedTemplate:
       deployedStack && deployedStack.StackStatus !== 'DELETE_COMPLETE' ? templateManager.oldTemplate : undefined,
-    fromControlPlane: !globalStateManager.isAccountFree
+    fromControlPlane: !globalStateManager.isAccountFree,
+    // Phase 1 loaded the configuration.
+    addresses: configManager.stacktapeAppAddresses
   });
 
   await Promise.all([

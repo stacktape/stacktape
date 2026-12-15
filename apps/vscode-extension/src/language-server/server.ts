@@ -1,4 +1,5 @@
 import { dirname, resolve } from 'node:path';
+import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import {
   CodeLens,
   CompletionList,
@@ -87,6 +88,8 @@ const updateSettings = (change: DidChangeConfigurationParams): void => {
   configureLanguageService();
 };
 
+const withoutYamlQuotes = (text: string): string => text.replace(/^(['"])([^]*)\1$/, '$2');
+
 const validate = async (document: TextDocument): Promise<void> => {
   if (!activeDocument(document) || !languageService || !settings.validate) {
     await connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
@@ -94,7 +97,10 @@ const validate = async (document: TextDocument): Promise<void> => {
   }
 
   try {
-    const schemaDiagnostics = await languageService.doValidation(document, false);
+    // A directive's value is known only when Stacktape reads the config, so the schema cannot judge it.
+    const schemaDiagnostics = (await languageService.doValidation(document, false)).filter(
+      ({ range }) => !isDirectiveExpression(withoutYamlQuotes(document.getText(range).trim()))
+    );
     const diagnostics = settings.validateReferences
       ? [...schemaDiagnostics, ...getReferenceDiagnostics(document)]
       : schemaDiagnostics;

@@ -3,6 +3,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { applicationManager } from '@application-services/application-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { selectAwsCredentialProfile } from '@application-services/global-state-manager/credential-source';
+import { detectLocalAwsSelectors } from '@application-services/global-state-manager/local-aws-account';
 import { resolveRegionValue } from '@application-services/global-state-manager/invocation-target';
 import { describeRegionChoice, regionForNewConfig, runInit, type MachineRegionSource } from 'src/init/run-init';
 import { openBrowser } from '../_utils/browser';
@@ -54,6 +55,10 @@ export const commandInit = async () => {
     environment: process.env
   });
 
+  // The order a signed-in deploy picks the AWS account in: what the environment selects, then the saved account.
+  const { environmentKeys, profile: environmentProfile } = detectLocalAwsSelectors({ environment: process.env });
+  const defaultAwsAccount = globalStateManager.persistedState?.cliArgsDefaults?.awsAccount;
+
   // Blank lines space the text for a person; in the JSONL stream they would be empty log records.
   const print = (line: string) => {
     if (line !== '' || !isAgentMode()) tuiManager.printLines([line]);
@@ -76,6 +81,8 @@ export const commandInit = async () => {
     ...(args.infrastructureType === undefined ? {} : { mode: args.infrastructureType }),
     ...(args.awsAccount === undefined ? {} : { awsAccount: args.awsAccount }),
     ...(awsProfile === undefined ? {} : { awsProfile }),
+    ...(environmentKeys ? { environmentAws: 'keys' } : environmentProfile ? { environmentAws: 'profile' } : {}),
+    ...(defaultAwsAccount ? { defaultAwsAccount } : {}),
     ...(machineRegion === undefined ? {} : { machineRegion }),
     ...(machineRegionSource === undefined ? {} : { machineRegionSource }),
     // `--noBrowser` still starts the wizard and still prints its address; it only stops us from

@@ -5,12 +5,9 @@ import {
   getResourcesWithOverrides,
   RESOURCES_CONVERTIBLE_TO_CLASSES
 } from '@stacktape/config-authoring/resource-metadata';
+import { getConfigOptions } from './config-options';
+import { getScriptPropsTypes } from './generate-type-properties';
 import { formatJSDoc, getSDKPropertyInfo } from './jsdoc-extractor';
-
-/**
- * Script props types that need augmented connectTo/environment
- */
-const SCRIPT_PROPS_TYPES = ['LocalScriptProps', 'BastionScriptProps', 'LocalScriptWithBastionTunnelingProps'] as const;
 
 /**
  * All connectable resource types (for scripts that can connect to anything)
@@ -18,6 +15,9 @@ const SCRIPT_PROPS_TYPES = ['LocalScriptProps', 'BastionScriptProps', 'LocalScri
 const ALL_CONNECTABLE_RESOURCES = [
   ...new Set(getResourcesWithAugmentedProps().flatMap((resource) => resource.canConnectTo ?? []))
 ];
+
+/** Variables as an object, or as the list that YAML also accepts. */
+const ENVIRONMENT_TYPE = "{ [envVarName: string]: string | number | boolean } | import('./plain').EnvironmentVar[]";
 
 /**
  * Default JSDoc for connectTo property (used as fallback)
@@ -94,7 +94,7 @@ function getEnvironmentPropertyInfo(sdkTypeName: string): PropertyInfo {
 
   return {
     name: 'environment',
-    type: '{ [envVarName: string]: string | number | boolean }',
+    type: ENVIRONMENT_TYPE,
     optional: true,
     jsdoc: sdkPropertyInfo?.jsdoc || DEFAULT_ENVIRONMENT_JSDOC
   };
@@ -212,7 +212,7 @@ export type ContainerWithObjectEnv = Omit<import('./plain').ContainerWorkloadCon
    * Environment variables to inject into the container.
    * Specified as key-value pairs: { PORT: '3000', NODE_ENV: 'production' }
    */
-  environment?: { [envVarName: string]: string | number | boolean };
+  environment?: ${ENVIRONMENT_TYPE};
 };
 
 /**
@@ -224,7 +224,7 @@ export type BatchJobContainerWithObjectEnv = Omit<import('./plain').BatchJobCont
    * Environment variables to inject into the batch job container.
    * Specified as key-value pairs: { PORT: '3000', NODE_ENV: 'production' }
    */
-  environment?: { [envVarName: string]: string | number | boolean };
+  environment?: ${ENVIRONMENT_TYPE};
 };
 `;
 }
@@ -255,7 +255,7 @@ function generateWithOverridesAndTransformsType(propsType: string, className: st
     // Add object-style injectEnvironment
     const injectEnvProperty: PropertyInfo = {
       name: 'injectEnvironment',
-      type: '{ [envVarName: string]: string | number | boolean }',
+      type: ENVIRONMENT_TYPE,
       optional: true,
       jsdoc: DEFAULT_INJECT_ENVIRONMENT_JSDOC
     };
@@ -330,7 +330,7 @@ export function generateAugmentedPropsTypes(): string {
   }
 
   // Generate augmented props for scripts
-  for (const scriptPropsType of SCRIPT_PROPS_TYPES) {
+  for (const scriptPropsType of getScriptPropsTypes()) {
     const augmentedType = generateAugmentedPropsType(
       scriptPropsType,
       `Sdk${scriptPropsType}`,
@@ -346,7 +346,7 @@ export function generateAugmentedPropsTypes(): string {
   result.push('// WithOverrides types for resources without connectTo augmentation');
   result.push('');
 
-  const augmentedPropsNames = [...resourcesWithAugmented.map((r) => r.propsType), ...SCRIPT_PROPS_TYPES];
+  const augmentedPropsNames = [...resourcesWithAugmented.map((r) => r.propsType), ...getScriptPropsTypes()];
 
   const resourcesWithOverrides = getResourcesWithOverrides();
   for (const resource of resourcesWithOverrides) {
@@ -369,7 +369,7 @@ export function generateAugmentedPropsTypes(): string {
  * Returns a string for the import statement
  */
 export function generatePlainPropsImports(): string {
-  const propsWithAugmentation = [...getResourcesWithAugmentedProps().map((r) => r.propsType), ...SCRIPT_PROPS_TYPES];
+  const propsWithAugmentation = [...getResourcesWithAugmentedProps().map((r) => r.propsType), ...getScriptPropsTypes()];
 
   const allResources = RESOURCES_CONVERTIBLE_TO_CLASSES;
   const propsWithoutAugmentation = allResources
@@ -386,6 +386,7 @@ export function generatePlainPropsImports(): string {
  * Accepts both class instances and plain objects matching the interface types
  */
 export function generateStacktapeConfigType(): string {
+  const { scriptClasses } = getConfigOptions();
   const resourceClassNames = RESOURCES_CONVERTIBLE_TO_CLASSES.map((r) => r.className);
 
   return `// Re-export StacktapeConfig with properly typed resources
@@ -393,8 +394,8 @@ export function generateStacktapeConfigType(): string {
 import type { StacktapeResourceDefinition } from './plain';
 import type { AnyCloudFormationResource } from './cloudformation';
 
-export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources' | 'cloudformationResources' | 'scripts'> & {
-  resources: { [resourceName: string]: ${resourceClassNames.join(' | ')} | StacktapeResourceDefinition };
+export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources' | 'cloudformationResources' | 'scripts' | 'hooks' | 'stackConfig'> & WithAuthoringNamedResourceReferences<Pick<import('./plain').StacktapeConfig, 'hooks' | 'stackConfig'>> & {
+  resources: { [resourceName: string]: ${resourceClassNames.join(' | ')} | WithAuthoringNamedResourceReferences<StacktapeResourceDefinition> };
   /**
    * #### Scripts that can be executed using the \`stacktape script:run\` command.
    *
@@ -402,7 +403,7 @@ export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources
    *
    * Scripts can be either shell commands or files written in JavaScript, TypeScript, or Python.
    */
-  scripts?: { [scriptName: string]: LocalScript | BastionScript | LocalScriptWithBastionTunneling | import('./plain').LocalScript | import('./plain').BastionScript | import('./plain').LocalScriptWithBastionTunneling };
+  scripts?: { [scriptName: string]: ${scriptClasses.join(' | ')} | WithAuthoringNamedResourceReferences<NonNullable<import('./plain').StacktapeConfig['scripts']>[string]> };
   /**
    * #### Raw CloudFormation resources that will be deployed in this stack.
    *

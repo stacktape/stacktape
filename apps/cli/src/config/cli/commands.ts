@@ -437,7 +437,7 @@ AWS CloudFormation infrastructure modules are used to integrate third-party serv
 
 This secret can then be referenced in your configuration using the \`$Secret('secret-name')\` directive. This is useful for storing sensitive data like passwords, API keys, or other credentials.
 
-In agent mode, use --secret-name with either --value or --file. Use --force-update to update existing secrets without prompting.`,
+In a terminal, Stacktape asks for the name and the value you don't give. Elsewhere, provide the name with --value, --file or standard input. Use --force-update to update an existing secret without confirming.`,
     args: {
       ...universalArgs,
       region: awsRegion.optional(),
@@ -452,7 +452,7 @@ In agent mode, use --secret-name with either --value or --file. Use --force-upda
   'secret:get': {
     description: `Prints details about a specified secret. The value itself is printed only with \`--show-secrets\`.
 
-In agent mode, use --secret-name to specify the secret.`,
+In a terminal, Stacktape asks for the name if you don't give it.`,
     args: {
       ...universalArgs,
       region: awsRegion.optional(),
@@ -465,7 +465,7 @@ In agent mode, use --secret-name to specify the secret.`,
   'secret:delete': {
     description: `Deletes a specified secret.
 
-In agent mode, use --secret-name to specify the secret to delete.`,
+In a terminal, Stacktape asks for the name if you don't give it.`,
     args: {
       ...universalArgs,
       region: awsRegion.optional(),
@@ -914,7 +914,9 @@ Shows stack name, status, last update time, creation time, and estimated spend. 
   cost: {
     description: `Finds ways to lower the AWS cost of your deployed stages, with the config change for each.
 
-Reads every Stacktape stack in the region, or one stage with \`--stage\`, with your own AWS credentials (\`--profile\`, \`AWS_PROFILE\` or the environment), never an account connected in the Console. It only reads. Without a sign-in it sends nothing to Stacktape; signed in, it reads your organization's stage types and, for a fee estimate, sends your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes. Findings, configs and resource names stay on your machine. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and uses the same list prices as \`stacktape deploy\`.
+Reads every Stacktape stack in the region, or one stage with \`--stage\`, with your own AWS credentials (\`--profile\`, \`AWS_PROFILE\` or the environment), never an account connected in the Console. It only reads. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and uses the same list prices as \`stacktape deploy\`.
+
+It needs a free Stacktape account, signed in with \`stacktape login\` or, in CI, \`STACKTAPE_API_KEY\`. You do not have to connect an AWS account. The rules that find the savings run on Stacktape's servers: the CLI sends them the names, IDs, sizes and hourly metrics of the stage's resources, and prices. It never sends environment values, secrets, tags or your config, and Stacktape does not store what it sends.
 
 For each stage it shows the monthly estimate of the deployed config, then the changes with an amount, then what is worth a look without one. A change carries an amount only when the evidence was checked against every limit that matters; when any price is missing, the total and the fee are not shown. Changes allowed only outside production (Spot, removing a database standby) are offered only for stages that are positively non-production: \`stackConfig.stageType\`, the type chosen in the Console, or a stage name like \`dev\` or \`pr-12\`. A name like \`main\`, or a stage type that could not be read, counts as production.
 
@@ -927,7 +929,9 @@ In agent mode the result is JSON (\`stacktape.cost.v1\`). Apply a finding's \`ed
   },
 
   upgrade: {
-    description: `Upgrades Stacktape to the latest version.
+    description: `Upgrades Stacktape to the latest version with the installer or package manager (npm, pnpm, bun or Yarn) that installed it, then checks that the \`stacktape\` command on your PATH runs the new version.
+
+When Stacktape is a dependency of your project, or runs through \`npx\`, it prints the command to run instead.
 
 To install a specific version instead, pass it as an argument, for example \`stacktape upgrade 4.0.1\`.`,
     args: {
@@ -980,7 +984,7 @@ To return the CLI to working without the Console, run \`stacktape logout\`. Noth
   'org:create': {
     description: `Creates a new organization in your Stacktape account.
 
-In interactive mode, you'll be prompted for the organization name. In agent mode, provide --organization-name.
+In a terminal, Stacktape asks for the organization name if you don't give it. Elsewhere, provide --organization-name.
 
 The command returns new organization credentials scoped to the created organization. Treat any returned key material as sensitive and store it outside chat transcripts or logs.`,
     args: {
@@ -1023,7 +1027,7 @@ This operation is allowed only for organization OWNER and only when there are no
   'project:create': {
     description: `Creates a new project in the current organization.
 
-If you omit --project in interactive mode, you'll be prompted for it. In agent mode, provide --project.`,
+In a terminal, Stacktape asks for the project name if you don't give it. Elsewhere, provide --project.`,
     args: {
       logLevel: logLevel.optional(),
       agent: agent.optional(),
@@ -1039,7 +1043,7 @@ If you omit --project in interactive mode, you'll be prompted for it. In agent m
 
 The Stacktape Console removes the project with its deploy history, stage settings and runner. It never deletes AWS stacks. While the project still has deployed stages, the command refuses and lists the \`stacktape delete\` commands that delete them. You need the \`projects:delete\` permission (Owner or Admin) on the project.
 
-In a terminal, you confirm by typing the project name. Elsewhere, add --yes; in agent mode, provide --project.`,
+In a terminal, you confirm by typing the project name. Elsewhere, add --yes. The project name is always required.`,
     args: {
       logLevel: logLevel.optional(),
       agent: agent.optional(),
@@ -1596,5 +1600,6 @@ export const consoleOnlyCommands: Partial<Record<StacktapeCommand, string>> = {
   'info:whoami': 'it shows your Stacktape Console user and organization',
   'info:operations': 'the deploy history is kept in the Stacktape Console',
   'info:stack': 'it reads the stack record kept in the Stacktape Console',
-  'alarms:export': 'it exports alarms defined in the Stacktape Console'
+  'alarms:export': 'it exports alarms defined in the Stacktape Console',
+  cost: 'the rules that find savings on your deployed stages run there. A free account is enough, and you do not have to connect an AWS account'
 };

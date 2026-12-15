@@ -1,5 +1,7 @@
 # RelationalDatabaseWriteLatencyTrigger API Reference
 
+Triggers an alarm when the average time of database write operations exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript

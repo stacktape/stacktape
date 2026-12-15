@@ -28,45 +28,6 @@ Determines CPU, memory, and network capacity. Quick guide:
 
 `t` family instances are burstable (fine for low/variable load). Use `r` family for steady workloads.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.r6g.large
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: {
-        instanceSize: 'db.r6g.large'
-      }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `multiAz`
 
 - Required: no
@@ -76,44 +37,3 @@ Create a standby replica in another availability zone for automatic failover.
 
 If the primary goes down, traffic fails over to the standby automatically.
 Also reduces downtime during maintenance. Doubles the instance cost.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-          multiAz: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: {
-        instanceSize: 'db.t4g.medium',
-        multiAz: true
-      }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```

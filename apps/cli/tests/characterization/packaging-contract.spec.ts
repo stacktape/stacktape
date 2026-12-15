@@ -176,6 +176,42 @@ describe('custom artifact packaging contract', () => {
     expect(cached.outcome).toBe('skipped');
   });
 
+  test('finishes every progress event it starts, whether the package is new or unchanged', async () => {
+    const { source, output } = await createWorkspace();
+    const openEvents = new Set<string>();
+    const recordingLogger = {
+      ...progressLogger,
+      startEvent: async ({ eventType }: { eventType: string }) => {
+        openEvents.add(eventType);
+      },
+      finishEvent: async ({ eventType }: { eventType: string }) => {
+        openEvents.delete(eventType);
+      },
+      get eventContext() {
+        return {};
+      }
+    } as ProgressLogger;
+    const build = (existingDigests: string[]) =>
+      buildUsingCustomArtifact({
+        packagePath: source,
+        name: 'characterizationFunction',
+        cwd: dirname(source),
+        distFolderPath: output,
+        progressLogger: recordingLogger,
+        existingDigests,
+        handler: 'index.handler',
+        archiveItem,
+        createPackagingError
+      });
+
+    const bundled = await build([]);
+    expect(bundled.outcome).toBe('bundled');
+    expect([...openEvents]).toEqual([]);
+    const skipped = await build([bundled.digest]);
+    expect(skipped.outcome).toBe('skipped');
+    expect([...openEvents]).toEqual([]);
+  });
+
   test('invalidates a custom directory artifact when a packaged dependency changes', async () => {
     const { source, output } = await createWorkspace();
     const first = await packageDirectory({ source, output });

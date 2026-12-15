@@ -150,6 +150,3 @@ export const snapshot = (overrides: Partial<StageSnapshot> = {}): StageSnapshot 
 });
 
 export const productionMain = { stage: 'main', stageType: { type: 'production', source: 'unknown-name' } } as const;
-
-/** Every config option counts as accepted, as with a CLI whose schema has them all. */
-export const allOptions = { supportsEdit: () => true };

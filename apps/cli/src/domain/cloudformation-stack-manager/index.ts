@@ -24,6 +24,7 @@ import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import type { Tag } from '@aws-sdk/client-ecs';
 import { operationReporter } from '@application-services/operation-manager';
+import { maskChangeSetSecrets } from './mask-change-set-secrets';
 import { applicationManager } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -71,6 +72,7 @@ import { planBackgroundDeleteChecks } from './background-delete';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { ExpectedError } from '@utils/errors';
+import { recordFailedStackResources } from '@utils/telemetry-context';
 import { getAwsSynchronizedTime, startAwsClockSync } from '@utils/time';
 import { getNextVersionString, getNumericVersion } from '@utils/versioning';
 import isEqual from 'lodash/isEqual';
@@ -905,8 +907,9 @@ class StackManager {
       ...(templateUrl && { TemplateURL: templateUrl }),
       ...(templateBody && { TemplateBody: templateBody })
     });
-    await operationReporter.finishEvent({ eventType: 'CALCULATE_CHANGES', data: { changesToBeMade: res.changes } });
-    return res;
+    const changes = maskChangeSetSecrets(res.changes);
+    await operationReporter.finishEvent({ eventType: 'CALCULATE_CHANGES', data: { changesToBeMade: changes } });
+    return { ...res, changes };
   };
 
   /** Stack settings live outside the template, so a template diff misses them. Returns the first one that changed. */
@@ -1987,6 +1990,12 @@ class StackManager {
           };
         }
 
+        recordFailedStackResources(
+          Object.values(potentialErrorCausingEvents).flatMap(({ ResourceType, ResourceStatusReason }) =>
+            // CloudFormation cancels the rest of the stack once one resource fails.
+            ResourceStatusReason?.includes('cancelled') ? [] : [ResourceType]
+          )
+        );
         const handledFailedEvents = await this.#handleFailedEvents({ potentialErrorCausingEvents });
         tuiManager.debug(`Processed ${handledFailedEvents.length} failed stack event(s)`);
         const formattedStackErrorText = tuiManager.formatComplexStackErrors(handledFailedEvents, 2);

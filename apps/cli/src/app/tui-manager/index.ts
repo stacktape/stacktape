@@ -5,6 +5,7 @@ import { CliError, type HandledError } from '@utils/errors';
 import { operationSession, type OperationRecord, type TtyView } from '@application-services/operation-manager';
 import { ARE_NOTIFICATIONS_DISABLED, IS_DEV, NOTIFICATION_MIN_DURATION_MS } from '@config';
 import { tuiDebug } from './debug';
+import { glyphs } from './ui/glyphs';
 import { renderErrorToString, renderStackErrorsToString, type ErrorDisplayData } from './format/errors';
 import {
   formatAsciiTable,
@@ -344,10 +345,10 @@ class TuiManager {
   outro(message?: string) {
     if (this.quiet) return;
     if (!this.isTTY) {
-      if (message) console.info(`\n✓ ${message}\n`);
+      if (message) console.info(`\n${glyphs.success} ${message}\n`);
       return;
     }
-    const checkmark = this.colorize('green', '√');
+    const checkmark = this.colorize('green', glyphs.success);
     const outroMessage = message ? `${checkmark} ${message}` : '';
     process.stdout.write(`${outroMessage}\n\n`);
   }
@@ -525,8 +526,8 @@ class TuiManager {
     if (this.isTTY) {
       const symbols: Record<TuiMessageType, string> = {
         info: this.colorize('cyan', 'i'),
-        success: this.colorize('green', '✓'),
-        error: this.colorize('red', '✗'),
+        success: this.colorize('green', glyphs.success),
+        error: this.colorize('red', glyphs.error),
         warn: this.colorize('yellow', '!'),
         debug: this.colorize('gray', '·'),
         hint: this.colorize('blue', 'i'),

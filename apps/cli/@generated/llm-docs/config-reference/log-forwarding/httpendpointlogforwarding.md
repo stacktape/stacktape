@@ -1,5 +1,7 @@
 # HttpEndpointLogForwarding API Reference
 
+Forward logs to your own HTTPS endpoint.
+
 ## TypeScript definition
 
 ```typescript

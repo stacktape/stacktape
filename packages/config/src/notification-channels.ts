@@ -20,50 +20,12 @@ export interface ConsoleChannelIntegrationProps {
    * The referenced channel must exist in your organization — the deployment fails with a clear error if it
    * doesn't. Delivery happens through the Stacktape Console, so events routed to a console channel always
    * appear in the alert history.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       notificationChannels:
-   *         - type: console-channel
-   *           properties:
-   *             # stp-focus
-   *             channelName: engineering-slack
-   *             # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     notificationChannels: [
-   *       {
-   *         type: 'console-channel',
-   *         properties: {
-   *           // stp-focus
-   *           channelName: 'engineering-slack'
-   *           // stp-end-focus
-   *         }
-   *       }
-   *     ]
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    */
   channelName: string;
 }
 
 
+/** #### Notify a channel configured in the Stacktape Console, referenced by its name. */
 export interface ConsoleChannelIntegration {
   type: 'console-channel';
   properties: ConsoleChannelIntegrationProps;

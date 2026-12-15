@@ -36,6 +36,7 @@ export type WizardScenario = {
   agentSetup?: 'succeed' | 'fail' | 'held';
   connect?: 'succeed' | 'fail' | 'held';
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
+  connectedAccounts?: string[];
   projectName?: string;
   secrets?: 'succeed' | 'fail';
   awsKeys?: 'succeed' | 'fail' | 'not-accepted';

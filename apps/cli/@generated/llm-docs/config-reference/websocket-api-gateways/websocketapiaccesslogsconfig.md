@@ -47,37 +47,6 @@ Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect 
 filters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is
 created, so use this for new resources or stages.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  archiveWorker:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/archive.ts
-      logging:
-        logClass: infrequent-access
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const archiveWorker = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/archive.ts' }),
-    logging: {
-      logClass: 'infrequent-access'
-    }
-  });
-  return { resources: { archiveWorker } };
-});
-```
-
 ## Property: `logForwarding`
 
 - Required: no
@@ -88,52 +57,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      memory: 512
-      timeout: 10
-      logging:
-        retentionDays: 90
-        logForwarding:
-          type: datadog
-          properties:
-            apiKey: $Secret('datadog', 'apiKey')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, $Secret, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
-    memory: 512,
-    timeout: 10,
-    logging: {
-      retentionDays: 90,
-      logForwarding: {
-        type: 'datadog',
-        properties: { apiKey: $Secret('datadog', 'apiKey') }
-      }
-    }
-  });
-  return { resources: { apiFunction } };
-});
-```
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `retentionDays`
 

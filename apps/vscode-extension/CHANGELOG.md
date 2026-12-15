@@ -7,6 +7,7 @@
   adapter.
 - Embedded the canonical Stacktape schema as an offline fallback instead of maintaining a second generated copy.
 - Run CLI actions through structured VS Code tasks instead of constructing a terminal command string.
+- Stopped reporting schema errors on values that are directives, such as `memory: $IfProd(1024, 512)`.
 
 ## 1.0.0
 

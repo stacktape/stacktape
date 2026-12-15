@@ -48,6 +48,9 @@ ones like `prod2`) count as production, while names carrying a rehearsal marker 
 `prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those
 conventions.
 
+In YAML, a type written here also decides `$IsProd()` and `$IfProd()`. In TypeScript, `isProd` goes by the stage
+name only, because the config function runs before this value is known.
+
 This is a per-stage classification: with a TypeScript config, branch on the `stage` argument
 to return different values for different stages. */
   stageType?: "non-production" | "production";
@@ -80,42 +83,6 @@ Stop saving stack info to a local file after each deployment.
 By default, Stacktape saves resource details and custom outputs to
 `.stacktape-stack-info/{stackName}.json` after every deploy.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  disableStackInfoSaving: true
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: { disableStackInfoSaving: true },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `nat`
 
 - Required: no
@@ -141,40 +108,6 @@ Choices:
 - `NatSettings` (`NatSettings`). Properties: `type: string: "ec2" | "gateway" | "ha-ec2"`, `instanceSize?: string`, `availabilityZones?: number: 2 | 3`.
 - `option-2`
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  nat: ha-ec2
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      joinDefaultVpc: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
-    joinDefaultVpc: true
-  });
-
-  return {
-    stackConfig: { nat: 'ha-ec2' },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `outputs`
 
 - Required: no
@@ -188,46 +121,6 @@ that are only known after deployment. Outputs are:
 Printed in the terminal after deploy
 Saved to the stack info JSON file
 Optionally exported for cross-stack references (via `export: true`)
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  outputs:
-    - name: ApiUrl
-      value: $ResourceParam('api', 'url')
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, $ResourceParam, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: {
-      outputs: [{ name: 'ApiUrl', value: $ResourceParam('api', 'url') }]
-    },
-    resources: { api }
-  };
-});
-```
 
 ## Property: `sleep`
 
@@ -277,50 +170,6 @@ Choices:
 - `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | option-2`, `keepAwake?: Array<string>`.
 - `option-2`
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
-
-export default defineConfig(({ stage }) => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-  return {
-    stackConfig: {
-      sleep:
-        stage === 'staging'
-          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
-          : undefined
-    },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `spendProtection`
 
 - Required: no
@@ -342,41 +191,6 @@ The monitoring itself costs money: about $0.09 a month for each metric it reads 
 $0.45 a month for the stack. A stack with 20 functions costs about $6 a month. The deploy prints the estimate for
 your stack.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  spendProtection:
-    alarm:
-      timesNormal: 5
-      minimumUsdPerHour: 1
-    stop: ask
-resources:
-  worker:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/worker.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const worker = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/worker.ts' } }
-  });
-  return {
-    stackConfig: { spendProtection: { alarm: { timesNormal: 5, minimumUsdPerHour: 1 }, stop: 'ask' } },
-    resources: { worker }
-  };
-});
-```
-
 ## Property: `stackInfoDirectory`
 
 - Required: no
@@ -386,42 +200,6 @@ export default defineConfig(() => {
 Directory for the stack info JSON file.
 
 Relative to the project root.
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  stackInfoDirectory: ./build/stack-info
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: { stackInfoDirectory: './build/stack-info' },
-    resources: { api }
-  };
-});
-```
 
 ## Property: `stageType`
 
@@ -444,39 +222,11 @@ ones like `prod2`) count as production, while names carrying a rehearsal marker 
 `prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those
 conventions.
 
+In YAML, a type written here also decides `$IsProd()` and `$IfProd()`. In TypeScript, `isProd` goes by the stage
+name only, because the config function runs before this value is known.
+
 This is a per-stage classification: with a TypeScript config, branch on the `stage` argument
 to return different values for different stages.
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  stageType: production
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(({ stage }) => {
-  const api = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-  });
-  return {
-    stackConfig: { stageType: stage === 'live-eu' ? 'production' : 'non-production' },
-    resources: { api }
-  };
-});
-```
 
 ## Property: `tags`
 
@@ -490,51 +240,6 @@ adds `projectName`, `stage`, and `stackName` tags — your custom tags are merge
 
 Max 45 tags.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  tags:
-    - name: team
-      value: payments
-    - name: costCenter
-      value: '4100'
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: {
-      tags: [
-        { name: 'team', value: 'payments' },
-        { name: 'costCenter', value: '4100' }
-      ]
-    },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `tracing`
 
 - Required: no
@@ -546,38 +251,6 @@ Applies to every resource in the stack that supports tracing. Individual resourc
 it with their own `tracing` property (`false` opts a resource out). Enabling tracing requires no
 code changes for Lambda-based resources — Stacktape attaches the OpenTelemetry instrumentation
 automatically.
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-  });
-  return {
-    stackConfig: { tracing: { enabled: true } },
-    resources: { api }
-  };
-});
-```
 
 ## Property: `vpc`
 

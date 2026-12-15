@@ -69,6 +69,15 @@ export const findConsoleOnlyFeatures = (configManager: ConfigManager): ConsoleOn
       remove: 'remove deploymentConfig.errorTracking'
     });
   }
+  const chosenNames = [...configManager.chosenStacktapeAppDomains.values()].flatMap((parts) =>
+    Object.values(parts).map(({ domainName }) => ({ name: domainName }))
+  );
+  if (chosenNames.length) {
+    features.push({
+      feature: `The stacktape-app.com names in customDomains (${names(chosenNames)}) need`,
+      remove: 'use your own domains instead'
+    });
+  }
   const loadBalancers = loadBalancersNeedingDefaultDomain(configManager);
   if (loadBalancers.length) {
     features.push({

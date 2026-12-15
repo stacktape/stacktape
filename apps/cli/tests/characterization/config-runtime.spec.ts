@@ -22,7 +22,7 @@ import {
 
 import type { StacktapeConfig } from '@stacktape/config';
 import get from 'lodash/get';
-import type { CloudFormationTemplate, GetConfigParams } from '@stacktape/config-authoring';
+import type { CloudFormationTemplate, ConfigRunParams } from '@stacktape/config-authoring/tooling';
 import { resolveNodeVersion } from '@stacktape/packaging/bundlers/node-version';
 import { getTypescriptExport } from '@utils/file-loaders';
 
@@ -30,7 +30,7 @@ const fixturePath = join(process.cwd(), '_test-stacks', 'config-loading-smoke', 
 const executionFixturePath = join(import.meta.dir, 'fixtures', 'config-execution', 'stacktape.ts');
 const executionErrorFixturePath = join(import.meta.dir, 'fixtures', 'config-execution-error', 'stacktape.ts');
 const originalState: Record<string, unknown> = {};
-const fixtureAuthoringParams: GetConfigParams = {
+const fixtureAuthoringParams: ConfigRunParams = {
   projectName: 'explicit-authoring-context',
   stage: 'explicit-stage',
   region: 'us-west-2',
@@ -159,7 +159,7 @@ const getInitContext = ({
     stage,
     workingDir
   };
-  const authoringParams: GetConfigParams = {
+  const authoringParams: ConfigRunParams = {
     projectName: stack.projectName,
     stage,
     region: stack.region,

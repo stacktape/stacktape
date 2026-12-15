@@ -50,48 +50,6 @@ type RelationalDatabaseLoggingLogForwarding =
 
 Disable CloudWatch logging entirely.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    logging:
-      disabled: true
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  logging: {
-    disabled: true
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `engineSpecificOptions`
 
 - Required: no
@@ -102,56 +60,6 @@ Fine-grained logging settings (PostgreSQL: slow queries, statements; MySQL: audi
 Choices:
 - `PostgresLoggingOptions` (`PostgresLoggingOptions`). Properties: `log_connections?: boolean`, `log_disconnections?: boolean`, `log_lock_waits?: boolean`, `log_min_duration_statement?: number`, `log_statement?: string: "all" | "ddl" | "mod" | "none"`.
 - `MysqlLoggingOptions` (`MysqlLoggingOptions`). Properties: `server_audit_events?: Array<string: "CONNECT" | "QUERY" | "QUERY_DCL" | "QUERY_DDL" | "QUERY_DML" | "QUERY_DML_NO_SELECT">`, `long_query_time?: number`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    logging:
-      logTypes:
-        - postgresql
-      engineSpecificOptions:
-        log_min_duration_statement: 1000
-        log_statement: ddl
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  logging: {
-    logTypes: ['postgresql'],
-    engineSpecificOptions: {
-      log_min_duration_statement: 1000,
-      log_statement: 'ddl'
-    }
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
 
 ## Property: `logClass`
 
@@ -165,37 +73,6 @@ Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect 
 filters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is
 created, so use this for new resources or stages.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  archiveWorker:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/archive.ts
-      logging:
-        logClass: infrequent-access
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const archiveWorker = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/archive.ts' }),
-    logging: {
-      logClass: 'infrequent-access'
-    }
-  });
-  return { resources: { archiveWorker } };
-});
-```
-
 ## Property: `logForwarding`
 
 - Required: no
@@ -206,52 +83,9 @@ Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint
 Uses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.
 
 Choices:
-- `http-endpoint` (`HttpEndpointLogForwarding`). Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
-- `highlight` (`HighlightLogForwarding`). Properties: `projectId: string`, `endpointUrl?: string`.
-- `datadog` (`DatadogLogForwarding`). Properties: `apiKey: string`, `endpointUrl?: string`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  apiFunction:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      memory: 512
-      timeout: 10
-      logging:
-        retentionDays: 90
-        logForwarding:
-          type: datadog
-          properties:
-            apiKey: $Secret('datadog', 'apiKey')
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig, $Secret, JsBundleLambdaPackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const apiFunction = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
-    memory: 512,
-    timeout: 10,
-    logging: {
-      retentionDays: 90,
-      logForwarding: {
-        type: 'datadog',
-        properties: { apiKey: $Secret('datadog', 'apiKey') }
-      }
-    }
-  });
-  return { resources: { apiFunction } };
-});
-```
+- `http-endpoint` (`HttpEndpointLogForwarding`) — Forward logs to your own HTTPS endpoint.. Properties: `endpointUrl: string`, `gzipEncodingEnabled?: boolean`, `parameters?: unknown`, `retryDuration?: number`, `accessKey?: string`.
+- `highlight` (`HighlightLogForwarding`) — Forward logs to Highlight.io.. Properties: `projectId: string`, `endpointUrl?: string`.
+- `datadog` (`DatadogLogForwarding`) — Forward logs to Datadog.. Properties: `apiKey: string`, `endpointUrl?: string`.
 
 ## Property: `logTypes`
 
@@ -265,50 +99,6 @@ Which log types to export. Depends on engine:
 **Oracle**: `alert`, `audit`, `listener`, `trace`
 **SQL Server**: `agent`, `error`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    logging:
-      logTypes:
-        - error
-        - slowquery
-    engine:
-      type: mysql
-      properties:
-        version: '8.4'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  logging: {
-    logTypes: ['error', 'slowquery']
-  },
-  engine: {
-    type: 'mysql',
-    properties: {
-      version: '8.4',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `retentionDays`
 
 - Required: no
@@ -316,48 +106,3 @@ return { resources: { mainDatabase } };
 - Default: `90`
 
 How many days to keep logs.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    logging:
-      retentionDays: 180
-      logTypes:
-        - postgresql
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  logging: {
-    retentionDays: 180,
-    logTypes: ['postgresql']
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```

@@ -174,10 +174,10 @@ describe('the configuration model is owned by @stacktape/config', () => {
     expect(schema.properties.projectName.description).toContain('#### Project name');
     expect(schema.definitions.LambdaFunction.description).toContain('serverless compute resource');
     expect(countDescriptions(schema)).toBeGreaterThan(1_500);
-    // Examples are the documented product content the schema, docs and editor hovers all render.
-    const descriptions = JSON.stringify(schema);
-    expect(descriptions.split('**Example (YAML):**').length - 1).toBeGreaterThan(900);
-    expect(descriptions.split('**Example (TypeScript):**').length - 1).toBeGreaterThan(900);
+    expect(schema.properties.projectName.description).not.toMatch(/\*\*Example \((YAML|TypeScript)\):\*\*/);
+    expect(schema.definitions.SyntheticBrowserTestProps.properties.scriptPath.description).toContain(
+      'export const handler'
+    );
   });
   test('CLI-owned source publishes no application types through the global namespace', () => {
     const cliGlobals = readCliGlobalDeclarationNames();

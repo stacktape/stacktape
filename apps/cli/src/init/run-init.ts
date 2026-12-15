@@ -24,7 +24,7 @@ import { CODING_AGENT_IDS, getCodingAgent, type CodingAgentId } from '@domain-se
 import { setUpCodingAgents } from '@domain-services/coding-agent-setup/setup';
 import { isAwsCliInstalled, startAwsSsoLogin } from './deploy/aws-sso-login';
 import { resolveAwsIdentity } from './deploy/credentials';
-import { findExistingSecrets } from './deploy/find-secrets';
+import { findExistingSecrets, findExistingSecretsWithCli } from './deploy/find-secrets';
 import { cliCommand } from './cli-command';
 import { setSecretWithCli } from './deploy/set-secret';
 import { findNearbyApps } from './nearby-apps';
@@ -60,7 +60,7 @@ import { startWizardSession, toTimelineEntry } from './server/wizard-session';
 import type { WizardServer } from './server/wizard-server';
 import { SUPPORTED_AWS_REGIONS } from '@stacktape/config/aws-regions';
 import { DEFAULT_PRICING_REGION, estimateMonthlyCost, type PriceEstimate } from './pricing';
-import { reportInitTelemetry } from './telemetry';
+import { reportInitTelemetry, reportPageCrash } from './telemetry';
 import {
   agentStepLine,
   deployedLine,
@@ -101,6 +101,13 @@ export type InitOptions = {
    * `stacktape defaults`. The wizard names the account it belongs to before deploying.
    */
   awsProfile?: string;
+  /**
+   * What this machine's environment selects AWS credentials with: access keys, or `AWS_PROFILE`. A signed-in deploy
+   * uses it ahead of the connected accounts.
+   */
+  environmentAws?: 'keys' | 'profile';
+  /** The connected AWS account saved with `stacktape defaults set`. */
+  defaultAwsAccount?: string;
   /**
    * The region the CLI would deploy to on this machine: `AWS_DEFAULT_REGION`, `AWS_REGION`, the machine-wide default
    * (`stacktape defaults`), then the AWS profile's region. The new config declares it unless the user picks another.
@@ -556,10 +563,13 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     repositoryRoot,
     ...(existingConfig === undefined ? {} : { existingConfig }),
     ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
+    ...(options.environmentAws === undefined ? {} : { environmentAws: options.environmentAws }),
+    ...(options.defaultAwsAccount === undefined ? {} : { defaultAwsAccount: options.defaultAwsAccount }),
     consoleUrl: new URL(stacktapeConsoleUrl()).origin,
     cliCommand: cliCommand(),
     hasPackageJson: existsSync(join(repositoryRoot, 'package.json')),
     agents: agentOptions(available, agent),
+    onPageCrash: reportPageCrash,
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     timeline: [],
@@ -732,7 +742,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         };
       }
     },
-    inspectDeployTarget: async ({ configFile, stage, region, profile }) => {
+    inspectDeployTarget: async ({ configFile, stage, region, profile, awsAccount }) => {
       const controller = new AbortController();
       const finished = inspectDeployTarget({
         request: {
@@ -742,7 +752,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           stage,
           region,
           ...(profile === undefined ? {} : { profile }),
-          ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+          ...(awsAccount === undefined ? {} : { awsAccount })
         },
         signal: controller.signal
       });
@@ -759,6 +769,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       stage,
       region,
       profile,
+      awsAccount,
       keepPartialProgress,
       targetExpectation,
       urlResourceNames,
@@ -774,7 +785,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
         region,
         projectName,
         ...(profile === undefined ? {} : { profile }),
-        ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount }),
+        ...(awsAccount === undefined ? {} : { awsAccount }),
         ...(targetExpectation === undefined ? {} : { targetExpectation }),
         ...(keepPartialProgress === true ? { keepPartialProgress: true } : {})
       };
@@ -841,7 +852,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
                 region,
                 resourceName,
                 ...(profile === undefined ? {} : { profile }),
-                ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+                ...(awsAccount === undefined ? {} : { awsAccount })
               }
             });
             return url === undefined ? undefined : { resourceName, url };
@@ -859,29 +870,31 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     ...(configSchemaPath === undefined ? {} : { configSchemaPath }),
     // The CloudFormation view: this CLI compiles each template in a child of its own, offline.
     templatePreview: (request) => compileTemplatePreview(request, resolveSelfCommand()),
-    setSecret: async ({ name, value, region, replace, profile }) => {
+    setSecret: async ({ name, value, region, replace, profile, awsAccount }) => {
       const stored = await setSecretWithCli({
         name,
         value,
         region,
         replace,
-        ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile }),
-        ...(options.awsAccount === undefined ? {} : { awsAccount: options.awsAccount })
+        ...(profile === undefined ? {} : { profile }),
+        // For a connected account the command finds the credentials by itself, as a deploy does.
+        ...(awsAccount !== undefined
+          ? { awsAccount }
+          : profile === undefined && options.awsProfile !== undefined
+            ? { profile: options.awsProfile }
+            : {})
       });
       if (stored.ok) savedSecrets.add(name);
       return stored;
     },
-    // A connected account (`--aws-account`) is reached through Stacktape's own credentials, which this does not have.
-    ...(options.awsAccount === undefined
-      ? {
-          findSecrets: ({ names, region, profile }) =>
-            findExistingSecrets({
-              names,
-              region,
-              ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
-            })
-        }
-      : {}),
+    findSecrets: ({ names, region, profile, awsAccount }) =>
+      awsAccount === undefined
+        ? findExistingSecrets({
+            names,
+            region,
+            ...((profile ?? options.awsProfile) === undefined ? {} : { profile: profile ?? options.awsProfile })
+          })
+        : findExistingSecretsWithCli({ names, region, awsAccount }),
     signInToAws: ({ profile, onPrompt }) => startAwsSsoLogin({ profile, onPrompt }),
     awsCliInstalled: () => isAwsCliInstalled(),
     // On a machine without AWS profiles, the one the AWS chain reads first. Otherwise a new profile beside the others, so
@@ -975,6 +988,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     await openedFolder?.close?.();
     await reportInitTelemetry(session.server.current(), {
       presentation: 'browser',
+      problems: session.server.problems(),
       ...(analysisMs === undefined ? {} : { analysisDurationMs: analysisMs }),
       ...(deployMs === undefined ? {} : { deployDurationMs: deployMs }),
       ...(agentWasSkipped ? { agentSkipped: true } : {})

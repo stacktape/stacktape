@@ -89,32 +89,6 @@ Choices:
 - `buildpack` (`BuildpackLambdaPackaging`) — Builds a Python, Java, Go, Ruby, .NET or Rust Lambda function from its source.. Properties: `entryfilePath: string`, `handlerFunction?: string`, `includeFiles?: Array<string>`, `excludeFiles?: Array<string>`, `python?: PythonBuildpackConfig`, `java?: JavaBuildpackConfig`, `dotnet?: DotnetBuildpackConfig`.
 - `custom-artifact` (`CustomArtifactLambdaPackaging`) — Uses a pre-built artifact for Lambda deployment.. Properties: `packagePath: string`, `handler: string`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  onboarding:
-    type: durable-workflow
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/workflows/onboarding.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { DurableWorkflow, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const onboarding = new DurableWorkflow({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/onboarding.ts' } }
-  });
-  return { resources: { onboarding } };
-});
-```
-
 ## Property: `alarms`
 
 - Required: no
@@ -182,60 +156,6 @@ Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
 
 **`EmailSender`** — scoped SES sending permission → `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      connectTo:
-        - mainDb
-        - uploads
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-  uploads:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, RelationalDatabase, Bucket, RdsEnginePostgres, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const uploads = new Bucket({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 },
-    connectTo: [mainDb, uploads]
-  });
-
-  return { resources: { api, mainDb, uploads } };
-});
-```
-
 ## Property: `disabledGlobalAlarms`
 
 - Required: no
@@ -274,40 +194,9 @@ Choices:
 - `dynamo-db-stream` (`DynamoDbIntegration`) — Triggers a function when items are created, updated, or deleted in a DynamoDB table.. Properties: `streamArn: string`, `maxBatchWindowSeconds?: number`, `batchSize?: number`, `startingPosition?: string`, `maximumRetryAttempts?: number`, `onFailure?: DestinationOnFailure`, `parallelizationFactor?: number`, `bisectBatchOnFunctionError?: boolean`, `reportBatchItemFailures?: boolean`.
 - `s3` (`S3Integration`) — Triggers a function when files are created, deleted, or restored in an S3 bucket.. Properties: `bucketArn: string`, `s3EventType: string: "s3:ObjectCreated:*" | "s3:ObjectCreated:CompleteMultipartUpload" | "s3:ObjectCreated:Copy" | "s3:ObjectCreated:Post" | "s3:ObjectCreated:Put" | "s3:ObjectRemoved:*" | "s3:ObjectRemoved:Delete" | "s3:ObjectRemoved:DeleteMarkerCreated" | "s3:ObjectRestore:*" | "s3:ObjectRestore:Completed" | "s3:ObjectRestore:Post" | "s3:ReducedRedundancyLostObject" | "s3:Replication:*" | "s3:Replication:OperationFailedReplication" | "s3:Replication:OperationMissedThreshold" | "s3:Replication:OperationNotTracked" | "s3:Replication:OperationReplicatedAfterThreshold"`, `filterRule?: S3FilterRule`.
 - `schedule` (`ScheduleIntegration`) — Triggers a function on a recurring schedule (cron jobs, periodic tasks).. Properties: `scheduleRate: string`, `enabled?: boolean`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
-- `cloudwatch-alarm` (`AlarmIntegration`). Properties: `alarmName: string`.
+- `cloudwatch-alarm` (`AlarmIntegration`) — Triggers the function when an alarm from the `alarms` section goes off.. Properties: `alarmName: string`.
 - `cloudwatch-log` (`CloudwatchLogIntegration`) — Triggers a function when new log records appear in a CloudWatch log group.. Properties: `logGroupArn: string`, `filter?: string`.
 - `event-bus` (`EventBusIntegration`) — Triggers a batch job when an event matching a specified pattern is received by an event bus.. Properties: `eventBusArn?: string`, `eventBusName?: string`, `useDefaultBus?: boolean`, `eventPattern: EventBusIntegrationPattern`, `onDeliveryFailure?: EventBusOnDeliveryFailure`, `input?: unknown`, `inputPath?: string`, `inputTransformer?: EventInputTransformer`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  nightlyReport:
-    type: durable-workflow
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/workflows/nightly-report.ts
-      events:
-        - type: schedule
-          properties:
-            scheduleRate: cron(0 3 * * ? *)
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { DurableWorkflow, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const nightlyReport = new DurableWorkflow({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/nightly-report.ts' } },
-    events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
-  });
-  return { resources: { nightlyReport } };
-});
-```
 
 ## Property: `historyRetentionDays`
 
@@ -329,51 +218,6 @@ Raw IAM policy statements for permissions not covered by `connectTo`.
 
 Added as a separate policy alongside auto-generated permissions. Use this for
 accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  processor:
-    type: batch-job
-    properties:
-      container:
-        packaging:
-          type: js-bundle
-          properties:
-            entryfilePath: src/job.ts
-      resources:
-        cpu: 1
-        memory: 2048
-      iamRoleStatements:
-        - Effect: Allow
-          Action:
-            - textract:AnalyzeDocument
-          Resource:
-            - '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { BatchJob, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const processor = new BatchJob({
-    container: { packaging: new JsBundleImagePackaging({ entryfilePath: 'src/job.ts' }) },
-    resources: { cpu: 1, memory: 2048 },
-    iamRoleStatements: [
-      {
-        Effect: 'Allow',
-        Action: ['textract:AnalyzeDocument'],
-        Resource: ['*']
-      }
-    ]
-  });
-
-  return { resources: { processor } };
-});
-```
 
 ## Property: `joinDefaultVpc`
 
@@ -433,42 +277,6 @@ Set it to 1,800 seconds or less to use queue and stream events (`sqs`, `kinesis-
 `kafka-topic`).
 
 You can change it later; the deploy updates the workflow in place.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  resizeImages:
-    type: durable-workflow
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/workflows/resize-images.ts
-      runTimeout: 1800
-      events:
-        - type: sqs
-          properties:
-            sqsQueueName: uploads
-  uploads:
-    type: sqs-queue
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { DurableWorkflow, SqsQueue, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const uploads = new SqsQueue({});
-  const resizeImages = new DurableWorkflow({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/workflows/resize-images.ts' } },
-    runTimeout: 1800,
-    events: [{ type: 'sqs', properties: { sqsQueueName: 'uploads' } }]
-  });
-  return { resources: { uploads, resizeImages } };
-});
-```
 
 ## Property: `runtime`
 

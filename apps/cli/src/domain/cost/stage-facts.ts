@@ -114,18 +114,13 @@ export const costScanSend = (clients: CostScanClients): CostScanSend => {
   return sendThrough(handlers);
 };
 
-/**
- * What the Console says about the stage types of a project. `not-signed-in`: there is no Stacktape account, so no
- * Console type can apply. `unreadable`: signed in, but the types could not be read, so the stage counts as production.
- */
+/** What the Console says about the stage types of a project. */
 export type ConsoleStageTypes =
-  | { state: 'not-signed-in' }
   /**
-   * Signed in, but the scanned AWS account is not an active connection of the signed-in organization: that
-   * organization's stage settings say nothing about this account's stages, so no Console type applies.
+   * The scanned AWS account is not an active connection of the signed-in organization: that organization's stage
+   * settings say nothing about this account's stages, so no Console type applies.
    */
   | { state: 'not-connected' }
-  | { state: 'unreadable'; reason: string }
   | {
       state: 'read';
       /** The project is in the organization and visible to this member. */
@@ -187,7 +182,7 @@ export const declaredStageTypeOf = (deployed: DeployedConfig): StageType | 'abse
 /**
  * The stage type for changes allowed only outside production. A source that could override the name but cannot be
  * read makes the stage production, before anything else is considered: a deployed config that exists but could not be
- * read, a declared type that is not a stage type, or the Console. Then an explicit type from the deployed config or the
+ * read, a declared type that is not a stage type, or a type the Console stored. Then an explicit type from the deployed config or the
  * Console's record of it; then the Console's chosen type; then the name.
  */
 export const decideStageType = ({
@@ -209,9 +204,6 @@ export const decideStageType = ({
       source: 'unreadable',
       detail: 'the deployed config sets `stackConfig.stageType` to a value that is not a stage type'
     };
-  }
-  if (consoleTypes.state === 'unreadable') {
-    return { type: 'production', source: 'unreadable', detail: `the Console's stage types ${consoleTypes.reason}` };
   }
   if (consoleTypes.state === 'read' && consoleTypes.unreadableStages.includes(stage)) {
     return {

@@ -69,6 +69,8 @@ const summary = account.groups.map(({ label, verdict, rows }) => `${label} (${ro
   .mg__title {
     color: var(--brand-text);
     font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
+    /* The taped words stay on one line, so on a 320 px phone the title shrinks until they fit the frame. */
+    font-size: min(var(--home-title-size), 7.5vw);
     letter-spacing: -0.035em;
     text-wrap: balance;
   }

@@ -132,26 +132,104 @@ describe('the command written into agent configs', () => {
     const installScriptDirectory = join(home, '.stacktape', 'bin');
     const installed = join(installScriptDirectory, process.platform === 'win32' ? 'stacktape.exe' : 'stacktape');
     const npmGlobal = join(home, 'npm', 'bin', 'stacktape');
+    const npxBinary = join(home, '.npm', '_npx', 'abc', 'node_modules', 'stacktape', 'bin', 'stacktape');
+    const pythonReleasesDirectory = join(home, '.stacktape', 'pypi');
+    const pythonBinary = join(pythonReleasesDirectory, '4.2.0', 'linux-x64', 'stacktape');
+    const fromNpm = { execPath: npxBinary, startedByNpmPackage: true };
+    const npxEntry = { command: 'npx', args: ['-y', 'stacktape', 'mcp'], mayDownload: true };
     const downloaded = join(home, 'Downloads', 'stacktape');
 
     for (const [name, input, expected] of [
       // GUI agents launched from the Dock or Start menu often lack the shell PATH: use the stable install path.
-      ['install script on PATH', { stacktapeOnPath: installed, execPath: installed }, { command: installed }],
+      ['install script on PATH', { onPath: { stacktape: installed }, execPath: installed }, { command: installed }],
       ['install script, not on PATH', { execPath: installed }, { command: installed }],
       // A package-manager install moves on upgrade, while its PATH entry stays.
-      ['npm global on PATH', { stacktapeOnPath: npmGlobal, execPath: downloaded }, { command: 'stacktape' }],
+      ['npm global on PATH', { onPath: { stacktape: npmGlobal }, execPath: downloaded }, { command: 'stacktape' }],
+      // `npx`, `bunx`, `pnpm dlx` and `yarn dlx` keep the package in a cache that agents do not have on PATH.
+      ['npm package, run once', { ...fromNpm, onPath: { npx: '/usr/bin/npx' } }, npxEntry],
+      [
+        'npm package, run once on Windows',
+        { ...fromNpm, platform: 'win32', onPath: { npx: 'npx.cmd' } },
+        { command: 'cmd', args: ['/c', 'npx', '-y', 'stacktape', 'mcp'], mayDownload: true }
+      ],
+      [
+        'npm package, run once with only Bun',
+        { ...fromNpm, onPath: { bunx: '/home/me/.bun/bin/bunx' } },
+        { command: 'bunx', args: ['stacktape', 'mcp'], mayDownload: true }
+      ],
+      [
+        'npm package, run once and also installed',
+        { ...fromNpm, onPath: { stacktape: npmGlobal, npx: '/usr/bin/npx' } },
+        { command: 'stacktape' }
+      ],
+      [
+        'uvx',
+        { execPath: pythonBinary, onPath: { uvx: '/home/me/.local/bin/uvx' } },
+        { command: 'uvx', args: ['stacktape', 'mcp'], mayDownload: true }
+      ],
+      [
+        'PyPI package in a project environment, no uv',
+        { execPath: pythonBinary },
+        { command: pythonBinary, caveat: expect.stringContaining('moves') }
+      ],
       ['binary off PATH', { execPath: downloaded }, { command: downloaded, caveat: expect.stringContaining('moves') }],
       [
         'source run',
         { execPath: process.execPath },
         { command: 'stacktape', caveat: expect.stringContaining('source') }
       ]
-    ] as const) {
-      // An empty PATH match stands for "not on PATH"; leaving it out would search this machine's PATH.
-      expect(resolveServerCommand({ installScriptDirectory, stacktapeOnPath: '', ...input }), name).toEqual({
-        args: ['mcp'],
-        ...expected
+    ] as Array<
+      [
+        string,
+        Parameters<typeof resolveServerCommand>[0] & { onPath?: Record<string, string> },
+        { command: string; args?: string[]; caveat?: string; mayDownload?: true }
+      ]
+    >) {
+      const { onPath = {}, ...run } = input;
+      const resolved = resolveServerCommand({
+        installScriptDirectory,
+        pythonReleasesDirectory,
+        startedByNpmPackage: false,
+        findExecutable: (command) => onPath[command],
+        ...run
       });
+      expect(resolved, name).toEqual({ args: ['mcp'], ...expected });
+    }
+
+    expect(() =>
+      resolveServerCommand({
+        ...fromNpm,
+        installScriptDirectory,
+        pythonReleasesDirectory,
+        findExecutable: () => undefined
+      })
+    ).toThrow('temporary folder');
+  });
+
+  test.skipIf(process.platform === 'win32')('ignores a stacktape that only a package runner put on PATH', async () => {
+    const temporary = [
+      join(home, '.npm', '_npx', 'abc', 'node_modules', '.bin'),
+      join(home, 'tmp', 'xfs-3809d583'),
+      join(home, '.cache', 'uv', 'archive-v0', 'abc', 'bin')
+    ];
+    const permanent = [join(home, '.config', 'yarn', 'global', 'node_modules', '.bin'), join(home, 'npm', 'bin')];
+    for (const folder of [...temporary, ...permanent]) {
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'stacktape'), '#!/bin/sh\n', { mode: 0o755 });
+    }
+    await writeFile(join(temporary[2], '..', 'pyvenv.cfg'), '');
+    const run = { execPath: join(home, 'Downloads', 'stacktape'), startedByNpmPackage: false };
+
+    const savedPath = process.env.PATH;
+    try {
+      process.env.PATH = temporary.join(':');
+      expect(resolveServerCommand(run).command).toBe(run.execPath);
+      for (const folder of permanent) {
+        process.env.PATH = [...temporary, folder].join(':');
+        expect(resolveServerCommand(run), folder).toEqual({ command: 'stacktape', args: ['mcp'] });
+      }
+    } finally {
+      process.env.PATH = savedPath;
     }
   });
 });

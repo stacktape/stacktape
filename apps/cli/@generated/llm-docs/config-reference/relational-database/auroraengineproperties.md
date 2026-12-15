@@ -31,47 +31,6 @@ Cluster instances. First = primary (writer), rest = read replicas.
 Reads are load-balanced across all instances. If the primary fails,
 a replica is automatically promoted (usually within 30 seconds).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: aurora-postgresql
-      properties:
-        version: '16'
-        instances:
-          - instanceSize: db.r6g.large
-          - instanceSize: db.r6g.large
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'aurora-postgresql',
-    properties: {
-      version: '16',
-      instances: [
-        { instanceSize: 'db.r6g.large' },
-        { instanceSize: 'db.r6g.large' }
-      ]
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `version`
 
 - Required: yes
@@ -86,43 +45,6 @@ a release line; Oracle and SQL Server need a full version.
 
 A database that is already deployed keeps the version it has when you switch its config to the release line.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: postgres
-      properties:
-        version: '17'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '17',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `dbName`
 
 - Required: no
@@ -130,45 +52,6 @@ return { resources: { mainDatabase } };
 - Default: `defdb`
 
 Name of the initial database.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: aurora-postgresql
-      properties:
-        version: '16'
-        dbName: appdb
-        instances:
-          - instanceSize: db.r6g.large
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'aurora-postgresql',
-    properties: {
-      version: '16',
-      dbName: 'appdb',
-      instances: [{ instanceSize: 'db.r6g.large' }]
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
 
 ## Property: `disableAutoMinorVersionUpgrade`
 
@@ -178,87 +61,9 @@ return { resources: { mainDatabase } };
 
 Skip automatic minor version upgrades (e.g., 16.4 → 16.5).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        disableAutoMinorVersionUpgrade: true
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      disableAutoMinorVersionUpgrade: true,
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `port`
 
 - Required: no
 - Type: `number`
 
 Port. Defaults: aurora-mysql 3306, aurora-postgresql 5432.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: aurora-postgresql
-      properties:
-        version: '16'
-        port: 5433
-        instances:
-          - instanceSize: db.r6g.large
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'aurora-postgresql',
-    properties: {
-      version: '16',
-      port: 5433,
-      instances: [{ instanceSize: 'db.r6g.large' }]
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```

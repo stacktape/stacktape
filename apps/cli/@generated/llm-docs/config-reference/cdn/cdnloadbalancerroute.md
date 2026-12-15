@@ -1,5 +1,7 @@
 # CdnLoadBalancerRoute API Reference
 
+Serve the matching requests from an Application Load Balancer.
+
 Resource type: `cdn`
 
 ## TypeScript definition

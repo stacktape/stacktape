@@ -3,24 +3,17 @@ import {
   getResourceByType,
   getResourcesWithAugmentedProps,
   getResourcesWithOverrides,
-  getTypePropertiesByClassName,
-  getTypePropertiesByTypeValue,
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
   RESOURCES_CONVERTIBLE_TO_CLASSES,
-  type ResourceDefinition,
-  type TypePropertiesDefinition
+  type ResourceDefinition
 } from './class-config.js';
 import type { StacktapeResourceType } from '@stacktape/config/resource-types';
 
-export type { ResourceDefinition, TypePropertiesDefinition };
+export type { ResourceDefinition };
 export {
   getResourceByClassName,
   getResourceByType,
   getResourcesWithAugmentedProps,
   getResourcesWithOverrides,
-  getTypePropertiesByClassName,
-  getTypePropertiesByTypeValue,
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
   RESOURCES_CONVERTIBLE_TO_CLASSES
 };
 

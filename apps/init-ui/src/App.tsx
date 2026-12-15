@@ -4,6 +4,7 @@ import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Frame, StoppedBar, type Layout } from './components/Frame';
+import { setCrashScreen } from './crash-report';
 import { cli, stackCommand } from './deploy-commands';
 import { buildDeployModel, type DeployEvent } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
@@ -106,6 +107,8 @@ export function App() {
   }, []);
 
   const screen = state === undefined || step === undefined ? undefined : screenFor(state, step);
+  // While rendering, not in an effect: a screen that cannot be drawn never gets to its effects.
+  if (screen !== undefined) setCrashScreen(screen);
 
   // A new step starts at its top: on a phone the deploy's progress is long, and Live must not open halfway down its
   // card. Analyze becoming Review is the one exception: it is the same workspace, changing in place.
@@ -346,6 +349,9 @@ export function App() {
           }
           onAwsProfile={(profile) =>
             void run('aws-profile', () => session.setAwsProfile(profile), "Couldn't switch to that AWS profile.")
+          }
+          onAwsConnectedAccount={(name) =>
+            void run('aws-profile', () => session.setAwsConnectedAccount(name), "Couldn't switch to that AWS account.")
           }
           onAwsSignIn={(action) =>
             void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")

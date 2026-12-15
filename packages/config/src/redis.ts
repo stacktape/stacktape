@@ -37,57 +37,6 @@ export interface RedisProps {
    *
    * Switching between `valkey-serverless` and a node-based engine replaces the cache: it gets a new endpoint and loses
    * its data. Stacktape refuses that change; delete the cache (or rename the resource) to recreate it.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       # stp-focus
-   *       engine:
-   *         type: valkey-serverless
-   *       # stp-end-focus
-   *
-   *   worker:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: ./src/worker.ts
-   *       joinDefaultVpc: true
-   *       connectTo:
-   *         - cache
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, LambdaFunction, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     // stp-focus
-   *     engine: { type: 'valkey-serverless' }
-   *     // stp-end-focus
-   *   });
-   *
-   *   const worker = new LambdaFunction({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: { entryfilePath: './src/worker.ts' }
-   *     },
-   *     joinDefaultVpc: true,
-   *     connectTo: [cache]
-   *   });
-   *
-   *   return { resources: { cache, worker } };
-   * });
-   * ```
    */
   engine: ValkeyServerlessEngine | ValkeyEngine | RedisOssEngine;
   /**
@@ -96,142 +45,16 @@ export interface RedisProps {
    * ---
    *
    * Clients connect as user `default` with this password; all traffic is encrypted in transit (TLS).
-   * Allowed special characters: `!`, `&`, `#`, `$`, `^`, `<`, `>`, `-`. Use `$Secret()` instead of hardcoding:
-   * ```yml
-   * defaultUserPassword: $Secret('cache', 'password')
-   * ```
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       # stp-focus
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       # stp-end-focus
-   *       engine:
-   *         type: valkey-serverless
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     // stp-focus
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     // stp-end-focus
-   *     engine: { type: 'valkey-serverless' }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
+   * Allowed special characters: `!`, `&`, `#`, `$`, `^`, `<`, `>`, `-`. Store the password in a secret and
+   * read it with `$Secret()`.
    */
   defaultUserPassword: string;
   /**
    * #### Network access control: `vpc` (default) or `scoping-workloads-in-vpc` (most restrictive).
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey-serverless
-   *       # stp-focus
-   *       accessibility:
-   *         accessibilityMode: scoping-workloads-in-vpc
-   *       # stp-end-focus
-   *
-   *   worker:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: ./src/worker.ts
-   *       joinDefaultVpc: true
-   *       connectTo:
-   *         - cache
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, LambdaFunction, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: { type: 'valkey-serverless' },
-   *     // stp-focus
-   *     accessibility: {
-   *       accessibilityMode: 'scoping-workloads-in-vpc'
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   const worker = new LambdaFunction({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: { entryfilePath: './src/worker.ts' }
-   *     },
-   *     joinDefaultVpc: true,
-   *     connectTo: [cache]
-   *   });
-   *
-   *   return { resources: { cache, worker } };
-   * });
-   * ```
    */
   accessibility?: RedisAccessibility;
   /**
    * #### Days to keep automated daily backups (snapshots). Set to 0 to disable. Maximum 35.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey-serverless
-   *       # stp-focus
-   *       automatedBackupRetentionDays: 7
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: { type: 'valkey-serverless' },
-   *     // stp-focus
-   *     automatedBackupRetentionDays: 7
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    *
    * @default 0
    */
@@ -244,42 +67,6 @@ export interface RedisProps {
    * The local container runs the same engine family. For `valkey-serverless` it runs in cluster mode, so commands
    * that touch keys in different hash slots fail locally the same way they fail in AWS. Keyspace notifications still
    * work locally; use `remote: true` to verify behavior against the deployed cache.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey-serverless
-   *       # stp-focus
-   *       dev:
-   *         remote: true
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: { type: 'valkey-serverless' },
-   *     // stp-focus
-   *     dev: {
-   *       remote: true
-   *     }
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   dev?: DevModeConfig;
 }
@@ -332,44 +119,6 @@ export interface ValkeyServerlessEngineProperties {
    *
    * New caches use the latest version. Without this property, an existing cache keeps the version it runs.
    * Versions can only be upgraded.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey-serverless
-   *         properties:
-   *           # stp-focus
-   *           version: '9'
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey-serverless',
-   *       properties: {
-   *         // stp-focus
-   *         version: '9'
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   version?: '9' | '8' | '7';
   /**
@@ -380,44 +129,6 @@ export interface ValkeyServerlessEngineProperties {
    * When the cache reaches this size, Valkey evicts the least recently used keys **that have a TTL**. If no key has a
    * TTL, writes fail with an out-of-memory error. Set TTLs on cached keys when you use this limit.
    * Without it, the cache grows up to 5,000 GB.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey-serverless
-   *         properties:
-   *           # stp-focus
-   *           maxDataGb: 2
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey-serverless',
-   *       properties: {
-   *         // stp-focus
-   *         maxDataGb: 2
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   maxDataGb?: number;
   /**
@@ -428,44 +139,6 @@ export interface ValkeyServerlessEngineProperties {
    * A simple `GET` or `SET` of up to 1 KB uses 1 ECPU; larger values and heavier commands use more.
    * Requests above the limit are throttled (clients see higher latency or errors).
    * Without it, the cache scales up to 15,000,000 ECPUs per second. Minimum 1,000.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey-serverless
-   *         properties:
-   *           # stp-focus
-   *           maxEcpuPerSecond: 5000
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey-serverless',
-   *       properties: {
-   *         // stp-focus
-   *         maxEcpuPerSecond: 5000
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   maxEcpuPerSecond?: number;
 }
@@ -487,44 +160,6 @@ export interface NodeBasedRedisEngineProperties {
    * Suffix `g` = ARM/Graviton (better price-performance).
    *
    * This size applies to every node (primary + replicas). You can change it later without data loss.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           # stp-focus
-   *           instanceSize: cache.t4g.micro
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         // stp-focus
-   *         instanceSize: 'cache.t4g.micro'
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   instanceSize:
     | 'cache.t3.micro'
@@ -595,48 +230,6 @@ export interface NodeBasedRedisEngineProperties {
    * If the primary fails and `enableAutomaticFailover` is on, a replica takes over.
    * Can't be changed after creation for sharded clusters.
    *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.t4g.small
-   *           # stp-focus
-   *           numReplicaNodes: 2
-   *           # stp-end-focus
-   *           enableAutomaticFailover: true
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.t4g.small',
-   *         // stp-focus
-   *         numReplicaNodes: 2,
-   *         // stp-end-focus
-   *         enableAutomaticFailover: true
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
-   *
    * @default 0
    */
   numReplicaNodes?: number;
@@ -648,48 +241,6 @@ export interface NodeBasedRedisEngineProperties {
    * Requires `numReplicaNodes >= 1`. Always enabled for sharded clusters.
    *
    * > Deploy replicas first, then enable failover in a separate deployment.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.t4g.small
-   *           numReplicaNodes: 1
-   *           # stp-focus
-   *           enableAutomaticFailover: true
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.t4g.small',
-   *         numReplicaNodes: 1,
-   *         // stp-focus
-   *         enableAutomaticFailover: true
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   enableAutomaticFailover?: boolean;
   /**
@@ -701,100 +252,10 @@ export interface NodeBasedRedisEngineProperties {
    *
    * > **Must be set at creation time** — can't be added later.
    * > Requires `numReplicaNodes >= 1`. Replica count can't be changed after creation.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.m7g.large
-   *           # stp-focus
-   *           enableSharding: true
-   *           numShards: 3
-   *           # stp-end-focus
-   *           numReplicaNodes: 1
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.m7g.large',
-   *         // stp-focus
-   *         enableSharding: true,
-   *         numShards: 3,
-   *         // stp-end-focus
-   *         numReplicaNodes: 1
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   enableSharding?: boolean;
   /**
    * #### Number of shards (only with `enableSharding: true`).
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.m7g.large
-   *           enableSharding: true
-   *           # stp-focus
-   *           numShards: 4
-   *           # stp-end-focus
-   *           numReplicaNodes: 1
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.m7g.large',
-   *         enableSharding: true,
-   *         // stp-focus
-   *         numShards: 4,
-   *         // stp-end-focus
-   *         numReplicaNodes: 1
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    *
    * @default 1
    */
@@ -802,100 +263,11 @@ export interface NodeBasedRedisEngineProperties {
   /**
    * #### Port the cache listens on.
    *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.t4g.small
-   *           # stp-focus
-   *           port: 6380
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.t4g.small',
-   *         // stp-focus
-   *         port: 6380
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
-   *
    * @default 6379
    */
   port?: number;
   /**
    * #### Slow query logging. Sent to CloudWatch; view with `stacktape logs`.
-   *
-   * ---
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.t4g.small
-   *           # stp-focus
-   *           logging:
-   *             format: json
-   *             retentionDays: 30
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.t4g.small',
-   *         // stp-focus
-   *         logging: {
-   *           format: 'json',
-   *           retentionDays: 30
-   *         }
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   logging?: RedisLogging;
 }
@@ -909,46 +281,6 @@ export interface ValkeyEngineProperties extends NodeBasedRedisEngineProperties {
    *
    * New caches use the latest version. Without this property, an existing cache keeps the version it runs.
    * Versions can only be upgraded.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: valkey
-   *         properties:
-   *           instanceSize: cache.t4g.small
-   *           # stp-focus
-   *           version: '9.1'
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'valkey',
-   *       properties: {
-   *         instanceSize: 'cache.t4g.small',
-   *         // stp-focus
-   *         version: '9.1'
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   version?: '9.1' | '9.0' | '8.2' | '8.1' | '8.0' | '7.2';
 }
@@ -962,46 +294,6 @@ export interface RedisOssEngineProperties extends NodeBasedRedisEngineProperties
    *
    * Required so the version never changes implicitly. Caches created by Stacktape v3 without an explicit
    * `engineVersion` run `6.2`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   cache:
-   *     type: redis
-   *     properties:
-   *       defaultUserPassword: $Secret('cache', 'password')
-   *       engine:
-   *         type: redis
-   *         properties:
-   *           instanceSize: cache.t4g.small
-   *           # stp-focus
-   *           version: '6.2'
-   *           # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { Redis, defineConfig, $Secret } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const cache = new Redis({
-   *     defaultUserPassword: $Secret('cache', 'password'),
-   *     engine: {
-   *       type: 'redis',
-   *       properties: {
-   *         instanceSize: 'cache.t4g.small',
-   *         // stp-focus
-   *         version: '6.2'
-   *         // stp-end-focus
-   *       }
-   *     }
-   *   });
-   *
-   *   return { resources: { cache } };
-   * });
-   * ```
    */
   version: '7.1' | '7.0' | '6.2' | '6.0';
 }
