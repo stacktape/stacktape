@@ -1,17 +1,14 @@
 ---
-import Arrow from './kit/Arrow.astro';
-import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Place from './kit/Place.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import Architecture from './kit/Architecture.astro';
 
 /*
- * `stacktape dev`: the parts you change run on your machine (the frontend in its dev server, containers and databases
- * in Docker), connected to the stage's other resources, which stay in your AWS account. Lambda functions run in AWS
- * and stream their logs to your terminal. `--remote-resources` uses a resource of the stage instead of a local copy.
+ * `stacktape dev`: containers, frontends and databases run on your machine (Docker and the framework's dev server), and
+ * the stage's other resources stay in your AWS account. A local container calls them with the role of the deployed
+ * one; a Lambda function runs in AWS and reaches a local database through the dev box, an EC2 relay whose encrypted SSM
+ * session your machine opened, so nothing listens on the internet.
  *
- * From `apps/docs/content/local-development/dev-mode-overview.mdx` and the CLI's `--remote-resources` option.
+ * From `apps/docs/content/local-development/dev-mode-overview.mdx` ("How dev mode works") and
+ * `debugging-lambda-functions.mdx` ("Connecting to local databases", "AWS permissions").
  *
  * `stage` names the dev mode stage (Getting Started uses `local`, so `dev` stays for regular deploys).
  */
@@ -22,52 +19,28 @@ type Props = {
 const { stage = 'dev' } = Astro.props;
 ---
 
-<Figure
-  label={`stacktape dev --stage ${stage} runs the web frontend in its dev server, the api container and a local Postgres copy of mainDb in Docker on your machine. They connect to the ${stage} stage in your AWS account: the jobQueue SQS queue, the uploads S3 bucket and the reports Lambda function, which streams its logs to your terminal.`}
->
-  <Flow align="stretch">
-    <Place name="Your machine" tag="local">
-      <Sheet title={`stacktape dev --stage ${stage}`} mono>
-        <Rows
-          rows={[
-            { name: 'web', mono: true, icon: 'hosting-bucket', detail: 'Vite dev server', value: ':5173' },
-            { name: 'api', mono: true, icon: 'web-service', detail: 'Docker container', value: ':3000' },
-            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres in Docker', value: ':5432' }
-          ]}
-        />
-      </Sheet>
-    </Place>
-    <Arrow label="connected" note="no deploy for a code change" />
-    <Place name="Your AWS account" note={`stage ${stage}`}>
-      <Sheet>
-        <Rows
-          rows={[
-            { name: 'jobQueue', mono: true, icon: 'sqs-queue', detail: 'SQS queue' },
-            { name: 'uploads', mono: true, icon: 'bucket', detail: 'S3 bucket' },
-            { name: 'reports', mono: true, icon: 'function', detail: 'Lambda function, logs in your terminal' }
-          ]}
-        />
-      </Sheet>
-      <p class="local__remote">
-        <code>--remote-resources mainDb</code> uses the stage's database instead of a local copy.
-      </p>
-    </Place>
-  </Flow>
-</Figure>
-
-<style>
-.local__remote {
-  margin: 0;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.local__remote code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ig-soft);
-  font-family: var(--brand-font-mono);
-  font-size: 0.75rem;
-}
-</style>
+<Architecture
+  label={`stacktape dev --stage ${stage}. On your machine: the web frontend in its dev server, the api container and the mainDb Postgres database in Docker. In the ${stage} stage in your AWS account: the uploads bucket, the jobQueue queue and the reports Lambda function. api reads and writes mainDb locally, and uses the real uploads and jobQueue. jobQueue invokes reports in AWS, and reports reaches mainDb on your machine through the dev box.`}
+  zones={[
+    { id: 'machine', kind: 'place', name: 'Your machine' },
+    { id: 'aws', kind: 'account', name: 'Your AWS account', note: `stage ${stage}` }
+  ]}
+  nodes={[
+    { id: 'web', in: 'machine', type: 'hosting-bucket', name: 'web', mono: true, detail: 'Dev server' },
+    { id: 'api', in: 'machine', type: 'web-service', name: 'api', mono: true, detail: 'Docker' },
+    { id: 'db', in: 'machine', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Docker', on: true },
+    { id: 'uploads', in: 'aws', type: 'bucket', name: 'uploads', mono: true, detail: 'S3 bucket' },
+    { id: 'queue', in: 'aws', type: 'sqs-queue', name: 'jobQueue', mono: true, detail: 'SQS queue' },
+    { id: 'reports', in: 'aws', type: 'function', name: 'reports', mono: true, detail: 'Lambda' },
+    { id: 'box', in: 'aws', type: 'bastion', name: 'Dev box', detail: 'Private relay' }
+  ]}
+  links={[
+    { from: 'web', to: 'api' },
+    { from: 'api', to: 'db' },
+    { from: 'api', to: 'uploads', tone: 'quiet' },
+    { from: 'api', to: 'queue' },
+    { from: 'queue', to: 'reports' },
+    { from: 'reports', to: 'box' },
+    { from: 'box', to: 'db', back: true }
+  ]}
+/>

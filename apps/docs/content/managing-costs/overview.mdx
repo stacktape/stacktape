@@ -16,8 +16,6 @@ AWS bills your infrastructure directly to your AWS account, and Stacktape bills 
 | Catch overspend and runaway spikes | Console **Costs → Budgets**, **Costs → Savings**, `stackConfig.spendProtection` | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
 | Cut idle and baseline spend | Console **Costs → Savings → Suggestions**, `stackConfig.sleep` | [Optimization tips](/managing-costs/optimization-tips), [Sleeping stages](/managing-costs/sleeping-stages) |
 
-<CostControlsPicture />
-
 ## Stacktape charges vs. AWS charges
 
 | Charge | Billed by | What it covers |
@@ -41,6 +39,10 @@ New stages take about a day to appear after their first deployment because AWS g
 - **[Spend protection](/managing-costs/spend-protection):** enable `stackConfig.spendProtection` to detect per-resource spikes in 10 to 20 minutes (hours faster than daily cost reports) and optionally pause safe causes like a runaway queue consumer. Review and respond in **Costs → Savings** or on the stage's **Costs** tab.
 
 ## Reducing spend
+
+A few resources that bill by the hour often make up most of a stage's bill, whether anyone uses them or not. In this example, the database and the containers are 88% of it:
+
+<StageBillPicture />
 
 Open **Costs → Savings → Suggestions** in the Console to see savings opportunities Stacktape detects in nightly checks of your deployed stages (or run `stacktape cost --region <region>` locally). Common levers in your config:
 

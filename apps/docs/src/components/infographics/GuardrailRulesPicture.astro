@@ -1,219 +1,51 @@
 ---
-import type { ComponentProps } from 'astro/types';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import GuardrailRulesPictureRow from './GuardrailRulesPictureRow.astro';
 
 /*
- * The Console's Guardrails page (Security → Guardrails), one variant per guardrails page of the docs: the rules that
- * page is about, each with what it checks, what it is set to, its stages and its switch.
+ * The Console's Guardrails page (Security → Guardrails) with four rules on: what each checks, what it is set to, its
+ * stages and its switch. One of them would stop a stack now.
  *
- * Every word is the Console's: the navigation (`components/Navigation/Navigation.tsx`), the tabs, the impact lines and
- * the editor (`pages/GuardrailsPage/GuardrailsPage.tsx`, `GuardrailScopeField.tsx`), the categories, rule titles,
- * descriptions and field labels (`guardrails-schema.tsx`, `GUARDRAIL_TITLES` in `packages/console-api`).
+ * Every word is the Console's: the navigation (`components/Navigation/Navigation.tsx`), the tabs and the impact lines
+ * (`pages/GuardrailsPage/GuardrailsPage.tsx`), the rule titles, descriptions and field labels
+ * (`guardrails-schema.tsx`, `GUARDRAIL_TITLES` in `packages/console-api`).
  */
-type Section = 'overview' | 'deployment' | 'security' | 'limits' | 'databases';
-type Props = { section: Section };
-
-const { section } = Astro.props;
-
 const PRODUCTION = 'Production stages';
-const rules = {
-  regions: {
+const rules = [
+  {
     title: 'Region restriction',
     description: 'Checks the AWS region against the list you supply.',
-    value: 'eu-west-1, eu-central-1',
-    on: true
+    value: 'eu-west-1, eu-central-1'
   },
-  stages: {
-    title: 'Stage restriction',
-    description: 'Checks the stage against the list you supply, such as production and staging.',
-    value: 'production, staging',
-    on: true
-  },
-  commands: {
+  {
     title: 'Command restriction',
     description: 'Stops the CLI commands you pick, such as delete. Diff and validate still work.',
     value: 'delete',
-    scope: PRODUCTION,
-    on: true
+    scope: PRODUCTION
   },
-  databaseDeletion: {
+  {
     title: 'Protect databases from deletion',
     description: "Checks that the config turns on SQL database deletion protection. It doesn't replace backups.",
     value: PRODUCTION,
-    on: true
+    impact: 'No reported violations for production stages.'
   },
-  functionMemory: {
+  {
     title: 'Function memory limit',
     description: 'Checks the configured memory of each Lambda function.',
     value: '3008 MB',
-    on: true
+    focus: true,
+    blocking: true,
+    impact: 'Based on last reported values, the CLI check would fail for acme-shop-production.'
   }
-};
-
-type Variant = {
-  crumb: string;
-  label: string;
-  tabs?: boolean;
-  group?: [string, string];
-  rows: Array<ComponentProps<typeof GuardrailRulesPictureRow>>;
-};
-
-const variants: Record<Section, Variant> = {
-  overview: {
-    crumb: 'On',
-    tabs: true,
-    label:
-      'The Guardrails page of the Stacktape Console with four rules on: Region restriction set to eu-west-1 and eu-central-1, Command restriction blocking delete on production stages, Protect databases from deletion on production stages, and Function memory limit set to 3008 MB, which says that the CLI check would fail for acme-shop-production.',
-    rows: [
-      rules.regions,
-      rules.commands,
-      { ...rules.databaseDeletion, impact: 'No reported violations for production stages.' },
-      {
-        ...rules.functionMemory,
-        focus: true,
-        blocking: true,
-        impact: 'Based on last reported values, the CLI check would fail for acme-shop-production.'
-      }
-    ]
-  },
-  deployment: {
-    crumb: 'All rules',
-    group: ['Deployment restrictions', 'Which stages, regions and commands the CLI checks.'],
-    label:
-      'The Deployment restrictions of the Guardrails page in the Stacktape Console: Stage restriction allows production and staging, Region restriction allows eu-west-1 and eu-central-1, and Command restriction blocks delete on production stages. Require custom domains is off.',
-    rows: [
-      rules.stages,
-      { ...rules.regions, focus: true },
-      rules.commands,
-      {
-        title: 'Require custom domains',
-        description: 'Checks that web services and hosting buckets have your own domain configured.'
-      }
-    ]
-  },
-  security: {
-    crumb: 'All rules',
-    group: ['Security & data protection', 'Checks for settings that help protect data and access.'],
-    label:
-      'The Security & data protection rules of the Guardrails page in the Stacktape Console. Keep SQL and OpenSearch private and Protect stacks from deletion are on for production stages. Protect databases from deletion is off, and its line says that the CLI check would fail for acme-shop-production once it is on.',
-    rows: [
-      {
-        title: 'Keep SQL and OpenSearch private',
-        description: 'Checks that SQL databases and OpenSearch are configured for private network access.',
-        value: PRODUCTION,
-        on: true
-      },
-      {
-        title: 'Protect stacks from deletion',
-        description: 'Checks that the config turns on stack termination protection.',
-        value: PRODUCTION,
-        on: true
-      },
-      {
-        ...rules.databaseDeletion,
-        value: undefined,
-        on: false,
-        focus: true,
-        impact: 'Based on reported findings, the CLI check would fail for acme-shop-production.'
-      },
-      {
-        title: 'Require dead-letter queue',
-        description: 'Checks that SQS queues have a dead-letter queue configured for repeatedly failing messages.'
-      }
-    ]
-  },
-  limits: {
-    crumb: 'All rules',
-    group: ['Resource limits', 'Checks upper limits on configured sizes, not spending.'],
-    label:
-      'The Resource limits of the Guardrails page in the Stacktape Console. Function memory limit is set to 3008 MB. The editor of Container resource limit is open with Max vCPU 2 and Max memory 4096 MB for production stages, and it says that the CLI check would fail for acme-shop-production.',
-    rows: [
-      rules.functionMemory,
-      {
-        title: 'Container resource limit',
-        description: 'Checks configured vCPU, memory or both for web, private and worker services.',
-        focus: true,
-        editor: {
-          fields: [
-            { label: 'Max vCPU', value: '2' },
-            { label: 'Max memory (MB)', value: '4096' }
-          ],
-          scope: PRODUCTION,
-          impact: 'Based on last reported values, the CLI check would fail for acme-shop-production.',
-          button: 'Turn on'
-        }
-      },
-      {
-        title: 'Stacktape resource count limit',
-        description: 'Checks the number of resources declared in one Stacktape config.'
-      }
-    ]
-  },
-  databases: {
-    crumb: 'All rules',
-    group: ['Database restrictions', 'Checks configured database engines and sizes.'],
-    label:
-      'The Database restrictions of the Guardrails page in the Stacktape Console. Allowed database engines is set to PostgreSQL and Aurora PostgreSQL. The editor of Allowed database instance sizes is open with db.t4g.medium and db.r6g.large for production stages.',
-    rows: [
-      {
-        title: 'Allowed database engines',
-        description: 'Checks the config against your list of allowed database engines, such as PostgreSQL.',
-        value: 'postgres, aurora-postgresql',
-        on: true
-      },
-      {
-        title: 'Allowed database instance sizes',
-        description: 'Checks configured RDS and Aurora instance sizes against your list, including new AWS sizes.',
-        focus: true,
-        editor: {
-          fields: [{ label: 'Allowed instance sizes', value: 'db.t4g.medium, db.r6g.large' }],
-          scope: PRODUCTION,
-          button: 'Turn on'
-        }
-      },
-      {
-        title: 'Blocked resource types',
-        description: 'Checks the config for disallowed resource types, such as Redis or OpenSearch.'
-      }
-    ]
-  }
-};
-
-const variant = variants[section];
+];
 const tabs = [{ text: 'On', count: 4 }, { text: 'All rules', count: 18 }];
 ---
 
-<Figure label={variant.label}>
-  <ConsoleWindow crumbs={['Guardrails']} title="Guardrails" tabs={tabs} tab={variant.crumb}>
-    <p class="guard__group" hidden={!variant.group}>
-      <b>{variant.group?.[0]}</b>
-      <span>{variant.group?.[1]}</span>
-    </p>
-    {variant.rows.map((rule) => <GuardrailRulesPictureRow {...rule} />)}
+<Figure
+  label="The Guardrails page of the Stacktape Console with four rules on: Region restriction set to eu-west-1 and eu-central-1, Command restriction blocking delete on production stages, Protect databases from deletion on production stages, and Function memory limit set to 3008 MB, which says that the CLI check would fail for acme-shop-production."
+>
+  <ConsoleWindow crumbs={['Guardrails']} title="Guardrails" tabs={tabs} tab="On">
+    {rules.map((rule) => <GuardrailRulesPictureRow {...rule} />)}
   </ConsoleWindow>
 </Figure>
-
-<style>
-.guard__group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.125rem 0.75rem;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  background: var(--ig-bar);
-  font-size: 0.75rem;
-}
-
-.guard__group b {
-  color: var(--ig-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.guard__group span {
-  color: var(--ig-quiet);
-}
-</style>

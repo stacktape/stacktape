@@ -97,7 +97,8 @@ from. Each part's file starts with a comment on how to use it.
   - `type` is a Stacktape resource type, or `user`, `internet`, `computer`, `code`, `api`. Zone kinds are `account`,
     `region`, `vpc`, `public`, `private`, `zone` (an availability zone) and `place`.
   - `on` lights up the one resource the picture is about. Links are `main` (teal, with light moving along them), `quiet`
-    or `bad`; add `dashed` for what only happens sometimes, `step` to number them, `back` for an answer.
+    or `bad`; add `dashed` for what only happens sometimes, `step` to number them, `back` for one that runs against the
+    reading direction, such as an answer: it meets its resources a little lower than the other links.
   - The build places everything, routes the links and fills the width. Resources in one column stand in the order you
     list them. A drawing that does not fit **fails the build** and says by how many pixels: shorten names and labels, or
     take out a column. Five columns is the most; three or four read best.
@@ -148,7 +149,8 @@ from. Each part's file starts with a comment on how to use it.
   />
   ```
 
-  Ask first what rules out the most. Add `readable` when the answers are links.
+  Ask first what rules out the most. Add `readable` when the answers are links. Leave `type` out when the answers are
+  not resources, and set `mono` when they are values typed in the config.
 
 - **`Compare`** puts two or three options next to each other, with the same three to five `facts`:
 
@@ -308,9 +310,9 @@ The numbers in these examples are only there to show the props. Never copy a num
   `step` series.
 
 Numbers come from the repository, never from memory. `list-prices.ts` holds the AWS list prices and
-`deploy-benchmarks.ts` the measured deploy times that the charts use, each with the line to pass as `source`; add a
-price or a measurement there and compute from it. Say what the example is (size, region, traffic) in `source`. A shape
-that only explains something, such as an example week, is called an example in its title.
+`deploy-benchmarks.ts` and `packaging-benchmarks.ts` the measured times and sizes that the charts use, each with the
+line to pass as `source`; add a price or a measurement there and compute from it. Say what the example is (size, region,
+traffic) in `source`. A shape that only explains something, such as an example week, is called an example in its title.
 
 ### Frames and scenes
 
@@ -322,6 +324,7 @@ that only explains something, such as an example week, is called an example in i
 | `Flow`, `Arrow` | Parts in order with arrows between them; under 34rem the flow becomes a column and arrows point down. `label`, `note`, `dashed`, `back`.     |
 | `Grid`, `Step`  | Numbered steps (`1`, `2`…) in two columns, one on a phone. Step titles say what happens.                                                     |
 | `Split`         | Before and after, side by side, each under a tape label; the recommended side in teal.                                                       |
+| `LayerStack`    | A container image's layers as a stack, the base at the bottom; teal for the ones that are built again.                                       |
 | `Rows`          | The list inside a sheet: AWS icon in colour, name, detail, value, status.                                                                    |
 | `Code`          | A few lines of a file, or a diff (`add`, `del`) with the line to look at marked `on`. Strings, comments and keywords are coloured.           |
 | `Terminal`      | A terminal window with a command and its output. See [Terminals](#terminals).                                                                |

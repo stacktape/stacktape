@@ -1,0 +1,35 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { functionBuilds, PACKAGING_SOURCE } from './packaging-benchmarks';
+
+/* How long packaging takes as an API grows from 1 to 50 Lambda functions: the public packaging benchmark. */
+const last = functionBuilds.at(-1)!;
+const line = (tool: 'stacktape' | 'cdk' | 'serverless') =>
+  functionBuilds.map((row) => [row.functions, row[tool]] as [number, number]);
+const time = (seconds: number) => `${seconds.toFixed(1)} s`;
+---
+
+<LineChart
+  label={`Seconds to package an API from nothing. With 1 function: Stacktape 0.3, AWS CDK 2.1, Serverless Framework 3.5. With 50 functions: Stacktape ${time(last.stacktape)}, Serverless Framework ${time(last.serverless)}, AWS CDK ${time(last.cdk)}.`}
+  title="Packaging 1 to 50 functions"
+  meta="Seconds, without a cache"
+  unit="s"
+  x={{
+    from: 1,
+    to: 50,
+    title: 'Lambda functions in the stack',
+    ticks: [
+      { at: 1, label: '1' },
+      { at: 10, label: '10' },
+      { at: 25, label: '25' },
+      { at: 50, label: '50' }
+    ]
+  }}
+  area={false}
+  series={[
+    { name: 'Stacktape', points: line('stacktape'), text: time(last.stacktape) },
+    { name: 'AWS CDK', points: line('cdk'), text: time(last.cdk), color: 'grey' },
+    { name: 'Serverless', points: line('serverless'), text: time(last.serverless), color: 'grey' }
+  ]}
+  source={`The same generated API in each tool, minified, with source maps. ${PACKAGING_SOURCE}`}
+/>

@@ -1,0 +1,30 @@
+---
+import Bars from './kit/Bars.astro';
+import { containerBuilds, PACKAGING_SOURCE } from './packaging-benchmarks';
+
+/*
+ * The same Express API as a container image, built by `js-bundle` and by a Dockerfile written after Node.js's guide: the
+ * public packaging benchmark. After a code edit the Dockerfile pushes less, because its dependencies are a layer of
+ * their own; the chart says so.
+ */
+const { jsBundle, dockerfile } = containerBuilds;
+const size = (mb: number) => (mb < 1 ? `${Math.round(mb * 1024)} KB` : `${mb.toFixed(mb < 10 ? 1 : 0)} MB`);
+const pair = (key: 'imageMb' | 'codePushMb' | 'dependencyPushMb') => [
+  { label: 'js-bundle', mono: true, detail: 'Alpine', value: jsBundle[key], text: size(jsBundle[key]), on: true },
+  { label: 'Dockerfile', detail: 'Debian, Node.js guide', value: dockerfile[key], text: size(dockerfile[key]) }
+];
+---
+
+<Bars
+  label={`The same Express API as a container image. The whole image: js-bundle ${size(jsBundle.imageMb)}, a Dockerfile ${size(dockerfile.imageMb)}. Pushed after a dependency changes: ${size(jsBundle.dependencyPushMb)} against ${size(dockerfile.dependencyPushMb)}. Pushed after a code edit: ${size(jsBundle.codePushMb)} against ${size(dockerfile.codePushMb)}.`}
+  title="One Express API as an image"
+  meta="Compressed size"
+  unit="MB"
+  axis={false}
+  groups={[
+    { name: 'The whole image', bars: pair('imageMb') },
+    { name: 'Pushed after a dependency changes', bars: pair('dependencyPushMb') },
+    { name: 'Pushed after a code edit', bars: pair('codePushMb') }
+  ]}
+  source={`An Express 5 API with Prisma, one run each. ${PACKAGING_SOURCE}`}
+/>

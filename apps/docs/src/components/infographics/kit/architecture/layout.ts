@@ -2,7 +2,18 @@ import type { ElkExtendedEdge, ElkNode, ElkPort, LayoutOptions } from 'elkjs/lib
 import ELK from 'elkjs/lib/elk.bundled.js';
 import { textWidth } from './measure';
 import { layoutRail } from './rail';
-import { type Box, LABEL, type Layout, type LayoutInput, type NodeShape, reachOf, sizeOf, SOLID, STEP } from './shape';
+import {
+  BACK,
+  type Box,
+  LABEL,
+  type Layout,
+  type LayoutInput,
+  type NodeShape,
+  reachOf,
+  sizeOf,
+  SOLID,
+  STEP
+} from './shape';
 import type { Link, Node, Zone } from './types';
 
 /*
@@ -22,8 +33,8 @@ const portsOf = (node: Node, shape: NodeShape, size: { width: number; height: nu
   const solid = SOLID[shape];
   const middle = shape !== 'row' ? { x: size.width / 2, y: solid.middle } : { x: solid.width / 2, y: solid.middle };
   const reach = reachOf(node, shape);
-  const port = (side: string, x: number, y: number, inset = 0): ElkPort => ({
-    id: `${node.id}:${side}`,
+  const port = (side: string, x: number, y: number, inset = 0, kind = ''): ElkPort => ({
+    id: `${node.id}:${side}${kind}`,
     x,
     y,
     width: 0,
@@ -33,6 +44,8 @@ const portsOf = (node: Node, shape: NodeShape, size: { width: number; height: nu
   return [
     port('WEST', middle.x - reach, middle.y, middle.x - reach),
     port('EAST', middle.x + reach, middle.y, size.width - middle.x - reach),
+    port('WEST', middle.x - reach, middle.y + BACK[shape], middle.x - reach, ':back'),
+    port('EAST', middle.x + reach, middle.y + BACK[shape], size.width - middle.x - reach, ':back'),
     port('NORTH', middle.x, 0),
     port('SOUTH', middle.x, size.height)
   ];
@@ -261,10 +274,11 @@ const run = async (
   const [out, into] = direction === 'right' ? ['EAST', 'WEST'] : ['SOUTH', 'NORTH'];
   const edges: ElkExtendedEdge[] = links.map((link) => {
     const [from, to] = link.back ? [link.to, link.from] : [link.from, link.to];
+    const kind = link.back && direction === 'right' ? ':back' : '';
     return {
       id: linkId(link),
-      sources: [`${from}:${out}`],
-      targets: [`${to}:${into}`],
+      sources: [`${from}:${out}${kind}`],
+      targets: [`${to}:${into}${kind}`],
       labels: labelOf(link)
     };
   });

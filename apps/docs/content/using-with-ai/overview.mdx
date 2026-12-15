@@ -29,21 +29,32 @@ For per-agent details, manual config, or other MCP clients (pointing at `stackta
 
 Once connected, your assistant can write `stacktape.ts`, run local dev mode, implement application code, inspect logs and local databases to fix errors, and deploy when tests pass.
 
-<FlowDiagram steps={[
-  { title: "Generate config", description: "AI writes stacktape.ts from your requirements or existing codebase" },
-  { title: "Start dev mode", description: "Agent mode launches local workloads with an HTTP API" },
-  { title: "Write application code", description: "AI implements handlers, services, and business logic" },
-  { title: "Test and iterate", description: "AI reads logs, queries databases, triggers rebuilds, and fixes errors" },
-  { title: "Deploy", description: "AI deploys the working stack to AWS via the MCP server" }
-]} />
+<Sequence
+  label="You ask for a change. The coding agent looks up the config syntax with stacktape_docs, then runs the app in dev mode with stacktape_dev, reading logs and querying the local database until it works. Then it plans the deploy with stacktape_cli and shows you the plan. Only after you approve it, it runs the deploy, and the Stacktape MCP server deploys to AWS."
+  actors={[
+    { id: 'you', name: 'You', type: 'user' },
+    { id: 'agent', name: 'Coding agent', type: 'code' },
+    { id: 'mcp', name: 'Stacktape MCP', type: 'api', detail: 'On your machine' },
+    { id: 'aws', name: 'Your AWS account', type: 'internet' }
+  ]}
+  messages={[
+    { from: 'you', to: 'agent', text: 'Add a nightly report' },
+    { from: 'agent', to: 'mcp', text: 'stacktape_docs', mono: true, detail: 'Config syntax' },
+    { from: 'agent', to: 'mcp', text: 'stacktape_dev', mono: true, detail: 'Runs, reads logs, fixes' },
+    { pause: 'When it works on your machine' },
+    { from: 'agent', to: 'mcp', text: 'stacktape_cli', mono: true, detail: 'Plans the deploy' },
+    { from: 'agent', to: 'you', text: 'Shows the plan', tone: 'reply' },
+    { from: 'you', to: 'agent', text: 'You approve', tone: 'on' },
+    { from: 'agent', to: 'mcp', text: 'confirm: true', mono: true },
+    { from: 'mcp', to: 'aws', text: 'Deploys' }
+  ]}
+/>
 
 The assistant looks up syntax offline with `stacktape_docs`, iterates against local workloads and databases through `stacktape_dev`, and runs deploys through `stacktape_cli` after you approve the plan.
 
 ## MCP server
 
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
-
-<McpToolsPicture />
 
 | Tool | Typical use |
 |---|---|
@@ -85,8 +96,6 @@ When an incident fires, start in the [Stacktape Console](/stacktape-console/cons
 - Click **Fix with AI** to have the runner open a pull request for review (nothing is merged or deployed automatically).
 
 Hosted runs use either your organization's provider API key (configured in **AI settings**) or your own provider subscription. See [AI assessment, investigation and fixes](/observability/incident-ai).
-
-<IncidentAiPicture />
 
 To investigate locally with your own assistant instead:
 
