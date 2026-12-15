@@ -1,0 +1,109 @@
+/* B. Two columns: what the account gives as a panel of its own on the left, flush with the dialog's edges; the ask on
+   the right. The panel's width follows the features version. */
+
+@layer components {
+  .w-account-modal.is-b {
+    --w-b-panel: 440px;
+    --stp-dialog-width: calc(var(--w-b-panel) + 440px);
+  }
+
+  .w-account-modal.is-b.is-f1,
+  .w-account-modal.is-b.is-f6 {
+    --w-b-panel: 400px;
+  }
+
+  .w-account-modal.is-b.is-f3,
+  .w-account-modal.is-b.is-f4 {
+    --w-b-panel: 500px;
+  }
+
+  .w-account-modal.is-b .w-account-modal-body {
+    display: grid;
+    grid-template-columns: var(--w-b-panel) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 32px;
+    padding-left: 0;
+  }
+
+  /* The title heads the right column only. */
+  .w-account-modal.is-b .stp-ui-dialog__header {
+    position: static;
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    padding: 0 40px 14px 0;
+    background: none;
+  }
+
+  .w-modal-b-panel {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    margin: calc(-1 * var(--stp-dialog-padding, 28px)) 0;
+    padding: 36px 36px;
+    border-right: 1px solid var(--w-line);
+    background: var(--w-chrome);
+  }
+
+  .w-modal-b-main {
+    display: flex;
+    grid-column: 2;
+    grid-row: 2;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .w-modal-b-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .w-modal-b-actions .stp-ui-button {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  .w-modal-b-actions:not(:has(.stp-ui-button, .w-modal-skip)) {
+    display: none;
+  }
+
+  /* Without room for two columns the panel goes over the ask, as a band across the dialog's top. */
+  @media (max-width: 960px) {
+    .w-account-modal.is-b {
+      --stp-dialog-width: 640px;
+    }
+
+    .w-account-modal.is-b .w-account-modal-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+      padding-left: var(--stp-dialog-padding, 28px);
+    }
+
+    .w-modal-b-panel {
+      grid-column: 1;
+      grid-row: 1;
+      margin: calc(-1 * var(--stp-dialog-padding, 28px)) calc(-1 * var(--stp-dialog-padding, 28px)) 24px;
+      /* Room at the top for the close button, which stays over the dialog's corner. */
+      padding: 60px var(--stp-dialog-padding, 28px) 22px;
+      border-right: none;
+      border-bottom: 1px solid var(--w-line);
+    }
+
+    .w-account-modal.is-b .stp-ui-dialog__header {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .w-modal-b-main {
+      grid-column: 1;
+      grid-row: 3;
+    }
+  }
+}

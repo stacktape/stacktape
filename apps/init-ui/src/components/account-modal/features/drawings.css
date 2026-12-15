@@ -1,0 +1,190 @@
+/*
+ * The drawings of the Console: one card of a page each, in the Console's surfaces, type and status colours. Text never
+ * goes under 11px. A drawing may run past the edge of what holds it, as a crop of a larger page.
+ */
+
+@layer components {
+  .w-pic {
+    --pic-text: 12px;
+    --pic-small: 11px;
+    --pic-title: 13px;
+    --pic-pad: 12px;
+    --pic-gap: 7px;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--pic-gap);
+    min-width: 0;
+    padding: var(--pic-pad) var(--pic-pad) calc(var(--pic-pad) + 2px);
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel);
+    box-shadow: var(--w-shadow-rest);
+    color: var(--w-muted);
+    font-size: var(--pic-text);
+    line-height: 1.4;
+    text-align: left;
+    user-select: none;
+  }
+
+  .w-pic.is-large {
+    --pic-text: 13px;
+    --pic-small: 12px;
+    --pic-title: 15px;
+    --pic-pad: 18px;
+    --pic-gap: 10px;
+  }
+
+  .w-pic p {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .w-pic-title {
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-size: var(--pic-title);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .w-pic-where {
+    color: var(--w-subtle);
+    font-size: var(--pic-small);
+  }
+
+  .w-pic-mono,
+  .w-pic-code,
+  .w-pic-link {
+    font-family: var(--w-mono);
+  }
+
+  .w-pic-bad {
+    color: var(--w-error);
+    font-weight: 600;
+  }
+
+  .w-pic-good {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    color: var(--w-muted);
+    font-size: var(--pic-small);
+  }
+
+  .w-pic-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .w-pic-dot.is-bad {
+    background: var(--w-error);
+  }
+
+  .w-pic-dot.is-good {
+    background: var(--w-ok);
+  }
+
+  .w-pic-status > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The error as the Console prints a trace: mono, in a well. */
+  .w-pic-code {
+    display: block;
+    overflow: hidden;
+    padding: 6px 8px;
+    border: 1px solid var(--w-line);
+    background: var(--w-well);
+    color: var(--w-text);
+    font-size: var(--pic-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .w-pic .w-pic-buttons {
+    margin-top: 3px;
+  }
+
+  .w-pic-buttons > span {
+    flex: none;
+    padding: 4px 10px;
+    border: 1px solid var(--w-line-strong);
+    background: var(--w-panel-raised);
+    color: var(--w-text);
+    font-size: var(--pic-small);
+    font-weight: 500;
+  }
+
+  /* The Console's teal button, quieter than the modal's own main button. */
+  .w-pic-buttons > .is-primary {
+    border-color: var(--w-brand-line);
+    background: var(--w-brand-soft);
+    color: var(--w-brand-text);
+  }
+
+  /* ── A comment on a pull request ─────────────────────────────────────────────────────────── */
+
+  .w-pic.is-comment {
+    gap: 0;
+    padding: 0;
+  }
+
+  .w-pic-comment-head {
+    padding: calc(var(--pic-pad) * 0.6) var(--pic-pad);
+    border-bottom: 1px solid var(--w-line);
+    background: var(--w-panel-raised);
+    color: var(--w-subtle);
+    font-size: var(--pic-small);
+  }
+
+  .w-pic-comment-head > b {
+    color: var(--w-text-strong);
+    font-weight: 600;
+  }
+
+  .w-pic-avatar {
+    width: 18px;
+    height: 18px;
+  }
+
+  .w-pic-bot {
+    padding: 0 5px;
+    border: 1px solid var(--w-line-strong);
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  .w-pic-comment-body {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--pic-gap) - 2px);
+    padding: var(--pic-pad);
+    white-space: nowrap;
+  }
+
+  .w-pic-comment-body > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .w-pic-link {
+    color: var(--w-brand-text);
+    font-size: var(--pic-small);
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.25);
+    text-underline-offset: 3px;
+  }
+
+  .w-pic-cost {
+    color: var(--w-text);
+  }
+}

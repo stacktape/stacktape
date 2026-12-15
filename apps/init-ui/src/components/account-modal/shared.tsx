@@ -5,8 +5,9 @@ import { useState, type ReactNode } from 'react';
 import { GoQuestion } from 'react-icons/go';
 import type { WizardState } from '../../session';
 import { SignInSteps, type AccountActions } from '../AccountBox';
+import type { Density } from './features/scene';
 
-/** What the Deploy step gives the modal, whichever version draws it. */
+/** What the Deploy step gives the modal, whichever layout draws it. */
 export type AccountModalProps = AccountActions & {
   state: WizardState;
   /** The stage the Deploy button names. */
@@ -22,14 +23,11 @@ export type AccountModalProps = AccountActions & {
   onDeploy: (withoutAccount: boolean) => void;
 };
 
-export const FINE_PRINT =
-  'Free up to $200/month of managed AWS spend. This deploy connects your AWS account by adding one IAM role.';
-
 const SKIP_TIP =
   'Deploys the same app and AWS resources with your local credentials. Stacktape gets no access to your AWS account, and you can add an account later without redeploying.';
 
 /**
- * The state every version shares: signing up or in, where the form puts its main button, and the step the CLI says the
+ * The state every layout shares: signing up or in, where the form puts its main button, and the step the CLI says the
  * sign-in is at. Each opening starts at the sign-up.
  */
 export function useModalParts({ state, stage, isOpen, isLocked, busy, onSignIn, onRecheck }: AccountModalProps) {
@@ -60,27 +58,28 @@ export function useModalParts({ state, stage, isOpen, isLocked, busy, onSignIn, 
       switchLink={switchLink}
     />
   );
-  /** The title of the versions that ask for the account. */
+  /** The title of the layouts that ask for the account. */
   const askTitle = isAtCode
     ? 'Confirm your email'
     : hasAccount
       ? 'Sign in to Stacktape'
-      : 'Create a free Stacktape account';
+      : 'Create an optional Stacktape account';
   return { hasAccount, actionSlot, setActionSlot, step, isAtForm, isAtCode, steps, askTitle };
 }
 
 export type ModalParts = ReturnType<typeof useModalParts>;
 
-/** The dialog every version is drawn in. Closing it starts nothing. */
+/** The dialog every layout is drawn in. Closing it starts nothing. */
 export function ModalFrame({
   props,
-  version,
+  variant,
   title,
   actions,
   children
 }: {
   props: AccountModalProps;
-  version: string;
+  /** The layout and the features version, as classes: `is-a is-f2`. */
+  variant: string;
   title: ReactNode;
   /** The row under the body, staying in view while it scrolls. */
   actions?: ReactNode;
@@ -90,7 +89,7 @@ export function ModalFrame({
     <Dialog
       actions={actions}
       bodyClassName="w-account-modal-body"
-      className={`w-account w-account-modal is-${version}`}
+      className={`w-account w-account-modal ${variant}`}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
@@ -146,7 +145,7 @@ export function StepButtons({ props, parts }: { props: AccountModalProps; parts:
   );
 }
 
-/** The bottom row of the versions that ask for the account: the main button, then the quiet way without one. */
+/** The bottom row of the layouts that ask for the account: the main button, then the quiet way without one. */
 export function AskActions({ props, parts }: { props: AccountModalProps; parts: ModalParts }) {
   return (
     <>
@@ -156,3 +155,12 @@ export function AskActions({ props, parts }: { props: AccountModalProps; parts: 
     </>
   );
 }
+
+/**
+ * What a layout is given beyond the Deploy step's props: the features block, which it only places, at the room it
+ * gives it, and its classes (`is-b is-f4`), which size the dialog for the pair.
+ */
+export type LayoutProps = AccountModalProps & {
+  features: (density: Density) => ReactNode;
+  variant: string;
+};

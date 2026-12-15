@@ -1,8 +1,12 @@
-/* C. Two cards, the account's chosen when it opens and the louder of the two. */
+/* C. Two cards, the account's chosen when it opens and the louder of the two; what it gives, then its form. */
 
 @layer components {
   .w-account-modal.is-c {
-    --stp-dialog-width: 520px;
+    --stp-dialog-width: 640px;
+  }
+
+  .w-account-modal.is-c.is-f2 {
+    --stp-dialog-width: 760px;
   }
 
   .w-modal-c-ways {
@@ -27,7 +31,7 @@
     padding: 14px 16px;
   }
 
-  /* The icon sits in the card's corner, so the points and the small print below the label get the card's width. */
+  /* The icon sits in the card's corner, so the points below the label get the card's width. */
   .w-modal-c-ways .w-choice-aside {
     position: absolute;
     top: 10px;
@@ -38,7 +42,18 @@
     padding-right: 40px;
   }
 
-  /* The form under a hairline, apart from what the card says. */
+  .w-modal-c-ways .w-choice-body {
+    padding: 2px 18px 18px;
+  }
+
+  /* What the account gives and its small print, then the form under a hairline. */
+  .w-modal-c-gives {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
   .w-modal-c-ways .w-choice-body > .w-account-step {
     padding-top: 16px;
     border-top: 1px solid var(--w-line);
@@ -72,23 +87,11 @@
     height: 17px;
   }
 
-  .w-modal-c-icon.is-brand {
-    border-color: var(--w-brand-line);
-    background: var(--w-brand-soft);
-    color: var(--w-brand-text);
-  }
-
-  .w-modal-c-detail {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 6px;
-  }
-
   .w-modal-c-points {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    margin-top: 6px;
   }
 
   .w-modal-c-points > span {
@@ -100,20 +103,12 @@
   .w-modal-c-points svg {
     flex: none;
     margin-top: 1px;
-    color: var(--w-brand-text);
-  }
-
-  .w-modal-c-ways > .w-choice-card:not(:first-of-type) .w-modal-c-points svg {
     color: var(--w-subtle);
-  }
-
-  .w-modal-c-ways .w-choice-body {
-    padding: 4px 16px 18px 46px;
   }
 
   @media (max-width: 760px) {
     .w-modal-c-ways .w-choice-body {
-      padding-left: 16px;
+      padding: 2px 14px 16px;
     }
   }
 }
