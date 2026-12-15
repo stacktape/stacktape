@@ -72,6 +72,7 @@
   }
 
   /* Under the main button, centred and quieter: the same words as a link, its meaning behind the mark. */
+  .w-modal-connects,
   .w-modal-skip {
     display: inline-flex;
     align-items: center;
@@ -82,11 +83,20 @@
     line-height: 20px;
   }
 
+  /* What the main button does besides: it belongs to the button, closer than the way past it. */
+  .w-modal-connects {
+    flex-wrap: wrap;
+    justify-content: center;
+    margin: -4px 0 0;
+  }
+
+  .w-modal-connects > .w-link,
   .w-modal-skip > .w-link {
     color: var(--w-muted);
     text-decoration-color: rgba(255, 255, 255, 0.3);
   }
 
+  .w-modal-connects > .w-link:hover,
   .w-modal-skip > .w-link:hover {
     color: var(--w-text);
   }
@@ -104,7 +114,7 @@
       grid-template-rows: auto 1fr;
       column-gap: 32px;
       /* The sign-up form's height, its tallest step, so that no step changes the modal's. */
-      min-height: 607px;
+      min-height: 635px;
       padding-left: 0;
     }
 

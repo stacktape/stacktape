@@ -1544,8 +1544,8 @@ test('signing up from the Deploy button connects the AWS account and deploys onc
   await box.getByLabel('Email', { exact: true }).fill('ada@example.com');
   await box.getByLabel('Password').fill('short');
   await box.getByRole('button', { name: 'Create account and deploy to dev' }).click();
-  await expect(box.getByLabel('Password')).toHaveAccessibleDescription('Use at least 8 characters.');
-  await box.getByLabel('Password').fill('password123');
+  await expect(box.getByLabel('Password')).toHaveAccessibleDescription('Use at least 12 characters.');
+  await box.getByLabel('Password').fill('password1234');
   await box.getByLabel('Password').press('Enter');
   await expect(box.getByLabel('Password')).toHaveAccessibleDescription(/known data breaches/);
   await box.getByLabel('Password').fill('a long enough password');
@@ -1574,6 +1574,31 @@ test('signing up from the Deploy button connects the AWS account and deploys onc
   // Through the Console: it links there, and offers nothing more.
   await expect(page.getByRole('link', { name: 'Open in the Console' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect to the Console' })).toHaveCount(0);
+});
+
+test('who signs up from the Deploy button and chooses not to connect the AWS account gets a deploy that does not', async ({
+  page,
+  startWizard
+}) => {
+  // `held`: a deploy that connects would wait for ever.
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', connect: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  const box = accountModal(page);
+  await expect(box).toContainText('Also connects your AWS account');
+  await box.getByRole('button', { name: "Don't connect" }).click();
+  await expect(box).toContainText("Won't connect your AWS account");
+  await box.getByLabel('Email', { exact: true }).fill('ada@example.com');
+  await box.getByLabel('Password').fill('a long enough password');
+  await box.getByLabel('Password').press('Enter');
+  await box.getByLabel('6-digit code').fill('424242');
+  await box.getByLabel('6-digit code').press('Enter');
+  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'Open in the Console' })).toHaveCount(0);
 });
 
 test('an existing account signs in from the Deploy button and deploys; one that needs more than a password goes to the Console', async ({

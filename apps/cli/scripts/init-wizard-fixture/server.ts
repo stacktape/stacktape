@@ -53,7 +53,7 @@ export type WizardFixtureScenario = {
    * default profile's AWS account as connected. Plain `signed-in` does not say which accounts are connected.
    *
    * The page's form signs in `dev@acme.io` (password `correct horse battery`), refuses to without a second factor for
-   * `2fa@acme.io`, and signs any other address up with the emailed code `424242`. The password `password123` is
+   * `2fa@acme.io`, and signs any other address up with the emailed code `424242`. The password `password1234` is
    * refused as leaked, and the third wrong code asks for a new one.
    */
   account?: 'signed-in' | 'signed-in-connected' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
@@ -305,7 +305,7 @@ const main = async (
             return refuse(401, 'INVALID_EMAIL_OR_PASSWORD');
           case '/auth/sign-up/email':
             wrongCodes = 0;
-            if (fields.password === 'password123') {
+            if (fields.password === 'password1234') {
               return refuse(
                 400,
                 'PASSWORD_COMPROMISED',

@@ -339,7 +339,8 @@ const alertOf = (text: string | undefined): ReactNode =>
 const messageOf = (message: string | undefined) =>
   message === undefined ? {} : { message, messageTone: 'error' as const };
 
-const MIN_PASSWORD_LENGTH = 8;
+/** The API's own rule. It also refuses easy guesses and passwords from known data breaches, and says so. */
+const MIN_PASSWORD_LENGTH = 12;
 
 const PROVIDERS = [
   ['google', 'Google', FcGoogle],

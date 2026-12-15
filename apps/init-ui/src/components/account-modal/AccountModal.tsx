@@ -6,6 +6,7 @@ import { GoQuestion } from 'react-icons/go';
 import type { WizardState } from '../../session';
 import { markOfferShown, SignInSteps, type AccountActions } from '../AccountBox';
 import '../account-box.css';
+import { groupedAccount } from '../TargetFacts';
 import './account-modal.css';
 import { Comparison } from './Comparison';
 
@@ -18,6 +19,8 @@ type AccountModalProps = AccountActions & {
   /** The CLI does not answer, or a deploy is starting. */
   isLocked: boolean;
   busy: string | undefined;
+  /** Whether the deploy that follows the sign-in connects this AWS account to the Stacktape Console first. */
+  connection: { isOn: boolean; accountId: string; onToggle: () => void };
   onClose: () => void;
   /** Starts the deploy. `withoutAccount`: the person chose to deploy before an account was ready. */
   onDeploy: (withoutAccount: boolean) => void;
@@ -25,6 +28,9 @@ type AccountModalProps = AccountActions & {
 
 const SKIP_TIP =
   'Deploys the same app and AWS resources with your local credentials. Stacktape gets no access to your AWS account, and you can add an account later without redeploying.';
+
+const connectTip = (accountId: string) =>
+  `Adds one IAM role to AWS account ${groupedAccount(accountId)} through a small CloudFormation stack, so you see logs, metrics, and costs in the Stacktape Console. Delete that stack to remove the access.`;
 
 /**
  * What a person who is not signed in to Stacktape sees when they press the Deploy step's button: the offer of an
@@ -34,7 +40,7 @@ const SKIP_TIP =
  * starts nothing.
  */
 export function AccountModal(props: AccountModalProps) {
-  const { state, stage, isOpen, isLocked, busy, onShown, onDeploy, onSignIn, onRecheck } = props;
+  const { state, stage, isOpen, isLocked, busy, connection, onShown, onDeploy, onSignIn, onRecheck } = props;
   const [hasAccount, setHasAccount] = useState(false);
   /** Where the form puts its main button. */
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
@@ -98,6 +104,17 @@ export function AccountModal(props: AccountModalProps) {
         />
         <div className="w-modal-actions">
           <div className="w-account-modal-slot" ref={setActionSlot} />
+          <p className="w-modal-connects">
+            {connection.isOn ? 'Also connects your AWS account' : "Won't connect your AWS account"}
+            <Tooltip content={connectTip(connection.accountId)} maxWidth={320} placement="top">
+              <button aria-label="About connecting your AWS account" className="w-info" type="button">
+                <GoQuestion aria-hidden size={14} />
+              </button>
+            </Tooltip>
+            <button className="w-link" disabled={isLocked} onClick={connection.onToggle} type="button">
+              {connection.isOn ? "Don't connect" : 'Connect'}
+            </button>
+          </p>
           {isAtCode ? (
             <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="secondary">
               {`Deploy to ${stage} and enter the code later`}

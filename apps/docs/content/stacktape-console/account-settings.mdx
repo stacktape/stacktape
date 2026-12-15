@@ -56,8 +56,9 @@ matters when an organization requires it.
 2. Enter your **Current password**, then the **New password** twice.
 3. Click **Change password**.
 
-A password must have at least 8 characters (at most 128) and must not appear in a known data breach. Stacktape checks
-this with Have I Been Pwned, which receives only the beginning of the password's hash, never the password.
+A new password must have at least 12 characters (at most 128). Easy guesses, such as your email name, are refused, and
+so are passwords from known data breaches. Stacktape checks those with Have I Been Pwned, which receives only the
+beginning of the password's hash, never the password. An older, shorter password keeps working until you change it.
 
 After the change, this browser stays signed in and every other browser and device is signed out. CLI logins
 (`stacktape login`) and API keys keep working; see [Sessions](#sessions) for how to end them.

@@ -516,6 +516,10 @@ export function DeployStep({
   const offersConnection =
     state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.connectsOnDeploy === true;
   const connectsAwsAccount = offersConnection && !connectsNot;
+  const toggleConnection = () => {
+    kept.connectsNot = !connectsNot;
+    setConnectsNot(!connectsNot);
+  };
   useEffect(() => {
     if (queued === undefined) return;
     if (!isReady || isLocked) {
@@ -789,14 +793,7 @@ export function DeployStep({
       state={state}
       {...(offersConnection
         ? {
-            connection: {
-              isOn: connectsAwsAccount,
-              isLocked: isFormLocked,
-              onToggle: () => {
-                kept.connectsNot = !connectsNot;
-                setConnectsNot(!connectsNot);
-              }
-            }
+            connection: { isOn: connectsAwsAccount, isLocked: isFormLocked, onToggle: toggleConnection }
           }
         : {})}
       {...(inSide ? { action: deployButton('w-summary-button'), footnote: note } : {})}
@@ -1117,6 +1114,7 @@ export function DeployStep({
       <AccountModal
         {...accountActions}
         busy={busy}
+        connection={{ isOn: !connectsNot, accountId: account, onToggle: toggleConnection }}
         isLocked={isFormLocked}
         isOpen={isChoosing}
         onClose={() => setChoosing(false)}
