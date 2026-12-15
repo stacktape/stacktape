@@ -718,12 +718,12 @@
 .cs-tabs__list {
   display: flex;
   flex: 1;
-  gap: 1.125rem;
+  gap: 1rem;
   align-self: flex-end;
   min-inline-size: min(100%, 14rem);
   margin-block-end: -1px;
   overflow: hidden;
-  mask-image: linear-gradient(to left, transparent, #000 1.5rem);
+  mask-image: linear-gradient(to left, transparent, #000 1rem);
 }
 
 .cs-tabs__list > span {
@@ -1189,6 +1189,14 @@
 
   .cs-panel__body--padded {
     padding: 0.75rem;
+  }
+
+  .cs-metrics > * {
+    border-inline-start: 0;
+  }
+
+  .cs-metric {
+    padding-inline: 0.75rem;
   }
 
   .cs-table__row {

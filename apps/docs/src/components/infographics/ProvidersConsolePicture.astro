@@ -14,7 +14,7 @@ import type { Row } from './kit/types';
 type Props = { provider: 'mongodb-atlas' | 'upstash' };
 
 const { provider } = Astro.props;
-const account = 'acme-production';
+const account = 'acme-prod';
 
 const connected = (name: string): Row => ({
   name,

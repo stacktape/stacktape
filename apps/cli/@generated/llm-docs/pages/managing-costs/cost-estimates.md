@@ -15,7 +15,7 @@ acme-shop / production  · eu-west-1
 
 ── Initialize ──────────────────────────────────────────────────────────
 ✓ Loading user data — Signed in as Dana Okafor (acme) · 424ms
-✓ Loading AWS credentials — AWS credentials loaded for account acme-production (111122223333) · 611ms
+✓ Loading AWS credentials — AWS credentials loaded for account acme-prod (111122223333) · 611ms
 ✓ Loading configuration · 311ms
 ✓ Fetching stack data · 901ms
 ✓ Loading metadata from AWS — AWS metadata loaded · 751ms
