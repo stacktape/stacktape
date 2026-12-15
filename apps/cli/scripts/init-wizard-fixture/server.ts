@@ -26,6 +26,7 @@ import { createInterface } from 'node:readline';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
 import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
+import { createTestSignIn } from './test-sign-in';
 
 export type WizardFixtureScenario = {
   /** A recorded scan in `projects/`, e.g. `saas-starter`. */
@@ -114,6 +115,12 @@ export type WizardFixtureScenario = {
   connect?: 'succeed' | 'fail' | 'held';
   /** How signing in to Stacktape goes wrong, or that the account has several organizations. */
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
+  /**
+   * The window that signs in. `test-page` (the default) shows the "Test sign-in" page, with a button per outcome;
+   * `cut-off` is that page on a provider that separates the window from the wizard; `unknown` is a Console older than
+   * the window, so the sign-in is a code to approve.
+   */
+  signInWindow?: 'test-page' | 'cut-off' | 'unknown';
   /** A project name other than the recorded scan's, e.g. a long one for heavy-data captures. */
   projectName?: string;
   /** What saving a secret from the Deploy step does. */
@@ -207,6 +214,16 @@ const main = async (
   /** The device sign-in the stand-in API is waiting on: approved from its `/device` page. */
   const deviceSignIn = { userCode: 'WDJB-MJHT', approved: false };
 
+  /** The person of the sign-in window chose an account with several organizations there. */
+  let hasSeveralOrganizations = scenario.consoleSignIn === 'organizations';
+  const answerWindow = createTestSignIn({
+    isCutOff: scenario.signInWindow === 'cut-off',
+    sessionToken: () => 'fixture-session-token',
+    onOutcome: (outcome) => {
+      hasSeveralOrganizations = outcome === 'organizations' || scenario.consoleSignIn === 'organizations';
+    }
+  });
+
   /**
    * The Stacktape API's anonymous surface as the wizard uses it: Better Auth's device routes
    * (`/auth/device/*`) and the key exchange. `/device` stands in for the Console's approval page.
@@ -222,6 +239,16 @@ const main = async (
         response.end(JSON.stringify(body));
       };
 
+      if (scenario.signInWindow !== 'unknown') {
+        if (path === '/auth/cli/authorize' && scenario.consoleSignIn === 'network') {
+          request.socket.destroy();
+          return;
+        }
+        if (answerWindow(request, response, Buffer.concat(chunks).toString('utf8'))) return;
+      } else if (path.startsWith('/auth/cli/')) {
+        json(404, {});
+        return;
+      }
       if (path === '/auth/device/code' && request.method === 'POST') {
         if (scenario.consoleSignIn === 'network') {
           request.socket.destroy();
@@ -329,7 +356,7 @@ const main = async (
                       apiKeys: [],
                       organizations: [
                         { id: 'org_acme', name: 'Acme' },
-                        ...(scenario.consoleSignIn === 'organizations'
+                        ...(hasSeveralOrganizations
                           ? [
                               { id: 'org_side', name: 'Northwind Commerce' },
                               { id: 'org_dev', name: "dev's organization" }
@@ -839,7 +866,7 @@ const main = async (
     ...(scenario.account === 'no-page-sign-in'
       ? {}
       : {
-          // The real device sign-in and key exchange, against the stand-in API above; only saving is scripted.
+          // The real sign-in window and key exchange, against the stand-in API above; only saving is scripted.
           signIn: createWizardSignInDependencies({
             saveApiKey: async () => {
               scenario.account = 'signed-in-unconnected';
@@ -1042,7 +1069,7 @@ const main = async (
 };
 
 void main(JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario).then(({ server, close, consoleOrigin }) => {
-  // The stand-in API also serves the stand-in Console device page, which the sign-in opens in a new tab.
+  // The stand-in API also serves the pages the sign-in window shows.
   console.log(JSON.stringify({ url: server.url, consoleOrigin }));
   process.on('SIGTERM', () => void close().then(() => process.exit(0)));
   process.on('SIGINT', () => void close().then(() => process.exit(0)));

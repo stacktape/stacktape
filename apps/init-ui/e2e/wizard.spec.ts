@@ -1438,9 +1438,9 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(consoleOffer).toContainText('free up to $200/month of managed AWS spend');
   const consoleTab = page.waitForEvent('popup');
   await consoleOffer.getByRole('button', { name: 'Connect to the Console' }).click();
-  const approval = await consoleTab;
-  await expect(consoleOffer.getByRole('status', { name: 'Sign-in code' })).toHaveText('WDJB-MJHT');
-  await approval.getByRole('button', { name: 'Approve' }).click();
+  const signIn = await consoleTab;
+  await expect(consoleOffer.getByRole('status')).toContainText('Waiting for the Console');
+  await signIn.getByRole('button', { name: 'Signed in, one organization' }).click();
   await expect(consoleOffer).toContainText('Connected to the Stacktape Console', { timeout: 10_000 });
 });
 
@@ -1522,26 +1522,11 @@ test('an existing account signs in from the Deploy button and deploys; one that 
   await signIn('2fa@acme.io', 'correct horse battery');
   const consoleTab = page.waitForEvent('popup');
   await box.getByRole('button', { name: 'Continue in the Console' }).click();
-  await (await consoleTab).close();
-  await expect(box.getByRole('status', { name: 'Sign-in code' })).toHaveText('WDJB-MJHT');
+  await expect((await consoleTab).getByText("The real window shows the Console's sign-in page here.")).toBeVisible();
+  await expect(box.getByRole('status')).toContainText('Waiting for the Console');
   await box.getByRole('button', { name: 'Cancel' }).click();
 
   await signIn('dev@acme.io', 'correct horse battery');
-  await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
-});
-
-test('a sign-in approved in the Console tab deploys while the offer is open', async ({ page, startWizard }) => {
-  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
-  await page.goto(wizard.url);
-  await analyzeAndReview(page);
-  await continueToDeploy(page);
-  await waitForTarget(page);
-  await fillSecrets(page);
-
-  await deployButton(page).click();
-  const approval = page.waitForEvent('popup');
-  await accountModal(page).getByRole('button', { name: 'Continue with Google' }).click();
-  await (await approval).getByRole('button', { name: 'Approve' }).click();
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
 });
 
@@ -1829,8 +1814,7 @@ test('a Console connection that fails says why, and "Not now" leaves one quiet l
   const offer = page.getByRole('region', { name: 'Stacktape Console' });
   const consoleTab = page.waitForEvent('popup');
   await offer.getByRole('button', { name: 'Connect to the Console' }).click();
-  const approval = await consoleTab;
-  await approval.getByRole('button', { name: 'Approve' }).click();
+  await (await consoleTab).getByRole('button', { name: 'Signed in, one organization' }).click();
   await expect(offer.getByText("Couldn't connect AWS account 4815 1623 4200 to the Console")).toBeVisible({
     timeout: 10_000
   });

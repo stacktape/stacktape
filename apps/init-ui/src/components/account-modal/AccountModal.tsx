@@ -47,20 +47,23 @@ export function AccountModal(props: AccountModalProps) {
     onShown('deploy');
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- said once each time it opens.
   }, [isOpen]);
-  // However the sign-in finished (the form, the Console's page in another tab, an organization chosen), it deploys.
+  // However the sign-in finished (the form, the window, an organization chosen), it deploys.
   useEffect(() => {
     if (isOpen && isSignedIn) onDeploy(false);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the sign-in completes.
   }, [isOpen, isSignedIn]);
 
   const step = state.signIn?.step;
-  const isAtForm = step === 'signed-out';
+  // The form is there under the window step too, so its link keeps its place.
+  const isAtForm = step === 'signed-out' || step === 'window' || step === 'finishing';
   const isAtCode = step === 'confirm-code';
   const title = isAtCode
     ? 'Confirm your email'
-    : hasAccount
-      ? 'Sign in to Stacktape'
-      : 'Create an optional Stacktape account';
+    : step === 'needs-organization'
+      ? 'Choose an organization'
+      : hasAccount
+        ? 'Sign in to Stacktape'
+        : 'Create an optional Stacktape account';
   return (
     <Dialog
       bodyClassName="w-account-modal-body"
@@ -74,7 +77,7 @@ export function AccountModal(props: AccountModalProps) {
     >
       <Comparison />
       <div className="w-modal-main">
-        {/* The sign-in's step: the form, the code, the Console's page in a new tab, an organization to pick. */}
+        {/* The sign-in's step: the form, the window it waits for, the emailed code, an organization to pick. */}
         <SignInSteps
           actionSlot={actionSlot}
           hasAccount={hasAccount}
@@ -100,15 +103,6 @@ export function AccountModal(props: AccountModalProps) {
               {`Deploy to ${stage} and enter the code later`}
             </Button>
           ) : (
-            !isAtForm && (
-              // Past the form (the Console's page in a new tab, finishing): the account's button, waiting, since the
-              // deploy starts by itself once the sign-in is done.
-              <Button disabled isLoading={step === 'finishing'} variant="primary">
-                {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
-              </Button>
-            )
-          )}
-          {!isAtCode && (
             // Deploys without an account, one click away and quieter than the main button; what it means is in its
             // help mark.
             <span className="w-modal-skip">

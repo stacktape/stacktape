@@ -37,6 +37,7 @@ export type WizardScenario = {
   agentSetup?: 'succeed' | 'fail' | 'held';
   connect?: 'succeed' | 'fail' | 'held';
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
+  signInWindow?: 'test-page' | 'cut-off' | 'unknown';
   projectName?: string;
   secrets?: 'succeed' | 'fail';
   awsKeys?: 'succeed' | 'fail' | 'not-accepted';
@@ -59,7 +60,7 @@ export type ScriptedWizard = {
   /** The URL the CLI would open, with the one-time token in its fragment. */
   url: string;
   origin: string;
-  /** The stand-in for the Console's device page, which signing in opens in a new tab. */
+  /** Where the pages of the sign-in window come from. */
   consoleOrigin: string;
   /** Lets a held step continue. */
   release: (

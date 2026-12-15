@@ -29,8 +29,30 @@
     min-width: 0;
   }
 
-  .w-modal-main > .w-account-step.is-modal {
+  .w-modal-main .w-account-step.is-modal {
     gap: 16px;
+  }
+
+  /* In the middle of the form's place. */
+  .w-account-modal .w-account-away {
+    justify-content: center;
+  }
+
+  .w-account-modal .w-window-step {
+    align-items: center;
+    text-align: center;
+  }
+
+  .w-account-modal .w-window-title {
+    text-wrap: balance;
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  .w-account-modal .w-window-ways {
+    flex-direction: column;
+    align-items: center;
+    margin-top: 14px;
   }
 
   .w-modal-actions {
@@ -81,6 +103,8 @@
       grid-template-columns: var(--w-modal-panel) minmax(0, 1fr);
       grid-template-rows: auto 1fr;
       column-gap: 32px;
+      /* The sign-up form's height, its tallest step, so that no step changes the modal's. */
+      min-height: 607px;
       padding-left: 0;
     }
 
@@ -107,15 +131,16 @@
     }
 
     /* The form is as tall as the table: the room left goes half above the other ways in, half above the buttons. */
+    .w-modal-main > .w-account-stack,
     .w-modal-main > .w-account-step.is-modal {
       flex: 1;
     }
 
-    .w-modal-main > .w-account-step.is-modal > .w-account-ways:not(:last-child) {
+    .w-modal-main .w-account-step.is-modal > .w-account-ways:not(:last-child) {
       margin-top: auto;
     }
 
-    .w-modal-main > .w-account-step.is-modal > :last-child {
+    .w-modal-main .w-account-step.is-modal > :last-child {
       margin-bottom: auto;
     }
 

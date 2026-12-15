@@ -8,15 +8,18 @@ import { FcGoogle } from 'react-icons/fc';
 import {
   SessionError,
   type AccountBoxScreen,
+  type SignInProvider,
   type SignInRequest,
   type WizardSignIn,
   type WizardState
 } from '../session';
 import { organizationLabel } from '../sign-in';
+import { signInThroughWindow, useSignInWindow } from '../sign-in-window';
 import { useMediaQuery } from '../workspace/use-media-query';
 import { Field } from './Field';
 import { InfoTip } from './InfoTip';
-import { CLI_UNREACHABLE, SignInPanel, startSignInInNewTab } from './SignInPanel';
+import { CLI_UNREACHABLE, SignInPanel } from './SignInPanel';
+import { PROVIDER_LABEL, WindowStep } from './WindowStep';
 import './account-box.css';
 
 export type AccountActions = {
@@ -42,8 +45,8 @@ const TITLE = 'Stacktape account';
  *
  * It is an offer only: nothing on the page waits for it, and every deploy control works the same beside it. The form
  * asks for an email and a password, then for the code Stacktape emails. Google, GitHub and accounts that need more than
- * a password sign in on the Console's page in a new tab. Where a sign-in has got to is the CLI's to say, so this renders
- * that step; what is typed here goes to the CLI and is forgotten.
+ * a password sign in in a small window that comes back on its own. Where a sign-in has got to is the CLI's to say, so
+ * this renders that step; what is typed here goes to the CLI and is forgotten.
  */
 export function AccountBox({
   state,
@@ -176,7 +179,12 @@ type FormLayout = 'row' | 'steps' | 'modal';
 
 type Send = (label: string, request: SignInRequest) => Promise<WizardSignIn | undefined>;
 
-/** The step the CLI says the sign-in is at. */
+/**
+ * The step the CLI says the sign-in is at.
+ *
+ * While the sign-in window is open the form stays in place, unseen, under the waiting state: nothing around it moves,
+ * and what was typed is there again if the person comes back without signing in.
+ */
 export function SignInSteps({
   signIn,
   layout,
@@ -206,8 +214,12 @@ export function SignInSteps({
   const [pending, setPending] = useState<string | undefined>();
   /** A request that never produced a step: the CLI is gone, or refused it outright. */
   const [requestFailure, setRequestFailure] = useState<string | undefined>();
-  const [wasTabBlocked, setWasTabBlocked] = useState(false);
   const [email, setEmail] = useState('');
+  const windowStatus = useSignInWindow();
+  const step = signIn?.step;
+  /** The sign-in went on from the window, so "finishing" takes the place of the waiting state and not of the form. */
+  const [cameFromWindow, setCameFromWindow] = useState(false);
+  if (step === 'window' ? !cameFromWindow : cameFromWindow && step !== 'finishing') setCameFromWindow(!cameFromWindow);
   /** The steps follow clicks made here, so each one may take the cursor. Not after a reload. */
   const hasActed = useRef(false);
 
@@ -225,23 +237,34 @@ export function SignInSteps({
     }
   };
 
-  if (signIn?.step === 'signed-out') {
+  const isAway = (signIn?.step === 'window' && windowStatus !== 'closed') || (step === 'finishing' && cameFromWindow);
+  if (signIn?.step === 'signed-out' || signIn?.step === 'window' || isAway) {
     return (
-      <EmailForm
-        actionSlot={actionSlot}
-        email={email}
-        hasAccount={hasAccount}
-        isLocked={isLocked}
-        layout={layout}
-        onEmail={setEmail}
-        onTab={(label) => setWasTabBlocked(startSignInInNewTab(() => send(label, { route: 'start' })))}
-        pending={pending}
-        problem={requestFailure}
-        refused={signIn.error}
-        send={send}
-        stage={stage}
-        switchLink={switchLink}
-      />
+      <div className="w-account-stack">
+        <EmailForm
+          actionSlot={actionSlot}
+          email={email}
+          hasAccount={hasAccount}
+          isAway={isAway}
+          isLocked={isLocked}
+          layout={layout}
+          onEmail={setEmail}
+          onWindow={(provider) =>
+            signInThroughWindow(PROVIDER_LABEL[provider], () => send(provider, { route: 'start', provider }))
+          }
+          pending={pending}
+          problem={requestFailure}
+          refused={signIn?.step === 'signed-out' ? signIn.error : undefined}
+          send={send}
+          stage={stage}
+          switchLink={switchLink}
+        />
+        {isAway && (
+          <div className="w-account-away">
+            {signIn?.step === 'window' ? <WindowStep onSignIn={onSignIn} signIn={signIn} /> : <SigningIn />}
+          </div>
+        )}
+      </div>
     );
   }
   if (signIn?.step === 'confirm-code') {
@@ -262,26 +285,48 @@ export function SignInSteps({
   }
   if (signIn?.step === 'finishing') {
     return (
-      <p aria-busy className="w-account-busy">
-        <Spinner />
-        Signing in
-      </p>
+      <>
+        <SigningIn />
+        {/* The deploy starts by itself once the sign-in is done. */}
+        {layout === 'modal' &&
+          actionSlot !== null &&
+          createPortal(
+            <Button disabled isLoading variant="primary">
+              {deployLabel(hasAccount, stage)}
+            </Button>,
+            actionSlot
+          )}
+      </>
     );
   }
   return (
     <div className="w-account-step">
       <SignInPanel
         connectsAws={false}
+        hasFocus={hasActed.current}
         isFramed={false}
         isRechecking={isRechecking}
+        isTitled={layout !== 'modal'}
         onRecheck={onRecheck}
         onSignIn={onSignIn}
         signIn={signIn}
-        wasTabBlockedAtStart={wasTabBlocked}
       />
     </div>
   );
 }
+
+function SigningIn() {
+  return (
+    <p aria-busy className="w-account-busy">
+      <Spinner />
+      Signing in
+    </p>
+  );
+}
+
+/** The modal's main button: what it does to the account, and the deploy that follows. */
+const deployLabel = (hasAccount: boolean, stage: string) =>
+  hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`;
 
 const alertOf = (text: string | undefined): ReactNode =>
   text === undefined ? null : (
@@ -296,6 +341,14 @@ const messageOf = (message: string | undefined) =>
 
 const MIN_PASSWORD_LENGTH = 8;
 
+const PROVIDERS = [
+  ['google', 'Google', FcGoogle],
+  ['github', 'GitHub', FaGithub]
+] as const;
+
+/** Why the sign-in window came back without a sign-in: said beside the buttons that open it. */
+const WINDOW_PROBLEMS = new Set(['window-denied', 'window-expired', 'email-unverified']);
+
 /** The CLI's end of the `not-confirmed` sentence, which names a "Check again" button of the sign-in panel. */
 const RECHECK_ENDING = ' Click "Check again", or sign in again.';
 
@@ -309,6 +362,7 @@ function EmailForm({
   actionSlot,
   email,
   hasAccount,
+  isAway,
   layout,
   switchLink,
   stage,
@@ -317,12 +371,14 @@ function EmailForm({
   pending,
   isLocked,
   onEmail,
-  onTab,
+  onWindow,
   send
 }: {
   actionSlot: HTMLElement | null;
   email: string;
   hasAccount: boolean;
+  /** The person is in the sign-in window: the form keeps its place and what was typed, unseen. */
+  isAway: boolean;
   layout: FormLayout;
   switchLink: ReactNode;
   stage: string;
@@ -332,8 +388,8 @@ function EmailForm({
   pending: string | undefined;
   isLocked: boolean;
   onEmail: (email: string) => void;
-  /** Signs in on the Console's page in a new tab, started from this click. */
-  onTab: (label: string) => void;
+  /** Signs in in the small window, started from this click. */
+  onWindow: (provider: SignInProvider) => Promise<void>;
   send: Send;
 }) {
   const [password, setPassword] = useState('');
@@ -360,6 +416,21 @@ function EmailForm({
   const askFor = (next: 'email' | 'password') => {
     isFieldNew.current = next !== asksFor;
     setAsksFor(next);
+  };
+
+  /** The control that opened the window takes the cursor back when the person returns without signing in. */
+  const opener = useRef<Element | null>(null);
+  useEffect(() => {
+    if (isAway) return;
+    if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+    opener.current = null;
+  }, [isAway]);
+  const goToWindow = async (provider: SignInProvider) => {
+    const pressed = document.activeElement;
+    await onWindow(provider);
+    opener.current = pressed;
+    // Whatever was refused now is about this attempt.
+    setWasEdited(false);
   };
 
   const isBusy = pending !== undefined;
@@ -434,39 +505,64 @@ function EmailForm({
       {hasAccount ? 'Sign in' : 'Create account'}
     </Button>
   );
-  const ways =
-    refusal?.code === 'needs-browser' ? (
-      <Button disabled={isLocked || isBusy} onClick={() => onTab('browser')} variant="secondary">
-        Continue in the Console
-      </Button>
-    ) : (
-      <span className="w-account-or">
-        <span>{layout === 'modal' ? 'Or continue in a new tab:' : 'or'}</span>
-        {(
-          [
-            ['Google', <FcGoogle aria-hidden key="google" size={15} />],
-            ['GitHub', <FaGithub aria-hidden key="github" size={15} />]
-          ] as const
-        ).map(([name, icon]) => (
-          <button
-            aria-busy={pending === name || undefined}
-            aria-label={`Continue with ${name}`}
-            className="w-account-way"
-            disabled={isLocked || isBusy}
-            key={name}
-            onClick={() => onTab(name)}
-            type="button"
-          >
-            {icon}
-            <span className="w-link w-small">{name}</span>
-          </button>
-        ))}
-      </span>
-    );
+  /** Unseen and out of reach, with its size kept. */
+  const away = isAway ? ({ 'data-away': true, inert: true } as const) : {};
+  const continueInConsole = refusal?.code === 'needs-browser' && (
+    <Button
+      disabled={isLocked || isBusy}
+      isLoading={pending === 'console'}
+      onClick={() => void goToWindow('console')}
+      variant="secondary"
+    >
+      Continue in the Console
+    </Button>
+  );
+  const ways = continueInConsole || (
+    <span className="w-account-or">
+      <span>or</span>
+      {PROVIDERS.map(([provider, name, Icon]) => (
+        <button
+          aria-busy={pending === provider || undefined}
+          aria-label={`Continue with ${name}`}
+          className="w-account-way"
+          disabled={isLocked || isBusy}
+          key={provider}
+          onClick={() => void goToWindow(provider)}
+          type="button"
+        >
+          <Icon aria-hidden size={15} />
+          <span className="w-link w-small">{name}</span>
+        </button>
+      ))}
+    </span>
+  );
 
   if (layout === 'modal') {
+    const isWindowProblem = refusal !== undefined && WINDOW_PROBLEMS.has(refusal.code);
     return (
-      <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
+      <form
+        {...away}
+        className="w-account-step is-modal"
+        id={formId}
+        noValidate
+        onSubmit={(event) => void submit(event)}
+      >
+        <div className="w-account-providers">
+          {PROVIDERS.map(([provider, name, Icon]) => (
+            <Button
+              disabled={isLocked || (isBusy && pending !== provider)}
+              icon={<Icon aria-hidden size={18} />}
+              isLoading={pending === provider}
+              key={provider}
+              onClick={() => void goToWindow(provider)}
+              variant="secondary"
+            >
+              {`Continue with ${name}`}
+            </Button>
+          ))}
+        </div>
+        {isWindowProblem && alertOf(otherProblem)}
+        <div className="w-account-divider">or</div>
         <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
         <Field
           label="Password"
@@ -475,13 +571,26 @@ function EmailForm({
             ? { message: `At least ${MIN_PASSWORD_LENGTH} characters` }
             : messageOf(passwordProblem))}
         />
-        {alertOf(problem ?? otherProblem)}
-        <div className="w-account-ways">{ways}</div>
-        {switchLink}
+        {alertOf(problem ?? (isWindowProblem ? undefined : otherProblem))}
+        {continueInConsole}
+        <div className="w-account-ways">
+          {switchLink}
+          {hasAccount && !continueInConsole && (
+            <button
+              className="w-link w-small"
+              disabled={isLocked || isBusy}
+              onClick={() => void goToWindow('console')}
+              type="button"
+            >
+              Use SSO or a passkey
+            </button>
+          )}
+        </div>
         {!hasAccount && <Terms lead="By creating an account, you agree to the" />}
         {actionSlot !== null &&
           createPortal(
             <Button
+              {...away}
               className="w-account-submit"
               disabled={isLocked || (isBusy && pending !== 'submit')}
               form={formId}
@@ -489,7 +598,7 @@ function EmailForm({
               type="submit"
               variant="primary"
             >
-              {hasAccount ? `Sign in and deploy to ${stage}` : `Create account and deploy to ${stage}`}
+              {deployLabel(hasAccount, stage)}
             </Button>,
             actionSlot
           )}
@@ -503,7 +612,7 @@ function EmailForm({
       fieldProblem === undefined ? {} : ({ 'aria-invalid': true, 'aria-describedby': problemId } as const);
     const passwordLabel = hasAccount ? 'Password' : 'Choose a password';
     return (
-      <form className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
+      <form {...away} className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
         <div className="w-account-field">
           {asksFor === 'email' ? (
             <Field aria-label="Email" placeholder="Email" ref={field} {...emailProps} {...described} />
@@ -537,7 +646,7 @@ function EmailForm({
   }
 
   return (
-    <form className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
+    <form {...away} className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
       <div className="w-account-fields">
         <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
         <Field label="Password" {...passwordProps} {...messageOf(passwordProblem)} />

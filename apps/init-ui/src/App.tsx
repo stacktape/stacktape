@@ -19,6 +19,7 @@ import {
   type Session,
   type WizardState
 } from './session';
+import { closeSignInWindow } from './sign-in-window';
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
@@ -100,6 +101,9 @@ export function App() {
 
   const deploymentStatus = state?.deployment?.status;
   useEffect(() => setFileLine(undefined), [deploymentStatus]);
+  // The sign-in window goes with the step that needs it: signed in, cancelled, or the sign-in given up another way.
+  const needsSignInWindow = state?.signIn?.step === 'window' || state?.signIn?.step === 'waiting';
+  useEffect(() => (needsSignInWindow ? closeSignInWindow : undefined), [needsSignInWindow]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>, whenItFails: string) => {
     setBusy(label);

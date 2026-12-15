@@ -165,17 +165,17 @@ flow('signing in before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }
     }
   });
   await shoot({
-    title: 'Approving in the Console tab',
-    note: 'They pressed Continue in the Console, which opened it in a new tab.',
+    title: 'Signing in in the window',
+    note: 'They pressed Continue in the Console, which opened it in a small window.',
     overlay: true,
     reach: async () => {
       await button(page, 'Continue in the Console').click();
-      await page.locator('.wizard-signin-code').waitFor();
+      await box(page).getByText('Waiting for the Console').waitFor();
     }
   });
   await shoot({
-    title: 'New tab blocked',
-    note: 'They cancelled and pressed Google. Their browser blocked the new tab.',
+    title: 'Window blocked',
+    note: 'They cancelled and pressed Google. Their browser blocked the window.',
     overlay: true,
     reach: async () => {
       await button(page, 'Cancel').click();
@@ -183,7 +183,7 @@ flow('signing in before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }
         window.open = () => null;
       });
       await button(page, 'Continue with Google').click();
-      await page.locator('.wizard-signin-code').waitFor();
+      await box(page).getByText('Your browser blocked the sign-in window').waitFor();
     }
   });
   await shoot({

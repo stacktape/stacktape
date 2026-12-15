@@ -5,16 +5,18 @@ import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { cli } from '../deploy-commands';
 import { SessionError, type SignInRequest, type WizardSignIn, type WizardState } from '../session';
-import { isOpenableSignInAddress, organizationLabel } from '../sign-in';
+import { organizationLabel } from '../sign-in';
+import { reopenSignInWindow, signInThroughWindow, useSignInWindow } from '../sign-in-window';
+import { PROVIDER_LABEL, WindowStep } from './WindowStep';
 
 /**
  * Signing in to Stacktape, on the page that needs it.
  *
  * Nothing in the wizard needs an account; this appears only when the person accepts the Console after a deploy, or
- * picks a way to sign in that the sign-up box cannot ask for itself (`AccountBox.tsx`). "Sign in" opens the Console's
- * device page in a new tab, where the person signs in with any method (or creates an account) and approves the code
- * shown here. The CLI holds where the attempt has got to, so a reload lands on the same step; this component only
- * renders that step.
+ * picks a way to sign in that the sign-up box cannot ask for itself (`AccountBox.tsx`). "Sign in" opens a small window,
+ * where the person signs in with any method (or creates an account), and which comes back on its own. Where that is not
+ * possible, the window shows the Console's device page, and the person approves the code shown here. The CLI holds
+ * where the attempt has got to, so a reload lands on the same step; this component only renders that step.
  */
 
 /** A quiet inline control that reads as a link and behaves as the button it is. */
@@ -36,32 +38,6 @@ function QuietAction({
 
 export const CLI_UNREACHABLE = "Couldn't reach the Stacktape CLI. Check that it's still running in your terminal.";
 
-/** Opens the Console tab without giving it a handle back to this page. */
-const openConsoleTab = (address: string) => {
-  if (isOpenableSignInAddress(address)) window.open(address, '_blank', 'noopener');
-};
-
-/**
- * Starts a sign-in from a click and points a new tab at the Console's device page once the CLI has a code.
- *
- * The tab is opened inside the click, because a browser only allows a new tab from the gesture itself; it is closed
- * again when the request does not lead to a code. Returns whether the browser blocked the tab.
- */
-export const startSignInInNewTab = (request: () => Promise<WizardSignIn | undefined>): boolean => {
-  const tab = window.open('', '_blank');
-  void (async () => {
-    const next = await request();
-    if (tab === null) return;
-    if (next?.step === 'waiting' && isOpenableSignInAddress(next.verificationUriComplete)) {
-      tab.opener = null;
-      tab.location.href = next.verificationUriComplete;
-    } else {
-      tab.close();
-    }
-  })();
-  return tab === null;
-};
-
 export function SignInPanel({
   signIn,
   onSignIn,
@@ -69,7 +45,8 @@ export function SignInPanel({
   isRechecking,
   isFramed = true,
   connectsAws = true,
-  wasTabBlockedAtStart = false
+  isTitled = true,
+  hasFocus = false
 }: {
   /** The step to render. Absent when this CLI cannot sign in from the page, which leaves the terminal. */
   signIn: WizardSignIn | undefined;
@@ -81,14 +58,16 @@ export function SignInPanel({
   isFramed?: boolean;
   /** The AWS account is connected as soon as the sign-in is done. */
   connectsAws?: boolean;
-  /** The sign-in was started outside this panel, and the browser blocked the tab it tried to open. */
-  wasTabBlockedAtStart?: boolean;
+  /** Says above the organizations that one is to be chosen. Off where the title around it says so. */
+  isTitled?: boolean;
+  /** The panel is the next step of something the person just did, so it takes the cursor as it appears. */
+  hasFocus?: boolean;
 }) {
   /** Which control has a request in flight, so only that one shows it and the rest wait. */
   const [busy, setBusy] = useState<string | undefined>();
   /** A request that never produced a step: the CLI is gone, or refused it outright. */
   const [requestFailure, setRequestFailure] = useState<string | undefined>();
-  const [wasTabBlocked, setWasTabBlocked] = useState(wasTabBlockedAtStart);
+  const wasBlocked = useSignInWindow() === 'blocked';
   const frame = isFramed ? 'w-card wizard-signin p-5' : 'wizard-signin';
 
   const startButton = useRef<HTMLButtonElement>(null);
@@ -96,10 +75,10 @@ export function SignInPanel({
   const reopenButton = useRef<HTMLButtonElement>(null);
 
   const step = signIn?.step;
-  const previousStep = useRef(step);
+  const previousStep = useRef(hasFocus ? undefined : step);
 
-  // Focus follows the step, so a keyboard user lands on the thing the new step asks for. Not on the first render: the
-  // panel appearing must not pull the page away from what is being read.
+  // Focus follows the step, so a keyboard user lands on the thing the new step asks for. Not on the first render unless
+  // it was asked for: the panel appearing must not pull the page away from what is being read.
   useEffect(() => {
     if (previousStep.current === step) return;
     previousStep.current = step;
@@ -157,7 +136,8 @@ export function SignInPanel({
   const isBusy = busy !== undefined;
   const error = 'error' in signIn ? signIn.error : undefined;
 
-  const start = () => setWasTabBlocked(startSignInInNewTab(() => send('start', { route: 'start' })));
+  const start = () =>
+    void signInThroughWindow(PROVIDER_LABEL.console, () => send('start', { route: 'start', provider: 'console' }));
 
   const cancel = () => void send('cancel', { route: 'cancel' });
 
@@ -167,6 +147,14 @@ export function SignInPanel({
       {requestFailure !== undefined && <Alert tone="danger">{requestFailure}</Alert>}
     </>
   );
+
+  if (signIn.step === 'window') {
+    return (
+      <div className={frame}>
+        <WindowStep hasFocus={hasFocus} onSignIn={onSignIn} signIn={signIn} />
+      </div>
+    );
+  }
 
   if (signIn.step === 'waiting') {
     const expiresAt = new Date(signIn.expiresAt).toLocaleTimeString([], {
@@ -181,8 +169,8 @@ export function SignInPanel({
           <strong className="font-semibold">Waiting for approval in the Console</strong>
         </div>
         <p className="w-quiet">
-          {wasTabBlocked
-            ? 'Your browser blocked the new tab. Open it below, sign in, and approve this code if it matches.'
+          {wasBlocked
+            ? 'Your browser blocked the window. Open it below, sign in, and approve this code if it matches.'
             : 'Sign in or create an account in the Console, then approve this code if it matches.'}
         </p>
         <output aria-label="Sign-in code" className="wizard-signin-code">
@@ -192,14 +180,11 @@ export function SignInPanel({
         {problem}
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            onClick={() => {
-              setWasTabBlocked(false);
-              openConsoleTab(signIn.verificationUriComplete);
-            }}
+            onClick={() => reopenSignInWindow(signIn.verificationUriComplete)}
             ref={reopenButton}
-            variant={wasTabBlocked ? 'primary' : 'secondary'}
+            variant={wasBlocked ? 'primary' : 'secondary'}
           >
-            {wasTabBlocked ? 'Open Console tab' : 'Open Console again'}
+            {wasBlocked ? 'Open the Console' : 'Open it again'}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
@@ -229,8 +214,8 @@ export function SignInPanel({
     return (
       <div className={frame}>
         <div>
-          <strong className="font-semibold">Choose an organization</strong>
-          <p className="w-quiet mt-1">
+          {isTitled && <strong className="font-semibold">Choose an organization</strong>}
+          <p className={isTitled ? 'w-quiet mt-1' : 'w-quiet'}>
             {connectsAws && 'Your AWS account will connect to the organization you choose. '}You can switch later with{' '}
             <span className="wizard-code">{cli('login')}</span>.
           </p>
@@ -268,9 +253,7 @@ export function SignInPanel({
 
   return (
     <div className={frame}>
-      <p className="w-quiet">
-        This opens the Console in a new tab. Sign in or create an account there, then approve this machine.
-      </p>
+      <p className="w-quiet">Sign in or create an account in a small window. This page goes on by itself.</p>
       {problem}
       <Button
         className="self-start"

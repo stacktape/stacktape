@@ -1,3 +1,5 @@
+import type { WizardSignIn } from './session';
+
 /**
  * The rules of the sign-in panel that are not about rendering, kept apart from the component so each can be checked
  * with a table.
@@ -13,8 +15,7 @@ export const organizationLabel = (name: string): string =>
   name.endsWith('-personal-org') ? 'Personal organization' : name;
 
 /**
- * Whether an address the CLI handed over may be opened in a new tab: the Console's device page over https, or a
- * loopback stand-in for it over http. Anything else (a `javascript:` URL, another scheme) is never opened.
+ * Whether an address the CLI handed over may be opened in a window: Stacktape's over https, or a loopback stand-in for it over http. Anything else (a `javascript:` URL, another scheme) is never opened.
  */
 export const isOpenableSignInAddress = (address: string): boolean => {
   try {
@@ -24,4 +25,15 @@ export const isOpenableSignInAddress = (address: string): boolean => {
   } catch {
     return false;
   }
+};
+
+/** The address the person has to visit at this step, when there is one and it may be opened. */
+export const signInAddressOf = (signIn: WizardSignIn | undefined): string | undefined => {
+  const address =
+    signIn?.step === 'window'
+      ? signIn.address
+      : signIn?.step === 'waiting'
+        ? signIn.verificationUriComplete
+        : undefined;
+  return address !== undefined && isOpenableSignInAddress(address) ? address : undefined;
 };

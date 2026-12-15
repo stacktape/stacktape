@@ -2217,7 +2217,7 @@ describe('signing in to Stacktape from the page', () => {
     });
 
     for (const { error, code, says } of [
-      { error: 'access_denied', code: 'window-denied', says: "you're not signed in" },
+      { error: 'access_denied', code: 'window-denied', says: 'Sign-in was cancelled' },
       { error: 'email_not_verified', code: 'email-unverified', says: "isn't confirmed yet" },
       { error: 'server_error', code: 'failed', says: "Couldn't finish sign-in" }
     ]) {

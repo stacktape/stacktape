@@ -187,6 +187,56 @@
     letter-spacing: 0.2em;
   }
 
+  /* ── While the sign-in window is open ────────────────────────────────────────────────────── */
+
+  /* The waiting state lies over the form, which keeps its place unseen, so nothing moves. */
+  .w-account-stack {
+    display: grid;
+    min-width: 0;
+  }
+
+  .w-account-stack > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+
+  .w-account [data-away] {
+    visibility: hidden;
+  }
+
+  .w-account-away {
+    display: flex;
+    align-items: center;
+  }
+
+  .w-window-step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-window-step > p {
+    margin: 0;
+  }
+
+  .w-window-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--w-text-strong);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .w-window-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
   .w-account-busy {
     display: flex;
     align-items: center;
@@ -282,14 +332,28 @@
     margin-top: -4px;
   }
 
-  /* "Or continue in a new tab:" stays one line; the two ways go under it where there is no room beside it. */
-  .w-account-modal .w-account-or {
-    flex-wrap: wrap;
-    row-gap: 4px;
+  /* The two ways in that need no typing, first and under each other. */
+  .w-account-providers {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
 
-  .w-account-modal .w-account-or > span:first-child {
-    white-space: nowrap;
+  .w-account-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .w-account-divider::before,
+  .w-account-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--w-line);
   }
 
   /* The form's button, which the form puts here: a button of the row like the others. */

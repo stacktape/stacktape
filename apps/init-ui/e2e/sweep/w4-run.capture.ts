@@ -887,22 +887,21 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
   const tab = page.context().waitForEvent('page');
   await shoot({
     title: 'Console, waiting for the sign-in',
-    note: 'They pressed "Connect to the Console". A new tab opened where they sign in or create an account; they came back to look at this page.',
+    note: 'They pressed "Connect to the Console". A small window opened where they sign in or create an account; they came back to look at this page.',
     viewportOnly: true,
     reach: async () => {
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
-      await page.getByRole('status', { name: 'Sign-in code' }).waitFor();
+      await page.getByText('Waiting for the Console').waitFor();
       await consoleRow(page).scrollIntoViewIfNeeded();
       await page.evaluate(() => {
         document.querySelector('.wizard-signin')?.scrollIntoView({ block: 'center' });
       });
     }
   });
-  const approval = await tab;
-  await approval.getByRole('button', { name: 'Approve' }).click();
+  await (await tab).getByRole('button', { name: 'Signed in, one organization' }).click();
   await shoot({
     title: 'Console, connecting',
-    note: 'They signed in and approved in the other tab. Their AWS account is being connected (a minute or two).',
+    note: 'They signed in in the window. Their AWS account is being connected (a minute or two).',
     viewportOnly: true,
     reach: async () => {
       await page.getByText('Connecting AWS account').waitFor({ timeout: 15_000 });
@@ -937,7 +936,7 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
   });
 });
 
-flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) => {
+flow('live, sign-in window blocked', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   await page.addInitScript(() => {
     window.open = () => null;
   });
@@ -945,12 +944,12 @@ flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) =
   await deployFromStart(page);
   await waitForLive(page);
   await shoot({
-    title: 'Console, the browser blocked the tab',
-    note: 'They pressed "Connect to the Console" and the browser blocked the new tab.',
+    title: 'Console, the browser blocked the window',
+    note: 'They pressed "Connect to the Console" and the browser blocked the window.',
     viewportOnly: true,
     reach: async () => {
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
-      await page.getByText('Your browser blocked the new tab').waitFor();
+      await page.getByText('Your browser blocked the sign-in window').waitFor();
       await page.evaluate(() => {
         document.querySelector('.wizard-signin')?.scrollIntoView({ block: 'center' });
       });
@@ -979,7 +978,7 @@ flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) =
 });
 
 for (const [title, note, problem] of [
-  ['Console, sign-in denied', 'In the other tab they pressed Deny instead of Approve.', 'denied'],
+  ['Console, sign-in denied', 'In the Console they pressed Deny instead of Approve.', 'denied'],
   ['Console, sign-in code expired', 'They did not approve the sign-in in time.', 'expired'],
   ['Console, no internet', 'They pressed "Connect to the Console" while Stacktape could not be reached.', 'network'],
   [
@@ -993,7 +992,8 @@ for (const [title, note, problem] of [
     'organizations'
   ]
 ] as Array<[string, string, NonNullable<WizardScenario['consoleSignIn']>]>) {
-  flow(title, { ...NEW_CUSTOMER, consoleSignIn: problem }, async ({ page, start, shoot }) => {
+  // With a Console that signs in with a code to approve, whose page can deny it or let it run out.
+  flow(title, { ...NEW_CUSTOMER, consoleSignIn: problem, signInWindow: 'unknown' }, async ({ page, start, shoot }) => {
     await start();
     await deployFromStart(page);
     await waitForLive(page);
@@ -1030,8 +1030,7 @@ flow('live, Console connection fails', { ...NEW_CUSTOMER, connect: 'fail' }, asy
     reach: async () => {
       const tab = page.context().waitForEvent('page');
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
-      const approval = await tab;
-      await approval.getByRole('button', { name: 'Approve' }).click();
+      await (await tab).getByRole('button', { name: 'Signed in, one organization' }).click();
       await page.getByText(/Couldn't connect AWS account .* to the Console/).waitFor({ timeout: 15_000 });
       await page.evaluate(() => window.scrollTo(0, 0));
     }

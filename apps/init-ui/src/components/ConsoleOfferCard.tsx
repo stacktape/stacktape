@@ -8,11 +8,13 @@ import { TbLayoutDashboard } from 'react-icons/tb';
 import { cli } from '../deploy-commands';
 import type { SignInRequest, WizardState } from '../session';
 import { organizationLabel } from '../sign-in';
+import { signInThroughWindow } from '../sign-in-window';
 import { isSignUpUnfinished, UnfinishedSignUp } from './AccountBox';
 import { FailureExplanationText } from './FailureExplanation';
 import { InfoTip } from './InfoTip';
 import { Row } from './RowList';
-import { SignInPanel, startSignInInNewTab } from './SignInPanel';
+import { SignInPanel } from './SignInPanel';
+import { PROVIDER_LABEL } from './WindowStep';
 import { groupedAccount } from './TargetFacts';
 
 const icon = <TbLayoutDashboard size={17} />;
@@ -53,7 +55,6 @@ export function ConsoleOfferCard({
 }) {
   const offer = state.consoleConnection;
   const [isStarting, setIsStarting] = useState(false);
-  const [wasTabBlocked, setWasTabBlocked] = useState(false);
   // A deploy that ran signed in is in the Console already.
   if (offer === undefined || offer.status === 'linked') return null;
 
@@ -134,7 +135,6 @@ export function ConsoleOfferCard({
           onRecheck={onRecheck}
           onSignIn={onSignIn}
           signIn={signIn}
-          wasTabBlockedAtStart={wasTabBlocked}
         />
       </Row>
     );
@@ -144,21 +144,19 @@ export function ConsoleOfferCard({
   const isFinishingSignUp = !isLocked && isSignUpUnfinished(state);
 
   const connect = () => {
-    // Signed out, accepting starts the sign-in, which opens the Console in a new tab: opened inside this click.
+    // Signed out, accepting starts the sign-in, whose window opens inside this click.
     if (signedIn || state.signIn === undefined) {
       void onConnect();
       return;
     }
     setIsStarting(true);
-    setWasTabBlocked(
-      startSignInInNewTab(async () => {
-        try {
-          return (await onConnect())?.signIn;
-        } finally {
-          setIsStarting(false);
-        }
-      })
-    );
+    void signInThroughWindow(PROVIDER_LABEL.console, async () => {
+      try {
+        return (await onConnect())?.signIn;
+      } finally {
+        setIsStarting(false);
+      }
+    });
   };
 
   const failed = offer.status === 'failed';
@@ -198,8 +196,8 @@ export function ConsoleOfferCard({
         <>
           {failed ? `Couldn't connect ${account} to the Console` : title}
           <InfoTip about="the Stacktape Console" placement="bottom">
-            {signedIn ? '' : 'This opens a new tab to sign in or create an account. '}The Console shows every Stacktape
-            stack in {account}, not only {stage}. Nothing is redeployed. To remove access later, delete the
+            {signedIn ? '' : 'This opens a small window to sign in or create an account. '}The Console shows every
+            Stacktape stack in {account}, not only {stage}. Nothing is redeployed. To remove access later, delete the
             CloudFormation stack it creates in eu-west-1.
           </InfoTip>
         </>

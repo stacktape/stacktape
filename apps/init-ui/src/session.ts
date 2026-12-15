@@ -77,6 +77,9 @@ export type WizardAgentOption = {
 /** What went wrong at the current sign-in step. `code` selects the way out the panel offers, or the field it is about. */
 export type WizardSignInError = { code: string; message: string };
 
+/** Where the sign-in window goes: straight to a provider, or to the Console's sign-in page with every method. */
+export type SignInProvider = 'google' | 'github' | 'console';
+
 /**
  * Where signing in to Stacktape from this page has got to, one step at a time.
  *
@@ -85,7 +88,18 @@ export type WizardSignInError = { code: string; message: string };
  */
 export type WizardSignIn =
   | { step: 'signed-out'; error?: WizardSignInError }
-  /** Waiting for approval in the Console tab. The addresses are here so the tab can be opened again. */
+  /** Waiting for the sign-in window, which comes back to the CLI on its own. */
+  | {
+      step: 'window';
+      provider: SignInProvider;
+      address: string;
+      /** Milliseconds since the epoch. */
+      expiresAt: number;
+    }
+  /**
+   * Waiting for approval of a code on the Console's page: this page is not open on the CLI's own address, or the
+   * Console does not know the window yet. The addresses are here so the page can be opened again.
+   */
   | {
       step: 'waiting';
       userCode: string;
@@ -105,7 +119,8 @@ export type WizardSignIn =
  * to the CLI on this machine, which sends it to Stacktape and to nothing else.
  */
 export type SignInRequest =
-  | { route: 'start' | 'cancel' | 'resend' }
+  | { route: 'cancel' | 'resend' }
+  | { route: 'start'; provider: SignInProvider }
   | { route: 'sign-up' | 'sign-in'; email: string; password: string }
   | { route: 'code'; code: string }
   | { route: 'organization'; organizationId: string };

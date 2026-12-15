@@ -170,7 +170,7 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
     case 'window-expired':
       return 'The sign-in window was open too long. Try again.';
     case 'window-denied':
-      return "Sign-in was cancelled, so you're not signed in. Try again, or sign up with your email.";
+      return 'Sign-in was cancelled. Try again, or use your email.';
     case 'email-unverified':
       return "That account's email address isn't confirmed yet. Confirm it with Google or GitHub, or sign up with your email here.";
     case 'network':
