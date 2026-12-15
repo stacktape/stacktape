@@ -362,6 +362,20 @@ export class GlobalStateManager {
     );
   }
 
+  /** The connected account the flag, the local AWS credentials or the saved default name, in that order. */
+  get #chosenAwsAccount(): string | undefined {
+    return (
+      this.args.awsAccount ||
+      this.awsAccountFromLocalCredentials?.name ||
+      this.persistedState?.cliArgsDefaults.awsAccount
+    );
+  }
+
+  /** With several connected accounts and none of them chosen, the person is asked. */
+  get hasChosenAwsAccount(): boolean {
+    return Boolean(this.#chosenAwsAccount);
+  }
+
   get targetAwsAccount(): GlobalStateConnectedAwsAccount {
     if (this.localTargetAwsAccount) {
       return this.localTargetAwsAccount;
@@ -369,10 +383,7 @@ export class GlobalStateManager {
     if (this.localCredentialsProvider) {
       throw new Error('The AWS account of the local credentials was read before resolveLocalAwsAccount looked it up.');
     }
-    const awsAccount =
-      this.args.awsAccount ||
-      this.awsAccountFromLocalCredentials?.name ||
-      this.persistedState?.cliArgsDefaults.awsAccount;
+    const awsAccount = this.#chosenAwsAccount;
     if (awsAccount) {
       const account = this.connectedAwsAccounts?.find(({ name }) => name === awsAccount);
       if (!account) {
