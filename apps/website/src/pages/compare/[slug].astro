@@ -13,7 +13,6 @@ import { COMPARE_PAGES } from '../../compare/pages';
 import Questions from '../../compare/Questions.astro';
 import RivalWins from '../../compare/RivalWins.astro';
 import SameApp from '../../compare/SameApp.astro';
-import Status from '../../compare/Status.astro';
 import type { ComparePage } from '../../compare/types';
 import '../../home/sections/scale.css';
 import '../../home/sections/section.css';
@@ -23,7 +22,7 @@ import '../../pricing/pricing.css';
 /*
  * A comparison page, "Stacktape vs X", in the pricing page's language (`pricing/pricing.css`). Each page is one data
  * file in `compare/data`, listed in `compare/pages.ts`; this file draws any of them, part by part, in one order.
- * Everything is HTML from the server: the tables are tables and the chart is an SVG with its numbers in a table.
+ * Everything is HTML from the server: the tables are tables and the chart has its numbers in a table.
  */
 export const getStaticPaths = (() =>
   COMPARE_PAGES.map((page) => ({ params: { slug: page.slug }, props: { page } }))) satisfies GetStaticPaths;
@@ -70,13 +69,12 @@ const structuredData = [
   <SiteHeader />
   <main class="pr home-section cmp">
     <Hero hero={page.hero} />
-    {page.status && <Status status={page.status} />}
-    <Facts facts={page.facts} names={page.names} checked={page.checked} />
-    <SameApp app={page.app} names={page.names} />
-    <Cost cost={page.cost} checked={page.checked} />
+    <Facts facts={page.facts} names={page.names} />
     <More more={page.more} />
-    <Migrate migrate={page.migrate} />
+    <SameApp app={page.app} names={page.names} />
+    <Cost cost={page.cost} names={page.names} checked={page.checked} />
     <RivalWins rivalWins={page.rivalWins} />
+    <Migrate migrate={page.migrate} />
     <Questions faq={page.faq} />
     <Closing closing={page.closing} />
   </main>

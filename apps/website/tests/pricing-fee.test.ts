@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FEE_BANDS, flexibleFeeUsd, FREE_PLAN_MONTHLY_LIMIT_USD } from '../../../packages/console-api/src/billing.ts';
 import { crossover, feeLine } from '../src/compare/chart.ts';
+import { flightcontrolRavion } from '../src/compare/data/flightcontrol-ravion.ts';
 import { billFor, dollars, FLEXIBLE_BANDS, flexibleFee, FREE_LIMIT } from '../src/pricing/fee.ts';
 
 test('the pricing page shows the bands and the Free limit that billing charges by', () => {
@@ -49,7 +50,7 @@ test('amounts show cents only where there are any', () => {
   assert.equal(dollars(40_000), '$40,000');
 });
 
-test('the comparison chart meets a flat fee where the Flexible fee reaches it', () => {
+test('the comparison meets a flat fee where the Flexible fee reaches it', () => {
   // $135 is 29% of $465.52: below that bill the Console costs less.
   assert.equal(Math.round(crossover(135, 2000)! * 100) / 100, 465.52);
   assert.equal(crossover(1000, 2000), null);
@@ -60,4 +61,26 @@ test('the comparison chart meets a flat fee where the Flexible fee reaches it', 
     { spend: 200, fee: 0 },
     { spend: 200, fee: 58 }
   ]);
+});
+
+test("the comparison's chart, table and takeaway state the same numbers", () => {
+  const { sizes, table, chart } = flightcontrolRavion.cost;
+  for (const [index, { name, own, rivals }] of sizes.entries()) {
+    const row = table.rows[index]!;
+    assert.equal(row.label, name);
+    const bills = [own, ...rivals];
+    const cells = [row.own, ...row.rivals];
+    assert.deepEqual(
+      cells.map(({ text, detail }) => [text, detail]),
+      bills.map(({ aws, fee }) => [dollars(aws + fee), `${dollars(aws)} + ${dollars(fee)}`])
+    );
+    const totals = bills.map(({ aws, fee }) => aws + fee);
+    assert.deepEqual(row.better, [totals.indexOf(Math.min(...totals))], name);
+  }
+  // A competitor's total is lower from the bill at which the Console's fee reaches its fee and its extra AWS cost.
+  const { own, rivals } = sizes[0]!;
+  for (const { aws, fee } of rivals) {
+    const spend = Math.floor(crossover(fee + aws - own.aws, 2000)!);
+    assert.ok(chart.takeaway.includes(`$${spend}`), `the takeaway names $${spend}`);
+  }
 });

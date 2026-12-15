@@ -1,9 +1,8 @@
 import { billFor, FLEXIBLE_BANDS, FREE_LIMIT } from '../pricing/fee.ts';
 
 /**
- * The cost chart's numbers: the Console's fee along a month's AWS bill as a step line, and where it meets a
- * competitor's flat fee. The fee comes from `billFor`, the function the pricing page and billing use, so the chart can
- * never disagree with them.
+ * Where the Console's fee, which grows with the AWS bill, reaches a competitor's flat one. The page's copy names these
+ * points and a test checks them here. The fee comes from `billFor`, the function the pricing page uses.
  */
 
 /** The corners of the Console's fee line from $0 to `maxSpend`: flat at $0, then one straight piece per rate band. */

@@ -4,13 +4,13 @@ import Table from './Table.astro';
 import type { ComparePage } from './types';
 
 /*
- * Everything checkable in one table: the rows where Stacktape is better first, the plain facts next, the rows where
- * the competitor is better last. The better cell of a row is bright and ticked; nothing is coloured.
+ * Everything checkable in one table of short values: the rows where Stacktape is better first, the plain facts next,
+ * the rows where a competitor is better last. The better cells of a row are bright; a check or a cross only ever
+ * means yes or no.
  */
-type Props = Pick<ComparePage, 'facts' | 'names' | 'checked'>;
+type Props = Pick<ComparePage, 'facts' | 'names'>;
 
-const { facts, names, checked } = Astro.props;
-const better = { own: 1, rival: 2 } as const;
+const { facts, names } = Astro.props;
 ---
 
 <section class="pr__part" aria-labelledby="facts">
@@ -18,14 +18,14 @@ const better = { own: 1, rival: 2 } as const;
     <Head id="facts" title={facts.title} opener={facts.opener} even />
     <Table
       caption={facts.title.text}
-      note={`Prices checked ${checked}`}
-      columns={['', names.own, names.rival]}
-      rows={facts.rows.map((row) => ({
-        cells: [row.label, row.own, row.rival],
-        better: row.better && better[row.better]
+      note={facts.note}
+      columns={['', names.own, ...names.rivals]}
+      rows={facts.rows.map(({ label, own, rivals, better }) => ({
+        cells: [{ text: label }, own, ...rivals],
+        better: better?.map((column) => column + 1)
       }))}
-      widths={['22%', '39%', '39%']}
-      marks
+      compare
+      lit={1}
     />
   </div>
 </section>

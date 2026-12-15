@@ -27,7 +27,7 @@ const { lead, last } = even || !opener ? { lead: opener ?? '', last: '' } : last
     {before}
     {
       taped && (
-        <Label tone="teal" tilt={-1.4} class="cmp-head__claim">
+        <Label tone="teal" tilt={-1.4} class={before ? 'cmp-head__claim' : 'cmp-head__claim cmp-head__claim--first'}>
           {taped}
         </Label>
       )
@@ -62,6 +62,11 @@ const { lead, last } = even || !opener ? { lead: opener ?? '', last: '' } : last
     line-height: 1.12;
   }
 
+  /* Tape that opens the headline starts at the column's edge. */
+  .cmp-head :global(.cmp-head__claim--first) {
+    margin-inline-start: 0;
+  }
+
   .cmp-head__opener {
     max-inline-size: 40em;
     margin-block-start: 0.875rem;
@@ -73,5 +78,14 @@ const { lead, last } = even || !opener ? { lead: opener ?? '', last: '' } : last
 
   .cmp-head__opener span {
     color: var(--brand-text);
+  }
+
+  /* The narrowest phones: a long taped phrase takes two lines, as the page's headline does. */
+  @container (max-width: 21.75rem) {
+    .cmp-head :global(.cmp-head__claim) {
+      max-inline-size: 100%;
+      margin-inline: 0;
+      white-space: normal;
+    }
   }
 </style>

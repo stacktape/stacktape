@@ -4,18 +4,18 @@ import Head from './Head.astro';
 import type { ComparePage } from './types';
 
 /*
- * The competitor's real advantages, plain and short, on one card. An item's first sentence is the case; the rest says
- * why the competitor wins it.
+ * The competitors' real advantages, plain and short, on one card. An item's first sentence is the case; the rest says
+ * why.
  */
 type Props = { rivalWins: ComparePage['rivalWins'] };
 
-const { title, items, also } = Astro.props.rivalWins;
+const { title, items } = Astro.props.rivalWins;
 ---
 
 <section class="cw pr__part" aria-labelledby="rival-wins">
   <div class="pr__frame">
     <Head id="rival-wins" {title} />
-    <ul class="cw__items pr-card">
+    <ul class="cw__items pr-card" style={`--cw-columns: ${Math.min(items.length, 3)}`}>
       {
         items.map(firstSentence).map(({ first, rest }) => (
           <li>
@@ -25,16 +25,15 @@ const { title, items, also } = Astro.props.rivalWins;
         ))
       }
     </ul>
-    <p class="cw__also">{also}</p>
   </div>
 </section>
 
 <style>
-  /* Three columns of cases, ruled into cells by hairlines. */
+  /* A column per case, at most three, ruled into cells by hairlines. */
   .cw__items {
     --cw-pad: clamp(1.25rem, 2.2cqi, 1.75rem);
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--cw-columns), minmax(0, 1fr));
     overflow: hidden;
   }
 
@@ -61,21 +60,7 @@ const { title, items, also } = Astro.props.rivalWins;
     text-wrap: pretty;
   }
 
-  .cw__also {
-    max-inline-size: 46em;
-    margin-block-start: 1.25rem;
-    color: var(--home-quiet);
-    font-size: 0.9375rem;
-    line-height: 1.55;
-  }
-
-  @container (max-width: 60rem) {
-    .cw__items {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @container (max-width: 40rem) {
+  @container (max-width: 48rem) {
     .cw__items {
       grid-template-columns: minmax(0, 1fr);
     }

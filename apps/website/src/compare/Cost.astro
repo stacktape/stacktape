@@ -6,33 +6,35 @@ import type { ComparePage } from './types';
 import Text from './Text.astro';
 
 /*
- * The honest price answer: one chart with the point where the cheaper platform changes, the takeaway as its caption,
- * the same numbers as a table, then what moves the result, and how it was calculated behind a closed row.
+ * The honest price answer: one chart of the monthly totals with the takeaway as its caption, the same numbers as a
+ * table, then what moves the result, and how it was calculated behind a closed row.
  */
-type Props = Pick<ComparePage, 'cost' | 'checked'>;
+type Props = Pick<ComparePage, 'cost' | 'names' | 'checked'>;
 
-const { cost, checked } = Astro.props;
+const { cost, names, checked } = Astro.props;
 const { chart, sizes, table, notes, assumptions } = cost;
-const amounts = table.columns.map((_, column) => column).slice(1);
 ---
 
 <section class="co pr__part" aria-labelledby="cost">
   <div class="pr__frame">
     <Head id="cost" title={cost.title} opener={cost.opener} />
     <figure class="co__figure pr-card">
-      <CostChart {chart} {sizes} summary={chart.takeaway} />
+      <CostChart {names} {chart} {sizes} />
       <figcaption>{chart.takeaway}</figcaption>
     </figure>
     <Table
       class="co__table"
-      caption={chart.takeaway}
-      note={`Prices checked ${checked}`}
-      columns={table.columns}
-      rows={table.rows.map(({ label, cells }) => ({ cells: [label, ...cells] }))}
-      phone="scroll"
-      {amounts}
+      caption={chart.title}
+      note={`${chart.title}. Prices checked ${checked}`}
+      columns={[table.corner, names.own, ...names.rivals]}
+      rows={table.rows.map(({ label, own, rivals, better }) => ({
+        cells: [{ text: label }, own, ...rivals],
+        better: better?.map((column) => column + 1)
+      }))}
+      compare
+      lit={1}
     />
-    <ul class="co__notes">
+    <ul class="co__notes" style={`--co-columns: ${Math.min(notes.length, 3)}`}>
       {notes.map((note) => <li><Text text={note} /></li>)}
     </ul>
     <details class="co__how pr-card">
@@ -55,17 +57,17 @@ const amounts = table.columns.map((_, column) => column).slice(1);
     color: var(--brand-text);
     font-size: var(--home-opener-size);
     line-height: 1.5;
-    text-wrap: pretty;
+    text-wrap: balance;
   }
 
   .co :global(.co__table) {
     margin-block-start: 1rem;
   }
 
-  /* What moves the result: short lines in two columns, each under a hairline. */
+  /* What moves the result: short lines side by side, each under a hairline. */
   .co__notes {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--co-columns), minmax(0, 1fr));
     gap: 0 clamp(2rem, 4.5cqi, 4.5rem);
     margin-block-start: clamp(1.5rem, 3cqi, 2.25rem);
     color: var(--home-soft);
@@ -123,7 +125,7 @@ const amounts = table.columns.map((_, column) => column).slice(1);
     text-wrap: pretty;
   }
 
-  @container (max-width: 44rem) {
+  @container (max-width: 52rem) {
     .co__notes {
       grid-template-columns: minmax(0, 1fr);
     }

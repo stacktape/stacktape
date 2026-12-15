@@ -1,4 +1,4 @@
-import type { Title } from './types';
+import type { Cell, Title } from './types';
 
 /**
  * A page's copy is one JSON file that maps slot ids to text, so a correction is a change to one value. This returns
@@ -29,8 +29,10 @@ export const firstSentence = (text: string) => {
   return at < 0 ? { first: text, rest: '' } : { first: text.slice(0, at + 1), rest: text.slice(at + 2) };
 };
 
-/** A dated step, "6 August 2026: the cofounder announces Ravion.", as its date and what happened. */
-export const datedStep = (text: string) => {
-  const at = text.indexOf(': ');
-  return at < 0 ? { date: '', what: text } : { date: text.slice(0, at), what: text.slice(at + 2) };
+/** A table value: "Yes" and "No" become a drawn mark, and what follows them ("No, one user only") the value's text. */
+export const cell = (text: string): Cell => {
+  const answer = /^(Yes|No)(?:, (.+))?$/.exec(text);
+  if (!answer) return { text };
+  const [, word, rest = ''] = answer;
+  return { mark: word === 'Yes' ? 'yes' : 'no', text: rest.charAt(0).toUpperCase() + rest.slice(1) };
 };

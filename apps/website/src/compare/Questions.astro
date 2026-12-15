@@ -9,12 +9,15 @@ import Text from './Text.astro';
 type Props = { faq: ComparePage['faq'] };
 
 const { title, items } = Astro.props.faq;
+/** Where the questions leave the last cell of three columns empty, the title takes the first one. */
+const titleInGrid = items.length % 3 === 2;
 ---
 
 <section class="cq pr__part" aria-labelledby="questions">
   <div class="pr__frame">
-    <h2 id="questions" class="cq__title">{title}</h2>
-    <ul class="cq__grid">
+    <div class="cq__grid">
+    <h2 id="questions" class:list={['cq__title', titleInGrid && 'cq__title--cell']}>{title}</h2>
+    <ul>
       {
         items.map(({ q, a }) => (
           <li>
@@ -24,15 +27,20 @@ const { title, items } = Astro.props.faq;
         ))
       }
     </ul>
+    </div>
   </div>
 </section>
 
 <style>
   .cq__title {
-    margin-block-end: var(--home-head-gap);
+    grid-column: 1 / -1;
     color: var(--brand-text);
     font: 800 var(--home-title-size) / 1.16 var(--brand-font-heading);
     letter-spacing: -0.035em;
+  }
+
+  .cq__title--cell {
+    grid-column: auto;
   }
 
   /* Three columns of question and answer; each starts under a hairline, so the rows read as rows. */
@@ -40,6 +48,10 @@ const { title, items } = Astro.props.faq;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--home-point-gap) clamp(2rem, 4.5cqi, 4.5rem);
+  }
+
+  .cq__grid ul {
+    display: contents;
   }
 
   .cq__grid li {

@@ -240,8 +240,8 @@ test('the comparison page is indexable, carries its structured data and has its 
     ([, json]) => JSON.parse(json ?? '') as { '@type': string; dateModified?: string }
   );
   assert.deepEqual(data.map((item) => item['@type']).toSorted(), ['Article', 'BreadcrumbList']);
-  assert.equal(data.find((item) => item['@type'] === 'Article')?.dateModified, '2026-12-14');
+  assert.equal(data.find((item) => item['@type'] === 'Article')?.dateModified, '2026-12-15');
   assert.equal(html.match(/<table/g)?.length, 4);
-  assert.match(html, /Prices checked 14 December 2026/);
+  assert.match(html, /Prices checked 15 December 2026/);
   assert.match(readFileSync(join(directory, 'sitemap.xml'), 'utf8'), /\/compare\/stacktape-vs-flightcontrol-ravion/);
 });

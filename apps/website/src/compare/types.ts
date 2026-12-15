@@ -8,21 +8,31 @@
 /** A headline with one phrase on the teal tape. `tape` must be a part of `text`; without it the headline is plain. */
 export type Title = { text: string; tape?: string };
 
-export type Cell = string;
+export type Cell = {
+  text: string;
+  /** A drawn check or cross before the text, where the answer is yes or no. Without text the mark is the whole value. */
+  mark?: 'yes' | 'no';
+  /** A second, quiet line under the value. */
+  detail?: string;
+};
 
+/** A row of a table that compares the platforms. Columns are counted from Stacktape, which is 0. */
 export type FactRow = {
   label: string;
   own: Cell;
-  rival: Cell;
-  /** Which side is better in this row. Rows that depend on the buyer, or are plain facts, carry no mark. */
-  better?: 'own' | 'rival';
+  rivals: Cell[];
+  /** The columns that are better in this row. A row that depends on the buyer, or is a plain fact, names none. */
+  better?: number[];
 };
 
-export type Size = {
-  name: string;
-  /** The month's AWS bill, the same on both platforms. */
-  aws: number;
-};
+/** A month's bill on one platform. */
+export type Bill = { aws: number; fee: number };
+
+/** One size of the modeled app, with its bill in every column. */
+export type Size = { name: string; own: Bill; rivals: Bill[] };
+
+/** A config file shown whole, with a line on what it holds. */
+export type ConfigFile = { file: string; code: string; caption: string };
 
 export type ComparePage = {
   slug: string;
@@ -32,52 +42,37 @@ export type ComparePage = {
   modified: string;
   /** The day the prices were checked, as the page prints it. */
   checked: string;
-  /** The names over the two columns of every table. */
-  names: { own: string; rival: string };
+  /** The names over the columns of every table: Stacktape, then one competitor or two in the order the page keeps. */
+  names: { own: string; rivals: string[] };
 
   hero: {
     title: Title;
     lede: string;
-    fits: { title: string; lines: string[]; own?: boolean }[];
+    /** What each product is, in one or two sentences, in column order. */
+    fits: { title: string; line: string }[];
     disclosure: string;
     actions: { cli: string; cost: string };
   };
 
-  /** What happened to the competitor, as dated steps. */
-  status?: { title: Title; body: string; steps: string[] };
+  facts: { title: Title; opener?: string; rows: FactRow[]; note?: string };
 
-  facts: { title: Title; opener: string; rows: FactRow[] };
-
-  /** The same app on both platforms. */
+  /** The same app on every platform. */
   app: {
     title: Title;
     opener: string;
-    body: string;
-    own: { file: string; code: string; caption: string };
-    rival: { name: string; unit: string; parts: { name: string; price: string }[]; caption: string };
+    own: ConfigFile;
+    rival?: ConfigFile;
+    /** A competitor that is set up from priced parts instead of a file. */
+    parts?: { name: string; unit: string; items: { name: string; price: string }[]; caption: string };
     run: { title: string; rows: FactRow[] };
-    idle: { title: string; own: number; rival: number; caption: string };
   };
 
   cost: {
     title: Title;
     opener: string;
-    chart: {
-      x: string;
-      y: string;
-      /** The largest AWS bill and the largest fee the chart shows. */
-      maxSpend: number;
-      maxFee: number;
-      own: string;
-      rival: string;
-      /** The competitor's fee for the modeled app: the same at every AWS bill. */
-      rivalFee: number;
-      crossover: string;
-      freeLimit: string;
-      takeaway: string;
-    };
+    chart: { title: string; aws: string; fee: string; takeaway: string };
     sizes: Size[];
-    table: { columns: string[]; rows: { label: string; cells: string[] }[] };
+    table: { corner: string; rows: FactRow[] };
     notes: string[];
     assumptions: { title: string; body: string };
   };
@@ -87,14 +82,13 @@ export type ComparePage = {
 
   migrate: {
     title: Title;
-    opener: string;
     steps: string[];
+    /** The names of the same thing: a column per competitor, then Stacktape's, then what to check. */
     map: { columns: string[]; rows: string[][] };
-    note: string;
   };
 
-  /** When the competitor is the better choice. */
-  rivalWins: { title: Title; items: string[]; also: string };
+  /** When a competitor is the better choice. */
+  rivalWins: { title: Title; items: string[] };
 
   faq: { title: string; items: { q: string; a: string }[] };
 

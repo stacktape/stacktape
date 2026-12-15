@@ -1,282 +1,218 @@
 ---
-import { billFor, dollars, FREE_LIMIT } from '../pricing/fee';
-import { crossover, feeLine } from './chart';
-import type { ComparePage } from './types';
+import { dollars } from '../pricing/fee';
+import type { Bill, ComparePage } from './types';
 
 /*
- * The platform fee along a month's AWS bill, as a step chart: the Console's fee, which changes in bands, against the
- * competitor's flat fee for the modeled app. Marked on it: the Free limit, the bill at which both cost the same, and
- * the three sizes of the app as points on both lines. The table under the chart carries the same numbers.
- *
- * The lines are an SVG stretched over the plot, in the chart's own units (a dollar of AWS bill wide, a dollar of fee
- * tall), so they never have to be redrawn for a window. Every word is HTML set over the plot at a percentage, so the
- * text keeps its size on a phone, where the labels of the three sizes are left to the table.
+ * A month's total for each size of the app, as bars to one dollar scale: a group per size, and in every group the same
+ * products in the same order. A bar has two parts, the AWS bill (the product's colour, dimmed) and the platform fee
+ * (the full colour), and its total stands at its end. Stacktape is teal, the others are greys; every bar carries its
+ * product's name, so colour is never the only key. The table under the chart has the same numbers.
  */
-type Props = Pick<ComparePage['cost'], 'chart' | 'sizes'> & { summary: string };
+type Props = Pick<ComparePage, 'names'> & Pick<ComparePage['cost'], 'chart' | 'sizes'>;
 
-const { chart, sizes, summary } = Astro.props;
-const { maxSpend, maxFee, rivalFee } = chart;
-
-const x = (spend: number) => `${(spend / maxSpend) * 100}%`;
-const y = (fee: number) => `${(1 - fee / maxFee) * 100}%`;
-const ownPath = feeLine(maxSpend)
-  .map(({ spend, fee }, index) => `${index ? 'L' : 'M'}${spend} ${maxFee - fee}`)
-  .join('');
-const meet = crossover(rivalFee, maxSpend);
-const fees = [0, 1, 2, 3, 4].map((step) => (maxFee / 4) * step);
-const spends = Array.from({ length: 9 }, (_, step) => (maxSpend / 8) * step);
-const points = sizes.map(({ name, aws }) => ({ name, aws, own: billFor(aws).fee }));
+const { names, chart, sizes } = Astro.props;
+const total = ({ aws, fee }: Bill) => aws + fee;
+const products = [names.own, ...names.rivals];
+const groups = sizes.map(({ name, own, rivals }) => ({ name, bills: [own, ...rivals] }));
+const longest = Math.max(...groups.flatMap(({ bills }) => bills.map(total)));
+const legend = [
+  { name: chart.aws, part: 'aws' },
+  { name: chart.fee, part: 'fee' }
+];
 ---
 
-<div class="cc" role="img" aria-label={summary}>
-  <p class="cc__axis cc__axis--y" aria-hidden="true">{chart.y}</p>
-  <div class="cc__body" aria-hidden="true">
-    <ol class="cc__fees pr-mono">
-      {fees.map((fee) => <li style={`inset-block-start: ${y(fee)}`}>{dollars(fee)}</li>)}
-    </ol>
-    <div class="cc__plot">
-      <svg class="cc__marks" width="100%" height="100%">
-        <rect class="cc__free" x="0" y="0" width={x(FREE_LIMIT)} height="100%"></rect>
-        {fees.map((fee) => <line class="cc__grid" x1="0" x2="100%" y1={y(fee)} y2={y(fee)} />)}
-        {meet !== null && <line class="cc__meet" x1={x(meet)} x2={x(meet)} y1="0" y2={y(rivalFee)} />}
-        <svg viewBox={`0 0 ${maxSpend} ${maxFee}`} preserveAspectRatio="none" width="100%" height="100%">
-          <path class="cc__line cc__line--rival" d={`M0 ${maxFee - rivalFee}H${maxSpend}`}></path>
-          <path class="cc__line cc__line--own" d={ownPath}></path>
-        </svg>
-        {
-          points.map(({ aws, own }) => (
-            <>
-              <circle class="cc__dot cc__dot--rival" cx={x(aws)} cy={y(rivalFee)} r="4.5" />
-              <circle class="cc__dot cc__dot--own" cx={x(aws)} cy={y(own)} r="4.5" />
-            </>
-          ))
-        }
-      </svg>
-      <span class="cc__note cc__note--free" style={`--cc-x: ${x(FREE_LIMIT)}`}>{chart.freeLimit}</span>
+<div class="cc" role="img" aria-label={chart.takeaway}>
+  <div class="cc__top" aria-hidden="true">
+    <p>{chart.title}</p>
+    <ul>
       {
-        meet !== null && (
-          <span class="cc__note cc__note--meet" style={`--cc-x: ${x(meet)}`}>
-            {chart.crossover}
-          </span>
-        )
-      }
-      <span class="cc__note cc__note--own">{chart.own}</span>
-      <span class="cc__note cc__note--rival" style={`--cc-y: ${y(rivalFee)}`}>{chart.rival}</span>
-      {
-        points.map(({ name, aws }) => (
-          <span class="cc__note cc__note--size" style={`--cc-x: ${x(aws)}; --cc-y: ${y(rivalFee)}`}>
+        legend.map(({ name, part }) => (
+          <li>
+            <span class="cc__key">
+              {products.map((_, index) => (
+                <i class:list={[`cc__${part}`, `cc--${index}`]} />
+              ))}
+            </span>
             {name}
-          </span>
+          </li>
         ))
       }
-    </div>
-    <ol class="cc__spends pr-mono">
-      {spends.map((spend) => <li style={`inset-inline-start: ${x(spend)}`}>{dollars(spend)}</li>)}
-    </ol>
+    </ul>
   </div>
-  <p class="cc__axis cc__axis--x" aria-hidden="true">{chart.x}</p>
+  <div class="cc__groups" aria-hidden="true">
+    {
+      groups.map(({ name, bills }) => (
+        <div class="cc__group">
+          <p>{name}</p>
+          <ul>
+            {bills.map((bill, index) => (
+              <li class:list={[`cc--${index}`]}>
+                <span class="cc__name">{products[index]}</span>
+                <span class="cc__track">
+                  <span class="cc__bar" style={`--cc-total: ${total(bill) / longest}`}>
+                    <i class="cc__aws" style={`flex-grow: ${bill.aws}`} />
+                    {bill.fee > 0 && <i class="cc__fee" style={`flex-grow: ${bill.fee}`} />}
+                  </span>
+                  <b>{dollars(total(bill))}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
 </div>
 
 <style>
   .cc {
-    --cc-own: var(--brand-teal);
-    --cc-rival: #8d9898;
-    --cc-fees: 2.75rem;
     container-type: inline-size;
   }
 
-  .cc__axis {
+  .cc--0 {
+    --cc-tone: var(--brand-teal);
+  }
+
+  .cc--1 {
+    --cc-tone: #a9b4b4;
+  }
+
+  .cc--2 {
+    --cc-tone: #707c7c;
+  }
+
+  .cc__aws {
+    background: color-mix(in srgb, var(--cc-tone), var(--pr-surface) 58%);
+  }
+
+  .cc__fee {
+    background: var(--cc-tone);
+  }
+
+  .cc__top,
+  .cc__top ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+  }
+
+  .cc__top {
+    justify-content: space-between;
     color: var(--home-quiet);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.4;
   }
 
-  .cc__axis--x {
-    margin-block-start: 0.5rem;
-    text-align: end;
-  }
-
-  /* The fees down the left, the plot, and the AWS bills along its foot. */
-  .cc__body {
-    display: grid;
-    grid-template-columns: var(--cc-fees) minmax(0, 1fr);
-    margin-block-start: 0.875rem;
-  }
-
-  .cc__plot {
-    position: relative;
-    block-size: clamp(15rem, 36cqi, 25rem);
-  }
-
-  .cc__marks {
-    position: absolute;
-    inset: 0;
-    display: block;
-    overflow: visible;
-  }
-
-  .cc__fees,
-  .cc__spends {
-    position: relative;
-    color: var(--home-quiet);
-    font-size: 0.75rem;
-    line-height: 1;
-  }
-
-  .cc__fees li {
-    position: absolute;
-    inset-inline-end: 0.625rem;
-    translate: 0 -50%;
-  }
-
-  .cc__spends {
-    grid-column: 2;
-    block-size: 1.75rem;
-  }
-
-  .cc__spends li {
-    position: absolute;
-    inset-block-start: 0.625rem;
-    translate: -50% 0;
-  }
-
-  .cc__spends li:last-child {
-    translate: -100% 0;
-  }
-
-  .cc__grid {
-    stroke: var(--pr-hair);
-  }
-
-  .cc__grid:first-of-type {
-    stroke: var(--pr-border-lit);
-  }
-
-  /* The bills the Free plan covers: a faint ground from $0 to the limit. */
-  .cc__free {
-    fill: rgb(255 255 255 / 3.5%);
-  }
-
-  .cc__meet {
-    stroke: var(--home-quiet);
-    stroke-dasharray: 3 4;
-  }
-
-  .cc__line {
-    fill: none;
-    stroke-width: 2;
-    stroke-linejoin: miter;
-    vector-effect: non-scaling-stroke;
-  }
-
-  .cc__line--own {
-    stroke: var(--cc-own);
-  }
-
-  .cc__line--rival {
-    stroke: var(--cc-rival);
-  }
-
-  .cc__dot {
-    stroke: var(--pr-surface);
-    stroke-width: 2;
-  }
-
-  .cc__dot--own {
-    fill: var(--cc-own);
-  }
-
-  .cc__dot--rival {
-    fill: var(--cc-rival);
-  }
-
-  /* A word on the plot. */
-  .cc__note {
-    position: absolute;
-    color: var(--home-soft);
-    font-size: 0.8125rem;
-    line-height: 1.3;
-    white-space: nowrap;
-  }
-
-  /* Inside the Free ground, over the flat start of the line. */
-  .cc__note--free {
-    inset-block-end: 0.75rem;
-    inset-inline-end: calc(100% - var(--cc-x) + 0.5rem);
-    color: var(--home-quiet);
-  }
-
-  .cc__note--meet {
-    inset-block-start: 0;
-    inset-inline-start: calc(var(--cc-x) + 0.5rem);
-    color: var(--brand-text);
-    font-weight: 500;
-  }
-
-  /* Each line is named beside it, with a piece of the line before the name. */
-  .cc__note--own,
-  .cc__note--rival {
+  .cc__top li {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    color: var(--home-soft);
+  }
+
+  /* A legend swatch shows the part in every product's colour, because the part is the shade and not the colour. */
+  .cc__key {
+    display: flex;
+  }
+
+  .cc__key i {
+    inline-size: 0.375rem;
+    block-size: 0.75rem;
+  }
+
+  .cc__groups {
+    display: grid;
+    gap: clamp(1.25rem, 2.4cqi, 1.75rem);
+    margin-block-start: clamp(1.5rem, 2.6cqi, 2rem);
+  }
+
+  /* The size, then its bars; a hairline between the sizes. */
+  .cc__group {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: 0.75rem 1rem;
+  }
+
+  .cc__group + .cc__group {
+    padding-block-start: clamp(1.25rem, 2.4cqi, 1.75rem);
+    border-block-start: 1px solid var(--pr-hair);
+  }
+
+  .cc__group p {
     color: var(--brand-text);
+    font: 700 1.0625rem / 1.5rem var(--brand-font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  .cc__group ul {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .cc__group li {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem;
+    color: var(--home-soft);
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+  }
+
+  .cc__group .cc--0 {
+    color: var(--brand-text);
+  }
+
+  .cc__track {
+    --cc-amount: 5.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  /* The longest bar leaves room for its total. */
+  .cc__bar {
+    display: flex;
+    flex: none;
+    inline-size: calc(var(--cc-total) * (100% - var(--cc-amount)));
+    block-size: 1.5rem;
+  }
+
+  .cc__bar i {
+    flex-basis: 0;
+  }
+
+  .cc__track b {
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
-  .cc__note--own::before,
-  .cc__note--rival::before {
-    inline-size: 0.875rem;
-    block-size: 2px;
-    background: var(--cc-own);
-    content: '';
-  }
-
-  .cc__note--rival::before {
-    background: var(--cc-rival);
-  }
-
-  .cc__note--own {
-    inset-block-start: 24%;
-    inset-inline-end: 31%;
-  }
-
-  .cc__note--rival {
-    inset-block-start: calc(var(--cc-y) + 0.625rem);
-    inset-inline-end: 0;
-  }
-
-  .cc__note--size {
-    inset-block-start: calc(var(--cc-y) - 1.75rem);
-    inset-inline-start: var(--cc-x);
-    translate: -50% 0;
-    color: var(--home-quiet);
-    font-size: 0.75rem;
-  }
-
-  /* A phone: three AWS bills along the foot, and the sizes are named in the table only. */
+  /* A phone: the size stands over its bars, and a bar runs the whole width under its name and total. */
   @container (max-width: 40rem) {
-    .cc__spends li:not(:nth-child(4n + 1)) {
-      display: none;
+    .cc__group {
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    /* Under the line, where the plot is empty. */
-    .cc__note--own {
-      inset-block-start: 56%;
-      inset-inline-end: 0;
+    .cc__group ul {
+      gap: 0.75rem;
     }
 
-    .cc__note--size {
-      display: none;
+    .cc__group li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.125rem 1rem;
+      font-size: 0.875rem;
+      line-height: 1.4;
     }
 
-    .cc__note {
-      font-size: 0.75rem;
+    .cc__track {
+      display: contents;
     }
 
-    /* The Free ground is narrower than its name: the name stands beside it, at the step. */
-    .cc__note--free {
-      inset-block-end: 0.375rem;
-      inset-inline: calc(var(--cc-x) + 0.5rem) auto;
+    .cc__bar {
+      --cc-amount: 0px;
+      grid-area: 2 / 1 / auto / span 2;
+      block-size: 0.75rem;
     }
   }
 </style>
