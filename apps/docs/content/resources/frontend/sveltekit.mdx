@@ -38,13 +38,13 @@ seoDescription: "Deploy SvelteKit SSR apps on AWS with Stacktape. Configure app 
 
 // [!code focus-start]
 export default defineConfig(() => {
-const frontend = new SvelteKitWeb({
-appDirectory: './apps/web'
-});
+  const frontend = new SvelteKitWeb({
+    appDirectory: './apps/web'
+  });
 
-return {
-resources: { frontend }
-};
+  return {
+    resources: { frontend }
+  };
 });
 // [!code focus-end]`
 }
@@ -101,7 +101,7 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-return { resources: { frontend } };
+  return { resources: { frontend } };
 });`
 }
 ]}
@@ -130,7 +130,7 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-return { resources: { frontend } };
+  return { resources: { frontend } };
 });`
 }
 ]}
@@ -174,15 +174,15 @@ export default defineConfig(() => {
     credentials: { masterUserPassword: $Secret('database', 'password') }
   });
 
-const frontend = new SvelteKitWeb({
-appDirectory: './apps/web',
-// [!code focus-start]
-environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
-connectTo: ['mainDatabase']
-// [!code focus-end]
-});
+  const frontend = new SvelteKitWeb({
+    appDirectory: './apps/web',
+    // [!code focus-start]
+    environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
+    connectTo: ['mainDatabase']
+    // [!code focus-end]
+  });
 
-return { resources: { mainDatabase, frontend } };
+  return { resources: { mainDatabase, frontend } };
 });
 `
 }

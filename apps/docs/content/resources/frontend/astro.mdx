@@ -36,13 +36,13 @@ seoDescription: "Deploy an Astro SSR app on AWS with Stacktape using Lambda for 
 
 // [!code focus-start]
 export default defineConfig(() => {
-const site = new AstroWeb({
-appDirectory: '.'
-});
+  const site = new AstroWeb({
+    appDirectory: '.'
+  });
 
-return {
-resources: { site }
-};
+  return {
+    resources: { site }
+  };
 });
 // [!code focus-end]`
 }
@@ -93,7 +93,7 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });`
 }
 ]}
@@ -123,7 +123,7 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });`
 }
 ]}
@@ -158,7 +158,7 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });`
 }
 ]}
@@ -184,13 +184,13 @@ export default defineConfig(() => {
     scope: 'cdn'
   });
 
-const site = new AstroWeb({
-// [!code focus-start]
-useFirewall: 'firewall'
-// [!code focus-end]
-});
+  const site = new AstroWeb({
+    // [!code focus-start]
+    useFirewall: 'firewall'
+    // [!code focus-end]
+  });
 
-return { resources: { firewall, site } };
+  return { resources: { firewall, site } };
 });`
 }
 ]}
@@ -211,14 +211,14 @@ Add Stacktape resources to `connectTo` to grant IAM permissions, open security g
 export default defineConfig(() => {
   const mediaBucket = new Bucket({});
 
-const site = new AstroWeb({
-// [!code focus-start]
-connectTo: ['mediaBucket'],
-environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
-// [!code focus-end]
-});
+  const site = new AstroWeb({
+    // [!code focus-start]
+    connectTo: ['mediaBucket'],
+    environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
+    // [!code focus-end]
+  });
 
-return { resources: { mediaBucket, site } };
+  return { resources: { mediaBucket, site } };
 });`
 }
 ]}
@@ -249,7 +249,7 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });`
 }
 ]}

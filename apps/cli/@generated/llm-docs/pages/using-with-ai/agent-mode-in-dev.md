@@ -1,10 +1,9 @@
 # Agent Mode in Dev
 
+Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants and scripts programmatic access to check status, rebuild workloads, read logs, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS SDK calls.
+
 
 > **Warning - Preview:** Agent mode is in active development. Call `GET /` on the running server to see live endpoints, as some details may change between releases.
-
-
-Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants and scripts programmatic access to check status, rebuild workloads, read logs, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS SDK calls.
 
 
 If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-setup) (`stacktape_dev` wraps these endpoints and handles tokens automatically). Use this HTTP API directly from scripts or non-MCP clients.

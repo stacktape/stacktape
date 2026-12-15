@@ -16501,8 +16501,9 @@ See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks#termination-
 
 Reference passwords, API keys, and signing tokens with `$Secret(...)` using stage-specific names (such as `db-password-production`), never plaintext in `stacktape.ts`. Stacktape can generate missing database passwords on first deploy; create application secrets beforehand:
 
-- **In the Console:** open **Configuration → Secrets**, pick the production AWS account and region, and click **New secret**.
-- **In the CLI:**
+**In the Console:** open **Configuration → Secrets**, pick the production AWS account and region, and click **New secret**.
+
+**In the CLI:**
 
 ```bash
 npx stacktape secret set stripe-key-production --region eu-west-1
@@ -16512,8 +16513,9 @@ See [Secrets](/configuration/secrets).
 
 ## 5. Attach custom domains and TLS
 
-- **In the Console:** open **Configuration → Domains**, click **Add domain**, and follow the Route 53 DNS and ACM certificate steps.
-- **In the CLI:**
+**In the Console:** open **Configuration → Domains**, click **Add domain**, and follow the Route 53 DNS and ACM certificate steps.
+
+**In the CLI:**
 
 ```bash
 npx stacktape domain add --region eu-west-1
@@ -16741,8 +16743,9 @@ If a first deploy fails, CloudFormation can leave a `CREATE_FAILED` stack with b
 
 [Deleting a stage](/cli/delete) permanently destroys its data, so back up anything you need first.
 
-- **In the Console:** open the stage's **Settings** tab and click **Delete stage** (available when a Git repository is connected; otherwise **Show terminal command** gives you the CLI command).
-- **In the CLI:**
+**In the Console:** open the stage's **Settings** tab and click **Delete stage** (available when a Git repository is connected; otherwise **Show terminal command** gives you the CLI command).
+
+**In the CLI:**
 
 ```bash cli-check=defaults:region
 npx stacktape delete --stage dev
@@ -17406,14 +17409,41 @@ No sign-up or AWS keys required.
 
 ## What Stacktape does
 
-- **[Optimal AWS infrastructure](/configuration/resources)** — Declare services and databases in one file; Stacktape wires VPCs, IAM roles, HTTPS routing, and logs into plain CloudFormation you can override or extend with AWS CDK.
-- **[Fast deployments and CI](/deployment-and-lifecycle/deploying-stacks)** — Code-only deploys skip CloudFormation for Lambda functions and ECS containers, with built-in Git push deploys and sleeping PR previews.
-- **[Cost optimization](/managing-costs/overview)** — Get exact config edits that cut your AWS bill from 14 days of usage, plus non-production stages that sleep when idle.
-- **[Observability and incidents](/observability/overview)** — Read AWS logs, metrics, traces, and errors in one place, and gather incident context for your team or coding agent.
-- **[Local dev that mirrors AWS](/local-development/dev-mode-overview)** — Run containers, frontends, and supported databases locally while connected to your real AWS services.
-- **[Built for coding agents](/using-with-ai/overview)** — Connect Claude Code, Codex, Cursor, or other agents with a compact MCP server, structured JSON output, and background dev mode.
-- **[Security and guardrails](/guardrails/overview)** — Enforce organization guardrails before deploy, and scan stacks and dependencies on every deploy and nightly.
-- **[Your AWS account, no lock-in](/without-an-account/overview)** — Everything runs in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working without a Stacktape account.
+<div className="stp-points stp-wide">
+
+- **[Optimal AWS infrastructure](/configuration/resources)**
+
+  Declare services and databases in one file; Stacktape wires VPCs, IAM roles, HTTPS routing, and logs into plain CloudFormation you can override or extend with AWS CDK.
+
+- **[Fast deployments and CI](/deployment-and-lifecycle/deploying-stacks)**
+
+  Code-only deploys skip CloudFormation for Lambda functions and ECS containers, with built-in Git push deploys and sleeping PR previews.
+
+- **[Cost optimization](/managing-costs/overview)**
+
+  Get exact config edits that cut your AWS bill from 14 days of usage, plus non-production stages that sleep when idle.
+
+- **[Observability and incidents](/observability/overview)**
+
+  Read AWS logs, metrics, traces, and errors in one place, and gather incident context for your team or coding agent.
+
+- **[Local dev that mirrors AWS](/local-development/dev-mode-overview)**
+
+  Run containers, frontends, and supported databases locally while connected to your real AWS services.
+
+- **[Built for coding agents](/using-with-ai/overview)**
+
+  Connect Claude Code, Codex, Cursor, or other agents with a compact MCP server, structured JSON output, and background dev mode.
+
+- **[Security and guardrails](/guardrails/overview)**
+
+  Enforce organization guardrails before deploy, and scan stacks and dependencies on every deploy and nightly.
+
+- **[Your AWS account, no lock-in](/without-an-account/overview)**
+
+  Everything runs in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working without a Stacktape account.
+
+</div>
 
 ## How it works
 
@@ -23412,17 +23442,6 @@ Stacktape packaging turns your code into a deployable artifact: a Lambda zip for
 - **Function packaging** produces a Lambda deployment zip. Applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
 - **Container packaging** builds or references an OCI container image. `js-bundle`, `buildpack`, and `dockerfile` build an image and push it to a managed ECR repository. `prebuilt-image` references an existing image (for AgentCore, use an ECR image the runtime role can pull; ECS workloads can also pull from Docker Hub or other registries). Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-
-## Feature Comparison
-
-| Feature | Function packaging | Container packaging |
-| --- | --- | --- |
-| Artifact produced | Lambda deployment zip | OCI container image (built or referenced) |
-| Packaging types | js-bundle, buildpack, custom-artifact | js-bundle, buildpack, dockerfile, prebuilt-image |
-| Build from source without extra config | yes | yes |
-| Bring your own build | Pre-built zip, directory, or non-zip file | Dockerfile or prebuilt image |
-
-
 ## Function packaging
 
 | Type | Use when |
@@ -29233,18 +29252,7 @@ Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroo
 Choose between `service-connect` (default) and `application-load-balancer`.
 
 
-## Feature Comparison
-
-| Feature | Service Connect | Application Load Balancer |
-| --- | --- | --- |
-| Monthly cost | ~$0.50/month | ~$18/month base + usage |
-| Default | yes | no |
-| Reachable from container workloads | yes | yes |
-| Stable endpoint for non-container VPC clients | no | yes |
-| Direct container-to-container | yes | no |
-
-
-- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. Note that the security group allows VPC traffic on the service port (dynamic host port range on EC2), so Service Connect does not isolate access by itself.
+- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. It does not isolate access by itself: the security group allows VPC traffic on the service port (dynamic host port range on EC2).
 - **Application Load Balancer:** provisions an internal HTTP ALB reachable from any VPC client, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.
 
 ### Using Service Connect
@@ -33422,13 +33430,13 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, AstroWeb } from 'stacktape';
 export default defineConfig(() => {
-const site = new AstroWeb({
-appDirectory: '.'
-});
+  const site = new AstroWeb({
+    appDirectory: '.'
+  });
 
-return {
-resources: { site }
-};
+  return {
+    resources: { site }
+  };
 });
 ```
 
@@ -33473,7 +33481,7 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -33498,7 +33506,7 @@ export default defineConfig(() => {
     }
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -33528,7 +33536,7 @@ export default defineConfig(() => {
     ]
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -33551,11 +33559,11 @@ export default defineConfig(() => {
     scope: 'cdn'
   });
 
-const site = new AstroWeb({
-useFirewall: 'firewall'
-});
+  const site = new AstroWeb({
+    useFirewall: 'firewall'
+  });
 
-return { resources: { firewall, site } };
+  return { resources: { firewall, site } };
 });
 ```
 
@@ -33573,12 +33581,12 @@ import { defineConfig, AstroWeb, Bucket } from 'stacktape';
 export default defineConfig(() => {
   const mediaBucket = new Bucket({});
 
-const site = new AstroWeb({
-connectTo: ['mediaBucket'],
-environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
-});
+  const site = new AstroWeb({
+    connectTo: ['mediaBucket'],
+    environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
+  });
 
-return { resources: { mediaBucket, site } };
+  return { resources: { mediaBucket, site } };
 });
 ```
 
@@ -33604,7 +33612,7 @@ export default defineConfig(() => {
     }
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -35115,13 +35123,13 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, SvelteKitWeb } from 'stacktape';
 export default defineConfig(() => {
-const frontend = new SvelteKitWeb({
-appDirectory: './apps/web'
-});
+  const frontend = new SvelteKitWeb({
+    appDirectory: './apps/web'
+  });
 
-return {
-resources: { frontend }
-};
+  return {
+    resources: { frontend }
+  };
 });
 ```
 
@@ -35172,7 +35180,7 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-return { resources: { frontend } };
+  return { resources: { frontend } };
 });
 ```
 
@@ -35196,7 +35204,7 @@ export default defineConfig(() => {
     customDomains: [{ domainName: 'www.example.com' }]
   });
 
-return { resources: { frontend } };
+  return { resources: { frontend } };
 });
 ```
 
@@ -35237,13 +35245,13 @@ export default defineConfig(() => {
     credentials: { masterUserPassword: $Secret('database', 'password') }
   });
 
-const frontend = new SvelteKitWeb({
-appDirectory: './apps/web',
-environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
-connectTo: ['mainDatabase']
-});
+  const frontend = new SvelteKitWeb({
+    appDirectory: './apps/web',
+    environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
+    connectTo: ['mainDatabase']
+  });
 
-return { resources: { mainDatabase, frontend } };
+  return { resources: { mainDatabase, frontend } };
 });
 ```
 
@@ -38078,12 +38086,12 @@ CloudFront viewer certificates must live in ACM `us-east-1`, regardless of your 
 Attach [edge Lambda functions](/resources/compute/edge-function) to CloudFront request/response hooks (top-level or per `routeRewrites` entry). Keep them lightweight (JWT checks, rewrites, security headers) because edge functions replicate globally and deploy slower than origin code.
 
 
-| Hook | Runs when | Typical use |
-|---|---|---|
-| `onRequest` | Before cache lookup | Auth checks, URL rewrites, early `401` responses |
-| `onOriginRequest` | After cache miss, before origin | Rewrite origin path or headers |
-| `onOriginResponse` | After origin responds, before caching | Modify response before caching |
-| `onResponse` | Before returning to client (skipped on 400+ origin error or early `onRequest` response) | Security headers, cookies |
+| Hook | Typical use |
+|---|---|
+| `onRequest` | Auth checks, URL rewrites, early `401` responses |
+| `onOriginRequest` | Rewrite the origin path or headers |
+| `onOriginResponse` | Modify the response before it is cached |
+| `onResponse` | Security headers, cookies (skipped on a 400+ origin error or an early `onRequest` response) |
 
 
 Example (TypeScript):
@@ -38287,7 +38295,7 @@ Serve your Stacktape resources at your own hostnames (such as `api.example.com` 
 
 ## When NOT to use
 
-- **Throwaway or early dev stages**: default `*.stacktape-app.com` URLs work immediately with no DNS setup.
+- **Throwaway or early dev stages**: the generated [`stacktape-app.com` address](#addresses-under-stacktape-appcom) works immediately with no DNS setup.
 - **Internal-only services**: [private services](/resources/compute/private-service) use ECS Service Connect by default, or an internal load balancer.
 
 ## Supported resources
@@ -38308,9 +38316,9 @@ An API Gateway custom domain can't mix HTTP and WebSocket mappings. Use separate
 
 ## Addresses under stacktape-app.com
 
-A resource without its own domain gets an address under `stacktape-app.com`, such as `web-myshop-production.stacktape-app.com`. When another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that had these addresses before keep their longer ones, which end with a hash.
+A resource without its own domain gets an address such as `web-myshop-production.stacktape-app.com`. If another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that already had an address keep it (these are longer and end with a hash).
 
-To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. You don't need a domain, a hosted zone or a certificate:
+To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. It needs no domain, hosted zone or certificate:
 
 
 Example (TypeScript):
@@ -38329,11 +38337,11 @@ export default defineConfig(({ stage }) => {
 ```
 
 
-- A name belongs to one stack, first come, first served. The deploy stops if someone else has it, and names your own stack when that stack is in your organization. A config deployed to several stages needs a name per stage, as in the example.
-- A name is 3 to 40 lowercase letters, digits and hyphens, with nothing before it such as `api.`. Names of well-known brands and of infrastructure, such as `www` or `login`, are refused.
-- Use one per resource and one per CDN. It can't share a `customDomains` list with your own domains, and it doesn't take `customCertificateArn` or `disableDnsRecordCreation`.
-- It works on web services, load balancers, HTTP APIs, CDNs, hosting buckets and the web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
-- When you remove the name or delete the stack, your organization can take it back for 30 days. After that, anyone can.
+- **One stack per name:** first come, first served. If a name is taken, the deploy stops, and says which stack has it when that stack is in your organization. Give each stage its own name, as in the example.
+- **Allowed names:** 3 to 40 lowercase letters, digits and hyphens, with nothing before the name (such as `api.`). Well-known brands and infrastructure names (such as `www` or `login`) are refused.
+- **One per resource and one per CDN:** it can't share `customDomains` with your own domains, or use `customCertificateArn` or `disableDnsRecordCreation`.
+- **Where it works:** web services, load balancers, HTTP APIs, CDNs, hosting buckets and web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
+- **After you remove it or delete the stack:** the name is kept for your organization for 30 days.
 
 ## Prerequisites
 
@@ -40150,7 +40158,6 @@ export default defineConfig(() => {
 ### Tunnels
 
 For a private database or Redis cluster, open the resource in the Stacktape Console, click **Connect**, and select **From your laptop** to copy the exact tunnel command for that stage and region.
-
 
 From the CLI, run [`bastion tunnel`](/cli/bastion-tunnel) directly:
 
@@ -45691,7 +45698,6 @@ Single sign-on lets your team sign in to Stacktape through Okta, Microsoft Entra
 
 Open **Single sign-on** under **Organization settings** (`/organization-settings#single-sign-on`, from the organization menu at the top, or linked from **Members**).
 
-
 ## How members sign in
 
 Members click **Sign in with SSO** on the Stacktape sign-in page and enter their work email (or launch Stacktape from their IdP tile, such as Okta). First SSO sign-in links to an existing account with that email or creates one and adds them to the organization with the [Role for new members](#4-access).
@@ -45871,10 +45877,10 @@ Stacks they deployed keep running, deployment history stays, and organization ke
 Source: `apps/docs/content/using-with-ai/agent-mode-in-dev.mdx`
 Route: `/using-with-ai/agent-mode-in-dev`
 
-> **Warning - Preview:** Agent mode is in active development. Call `GET /` on the running server to see live endpoints, as some details may change between releases.
-
-
 Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP API alongside your workloads and databases. Agent mode gives AI coding assistants and scripts programmatic access to check status, rebuild workloads, read logs, inspect environments, query or reset local databases, run seed scripts, invoke dev functions, and make reviewed read-only AWS SDK calls.
+
+
+> **Warning - Preview:** Agent mode is in active development. Call `GET /` on the running server to see live endpoints, as some details may change between releases.
 
 
 If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-setup) (`stacktape_dev` wraps these endpoints and handles tokens automatically). Use this HTTP API directly from scripts or non-MCP clients.
@@ -46472,10 +46478,11 @@ An allowed operation returns `ACCESS_DENIED` when the dev agent IAM role lacks a
 Source: `apps/docs/content/using-with-ai/mcp-server-setup.mdx`
 Route: `/using-with-ai/mcp-server-setup`
 
+The local Stacktape MCP server gives coding assistants six typed JSON tools for Stacktape docs, project inspection, CLI commands, incidents, dev mode, and Console sign-in.
+
+
 > **Warning:** The Stacktape MCP server is in preview. Tool schemas and behavior may change between releases.
 
-
-The local Stacktape MCP server gives coding assistants six typed JSON tools for Stacktape docs, project inspection, CLI commands, incidents, dev mode, and Console sign-in.
 
 ## Quick start
 
@@ -46849,10 +46856,11 @@ The server is in preview, so review plans before approving production changes. `
 Source: `apps/docs/content/using-with-ai/overview.mdx`
 Route: `/using-with-ai/overview`
 
+Stacktape gives coding agents two ways to work with your AWS infrastructure: a local MCP server (with dev agent mode for local build-test loops) and hosted AI incident runs in the Console.
+
+
 > **Warning:** The Stacktape MCP server is in preview. Tool schemas, safety gates, and integration details may change between releases.
 
-
-Stacktape gives coding agents two ways to work with your AWS infrastructure: a local MCP server (with dev agent mode for local build-test loops) and hosted AI incident runs in the Console.
 
 ## Start here
 
@@ -46886,14 +46894,14 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
 
 
-| Tool | Purpose | Typical use |
-|---|---|---|
-| `stacktape_incident` | Fetch an incident's context or list incidents | Start an incident investigation with signals, evidence, release changes, history, and AI assessments |
-| `stacktape_docs` | Search and fetch bundled docs offline | Config syntax, resource types, deployment patterns, troubleshooting |
-| `stacktape_project` | Inspect a local Stacktape project | Discover config files, `package.json` scripts, and CLI defaults |
-| `stacktape_cli` | List, describe, plan, and run CLI commands | Deploy, preview diffs, read logs, query databases, manage secrets |
-| `stacktape_dev` | Control dev mode without a terminal | Start, stop, check status, read logs, rebuild workloads, query or reset local DBs |
-| `stacktape_sign_in` | Sign this machine in to the Console | Browser link and code flow when your local session is missing or expired |
+| Tool | Typical use |
+|---|---|
+| `stacktape_incident` | Investigate an incident from its signals, evidence, release changes, history, and AI assessments |
+| `stacktape_docs` | Look up config syntax, resource types, deployment patterns, and troubleshooting |
+| `stacktape_project` | Find config files, `package.json` scripts, and CLI defaults |
+| `stacktape_cli` | Deploy, preview diffs, read logs, query databases, manage secrets |
+| `stacktape_dev` | Start or stop dev mode, read logs, rebuild workloads, query or reset local databases |
+| `stacktape_sign_in` | Sign in with a browser link and code when your local session is missing or expired |
 
 ### Safety model
 

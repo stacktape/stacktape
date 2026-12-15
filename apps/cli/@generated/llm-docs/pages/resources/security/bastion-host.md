@@ -43,7 +43,6 @@ export default defineConfig(() => {
 
 For a private database or Redis cluster, open the resource in the Stacktape Console, click **Connect**, and select **From your laptop** to copy the exact tunnel command for that stage and region.
 
-
 From the CLI, run [`bastion tunnel`](/cli/bastion-tunnel) directly:
 
 ```bash

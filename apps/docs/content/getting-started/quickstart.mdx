@@ -95,8 +95,9 @@ If a first deploy fails, CloudFormation can leave a `CREATE_FAILED` stack with b
 
 [Deleting a stage](/cli/delete) permanently destroys its data, so back up anything you need first.
 
-- **In the Console:** open the stage's **Settings** tab and click **Delete stage** (available when a Git repository is connected; otherwise **Show terminal command** gives you the CLI command).
-- **In the CLI:**
+**In the Console:** open the stage's **Settings** tab and click **Delete stage** (available when a Git repository is connected; otherwise **Show terminal command** gives you the CLI command).
+
+**In the CLI:**
 
 ```bash cli-check=defaults:region
 npx stacktape delete --stage dev

@@ -21,6 +21,9 @@ import Sheet from './kit/Sheet.astro';
   label="A producer writes records to the Kinesis stream eventStream with the device ID as the partition key. Each device's records land in one shard and stay in order there, kept for 24 hours up to 365 days. Two Lambda consumers read every record: one polls and shares each shard's 2 MB/s of reads, the other uses enhanced fan-out and has its own 2 MB/s."
 >
   <Flow>
+    <Sheet title="Producer" pad class="kinesis__producer">
+      <p class="kinesis__text">Your app</p>
+    </Sheet>
     <Arrow label="PutRecord" mono note="partition key: device ID" />
     <Sheet title="eventStream" mono meta="Kept 24 h to 365 days" tone="on" class="kinesis__stream">
       <Rows
@@ -43,6 +46,22 @@ import Sheet from './kit/Sheet.astro';
 </Figure>
 
 <style>
+:global(.kinesis__producer) {
+  flex: 0 0 5.75rem;
+}
+
+@container ig (max-width: 34rem) {
+  :global(.kinesis__producer) {
+    flex: none;
+  }
+}
+
+.kinesis__text {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
 :global(.kinesis__stream) {
   flex: 1.05 1 0;
 }

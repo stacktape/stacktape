@@ -75,7 +75,7 @@ const setups: Record<Framework, Setup> = {
     'Astro',
     '_astro',
     onRequest('/orders', 'On-demand route'),
-    post('/_actions/…', 'Astro Action'),
+    post('/api/orders', 'Endpoint'),
     [streams]
   ),
   sveltekit: singleLambda(
@@ -107,7 +107,7 @@ const setups: Record<Framework, Setup> = {
     'SolidStart',
     '_build',
     onRequest('/orders', 'Rendered on request'),
-    post('/_server', 'Server function'),
+    post('/api/orders', 'API route'),
     [nitro]
   ),
   tanstack: singleLambda(
@@ -115,7 +115,7 @@ const setups: Record<Framework, Setup> = {
     'TanStack Start',
     'assets',
     onRequest('/orders', 'Rendered on request'),
-    post('/_serverFn/…', 'Server function'),
+    post('/api/orders', 'Server route'),
     [nitro]
   ),
   nextjs: {
@@ -142,7 +142,7 @@ const label = `CloudFront sends each request of a ${setup.name} app (${setup.typ
 ---
 
 <Figure label={label}>
-  <Flow align="stretch">
+  <Flow align={setup.image ? 'center' : 'stretch'}>
     <Sheet title="CloudFront" meta={setup.type} class="ssr__cdn">
       <Rows rows={setup.requests} head={['Request', 'Goes to']} />
       <p class="ssr__note">Optional web application firewall in front</p>

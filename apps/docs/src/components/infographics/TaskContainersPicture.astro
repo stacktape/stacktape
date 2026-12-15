@@ -17,7 +17,7 @@ import Sheet from './kit/Sheet.astro';
 <Figure
   label="The HTTP API apiGateway forwards requests to the server container on port 3000. server and metrics run in one ECS task and share its 0.5 vCPU and 1024 MB. server reaches metrics on localhost:9090, which nothing outside the task can reach."
 >
-  <Flow align="stretch">
+  <Flow>
     <Sheet title="apiGateway" mono meta="HTTP API" class="task__gateway">
       <Rows rows={[{ name: 'Public URL', detail: 'Every path goes to server' }]} />
     </Sheet>

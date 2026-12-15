@@ -19,14 +19,18 @@ const waiting = "- waiting for getByRole('button', { name: 'Pay now' })";
   <ConsoleWindow crumbs={['Synthetics', 'checkoutFlow']} title="Runs" meta="every 15 minutes">
     <Rows
       rows={[
-        { name: '14:30', detail: 'Screenshot of the step that failed', value: '18.4 s', status: { tone: 'error', text: 'Failed' }, on: true },
-        { name: '14:15', value: '9.1 s', status: { tone: 'ok', text: 'Passed' }, quiet: true },
-        { name: '14:00', value: '8.8 s', status: { tone: 'ok', text: 'Passed' }, quiet: true }
+        { name: '14:30', detail: 'Screenshot of the step that failed', value: '18.4 s', status: { tone: 'error', text: 'Failed' }, on: true }
       ]}
     />
     <p class="synthetic__error">
       TimeoutError: locator.click: Timeout 10000ms exceeded.<br />{waiting}
     </p>
+    <Rows
+      rows={[
+        { name: '14:15', value: '9.1 s', status: { tone: 'ok', text: 'Passed' }, quiet: true },
+        { name: '14:00', value: '8.8 s', status: { tone: 'ok', text: 'Passed' }, quiet: true }
+      ]}
+    />
   </ConsoleWindow>
 </Figure>
 
@@ -34,7 +38,7 @@ const waiting = "- waiting for getByRole('button', { name: 'Pay now' })";
 .synthetic__error {
   margin: 0;
   padding: 0.625rem 0.75rem;
-  border-block-start: 1px solid var(--ig-hair);
+  border-block: 1px solid var(--ig-hair);
   background: var(--ig-red-ground);
   color: color-mix(in srgb, var(--ig-red), white 25%);
   font-family: var(--brand-font-mono);

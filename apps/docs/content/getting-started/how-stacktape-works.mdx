@@ -28,7 +28,7 @@ On the first full deploy, Stacktape creates two things in your target AWS accoun
 1. **Deployment artifacts outside the stack:** an S3 deployment bucket (Lambda bundles and compiled templates) and an ECR repository (container images).
 2. **One CloudFormation stack (`{projectName}-{stage}`):** your declared resources plus the networking, IAM roles, and log groups they need.
 
-<StackPicture project="my-app" stage="dev" artifacts console />
+<StackPicture project="my-app" stage="dev" account artifacts console />
 
 The CLI builds your code, uploads artifacts to S3 or ECR, and submits the template to CloudFormation. On later deploys, eligible [code-only changes](/getting-started/develop-and-redeploy) to Lambda functions and ECS services skip CloudFormation and update in seconds.
 

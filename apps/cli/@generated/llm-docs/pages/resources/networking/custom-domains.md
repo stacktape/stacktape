@@ -11,7 +11,7 @@ Serve your Stacktape resources at your own hostnames (such as `api.example.com` 
 
 ## When NOT to use
 
-- **Throwaway or early dev stages**: default `*.stacktape-app.com` URLs work immediately with no DNS setup.
+- **Throwaway or early dev stages**: the generated [`stacktape-app.com` address](#addresses-under-stacktape-appcom) works immediately with no DNS setup.
 - **Internal-only services**: [private services](/resources/compute/private-service) use ECS Service Connect by default, or an internal load balancer.
 
 ## Supported resources
@@ -32,9 +32,9 @@ An API Gateway custom domain can't mix HTTP and WebSocket mappings. Use separate
 
 ## Addresses under stacktape-app.com
 
-A resource without its own domain gets an address under `stacktape-app.com`, such as `web-myshop-production.stacktape-app.com`. When another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that had these addresses before keep their longer ones, which end with a hash.
+A resource without its own domain gets an address such as `web-myshop-production.stacktape-app.com`. If another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that already had an address keep it (these are longer and end with a hash).
 
-To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. You don't need a domain, a hosted zone or a certificate:
+To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. It needs no domain, hosted zone or certificate:
 
 
 Example (TypeScript):
@@ -53,11 +53,11 @@ export default defineConfig(({ stage }) => {
 ```
 
 
-- A name belongs to one stack, first come, first served. The deploy stops if someone else has it, and names your own stack when that stack is in your organization. A config deployed to several stages needs a name per stage, as in the example.
-- A name is 3 to 40 lowercase letters, digits and hyphens, with nothing before it such as `api.`. Names of well-known brands and of infrastructure, such as `www` or `login`, are refused.
-- Use one per resource and one per CDN. It can't share a `customDomains` list with your own domains, and it doesn't take `customCertificateArn` or `disableDnsRecordCreation`.
-- It works on web services, load balancers, HTTP APIs, CDNs, hosting buckets and the web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
-- When you remove the name or delete the stack, your organization can take it back for 30 days. After that, anyone can.
+- **One stack per name:** first come, first served. If a name is taken, the deploy stops, and says which stack has it when that stack is in your organization. Give each stage its own name, as in the example.
+- **Allowed names:** 3 to 40 lowercase letters, digits and hyphens, with nothing before the name (such as `api.`). Well-known brands and infrastructure names (such as `www` or `login`) are refused.
+- **One per resource and one per CDN:** it can't share `customDomains` with your own domains, or use `customCertificateArn` or `disableDnsRecordCreation`.
+- **Where it works:** web services, load balancers, HTTP APIs, CDNs, hosting buckets and web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
+- **After you remove it or delete the stack:** the name is kept for your organization for 30 days.
 
 ## Prerequisites
 

@@ -107,10 +107,7 @@ export const renderCodeTabs = (props: CodeBlockProps) =>
       const lang = normalizeLanguage(tab.lang || props.lang);
       const typed =
         (props.intellisense || props.stacktapeConfig) && ['typescript', 'tsx', 'javascript', 'jsx'].includes(lang);
-      const source = prepareCode(
-        tab.code,
-        typed && tab.code.includes('defineConfig') && /from\s+['"]stacktape['"]/.test(tab.code)
-      );
+      const source = prepareCode(tab.code);
       const hovers = typed
         ? await typescriptHovers(source.code, lang)
         : (props.intellisense || props.stacktapeConfig) && lang === 'yaml'

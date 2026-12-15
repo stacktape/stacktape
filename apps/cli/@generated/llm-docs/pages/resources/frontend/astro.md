@@ -24,13 +24,13 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, AstroWeb } from 'stacktape';
 export default defineConfig(() => {
-const site = new AstroWeb({
-appDirectory: '.'
-});
+  const site = new AstroWeb({
+    appDirectory: '.'
+  });
 
-return {
-resources: { site }
-};
+  return {
+    resources: { site }
+  };
 });
 ```
 
@@ -75,7 +75,7 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -100,7 +100,7 @@ export default defineConfig(() => {
     }
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -130,7 +130,7 @@ export default defineConfig(() => {
     ]
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 
@@ -153,11 +153,11 @@ export default defineConfig(() => {
     scope: 'cdn'
   });
 
-const site = new AstroWeb({
-useFirewall: 'firewall'
-});
+  const site = new AstroWeb({
+    useFirewall: 'firewall'
+  });
 
-return { resources: { firewall, site } };
+  return { resources: { firewall, site } };
 });
 ```
 
@@ -175,12 +175,12 @@ import { defineConfig, AstroWeb, Bucket } from 'stacktape';
 export default defineConfig(() => {
   const mediaBucket = new Bucket({});
 
-const site = new AstroWeb({
-connectTo: ['mediaBucket'],
-environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
-});
+  const site = new AstroWeb({
+    connectTo: ['mediaBucket'],
+    environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
+  });
 
-return { resources: { mediaBucket, site } };
+  return { resources: { mediaBucket, site } };
 });
 ```
 
@@ -206,7 +206,7 @@ export default defineConfig(() => {
     }
   });
 
-return { resources: { site } };
+  return { resources: { site } };
 });
 ```
 

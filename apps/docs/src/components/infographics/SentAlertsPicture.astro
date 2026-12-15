@@ -18,13 +18,17 @@ import Rows from './kit/Rows.astro';
   <ConsoleWindow crumbs={['Sent alerts']} title="Sent alerts" meta="Delivery">
     <Rows
       rows={[
-        { name: 'Alarm "api-5xx" triggered', detail: 'acme-shop / production · Sent to #alerts, on-call email, #ops', status: { tone: 'warn', text: '1 of 3 failed' }, on: true },
-        { name: 'Deployment failed', detail: 'acme-shop / staging · Sent to #deploys', status: { tone: 'ok', text: 'Sent' } }
+        { name: 'Alarm "api-5xx" triggered', detail: 'acme-shop / production · Sent to #alerts, on-call email, #ops', status: { tone: 'warn', text: '1 of 3 failed' }, on: true }
       ]}
     />
     <p class="sent__why">
       <b>#ops</b> Slack refused the message: the channel is archived.
     </p>
+    <Rows
+      rows={[
+        { name: 'Deployment failed', detail: 'acme-shop / staging · Sent to #deploys', status: { tone: 'ok', text: 'Sent' } }
+      ]}
+    />
   </ConsoleWindow>
 </Figure>
 
@@ -32,7 +36,7 @@ import Rows from './kit/Rows.astro';
 .sent__why {
   margin: 0;
   padding: 0.625rem 0.75rem;
-  border-block-start: 1px solid var(--ig-hair);
+  border-block: 1px solid var(--ig-hair);
   background: var(--ig-red-ground);
   color: var(--ig-soft);
   font-size: 0.75rem;
