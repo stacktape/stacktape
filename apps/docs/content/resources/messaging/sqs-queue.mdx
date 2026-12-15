@@ -222,6 +222,7 @@ For batch jobs, `maximumConcurrency` caps only the Lambda invocations that start
 export default defineConfig(() => {
   const taskQueue = new SqsQueue({
     longPollingSeconds: 20,
+    // AWS recommends 6 × the function timeout, plus the batch window
     visibilityTimeoutSeconds: 365
   });
 
