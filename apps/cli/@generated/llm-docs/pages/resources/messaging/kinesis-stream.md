@@ -32,7 +32,9 @@ export default defineConfig(() => {
   const eventStream = new KinesisStream({});
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -71,7 +73,7 @@ export default defineConfig(() => {
       {
         type: 'kinesis-stream',
         properties: {
-          kinesisStreamName: 'clickStream',
+          kinesisStreamName: clickStream,
           batchSize: 500,
           startingPosition: 'LATEST',
           maxBatchWindowSeconds: 15,
@@ -84,7 +86,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { clickStream, analyticsProcessor }
+    resources: {
+      clickStream,
+      analyticsProcessor
+    }
   };
 });
 ```
@@ -127,7 +132,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'gateway',
+          httpApiGatewayName: gateway,
           method: 'POST',
           path: '/events'
         }
@@ -136,7 +141,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, gateway, ingestApi }
+    resources: {
+      eventStream,
+      gateway,
+      ingestApi
+    }
   };
 });
 ```
@@ -168,7 +177,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -189,7 +200,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -224,7 +237,7 @@ export default defineConfig(() => {
       {
         type: 'kinesis-stream',
         properties: {
-          kinesisStreamName: 'eventStream',
+          kinesisStreamName: eventStream,
           autoCreateConsumer: true,
           batchSize: 100,
           startingPosition: 'LATEST'
@@ -234,7 +247,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, analytics }
+    resources: {
+      eventStream,
+      analytics
+    }
   };
 });
 ```
@@ -257,7 +273,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -302,7 +320,7 @@ export default defineConfig(() => {
       {
         type: 'kinesis-stream',
         properties: {
-          kinesisStreamName: 'eventStream',
+          kinesisStreamName: eventStream,
           batchSize: 100,
           startingPosition: 'LATEST',
           maxBatchWindowSeconds: 10,
@@ -314,7 +332,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, processor }
+    resources: {
+      eventStream,
+      processor
+    }
   };
 });
 ```
@@ -371,7 +392,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, producer }
+    resources: {
+      eventStream,
+      producer
+    }
   };
 });
 ```

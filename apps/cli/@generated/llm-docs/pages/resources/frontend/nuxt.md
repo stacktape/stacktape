@@ -30,7 +30,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -55,7 +57,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -78,7 +84,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -106,10 +116,15 @@ export default defineConfig(() => {
   const web = new NuxtWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -141,7 +156,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -172,7 +191,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -202,7 +225,12 @@ export default defineConfig(() => {
     connectTo: [uploads]
   });
 
-  return { resources: { uploads, web } };
+  return {
+    resources: {
+      uploads,
+      web
+    }
+  };
 });
 ```
 
@@ -228,7 +256,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 

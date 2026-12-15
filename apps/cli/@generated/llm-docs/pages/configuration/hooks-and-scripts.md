@@ -34,13 +34,16 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, uploads },
+    resources: {
+      api,
+      uploads
+    },
     scripts: {
       seedBucket: {
         type: 'local-script',
         properties: {
           executeCommand: 'node scripts/seed-data.js',
-          connectTo: ['uploads']
+          connectTo: [uploads]
         }
       },
       buildFrontend: {
@@ -77,14 +80,17 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { cache, bastion },
+    resources: {
+      cache,
+      bastion
+    },
     scripts: {
       warmCache: {
         type: 'local-script-with-bastion-tunneling',
         properties: {
-          bastionResource: 'bastion',
+          bastionResource: bastion,
           executeCommand: 'node scripts/warm-cache.js',
-          connectTo: ['cache']
+          connectTo: [cache]
         }
       }
     }
@@ -110,17 +116,20 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { cache, bastion },
+    resources: {
+      cache,
+      bastion
+    },
     scripts: {
       checkRedis: {
         type: 'bastion-script',
         properties: {
-          bastionResource: 'bastion',
+          bastionResource: bastion,
           executeCommands: [
             'yum install -y redis6 2>/dev/null || yum install -y redis',
             'redis-cli --tls -h $STP_CACHE_HOST -p $STP_CACHE_PORT PING'
           ],
-          connectTo: ['cache']
+          connectTo: [cache]
         }
       }
     }
@@ -165,7 +174,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, website },
+    resources: {
+      api,
+      website
+    },
     scripts: {
       buildFrontend: {
         type: 'local-script',

@@ -143,7 +143,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -187,7 +191,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { mainDb } };
+  return {
+    resources: {
+      mainDb
+    }
+  };
 });
 ```
 
@@ -241,7 +249,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

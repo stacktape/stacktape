@@ -40,7 +40,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { postsTable }
+    resources: {
+      postsTable
+    }
   };
 });
 ```
@@ -73,7 +75,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { ordersTable }
+    resources: {
+      ordersTable
+    }
   };
 });
 ```
@@ -122,7 +126,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { sessionsTable }
+    resources: {
+      sessionsTable
+    }
   };
 });
 ```
@@ -163,7 +169,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { usersTable }
+    resources: {
+      usersTable
+    }
   };
 });
 ```
@@ -189,7 +197,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { productsTable }
+    resources: {
+      productsTable
+    }
   };
 });
 ```
@@ -220,7 +230,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { ordersTable }
+    resources: {
+      ordersTable
+    }
   };
 });
 ```
@@ -255,7 +267,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { itemsTable, api }
+    resources: {
+      itemsTable,
+      api
+    }
   };
 });
 ```

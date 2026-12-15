@@ -54,8 +54,7 @@ import {
   defineConfig,
   LambdaFunction,
   StateMachine,
-  JsBundleLambdaPackaging,
-  $ResourceParam
+  JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
   const validateOrder = new LambdaFunction({
@@ -74,7 +73,7 @@ export default defineConfig(() => {
       States: {
         ValidateOrder: {
           Type: 'Task',
-          Resource: $ResourceParam('validateOrder', 'arn'),
+          Resource: validateOrder.arn,
           Next: 'CheckValidity',
           Catch: [{ ErrorEquals: ['States.ALL'], Next: 'OrderFailed' }]
         },
@@ -85,7 +84,7 @@ export default defineConfig(() => {
         },
         ProcessOrder: {
           Type: 'Task',
-          Resource: $ResourceParam('processOrder', 'arn'),
+          Resource: processOrder.arn,
           Retry: [
             {
               ErrorEquals: ['States.TaskFailed'],
@@ -106,7 +105,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { validateOrder, processOrder, orderWorkflow }
+    resources: {
+      validateOrder,
+      processOrder,
+      orderWorkflow
+    }
   };
 });
 ```
@@ -181,8 +184,7 @@ import {
   defineConfig,
   LambdaFunction,
   StateMachine,
-  JsBundleLambdaPackaging,
-  $ResourceParam
+  JsBundleLambdaPackaging
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -200,7 +202,7 @@ export default defineConfig(() => {
       States: {
         ChargePayment: {
           Type: 'Task',
-          Resource: $ResourceParam('chargePayment', 'arn'),
+          Resource: chargePayment.arn,
           Retry: [
             {
               ErrorEquals: ['States.TaskFailed'],
@@ -219,7 +221,7 @@ export default defineConfig(() => {
         },
         NotifySupport: {
           Type: 'Task',
-          Resource: $ResourceParam('notifySupport', 'arn'),
+          Resource: notifySupport.arn,
           Next: 'PaymentFailed'
         },
         PaymentFailed: {
@@ -235,7 +237,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { chargePayment, notifySupport, paymentWorkflow }
+    resources: {
+      chargePayment,
+      notifySupport,
+      paymentWorkflow
+    }
   };
 });
 ```
@@ -280,7 +286,7 @@ export default defineConfig(() => {
       States: {
         ProcessOrder: {
           Type: 'Task',
-          Resource: $ResourceParam('processOrder', 'arn'),
+          Resource: processOrder.arn,
           End: true
         }
       }
@@ -293,7 +299,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processOrder, orderWorkflow, startOrder }
+    resources: {
+      processOrder,
+      orderWorkflow,
+      startOrder
+    }
   };
 });
 ```
@@ -360,7 +370,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { orderWorkflow } };
+  return {
+    resources: {
+      orderWorkflow
+    }
+  };
 });
 ```
 

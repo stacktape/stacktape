@@ -49,7 +49,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: 'GET',
           path: '/users/{id}'
         }
@@ -59,7 +59,12 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { apiGateway, getUser } };
+  return {
+    resources: {
+      apiGateway,
+      getUser
+    }
+  };
 });
 ```
 
@@ -109,7 +114,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/{proxy+}'
         }
@@ -120,7 +125,13 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { apiGateway, usersTable, api } };
+  return {
+    resources: {
+      apiGateway,
+      usersTable,
+      api
+    }
+  };
 });
 ```
 
@@ -191,7 +202,12 @@ export default defineConfig(() => {
     timeout: 120
   });
 
-  return { resources: { sessionsTable, cleanup } };
+  return {
+    resources: {
+      sessionsTable,
+      cleanup
+    }
+  };
 });
 ```
 
@@ -249,7 +265,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -274,7 +294,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -297,7 +321,11 @@ export default defineConfig(() => {
     runtime: 'nodejs22.x'
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -345,7 +373,7 @@ export default defineConfig(() => {
       {
         type: 'sqs',
         properties: {
-          sqsQueueName: 'jobs',
+          sqsQueueName: jobs,
           batchSize: 10,
           maxBatchWindowSeconds: 30
         }
@@ -353,7 +381,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { jobs, worker } };
+  return {
+    resources: {
+      jobs,
+      worker
+    }
+  };
 });
 ```
 
@@ -388,7 +421,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { webhook } };
+  return {
+    resources: {
+      webhook
+    }
+  };
 });
 ```
 
@@ -425,7 +462,11 @@ export default defineConfig(() => {
     storage: 2048
   });
 
-  return { resources: { imageProcessor } };
+  return {
+    resources: {
+      imageProcessor
+    }
+  };
 });
 ```
 
@@ -452,7 +493,11 @@ export default defineConfig(() => {
     provisionedConcurrency: 3
   });
 
-  return { resources: { checkout } };
+  return {
+    resources: {
+      checkout
+    }
+  };
 });
 ```
 
@@ -507,7 +552,12 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -533,7 +583,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { analyzer } };
+  return {
+    resources: {
+      analyzer
+    }
+  };
 });
 ```
 
@@ -566,7 +620,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'sharedFiles',
+          efsFilesystemName: sharedFiles,
           rootDirectory: '/renders',
           mountPath: '/mnt/renders'
         }
@@ -574,7 +628,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { sharedFiles, renderer } };
+  return {
+    resources: {
+      sharedFiles,
+      renderer
+    }
+  };
 });
 ```
 
@@ -599,7 +658,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { catalog } };
+  return {
+    resources: {
+      catalog
+    }
+  };
 });
 ```
 
@@ -627,7 +690,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -660,7 +727,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { deadLetterQueue, processor } };
+  return {
+    resources: {
+      deadLetterQueue,
+      processor
+    }
+  };
 });
 ```
 
@@ -709,7 +781,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

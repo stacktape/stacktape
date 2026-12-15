@@ -38,14 +38,17 @@ export default defineConfig(() => {
     }),
     events: [
       new SqsIntegration({
-        sqsQueueName: 'orderQueue',
+        sqsQueueName: orderQueue,
         batchSize: 5
       })
     ]
   });
 
   return {
-    resources: { orderQueue, orderProcessor }
+    resources: {
+      orderQueue,
+      orderProcessor
+    }
   };
 });
 ```
@@ -85,7 +88,7 @@ export default defineConfig(() => {
     }),
     events: [
       new SqsIntegration({
-        sqsQueueName: 'eventQueue',
+        sqsQueueName: eventQueue,
         batchSize: 100,
         maxBatchWindowSeconds: 30
       })
@@ -93,7 +96,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventQueue, batchProcessor }
+    resources: {
+      eventQueue,
+      batchProcessor
+    }
   };
 });
 ```
@@ -136,7 +142,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -165,10 +173,15 @@ export default defineConfig(() => {
 
   const orderProcessor = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/process-orders.ts' }),
-    events: [new SqsIntegration({ sqsQueueName: 'orderQueue', reportBatchItemFailures: true })]
+    events: [new SqsIntegration({ sqsQueueName: orderQueue, reportBatchItemFailures: true })]
   });
 
-  return { resources: { orderQueue, orderProcessor } };
+  return {
+    resources: {
+      orderQueue,
+      orderProcessor
+    }
+  };
 });
 ```
 

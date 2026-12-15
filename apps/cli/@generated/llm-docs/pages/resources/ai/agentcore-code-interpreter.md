@@ -22,7 +22,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { codeInterpreter }
+    resources: {
+      codeInterpreter
+    }
   };
 });
 ```
@@ -54,7 +56,7 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useCodeInterpreter: 'analysisCodeInterpreter',
+    useCodeInterpreter: analysisCodeInterpreter,
     endpoints: [{ name: 'production', description: 'Main analyst endpoint.' }],
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
@@ -98,7 +100,7 @@ export default defineConfig(() => {
       buildContextPath: './'
     }),
     protocol: 'MCP',
-    useCodeInterpreter: 'tutorCodeInterpreter',
+    useCodeInterpreter: tutorCodeInterpreter,
     authorizer: {
       discoveryUrl: 'https://auth.example.com/.well-known/openid-configuration',
       allowedAudience: ['tutor-api']
@@ -138,7 +140,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { codeInterpreter }
+    resources: {
+      codeInterpreter
+    }
   };
 });
 ```

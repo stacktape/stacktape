@@ -29,7 +29,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -61,7 +63,7 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'HTTP',
-    useMemory: 'agentMemory',
+    useMemory: agentMemory,
     endpoints: ['chat'],
     lifecycle: {
       maxLifetimeSeconds: 7200,
@@ -70,7 +72,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory, supportAgent }
+    resources: {
+      agentMemory,
+      supportAgent
+    }
   };
 });
 ```
@@ -124,10 +129,10 @@ export default defineConfig(() => {
       buildContextPath: './'
     }),
     protocol: 'HTTP',
-    useMemory: 'agentMemory',
-    useGateway: 'toolGateway',
-    useBrowser: 'browser',
-    useCodeInterpreter: 'codeRunner',
+    useMemory: agentMemory,
+    useGateway: toolGateway,
+    useBrowser: browser,
+    useCodeInterpreter: codeRunner,
     endpoints: [
       {
         name: 'production',
@@ -199,7 +204,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -248,14 +255,19 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'HTTP',
-    useGateway: 'toolGateway',
-    useBrowser: 'browser',
-    useCodeInterpreter: 'codeRunner',
+    useGateway: toolGateway,
+    useBrowser: browser,
+    useCodeInterpreter: codeRunner,
     endpoints: ['chat']
   });
 
   return {
-    resources: { toolGateway, browser, codeRunner, myAgent }
+    resources: {
+      toolGateway,
+      browser,
+      codeRunner,
+      myAgent
+    }
   };
 });
 ```
@@ -289,7 +301,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -321,7 +335,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -361,7 +377,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { knowledgeBase, conversationLog, myAgent }
+    resources: {
+      knowledgeBase,
+      conversationLog,
+      myAgent
+    }
   };
 });
 ```
@@ -391,7 +411,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -432,7 +454,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -458,7 +482,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```

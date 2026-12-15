@@ -31,7 +31,9 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -94,7 +96,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -115,7 +119,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -151,7 +157,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -180,7 +188,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -206,7 +216,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```

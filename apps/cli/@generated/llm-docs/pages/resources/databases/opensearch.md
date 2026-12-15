@@ -38,7 +38,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -70,7 +72,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -111,7 +115,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -152,7 +158,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -207,7 +215,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search, api }
+    resources: {
+      search,
+      api
+    }
   };
 });
 ```
@@ -249,7 +260,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search, indexer }
+    resources: {
+      search,
+      indexer
+    }
   };
 });
 ```
@@ -300,7 +314,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -326,11 +342,14 @@ export default defineConfig(() => {
     storage: {
       size: 20
     },
-    userPool: 'authPool'
+    userPool: authPool
   });
 
   return {
-    resources: { authPool, search }
+    resources: {
+      authPool,
+      search
+    }
   };
 });
 ```

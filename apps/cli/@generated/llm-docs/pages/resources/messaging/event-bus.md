@@ -30,7 +30,9 @@ export default defineConfig(() => {
   const orderBus = new EventBus({});
 
   return {
-    resources: { orderBus }
+    resources: {
+      orderBus
+    }
   };
 });
 ```
@@ -59,7 +61,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus }
+    resources: {
+      orderBus
+    }
   };
 });
 ```
@@ -80,7 +84,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { partnerBus }
+    resources: {
+      partnerBus
+    }
   };
 });
 ```
@@ -120,7 +126,7 @@ export default defineConfig(() => {
       {
         type: 'event-bus',
         properties: {
-          eventBusName: 'orderBus',
+          eventBusName: orderBus,
           eventPattern: {
             source: ['order-service'],
             'detail-type': ['OrderPlaced']
@@ -131,7 +137,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderProcessor }
+    resources: {
+      orderBus,
+      orderProcessor
+    }
   };
 });
 ```
@@ -193,7 +202,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, api }
+    resources: {
+      orderBus,
+      api
+    }
   };
 });
 ```

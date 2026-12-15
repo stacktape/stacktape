@@ -34,7 +34,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -84,7 +86,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb, api }
+    resources: {
+      mainDb,
+      api
+    }
   };
 });
 ```
@@ -124,7 +129,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -168,7 +175,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -201,7 +210,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -224,7 +235,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -259,7 +272,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -287,7 +302,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { analyticsDb }
+    resources: {
+      analyticsDb
+    }
   };
 });
 ```

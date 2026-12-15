@@ -30,7 +30,9 @@ export default defineConfig(() => {
   const taskQueue = new SqsQueue({});
 
   return {
-    resources: { taskQueue }
+    resources: {
+      taskQueue
+    }
   };
 });
 ```
@@ -63,7 +65,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderQueue }
+    resources: {
+      orderQueue
+    }
   };
 });
 ```
@@ -86,7 +90,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { highThroughputQueue }
+    resources: {
+      highThroughputQueue
+    }
   };
 });
 ```
@@ -106,13 +112,16 @@ export default defineConfig(() => {
 
   const taskQueue = new SqsQueue({
     redrivePolicy: {
-      targetSqsQueueName: 'deadLetterQueue',
+      targetSqsQueueName: deadLetterQueue,
       maxReceiveCount: 3
     }
   });
 
   return {
-    resources: { taskQueue, deadLetterQueue }
+    resources: {
+      taskQueue,
+      deadLetterQueue
+    }
   };
 });
 ```
@@ -135,7 +144,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue }
+    resources: {
+      taskQueue
+    }
   };
 });
 ```
@@ -179,7 +190,7 @@ export default defineConfig(() => {
       {
         type: 'sqs',
         properties: {
-          sqsQueueName: 'taskQueue',
+          sqsQueueName: taskQueue,
           batchSize: 10,
           maxBatchWindowSeconds: 5
         }
@@ -188,7 +199,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue, worker }
+    resources: {
+      taskQueue,
+      worker
+    }
   };
 });
 ```
@@ -241,7 +255,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue, api }
+    resources: {
+      taskQueue,
+      api
+    }
   };
 });
 ```
@@ -285,7 +302,7 @@ export default defineConfig(() => {
       {
         type: 'event-bus',
         properties: {
-          eventBusName: 'orderBus',
+          eventBusName: orderBus,
           eventPattern: {
             source: ['order-service'],
             'detail-type': ['OrderPlaced']
@@ -296,7 +313,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderQueue }
+    resources: {
+      orderBus,
+      orderQueue
+    }
   };
 });
 ```
@@ -321,7 +341,7 @@ export default defineConfig(() => {
       {
         type: 'event-bus',
         properties: {
-          eventBusName: 'orderBus',
+          eventBusName: orderBus,
           eventPattern: {
             source: ['order-service'],
             'detail-type': ['OrderPlaced']
@@ -333,7 +353,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderQueue }
+    resources: {
+      orderBus,
+      orderQueue
+    }
   };
 });
 ```
@@ -373,7 +396,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue }
+    resources: {
+      taskQueue
+    }
   };
 });
 ```

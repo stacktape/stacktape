@@ -33,7 +33,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -96,7 +98,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -150,7 +154,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -185,7 +191,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -240,7 +248,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```

@@ -27,7 +27,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -89,7 +91,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { reports }
+    resources: {
+      reports
+    }
   };
 });
 ```
@@ -140,7 +144,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -171,7 +177,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -205,7 +213,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dotnetApi }
+    resources: {
+      dotnetApi
+    }
   };
 });
 ```
@@ -231,7 +241,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { resizer }
+    resources: {
+      resizer
+    }
   };
 });
 ```

@@ -48,14 +48,17 @@ export default defineConfig(() => {
   });
 
   const apiWebhook = new CustomResourceInstance({
-    definitionName: 'webhookProvider',
+    definitionName: webhookProvider,
     resourceProperties: {
       callbackUrl: 'https://myapp.example.com/webhook'
     }
   });
 
   return {
-    resources: { webhookProvider, apiWebhook }
+    resources: {
+      webhookProvider,
+      apiWebhook
+    }
   };
 });
 ```
@@ -196,7 +199,7 @@ export default defineConfig(() => {
   });
 
   const apiDns = new CustomResourceInstance({
-    definitionName: 'dnsProvider',
+    definitionName: dnsProvider,
     resourceProperties: {
       subdomain: 'api',
       domain: 'example.com',
@@ -205,7 +208,7 @@ export default defineConfig(() => {
   });
 
   const appDns = new CustomResourceInstance({
-    definitionName: 'dnsProvider',
+    definitionName: dnsProvider,
     resourceProperties: {
       subdomain: 'app',
       domain: 'example.com',
@@ -214,7 +217,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dnsProvider, apiDns, appDns }
+    resources: {
+      dnsProvider,
+      apiDns,
+      appDns
+    }
   };
 });
 ```
@@ -246,7 +253,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 ```
@@ -273,7 +282,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 ```
@@ -304,16 +315,20 @@ export default defineConfig(() => {
       entryfilePath: './src/setup-provider.ts'
     }),
     timeout: 60,
-    connectTo: ['configBucket']
+    connectTo: [configBucket]
   });
 
   const setupInstance = new CustomResourceInstance({
-    definitionName: 'setupProvider',
+    definitionName: setupProvider,
     resourceProperties: { configKey: 'defaults.json' }
   });
 
   return {
-    resources: { configBucket, setupProvider, setupInstance }
+    resources: {
+      configBucket,
+      setupProvider,
+      setupInstance
+    }
   };
 });
 ```
@@ -348,7 +363,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 ```

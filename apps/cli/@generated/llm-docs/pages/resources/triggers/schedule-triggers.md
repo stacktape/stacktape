@@ -42,7 +42,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dailyCleanup }
+    resources: {
+      dailyCleanup
+    }
   };
 });
 ```
@@ -120,7 +122,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { weekdayReport }
+    resources: {
+      weekdayReport
+    }
   };
 });
 ```
@@ -159,7 +163,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { syncJob }
+    resources: {
+      syncJob
+    }
   };
 });
 ```
@@ -203,7 +209,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cleanup }
+    resources: {
+      cleanup
+    }
   };
 });
 ```
@@ -235,7 +243,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { timeLogger }
+    resources: {
+      timeLogger
+    }
   };
 });
 ```
@@ -275,7 +285,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```

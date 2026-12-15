@@ -63,7 +63,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -120,7 +124,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -163,7 +171,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 

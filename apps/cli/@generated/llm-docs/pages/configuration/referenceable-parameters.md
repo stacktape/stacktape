@@ -32,7 +32,10 @@ export default defineConfig(() => {
   const gateway = new HttpApiGateway({});
 
   return {
-    resources: { api, gateway }
+    resources: {
+      api,
+      gateway
+    }
   };
 });
 ```
@@ -487,7 +490,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, processor }
+    resources: {
+      uploads,
+      processor
+    }
   };
 });
 ```
@@ -506,7 +512,9 @@ export default defineConfig(() => {
   const gateway = new HttpApiGateway({});
 
   return {
-    resources: { gateway },
+    resources: {
+      gateway
+    },
     stackConfig: {
       outputs: [
         {

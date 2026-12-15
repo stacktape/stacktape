@@ -30,7 +30,6 @@ import {
   LambdaFunction,
   DynamoDbTable,
   DynamoDbIntegration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -47,13 +46,16 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('ordersTable', 'streamArn')
+        streamArn: ordersTable.streamArn
       })
     ]
   });
 
   return {
-    resources: { ordersTable, streamProcessor }
+    resources: {
+      ordersTable,
+      streamProcessor
+    }
   };
 });
 ```
@@ -85,7 +87,6 @@ import {
   LambdaFunction,
   DynamoDbTable,
   DynamoDbIntegration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -103,7 +104,7 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('eventsTable', 'streamArn'),
+        streamArn: eventsTable.streamArn,
         batchSize: 500,
         maxBatchWindowSeconds: 30
       })
@@ -111,7 +112,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventsTable, batchProcessor }
+    resources: {
+      eventsTable,
+      batchProcessor
+    }
   };
 });
 ```
@@ -142,7 +146,6 @@ import {
   DynamoDbTable,
   DynamoDbIntegration,
   SqsQueue,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -162,13 +165,13 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('productsTable', 'streamArn'),
+        streamArn: productsTable.streamArn,
         batchSize: 50,
         maxBatchWindowSeconds: 1,
         maximumRetryAttempts: 3,
         bisectBatchOnFunctionError: true,
         onFailure: {
-          arn: $ResourceParam('dlq', 'arn'),
+          arn: dlq.arn,
           type: 'sqs'
         }
       })
@@ -176,7 +179,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { productsTable, dlq, processor }
+    resources: {
+      productsTable,
+      dlq,
+      processor
+    }
   };
 });
 ```
@@ -245,7 +252,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```

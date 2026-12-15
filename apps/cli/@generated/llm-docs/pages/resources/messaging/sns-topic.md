@@ -33,7 +33,9 @@ export default defineConfig(() => {
   const notifications = new SnsTopic({});
 
   return {
-    resources: { notifications }
+    resources: {
+      notifications
+    }
   };
 });
 ```
@@ -69,7 +71,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderEvents }
+    resources: {
+      orderEvents
+    }
   };
 });
 ```
@@ -90,7 +94,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { alerts }
+    resources: {
+      alerts
+    }
   };
 });
 ```
@@ -123,7 +129,7 @@ export default defineConfig(() => {
       {
         type: 'sns',
         properties: {
-          snsTopicName: 'orderEvents'
+          snsTopicName: orderEvents
         }
       }
     ]
@@ -139,14 +145,18 @@ export default defineConfig(() => {
       {
         type: 'sns',
         properties: {
-          snsTopicName: 'orderEvents'
+          snsTopicName: orderEvents
         }
       }
     ]
   });
 
   return {
-    resources: { orderEvents, emailNotifier, analyticsProcessor }
+    resources: {
+      orderEvents,
+      emailNotifier,
+      analyticsProcessor
+    }
   };
 });
 ```
@@ -185,14 +195,17 @@ export default defineConfig(() => {
       {
         type: 'sns',
         properties: {
-          snsTopicName: 'notifications'
+          snsTopicName: notifications
         }
       }
     ]
   });
 
   return {
-    resources: { notifications, handler }
+    resources: {
+      notifications,
+      handler
+    }
   };
 });
 ```
@@ -243,7 +256,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notifications, api }
+    resources: {
+      notifications,
+      api
+    }
   };
 });
 ```

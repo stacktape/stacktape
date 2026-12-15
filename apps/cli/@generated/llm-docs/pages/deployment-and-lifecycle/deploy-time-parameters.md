@@ -24,7 +24,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -67,7 +71,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -92,7 +100,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -118,7 +130,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -143,7 +159,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -171,7 +191,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -200,7 +224,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -229,7 +257,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -257,7 +289,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { uploads, api } };
+  return {
+    resources: {
+      uploads,
+      api
+    }
+  };
 });
 ```
 

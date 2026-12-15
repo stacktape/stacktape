@@ -48,7 +48,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'apiGateway',
+        httpApiGatewayName: apiGateway,
         method: '*',
         path: '/{proxy+}'
       })
@@ -56,7 +56,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { apiGateway, api }
+    resources: {
+      apiGateway,
+      api
+    }
   };
 });
 ```
@@ -113,7 +116,7 @@ export default defineConfig(() => {
     }),
     events: [
       new ApplicationLoadBalancerIntegration({
-        loadBalancerName: 'alb',
+        loadBalancerName: alb,
         priority: 10,
         paths: ['/users', '/users/*'],
         methods: ['GET', 'POST', 'PUT']
@@ -122,7 +125,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { alb, usersApi }
+    resources: {
+      alb,
+      usersApi
+    }
   };
 });
 ```

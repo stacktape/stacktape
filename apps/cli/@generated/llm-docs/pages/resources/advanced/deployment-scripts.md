@@ -50,14 +50,17 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/migrate.ts'
     }),
-    connectTo: ['mainDatabase'],
+    connectTo: [mainDatabase],
     joinDefaultVpc: true,
     timeout: 120,
     memory: 512
   });
 
   return {
-    resources: { mainDatabase, runMigrations }
+    resources: {
+      mainDatabase,
+      runMigrations
+    }
   };
 });
 ```
@@ -113,7 +116,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cleanup }
+    resources: {
+      cleanup
+    }
   };
 });
 ```
@@ -148,7 +153,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { runMigrations }
+    resources: {
+      runMigrations
+    }
   };
 });
 ```
@@ -185,7 +192,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { seedData }
+    resources: {
+      seedData
+    }
   };
 });
 ```

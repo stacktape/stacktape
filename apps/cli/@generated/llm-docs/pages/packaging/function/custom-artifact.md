@@ -24,7 +24,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -68,7 +70,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -90,7 +94,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { fn }
+    resources: {
+      fn
+    }
   };
 });
 ```

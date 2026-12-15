@@ -33,7 +33,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -117,7 +119,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -147,7 +151,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { renderer }
+    resources: {
+      renderer
+    }
   };
 });
 ```
@@ -176,7 +182,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -207,7 +215,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```

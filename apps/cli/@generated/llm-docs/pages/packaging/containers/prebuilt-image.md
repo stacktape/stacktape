@@ -28,7 +28,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { webService }
+    resources: {
+      webService
+    }
   };
 });
 ```
@@ -68,7 +70,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -100,7 +104,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 ```
@@ -129,7 +135,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internal }
+    resources: {
+      internal
+    }
   };
 });
 ```
@@ -173,7 +181,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { app }
+    resources: {
+      app
+    }
   };
 });
 ```

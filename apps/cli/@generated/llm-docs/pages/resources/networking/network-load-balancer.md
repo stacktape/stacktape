@@ -46,7 +46,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tcpLb }
+    resources: {
+      tcpLb
+    }
   };
 });
 ```
@@ -76,7 +78,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mqttBroker }
+    resources: {
+      mqttBroker
+    }
   };
 });
 ```
@@ -101,7 +105,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { grpcLb }
+    resources: {
+      grpcLb
+    }
   };
 });
 ```
@@ -123,7 +129,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tcpLb }
+    resources: {
+      tcpLb
+    }
   };
 });
 ```
@@ -149,7 +157,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internalLb }
+    resources: {
+      internalLb
+    }
   };
 });
 ```
@@ -176,7 +186,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dbProxy }
+    resources: {
+      dbProxy
+    }
   };
 });
 ```

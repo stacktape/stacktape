@@ -44,7 +44,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -78,7 +80,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -122,13 +126,16 @@ export default defineConfig(() => {
 
   const orderQueue = new SqsQueue({
     redrivePolicy: {
-      targetSqsQueueName: 'deadLetterQueue',
+      targetSqsQueueName: deadLetterQueue,
       maxReceiveCount: 3
     }
   });
 
   return {
-    resources: { deadLetterQueue, orderQueue }
+    resources: {
+      deadLetterQueue,
+      orderQueue
+    }
   };
 });
 ```
@@ -147,11 +154,14 @@ export default defineConfig(() => {
   const apiFirewall = new WebAppFirewall({ scope: 'regional' });
 
   const loadBalancer = new ApplicationLoadBalancer({
-    useFirewall: 'apiFirewall'
+    useFirewall: apiFirewall
   });
 
   return {
-    resources: { apiFirewall, loadBalancer }
+    resources: {
+      apiFirewall,
+      loadBalancer
+    }
   };
 });
 ```
@@ -187,7 +197,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```

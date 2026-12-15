@@ -37,7 +37,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -87,7 +89,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -131,7 +135,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex, api }
+    resources: {
+      myConvex,
+      api
+    }
   };
 });
 ```
@@ -161,7 +168,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -205,7 +214,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -248,7 +259,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -284,7 +297,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -312,7 +327,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -339,7 +356,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -383,7 +402,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -430,7 +451,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```

@@ -54,7 +54,7 @@ export default defineConfig(({ stage }) => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'api',
+        httpApiGatewayName: api,
         method: 'GET',
         path: '/'
       })
@@ -62,7 +62,10 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { api, handler }
+    resources: {
+      api,
+      handler
+    }
   };
 });
 ```
@@ -122,7 +125,11 @@ export default defineConfig(({ cliArgs }) => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -137,7 +144,9 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, Bucket } from 'stacktape';
 export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => ({
-  resources: { uploads: new Bucket({}) }
+  resources: {
+    uploads: new Bucket({})
+  }
 }));
 ```
 
@@ -194,11 +203,72 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { database, usersHandler }
+    resources: {
+      database,
+      usersHandler
+    }
   };
 });
 ```
 
+
+### Writing idiomatic configs
+
+Four habits let your editor and the type checker catch mistakes before you deploy. Every example in these docs follows them.
+
+**Use a class for every option that has a `type`.** Packaging, database engines, triggers, alarm conditions, and routes all have one, so `{ type: 'sqs', properties: { ... } }` becomes `new SqsIntegration({ ... })`. The editor then completes the options of that type only.
+
+**Pass a resource itself, not its name.** Write `sqsQueueName: jobs` and `connectTo: [jobs]`, where `jobs` is the variable holding the queue. A misspelled variable or a resource of the wrong type is an error in your editor. A misspelled string isn't.
+
+**Read a resource's values from its variable.** `jobs.url` stands for the queue's URL, which AWS assigns during the deploy. It replaces `$ResourceParam('jobs', 'url')`.
+
+**Use `isProd` for what differs in production.** It comes from the `defineConfig` callback and works in plain conditions.
+
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  JsBundleLambdaPackaging,
+  LambdaFunction,
+  SqsIntegration,
+  SqsQueue
+} from 'stacktape';
+export default defineConfig(({ isProd }) => {
+  const jobs = new SqsQueue({});
+
+  const worker = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/worker.ts' }),
+    memory: isProd ? 1024 : 512,
+    events: [
+      new SqsIntegration({
+        sqsQueueName: jobs,
+        batchSize: 10
+      })
+    ]
+  });
+
+  const scheduler = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/scheduler.ts' }),
+    environment: { JOBS_URL: jobs.url },
+    connectTo: [jobs]
+  });
+
+  return {
+    resources: {
+      jobs,
+      worker,
+      scheduler
+    }
+  };
+});
+```
+
+
+A resource's name is its key in the returned `resources`, here `jobs`. Renaming the variable therefore renames the resource, and Stacktape would replace the deployed one. To rename only the variable, keep the key: `resources: { jobs: jobQueue }`.
+
+The YAML tab shows the same config in YAML, where resources are referenced by name. Your choice of tab applies to every example in the docs.
 
 ### Splitting config across files
 
@@ -209,12 +279,12 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
-const createDatabase = (stage: string) =>
+const createDatabase = (isProd: boolean) =>
   new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro'
       }
     }),
     credentials: {
@@ -222,9 +292,14 @@ const createDatabase = (stage: string) =>
     }
   });
 
-export default defineConfig(({ stage }) => {
-  const database = createDatabase(stage);
-  return { resources: { database } };
+export default defineConfig(({ isProd }) => {
+  const database = createDatabase(isProd);
+
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -241,7 +316,7 @@ Create `stacktape.yml` (or `stacktape.yaml`) in your project root. Each resource
 
 ### When YAML falls short
 
-YAML has no native conditionals, loops, or imports. You rely on [directives](/configuration/directives) for deploy-time values and [variables](/configuration/variables-and-reuse) for reuse. Once your config needs per-stage sizing or repeated resource patterns, switch to TypeScript.
+YAML has no loops, imports, or helper functions. You rely on [directives](/configuration/directives) for deploy-time values, including [`$IfProd()`](/configuration/directives#ifprod) for a different value in production, and on [variables](/configuration/variables-and-reuse) for reuse. Once your config repeats resource patterns or has more than two sizes, switch to TypeScript.
 
 ## Config file structure
 
@@ -294,7 +369,10 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```

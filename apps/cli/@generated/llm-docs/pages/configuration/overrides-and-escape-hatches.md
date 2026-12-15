@@ -77,7 +77,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -119,7 +123,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainTable } };
+  return {
+    resources: {
+      mainTable
+    }
+  };
 });
 ```
 
@@ -168,7 +176,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { db } };
+  return {
+    resources: {
+      db
+    }
+  };
 });
 ```
 
@@ -194,7 +206,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { uploads } };
+  return {
+    resources: {
+      uploads
+    }
+  };
 });
 ```
 
@@ -234,7 +250,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -265,7 +285,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -303,7 +327,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor },
+    resources: {
+      processor
+    },
     cloudformationResources: {
       AlertTopic: {
         Type: 'AWS::SNS::Topic',
@@ -380,7 +406,6 @@ import {
   defineConfig,
   LambdaFunction,
   AwsCdkConstruct,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -394,11 +419,16 @@ export default defineConfig(() => {
     entryfilePath: './cdk/monitoring.ts',
     exportName: 'MonitoringDashboard',
     constructProperties: {
-      functionName: $ResourceParam('api', 'name')
+      functionName: api.name
     }
   });
 
-  return { resources: { api, monitoring } };
+  return {
+    resources: {
+      api,
+      monitoring
+    }
+  };
 });
 ```
 

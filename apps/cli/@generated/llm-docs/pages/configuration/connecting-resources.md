@@ -45,7 +45,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myDatabase, uploads, api }
+    resources: {
+      myDatabase,
+      uploads,
+      api
+    }
   };
 });
 ```
@@ -86,7 +90,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/{proxy+}'
         }
@@ -94,7 +98,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/'
         }
@@ -103,7 +107,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { usersTable, apiGateway, api }
+    resources: {
+      usersTable,
+      apiGateway,
+      api
+    }
   };
 });
 ```
@@ -200,7 +208,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase, api }
+    resources: {
+      mainDatabase,
+      api
+    }
   };
 });
 ```
@@ -518,7 +529,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, reader }
+    resources: {
+      uploads,
+      reader
+    }
   };
 });
 ```
@@ -551,14 +565,17 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { myDatabase, bastion },
+    resources: {
+      myDatabase,
+      bastion
+    },
     scripts: {
       migrate: {
         type: 'local-script-with-bastion-tunneling',
         properties: {
-          bastionResource: 'bastion',
+          bastionResource: bastion,
           executeCommand: 'npx prisma migrate deploy',
-          connectTo: ['myDatabase']
+          connectTo: [myDatabase]
         }
       }
     }

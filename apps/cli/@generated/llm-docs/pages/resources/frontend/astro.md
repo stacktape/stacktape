@@ -29,7 +29,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { site }
+    resources: {
+      site
+    }
   };
 });
 ```
@@ -75,7 +77,11 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -100,7 +106,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -130,7 +140,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -154,10 +168,15 @@ export default defineConfig(() => {
   });
 
   const site = new AstroWeb({
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, site } };
+  return {
+    resources: {
+      firewall,
+      site
+    }
+  };
 });
 ```
 
@@ -176,11 +195,16 @@ export default defineConfig(() => {
   const mediaBucket = new Bucket({});
 
   const site = new AstroWeb({
-    connectTo: ['mediaBucket'],
+    connectTo: [mediaBucket],
     environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
   });
 
-  return { resources: { mediaBucket, site } };
+  return {
+    resources: {
+      mediaBucket,
+      site
+    }
+  };
 });
 ```
 
@@ -206,7 +230,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 

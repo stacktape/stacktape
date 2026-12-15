@@ -117,7 +117,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'myApi',
+        httpApiGatewayName: myApi,
         method: 'POST',
         path: '/orders'
       }),
@@ -128,7 +128,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi, processOrders }
+    resources: {
+      myApi,
+      processOrders
+    }
   };
 });
 ```

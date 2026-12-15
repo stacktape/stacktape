@@ -40,7 +40,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internalApi }
+    resources: {
+      internalApi
+    }
   };
 });
 ```
@@ -72,7 +74,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -99,7 +105,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -134,7 +144,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -168,7 +182,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -194,7 +212,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -229,7 +251,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -248,7 +274,6 @@ import {
   defineConfig,
   PrivateService,
   WebService,
-  $ResourceParam,
   Bucket,
   JsBundleImagePackaging
 } from 'stacktape';
@@ -268,10 +293,16 @@ export default defineConfig(() => {
       entryfilePath: './src/public-api.ts'
     }),
     resources: { cpu: 0.25, memory: 512 },
-    environment: { INTERNAL_API_ADDRESS: $ResourceParam('internalApi', 'address') }
+    environment: { INTERNAL_API_ADDRESS: internalApi.address }
   });
 
-  return { resources: { dataBucket, internalApi, publicApi } };
+  return {
+    resources: {
+      dataBucket,
+      internalApi,
+      publicApi
+    }
+  };
 });
 ```
 
@@ -303,7 +334,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -341,7 +376,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -378,7 +417,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 

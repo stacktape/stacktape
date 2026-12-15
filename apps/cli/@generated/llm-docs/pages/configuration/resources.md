@@ -31,7 +31,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, orderQueue, api }
+    resources: {
+      uploads,
+      orderQueue,
+      api
+    }
   };
 });
 ```
@@ -78,7 +82,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { invoiceBucket, processOrder }
+    resources: {
+      invoiceBucket,
+      processOrder
+    }
   };
 });
 ```
@@ -132,7 +139,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderQueue, worker }
+    resources: {
+      orderQueue,
+      worker
+    }
   };
 });
 ```

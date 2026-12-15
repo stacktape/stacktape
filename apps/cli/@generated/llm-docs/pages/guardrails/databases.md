@@ -62,7 +62,11 @@ export default defineConfig(() => {
     deletionProtection: true
   });
 
-  return { resources: { mainDatabase } };
+  return {
+    resources: {
+      mainDatabase
+    }
+  };
 });
 ```
 

@@ -48,7 +48,9 @@ export default defineConfig(() => {
   const myAlb = new ApplicationLoadBalancer({});
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -93,7 +95,7 @@ export default defineConfig(() => {
     }),
     events: [
       new ApplicationLoadBalancerIntegration({
-        loadBalancerName: 'myAlb',
+        loadBalancerName: myAlb,
         priority: 10,
         paths: ['/users', '/users/*']
       })
@@ -106,7 +108,7 @@ export default defineConfig(() => {
     }),
     events: [
       new ApplicationLoadBalancerIntegration({
-        loadBalancerName: 'myAlb',
+        loadBalancerName: myAlb,
         priority: 20,
         paths: ['/orders', '/orders/*']
       })
@@ -114,7 +116,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb, usersApi, ordersApi }
+    resources: {
+      myAlb,
+      usersApi,
+      ordersApi
+    }
   };
 });
 ```
@@ -154,7 +160,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -178,7 +186,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -205,7 +215,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -228,11 +240,14 @@ export default defineConfig(() => {
   });
 
   const myAlb = new ApplicationLoadBalancer({
-    useFirewall: 'apiFirewall'
+    useFirewall: apiFirewall
   });
 
   return {
-    resources: { apiFirewall, myAlb }
+    resources: {
+      apiFirewall,
+      myAlb
+    }
   };
 });
 ```
@@ -255,7 +270,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internalAlb }
+    resources: {
+      internalAlb
+    }
   };
 });
 ```
@@ -293,7 +310,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```

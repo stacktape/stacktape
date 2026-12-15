@@ -51,7 +51,11 @@ export default defineConfig(({ region }) => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

@@ -20,7 +20,9 @@ export default defineConfig(() => {
   const agentMemory = new AgentCoreMemory({});
 
   return {
-    resources: { agentMemory }
+    resources: {
+      agentMemory
+    }
   };
 });
 ```
@@ -52,7 +54,7 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useMemory: 'supportMemory',
+    useMemory: supportMemory,
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
       MEMORY_ID: "$ResourceParam('supportMemory', 'id')"
@@ -60,7 +62,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { supportMemory, supportAgent }
+    resources: {
+      supportMemory,
+      supportAgent
+    }
   };
 });
 ```
@@ -87,7 +92,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory }
+    resources: {
+      agentMemory
+    }
   };
 });
 ```
@@ -113,7 +120,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory }
+    resources: {
+      agentMemory
+    }
   };
 });
 ```
@@ -139,7 +148,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { secureMemory }
+    resources: {
+      secureMemory
+    }
   };
 });
 ```
@@ -169,12 +180,15 @@ export default defineConfig(() => {
     packaging: new JsBundleImagePackaging({
       entryfilePath: './src/agent.ts'
     }),
-    useMemory: 'chatMemory',
+    useMemory: chatMemory,
     environment: { MEMORY_ID: "$ResourceParam('chatMemory', 'id')" }
   });
 
   return {
-    resources: { chatMemory, chatAgent }
+    resources: {
+      chatMemory,
+      chatAgent
+    }
   };
 });
 ```

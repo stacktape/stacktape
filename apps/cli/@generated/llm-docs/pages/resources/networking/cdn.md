@@ -34,7 +34,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -60,7 +62,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { staticAssets }
+    resources: {
+      staticAssets
+    }
   };
 });
 ```
@@ -87,7 +91,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { frontend },
+    resources: {
+      frontend
+    },
     stackConfig: {
       outputs: [{ name: 'siteUrl', value: "$ResourceParam('frontend', 'cdnCanonicalUrl')" }]
     }
@@ -115,13 +121,13 @@ export default defineConfig(() => {
   const api = new HttpApiGateway({
     cdn: {
       enabled: true,
-      useFirewall: 'waf',
+      useFirewall: waf,
       routeRewrites: [
         {
           path: '/assets/*',
           routeTo: {
             type: 'bucket',
-            properties: { bucketName: 'assets' }
+            properties: { bucketName: assets }
           },
           cachingOptions: { defaultTTL: 86400 }
         }
@@ -130,7 +136,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assets, waf, api }
+    resources: {
+      assets,
+      waf,
+      api
+    }
   };
 });
 ```
@@ -162,7 +172,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -202,7 +214,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -230,7 +244,7 @@ export default defineConfig(() => {
           path: '/assets/*',
           routeTo: {
             type: 'bucket',
-            properties: { bucketName: 'assetsBucket' }
+            properties: { bucketName: assetsBucket }
           },
           cachingOptions: {
             defaultTTL: 86400
@@ -241,7 +255,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assetsBucket, myApi }
+    resources: {
+      assetsBucket,
+      myApi
+    }
   };
 });
 ```
@@ -289,7 +306,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -319,7 +338,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -366,14 +387,18 @@ export default defineConfig(() => {
     cdn: {
       enabled: true,
       edgeFunctions: {
-        onRequest: 'authAtEdge',
-        onResponse: 'securityHeaders'
+        onRequest: authAtEdge,
+        onResponse: securityHeaders
       }
     }
   });
 
   return {
-    resources: { authAtEdge, securityHeaders, myApi }
+    resources: {
+      authAtEdge,
+      securityHeaders,
+      myApi
+    }
   };
 });
 ```
@@ -405,7 +430,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -428,12 +455,15 @@ export default defineConfig(() => {
   const myApi = new HttpApiGateway({
     cdn: {
       enabled: true,
-      useFirewall: 'myFirewall'
+      useFirewall: myFirewall
     }
   });
 
   return {
-    resources: { myFirewall, myApi }
+    resources: {
+      myFirewall,
+      myApi
+    }
   };
 });
 ```
@@ -457,7 +487,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```

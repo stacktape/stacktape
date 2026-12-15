@@ -64,7 +64,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -95,7 +97,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { appDb }
+    resources: {
+      appDb
+    }
   };
 });
 ```
@@ -138,7 +142,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -164,7 +170,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tasks }
+    resources: {
+      tasks
+    }
   };
 });
 ```
@@ -218,7 +226,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```

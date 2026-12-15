@@ -31,7 +31,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -58,7 +60,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -84,7 +90,12 @@ export default defineConfig(() => {
     connectTo: [items]
   });
 
-  return { resources: { items, web } };
+  return {
+    resources: {
+      items,
+      web
+    }
+  };
 });
 ```
 
@@ -109,7 +120,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -139,7 +154,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -161,7 +180,11 @@ export default defineConfig(() => {
     warmServerInstances: 2
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -184,7 +207,11 @@ export default defineConfig(() => {
     useEdgeLambda: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -199,7 +226,11 @@ export default defineConfig(() => {
     streamingEnabled: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -224,10 +255,15 @@ export default defineConfig(() => {
   const web = new NextjsWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -268,7 +304,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 

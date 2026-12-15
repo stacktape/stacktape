@@ -77,7 +77,10 @@ export default defineConfig(() => {
       afterDeploy: [{ scriptName: 'migrate' }]
     },
     scripts: { build, migrate },
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```
@@ -122,7 +125,9 @@ export default defineConfig(() => {
       ]
     },
     scripts: { openBrowser, notifySlack },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -190,7 +195,10 @@ export default defineConfig(() => {
 
   return {
     scripts: { migrate, seed, setup },
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```
@@ -237,12 +245,16 @@ export default defineConfig(() => {
   const checkDb = new BastionScript({
     executeCommand: 'psql -c "SELECT count(*) FROM users;"',
     connectTo: [database],
-    bastionResource: 'bastion'
+    bastionResource: bastion
   });
 
   return {
     scripts: { checkDb },
-    resources: { database, bastion, api }
+    resources: {
+      database,
+      bastion,
+      api
+    }
   };
 });
 ```
@@ -289,12 +301,16 @@ export default defineConfig(() => {
   const migrate = new LocalScriptWithBastionTunneling({
     executeCommand: 'npx prisma migrate deploy',
     connectTo: [database],
-    bastionResource: 'bastion'
+    bastionResource: bastion
   });
 
   return {
     scripts: { migrate },
-    resources: { database, bastion, api }
+    resources: {
+      database,
+      bastion,
+      api
+    }
   };
 });
 ```
@@ -322,7 +338,6 @@ import {
   DeploymentScript,
   LambdaFunction,
   $Secret,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -341,7 +356,7 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/migrate.ts'
     }),
-    environment: { DATABASE_URL: $ResourceParam('database', 'connectionString') },
+    environment: { DATABASE_URL: database.connectionString },
     joinDefaultVpc: true,
     timeout: 120,
     memory: 512
@@ -355,7 +370,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { database, migrate, api }
+    resources: {
+      database,
+      migrate,
+      api
+    }
   };
 });
 ```
@@ -400,7 +419,6 @@ import {
   defineConfig,
   DeploymentScript,
   Bucket,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -411,15 +429,18 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/cleanup.ts'
     }),
-    connectTo: ['uploads'],
+    connectTo: [uploads],
     parameters: {
-      bucketName: $ResourceParam('uploads', 'name')
+      bucketName: uploads.name
     },
     timeout: 300
   });
 
   return {
-    resources: { uploads, cleanup }
+    resources: {
+      uploads,
+      cleanup
+    }
   };
 });
 ```
@@ -500,7 +521,9 @@ export default defineConfig(() => {
       beforeDeploy: [{ scriptName: 'build' }]
     },
     scripts: { build },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -535,7 +558,7 @@ export default defineConfig(() => {
 
   const seedData = new LocalScript({
     executeScript: './scripts/seed.ts',
-    assumeRoleOfResource: 'api'
+    assumeRoleOfResource: api
   });
 
   return {
@@ -543,7 +566,10 @@ export default defineConfig(() => {
       afterDeploy: [{ scriptName: 'seedData' }]
     },
     scripts: { seedData },
-    resources: { table, api }
+    resources: {
+      table,
+      api
+    }
   };
 });
 ```

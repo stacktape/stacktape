@@ -15,44 +15,23 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
 
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
     resources: { cpu: 0.25, memory: 512 }
   });
+
   return {
     stackConfig: {
-      sleep:
-        stage === 'staging'
-          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
-          : undefined
+      sleep: {
+        awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' }
+      }
     },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
-```
-
-
-Example (YAML):
-
-```yaml
-stackConfig:
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
 ```
 
 

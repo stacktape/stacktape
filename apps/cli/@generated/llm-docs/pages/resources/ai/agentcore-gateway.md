@@ -40,7 +40,7 @@ export default defineConfig(() => {
       {
         name: 'orderLookup',
         description: 'Look up customer orders by ID',
-        function: 'orderLookupFn',
+        function: orderLookupFn,
         toolSchema: [
           {
             name: 'lookupOrder',
@@ -59,7 +59,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderLookupFn, toolGateway }
+    resources: {
+      orderLookupFn,
+      toolGateway
+    }
   };
 });
 ```
@@ -110,7 +113,7 @@ export default defineConfig(() => {
       {
         name: 'orders',
         description: 'Order management operations',
-        function: 'orderFn',
+        function: orderFn,
         toolSchema: [
           {
             name: 'getOrder',
@@ -147,7 +150,7 @@ export default defineConfig(() => {
       {
         name: 'inventory',
         description: 'Check product stock levels',
-        function: 'inventoryFn',
+        function: inventoryFn,
         toolSchema: [
           {
             name: 'checkStock',
@@ -165,7 +168,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderFn, inventoryFn, toolGateway }
+    resources: {
+      orderFn,
+      inventoryFn,
+      toolGateway
+    }
   };
 });
 ```
@@ -212,7 +219,7 @@ export default defineConfig(() => {
       {
         name: 'customerProfile',
         description: "Looks up a customer's support tier and account status",
-        function: 'getCustomerProfile',
+        function: getCustomerProfile,
         toolSchema: [
           {
             name: 'get_customer_profile',
@@ -230,7 +237,7 @@ export default defineConfig(() => {
       {
         name: 'supportTicket',
         description: 'Creates a support ticket for follow-up',
-        function: 'createSupportTicket',
+        function: createSupportTicket,
         toolSchema: [
           {
             name: 'create_support_ticket',
@@ -253,7 +260,7 @@ export default defineConfig(() => {
   const supportAgent = new AgentCoreRuntime({
     description: 'Customer support agent with governed business tools',
     packaging: new DockerfilePackaging({ buildContextPath: './agent' }),
-    useGateway: 'supportGateway',
+    useGateway: supportGateway,
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
       AGENT_NAME: 'customer-support',
@@ -262,7 +269,12 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { getCustomerProfile, createSupportTicket, supportGateway, supportAgent }
+    resources: {
+      getCustomerProfile,
+      createSupportTicket,
+      supportGateway,
+      supportAgent
+    }
   };
 });
 ```
@@ -312,7 +324,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { toolGateway }
+    resources: {
+      toolGateway
+    }
   };
 });
 ```
@@ -346,12 +360,15 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'MCP',
-    useGateway: 'toolGateway',
+    useGateway: toolGateway,
     environment: { GATEWAY_URL: "$ResourceParam('toolGateway', 'url')" }
   });
 
   return {
-    resources: { toolGateway, agentRuntime }
+    resources: {
+      toolGateway,
+      agentRuntime
+    }
   };
 });
 ```
@@ -383,7 +400,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { toolGateway }
+    resources: {
+      toolGateway
+    }
   };
 });
 ```

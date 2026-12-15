@@ -33,7 +33,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -58,7 +60,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -105,7 +109,7 @@ export default defineConfig(() => {
     connectTo: [auth],
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'gateway',
+        httpApiGatewayName: gateway,
         method: '*',
         path: '/{proxy+}'
       })
@@ -113,7 +117,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth, gateway, api }
+    resources: {
+      auth,
+      gateway,
+      api
+    }
   };
 });
 ```
@@ -160,13 +168,13 @@ export default defineConfig(() => {
     connectTo: [auth],
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'gateway',
+        httpApiGatewayName: gateway,
         method: 'GET',
         path: '/me',
         authorizer: {
           type: 'cognito',
           properties: {
-            userPoolName: 'auth'
+            userPoolName: auth
           }
         }
       })
@@ -174,7 +182,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth, gateway, api }
+    resources: {
+      auth,
+      gateway,
+      api
+    }
   };
 });
 ```
@@ -232,7 +244,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -284,7 +298,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { createProfile, auth }
+    resources: {
+      createProfile,
+      auth
+    }
   };
 });
 ```
@@ -315,7 +332,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -342,7 +361,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -373,7 +394,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -411,7 +434,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -457,7 +482,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -515,7 +542,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -540,14 +569,17 @@ export default defineConfig(() => {
 
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
-    useFirewall: 'firewall',
+    useFirewall: firewall,
     overrides: {
       AuthWebAclAssociation: { ResourceArn: "$ResourceParam('auth', 'arn')" }
     }
   });
 
   return {
-    resources: { firewall, auth }
+    resources: {
+      firewall,
+      auth
+    }
   };
 });
 ```

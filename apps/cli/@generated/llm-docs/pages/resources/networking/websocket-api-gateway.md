@@ -66,7 +66,13 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { realtime, connections, messages } };
+  return {
+    resources: {
+      realtime,
+      connections,
+      messages
+    }
+  };
 });
 ```
 

@@ -34,7 +34,6 @@ import {
   RelationalDatabase,
   RdsEnginePostgres,
   $Secret,
-  $ResourceParam,
   $Stage,
   $Region,
   JsBundleLambdaPackaging
@@ -53,14 +52,19 @@ export default defineConfig(({ stage }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
     environment: {
-      DB_CONNECTION_STRING: $ResourceParam('database', 'connectionString'),
+      DB_CONNECTION_STRING: database.connectionString,
       STAGE: $Stage(),
       REGION: $Region()
     },
     connectTo: [database]
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -82,12 +86,52 @@ export default defineConfig(() => {
     environment: { STAGE: $Stage() }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
 
 In TypeScript, `stage` is also passed to the `defineConfig(({ stage }) => ...)` callback, so you can use it in a template literal to build a hostname such as `dev-api.example.com`.
+
+### $IsProd()
+
+Returns `true` when you deploy to production, otherwise `false`. The stage name decides: `prod`, `production`, `prd`, and `live` count as production, alone or as a part of the name such as `prod-eu`. Names such as `pre-prod` and `prod-test` don't. In YAML, a fixed `stackConfig.stageType` decides instead when you set it.
+
+In TypeScript, use `isProd` from the `defineConfig` callback:
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
+export default defineConfig(({ isProd }) => {
+  const database = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password') },
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: {
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProd
+      }
+    })
+  });
+
+  return {
+    resources: {
+      database
+    }
+  };
+});
+```
+
+
+### $IfProd()
+
+`$IfProd(production, otherwise)` returns the first value in production and the second one everywhere else. The values can be strings, numbers, booleans, or other directives. The YAML tab above uses it for `instanceSize`. In TypeScript, write `isProd ? production : otherwise`.
 
 ### $Region()
 
@@ -109,7 +153,11 @@ export default defineConfig(() => {
     environment: { DEPLOY_REGION: $Region() }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -142,23 +190,20 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-import { readFileSync } from 'fs';
 export default defineConfig(() => {
-  const envVars: Record<string, string> = {};
-  readFileSync('.env', 'utf-8')
-    .split('\n')
-    .filter(line => line.includes('='))
-    .forEach(line => {
-      const [name, ...rest] = line.split('=');
-      envVars[name.trim()] = rest.join('=').trim();
-    });
-
   const handler = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
-    environment: envVars
+    environment: {
+      API_URL: "$File('.env').API_URL",
+      FEATURE_FLAGS: "$File('./config/flags.json').enabled"
+    }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -199,7 +244,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -262,7 +311,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { database } };
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -296,7 +349,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -334,7 +391,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -353,7 +414,6 @@ import {
   defineConfig,
   HttpApiGateway,
   LambdaFunction,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -361,10 +421,15 @@ export default defineConfig(() => {
 
   const handler = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
-    environment: { API_URL: $ResourceParam('api', 'url') }
+    environment: { API_URL: api.url }
   });
 
-  return { resources: { api, handler } };
+  return {
+    resources: {
+      api,
+      handler
+    }
+  };
 });
 ```
 
@@ -394,7 +459,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { handler },
+    resources: {
+      handler
+    },
     cloudformationResources: {
       mySnsTopic: {
         Type: 'AWS::SNS::Topic',
@@ -423,7 +490,6 @@ import {
   RdsEnginePostgres,
   $Secret,
   $CfFormat,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -442,14 +508,19 @@ export default defineConfig(() => {
     environment: {
       JDBC_URL: $CfFormat(
         'jdbc:postgresql://{}:{}/{}',
-        $ResourceParam('database', 'host'),
-        $ResourceParam('database', 'port'),
-        $ResourceParam('database', 'dbName')
+        database.host,
+        database.port,
+        database.dbName
       )
     }
   });
 
-  return { resources: { database, handler } };
+  return {
+    resources: {
+      database,
+      handler
+    }
+  };
 });
 ```
 
@@ -476,7 +547,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -522,7 +597,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -532,6 +611,8 @@ export default defineConfig(() => {
 | Directive | Category | Arguments | Description |
 |-----------|----------|-----------|-------------|
 | `$Stage()` | Local | None | Current stage name |
+| `$IsProd()` | Local | None | `true` in production, otherwise `false` |
+| `$IfProd()` | Local | `(production, otherwise)` | One value in production, another everywhere else |
 | `$Region()` | Local | None | AWS region |
 | `$Profile()` | Local | None | AWS profile name |
 | `$AwsAccountId()` | Local | None | Target AWS account ID |
@@ -556,6 +637,7 @@ export default defineConfig(() => {
 |------|--------------|
 | Pass a database URL or bucket name to your code | Use [`connectTo`](/configuration/connecting-resources) (grants IAM or security group access and injects `STP_*` variables) |
 | Compose strings from stage or region | TypeScript: template literals. YAML: `$Format()` |
+| Use a different value in production | TypeScript: `isProd`. YAML: `$IfProd()` |
 | Share values across resources | TypeScript: variables. YAML: `variables` + `$Var()` |
 | Read config from a file | TypeScript: `import` or `readFileSync`. YAML: `$File()` |
 | Reference a secret credential | `$Secret()` |

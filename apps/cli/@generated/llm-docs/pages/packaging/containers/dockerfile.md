@@ -31,7 +31,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -68,7 +72,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -107,7 +115,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -157,7 +169,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -233,7 +249,12 @@ export default defineConfig(() => {
     connectTo: [outputBucket]
   });
 
-  return { resources: { outputBucket, processor } };
+  return {
+    resources: {
+      outputBucket,
+      processor
+    }
+  };
 });
 ```
 
@@ -268,7 +289,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 

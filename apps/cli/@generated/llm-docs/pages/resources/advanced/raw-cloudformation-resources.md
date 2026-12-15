@@ -35,7 +35,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { emailSender },
+    resources: {
+      emailSender
+    },
     cloudformationResources: {
       sesEmailIdentity: {
         Type: 'AWS::SES::EmailIdentity',
@@ -68,7 +70,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     cloudformationResources: {
       appConfig: {
         Type: 'AWS::SSM::Parameter',
@@ -111,7 +115,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notificationHandler },
+    resources: {
+      notificationHandler
+    },
     cloudformationResources: {
       alertTopic: {
         Type: 'AWS::SNS::Topic',
@@ -168,7 +174,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor },
+    resources: {
+      processor
+    },
     cloudformationResources: {
       customDeadLetterQueue: {
         Type: 'AWS::SQS::Queue',

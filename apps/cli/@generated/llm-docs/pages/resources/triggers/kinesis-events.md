@@ -42,14 +42,17 @@ export default defineConfig(() => {
     }),
     events: [
       new KinesisIntegration({
-        kinesisStreamName: 'clickStream',
+        kinesisStreamName: clickStream,
         startingPosition: 'LATEST'
       })
     ]
   });
 
   return {
-    resources: { clickStream, processor }
+    resources: {
+      clickStream,
+      processor
+    }
   };
 });
 ```
@@ -108,7 +111,7 @@ export default defineConfig(() => {
     }),
     events: [
       new KinesisIntegration({
-        kinesisStreamName: 'telemetry',
+        kinesisStreamName: telemetry,
         autoCreateConsumer: true,
         batchSize: 500,
         maxBatchWindowSeconds: 30
@@ -117,7 +120,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { telemetry, aggregator }
+    resources: {
+      telemetry,
+      aggregator
+    }
   };
 });
 ```

@@ -33,7 +33,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -96,7 +98,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -139,7 +143,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -170,7 +176,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { imageService }
+    resources: {
+      imageService
+    }
   };
 });
 ```
@@ -199,7 +207,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -230,7 +240,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 ```

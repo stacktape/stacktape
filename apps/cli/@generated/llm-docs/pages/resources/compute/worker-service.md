@@ -39,7 +39,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 ```
@@ -71,7 +73,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -107,7 +113,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -151,7 +161,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -202,7 +216,13 @@ export default defineConfig(() => {
     connectTo: [jobsQueue, mainDatabase]
   });
 
-  return { resources: { jobsQueue, mainDatabase, worker } };
+  return {
+    resources: {
+      jobsQueue,
+      mainDatabase,
+      worker
+    }
+  };
 });
 ```
 
@@ -232,7 +252,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -259,7 +283,11 @@ export default defineConfig(() => {
     stopTimeout: 60
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -304,7 +332,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -335,7 +367,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'sharedData',
+          efsFilesystemName: sharedData,
           mountPath: '/mnt/shared',
           rootDirectory: '/workers'
         }
@@ -343,7 +375,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { sharedData, worker } };
+  return {
+    resources: {
+      sharedData,
+      worker
+    }
+  };
 });
 ```
 
@@ -367,7 +404,11 @@ export default defineConfig(() => {
     usePrivateSubnetsWithNAT: true
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -403,7 +444,11 @@ export default defineConfig(() => {
     enableRemoteSessions: true
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 

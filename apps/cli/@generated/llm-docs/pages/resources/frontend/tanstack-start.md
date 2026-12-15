@@ -30,7 +30,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -53,7 +55,11 @@ export default defineConfig(() => {
     buildCommand: 'pnpm --filter web build'
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -79,7 +85,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -112,13 +122,18 @@ export default defineConfig(() => {
 
   const web = new TanStackWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase'],
+    connectTo: [mainDatabase],
     serverLambda: {
       joinDefaultVpc: true
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
@@ -138,7 +153,11 @@ export default defineConfig(() => {
     environment: { APP_ENV: 'production', API_KEY: "$Secret('api', 'key')" }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -167,7 +186,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -192,10 +215,15 @@ export default defineConfig(() => {
   const web = new TanStackWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 

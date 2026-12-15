@@ -27,7 +27,6 @@ import {
   Bucket,
   LambdaFunction,
   S3Integration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -42,7 +41,7 @@ export default defineConfig(() => {
     connectTo: [imagesBucket],
     events: [
       new S3Integration({
-        bucketArn: $ResourceParam('imagesBucket', 'arn'),
+        bucketArn: imagesBucket.arn,
         s3EventType: 's3:ObjectCreated:*',
         filterRule: {
           prefix: 'uploads/'
@@ -52,7 +51,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { imagesBucket, processImage }
+    resources: {
+      imagesBucket,
+      processImage
+    }
   };
 });
 ```
@@ -97,7 +99,6 @@ import {
   Bucket,
   LambdaFunction,
   S3Integration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -112,7 +113,7 @@ export default defineConfig(() => {
     connectTo: [dataBucket],
     events: [
       new S3Integration({
-        bucketArn: $ResourceParam('dataBucket', 'arn'),
+        bucketArn: dataBucket.arn,
         s3EventType: 's3:ObjectCreated:*',
         filterRule: {
           prefix: 'imports/',
@@ -123,7 +124,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataBucket, csvProcessor }
+    resources: {
+      dataBucket,
+      csvProcessor
+    }
   };
 });
 ```

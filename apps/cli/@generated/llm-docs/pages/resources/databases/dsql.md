@@ -15,7 +15,11 @@ import { defineConfig, DsqlDatabase } from 'stacktape';
 export default defineConfig(() => {
   const database = new DsqlDatabase({});
 
-  return { resources: { database } };
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -67,7 +71,12 @@ export default defineConfig(() => {
     connectTo: [database]
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 

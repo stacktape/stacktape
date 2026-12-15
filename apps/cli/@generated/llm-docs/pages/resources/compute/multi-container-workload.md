@@ -48,7 +48,7 @@ export default defineConfig(() => {
           {
             type: 'http-api-gateway',
             properties: {
-              httpApiGatewayName: 'apiGateway',
+              httpApiGatewayName: apiGateway,
               containerPort: 3000,
               method: '*',
               path: '/{proxy+}'
@@ -76,7 +76,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { apiGateway, workload }
+    resources: {
+      apiGateway,
+      workload
+    }
   };
 });
 ```
@@ -128,7 +131,7 @@ export default defineConfig(() => {
           {
             type: 'http-api-gateway',
             properties: {
-              httpApiGatewayName: 'apiGateway',
+              httpApiGatewayName: apiGateway,
               containerPort: 3000,
               method: '*',
               path: '/{proxy+}'
@@ -140,7 +143,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { apiGateway, workload } };
+  return {
+    resources: {
+      apiGateway,
+      workload
+    }
+  };
 });
 ```
 
@@ -186,7 +194,7 @@ export default defineConfig(() => {
           {
             type: 'http-api-gateway',
             properties: {
-              httpApiGatewayName: 'apiGateway',
+              httpApiGatewayName: apiGateway,
               containerPort: 3000,
               method: '*',
               path: '/{proxy+}'
@@ -198,7 +206,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { apiGateway, workload } };
+  return {
+    resources: {
+      apiGateway,
+      workload
+    }
+  };
 });
 ```
 
@@ -230,7 +243,7 @@ export default defineConfig(() => {
           {
             type: 'application-load-balancer',
             properties: {
-              loadBalancerName: 'alb',
+              loadBalancerName: alb,
               containerPort: 3000,
               priority: 10,
               paths: ['/*']
@@ -247,7 +260,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { alb, workload } };
+  return {
+    resources: {
+      alb,
+      workload
+    }
+  };
 });
 ```
 
@@ -283,7 +301,7 @@ export default defineConfig(() => {
           {
             type: 'network-load-balancer',
             properties: {
-              loadBalancerName: 'nlb',
+              loadBalancerName: nlb,
               listenerPort: 8883,
               containerPort: 1883
             }
@@ -294,7 +312,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { nlb, workload } };
+  return {
+    resources: {
+      nlb,
+      workload
+    }
+  };
 });
 ```
 
@@ -331,7 +354,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -373,7 +400,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -402,7 +433,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -447,7 +482,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -499,7 +538,13 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { myDatabase, myBucket, workload } };
+  return {
+    resources: {
+      myDatabase,
+      myBucket,
+      workload
+    }
+  };
 });
 ```
 
@@ -537,7 +582,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -569,7 +618,7 @@ export default defineConfig(() => {
           {
             type: 'efs',
             properties: {
-              efsFilesystemName: 'uploads',
+              efsFilesystemName: uploads,
               mountPath: '/data/uploads',
               rootDirectory: '/uploads'
             }
@@ -580,7 +629,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { uploads, workload } };
+  return {
+    resources: {
+      uploads,
+      workload
+    }
+  };
 });
 ```
 
@@ -620,7 +674,7 @@ export default defineConfig(() => {
           {
             type: 'application-load-balancer',
             properties: {
-              loadBalancerName: 'alb',
+              loadBalancerName: alb,
               containerPort: 3000,
               priority: 10,
               paths: ['/*']
@@ -635,7 +689,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { alb, workload } };
+  return {
+    resources: {
+      alb,
+      workload
+    }
+  };
 });
 ```
 

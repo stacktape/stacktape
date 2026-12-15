@@ -79,7 +79,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     deploymentConfig: {
       previousVersionsToKeep: 20
     }

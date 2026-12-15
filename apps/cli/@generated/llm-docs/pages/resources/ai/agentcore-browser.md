@@ -31,12 +31,15 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useBrowser: 'browser',
+    useBrowser: browser,
     endpoints: [{ name: 'default' }]
   });
 
   return {
-    resources: { browser, agent }
+    resources: {
+      browser,
+      agent
+    }
   };
 });
 ```
@@ -68,7 +71,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { recordingsBucket, browser }
+    resources: {
+      recordingsBucket,
+      browser
+    }
   };
 });
 ```
@@ -106,8 +112,8 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useMemory: 'researchMemory',
-    useBrowser: 'researchBrowser',
+    useMemory: researchMemory,
+    useBrowser: researchBrowser,
     endpoints: [{ name: 'production', description: 'Main research assistant endpoint.' }],
     lifecycle: {
       idleTimeoutSeconds: 3600,

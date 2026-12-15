@@ -90,7 +90,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bot }
+    resources: {
+      bot
+    }
   };
 });
 ```
@@ -145,7 +147,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase, api }
+    resources: {
+      mainDatabase,
+      api
+    }
   };
 });
 ```
@@ -192,7 +197,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -358,7 +367,11 @@ export default defineConfig(({ stage }) => {
     secrets: [{ name: 'STRIPE_KEY', valueFrom: $Secret(`${stage}-stripe-key`) }]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

@@ -33,11 +33,17 @@ export default defineConfig(() => {
     events: [
       {
         type: 'http-api-gateway',
-        properties: { httpApiGatewayName: 'apiGateway', method: 'POST', path: '/accounts/{accountId}/report' }
+        properties: { httpApiGatewayName: apiGateway, method: 'POST', path: '/accounts/{accountId}/report' }
       }
     ]
   });
-  return { resources: { apiGateway, report, api } };
+  return {
+    resources: {
+      apiGateway,
+      report,
+      api
+    }
+  };
 });
 ```
 
@@ -93,7 +99,11 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/nightly-sync.ts' }),
     events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
   });
-  return { resources: { nightlySync } };
+  return {
+    resources: {
+      nightlySync
+    }
+  };
 });
 ```
 

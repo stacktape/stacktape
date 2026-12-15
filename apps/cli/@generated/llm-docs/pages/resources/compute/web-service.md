@@ -46,7 +46,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -86,7 +88,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -118,7 +124,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { broker } };
+  return {
+    resources: {
+      broker
+    }
+  };
 });
 ```
 
@@ -148,7 +158,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -182,7 +196,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -203,7 +221,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -232,18 +254,22 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
 
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
     resources: {
       cpu: 0.5,
       memory: 1024,
-      useSpotInstances: stage === 'dev' || stage === 'staging' ? true : { onDemandInstances: 1 }
+      useSpotInstances: { onDemandInstances: 1 }
     },
     scaling: { minInstances: 2, maxInstances: 4 }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -285,7 +311,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -330,7 +360,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -367,7 +399,13 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { myDatabase, uploadsBucket, api } };
+  return {
+    resources: {
+      myDatabase,
+      uploadsBucket,
+      api
+    }
+  };
 });
 ```
 
@@ -495,7 +533,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -529,7 +571,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'uploads',
+          efsFilesystemName: uploads,
           mountPath: '/data/uploads',
           rootDirectory: '/uploads'
         }
@@ -537,7 +579,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { uploads, api } };
+  return {
+    resources: {
+      uploads,
+      api
+    }
+  };
 });
 ```
 
@@ -562,7 +609,11 @@ export default defineConfig(() => {
     deployment: { strategy: 'Linear10PercentEvery3Minutes' }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -587,7 +638,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     stackConfig: { nat: 'ha-ec2' }
   };
 });
@@ -628,7 +681,11 @@ export default defineConfig(() => {
     enableRemoteSessions: true
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

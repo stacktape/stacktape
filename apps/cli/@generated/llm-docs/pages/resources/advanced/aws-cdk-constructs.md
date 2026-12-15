@@ -39,7 +39,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notifications }
+    resources: {
+      notifications
+    }
   };
 });
 ```
@@ -88,7 +90,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -136,7 +140,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataBucket, pipeline }
+    resources: {
+      dataBucket,
+      pipeline
+    }
   };
 });
 ```

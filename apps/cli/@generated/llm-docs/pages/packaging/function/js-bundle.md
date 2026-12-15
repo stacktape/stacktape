@@ -23,7 +23,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -60,7 +62,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processOrder }
+    resources: {
+      processOrder
+    }
   };
 });
 ```
@@ -95,7 +99,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { emailSender }
+    resources: {
+      emailSender
+    }
   };
 });
 ```
@@ -129,7 +135,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```

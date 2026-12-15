@@ -54,7 +54,7 @@ export default defineConfig(({ stage }) => ({
 
 ## Stage-aware configuration
 
-The `defineConfig` callback receives `stage`, `region`, `projectName`, `command`, `awsProfile`, `cliArgs`, and `user`. Branch on `stage` with plain TypeScript conditionals, lookup objects, or helper functions. (In YAML configs or directive strings, use [`$Stage()`](/configuration/directives).)
+In TypeScript, the `defineConfig` callback receives `stage` and `isProd`. `isProd` is `true` when the stage name counts as production. In YAML, use [`$Stage()`](/configuration/directives#stage), [`$IsProd()`](/configuration/directives#isprod), and [`$IfProd(production, otherwise)`](/configuration/directives#ifprod).
 
 
 Example (TypeScript):
@@ -68,15 +68,13 @@ import {
   $Secret,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
-  const isProduction = stage === 'production';
-
+export default defineConfig(({ stage, isProd }) => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: isProduction ? 'db.t4g.medium' : 'db.t4g.micro',
-        multiAz: isProduction
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProd
       }
     }),
     credentials: {
@@ -88,15 +86,20 @@ export default defineConfig(({ stage }) => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
-    memory: isProduction ? 1024 : 256,
-    timeout: isProduction ? 30 : 10,
+    memory: isProd ? 1024 : 256,
+    timeout: isProd ? 30 : 10,
     environment: {
-      LOG_LEVEL: isProduction ? 'warn' : 'debug'
+      LOG_LEVEL: isProd ? 'warn' : 'debug'
     },
     connectTo: [database]
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -150,7 +153,12 @@ export default defineConfig(({ stage }) => {
     connectTo: [database]
   });
 
-  return { resources: { database, app } };
+  return {
+    resources: {
+      database,
+      app
+    }
+  };
 });
 ```
 
@@ -176,31 +184,32 @@ import {
   $Secret,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
-  const resources: Record<string, any> = {};
-
-  resources.api = new LambdaFunction({
+export default defineConfig(({ stage, isProd }) => {
+  const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
     memory: 512
   });
 
-  if (!stage.startsWith('pr-')) {
-    resources.database = new RelationalDatabase({
-      engine: new RdsEnginePostgres({
-        version: '16',
-        primaryInstance: { instanceSize: 'db.t4g.micro' }
-      }),
-      credentials: {
-        masterUserPassword: $Secret('db-password-' + stage)
-      }
-    });
-  }
+  const database = new RelationalDatabase({
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: { instanceSize: 'db.t4g.micro' }
+    }),
+    credentials: {
+      masterUserPassword: $Secret('db-password-' + stage)
+    }
+  });
 
-  if (stage === 'production') {
-    resources.firewall = new WebAppFirewall({ scope: 'regional' });
-  }
+  const firewall = new WebAppFirewall({ scope: 'regional' });
+  const isPreview = stage.startsWith('pr-');
 
-  return { resources };
+  return {
+    resources: {
+      api,
+      ...(!isPreview && { database }),
+      ...(isProd && { firewall })
+    }
+  };
 });
 ```
 
@@ -231,7 +240,11 @@ export default defineConfig(({ stage }) => {
     }
   });
 
-  return { resources: { database } };
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -245,15 +258,16 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, HttpApiGateway } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(({ stage, isProd }) => {
   const gateway = new HttpApiGateway({
-    customDomains:
-      stage === 'production'
-        ? [{ domainName: 'api.example.com' }]
-        : [{ domainName: stage + '.api.example.com' }]
+    customDomains: [{ domainName: isProd ? 'api.example.com' : stage + '.api.example.com' }]
   });
 
-  return { resources: { gateway } };
+  return {
+    resources: {
+      gateway
+    }
+  };
 });
 ```
 
@@ -288,7 +302,7 @@ Deploy `shared-infra` first:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres, $ResourceParam, $Secret } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig({ projectName: 'shared-infra' }, ({ stage }) => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
@@ -301,9 +315,11 @@ export default defineConfig({ projectName: 'shared-infra' }, ({ stage }) => {
   });
 
   return {
-    resources: { database },
+    resources: {
+      database
+    },
     stackConfig: {
-      outputs: [{ name: 'DatabaseHost', value: $ResourceParam('database', 'host'), export: true }]
+      outputs: [{ name: 'DatabaseHost', value: database.host, export: true }]
     }
   };
 });
@@ -332,7 +348,11 @@ export default defineConfig(({ stage }) => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

@@ -41,7 +41,7 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           source: ['my-app.orders'],
           'detail-type': ['OrderPlaced']
@@ -51,7 +51,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderProcessor }
+    resources: {
+      orderBus,
+      orderProcessor
+    }
   };
 });
 ```
@@ -106,7 +109,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { ec2Monitor }
+    resources: {
+      ec2Monitor
+    }
   };
 });
 ```
@@ -143,7 +148,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { crossAccountHandler }
+    resources: {
+      crossAccountHandler
+    }
   };
 });
 ```
@@ -190,7 +197,7 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           'detail-type': ['OrderPlaced'],
           detail: {
@@ -203,7 +210,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, highValueHandler }
+    resources: {
+      orderBus,
+      highValueHandler
+    }
   };
 });
 ```
@@ -241,7 +251,7 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           'detail-type': ['OrderPlaced']
         },
@@ -259,7 +269,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, notifier }
+    resources: {
+      orderBus,
+      notifier
+    }
   };
 });
 ```
@@ -293,19 +306,23 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           'detail-type': ['OrderPlaced']
         },
         onDeliveryFailure: {
-          sqsQueueName: 'dlq'
+          sqsQueueName: dlq
         }
       })
     ]
   });
 
   return {
-    resources: { orderBus, dlq, orderProcessor }
+    resources: {
+      orderBus,
+      dlq,
+      orderProcessor
+    }
   };
 });
 ```

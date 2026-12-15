@@ -524,9 +524,12 @@ import {
   LambdaFunction,
   DynamoDbTable,
   HttpApiGateway,
+  HttpApiIntegration,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const apiGw = new HttpApiGateway({});
+
   const notesTable = new DynamoDbTable({
     primaryKey: { partitionKey: { name: 'noteId', type: 'string' } }
   });
@@ -537,17 +540,16 @@ export default defineConfig(() => {
     }),
     connectTo: [notesTable],
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: { httpApiGatewayName: 'apiGw', path: '/{proxy+}', method: '*' }
-      }
+      new HttpApiIntegration({ httpApiGatewayName: apiGw, path: '/{proxy+}', method: '*' })
     ]
   });
 
-  const apiGw = new HttpApiGateway({});
-
   return {
-    resources: { notesTable, api, apiGw }
+    resources: {
+      notesTable,
+      api,
+      apiGw
+    }
   };
 });
 ```

@@ -37,7 +37,9 @@ export default defineConfig(() => {
   const sharedStorage = new EfsFilesystem({});
 
   return {
-    resources: { sharedStorage }
+    resources: {
+      sharedStorage
+    }
   };
 });
 ```
@@ -67,7 +69,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { videoStorage }
+    resources: {
+      videoStorage
+    }
   };
 });
 ```
@@ -90,7 +94,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { sharedStorage }
+    resources: {
+      sharedStorage
+    }
   };
 });
 ```

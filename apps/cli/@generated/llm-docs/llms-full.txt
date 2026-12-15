@@ -8861,7 +8861,7 @@ export default defineConfig(({ stage }) => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'api',
+        httpApiGatewayName: api,
         method: 'GET',
         path: '/'
       })
@@ -8869,7 +8869,10 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { api, handler }
+    resources: {
+      api,
+      handler
+    }
   };
 });
 ```
@@ -8929,7 +8932,11 @@ export default defineConfig(({ cliArgs }) => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -8944,7 +8951,9 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, Bucket } from 'stacktape';
 export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => ({
-  resources: { uploads: new Bucket({}) }
+  resources: {
+    uploads: new Bucket({})
+  }
 }));
 ```
 
@@ -9001,11 +9010,72 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { database, usersHandler }
+    resources: {
+      database,
+      usersHandler
+    }
   };
 });
 ```
 
+
+### Writing idiomatic configs
+
+Four habits let your editor and the type checker catch mistakes before you deploy. Every example in these docs follows them.
+
+**Use a class for every option that has a `type`.** Packaging, database engines, triggers, alarm conditions, and routes all have one, so `{ type: 'sqs', properties: { ... } }` becomes `new SqsIntegration({ ... })`. The editor then completes the options of that type only.
+
+**Pass a resource itself, not its name.** Write `sqsQueueName: jobs` and `connectTo: [jobs]`, where `jobs` is the variable holding the queue. A misspelled variable or a resource of the wrong type is an error in your editor. A misspelled string isn't.
+
+**Read a resource's values from its variable.** `jobs.url` stands for the queue's URL, which AWS assigns during the deploy. It replaces `$ResourceParam('jobs', 'url')`.
+
+**Use `isProd` for what differs in production.** It comes from the `defineConfig` callback and works in plain conditions.
+
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  JsBundleLambdaPackaging,
+  LambdaFunction,
+  SqsIntegration,
+  SqsQueue
+} from 'stacktape';
+export default defineConfig(({ isProd }) => {
+  const jobs = new SqsQueue({});
+
+  const worker = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/worker.ts' }),
+    memory: isProd ? 1024 : 512,
+    events: [
+      new SqsIntegration({
+        sqsQueueName: jobs,
+        batchSize: 10
+      })
+    ]
+  });
+
+  const scheduler = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/scheduler.ts' }),
+    environment: { JOBS_URL: jobs.url },
+    connectTo: [jobs]
+  });
+
+  return {
+    resources: {
+      jobs,
+      worker,
+      scheduler
+    }
+  };
+});
+```
+
+
+A resource's name is its key in the returned `resources`, here `jobs`. Renaming the variable therefore renames the resource, and Stacktape would replace the deployed one. To rename only the variable, keep the key: `resources: { jobs: jobQueue }`.
+
+The YAML tab shows the same config in YAML, where resources are referenced by name. Your choice of tab applies to every example in the docs.
 
 ### Splitting config across files
 
@@ -9016,12 +9086,12 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
-const createDatabase = (stage: string) =>
+const createDatabase = (isProd: boolean) =>
   new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro'
       }
     }),
     credentials: {
@@ -9029,9 +9099,14 @@ const createDatabase = (stage: string) =>
     }
   });
 
-export default defineConfig(({ stage }) => {
-  const database = createDatabase(stage);
-  return { resources: { database } };
+export default defineConfig(({ isProd }) => {
+  const database = createDatabase(isProd);
+
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -9048,7 +9123,7 @@ Create `stacktape.yml` (or `stacktape.yaml`) in your project root. Each resource
 
 ### When YAML falls short
 
-YAML has no native conditionals, loops, or imports. You rely on [directives](/configuration/directives) for deploy-time values and [variables](/configuration/variables-and-reuse) for reuse. Once your config needs per-stage sizing or repeated resource patterns, switch to TypeScript.
+YAML has no loops, imports, or helper functions. You rely on [directives](/configuration/directives) for deploy-time values, including [`$IfProd()`](/configuration/directives#ifprod) for a different value in production, and on [variables](/configuration/variables-and-reuse) for reuse. Once your config repeats resource patterns or has more than two sizes, switch to TypeScript.
 
 ## Config file structure
 
@@ -9101,7 +9176,10 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```
@@ -9245,7 +9323,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myDatabase, uploads, api }
+    resources: {
+      myDatabase,
+      uploads,
+      api
+    }
   };
 });
 ```
@@ -9286,7 +9368,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/{proxy+}'
         }
@@ -9294,7 +9376,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/'
         }
@@ -9303,7 +9385,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { usersTable, apiGateway, api }
+    resources: {
+      usersTable,
+      apiGateway,
+      api
+    }
   };
 });
 ```
@@ -9400,7 +9486,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase, api }
+    resources: {
+      mainDatabase,
+      api
+    }
   };
 });
 ```
@@ -9718,7 +9807,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, reader }
+    resources: {
+      uploads,
+      reader
+    }
   };
 });
 ```
@@ -9751,14 +9843,17 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { myDatabase, bastion },
+    resources: {
+      myDatabase,
+      bastion
+    },
     scripts: {
       migrate: {
         type: 'local-script-with-bastion-tunneling',
         properties: {
-          bastionResource: 'bastion',
+          bastionResource: bastion,
           executeCommand: 'npx prisma migrate deploy',
-          connectTo: ['myDatabase']
+          connectTo: [myDatabase]
         }
       }
     }
@@ -9937,7 +10032,6 @@ import {
   RelationalDatabase,
   RdsEnginePostgres,
   $Secret,
-  $ResourceParam,
   $Stage,
   $Region,
   JsBundleLambdaPackaging
@@ -9956,14 +10050,19 @@ export default defineConfig(({ stage }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
     environment: {
-      DB_CONNECTION_STRING: $ResourceParam('database', 'connectionString'),
+      DB_CONNECTION_STRING: database.connectionString,
       STAGE: $Stage(),
       REGION: $Region()
     },
     connectTo: [database]
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -9985,12 +10084,52 @@ export default defineConfig(() => {
     environment: { STAGE: $Stage() }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
 
 In TypeScript, `stage` is also passed to the `defineConfig(({ stage }) => ...)` callback, so you can use it in a template literal to build a hostname such as `dev-api.example.com`.
+
+### $IsProd()
+
+Returns `true` when you deploy to production, otherwise `false`. The stage name decides: `prod`, `production`, `prd`, and `live` count as production, alone or as a part of the name such as `prod-eu`. Names such as `pre-prod` and `prod-test` don't. In YAML, a fixed `stackConfig.stageType` decides instead when you set it.
+
+In TypeScript, use `isProd` from the `defineConfig` callback:
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
+export default defineConfig(({ isProd }) => {
+  const database = new RelationalDatabase({
+    credentials: { masterUserPassword: $Secret('db-password') },
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: {
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProd
+      }
+    })
+  });
+
+  return {
+    resources: {
+      database
+    }
+  };
+});
+```
+
+
+### $IfProd()
+
+`$IfProd(production, otherwise)` returns the first value in production and the second one everywhere else. The values can be strings, numbers, booleans, or other directives. The YAML tab above uses it for `instanceSize`. In TypeScript, write `isProd ? production : otherwise`.
 
 ### $Region()
 
@@ -10012,7 +10151,11 @@ export default defineConfig(() => {
     environment: { DEPLOY_REGION: $Region() }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10045,23 +10188,20 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-import { readFileSync } from 'fs';
 export default defineConfig(() => {
-  const envVars: Record<string, string> = {};
-  readFileSync('.env', 'utf-8')
-    .split('\n')
-    .filter(line => line.includes('='))
-    .forEach(line => {
-      const [name, ...rest] = line.split('=');
-      envVars[name.trim()] = rest.join('=').trim();
-    });
-
   const handler = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
-    environment: envVars
+    environment: {
+      API_URL: "$File('.env').API_URL",
+      FEATURE_FLAGS: "$File('./config/flags.json').enabled"
+    }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10102,7 +10242,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10165,7 +10309,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { database } };
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -10199,7 +10347,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10237,7 +10389,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10256,7 +10412,6 @@ import {
   defineConfig,
   HttpApiGateway,
   LambdaFunction,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -10264,10 +10419,15 @@ export default defineConfig(() => {
 
   const handler = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' }),
-    environment: { API_URL: $ResourceParam('api', 'url') }
+    environment: { API_URL: api.url }
   });
 
-  return { resources: { api, handler } };
+  return {
+    resources: {
+      api,
+      handler
+    }
+  };
 });
 ```
 
@@ -10297,7 +10457,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { handler },
+    resources: {
+      handler
+    },
     cloudformationResources: {
       mySnsTopic: {
         Type: 'AWS::SNS::Topic',
@@ -10326,7 +10488,6 @@ import {
   RdsEnginePostgres,
   $Secret,
   $CfFormat,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -10345,14 +10506,19 @@ export default defineConfig(() => {
     environment: {
       JDBC_URL: $CfFormat(
         'jdbc:postgresql://{}:{}/{}',
-        $ResourceParam('database', 'host'),
-        $ResourceParam('database', 'port'),
-        $ResourceParam('database', 'dbName')
+        database.host,
+        database.port,
+        database.dbName
       )
     }
   });
 
-  return { resources: { database, handler } };
+  return {
+    resources: {
+      database,
+      handler
+    }
+  };
 });
 ```
 
@@ -10379,7 +10545,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10425,7 +10595,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { handler } };
+  return {
+    resources: {
+      handler
+    }
+  };
 });
 ```
 
@@ -10435,6 +10609,8 @@ export default defineConfig(() => {
 | Directive | Category | Arguments | Description |
 |-----------|----------|-----------|-------------|
 | `$Stage()` | Local | None | Current stage name |
+| `$IsProd()` | Local | None | `true` in production, otherwise `false` |
+| `$IfProd()` | Local | `(production, otherwise)` | One value in production, another everywhere else |
 | `$Region()` | Local | None | AWS region |
 | `$Profile()` | Local | None | AWS profile name |
 | `$AwsAccountId()` | Local | None | Target AWS account ID |
@@ -10459,6 +10635,7 @@ export default defineConfig(() => {
 |------|--------------|
 | Pass a database URL or bucket name to your code | Use [`connectTo`](/configuration/connecting-resources) (grants IAM or security group access and injects `STP_*` variables) |
 | Compose strings from stage or region | TypeScript: template literals. YAML: `$Format()` |
+| Use a different value in production | TypeScript: `isProd`. YAML: `$IfProd()` |
 | Share values across resources | TypeScript: variables. YAML: `variables` + `$Var()` |
 | Read config from a file | TypeScript: `import` or `readFileSync`. YAML: `$File()` |
 | Reference a secret credential | `$Secret()` |
@@ -10528,13 +10705,16 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, uploads },
+    resources: {
+      api,
+      uploads
+    },
     scripts: {
       seedBucket: {
         type: 'local-script',
         properties: {
           executeCommand: 'node scripts/seed-data.js',
-          connectTo: ['uploads']
+          connectTo: [uploads]
         }
       },
       buildFrontend: {
@@ -10571,14 +10751,17 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { cache, bastion },
+    resources: {
+      cache,
+      bastion
+    },
     scripts: {
       warmCache: {
         type: 'local-script-with-bastion-tunneling',
         properties: {
-          bastionResource: 'bastion',
+          bastionResource: bastion,
           executeCommand: 'node scripts/warm-cache.js',
-          connectTo: ['cache']
+          connectTo: [cache]
         }
       }
     }
@@ -10604,17 +10787,20 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { cache, bastion },
+    resources: {
+      cache,
+      bastion
+    },
     scripts: {
       checkRedis: {
         type: 'bastion-script',
         properties: {
-          bastionResource: 'bastion',
+          bastionResource: bastion,
           executeCommands: [
             'yum install -y redis6 2>/dev/null || yum install -y redis',
             'redis-cli --tls -h $STP_CACHE_HOST -p $STP_CACHE_PORT PING'
           ],
-          connectTo: ['cache']
+          connectTo: [cache]
         }
       }
     }
@@ -10659,7 +10845,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, website },
+    resources: {
+      api,
+      website
+    },
     scripts: {
       buildFrontend: {
         type: 'local-script',
@@ -10842,7 +11031,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -10884,7 +11077,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainTable } };
+  return {
+    resources: {
+      mainTable
+    }
+  };
 });
 ```
 
@@ -10933,7 +11130,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { db } };
+  return {
+    resources: {
+      db
+    }
+  };
 });
 ```
 
@@ -10959,7 +11160,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { uploads } };
+  return {
+    resources: {
+      uploads
+    }
+  };
 });
 ```
 
@@ -10999,7 +11204,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -11030,7 +11239,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -11068,7 +11281,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor },
+    resources: {
+      processor
+    },
     cloudformationResources: {
       AlertTopic: {
         Type: 'AWS::SNS::Topic',
@@ -11145,7 +11360,6 @@ import {
   defineConfig,
   LambdaFunction,
   AwsCdkConstruct,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -11159,11 +11373,16 @@ export default defineConfig(() => {
     entryfilePath: './cdk/monitoring.ts',
     exportName: 'MonitoringDashboard',
     constructProperties: {
-      functionName: $ResourceParam('api', 'name')
+      functionName: api.name
     }
   });
 
-  return { resources: { api, monitoring } };
+  return {
+    resources: {
+      api,
+      monitoring
+    }
+  };
 });
 ```
 
@@ -11237,7 +11456,10 @@ export default defineConfig(() => {
   const gateway = new HttpApiGateway({});
 
   return {
-    resources: { api, gateway }
+    resources: {
+      api,
+      gateway
+    }
   };
 });
 ```
@@ -11692,7 +11914,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, processor }
+    resources: {
+      uploads,
+      processor
+    }
   };
 });
 ```
@@ -11711,7 +11936,9 @@ export default defineConfig(() => {
   const gateway = new HttpApiGateway({});
 
   return {
-    resources: { gateway },
+    resources: {
+      gateway
+    },
     stackConfig: {
       outputs: [
         {
@@ -11791,7 +12018,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, orderQueue, api }
+    resources: {
+      uploads,
+      orderQueue,
+      api
+    }
   };
 });
 ```
@@ -11838,7 +12069,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { invoiceBucket, processOrder }
+    resources: {
+      invoiceBucket,
+      processOrder
+    }
   };
 });
 ```
@@ -11892,7 +12126,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderQueue, worker }
+    resources: {
+      orderQueue,
+      worker
+    }
   };
 });
 ```
@@ -12044,7 +12281,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bot }
+    resources: {
+      bot
+    }
   };
 });
 ```
@@ -12099,7 +12338,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase, api }
+    resources: {
+      mainDatabase,
+      api
+    }
   };
 });
 ```
@@ -12146,7 +12388,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -12312,7 +12558,11 @@ export default defineConfig(({ stage }) => {
     secrets: [{ name: 'STRIPE_KEY', valueFrom: $Secret(`${stage}-stripe-key`) }]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -12413,7 +12663,7 @@ export default defineConfig(({ stage }) => ({
 
 ## Stage-aware configuration
 
-The `defineConfig` callback receives `stage`, `region`, `projectName`, `command`, `awsProfile`, `cliArgs`, and `user`. Branch on `stage` with plain TypeScript conditionals, lookup objects, or helper functions. (In YAML configs or directive strings, use [`$Stage()`](/configuration/directives).)
+In TypeScript, the `defineConfig` callback receives `stage` and `isProd`. `isProd` is `true` when the stage name counts as production. In YAML, use [`$Stage()`](/configuration/directives#stage), [`$IsProd()`](/configuration/directives#isprod), and [`$IfProd(production, otherwise)`](/configuration/directives#ifprod).
 
 
 Example (TypeScript):
@@ -12427,15 +12677,13 @@ import {
   $Secret,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
-  const isProduction = stage === 'production';
-
+export default defineConfig(({ stage, isProd }) => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: isProduction ? 'db.t4g.medium' : 'db.t4g.micro',
-        multiAz: isProduction
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProd
       }
     }),
     credentials: {
@@ -12447,15 +12695,20 @@ export default defineConfig(({ stage }) => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
-    memory: isProduction ? 1024 : 256,
-    timeout: isProduction ? 30 : 10,
+    memory: isProd ? 1024 : 256,
+    timeout: isProd ? 30 : 10,
     environment: {
-      LOG_LEVEL: isProduction ? 'warn' : 'debug'
+      LOG_LEVEL: isProd ? 'warn' : 'debug'
     },
     connectTo: [database]
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -12509,7 +12762,12 @@ export default defineConfig(({ stage }) => {
     connectTo: [database]
   });
 
-  return { resources: { database, app } };
+  return {
+    resources: {
+      database,
+      app
+    }
+  };
 });
 ```
 
@@ -12535,31 +12793,32 @@ import {
   $Secret,
   JsBundleLambdaPackaging
 } from 'stacktape';
-export default defineConfig(({ stage }) => {
-  const resources: Record<string, any> = {};
-
-  resources.api = new LambdaFunction({
+export default defineConfig(({ stage, isProd }) => {
+  const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
     memory: 512
   });
 
-  if (!stage.startsWith('pr-')) {
-    resources.database = new RelationalDatabase({
-      engine: new RdsEnginePostgres({
-        version: '16',
-        primaryInstance: { instanceSize: 'db.t4g.micro' }
-      }),
-      credentials: {
-        masterUserPassword: $Secret('db-password-' + stage)
-      }
-    });
-  }
+  const database = new RelationalDatabase({
+    engine: new RdsEnginePostgres({
+      version: '16',
+      primaryInstance: { instanceSize: 'db.t4g.micro' }
+    }),
+    credentials: {
+      masterUserPassword: $Secret('db-password-' + stage)
+    }
+  });
 
-  if (stage === 'production') {
-    resources.firewall = new WebAppFirewall({ scope: 'regional' });
-  }
+  const firewall = new WebAppFirewall({ scope: 'regional' });
+  const isPreview = stage.startsWith('pr-');
 
-  return { resources };
+  return {
+    resources: {
+      api,
+      ...(!isPreview && { database }),
+      ...(isProd && { firewall })
+    }
+  };
 });
 ```
 
@@ -12590,7 +12849,11 @@ export default defineConfig(({ stage }) => {
     }
   });
 
-  return { resources: { database } };
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -12604,15 +12867,16 @@ Example (TypeScript):
 
 ```typescript
 import { defineConfig, HttpApiGateway } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(({ stage, isProd }) => {
   const gateway = new HttpApiGateway({
-    customDomains:
-      stage === 'production'
-        ? [{ domainName: 'api.example.com' }]
-        : [{ domainName: stage + '.api.example.com' }]
+    customDomains: [{ domainName: isProd ? 'api.example.com' : stage + '.api.example.com' }]
   });
 
-  return { resources: { gateway } };
+  return {
+    resources: {
+      gateway
+    }
+  };
 });
 ```
 
@@ -12647,7 +12911,7 @@ Deploy `shared-infra` first:
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, RelationalDatabase, RdsEnginePostgres, $ResourceParam, $Secret } from 'stacktape';
+import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 export default defineConfig({ projectName: 'shared-infra' }, ({ stage }) => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
@@ -12660,9 +12924,11 @@ export default defineConfig({ projectName: 'shared-infra' }, ({ stage }) => {
   });
 
   return {
-    resources: { database },
+    resources: {
+      database
+    },
     stackConfig: {
-      outputs: [{ name: 'DatabaseHost', value: $ResourceParam('database', 'host'), export: true }]
+      outputs: [{ name: 'DatabaseHost', value: database.host, export: true }]
     }
   };
 });
@@ -12691,7 +12957,11 @@ export default defineConfig(({ stage }) => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -12784,27 +13054,37 @@ export default defineConfig(() => {
 
   const gateway = new HttpApiGateway({});
 
-  return { resources: { listUsers, createUser, gateway } };
+  return {
+    resources: {
+      listUsers,
+      createUser,
+      gateway
+    }
+  };
 });
 ```
 
 
-### Stage-based conditional logic
+### Different values in production
 
-Destructure `stage` from `defineConfig(({ stage }) => ...)` to branch per [stage](/configuration/stages-and-environments). Use the same pattern for instance counts, backup retention, or conditional resources.
+The `defineConfig` callback receives `isProd` and `stage`, so a value can differ per [stage](/configuration/stages-and-environments). Use the same pattern for instance counts, backup retention, or conditional resources.
 
 
 Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(({ isProd }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
-    memory: stage === 'production' ? 2048 : 512
+    memory: isProd ? 2048 : 512
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -12825,6 +13105,8 @@ import {
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const gateway = new HttpApiGateway({});
+
   const createApiFunction = (
     entryfile: string,
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
@@ -12834,14 +13116,19 @@ export default defineConfig(() => {
       packaging: new JsBundleLambdaPackaging({ entryfilePath: entryfile }),
       memory: 512,
       timeout: 30,
-      events: [new HttpApiIntegration({ httpApiGatewayName: 'gateway', method, path })]
+      events: [new HttpApiIntegration({ httpApiGatewayName: gateway, method, path })]
     });
 
   const listUsers = createApiFunction('./src/list-users.ts', 'GET', '/users');
   const createUser = createApiFunction('./src/create-user.ts', 'POST', '/users');
-  const gateway = new HttpApiGateway({});
 
-  return { resources: { listUsers, createUser, gateway } };
+  return {
+    resources: {
+      listUsers,
+      createUser,
+      gateway
+    }
+  };
 });
 ```
 
@@ -12886,7 +13173,9 @@ export default defineConfig(() => {
       appPort: '3000',
       apiDomain: 'api.example.com'
     },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -12913,7 +13202,9 @@ export default defineConfig(() => {
 
   return {
     directives: [{ name: 'FetchConfig', filePath: './directives/fetch-config.ts' }],
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -13081,7 +13372,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13124,7 +13419,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13149,7 +13448,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13175,7 +13478,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13200,7 +13507,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13228,7 +13539,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13257,7 +13572,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13286,7 +13605,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -13314,7 +13637,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { uploads, api } };
+  return {
+    resources: {
+      uploads,
+      api
+    }
+  };
 });
 ```
 
@@ -13654,7 +13982,10 @@ export default defineConfig(() => {
       afterDeploy: [{ scriptName: 'migrate' }]
     },
     scripts: { build, migrate },
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```
@@ -13699,7 +14030,9 @@ export default defineConfig(() => {
       ]
     },
     scripts: { openBrowser, notifySlack },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -13767,7 +14100,10 @@ export default defineConfig(() => {
 
   return {
     scripts: { migrate, seed, setup },
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```
@@ -13814,12 +14150,16 @@ export default defineConfig(() => {
   const checkDb = new BastionScript({
     executeCommand: 'psql -c "SELECT count(*) FROM users;"',
     connectTo: [database],
-    bastionResource: 'bastion'
+    bastionResource: bastion
   });
 
   return {
     scripts: { checkDb },
-    resources: { database, bastion, api }
+    resources: {
+      database,
+      bastion,
+      api
+    }
   };
 });
 ```
@@ -13866,12 +14206,16 @@ export default defineConfig(() => {
   const migrate = new LocalScriptWithBastionTunneling({
     executeCommand: 'npx prisma migrate deploy',
     connectTo: [database],
-    bastionResource: 'bastion'
+    bastionResource: bastion
   });
 
   return {
     scripts: { migrate },
-    resources: { database, bastion, api }
+    resources: {
+      database,
+      bastion,
+      api
+    }
   };
 });
 ```
@@ -13899,7 +14243,6 @@ import {
   DeploymentScript,
   LambdaFunction,
   $Secret,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -13918,7 +14261,7 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/migrate.ts'
     }),
-    environment: { DATABASE_URL: $ResourceParam('database', 'connectionString') },
+    environment: { DATABASE_URL: database.connectionString },
     joinDefaultVpc: true,
     timeout: 120,
     memory: 512
@@ -13932,7 +14275,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { database, migrate, api }
+    resources: {
+      database,
+      migrate,
+      api
+    }
   };
 });
 ```
@@ -13977,7 +14324,6 @@ import {
   defineConfig,
   DeploymentScript,
   Bucket,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -13988,15 +14334,18 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/cleanup.ts'
     }),
-    connectTo: ['uploads'],
+    connectTo: [uploads],
     parameters: {
-      bucketName: $ResourceParam('uploads', 'name')
+      bucketName: uploads.name
     },
     timeout: 300
   });
 
   return {
-    resources: { uploads, cleanup }
+    resources: {
+      uploads,
+      cleanup
+    }
   };
 });
 ```
@@ -14077,7 +14426,9 @@ export default defineConfig(() => {
       beforeDeploy: [{ scriptName: 'build' }]
     },
     scripts: { build },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -14112,7 +14463,7 @@ export default defineConfig(() => {
 
   const seedData = new LocalScript({
     executeScript: './scripts/seed.ts',
-    assumeRoleOfResource: 'api'
+    assumeRoleOfResource: api
   });
 
   return {
@@ -14120,7 +14471,10 @@ export default defineConfig(() => {
       afterDeploy: [{ scriptName: 'seedData' }]
     },
     scripts: { seedData },
-    resources: { table, api }
+    resources: {
+      table,
+      api
+    }
   };
 });
 ```
@@ -14239,7 +14593,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     deploymentConfig: {
       terminationProtection: true
     }
@@ -14349,7 +14705,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -14381,11 +14741,16 @@ export default defineConfig(() => {
     timeout: 30,
     deployment: {
       strategy: 'Canary10Percent10Minutes',
-      beforeAllowTrafficFunction: 'smokeTest'
+      beforeAllowTrafficFunction: smokeTest
     }
   });
 
-  return { resources: { smokeTest, api } };
+  return {
+    resources: {
+      smokeTest,
+      api
+    }
+  };
 });
 ```
 
@@ -14432,7 +14797,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -14473,11 +14842,16 @@ export default defineConfig(() => {
     },
     deployment: {
       strategy: 'Linear10PercentEvery3Minutes',
-      beforeAllowTrafficFunction: 'validateDeploy'
+      beforeAllowTrafficFunction: validateDeploy
     }
   });
 
-  return { resources: { validateDeploy, api } };
+  return {
+    resources: {
+      validateDeploy,
+      api
+    }
+  };
 });
 ```
 
@@ -14607,7 +14981,11 @@ export default defineConfig(({ region }) => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -15040,7 +15418,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     deploymentConfig: {
       previousVersionsToKeep: 20
     }
@@ -15228,7 +15608,9 @@ export default defineConfig({ projectName: 'shop', region: 'eu-west-1' }, () => 
   const uploads = new Bucket({});
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -15290,7 +15672,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -15415,7 +15801,15 @@ Besides the renamed [packaging classes](#packaging) and `RedisCluster`, three th
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, RelationalDatabase, RdsEnginePostgres, $Secret, $CfFormat, $ResourceParam } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  $Secret,
+  $CfFormat
+} from 'stacktape';
 
 export default defineConfig(() => {
   const database = new RelationalDatabase({
@@ -15428,11 +15822,16 @@ export default defineConfig(() => {
     environment: {
       // In v3 this could be a template string with database.connectionString inside; v4 throws
       DATABASE_URL: database.connectionString,
-      DATABASE_HOST_LABEL: $CfFormat('db-{}', $ResourceParam('database', 'host'))
+      DATABASE_HOST_LABEL: $CfFormat('db-{}', database.host)
     }
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -15515,7 +15914,11 @@ export default defineConfig(() => {
       languageSpecificConfig: { outputModuleFormat: 'esm' }
     })
   });
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -15535,7 +15938,11 @@ export default defineConfig(() => {
       outputModuleFormat: 'esm'
     })
   });
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -16320,9 +16727,7 @@ import {
   JsBundleImagePackaging
 } from 'stacktape';
 
-export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => {
-  const isProduction = stage === 'production';
-
+export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage, isProd }) => {
   const database = new RelationalDatabase({
     credentials: {
       masterUserPassword: $Secret('db-password-' + stage)
@@ -16331,8 +16736,8 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: {
-        instanceSize: isProduction ? 'db.t4g.medium' : 'db.t4g.micro',
-        multiAz: isProduction
+        instanceSize: isProd ? 'db.t4g.medium' : 'db.t4g.micro',
+        multiAz: isProd
       }
     })
   });
@@ -16342,25 +16747,28 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
       entryfilePath: './src/server.ts'
     }),
     resources: {
-      cpu: isProduction ? 0.5 : 0.25,
-      memory: isProduction ? 1024 : 512
+      cpu: isProd ? 0.5 : 0.25,
+      memory: isProd ? 1024 : 512
     },
     scaling: {
-      minInstances: isProduction ? 2 : 1,
-      maxInstances: isProduction ? 6 : 1
+      minInstances: isProd ? 2 : 1,
+      maxInstances: isProd ? 6 : 1
     },
     connectTo: [database]
   });
 
   return {
-    resources: { database, api }
+    resources: {
+      database,
+      api
+    }
   };
 });
 ```
 
 
 - **`defineConfig({ projectName, region }, callback)`** sets the default project name and AWS region so commands inside the repo only need `--stage` (you can still override either with `--project` or `--region`).
-- **`({ stage })`** passes the deploy-time stage name into plain TypeScript — conditionals, helpers, and imported modules all work.
+- **`({ stage, isProd })`** are the stage you deploy and whether it counts as production. The rest is plain TypeScript: conditionals, helpers, and imported modules all work. In YAML, use `$Stage()` and `$IfProd(production, otherwise)`.
 - **`connectTo: [database]`** grants `api` network access to `database` and injects connection variables such as `STP_DATABASE_CONNECTION_STRING` and `STP_DATABASE_HOST`.
 - **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time (pass a second argument like `$Secret('mainDb', 'password')` to read one key from a JSON secret).
 - **`resources: { database, api }`** names the resources for [`npx stacktape logs`](/cli/logs), Console views, and [`$ResourceParam()`](/configuration/directives).
@@ -16925,7 +17333,11 @@ export default defineConfig(() => {
     deletionProtection: true
   });
 
-  return { resources: { mainDatabase } };
+  return {
+    resources: {
+      mainDatabase
+    }
+  };
 });
 ```
 
@@ -17222,7 +17634,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -17256,7 +17670,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -17300,13 +17716,16 @@ export default defineConfig(() => {
 
   const orderQueue = new SqsQueue({
     redrivePolicy: {
-      targetSqsQueueName: 'deadLetterQueue',
+      targetSqsQueueName: deadLetterQueue,
       maxReceiveCount: 3
     }
   });
 
   return {
-    resources: { deadLetterQueue, orderQueue }
+    resources: {
+      deadLetterQueue,
+      orderQueue
+    }
   };
 });
 ```
@@ -17325,11 +17744,14 @@ export default defineConfig(() => {
   const apiFirewall = new WebAppFirewall({ scope: 'regional' });
 
   const loadBalancer = new ApplicationLoadBalancer({
-    useFirewall: 'apiFirewall'
+    useFirewall: apiFirewall
   });
 
   return {
-    resources: { apiFirewall, loadBalancer }
+    resources: {
+      apiFirewall,
+      loadBalancer
+    }
   };
 });
 ```
@@ -17365,7 +17787,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -17513,9 +17937,7 @@ import {
   RdsEnginePostgres, RelationalDatabase, WebService
 } from 'stacktape';
 
-export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, ({ stage }) => {
-  const isProd = stage === 'production';
-
+export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, ({ isProd }) => {
   const mainDb = new RelationalDatabase({
     credentials: { masterUserPassword: $Secret('mainDb', 'password') },
     engine: new RdsEnginePostgres({
@@ -17531,7 +17953,12 @@ export default defineConfig({ projectName: 'acme-shop', region: 'us-east-1' }, (
     connectTo: [mainDb]
   });
 
-  return { resources: { api, mainDb } };
+  return {
+    resources: {
+      api,
+      mainDb
+    }
+  };
 });
 ```
 
@@ -17858,7 +18285,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -18351,7 +18780,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -18382,7 +18813,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { appDb }
+    resources: {
+      appDb
+    }
   };
 });
 ```
@@ -18425,7 +18858,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -18451,7 +18886,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tasks }
+    resources: {
+      tasks
+    }
   };
 });
 ```
@@ -18505,7 +18942,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -18872,7 +19311,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -18929,7 +19372,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -18972,7 +19419,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -19167,44 +19618,23 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, JsBundleImagePackaging, WebService } from 'stacktape';
 
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
     resources: { cpu: 0.25, memory: 512 }
   });
+
   return {
     stackConfig: {
-      sleep:
-        stage === 'staging'
-          ? { awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' } }
-          : undefined
+      sleep: {
+        awakeHours: { timezone: 'Europe/Prague', from: '08:00', to: '19:00' }
+      }
     },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
-```
-
-
-Example (YAML):
-
-```yaml
-stackConfig:
-  sleep:
-    awakeHours:
-      timezone: Europe/Prague
-      from: '08:00'
-      to: '19:00'
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
 ```
 
 
@@ -19753,7 +20183,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -19797,7 +20231,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { mainDb } };
+  return {
+    resources: {
+      mainDb
+    }
+  };
 });
 ```
 
@@ -19851,7 +20289,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -20597,7 +21039,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -20626,7 +21072,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { app } };
+  return {
+    resources: {
+      app
+    }
+  };
 });
 ```
 
@@ -20655,7 +21105,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -20684,7 +21138,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -20720,7 +21178,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -21676,7 +22138,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -21760,7 +22224,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -21790,7 +22256,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { renderer }
+    resources: {
+      renderer
+    }
   };
 });
 ```
@@ -21819,7 +22287,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -21850,7 +22320,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -21954,7 +22426,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -21991,7 +22467,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -22030,7 +22510,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -22080,7 +22564,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -22156,7 +22644,12 @@ export default defineConfig(() => {
     connectTo: [outputBucket]
   });
 
-  return { resources: { outputBucket, processor } };
+  return {
+    resources: {
+      outputBucket,
+      processor
+    }
+  };
 });
 ```
 
@@ -22191,7 +22684,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -22269,7 +22766,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -22332,7 +22831,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -22375,7 +22876,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -22406,7 +22909,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { imageService }
+    resources: {
+      imageService
+    }
   };
 });
 ```
@@ -22435,7 +22940,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -22466,7 +22973,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 ```
@@ -22557,7 +23066,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { webService }
+    resources: {
+      webService
+    }
   };
 });
 ```
@@ -22597,7 +23108,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -22629,7 +23142,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 ```
@@ -22658,7 +23173,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internal }
+    resources: {
+      internal
+    }
   };
 });
 ```
@@ -22702,7 +23219,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { app }
+    resources: {
+      app
+    }
   };
 });
 ```
@@ -22783,7 +23302,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -22845,7 +23366,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { reports }
+    resources: {
+      reports
+    }
   };
 });
 ```
@@ -22896,7 +23419,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -22927,7 +23452,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -22961,7 +23488,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dotnetApi }
+    resources: {
+      dotnetApi
+    }
   };
 });
 ```
@@ -22987,7 +23516,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { resizer }
+    resources: {
+      resizer
+    }
   };
 });
 ```
@@ -23125,7 +23656,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -23169,7 +23702,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -23191,7 +23726,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { fn }
+    resources: {
+      fn
+    }
   };
 });
 ```
@@ -23275,7 +23812,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -23312,7 +23851,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processOrder }
+    resources: {
+      processOrder
+    }
   };
 });
 ```
@@ -23347,7 +23888,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { emailSender }
+    resources: {
+      emailSender
+    }
   };
 });
 ```
@@ -23381,7 +23924,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -23514,7 +24059,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -23543,7 +24092,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -23631,7 +24184,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notifications }
+    resources: {
+      notifications
+    }
   };
 });
 ```
@@ -23680,7 +24235,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -23728,7 +24285,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataBucket, pipeline }
+    resources: {
+      dataBucket,
+      pipeline
+    }
   };
 });
 ```
@@ -23872,14 +24432,17 @@ export default defineConfig(() => {
   });
 
   const apiWebhook = new CustomResourceInstance({
-    definitionName: 'webhookProvider',
+    definitionName: webhookProvider,
     resourceProperties: {
       callbackUrl: 'https://myapp.example.com/webhook'
     }
   });
 
   return {
-    resources: { webhookProvider, apiWebhook }
+    resources: {
+      webhookProvider,
+      apiWebhook
+    }
   };
 });
 ```
@@ -24020,7 +24583,7 @@ export default defineConfig(() => {
   });
 
   const apiDns = new CustomResourceInstance({
-    definitionName: 'dnsProvider',
+    definitionName: dnsProvider,
     resourceProperties: {
       subdomain: 'api',
       domain: 'example.com',
@@ -24029,7 +24592,7 @@ export default defineConfig(() => {
   });
 
   const appDns = new CustomResourceInstance({
-    definitionName: 'dnsProvider',
+    definitionName: dnsProvider,
     resourceProperties: {
       subdomain: 'app',
       domain: 'example.com',
@@ -24038,7 +24601,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dnsProvider, apiDns, appDns }
+    resources: {
+      dnsProvider,
+      apiDns,
+      appDns
+    }
   };
 });
 ```
@@ -24070,7 +24637,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 ```
@@ -24097,7 +24666,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 ```
@@ -24128,16 +24699,20 @@ export default defineConfig(() => {
       entryfilePath: './src/setup-provider.ts'
     }),
     timeout: 60,
-    connectTo: ['configBucket']
+    connectTo: [configBucket]
   });
 
   const setupInstance = new CustomResourceInstance({
-    definitionName: 'setupProvider',
+    definitionName: setupProvider,
     resourceProperties: { configKey: 'defaults.json' }
   });
 
   return {
-    resources: { configBucket, setupProvider, setupInstance }
+    resources: {
+      configBucket,
+      setupProvider,
+      setupInstance
+    }
   };
 });
 ```
@@ -24172,7 +24747,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 ```
@@ -24290,14 +24867,17 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/migrate.ts'
     }),
-    connectTo: ['mainDatabase'],
+    connectTo: [mainDatabase],
     joinDefaultVpc: true,
     timeout: 120,
     memory: 512
   });
 
   return {
-    resources: { mainDatabase, runMigrations }
+    resources: {
+      mainDatabase,
+      runMigrations
+    }
   };
 });
 ```
@@ -24353,7 +24933,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cleanup }
+    resources: {
+      cleanup
+    }
   };
 });
 ```
@@ -24388,7 +24970,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { runMigrations }
+    resources: {
+      runMigrations
+    }
   };
 });
 ```
@@ -24425,7 +25009,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { seedData }
+    resources: {
+      seedData
+    }
   };
 });
 ```
@@ -24526,7 +25112,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { emailSender },
+    resources: {
+      emailSender
+    },
     cloudformationResources: {
       sesEmailIdentity: {
         Type: 'AWS::SES::EmailIdentity',
@@ -24559,7 +25147,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     cloudformationResources: {
       appConfig: {
         Type: 'AWS::SSM::Parameter',
@@ -24602,7 +25192,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notificationHandler },
+    resources: {
+      notificationHandler
+    },
     cloudformationResources: {
       alertTopic: {
         Type: 'AWS::SNS::Topic',
@@ -24659,7 +25251,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor },
+    resources: {
+      processor
+    },
     cloudformationResources: {
       customDeadLetterQueue: {
         Type: 'AWS::SQS::Queue',
@@ -24757,12 +25351,15 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useBrowser: 'browser',
+    useBrowser: browser,
     endpoints: [{ name: 'default' }]
   });
 
   return {
-    resources: { browser, agent }
+    resources: {
+      browser,
+      agent
+    }
   };
 });
 ```
@@ -24794,7 +25391,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { recordingsBucket, browser }
+    resources: {
+      recordingsBucket,
+      browser
+    }
   };
 });
 ```
@@ -24832,8 +25432,8 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useMemory: 'researchMemory',
-    useBrowser: 'researchBrowser',
+    useMemory: researchMemory,
+    useBrowser: researchBrowser,
     endpoints: [{ name: 'production', description: 'Main research assistant endpoint.' }],
     lifecycle: {
       idleTimeoutSeconds: 3600,
@@ -24926,7 +25526,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { codeInterpreter }
+    resources: {
+      codeInterpreter
+    }
   };
 });
 ```
@@ -24958,7 +25560,7 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useCodeInterpreter: 'analysisCodeInterpreter',
+    useCodeInterpreter: analysisCodeInterpreter,
     endpoints: [{ name: 'production', description: 'Main analyst endpoint.' }],
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
@@ -25002,7 +25604,7 @@ export default defineConfig(() => {
       buildContextPath: './'
     }),
     protocol: 'MCP',
-    useCodeInterpreter: 'tutorCodeInterpreter',
+    useCodeInterpreter: tutorCodeInterpreter,
     authorizer: {
       discoveryUrl: 'https://auth.example.com/.well-known/openid-configuration',
       allowedAudience: ['tutor-api']
@@ -25042,7 +25644,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { codeInterpreter }
+    resources: {
+      codeInterpreter
+    }
   };
 });
 ```
@@ -25135,7 +25739,7 @@ export default defineConfig(() => {
       {
         name: 'orderLookup',
         description: 'Look up customer orders by ID',
-        function: 'orderLookupFn',
+        function: orderLookupFn,
         toolSchema: [
           {
             name: 'lookupOrder',
@@ -25154,7 +25758,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderLookupFn, toolGateway }
+    resources: {
+      orderLookupFn,
+      toolGateway
+    }
   };
 });
 ```
@@ -25205,7 +25812,7 @@ export default defineConfig(() => {
       {
         name: 'orders',
         description: 'Order management operations',
-        function: 'orderFn',
+        function: orderFn,
         toolSchema: [
           {
             name: 'getOrder',
@@ -25242,7 +25849,7 @@ export default defineConfig(() => {
       {
         name: 'inventory',
         description: 'Check product stock levels',
-        function: 'inventoryFn',
+        function: inventoryFn,
         toolSchema: [
           {
             name: 'checkStock',
@@ -25260,7 +25867,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderFn, inventoryFn, toolGateway }
+    resources: {
+      orderFn,
+      inventoryFn,
+      toolGateway
+    }
   };
 });
 ```
@@ -25307,7 +25918,7 @@ export default defineConfig(() => {
       {
         name: 'customerProfile',
         description: "Looks up a customer's support tier and account status",
-        function: 'getCustomerProfile',
+        function: getCustomerProfile,
         toolSchema: [
           {
             name: 'get_customer_profile',
@@ -25325,7 +25936,7 @@ export default defineConfig(() => {
       {
         name: 'supportTicket',
         description: 'Creates a support ticket for follow-up',
-        function: 'createSupportTicket',
+        function: createSupportTicket,
         toolSchema: [
           {
             name: 'create_support_ticket',
@@ -25348,7 +25959,7 @@ export default defineConfig(() => {
   const supportAgent = new AgentCoreRuntime({
     description: 'Customer support agent with governed business tools',
     packaging: new DockerfilePackaging({ buildContextPath: './agent' }),
-    useGateway: 'supportGateway',
+    useGateway: supportGateway,
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
       AGENT_NAME: 'customer-support',
@@ -25357,7 +25968,12 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { getCustomerProfile, createSupportTicket, supportGateway, supportAgent }
+    resources: {
+      getCustomerProfile,
+      createSupportTicket,
+      supportGateway,
+      supportAgent
+    }
   };
 });
 ```
@@ -25407,7 +26023,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { toolGateway }
+    resources: {
+      toolGateway
+    }
   };
 });
 ```
@@ -25441,12 +26059,15 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'MCP',
-    useGateway: 'toolGateway',
+    useGateway: toolGateway,
     environment: { GATEWAY_URL: "$ResourceParam('toolGateway', 'url')" }
   });
 
   return {
-    resources: { toolGateway, agentRuntime }
+    resources: {
+      toolGateway,
+      agentRuntime
+    }
   };
 });
 ```
@@ -25478,7 +26099,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { toolGateway }
+    resources: {
+      toolGateway
+    }
   };
 });
 ```
@@ -25558,7 +26181,9 @@ export default defineConfig(() => {
   const agentMemory = new AgentCoreMemory({});
 
   return {
-    resources: { agentMemory }
+    resources: {
+      agentMemory
+    }
   };
 });
 ```
@@ -25590,7 +26215,7 @@ export default defineConfig(() => {
     packaging: new DockerfilePackaging({
       buildContextPath: './'
     }),
-    useMemory: 'supportMemory',
+    useMemory: supportMemory,
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
       MEMORY_ID: "$ResourceParam('supportMemory', 'id')"
@@ -25598,7 +26223,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { supportMemory, supportAgent }
+    resources: {
+      supportMemory,
+      supportAgent
+    }
   };
 });
 ```
@@ -25625,7 +26253,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory }
+    resources: {
+      agentMemory
+    }
   };
 });
 ```
@@ -25651,7 +26281,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory }
+    resources: {
+      agentMemory
+    }
   };
 });
 ```
@@ -25677,7 +26309,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { secureMemory }
+    resources: {
+      secureMemory
+    }
   };
 });
 ```
@@ -25707,12 +26341,15 @@ export default defineConfig(() => {
     packaging: new JsBundleImagePackaging({
       entryfilePath: './src/agent.ts'
     }),
-    useMemory: 'chatMemory',
+    useMemory: chatMemory,
     environment: { MEMORY_ID: "$ResourceParam('chatMemory', 'id')" }
   });
 
   return {
-    resources: { chatMemory, chatAgent }
+    resources: {
+      chatMemory,
+      chatAgent
+    }
   };
 });
 ```
@@ -25793,7 +26430,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -25825,7 +26464,7 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'HTTP',
-    useMemory: 'agentMemory',
+    useMemory: agentMemory,
     endpoints: ['chat'],
     lifecycle: {
       maxLifetimeSeconds: 7200,
@@ -25834,7 +26473,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory, supportAgent }
+    resources: {
+      agentMemory,
+      supportAgent
+    }
   };
 });
 ```
@@ -25888,10 +26530,10 @@ export default defineConfig(() => {
       buildContextPath: './'
     }),
     protocol: 'HTTP',
-    useMemory: 'agentMemory',
-    useGateway: 'toolGateway',
-    useBrowser: 'browser',
-    useCodeInterpreter: 'codeRunner',
+    useMemory: agentMemory,
+    useGateway: toolGateway,
+    useBrowser: browser,
+    useCodeInterpreter: codeRunner,
     endpoints: [
       {
         name: 'production',
@@ -25963,7 +26605,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -26012,14 +26656,19 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'HTTP',
-    useGateway: 'toolGateway',
-    useBrowser: 'browser',
-    useCodeInterpreter: 'codeRunner',
+    useGateway: toolGateway,
+    useBrowser: browser,
+    useCodeInterpreter: codeRunner,
     endpoints: ['chat']
   });
 
   return {
-    resources: { toolGateway, browser, codeRunner, myAgent }
+    resources: {
+      toolGateway,
+      browser,
+      codeRunner,
+      myAgent
+    }
   };
 });
 ```
@@ -26053,7 +26702,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -26085,7 +26736,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -26125,7 +26778,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { knowledgeBase, conversationLog, myAgent }
+    resources: {
+      knowledgeBase,
+      conversationLog,
+      myAgent
+    }
   };
 });
 ```
@@ -26155,7 +26812,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -26196,7 +26855,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -26222,7 +26883,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
@@ -26330,7 +26993,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { nightlyReport } };
+  return {
+    resources: {
+      nightlyReport
+    }
+  };
 });
 ```
 
@@ -26369,7 +27036,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { trainingJob } };
+  return {
+    resources: {
+      trainingJob
+    }
+  };
 });
 ```
 
@@ -26445,7 +27116,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { importJob } };
+  return {
+    resources: {
+      importJob
+    }
+  };
 });
 ```
 
@@ -26481,7 +27156,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { thumbnailJob } };
+  return {
+    resources: {
+      thumbnailJob
+    }
+  };
 });
 ```
 
@@ -26521,7 +27200,13 @@ export default defineConfig(() => {
     resources: { cpu: 1, memory: 2048 }
   });
 
-  return { resources: { reports, mainDatabase, exportJob } };
+  return {
+    resources: {
+      reports,
+      mainDatabase,
+      exportJob
+    }
+  };
 });
 ```
 
@@ -26549,7 +27234,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { cleanupJob } };
+  return {
+    resources: {
+      cleanupJob
+    }
+  };
 });
 ```
 
@@ -26646,7 +27335,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26696,7 +27387,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26740,7 +27433,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex, api }
+    resources: {
+      myConvex,
+      api
+    }
   };
 });
 ```
@@ -26770,7 +27466,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26814,7 +27512,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26857,7 +27557,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26893,7 +27595,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26921,7 +27625,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26948,7 +27654,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -26992,7 +27700,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -27039,7 +27749,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myConvex }
+    resources: {
+      myConvex
+    }
   };
 });
 ```
@@ -27142,11 +27854,17 @@ export default defineConfig(() => {
     events: [
       {
         type: 'http-api-gateway',
-        properties: { httpApiGatewayName: 'apiGateway', method: 'POST', path: '/accounts/{accountId}/report' }
+        properties: { httpApiGatewayName: apiGateway, method: 'POST', path: '/accounts/{accountId}/report' }
       }
     ]
   });
-  return { resources: { apiGateway, report, api } };
+  return {
+    resources: {
+      apiGateway,
+      report,
+      api
+    }
+  };
 });
 ```
 
@@ -27202,7 +27920,11 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/nightly-sync.ts' }),
     events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
   });
-  return { resources: { nightlySync } };
+  return {
+    resources: {
+      nightlySync
+    }
+  };
 });
 ```
 
@@ -27448,7 +28170,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { edgeAuth }
+    resources: {
+      edgeAuth
+    }
   };
 });
 ```
@@ -27486,7 +28210,11 @@ export default defineConfig(() => {
     timeout: 3
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -27517,7 +28245,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -27539,7 +28271,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -27569,7 +28305,7 @@ export default defineConfig(() => {
       entryfilePath: './src/edge-rewrite.ts',
       handlerFunction: 'handler'
     }),
-    connectTo: ['assets'],
+    connectTo: [assets],
     iamRoleStatements: [
       {
         Action: ['ses:SendEmail'],
@@ -27578,7 +28314,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { assets, edgeRewrite } };
+  return {
+    resources: {
+      assets,
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -27692,7 +28433,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: 'GET',
           path: '/users/{id}'
         }
@@ -27702,7 +28443,12 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { apiGateway, getUser } };
+  return {
+    resources: {
+      apiGateway,
+      getUser
+    }
+  };
 });
 ```
 
@@ -27752,7 +28498,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'apiGateway',
+          httpApiGatewayName: apiGateway,
           method: '*',
           path: '/{proxy+}'
         }
@@ -27763,7 +28509,13 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { apiGateway, usersTable, api } };
+  return {
+    resources: {
+      apiGateway,
+      usersTable,
+      api
+    }
+  };
 });
 ```
 
@@ -27834,7 +28586,12 @@ export default defineConfig(() => {
     timeout: 120
   });
 
-  return { resources: { sessionsTable, cleanup } };
+  return {
+    resources: {
+      sessionsTable,
+      cleanup
+    }
+  };
 });
 ```
 
@@ -27892,7 +28649,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -27917,7 +28678,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -27940,7 +28705,11 @@ export default defineConfig(() => {
     runtime: 'nodejs22.x'
   });
 
-  return { resources: { processor } };
+  return {
+    resources: {
+      processor
+    }
+  };
 });
 ```
 
@@ -27988,7 +28757,7 @@ export default defineConfig(() => {
       {
         type: 'sqs',
         properties: {
-          sqsQueueName: 'jobs',
+          sqsQueueName: jobs,
           batchSize: 10,
           maxBatchWindowSeconds: 30
         }
@@ -27996,7 +28765,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { jobs, worker } };
+  return {
+    resources: {
+      jobs,
+      worker
+    }
+  };
 });
 ```
 
@@ -28031,7 +28805,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { webhook } };
+  return {
+    resources: {
+      webhook
+    }
+  };
 });
 ```
 
@@ -28068,7 +28846,11 @@ export default defineConfig(() => {
     storage: 2048
   });
 
-  return { resources: { imageProcessor } };
+  return {
+    resources: {
+      imageProcessor
+    }
+  };
 });
 ```
 
@@ -28095,7 +28877,11 @@ export default defineConfig(() => {
     provisionedConcurrency: 3
   });
 
-  return { resources: { checkout } };
+  return {
+    resources: {
+      checkout
+    }
+  };
 });
 ```
 
@@ -28150,7 +28936,12 @@ export default defineConfig(() => {
     timeout: 30
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -28176,7 +28967,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { analyzer } };
+  return {
+    resources: {
+      analyzer
+    }
+  };
 });
 ```
 
@@ -28209,7 +29004,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'sharedFiles',
+          efsFilesystemName: sharedFiles,
           rootDirectory: '/renders',
           mountPath: '/mnt/renders'
         }
@@ -28217,7 +29012,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { sharedFiles, renderer } };
+  return {
+    resources: {
+      sharedFiles,
+      renderer
+    }
+  };
 });
 ```
 
@@ -28242,7 +29042,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { catalog } };
+  return {
+    resources: {
+      catalog
+    }
+  };
 });
 ```
 
@@ -28270,7 +29074,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -28303,7 +29111,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { deadLetterQueue, processor } };
+  return {
+    resources: {
+      deadLetterQueue,
+      processor
+    }
+  };
 });
 ```
 
@@ -28352,7 +29165,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -28483,7 +29300,7 @@ export default defineConfig(() => {
           {
             type: 'http-api-gateway',
             properties: {
-              httpApiGatewayName: 'apiGateway',
+              httpApiGatewayName: apiGateway,
               containerPort: 3000,
               method: '*',
               path: '/{proxy+}'
@@ -28511,7 +29328,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { apiGateway, workload }
+    resources: {
+      apiGateway,
+      workload
+    }
   };
 });
 ```
@@ -28563,7 +29383,7 @@ export default defineConfig(() => {
           {
             type: 'http-api-gateway',
             properties: {
-              httpApiGatewayName: 'apiGateway',
+              httpApiGatewayName: apiGateway,
               containerPort: 3000,
               method: '*',
               path: '/{proxy+}'
@@ -28575,7 +29395,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { apiGateway, workload } };
+  return {
+    resources: {
+      apiGateway,
+      workload
+    }
+  };
 });
 ```
 
@@ -28621,7 +29446,7 @@ export default defineConfig(() => {
           {
             type: 'http-api-gateway',
             properties: {
-              httpApiGatewayName: 'apiGateway',
+              httpApiGatewayName: apiGateway,
               containerPort: 3000,
               method: '*',
               path: '/{proxy+}'
@@ -28633,7 +29458,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { apiGateway, workload } };
+  return {
+    resources: {
+      apiGateway,
+      workload
+    }
+  };
 });
 ```
 
@@ -28665,7 +29495,7 @@ export default defineConfig(() => {
           {
             type: 'application-load-balancer',
             properties: {
-              loadBalancerName: 'alb',
+              loadBalancerName: alb,
               containerPort: 3000,
               priority: 10,
               paths: ['/*']
@@ -28682,7 +29512,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { alb, workload } };
+  return {
+    resources: {
+      alb,
+      workload
+    }
+  };
 });
 ```
 
@@ -28718,7 +29553,7 @@ export default defineConfig(() => {
           {
             type: 'network-load-balancer',
             properties: {
-              loadBalancerName: 'nlb',
+              loadBalancerName: nlb,
               listenerPort: 8883,
               containerPort: 1883
             }
@@ -28729,7 +29564,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { nlb, workload } };
+  return {
+    resources: {
+      nlb,
+      workload
+    }
+  };
 });
 ```
 
@@ -28766,7 +29606,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -28808,7 +29652,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -28837,7 +29685,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -28882,7 +29734,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -28934,7 +29790,13 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { myDatabase, myBucket, workload } };
+  return {
+    resources: {
+      myDatabase,
+      myBucket,
+      workload
+    }
+  };
 });
 ```
 
@@ -28972,7 +29834,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { workload } };
+  return {
+    resources: {
+      workload
+    }
+  };
 });
 ```
 
@@ -29004,7 +29870,7 @@ export default defineConfig(() => {
           {
             type: 'efs',
             properties: {
-              efsFilesystemName: 'uploads',
+              efsFilesystemName: uploads,
               mountPath: '/data/uploads',
               rootDirectory: '/uploads'
             }
@@ -29015,7 +29881,12 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { uploads, workload } };
+  return {
+    resources: {
+      uploads,
+      workload
+    }
+  };
 });
 ```
 
@@ -29055,7 +29926,7 @@ export default defineConfig(() => {
           {
             type: 'application-load-balancer',
             properties: {
-              loadBalancerName: 'alb',
+              loadBalancerName: alb,
               containerPort: 3000,
               priority: 10,
               paths: ['/*']
@@ -29070,7 +29941,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { alb, workload } };
+  return {
+    resources: {
+      alb,
+      workload
+    }
+  };
 });
 ```
 
@@ -29198,7 +30074,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internalApi }
+    resources: {
+      internalApi
+    }
   };
 });
 ```
@@ -29230,7 +30108,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29257,7 +30139,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29292,7 +30178,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29326,7 +30216,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29352,7 +30246,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29387,7 +30285,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29406,7 +30308,6 @@ import {
   defineConfig,
   PrivateService,
   WebService,
-  $ResourceParam,
   Bucket,
   JsBundleImagePackaging
 } from 'stacktape';
@@ -29426,10 +30327,16 @@ export default defineConfig(() => {
       entryfilePath: './src/public-api.ts'
     }),
     resources: { cpu: 0.25, memory: 512 },
-    environment: { INTERNAL_API_ADDRESS: $ResourceParam('internalApi', 'address') }
+    environment: { INTERNAL_API_ADDRESS: internalApi.address }
   });
 
-  return { resources: { dataBucket, internalApi, publicApi } };
+  return {
+    resources: {
+      dataBucket,
+      internalApi,
+      publicApi
+    }
+  };
 });
 ```
 
@@ -29461,7 +30368,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29499,7 +30410,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29536,7 +30451,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { internalApi } };
+  return {
+    resources: {
+      internalApi
+    }
+  };
 });
 ```
 
@@ -29682,7 +30601,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -29722,7 +30643,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -29754,7 +30679,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { broker } };
+  return {
+    resources: {
+      broker
+    }
+  };
 });
 ```
 
@@ -29784,7 +30713,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -29818,7 +30751,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -29839,7 +30776,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -29868,18 +30809,22 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
 
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
     resources: {
       cpu: 0.5,
       memory: 1024,
-      useSpotInstances: stage === 'dev' || stage === 'staging' ? true : { onDemandInstances: 1 }
+      useSpotInstances: { onDemandInstances: 1 }
     },
     scaling: { minInstances: 2, maxInstances: 4 }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -29921,7 +30866,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -29966,7 +30915,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -30003,7 +30954,13 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 }
   });
 
-  return { resources: { myDatabase, uploadsBucket, api } };
+  return {
+    resources: {
+      myDatabase,
+      uploadsBucket,
+      api
+    }
+  };
 });
 ```
 
@@ -30131,7 +31088,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -30165,7 +31126,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'uploads',
+          efsFilesystemName: uploads,
           mountPath: '/data/uploads',
           rootDirectory: '/uploads'
         }
@@ -30173,7 +31134,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { uploads, api } };
+  return {
+    resources: {
+      uploads,
+      api
+    }
+  };
 });
 ```
 
@@ -30198,7 +31164,11 @@ export default defineConfig(() => {
     deployment: { strategy: 'Linear10PercentEvery3Minutes' }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -30223,7 +31193,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     stackConfig: { nat: 'ha-ec2' }
   };
 });
@@ -30264,7 +31236,11 @@ export default defineConfig(() => {
     enableRemoteSessions: true
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -30409,7 +31385,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { worker }
+    resources: {
+      worker
+    }
   };
 });
 ```
@@ -30441,7 +31419,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30477,7 +31459,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30521,7 +31507,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30572,7 +31562,13 @@ export default defineConfig(() => {
     connectTo: [jobsQueue, mainDatabase]
   });
 
-  return { resources: { jobsQueue, mainDatabase, worker } };
+  return {
+    resources: {
+      jobsQueue,
+      mainDatabase,
+      worker
+    }
+  };
 });
 ```
 
@@ -30602,7 +31598,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30629,7 +31629,11 @@ export default defineConfig(() => {
     stopTimeout: 60
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30674,7 +31678,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30705,7 +31713,7 @@ export default defineConfig(() => {
       {
         type: 'efs',
         properties: {
-          efsFilesystemName: 'sharedData',
+          efsFilesystemName: sharedData,
           mountPath: '/mnt/shared',
           rootDirectory: '/workers'
         }
@@ -30713,7 +31721,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { sharedData, worker } };
+  return {
+    resources: {
+      sharedData,
+      worker
+    }
+  };
 });
 ```
 
@@ -30737,7 +31750,11 @@ export default defineConfig(() => {
     usePrivateSubnetsWithNAT: true
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30773,7 +31790,11 @@ export default defineConfig(() => {
     enableRemoteSessions: true
   });
 
-  return { resources: { worker } };
+  return {
+    resources: {
+      worker
+    }
+  };
 });
 ```
 
@@ -30856,7 +31877,11 @@ import { defineConfig, DsqlDatabase } from 'stacktape';
 export default defineConfig(() => {
   const database = new DsqlDatabase({});
 
-  return { resources: { database } };
+  return {
+    resources: {
+      database
+    }
+  };
 });
 ```
 
@@ -30908,7 +31933,12 @@ export default defineConfig(() => {
     connectTo: [database]
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -31072,7 +32102,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { postsTable }
+    resources: {
+      postsTable
+    }
   };
 });
 ```
@@ -31105,7 +32137,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { ordersTable }
+    resources: {
+      ordersTable
+    }
   };
 });
 ```
@@ -31154,7 +32188,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { sessionsTable }
+    resources: {
+      sessionsTable
+    }
   };
 });
 ```
@@ -31195,7 +32231,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { usersTable }
+    resources: {
+      usersTable
+    }
   };
 });
 ```
@@ -31221,7 +32259,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { productsTable }
+    resources: {
+      productsTable
+    }
   };
 });
 ```
@@ -31252,7 +32292,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { ordersTable }
+    resources: {
+      ordersTable
+    }
   };
 });
 ```
@@ -31287,7 +32329,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { itemsTable, api }
+    resources: {
+      itemsTable,
+      api
+    }
   };
 });
 ```
@@ -31443,7 +32488,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -31493,7 +32540,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb, api }
+    resources: {
+      mainDb,
+      api
+    }
   };
 });
 ```
@@ -31533,7 +32583,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -31577,7 +32629,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -31610,7 +32664,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -31633,7 +32689,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -31668,7 +32726,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 ```
@@ -31696,7 +32756,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { analyticsDb }
+    resources: {
+      analyticsDb
+    }
   };
 });
 ```
@@ -31799,7 +32861,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -31831,7 +32895,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -31872,7 +32938,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -31913,7 +32981,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -31968,7 +33038,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search, api }
+    resources: {
+      search,
+      api
+    }
   };
 });
 ```
@@ -32010,7 +33083,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search, indexer }
+    resources: {
+      search,
+      indexer
+    }
   };
 });
 ```
@@ -32061,7 +33137,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -32087,11 +33165,14 @@ export default defineConfig(() => {
     storage: {
       size: 20
     },
-    userPool: 'authPool'
+    userPool: authPool
   });
 
   return {
-    resources: { authPool, search }
+    resources: {
+      authPool,
+      search
+    }
   };
 });
 ```
@@ -32201,7 +33282,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32231,7 +33314,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32254,7 +33339,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32281,7 +33368,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32347,7 +33436,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32377,7 +33468,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32405,7 +33498,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32427,7 +33522,6 @@ import {
   Redis,
   LambdaFunction,
   $Secret,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -32442,11 +33536,14 @@ export default defineConfig(() => {
     }),
     joinDefaultVpc: true,
     connectTo: [cache],
-    environment: { REDIS_URL: $ResourceParam('cache', 'connectionString') }
+    environment: { REDIS_URL: cache.connectionString }
   });
 
   return {
-    resources: { cache, api }
+    resources: {
+      cache,
+      api
+    }
   };
 });
 ```
@@ -32486,7 +33583,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32517,7 +33616,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -32639,7 +33740,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -32689,7 +33792,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -32726,7 +33831,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -32759,7 +33866,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -32839,7 +33948,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -32884,7 +33995,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -32989,7 +34102,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase, api }
+    resources: {
+      mainDatabase,
+      api
+    }
   };
 });
 ```
@@ -33037,7 +34153,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -33089,7 +34207,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -33145,7 +34265,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDatabase }
+    resources: {
+      mainDatabase
+    }
   };
 });
 ```
@@ -33295,7 +34417,10 @@ export default defineConfig(() => {
         apiKey: '$Secret(upstash-api-key)'
       }
     },
-    resources: { cache, api }
+    resources: {
+      cache,
+      api
+    }
   };
 });
 ```
@@ -33327,7 +34452,9 @@ export default defineConfig(() => {
         apiKey: '$Secret(upstash-api-key)'
       }
     },
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -33487,7 +34614,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { site }
+    resources: {
+      site
+    }
   };
 });
 ```
@@ -33533,7 +34662,11 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -33558,7 +34691,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -33588,7 +34725,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -33612,10 +34753,15 @@ export default defineConfig(() => {
   });
 
   const site = new AstroWeb({
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, site } };
+  return {
+    resources: {
+      firewall,
+      site
+    }
+  };
 });
 ```
 
@@ -33634,11 +34780,16 @@ export default defineConfig(() => {
   const mediaBucket = new Bucket({});
 
   const site = new AstroWeb({
-    connectTo: ['mediaBucket'],
+    connectTo: [mediaBucket],
     environment: { PUBLIC_SITE_NAME: 'Docs Portal' }
   });
 
-  return { resources: { mediaBucket, site } };
+  return {
+    resources: {
+      mediaBucket,
+      site
+    }
+  };
 });
 ```
 
@@ -33664,7 +34815,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { site } };
+  return {
+    resources: {
+      site
+    }
+  };
 });
 ```
 
@@ -33751,7 +34906,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -33778,7 +34935,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -33804,7 +34965,12 @@ export default defineConfig(() => {
     connectTo: [items]
   });
 
-  return { resources: { items, web } };
+  return {
+    resources: {
+      items,
+      web
+    }
+  };
 });
 ```
 
@@ -33829,7 +34995,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -33859,7 +35029,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -33881,7 +35055,11 @@ export default defineConfig(() => {
     warmServerInstances: 2
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -33904,7 +35082,11 @@ export default defineConfig(() => {
     useEdgeLambda: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -33919,7 +35101,11 @@ export default defineConfig(() => {
     streamingEnabled: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -33944,10 +35130,15 @@ export default defineConfig(() => {
   const web = new NextjsWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -33988,7 +35179,12 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
@@ -34085,7 +35281,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -34110,7 +35308,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34133,7 +35335,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34161,10 +35367,15 @@ export default defineConfig(() => {
   const web = new NuxtWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -34196,7 +35407,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34227,7 +35442,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34257,7 +35476,12 @@ export default defineConfig(() => {
     connectTo: [uploads]
   });
 
-  return { resources: { uploads, web } };
+  return {
+    resources: {
+      uploads,
+      web
+    }
+  };
 });
 ```
 
@@ -34283,7 +35507,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34368,7 +35596,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -34390,7 +35620,11 @@ export default defineConfig(() => {
     buildCommand: 'pnpm --filter web build'
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34414,7 +35648,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34450,10 +35688,15 @@ export default defineConfig(() => {
   const web = new RemixWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -34484,10 +35727,15 @@ export default defineConfig(() => {
 
   const web = new RemixWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
@@ -34510,7 +35758,11 @@ export default defineConfig(() => {
     environment: { APP_ENV: 'production', API_KEY: "$Secret('my-api-key')" }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34535,7 +35787,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34613,7 +35869,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -34640,7 +35898,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34664,7 +35926,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34693,10 +35959,15 @@ export default defineConfig(() => {
   const web = new SolidStartWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -34722,7 +35993,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34761,7 +36036,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34795,10 +36074,15 @@ export default defineConfig(() => {
 
   const web = new SolidStartWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
@@ -34821,7 +36105,11 @@ export default defineConfig(() => {
     environment: { APP_ENV: 'production', PUBLIC_API_URL: 'https://api.example.com' }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -34906,7 +36194,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { website }
+    resources: {
+      website
+    }
   };
 });
 ```
@@ -34939,7 +36229,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -34975,7 +36269,11 @@ export default defineConfig(() => {
     errorDocument: '/404.html'
   });
 
-  return { resources: { docs } };
+  return {
+    resources: {
+      docs
+    }
+  };
 });
 ```
 
@@ -35012,7 +36310,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -35039,7 +36341,11 @@ export default defineConfig(() => {
     writeDotenvFilesTo: './dist'
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -35078,7 +36384,11 @@ export default defineConfig(() => {
     excludeFilesPatterns: ['**/*.map', '**/.DS_Store']
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -35180,7 +36490,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { frontend }
+    resources: {
+      frontend
+    }
   };
 });
 ```
@@ -35232,7 +36544,11 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-  return { resources: { frontend } };
+  return {
+    resources: {
+      frontend
+    }
+  };
 });
 ```
 
@@ -35256,7 +36572,11 @@ export default defineConfig(() => {
     customDomains: [{ domainName: 'www.example.com' }]
   });
 
-  return { resources: { frontend } };
+  return {
+    resources: {
+      frontend
+    }
+  };
 });
 ```
 
@@ -35300,10 +36620,15 @@ export default defineConfig(() => {
   const frontend = new SvelteKitWeb({
     appDirectory: './apps/web',
     environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
   });
 
-  return { resources: { mainDatabase, frontend } };
+  return {
+    resources: {
+      mainDatabase,
+      frontend
+    }
+  };
 });
 ```
 
@@ -35414,7 +36739,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -35437,7 +36764,11 @@ export default defineConfig(() => {
     buildCommand: 'pnpm --filter web build'
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -35463,7 +36794,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -35496,13 +36831,18 @@ export default defineConfig(() => {
 
   const web = new TanStackWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase'],
+    connectTo: [mainDatabase],
     serverLambda: {
       joinDefaultVpc: true
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
@@ -35522,7 +36862,11 @@ export default defineConfig(() => {
     environment: { APP_ENV: 'production', API_KEY: "$Secret('api', 'key')" }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -35551,7 +36895,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -35576,10 +36924,15 @@ export default defineConfig(() => {
   const web = new TanStackWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -35809,7 +37162,9 @@ export default defineConfig(() => {
   const orderBus = new EventBus({});
 
   return {
-    resources: { orderBus }
+    resources: {
+      orderBus
+    }
   };
 });
 ```
@@ -35838,7 +37193,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus }
+    resources: {
+      orderBus
+    }
   };
 });
 ```
@@ -35859,7 +37216,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { partnerBus }
+    resources: {
+      partnerBus
+    }
   };
 });
 ```
@@ -35899,7 +37258,7 @@ export default defineConfig(() => {
       {
         type: 'event-bus',
         properties: {
-          eventBusName: 'orderBus',
+          eventBusName: orderBus,
           eventPattern: {
             source: ['order-service'],
             'detail-type': ['OrderPlaced']
@@ -35910,7 +37269,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderProcessor }
+    resources: {
+      orderBus,
+      orderProcessor
+    }
   };
 });
 ```
@@ -35972,7 +37334,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, api }
+    resources: {
+      orderBus,
+      api
+    }
   };
 });
 ```
@@ -36181,7 +37546,9 @@ export default defineConfig(() => {
   const eventStream = new KinesisStream({});
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -36220,7 +37587,7 @@ export default defineConfig(() => {
       {
         type: 'kinesis-stream',
         properties: {
-          kinesisStreamName: 'clickStream',
+          kinesisStreamName: clickStream,
           batchSize: 500,
           startingPosition: 'LATEST',
           maxBatchWindowSeconds: 15,
@@ -36233,7 +37600,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { clickStream, analyticsProcessor }
+    resources: {
+      clickStream,
+      analyticsProcessor
+    }
   };
 });
 ```
@@ -36276,7 +37646,7 @@ export default defineConfig(() => {
       {
         type: 'http-api-gateway',
         properties: {
-          httpApiGatewayName: 'gateway',
+          httpApiGatewayName: gateway,
           method: 'POST',
           path: '/events'
         }
@@ -36285,7 +37655,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, gateway, ingestApi }
+    resources: {
+      eventStream,
+      gateway,
+      ingestApi
+    }
   };
 });
 ```
@@ -36317,7 +37691,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -36338,7 +37714,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -36373,7 +37751,7 @@ export default defineConfig(() => {
       {
         type: 'kinesis-stream',
         properties: {
-          kinesisStreamName: 'eventStream',
+          kinesisStreamName: eventStream,
           autoCreateConsumer: true,
           batchSize: 100,
           startingPosition: 'LATEST'
@@ -36383,7 +37761,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, analytics }
+    resources: {
+      eventStream,
+      analytics
+    }
   };
 });
 ```
@@ -36406,7 +37787,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream }
+    resources: {
+      eventStream
+    }
   };
 });
 ```
@@ -36451,7 +37834,7 @@ export default defineConfig(() => {
       {
         type: 'kinesis-stream',
         properties: {
-          kinesisStreamName: 'eventStream',
+          kinesisStreamName: eventStream,
           batchSize: 100,
           startingPosition: 'LATEST',
           maxBatchWindowSeconds: 10,
@@ -36463,7 +37846,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, processor }
+    resources: {
+      eventStream,
+      processor
+    }
   };
 });
 ```
@@ -36520,7 +37906,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventStream, producer }
+    resources: {
+      eventStream,
+      producer
+    }
   };
 });
 ```
@@ -36627,7 +38016,9 @@ export default defineConfig(() => {
   const notifications = new SnsTopic({});
 
   return {
-    resources: { notifications }
+    resources: {
+      notifications
+    }
   };
 });
 ```
@@ -36663,7 +38054,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderEvents }
+    resources: {
+      orderEvents
+    }
   };
 });
 ```
@@ -36684,7 +38077,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { alerts }
+    resources: {
+      alerts
+    }
   };
 });
 ```
@@ -36717,7 +38112,7 @@ export default defineConfig(() => {
       {
         type: 'sns',
         properties: {
-          snsTopicName: 'orderEvents'
+          snsTopicName: orderEvents
         }
       }
     ]
@@ -36733,14 +38128,18 @@ export default defineConfig(() => {
       {
         type: 'sns',
         properties: {
-          snsTopicName: 'orderEvents'
+          snsTopicName: orderEvents
         }
       }
     ]
   });
 
   return {
-    resources: { orderEvents, emailNotifier, analyticsProcessor }
+    resources: {
+      orderEvents,
+      emailNotifier,
+      analyticsProcessor
+    }
   };
 });
 ```
@@ -36779,14 +38178,17 @@ export default defineConfig(() => {
       {
         type: 'sns',
         properties: {
-          snsTopicName: 'notifications'
+          snsTopicName: notifications
         }
       }
     ]
   });
 
   return {
-    resources: { notifications, handler }
+    resources: {
+      notifications,
+      handler
+    }
   };
 });
 ```
@@ -36837,7 +38239,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notifications, api }
+    resources: {
+      notifications,
+      api
+    }
   };
 });
 ```
@@ -36939,7 +38344,9 @@ export default defineConfig(() => {
   const taskQueue = new SqsQueue({});
 
   return {
-    resources: { taskQueue }
+    resources: {
+      taskQueue
+    }
   };
 });
 ```
@@ -36972,7 +38379,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderQueue }
+    resources: {
+      orderQueue
+    }
   };
 });
 ```
@@ -36995,7 +38404,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { highThroughputQueue }
+    resources: {
+      highThroughputQueue
+    }
   };
 });
 ```
@@ -37015,13 +38426,16 @@ export default defineConfig(() => {
 
   const taskQueue = new SqsQueue({
     redrivePolicy: {
-      targetSqsQueueName: 'deadLetterQueue',
+      targetSqsQueueName: deadLetterQueue,
       maxReceiveCount: 3
     }
   });
 
   return {
-    resources: { taskQueue, deadLetterQueue }
+    resources: {
+      taskQueue,
+      deadLetterQueue
+    }
   };
 });
 ```
@@ -37044,7 +38458,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue }
+    resources: {
+      taskQueue
+    }
   };
 });
 ```
@@ -37088,7 +38504,7 @@ export default defineConfig(() => {
       {
         type: 'sqs',
         properties: {
-          sqsQueueName: 'taskQueue',
+          sqsQueueName: taskQueue,
           batchSize: 10,
           maxBatchWindowSeconds: 5
         }
@@ -37097,7 +38513,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue, worker }
+    resources: {
+      taskQueue,
+      worker
+    }
   };
 });
 ```
@@ -37150,7 +38569,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue, api }
+    resources: {
+      taskQueue,
+      api
+    }
   };
 });
 ```
@@ -37194,7 +38616,7 @@ export default defineConfig(() => {
       {
         type: 'event-bus',
         properties: {
-          eventBusName: 'orderBus',
+          eventBusName: orderBus,
           eventPattern: {
             source: ['order-service'],
             'detail-type': ['OrderPlaced']
@@ -37205,7 +38627,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderQueue }
+    resources: {
+      orderBus,
+      orderQueue
+    }
   };
 });
 ```
@@ -37230,7 +38655,7 @@ export default defineConfig(() => {
       {
         type: 'event-bus',
         properties: {
-          eventBusName: 'orderBus',
+          eventBusName: orderBus,
           eventPattern: {
             source: ['order-service'],
             'detail-type': ['OrderPlaced']
@@ -37242,7 +38667,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderQueue }
+    resources: {
+      orderBus,
+      orderQueue
+    }
   };
 });
 ```
@@ -37282,7 +38710,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { taskQueue }
+    resources: {
+      taskQueue
+    }
   };
 });
 ```
@@ -37395,7 +38825,9 @@ export default defineConfig(() => {
   const myAlb = new ApplicationLoadBalancer({});
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -37440,7 +38872,7 @@ export default defineConfig(() => {
     }),
     events: [
       new ApplicationLoadBalancerIntegration({
-        loadBalancerName: 'myAlb',
+        loadBalancerName: myAlb,
         priority: 10,
         paths: ['/users', '/users/*']
       })
@@ -37453,7 +38885,7 @@ export default defineConfig(() => {
     }),
     events: [
       new ApplicationLoadBalancerIntegration({
-        loadBalancerName: 'myAlb',
+        loadBalancerName: myAlb,
         priority: 20,
         paths: ['/orders', '/orders/*']
       })
@@ -37461,7 +38893,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb, usersApi, ordersApi }
+    resources: {
+      myAlb,
+      usersApi,
+      ordersApi
+    }
   };
 });
 ```
@@ -37501,7 +38937,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -37525,7 +38963,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -37552,7 +38992,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -37575,11 +39017,14 @@ export default defineConfig(() => {
   });
 
   const myAlb = new ApplicationLoadBalancer({
-    useFirewall: 'apiFirewall'
+    useFirewall: apiFirewall
   });
 
   return {
-    resources: { apiFirewall, myAlb }
+    resources: {
+      apiFirewall,
+      myAlb
+    }
   };
 });
 ```
@@ -37602,7 +39047,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internalAlb }
+    resources: {
+      internalAlb
+    }
   };
 });
 ```
@@ -37640,7 +39087,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -37840,7 +39289,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -37866,7 +39317,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { staticAssets }
+    resources: {
+      staticAssets
+    }
   };
 });
 ```
@@ -37893,7 +39346,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { frontend },
+    resources: {
+      frontend
+    },
     stackConfig: {
       outputs: [{ name: 'siteUrl', value: "$ResourceParam('frontend', 'cdnCanonicalUrl')" }]
     }
@@ -37921,13 +39376,13 @@ export default defineConfig(() => {
   const api = new HttpApiGateway({
     cdn: {
       enabled: true,
-      useFirewall: 'waf',
+      useFirewall: waf,
       routeRewrites: [
         {
           path: '/assets/*',
           routeTo: {
             type: 'bucket',
-            properties: { bucketName: 'assets' }
+            properties: { bucketName: assets }
           },
           cachingOptions: { defaultTTL: 86400 }
         }
@@ -37936,7 +39391,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assets, waf, api }
+    resources: {
+      assets,
+      waf,
+      api
+    }
   };
 });
 ```
@@ -37968,7 +39427,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38008,7 +39469,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38036,7 +39499,7 @@ export default defineConfig(() => {
           path: '/assets/*',
           routeTo: {
             type: 'bucket',
-            properties: { bucketName: 'assetsBucket' }
+            properties: { bucketName: assetsBucket }
           },
           cachingOptions: {
             defaultTTL: 86400
@@ -38047,7 +39510,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assetsBucket, myApi }
+    resources: {
+      assetsBucket,
+      myApi
+    }
   };
 });
 ```
@@ -38095,7 +39561,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38125,7 +39593,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38172,14 +39642,18 @@ export default defineConfig(() => {
     cdn: {
       enabled: true,
       edgeFunctions: {
-        onRequest: 'authAtEdge',
-        onResponse: 'securityHeaders'
+        onRequest: authAtEdge,
+        onResponse: securityHeaders
       }
     }
   });
 
   return {
-    resources: { authAtEdge, securityHeaders, myApi }
+    resources: {
+      authAtEdge,
+      securityHeaders,
+      myApi
+    }
   };
 });
 ```
@@ -38211,7 +39685,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38234,12 +39710,15 @@ export default defineConfig(() => {
   const myApi = new HttpApiGateway({
     cdn: {
       enabled: true,
-      useFirewall: 'myFirewall'
+      useFirewall: myFirewall
     }
   });
 
   return {
-    resources: { myFirewall, myApi }
+    resources: {
+      myFirewall,
+      myApi
+    }
   };
 });
 ```
@@ -38263,7 +39742,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38383,7 +39864,9 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38432,7 +39915,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38460,7 +39945,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38501,7 +39988,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -38530,7 +40019,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38632,7 +40123,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'myApi',
+        httpApiGatewayName: myApi,
         method: 'GET',
         path: '/users'
       })
@@ -38640,7 +40131,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi, getUsers }
+    resources: {
+      myApi,
+      getUsers
+    }
   };
 });
 ```
@@ -38684,7 +40178,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'myApi',
+        httpApiGatewayName: myApi,
         method: '*',
         path: '/{proxy+}'
       })
@@ -38692,7 +40186,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi, api }
+    resources: {
+      myApi,
+      api
+    }
   };
 });
 ```
@@ -38724,7 +40221,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38748,7 +40247,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38774,7 +40275,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38800,7 +40303,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38830,7 +40335,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38870,7 +40377,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -38988,7 +40497,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tcpLb }
+    resources: {
+      tcpLb
+    }
   };
 });
 ```
@@ -39018,7 +40529,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mqttBroker }
+    resources: {
+      mqttBroker
+    }
   };
 });
 ```
@@ -39043,7 +40556,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { grpcLb }
+    resources: {
+      grpcLb
+    }
   };
 });
 ```
@@ -39065,7 +40580,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tcpLb }
+    resources: {
+      tcpLb
+    }
   };
 });
 ```
@@ -39091,7 +40608,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { internalLb }
+    resources: {
+      internalLb
+    }
   };
 });
 ```
@@ -39118,7 +40637,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dbProxy }
+    resources: {
+      dbProxy
+    }
   };
 });
 ```
@@ -39237,7 +40758,13 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { realtime, connections, messages } };
+  return {
+    resources: {
+      realtime,
+      connections,
+      messages
+    }
+  };
 });
 ```
 
@@ -39806,8 +41333,7 @@ import {
   defineConfig,
   LambdaFunction,
   StateMachine,
-  JsBundleLambdaPackaging,
-  $ResourceParam
+  JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
   const validateOrder = new LambdaFunction({
@@ -39826,7 +41352,7 @@ export default defineConfig(() => {
       States: {
         ValidateOrder: {
           Type: 'Task',
-          Resource: $ResourceParam('validateOrder', 'arn'),
+          Resource: validateOrder.arn,
           Next: 'CheckValidity',
           Catch: [{ ErrorEquals: ['States.ALL'], Next: 'OrderFailed' }]
         },
@@ -39837,7 +41363,7 @@ export default defineConfig(() => {
         },
         ProcessOrder: {
           Type: 'Task',
-          Resource: $ResourceParam('processOrder', 'arn'),
+          Resource: processOrder.arn,
           Retry: [
             {
               ErrorEquals: ['States.TaskFailed'],
@@ -39858,7 +41384,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { validateOrder, processOrder, orderWorkflow }
+    resources: {
+      validateOrder,
+      processOrder,
+      orderWorkflow
+    }
   };
 });
 ```
@@ -39933,8 +41463,7 @@ import {
   defineConfig,
   LambdaFunction,
   StateMachine,
-  JsBundleLambdaPackaging,
-  $ResourceParam
+  JsBundleLambdaPackaging
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -39952,7 +41481,7 @@ export default defineConfig(() => {
       States: {
         ChargePayment: {
           Type: 'Task',
-          Resource: $ResourceParam('chargePayment', 'arn'),
+          Resource: chargePayment.arn,
           Retry: [
             {
               ErrorEquals: ['States.TaskFailed'],
@@ -39971,7 +41500,7 @@ export default defineConfig(() => {
         },
         NotifySupport: {
           Type: 'Task',
-          Resource: $ResourceParam('notifySupport', 'arn'),
+          Resource: notifySupport.arn,
           Next: 'PaymentFailed'
         },
         PaymentFailed: {
@@ -39987,7 +41516,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { chargePayment, notifySupport, paymentWorkflow }
+    resources: {
+      chargePayment,
+      notifySupport,
+      paymentWorkflow
+    }
   };
 });
 ```
@@ -40032,7 +41565,7 @@ export default defineConfig(() => {
       States: {
         ProcessOrder: {
           Type: 'Task',
-          Resource: $ResourceParam('processOrder', 'arn'),
+          Resource: processOrder.arn,
           End: true
         }
       }
@@ -40045,7 +41578,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processOrder, orderWorkflow, startOrder }
+    resources: {
+      processOrder,
+      orderWorkflow,
+      startOrder
+    }
   };
 });
 ```
@@ -40112,7 +41649,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { orderWorkflow } };
+  return {
+    resources: {
+      orderWorkflow
+    }
+  };
 });
 ```
 
@@ -40199,7 +41740,9 @@ export default defineConfig(() => {
   const bastion = new Bastion({});
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -40262,7 +41805,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -40283,7 +41828,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -40319,7 +41866,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -40348,7 +41897,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -40374,7 +41925,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { bastion }
+    resources: {
+      bastion
+    }
   };
 });
 ```
@@ -40452,7 +42005,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40477,7 +42032,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40524,7 +42081,7 @@ export default defineConfig(() => {
     connectTo: [auth],
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'gateway',
+        httpApiGatewayName: gateway,
         method: '*',
         path: '/{proxy+}'
       })
@@ -40532,7 +42089,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth, gateway, api }
+    resources: {
+      auth,
+      gateway,
+      api
+    }
   };
 });
 ```
@@ -40579,13 +42140,13 @@ export default defineConfig(() => {
     connectTo: [auth],
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'gateway',
+        httpApiGatewayName: gateway,
         method: 'GET',
         path: '/me',
         authorizer: {
           type: 'cognito',
           properties: {
-            userPoolName: 'auth'
+            userPoolName: auth
           }
         }
       })
@@ -40593,7 +42154,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth, gateway, api }
+    resources: {
+      auth,
+      gateway,
+      api
+    }
   };
 });
 ```
@@ -40651,7 +42216,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40703,7 +42270,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { createProfile, auth }
+    resources: {
+      createProfile,
+      auth
+    }
   };
 });
 ```
@@ -40734,7 +42304,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40761,7 +42333,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40792,7 +42366,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40830,7 +42406,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40876,7 +42454,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40934,7 +42514,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { auth }
+    resources: {
+      auth
+    }
   };
 });
 ```
@@ -40959,14 +42541,17 @@ export default defineConfig(() => {
 
   const auth = new UserAuthPool({
     userVerificationType: 'email-code',
-    useFirewall: 'firewall',
+    useFirewall: firewall,
     overrides: {
       AuthWebAclAssociation: { ResourceArn: "$ResourceParam('auth', 'arn')" }
     }
   });
 
   return {
-    resources: { firewall, auth }
+    resources: {
+      firewall,
+      auth
+    }
   };
 });
 ```
@@ -41096,7 +42681,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -41159,7 +42746,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -41213,7 +42802,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -41248,7 +42839,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -41303,7 +42896,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { firewall }
+    resources: {
+      firewall
+    }
   };
 });
 ```
@@ -41417,7 +43012,9 @@ export default defineConfig(() => {
   const sharedStorage = new EfsFilesystem({});
 
   return {
-    resources: { sharedStorage }
+    resources: {
+      sharedStorage
+    }
   };
 });
 ```
@@ -41447,7 +43044,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { videoStorage }
+    resources: {
+      videoStorage
+    }
   };
 });
 ```
@@ -41470,7 +43069,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { sharedStorage }
+    resources: {
+      sharedStorage
+    }
   };
 });
 ```
@@ -41561,7 +43162,9 @@ export default defineConfig(() => {
   const uploads = new Bucket({});
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -41597,7 +43200,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assets }
+    resources: {
+      assets
+    }
   };
 });
 ```
@@ -41640,7 +43245,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { publicAssets }
+    resources: {
+      publicAssets
+    }
   };
 });
 ```
@@ -41673,7 +43280,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -41701,7 +43310,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { spa }
+    resources: {
+      spa
+    }
   };
 });
 ```
@@ -41756,7 +43367,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataLake }
+    resources: {
+      dataLake
+    }
   };
 });
 ```
@@ -41799,7 +43412,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { secureBucket }
+    resources: {
+      secureBucket
+    }
   };
 });
 ```
@@ -41821,7 +43436,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -41847,7 +43464,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, processor }
+    resources: {
+      uploads,
+      processor
+    }
   };
 });
 ```
@@ -41977,7 +43597,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, alarmHandler }
+    resources: {
+      api,
+      alarmHandler
+    }
   };
 });
 ```
@@ -42116,7 +43739,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { logProcessor }
+    resources: {
+      logProcessor
+    }
   };
 });
 ```
@@ -42150,7 +43775,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { errorMonitor }
+    resources: {
+      errorMonitor
+    }
   };
 });
 ```
@@ -42199,7 +43826,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, logProcessor }
+    resources: {
+      api,
+      logProcessor
+    }
   };
 });
 ```
@@ -42302,7 +43932,6 @@ import {
   LambdaFunction,
   DynamoDbTable,
   DynamoDbIntegration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -42319,13 +43948,16 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('ordersTable', 'streamArn')
+        streamArn: ordersTable.streamArn
       })
     ]
   });
 
   return {
-    resources: { ordersTable, streamProcessor }
+    resources: {
+      ordersTable,
+      streamProcessor
+    }
   };
 });
 ```
@@ -42357,7 +43989,6 @@ import {
   LambdaFunction,
   DynamoDbTable,
   DynamoDbIntegration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -42375,7 +44006,7 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('eventsTable', 'streamArn'),
+        streamArn: eventsTable.streamArn,
         batchSize: 500,
         maxBatchWindowSeconds: 30
       })
@@ -42383,7 +44014,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventsTable, batchProcessor }
+    resources: {
+      eventsTable,
+      batchProcessor
+    }
   };
 });
 ```
@@ -42414,7 +44048,6 @@ import {
   DynamoDbTable,
   DynamoDbIntegration,
   SqsQueue,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -42434,13 +44067,13 @@ export default defineConfig(() => {
     }),
     events: [
       new DynamoDbIntegration({
-        streamArn: $ResourceParam('productsTable', 'streamArn'),
+        streamArn: productsTable.streamArn,
         batchSize: 50,
         maxBatchWindowSeconds: 1,
         maximumRetryAttempts: 3,
         bisectBatchOnFunctionError: true,
         onFailure: {
-          arn: $ResourceParam('dlq', 'arn'),
+          arn: dlq.arn,
           type: 'sqs'
         }
       })
@@ -42448,7 +44081,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { productsTable, dlq, processor }
+    resources: {
+      productsTable,
+      dlq,
+      processor
+    }
   };
 });
 ```
@@ -42517,7 +44154,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -42605,7 +44244,7 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           source: ['my-app.orders'],
           'detail-type': ['OrderPlaced']
@@ -42615,7 +44254,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, orderProcessor }
+    resources: {
+      orderBus,
+      orderProcessor
+    }
   };
 });
 ```
@@ -42670,7 +44312,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { ec2Monitor }
+    resources: {
+      ec2Monitor
+    }
   };
 });
 ```
@@ -42707,7 +44351,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { crossAccountHandler }
+    resources: {
+      crossAccountHandler
+    }
   };
 });
 ```
@@ -42754,7 +44400,7 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           'detail-type': ['OrderPlaced'],
           detail: {
@@ -42767,7 +44413,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, highValueHandler }
+    resources: {
+      orderBus,
+      highValueHandler
+    }
   };
 });
 ```
@@ -42805,7 +44454,7 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           'detail-type': ['OrderPlaced']
         },
@@ -42823,7 +44472,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderBus, notifier }
+    resources: {
+      orderBus,
+      notifier
+    }
   };
 });
 ```
@@ -42857,19 +44509,23 @@ export default defineConfig(() => {
     }),
     events: [
       new EventBusIntegration({
-        eventBusName: 'orderBus',
+        eventBusName: orderBus,
         eventPattern: {
           'detail-type': ['OrderPlaced']
         },
         onDeliveryFailure: {
-          sqsQueueName: 'dlq'
+          sqsQueueName: dlq
         }
       })
     ]
   });
 
   return {
-    resources: { orderBus, dlq, orderProcessor }
+    resources: {
+      orderBus,
+      dlq,
+      orderProcessor
+    }
   };
 });
 ```
@@ -42969,7 +44625,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'apiGateway',
+        httpApiGatewayName: apiGateway,
         method: '*',
         path: '/{proxy+}'
       })
@@ -42977,7 +44633,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { apiGateway, api }
+    resources: {
+      apiGateway,
+      api
+    }
   };
 });
 ```
@@ -43034,7 +44693,7 @@ export default defineConfig(() => {
     }),
     events: [
       new ApplicationLoadBalancerIntegration({
-        loadBalancerName: 'alb',
+        loadBalancerName: alb,
         priority: 10,
         paths: ['/users', '/users/*'],
         methods: ['GET', 'POST', 'PUT']
@@ -43043,7 +44702,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { alb, usersApi }
+    resources: {
+      alb,
+      usersApi
+    }
   };
 });
 ```
@@ -43288,14 +44950,17 @@ export default defineConfig(() => {
     }),
     events: [
       new KinesisIntegration({
-        kinesisStreamName: 'clickStream',
+        kinesisStreamName: clickStream,
         startingPosition: 'LATEST'
       })
     ]
   });
 
   return {
-    resources: { clickStream, processor }
+    resources: {
+      clickStream,
+      processor
+    }
   };
 });
 ```
@@ -43354,7 +45019,7 @@ export default defineConfig(() => {
     }),
     events: [
       new KinesisIntegration({
-        kinesisStreamName: 'telemetry',
+        kinesisStreamName: telemetry,
         autoCreateConsumer: true,
         batchSize: 500,
         maxBatchWindowSeconds: 30
@@ -43363,7 +45028,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { telemetry, aggregator }
+    resources: {
+      telemetry,
+      aggregator
+    }
   };
 });
 ```
@@ -43565,7 +45233,7 @@ export default defineConfig(() => {
     }),
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'myApi',
+        httpApiGatewayName: myApi,
         method: 'POST',
         path: '/orders'
       }),
@@ -43576,7 +45244,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi, processOrders }
+    resources: {
+      myApi,
+      processOrders
+    }
   };
 });
 ```
@@ -43682,7 +45353,6 @@ import {
   Bucket,
   LambdaFunction,
   S3Integration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -43697,7 +45367,7 @@ export default defineConfig(() => {
     connectTo: [imagesBucket],
     events: [
       new S3Integration({
-        bucketArn: $ResourceParam('imagesBucket', 'arn'),
+        bucketArn: imagesBucket.arn,
         s3EventType: 's3:ObjectCreated:*',
         filterRule: {
           prefix: 'uploads/'
@@ -43707,7 +45377,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { imagesBucket, processImage }
+    resources: {
+      imagesBucket,
+      processImage
+    }
   };
 });
 ```
@@ -43752,7 +45425,6 @@ import {
   Bucket,
   LambdaFunction,
   S3Integration,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 
@@ -43767,7 +45439,7 @@ export default defineConfig(() => {
     connectTo: [dataBucket],
     events: [
       new S3Integration({
-        bucketArn: $ResourceParam('dataBucket', 'arn'),
+        bucketArn: dataBucket.arn,
         s3EventType: 's3:ObjectCreated:*',
         filterRule: {
           prefix: 'imports/',
@@ -43778,7 +45450,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataBucket, csvProcessor }
+    resources: {
+      dataBucket,
+      csvProcessor
+    }
   };
 });
 ```
@@ -43908,7 +45583,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dailyCleanup }
+    resources: {
+      dailyCleanup
+    }
   };
 });
 ```
@@ -43986,7 +45663,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { weekdayReport }
+    resources: {
+      weekdayReport
+    }
   };
 });
 ```
@@ -44025,7 +45704,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { syncJob }
+    resources: {
+      syncJob
+    }
   };
 });
 ```
@@ -44069,7 +45750,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cleanup }
+    resources: {
+      cleanup
+    }
   };
 });
 ```
@@ -44101,7 +45784,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { timeLogger }
+    resources: {
+      timeLogger
+    }
   };
 });
 ```
@@ -44141,7 +45826,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -44249,13 +45936,16 @@ export default defineConfig(() => {
     memory: 256,
     events: [
       new SnsIntegration({
-        snsTopicName: 'notificationTopic'
+        snsTopicName: notificationTopic
       })
     ]
   });
 
   return {
-    resources: { notificationTopic, logNotification }
+    resources: {
+      notificationTopic,
+      logNotification
+    }
   };
 });
 ```
@@ -44302,7 +45992,7 @@ export default defineConfig(() => {
     }),
     events: [
       new SnsIntegration({
-        snsTopicName: 'orderEvents',
+        snsTopicName: orderEvents,
         filterPolicy: {
           orderType: ['premium', 'enterprise'],
           amount: [{ numeric: ['>=', 1000] }]
@@ -44312,7 +46002,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderEvents, highValueHandler }
+    resources: {
+      orderEvents,
+      highValueHandler
+    }
   };
 });
 ```
@@ -44347,7 +46040,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { handler }
+    resources: {
+      handler
+    }
   };
 });
 ```
@@ -44381,16 +46076,20 @@ export default defineConfig(() => {
     }),
     events: [
       new SnsIntegration({
-        snsTopicName: 'alerts',
+        snsTopicName: alerts,
         onDeliveryFailure: {
-          sqsQueueName: 'failedDeliveries'
+          sqsQueueName: failedDeliveries
         }
       })
     ]
   });
 
   return {
-    resources: { alerts, failedDeliveries, alertProcessor }
+    resources: {
+      alerts,
+      failedDeliveries,
+      alertProcessor
+    }
   };
 });
 ```
@@ -44490,14 +46189,17 @@ export default defineConfig(() => {
     }),
     events: [
       new SqsIntegration({
-        sqsQueueName: 'orderQueue',
+        sqsQueueName: orderQueue,
         batchSize: 5
       })
     ]
   });
 
   return {
-    resources: { orderQueue, orderProcessor }
+    resources: {
+      orderQueue,
+      orderProcessor
+    }
   };
 });
 ```
@@ -44537,7 +46239,7 @@ export default defineConfig(() => {
     }),
     events: [
       new SqsIntegration({
-        sqsQueueName: 'eventQueue',
+        sqsQueueName: eventQueue,
         batchSize: 100,
         maxBatchWindowSeconds: 30
       })
@@ -44545,7 +46247,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { eventQueue, batchProcessor }
+    resources: {
+      eventQueue,
+      batchProcessor
+    }
   };
 });
 ```
@@ -44588,7 +46293,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor }
+    resources: {
+      processor
+    }
   };
 });
 ```
@@ -44617,10 +46324,15 @@ export default defineConfig(() => {
 
   const orderProcessor = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/process-orders.ts' }),
-    events: [new SqsIntegration({ sqsQueueName: 'orderQueue', reportBatchItemFailures: true })]
+    events: [new SqsIntegration({ sqsQueueName: orderQueue, reportBatchItemFailures: true })]
   });
 
-  return { resources: { orderQueue, orderProcessor } };
+  return {
+    resources: {
+      orderQueue,
+      orderProcessor
+    }
+  };
 });
 ```
 
@@ -46453,9 +48165,12 @@ import {
   LambdaFunction,
   DynamoDbTable,
   HttpApiGateway,
+  HttpApiIntegration,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const apiGw = new HttpApiGateway({});
+
   const notesTable = new DynamoDbTable({
     primaryKey: { partitionKey: { name: 'noteId', type: 'string' } }
   });
@@ -46466,17 +48181,16 @@ export default defineConfig(() => {
     }),
     connectTo: [notesTable],
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: { httpApiGatewayName: 'apiGw', path: '/{proxy+}', method: '*' }
-      }
+      new HttpApiIntegration({ httpApiGatewayName: apiGw, path: '/{proxy+}', method: '*' })
     ]
   });
 
-  const apiGw = new HttpApiGateway({});
-
   return {
-    resources: { notesTable, api, apiGw }
+    resources: {
+      notesTable,
+      api,
+      apiGw
+    }
   };
 });
 ```
@@ -61643,7 +63357,7 @@ A list of environment variables to pass to the script or command.
 Values can be:
 
 A static string, number, or boolean.
-The result of a [custom directive](https://docs.stacktape.com/configuration/directives/#custom-directives).
+The result of a [custom directive](https://docs.stacktape.com/configuration/variables-and-reuse/#custom-directives).
 A reference to another resource's parameter using the [`$ResourceParam` directive](https://docs.stacktape.com/configuration/referenceable-parameters/).
 A value from a [secret](https://docs.stacktape.com/configuration/secrets/) using the [`$Secret` directive](https://docs.stacktape.com/configuration/directives/#secret).
 
@@ -62303,7 +64017,7 @@ A list of environment variables to pass to the script or command.
 Values can be:
 
 A static string, number, or boolean.
-The result of a [custom directive](https://docs.stacktape.com/configuration/directives/#custom-directives).
+The result of a [custom directive](https://docs.stacktape.com/configuration/variables-and-reuse/#custom-directives).
 A reference to another resource's parameter using the [`$ResourceParam` directive](https://docs.stacktape.com/configuration/referenceable-parameters/).
 A value from a [secret](https://docs.stacktape.com/configuration/secrets/) using the [`$Secret` directive](https://docs.stacktape.com/configuration/directives/#secret).
 
@@ -62514,7 +64228,7 @@ A list of environment variables to pass to the script or command.
 Values can be:
 
 A static string, number, or boolean.
-The result of a [custom directive](https://docs.stacktape.com/configuration/directives/#custom-directives).
+The result of a [custom directive](https://docs.stacktape.com/configuration/variables-and-reuse/#custom-directives).
 A reference to another resource's parameter using the [`$ResourceParam` directive](https://docs.stacktape.com/configuration/referenceable-parameters/).
 A value from a [secret](https://docs.stacktape.com/configuration/secrets/) using the [`$Secret` directive](https://docs.stacktape.com/configuration/directives/#secret).
 

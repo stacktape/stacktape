@@ -5839,7 +5839,7 @@
         "name": "environment",
         "required": false,
         "shortDescription": "<p> Environment Variables</p>",
-        "longDescription": "<p>A list of environment variables to pass to the script or command.</p>\n<p>Values can be:</p>\n<ul>\n<li>A static string, number, or boolean.</li>\n<li>The result of a <a href=\"https://docs.stacktape.com/configuration/directives/#custom-directives\">custom directive</a>.</li>\n<li>A reference to another resource&#39;s parameter using the <a href=\"https://docs.stacktape.com/configuration/referenceable-parameters/\"><code>$ResourceParam</code> directive</a>.</li>\n<li>A value from a <a href=\"https://docs.stacktape.com/configuration/secrets/\">secret</a> using the <a href=\"https://docs.stacktape.com/configuration/directives/#secret\"><code>$Secret</code> directive</a>.</li>\n</ul>",
+        "longDescription": "<p>A list of environment variables to pass to the script or command.</p>\n<p>Values can be:</p>\n<ul>\n<li>A static string, number, or boolean.</li>\n<li>The result of a <a href=\"https://docs.stacktape.com/configuration/variables-and-reuse/#custom-directives\">custom directive</a>.</li>\n<li>A reference to another resource&#39;s parameter using the <a href=\"https://docs.stacktape.com/configuration/referenceable-parameters/\"><code>$ResourceParam</code> directive</a>.</li>\n<li>A value from a <a href=\"https://docs.stacktape.com/configuration/secrets/\">secret</a> using the <a href=\"https://docs.stacktape.com/configuration/directives/#secret\"><code>$Secret</code> directive</a>.</li>\n</ul>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
@@ -29587,7 +29587,7 @@
         "name": "environment",
         "required": false,
         "shortDescription": "<p> Environment Variables</p>",
-        "longDescription": "<p>A list of environment variables to pass to the script or command.</p>\n<p>Values can be:</p>\n<ul>\n<li>A static string, number, or boolean.</li>\n<li>The result of a <a href=\"https://docs.stacktape.com/configuration/directives/#custom-directives\">custom directive</a>.</li>\n<li>A reference to another resource&#39;s parameter using the <a href=\"https://docs.stacktape.com/configuration/referenceable-parameters/\"><code>$ResourceParam</code> directive</a>.</li>\n<li>A value from a <a href=\"https://docs.stacktape.com/configuration/secrets/\">secret</a> using the <a href=\"https://docs.stacktape.com/configuration/directives/#secret\"><code>$Secret</code> directive</a>.</li>\n</ul>",
+        "longDescription": "<p>A list of environment variables to pass to the script or command.</p>\n<p>Values can be:</p>\n<ul>\n<li>A static string, number, or boolean.</li>\n<li>The result of a <a href=\"https://docs.stacktape.com/configuration/variables-and-reuse/#custom-directives\">custom directive</a>.</li>\n<li>A reference to another resource&#39;s parameter using the <a href=\"https://docs.stacktape.com/configuration/referenceable-parameters/\"><code>$ResourceParam</code> directive</a>.</li>\n<li>A value from a <a href=\"https://docs.stacktape.com/configuration/secrets/\">secret</a> using the <a href=\"https://docs.stacktape.com/configuration/directives/#secret\"><code>$Secret</code> directive</a>.</li>\n</ul>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
@@ -29755,7 +29755,7 @@
         "name": "environment",
         "required": false,
         "shortDescription": "<p> Environment Variables</p>",
-        "longDescription": "<p>A list of environment variables to pass to the script or command.</p>\n<p>Values can be:</p>\n<ul>\n<li>A static string, number, or boolean.</li>\n<li>The result of a <a href=\"https://docs.stacktape.com/configuration/directives/#custom-directives\">custom directive</a>.</li>\n<li>A reference to another resource&#39;s parameter using the <a href=\"https://docs.stacktape.com/configuration/referenceable-parameters/\"><code>$ResourceParam</code> directive</a>.</li>\n<li>A value from a <a href=\"https://docs.stacktape.com/configuration/secrets/\">secret</a> using the <a href=\"https://docs.stacktape.com/configuration/directives/#secret\"><code>$Secret</code> directive</a>.</li>\n</ul>",
+        "longDescription": "<p>A list of environment variables to pass to the script or command.</p>\n<p>Values can be:</p>\n<ul>\n<li>A static string, number, or boolean.</li>\n<li>The result of a <a href=\"https://docs.stacktape.com/configuration/variables-and-reuse/#custom-directives\">custom directive</a>.</li>\n<li>A reference to another resource&#39;s parameter using the <a href=\"https://docs.stacktape.com/configuration/referenceable-parameters/\"><code>$ResourceParam</code> directive</a>.</li>\n<li>A value from a <a href=\"https://docs.stacktape.com/configuration/secrets/\">secret</a> using the <a href=\"https://docs.stacktape.com/configuration/directives/#secret\"><code>$Secret</code> directive</a>.</li>\n</ul>",
         "typeInfo": {
           "kind": "array",
           "itemType": {

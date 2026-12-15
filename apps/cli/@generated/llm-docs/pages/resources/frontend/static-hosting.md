@@ -37,7 +37,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { website }
+    resources: {
+      website
+    }
   };
 });
 ```
@@ -70,7 +72,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -106,7 +112,11 @@ export default defineConfig(() => {
     errorDocument: '/404.html'
   });
 
-  return { resources: { docs } };
+  return {
+    resources: {
+      docs
+    }
+  };
 });
 ```
 
@@ -143,7 +153,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -170,7 +184,11 @@ export default defineConfig(() => {
     writeDotenvFilesTo: './dist'
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 
@@ -209,7 +227,11 @@ export default defineConfig(() => {
     excludeFilesPatterns: ['**/*.map', '**/.DS_Store']
   });
 
-  return { resources: { website } };
+  return {
+    resources: {
+      website
+    }
+  };
 });
 ```
 

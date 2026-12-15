@@ -40,7 +40,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { nightlyReport } };
+  return {
+    resources: {
+      nightlyReport
+    }
+  };
 });
 ```
 
@@ -79,7 +83,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { trainingJob } };
+  return {
+    resources: {
+      trainingJob
+    }
+  };
 });
 ```
 
@@ -155,7 +163,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { importJob } };
+  return {
+    resources: {
+      importJob
+    }
+  };
 });
 ```
 
@@ -191,7 +203,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { thumbnailJob } };
+  return {
+    resources: {
+      thumbnailJob
+    }
+  };
 });
 ```
 
@@ -231,7 +247,13 @@ export default defineConfig(() => {
     resources: { cpu: 1, memory: 2048 }
   });
 
-  return { resources: { reports, mainDatabase, exportJob } };
+  return {
+    resources: {
+      reports,
+      mainDatabase,
+      exportJob
+    }
+  };
 });
 ```
 
@@ -259,7 +281,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { cleanupJob } };
+  return {
+    resources: {
+      cleanupJob
+    }
+  };
 });
 ```
 

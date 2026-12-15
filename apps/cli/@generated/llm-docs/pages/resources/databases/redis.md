@@ -44,7 +44,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -74,7 +76,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -97,7 +101,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -124,7 +130,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -190,7 +198,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -220,7 +230,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -248,7 +260,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -270,7 +284,6 @@ import {
   Redis,
   LambdaFunction,
   $Secret,
-  $ResourceParam,
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
@@ -285,11 +298,14 @@ export default defineConfig(() => {
     }),
     joinDefaultVpc: true,
     connectTo: [cache],
-    environment: { REDIS_URL: $ResourceParam('cache', 'connectionString') }
+    environment: { REDIS_URL: cache.connectionString }
   });
 
   return {
-    resources: { cache, api }
+    resources: {
+      cache,
+      api
+    }
   };
 });
 ```
@@ -329,7 +345,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```
@@ -360,7 +378,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```

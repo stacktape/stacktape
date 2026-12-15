@@ -47,7 +47,9 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -96,7 +98,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -124,7 +128,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
@@ -165,7 +171,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
@@ -194,7 +202,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```

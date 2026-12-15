@@ -64,7 +64,10 @@ export default defineConfig(() => {
         apiKey: '$Secret(upstash-api-key)'
       }
     },
-    resources: { cache, api }
+    resources: {
+      cache,
+      api
+    }
   };
 });
 ```
@@ -96,7 +99,9 @@ export default defineConfig(() => {
         apiKey: '$Secret(upstash-api-key)'
       }
     },
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 ```

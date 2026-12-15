@@ -38,27 +38,37 @@ export default defineConfig(() => {
 
   const gateway = new HttpApiGateway({});
 
-  return { resources: { listUsers, createUser, gateway } };
+  return {
+    resources: {
+      listUsers,
+      createUser,
+      gateway
+    }
+  };
 });
 ```
 
 
-### Stage-based conditional logic
+### Different values in production
 
-Destructure `stage` from `defineConfig(({ stage }) => ...)` to branch per [stage](/configuration/stages-and-environments). Use the same pattern for instance counts, backup retention, or conditional resources.
+The `defineConfig` callback receives `isProd` and `stage`, so a value can differ per [stage](/configuration/stages-and-environments). Use the same pattern for instance counts, backup retention, or conditional resources.
 
 
 Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(({ stage }) => {
+export default defineConfig(({ isProd }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
-    memory: stage === 'production' ? 2048 : 512
+    memory: isProd ? 2048 : 512
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -79,6 +89,8 @@ import {
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const gateway = new HttpApiGateway({});
+
   const createApiFunction = (
     entryfile: string,
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
@@ -88,14 +100,19 @@ export default defineConfig(() => {
       packaging: new JsBundleLambdaPackaging({ entryfilePath: entryfile }),
       memory: 512,
       timeout: 30,
-      events: [new HttpApiIntegration({ httpApiGatewayName: 'gateway', method, path })]
+      events: [new HttpApiIntegration({ httpApiGatewayName: gateway, method, path })]
     });
 
   const listUsers = createApiFunction('./src/list-users.ts', 'GET', '/users');
   const createUser = createApiFunction('./src/create-user.ts', 'POST', '/users');
-  const gateway = new HttpApiGateway({});
 
-  return { resources: { listUsers, createUser, gateway } };
+  return {
+    resources: {
+      listUsers,
+      createUser,
+      gateway
+    }
+  };
 });
 ```
 
@@ -140,7 +157,9 @@ export default defineConfig(() => {
       appPort: '3000',
       apiDomain: 'api.example.com'
     },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
@@ -167,7 +186,9 @@ export default defineConfig(() => {
 
   return {
     directives: [{ name: 'FetchConfig', filePath: './directives/fetch-config.ts' }],
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```

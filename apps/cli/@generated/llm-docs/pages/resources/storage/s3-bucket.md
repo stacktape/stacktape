@@ -32,7 +32,9 @@ export default defineConfig(() => {
   const uploads = new Bucket({});
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -68,7 +70,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { assets }
+    resources: {
+      assets
+    }
   };
 });
 ```
@@ -111,7 +115,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { publicAssets }
+    resources: {
+      publicAssets
+    }
   };
 });
 ```
@@ -144,7 +150,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -172,7 +180,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { spa }
+    resources: {
+      spa
+    }
   };
 });
 ```
@@ -227,7 +237,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dataLake }
+    resources: {
+      dataLake
+    }
   };
 });
 ```
@@ -270,7 +282,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { secureBucket }
+    resources: {
+      secureBucket
+    }
   };
 });
 ```
@@ -292,7 +306,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -318,7 +334,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { uploads, processor }
+    resources: {
+      uploads,
+      processor
+    }
   };
 });
 ```

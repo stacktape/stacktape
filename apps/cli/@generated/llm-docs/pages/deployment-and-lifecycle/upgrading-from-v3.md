@@ -145,7 +145,9 @@ export default defineConfig({ projectName: 'shop', region: 'eu-west-1' }, () => 
   const uploads = new Bucket({});
 
   return {
-    resources: { uploads }
+    resources: {
+      uploads
+    }
   };
 });
 ```
@@ -207,7 +209,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -332,7 +338,15 @@ Besides the renamed [packaging classes](#packaging) and `RedisCluster`, three th
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, RelationalDatabase, RdsEnginePostgres, $Secret, $CfFormat, $ResourceParam } from 'stacktape';
+import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  $Secret,
+  $CfFormat
+} from 'stacktape';
 
 export default defineConfig(() => {
   const database = new RelationalDatabase({
@@ -345,11 +359,16 @@ export default defineConfig(() => {
     environment: {
       // In v3 this could be a template string with database.connectionString inside; v4 throws
       DATABASE_URL: database.connectionString,
-      DATABASE_HOST_LABEL: $CfFormat('db-{}', $ResourceParam('database', 'host'))
+      DATABASE_HOST_LABEL: $CfFormat('db-{}', database.host)
     }
   });
 
-  return { resources: { database, api } };
+  return {
+    resources: {
+      database,
+      api
+    }
+  };
 });
 ```
 
@@ -432,7 +451,11 @@ export default defineConfig(() => {
       languageSpecificConfig: { outputModuleFormat: 'esm' }
     })
   });
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -452,7 +475,11 @@ export default defineConfig(() => {
       outputModuleFormat: 'esm'
     })
   });
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 

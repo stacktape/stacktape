@@ -46,7 +46,10 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api, alarmHandler }
+    resources: {
+      api,
+      alarmHandler
+    }
   };
 });
 ```

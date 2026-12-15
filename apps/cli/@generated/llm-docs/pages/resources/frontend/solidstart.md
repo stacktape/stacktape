@@ -30,7 +30,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
@@ -57,7 +59,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -81,7 +87,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -110,10 +120,15 @@ export default defineConfig(() => {
   const web = new SolidStartWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
@@ -139,7 +154,11 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -178,7 +197,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
@@ -212,10 +235,15 @@ export default defineConfig(() => {
 
   const web = new SolidStartWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
@@ -238,7 +266,11 @@ export default defineConfig(() => {
     environment: { APP_ENV: 'production', PUBLIC_API_URL: 'https://api.example.com' }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 

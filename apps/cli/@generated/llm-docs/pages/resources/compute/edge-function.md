@@ -39,7 +39,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { edgeAuth }
+    resources: {
+      edgeAuth
+    }
   };
 });
 ```
@@ -77,7 +79,11 @@ export default defineConfig(() => {
     timeout: 3
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -108,7 +114,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -130,7 +140,11 @@ export default defineConfig(() => {
     })
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });
 ```
 
@@ -160,7 +174,7 @@ export default defineConfig(() => {
       entryfilePath: './src/edge-rewrite.ts',
       handlerFunction: 'handler'
     }),
-    connectTo: ['assets'],
+    connectTo: [assets],
     iamRoleStatements: [
       {
         Action: ['ses:SendEmail'],
@@ -169,7 +183,12 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { assets, edgeRewrite } };
+  return {
+    resources: {
+      assets,
+      edgeRewrite
+    }
+  };
 });
 ```
 

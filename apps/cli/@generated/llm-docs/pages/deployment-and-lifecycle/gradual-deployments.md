@@ -43,7 +43,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -75,11 +79,16 @@ export default defineConfig(() => {
     timeout: 30,
     deployment: {
       strategy: 'Canary10Percent10Minutes',
-      beforeAllowTrafficFunction: 'smokeTest'
+      beforeAllowTrafficFunction: smokeTest
     }
   });
 
-  return { resources: { smokeTest, api } };
+  return {
+    resources: {
+      smokeTest,
+      api
+    }
+  };
 });
 ```
 
@@ -126,7 +135,11 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
@@ -167,11 +180,16 @@ export default defineConfig(() => {
     },
     deployment: {
       strategy: 'Linear10PercentEvery3Minutes',
-      beforeAllowTrafficFunction: 'validateDeploy'
+      beforeAllowTrafficFunction: validateDeploy
     }
   });
 
-  return { resources: { validateDeploy, api } };
+  return {
+    resources: {
+      validateDeploy,
+      api
+    }
+  };
 });
 ```
 

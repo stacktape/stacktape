@@ -55,7 +55,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     deploymentConfig: {
       terminationProtection: true
     }
