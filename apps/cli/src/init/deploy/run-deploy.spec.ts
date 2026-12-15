@@ -244,6 +244,36 @@ describe('reading a deployed resource URL', () => {
     ]);
   });
 
+  const readSite = (params: Record<string, string>) =>
+    readResourceUrl({
+      request: { projectName: 'orders', stage: 'dev', region: 'eu-west-1', resourceName: 'site' },
+      spawnChild: ((_: string, args: string[]) => {
+        const value = params[args[args.indexOf('--paramName') + 1]!];
+        const result =
+          value === undefined
+            ? { type: 'result', ok: false, code: 'RESOURCE_PARAMETER_NOT_REFERENCEABLE' }
+            : { type: 'result', ok: true, code: 'OK', data: { result: value } };
+        return fakeChild([`${JSON.stringify(result)}\n`], [], value === undefined ? 1 : 0);
+      }) as never
+    });
+
+  it('finds the address of a static site, which has only CDN parameters', async () => {
+    expect(await readSite({ cdnUrl: 'https://d111.cloudfront.net' })).toBe('https://d111.cloudfront.net/');
+  });
+
+  it('prefers the first custom domain of a static site', async () => {
+    expect(
+      await readSite({
+        cdnUrl: 'https://d111.cloudfront.net',
+        cdnCustomDomainUrls: 'https://example.com, https://www.example.com'
+      })
+    ).toBe('https://example.com/');
+  });
+
+  it('has no address for a resource without any', async () => {
+    expect(await readSite({})).toBeUndefined();
+  });
+
   it('rejects a non-HTTPS typed value', async () => {
     const url = await readResourceUrl({
       request: { projectName: 'orders', stage: 'dev', region: 'eu-west-1', resourceName: 'api' },
