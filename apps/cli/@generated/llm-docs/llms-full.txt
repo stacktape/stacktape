@@ -13897,16 +13897,6 @@ See the [`deploy` CLI reference](/cli/deploy) for all flags.
 
 ## How deployment works
 
-
-## Flow
-1. **Validate & prepare**: Parse config, check guardrails, create missing secrets and SSM parameters
-2. **Package & prepare template**: Bundle Lambda code, build container images, resolve resources, prepare CloudFormation template
-3. **Plan & protect**: Fingerprint the final target, template, workload builds, and protected-resource risks
-4. **Upload**: Upload packaged artifacts to S3, push container images to ECR
-5. **Deploy**: Create or update the CloudFormation stack, or update changed code directly
-6. **Post-deploy**: Run afterDeploy hooks, sync hosting buckets, invalidate CDN caches, send notifications
-
-
 1. **Validate & prepare**: validates your config, generates missing database passwords, prompts interactively for other missing secrets/SSM parameters (outside agent mode), and checks organization [guardrails](/guardrails/overview) after `beforeDeploy` hooks and before packaging.
 2. **Package & prepare template**: bundles [Lambda functions](/resources/compute/lambda-function) and builds container images in parallel, then resolves resources into a CloudFormation template.
 3. **Plan & upload**: computes the change plan, uploads packaged artifacts to the stage's S3 deployment bucket, and pushes container images to ECR.

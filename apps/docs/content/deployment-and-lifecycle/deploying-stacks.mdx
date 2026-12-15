@@ -51,17 +51,6 @@ See the [`deploy` CLI reference](/cli/deploy) for all flags.
 
 ## How deployment works
 
-<FlowDiagram
-  steps={[
-    { title: 'Validate & prepare', description: 'Parse config, check guardrails, create missing secrets and SSM parameters' },
-    { title: 'Package & prepare template', description: 'Bundle Lambda code, build container images, resolve resources, prepare CloudFormation template' },
-    { title: 'Plan & protect', description: 'Fingerprint the final target, template, workload builds, and protected-resource risks' },
-    { title: 'Upload', description: 'Upload packaged artifacts to S3, push container images to ECR' },
-    { title: 'Deploy', description: 'Create or update the CloudFormation stack, or update changed code directly' },
-    { title: 'Post-deploy', description: 'Run afterDeploy hooks, sync hosting buckets, invalidate CDN caches, send notifications' }
-  ]}
-/>
-
 1. **Validate & prepare**: validates your config, generates missing database passwords, prompts interactively for other missing secrets/SSM parameters (outside agent mode), and checks organization [guardrails](/guardrails/overview) after `beforeDeploy` hooks and before packaging.
 2. **Package & prepare template**: bundles [Lambda functions](/resources/compute/lambda-function) and builds container images in parallel, then resolves resources into a CloudFormation template.
 3. **Plan & upload**: computes the change plan, uploads packaged artifacts to the stage's S3 deployment bucket, and pushes container images to ECR.
