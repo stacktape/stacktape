@@ -2,7 +2,10 @@
 
 The `Convex` resource deploys a self-hosted [Convex](https://www.convex.dev) backend in your AWS account: the single-process Rust server on ECS Fargate (or EC2), a dedicated RDS PostgreSQL database, five internal S3 buckets, an Application Load Balancer for HTTPS/WebSockets, and an optional admin dashboard. After infrastructure deploys, Stacktape pushes your Convex functions automatically.
 
-The default configuration (single-AZ `db.t4g.micro` Postgres, 0.5 vCPU / 1 GB Fargate backend, 0.25 vCPU / 512 MB dashboard, ALB, S3) costs roughly **$45–65/month idle**.
+The default configuration (single-AZ `db.t4g.micro` Postgres, 0.5 vCPU / 1 GB Fargate backend, 0.25 vCPU / 512 MB dashboard, ALB, S3) costs about **$78/month** without traffic in `eu-west-1`.
+
+
+> Picture: Your app and webhooks reach one load balancer. It sends ports 3210, for queries and WebSockets, and 3211, for HTTP actions, to the backend container, and port 6791 to the dashboard. The backend keeps its data in a Postgres database of its own and in five S3 buckets.
 
 
 ## When to use
@@ -502,7 +505,10 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does self-hosted Convex cost on AWS?
 
-Roughly $45–65/month idle for the defaults: ALB, RDS PostgreSQL `db.t4g.micro` (~$13/month), and Fargate compute for the backend and dashboard. Larger containers or RDS instances scale up from there.
+About $78/month without traffic for the defaults in `eu-west-1`. The load balancer and the two containers are most of it, and each has public IPv4 addresses that AWS bills:
+
+
+Turning the dashboard off saves about $12 a month. Larger containers or RDS instances cost more.
 
 ### Can I scale the Convex backend horizontally?
 

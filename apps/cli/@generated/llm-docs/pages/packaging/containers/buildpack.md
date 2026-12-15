@@ -4,7 +4,6 @@
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-
 ## When to use
 
 - **Use `buildpack`** for Python, Go, Rust, Java, PHP, Ruby, .NET, Elixir, or Node.js frameworks with their own build output (Next.js, Nuxt, Remix, Astro) that follow standard ecosystem conventions.

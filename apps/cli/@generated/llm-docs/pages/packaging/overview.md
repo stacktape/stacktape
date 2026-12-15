@@ -2,7 +2,6 @@
 
 Stacktape packaging turns your code into a deployable artifact: a Lambda zip for functions or an OCI container image for container workloads. Your [resource type](/configuration/resources) decides which category applies; the packaging type decides how Stacktape builds it.
 
-
 ## Two packaging categories
 
 - **Function packaging** produces a Lambda deployment zip. Applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
@@ -40,6 +39,12 @@ export default defineConfig(() => {
 Set `js-bundle` options (`nodeVersion`, `outputModuleFormat`, `keepSourceMapsInPackage`) directly next to `entryfilePath`; see [JS Bundle for Lambda](/packaging/function/js-bundle). For other languages, `runtime` on the function picks the version; see [Buildpack for Lambda](/packaging/function/buildpack).
 
 ## Container packaging
+
+Most services need `js-bundle` or `buildpack`:
+
+
+> Picture: Use prebuilt-image when the image is already in a registry. Use dockerfile when the image needs its own Dockerfile. Use js-bundle when one JavaScript or TypeScript file starts the app. Otherwise use buildpack, which detects the language and the start command.
+
 
 | Type | Class | Use when |
 |------|-------|----------|

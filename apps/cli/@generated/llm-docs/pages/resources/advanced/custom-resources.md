@@ -21,6 +21,9 @@ Skip custom resources when a simpler option fits:
 - **`CustomResourceInstance`** points to a definition by name and passes `resourceProperties` to it. Each instance creates an `AWS::CloudFormation::CustomResource` that invokes the Lambda with `RequestType` set to `Create`, `Update`, or `Delete`. Multiple instances can share one definition.
 
 
+> Picture: During a deploy CloudFormation invokes the Lambda function webhookProvider with RequestType Create, your resourceProperties and a ResponseURL. The function creates the webhook with the external API, then sends SUCCESS, the webhook's ID and its Data to the ResponseURL. CloudFormation waits for that answer. When resourceProperties change it sends Update, and when the instance is removed, Delete.
+
+
 ## Basic example
 
 This config defines a backing Lambda for external webhooks and one instance registering a callback URL.

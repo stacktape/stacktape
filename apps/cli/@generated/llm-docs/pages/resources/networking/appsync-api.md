@@ -4,7 +4,6 @@ Creates a managed, pay-per-request AWS AppSync GraphQL endpoint backed by Lambda
 
 Each configured field maps directly to one Lambda function (no VTL or pipeline resolvers to learn). The handler receives the standard AppSync event with `arguments`, `identity`, `source`, and field metadata.
 
-
 ## Basic example
 
 Create `schema.graphql` in the project root:

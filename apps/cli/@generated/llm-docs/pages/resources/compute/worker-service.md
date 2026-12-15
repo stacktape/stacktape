@@ -272,6 +272,12 @@ Exit code `0` means healthy. Defaults: `intervalSeconds: 30` (5–300), `timeout
 - **[Fast deployment](/deployment-and-lifecycle/deploying-stacks#fast-deployments) (code-only change):** finishes once new workers pass `internalHealthCheck` (or 40 seconds after starting if no health check is set), letting old workers drain in the background.
 
 
+> Picture: ECS sends SIGTERM to a worker that has 18 seconds of work left. A worker that handles the signal finishes the job and exits after 18 seconds. A job that needs 45 more seconds is killed at 30 seconds, the default stopTimeout, and its work is lost. With stopTimeout: 60 the same job finishes.
+
+
+This worker gets a minute to finish:
+
+
 Example (TypeScript):
 
 ```typescript
@@ -412,7 +418,7 @@ export default defineConfig(() => {
 ```
 
 
-**Cost:** requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ, ~1 minute outage on instance loss), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+**Cost:** requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ, ~1 minute outage on instance loss), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 ## Logging
 

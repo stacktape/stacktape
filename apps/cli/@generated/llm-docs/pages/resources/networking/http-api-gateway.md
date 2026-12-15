@@ -3,6 +3,9 @@
 Creates an AWS API Gateway V2 (HTTP API) endpoint that routes HTTP requests to [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). It includes automatic TLS, JSON access logging, built-in throttling, and pay-per-request pricing (~$1 per million requests, $0 when idle).
 
 
+> Picture: One HTTP API, myApi, sends each request to the resource whose method and path match. GET /users goes to the function getUsers, anything under /shop/ to the multi-container workload shop, and POST /reports starts the batch job report.
+
+
 Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
 
 ## When to use
@@ -29,6 +32,9 @@ Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com`
 | Routing options | Method + path | Method, path, headers, query params, source IPs |
 | Route-level authorizers | yes | no |
 | CDN attachable | yes | yes |
+
+
+A load balancer bills every hour, even when nobody calls it, so it takes a lot of traffic before it costs less:
 
 
 ## Basic example

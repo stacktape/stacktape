@@ -4,7 +4,7 @@ By default, a `WebService` runs an always-on ECS container behind a public HTTPS
 
 <span id="pricing" />
 
-The [basic example](#basic-example) (0.5 vCPU, 1 GB, one task) costs about $21/month in `us-east-1`, plus API requests. Fargate bills for every running task: in `us-east-1`, compute is about $7.29/month per 0.25 vCPU and $1.60/month per 512 MB of memory, plus about $3.60/month for the public IPv4 address on each task in a public subnet. HTTP API Gateway costs about $1/million requests; Application Load Balancer starts at about $23/month (including its two public IPv4 addresses) plus usage.
+The [basic example](#basic-example) (0.5 vCPU, 1 GB, one task) costs about $21/month in `us-east-1`, plus API requests. Fargate bills for every running task: in `us-east-1`, compute is about $7.29/month per 0.25 vCPU and $1.60/month per 512 MB of memory, plus about $3.60/month for the public IPv4 address on each task in a public subnet. HTTP API Gateway costs about $1/million requests; Application Load Balancer starts at about $27/month (including its three public IPv4 addresses) plus usage.
 
 ## When to use
 
@@ -54,6 +54,12 @@ export default defineConfig(() => {
 ```
 
 
+The HTTP API gives the service its HTTPS address and spreads requests over the running containers. A CDN in front of it is optional:
+
+
+> Picture: Visitors reach the web service api through an HTTP API, with CloudFront in front of it when cdn is enabled. The containers of api run in the stack's VPC, as many as scaling sets, and reach the database mainDb and the bucket uploads through connectTo.
+
+
 `entryfilePath` points to the entry file that `js-bundle` compiles into a container image. `resources.cpu` and `resources.memory` must be set explicitly for Fargate (there is no default task size). Fargate is used unless you set `resources.instanceTypes` for EC2. See the [API reference](#api-reference) for all compute options. With HTTP API Gateway or an ALB, listen on the [port](#port) in the `PORT` environment variable (`3000` by default).
 
 ## Traffic
@@ -63,8 +69,11 @@ A web service supports three load balancing modes via `loadBalancing`: `http-api
 | Mode | Best for | Cost and tradeoff |
 |------|----------|-------------------|
 | `http-api-gateway` (default) | Most HTTP APIs and web apps | Pay-per-request (about $1/million requests); supports `cors`, but has no load-balancer health check |
-| `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $23/month plus usage. It can cost less than HTTP API Gateway at high request volume |
+| `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $27/month plus usage. It can cost less than HTTP API Gateway at high request volume |
 | `network-load-balancer` | Raw TCP or TLS protocols such as MQTT, game servers, or custom protocols | Requires explicit `ports`; does not support `cdn`, top-level `useFirewall`, `cors`, or gradual deployments |
+
+An HTTP API bills each request, a load balancer mostly its hours. In `eu-west-1` they cost the same at about 28 million requests a month:
+
 
 Switch to `application-load-balancer` when you need WebSockets, [gradual deployments](/deployment-and-lifecycle/gradual-deployments), or a regional [web application firewall](/resources/security/web-application-firewall) via `useFirewall`. ALB health checks default to path `/`, interval `5` seconds, and timeout `4` seconds. Override them in `WebServiceAlbLoadBalancing`. When deploying without the Console, set `customDomains` on ALB mode and on NLB mode with a `TLS` listener, or the deploy stops with `CONFIG_NEEDS_CONSOLE` (default `*.stacktape-app.com` domains require the Console). If you also enable a CDN on an ALB without the Console, set `cdn.customDomains` too.
 
@@ -184,6 +193,8 @@ Firewall attachment depends on which layer you protect: top-level `useFirewall` 
 ## Compute resources
 
 Web services run on AWS Fargate by default: you set `cpu` and `memory`, pay while tasks run, and manage no servers. Set `architecture: 'arm64'` under `resources` (default `x86_64`) to run on AWS Graviton, which is about 20% cheaper in `us-east-1` when your dependencies support ARM.
+
+Most of the price is vCPU, so a service that needs memory but little CPU costs less with a smaller `cpu` and more `memory`:
 
 
 Example (TypeScript):
@@ -324,6 +335,9 @@ export default defineConfig(() => {
 ```
 
 
+You pay for the tasks that run, so a service that scales costs less than one sized for its busiest hour:
+
+
 `minInstances` sets the baseline task count while the stage is awake and must be at least `1`. `maxInstances` caps scale-out. [Sleeping stages](/managing-costs/sleeping-stages#what-stops) can stop idle Fargate services in non-production. Services on EC2 or with gradual deployments keep running.
 
 ## Packaging
@@ -439,6 +453,12 @@ containers stop receiving new requests, get 30 seconds to finish the requests th
 sends `SIGTERM` and, if the process is still running after `stopTimeout` (default 30 seconds), `SIGKILL`. Handle
 `SIGTERM` in your app so an old container exits once its requests are done. An app that ignores the signal keeps a full
 deploy waiting for the whole `stopTimeout`.
+
+With the default `http-api-gateway` and an `internalHealthCheck`, one container is replaced in this order:
+
+
+> Picture: The new container starts and passes its health check, then takes requests. A fast deployment finishes 4 seconds after that. The old container leaves the routing about 15 seconds after the new one is healthy, answers late requests for 35 more seconds, and then gets SIGTERM and up to 30 seconds to exit. A full deployment finishes only when it has stopped.
+
 
 A full deployment finishes after the old containers have stopped, because CloudFormation waits for that. A
 [fast deployment](/deployment-and-lifecycle/deploying-stacks#fast-deployments), which Stacktape uses when only your code
@@ -630,7 +650,7 @@ With gradual deployments enabled, containers use a 5-second drain and a 2-second
 
 ## Private subnets
 
-Set `usePrivateSubnetsWithNAT: true` to remove the container's public IP and route outbound traffic through the stack's NAT, for example when external APIs require allowlisted IPs. This requires `stackConfig.nat`: `ec2` (one Stacktape-managed instance, about $7/month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7/month per zone), or `gateway` (AWS NAT Gateways, about $32/month per zone plus per-GB data fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+Set `usePrivateSubnetsWithNAT: true` to remove the container's public IP and route outbound traffic through the stack's NAT, for example when external APIs require allowlisted IPs. This requires `stackConfig.nat`: `ec2` (one Stacktape-managed instance, about $7/month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7/month per zone), or `gateway` (AWS NAT Gateways, about $36/month per zone plus per-GB data fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 Example (TypeScript):

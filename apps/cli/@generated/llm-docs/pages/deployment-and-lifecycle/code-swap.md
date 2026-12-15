@@ -77,7 +77,10 @@ Before starting a candidate, each task reads its kernel lifetime memory peak and
 2 × 1.25 × peak + 64 MiB ≤ 0.9 × memory limit
 ```
 
-If the peak is unreadable, the memory layout is unsupported, or the check fails, Stacktape uses an image deploy instead. Because the lifetime peak includes startup, workers, caches, and overlap from earlier swaps, a successful swap can raise the peak enough that the next edit uses an image deploy. Increase `resources.memory` (for example from 512 to 1024 MiB), cut memory use, or let it fall back to image deploys.
+If the peak is unreadable, the memory layout is unsupported, or the check fails, Stacktape uses an image deploy instead. So the app's peak may be about a third of the task's memory:
+
+
+Because the lifetime peak includes startup, workers, caches, and overlap from earlier swaps, a successful swap can raise the peak enough that the next edit uses an image deploy. Increase `resources.memory` (for example from 512 to 1024 MiB), cut memory use, or let it fall back to image deploys.
 
 ## Completion and fallback
 

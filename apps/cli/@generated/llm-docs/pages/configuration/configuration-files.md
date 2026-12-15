@@ -75,7 +75,6 @@ export default defineConfig(() => {
 
 `defineConfig` passes deploy-time context to your callback so you can branch by stage or region without separate config files.
 
-
 | Property      | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
 | `stage`       | `string`   | Current stage name (e.g. `dev`, `production`)                |

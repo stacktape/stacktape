@@ -65,6 +65,9 @@ Open **Projects → `<project>` → `<stage>` → `<resource>`** in the Stacktap
 Managed SES identities belong to the AWS account and region, not to a single Stacktape project or stage. Stacktape creates one deterministic, termination-protected shared CloudFormation stack per canonical identity (`example.com` is shared across every project and stage in that account and region; `billing@example.com` is a separate identity).
 
 
+> Picture: In one AWS account and region, the production and staging stages of acme-shop and the production stage of acme-blog all send through one shared SES identity, example.com. Bounces and complaints from all three go to one feedback topic, which invokes the function processEmailFeedback in acme-shop production.
+
+
 - **Retained on stack delete**: deleting a project stack does not delete the shared identity stack; the delete output lists retained shared resources. Stacktape does not garbage-collect shared email identities automatically.
 - **Shared configuration set & feedback**: the shared stack owns one default configuration set (suppressing bounces and complaints automatically), one standard SNS feedback topic, and one event destination publishing `BOUNCE` and `COMPLAINT` events to it.
 - **Identity-wide feedback**: subscribers receive events for every send using that identity and configuration set across all projects and stages. Make feedback handlers idempotent.

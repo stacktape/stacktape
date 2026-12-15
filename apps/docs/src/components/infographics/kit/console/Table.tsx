@@ -38,6 +38,8 @@ type Cell =
       status?: StatusData;
       /** The state goes under the text: what the text names has a problem. */
       statusUnder?: boolean;
+      /** Several states side by side: a project's stages. */
+      states?: readonly StatusData[];
       strong?: boolean;
       mono?: boolean;
       tone?: 'warn' | 'error' | 'on';
@@ -83,6 +85,7 @@ const CellContent = ({ cell }: { cell: Cell }) => {
     glyph: Glyph,
     status,
     statusUnder,
+    states,
     strong,
     mono,
     tone,
@@ -108,6 +111,13 @@ const CellContent = ({ cell }: { cell: Cell }) => {
       )}
       <div className="cs-cell__text">
         {!statusUnder && state}
+        {states && (
+          <p className="cs-cell__states">
+            {states.map((each) => (
+              <Status {...each} key={each.text} />
+            ))}
+          </p>
+        )}
         {share !== undefined && <Share part={share} />}
         {text && (
           <p

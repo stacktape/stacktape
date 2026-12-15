@@ -5,6 +5,9 @@ AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore:
 Every gateway requires an `authorizer`. Choose `AgentCoreGatewayJwtAuthorizer` for JWT authentication or `AgentCoreGatewayNoAuthorizer` for unauthenticated access.
 
 
+> Picture: An AgentCore runtime and any other MCP client call the gateway toolGateway over MCP. With a JWT authorizer the gateway checks the caller's token against your identity provider. It then invokes the Lambda function of the tool: orderFn for orders, inventoryFn for inventory.
+
+
 ## When to use
 
 - **Use AgentCore Gateway** to expose multiple Lambda-backed tools through one discoverable MCP endpoint, enforce OIDC JWT auth before tool execution, or share a toolkit across multiple agent runtimes.

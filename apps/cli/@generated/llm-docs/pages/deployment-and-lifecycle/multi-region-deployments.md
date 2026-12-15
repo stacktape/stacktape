@@ -1,6 +1,9 @@
 # Multi-Region Deployments
 
-Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking.
+Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking. You add two things yourself: the DNS records that send users to a region, and the replication between the databases.
+
+
+> Picture: Users reach Route 53, which sends each of them to one of two regions. eu-west-1 and us-east-1 each have their own stack with a web service api and a database mainDb. Both databases connect to the replication between them, which you set up yourself.
 
 
 Start with a single region plus a [CDN](/resources/networking/cdn) if static asset speed is your main goal. Multi-region multiplies infrastructure spend per region and requires you to configure cross-region data replication and Route 53 routing separately.

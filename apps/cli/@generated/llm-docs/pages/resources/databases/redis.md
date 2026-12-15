@@ -54,6 +54,7 @@ export default defineConfig(() => {
 
 No instances to size. Stores up to 5,000 GB, billed by stored data (100 MB minimum, ~$61/GB-month) plus ElastiCache Processing Units (1 ECPU per `GET`/`SET` up to 1 KB). Above ~150 MB of data, a small `valkey` node costs less.
 
+
 - **Cluster mode required:** AWS [requires a cluster-capable client](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html). Multi-key commands (`MGET`, `MSET`, transactions, Lua scripts) fail with `CROSSSLOT` unless keys share a hash tag (for example, `{user:42}:cart` and `{user:42}:profile`, or `prefix: '{bull}'` for BullMQ). Keyspace notifications are not supported.
 - **Ports:** `6379` for reads/writes; `6380` (`reader*` parameters) for lower-latency eventually consistent reads with `READONLY`.
 - **Cost caps:** `maxDataGb` evicts LRU keys **that have a TTL** at the limit (if no keys have TTLs, writes fail OOM); `maxEcpuPerSecond` (min 1,000) throttles excess requests.

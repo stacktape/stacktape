@@ -1,7 +1,6 @@
 # Application Load Balancer
 
-Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$18/month (AWS Free Tier eligible) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
-
+Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$29/month (about $18 for the load balancer, which is AWS Free Tier eligible, and $11 for its three public IPv4 addresses) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
 
 Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
 
@@ -16,7 +15,7 @@ Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.c
 
 ## When NOT to use
 
-- **Low or variable Lambda traffic**: use [HTTP API Gateway](/resources/networking/http-api-gateway), which costs nothing when idle. An ALB bills ~$18/month even at zero requests.
+- **Low or variable Lambda traffic**: use [HTTP API Gateway](/resources/networking/http-api-gateway), which costs nothing when idle. An ALB bills ~$29/month even at zero requests.
 - **Non-HTTP protocols (TCP/TLS)**: use a [Network Load Balancer](/resources/networking/network-load-balancer).
 - **Single-Lambda catch-all APIs**: HTTP API Gateway is simpler and cheaper at low-to-moderate volume.
 
@@ -25,7 +24,7 @@ Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.c
 
 | Feature | Application Load Balancer | HTTP API Gateway |
 | --- | --- | --- |
-| Pricing model | Flat ~$18/month + LCU-based | Pay-per-request |
+| Pricing model | Flat ~$29/month + LCU-based | Pay-per-request |
 | Best for | Container workloads | Lambda functions |
 | Scales to zero cost | No | Yes |
 | Routing options | Path, method, host, headers, query params, source IPs | Method + path |
@@ -72,6 +71,12 @@ Each target integration needs a unique `priority` per listener (lowest runs firs
 | `sourceIps` | `['10.0.0.0/8']` | Client IP in CIDR format |
 
 Conditions on one integration combine with AND; values inside one array combine with OR. See [HTTP triggers](/resources/triggers/http-triggers) for all integration options.
+
+The load balancer checks the rules from the lowest priority number up and stops at the first that matches. Put the narrow rules first:
+
+
+> Picture: The load balancer myAlb checks its rules in order of priority. Priority 10 sends requests with the header X-Tenant: acme to acmeApi. Priority 20 sends requests for admin.example.com to admin. Priority 30 sends everything under /api/ to api. A request for /api/orders with the header X-Tenant: acme goes to acmeApi, because priority 10 is checked first.
+
 
 ### Multi-service routing
 
@@ -361,7 +366,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does an Application Load Balancer cost?
 
-~$18/month flat base fee plus LCU charges based on connections, bandwidth, and rule evaluations (see [AWS pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)). Because it bills even at zero traffic, [HTTP API Gateway](/resources/networking/http-api-gateway) costs less for low or spiky volume.
+A flat ~$29/month (about $18 for the load balancer and $11 for its three public IPv4 addresses, which an internal load balancer does not have) plus LCU charges based on connections, bandwidth, and rule evaluations (see [AWS pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)). Because it bills even at zero traffic, [HTTP API Gateway](/resources/networking/http-api-gateway) costs less for low or spiky volume, [up to about 28 million requests a month](/resources/networking/http-api-gateway#when-not-to-use).
 
 ### When should I use an ALB vs HTTP API Gateway or NLB?
 

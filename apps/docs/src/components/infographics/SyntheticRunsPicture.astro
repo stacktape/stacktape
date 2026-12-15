@@ -1,48 +1,113 @@
 ---
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { StatusRows } from './kit/console/StatusRows';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Rows from './kit/Rows.astro';
 
 /*
- * A synthetic test's page in the Console: its Runs, newest first, each Passed or Failed with how long it took
- * (`SyntheticsPage/SyntheticTestDetailPage.tsx`), and the failed run opened with its error and the screenshot of the
- * step that failed. The test is the docs' own example: `checkoutFlow`, a Playwright browser script every 15 minutes
- * (`apps/docs/content/observability/synthetic-tests.mdx`). The error is Playwright's own wording for a click that
- * timed out.
+ * A synthetic test's page in the Console (`SyntheticsPage/SyntheticTestDetailPage.tsx`): the row that says whether it
+ * fails and since when, its recent runs as bars as high as they took long, and the newest failure with the runner's own
+ * message. The test is the docs' example: `checkoutFlow`, a Playwright browser script every 15 minutes. The error is
+ * Playwright's wording for a click that timed out.
  */
-const waiting = "- waiting for getByRole('button', { name: 'Pay now' })";
+const passed = [8.8, 9.1, 8.6, 9.4, 9.0, 8.7, 9.8, 9.2, 8.9, 9.1, 8.7, 9.3, 9.0, 10.2, 9.1, 8.8, 9.0, 9.4, 8.9, 9.2, 8.7];
+const failed = [18.4, 18.3, 18.4];
+const seconds = [...passed, ...failed];
+const average = (seconds.reduce((sum, took) => sum + took, 0) / seconds.length).toFixed(1);
+const bars = seconds.map((took, index) => ({
+  css: index < passed.length ? undefined : 'runs__failed',
+  style: `block-size: ${Math.round((took / 18.4) * 100)}%`
+}));
+const answers = [
+  {
+    tone: 'error',
+    title: 'Failing',
+    text: 'Since 14:00 (31m): the last 3 runs failed, at "Pay".',
+    action: 'View incident'
+  }
+] as const;
 ---
 
 <Figure
-  label="The Console's page for the synthetic test checkoutFlow, which runs every 15 minutes. The newest run failed after 18.4 seconds: locator.click timed out after 10 seconds on the Pay now button, and its screenshot of that step opens from the run. The two runs before it passed in about 9 seconds."
+  label="The Console's page for the synthetic test checkoutFlow in acme-shop production. It has been failing since 14:00: the last 3 runs failed at the step Pay. 21 of the 24 recent runs passed, in about 9 seconds each, and the three failed ones took 18 seconds. The newest failure says that a click timed out after 10 seconds, with a link to the run and its screenshots."
 >
-  <ConsoleWindow crumbs={['Synthetics', 'checkoutFlow']} title="Runs" meta="every 15 minutes">
-    <Rows
-      rows={[
-        { name: '14:30', detail: 'Screenshot of the step that failed', value: '18.4 s', status: { tone: 'error', text: 'Failed' }, on: true }
-      ]}
-    />
-    <p class="synthetic__error">
-      TimeoutError: locator.click: Timeout 10000ms exceeded.<br />{waiting}
-    </p>
-    <Rows
-      rows={[
-        { name: '14:15', value: '9.1 s', status: { tone: 'ok', text: 'Passed' }, quiet: true },
-        { name: '14:00', value: '8.8 s', status: { tone: 'ok', text: 'Passed' }, quiet: true }
-      ]}
-    />
+  <ConsoleWindow crumbs={['Synthetics']} open>
+    <PageHead title="checkoutFlow" help={false} note="Synthetic test · acme-shop / production" />
+    <Panel><StatusRows rows={answers} /></Panel>
+    <Panel>
+      <div class="runs">
+        <div>
+          <p>Recent runs passed</p>
+          <b>{passed.length} of {seconds.length}</b>
+          <p>Average {average} s</p>
+        </div>
+        <div class="runs__plot">
+          <p class="runs__bars">{bars.map(({ css, style }) => <i class={css} style={style} />)}</p>
+          <p class="runs__axis"><span>08:45</span><span>14:30</span></p>
+        </div>
+      </div>
+    </Panel>
+    <Panel title="Newest failure" note="1m ago, took 18.4 s" padded>
+      <p class="runs__error">TimeoutError: locator.click: Timeout 10000ms exceeded. <u>Open run</u></p>
+    </Panel>
   </ConsoleWindow>
 </Figure>
 
 <style>
-.synthetic__error {
-  margin: 0;
-  padding: 0.625rem 0.75rem;
-  border-block: 1px solid var(--ig-hair);
-  background: var(--ig-red-ground);
-  color: color-mix(in srgb, var(--ig-red), white 25%);
+.runs {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2rem;
+  padding: 0.875rem 1rem;
+}
+
+.runs > div:first-child b {
+  display: block;
+  color: var(--cs-strong);
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.runs__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  block-size: 3.25rem;
+}
+
+.runs__bars i {
+  flex: 1;
+  background: var(--cs-ok);
+}
+
+.runs__bars .runs__failed {
+  background: var(--cs-error);
+}
+
+.runs__axis {
+  display: flex;
+  justify-content: space-between;
+  padding-block-start: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.runs__error {
+  color: var(--cs-text);
   font-family: var(--brand-font-mono);
   font-size: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+.runs__error u {
+  margin-inline-start: 0.75rem;
+  font-family: var(--brand-font-sans, inherit);
+}
+
+@container ig (max-width: 34rem) {
+  .runs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
 }
 </style>

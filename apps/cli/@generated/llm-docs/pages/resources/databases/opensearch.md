@@ -129,6 +129,12 @@ With `instanceCount >= 2`, Stacktape enables zone awareness across 2 AZs (for 2 
 
 `standbyEnabled: true` enables [Multi-AZ with Standby](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-multiaz.html) (one of 3 zones stays on standby). It requires OpenSearch `1.3+`, 3 dedicated masters, and a multiple of 3 data nodes.
 
+The standby zone gets every write but answers no searches, so when an active zone fails it already has the data:
+
+
+> Picture: The production example in three availability zones, each with one data node and one dedicated master. The web service api uses one domain endpoint. The data nodes in zones B and C answer its searches. The data node in zone A is the standby: it gets a copy of every write and answers searches only when zone B or C fails.
+
+
 ## Storage
 
 For EBS-backed nodes, Stacktape selects `gp3` when supported (otherwise `gp2`), rejecting `storage` on non-EBS instances and rejecting `iops`/`throughput` when GP3 is unsupported. AWS charges extra above the [GP3 baseline](https://aws.amazon.com/blogs/big-data/lower-your-amazon-opensearch-service-storage-cost-with-gp3-amazon-ebs-volumes/).
@@ -270,7 +276,6 @@ export default defineConfig(() => {
 
 
 In the Console, open the OpenSearch domain and click **Connect** for ready-to-copy instructions (**From your app**, **From your laptop**, or **Run one query**).
-
 
 From the CLI, run queries with [`stacktape query opensearch`](/cli/query-opensearch). See [connecting resources](/configuration/connecting-resources) for all injected variables.
 

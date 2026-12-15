@@ -2,7 +2,6 @@
 
 A Stacktape state machine deploys an AWS Step Functions workflow for multi-step orchestration with branching, retries, parallel execution, and error handling. You write the workflow in [Amazon States Language (ASL)](https://states-language.net/spec.html), and Stacktape creates the state machine and its execution role. Standard workflows bill per state transition (~$0.025 per 1,000 transitions).
 
-
 ## When to use
 
 Use a state machine when you need execution history, per-step retries, or branching logic across steps:
@@ -113,6 +112,9 @@ export default defineConfig(() => {
   };
 });
 ```
+
+
+> Picture: The order workflow. ValidateOrder calls the function validateOrder and leads to the choice CheckValidity. A valid order goes on to ProcessOrder, which calls processOrder and retries after 3 and 6 seconds. An invalid order, or an error in ValidateOrder, ends in OrderFailed.
 
 
 Every `definition` requires `StartAt` and `States`. Most states continue with `Next` or finish with `End: true`; `Choice` routes via `Choices`/`Default`, and `Succeed`/`Fail` terminate without either.

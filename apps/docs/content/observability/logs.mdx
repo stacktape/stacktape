@@ -210,6 +210,10 @@ To ship logs to Datadog, Highlight.io, or a custom HTTPS collector, see [log for
 
 AWS CloudWatch Logs bills your AWS account for ingestion, storage, Logs Insights data scanned, and live tail minutes, with rates varying by region. See the [AWS CloudWatch pricing page](https://aws.amazon.com/cloudwatch/pricing/) and [Managing Costs](/managing-costs/overview).
 
+Most of the bill is writing the logs, so logging less saves more than a shorter `logging.retentionDays`:
+
+<LogCostPicture />
+
 ### Can I search logs across multiple resources at once?
 
 No. Both the Console and [`stacktape logs`](/cli/logs) read one log group at a time. For cross-service log search, forward logs to an external platform with [log forwarding](/observability/log-forwarding).

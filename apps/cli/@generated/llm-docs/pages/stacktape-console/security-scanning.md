@@ -33,6 +33,10 @@ During deploy, the CLI uses Trivy (downloaded once, ~50 MB) to build a CycloneDX
 
 After deploy—and again every night—the Console reads that list via your AWS connection, checks packages against [OSV.dev](https://osv.dev), and stores only matched vulnerabilities. New advisories show up without redeploying. Package checks run only while **Configuration** checks are on.
 
+
+> Picture: How a deploy is checked. 1: stacktape deploy checks the configuration. 2: it sends the findings to Stacktape, without secret values. 3: it saves the package list to the deployment bucket in your AWS account. 4: Stacktape reads the list. 5: it asks OSV.dev about the packages and 6: gets the known vulnerabilities. Every night, 7: it checks the same list again, so new advisories show up without a deploy.
+
+
 ## The Security pages
 
 Open **Security** in the Console sidebar:

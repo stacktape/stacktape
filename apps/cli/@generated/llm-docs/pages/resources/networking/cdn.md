@@ -233,6 +233,9 @@ Supported values: cookies (`none`, `all`, `whitelist`, `allExcept`), headers (`n
 Route different path patterns (such as `/assets/*` or `/api/*`) to different origins on one distribution. Rewrites match in order, first match wins, and unmatched paths go to the parent resource. Each rewrite can override `cachingOptions`, `forwardingOptions`, and `edgeFunctions`.
 
 
+> Picture: One CloudFront distribution in front of myApi. Requests for /assets/* go to the bucket assetsBucket, requests for /blog/* go to an external site, and everything else goes to the HTTP API myApi.
+
+
 Example (TypeScript):
 
 ```typescript
@@ -353,7 +356,6 @@ CloudFront viewer certificates must live in ACM `us-east-1`, regardless of your 
 ## Edge functions
 
 Attach [edge Lambda functions](/resources/compute/edge-function) to CloudFront request/response hooks (top-level or per `routeRewrites` entry). Keep them lightweight (JWT checks, rewrites, security headers) because edge functions replicate globally and deploy slower than origin code.
-
 
 | Hook | Typical use |
 |---|---|

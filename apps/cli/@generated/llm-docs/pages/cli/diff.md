@@ -71,7 +71,7 @@ stacktape diff --stage production --region eu-west-1 --agent
 
 A typical diff output looks like this:
 
-```
+```text
 Meaningful Stacktape resource changes
 
 ~ myApi (lambda-function) - updated
@@ -84,13 +84,13 @@ Meaningful Stacktape resource changes
 
 When no resources change, the output is:
 
-```
+```text
 ✓ NO CHANGES DETECTED
 ```
 
 When CloudFormation detects only internal changes that Stacktape filters out, the output includes an explanatory message before the final summary:
 
-```
+```text
 Meaningful Stacktape resource changes
 
 · No meaningful Stacktape resource changes detected

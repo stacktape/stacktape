@@ -57,6 +57,9 @@ export default defineConfig(() => {
 Stacktape runs the command in a one-off ECS task using the image you are about to deploy, with the service's environment variables, secrets, IAM role, and VPC access, so it reaches a private database with no bastion. The deploy waits for the task and streams its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
 
 
+> Picture: 1: the CLI starts a one-off task with the new image. 2: the task runs the migration against the database, while api keeps serving with the old code. 3: the task exits with code 0. 4: only then api gets the new code. If the command fails, the deploy stops and api keeps the old code.
+
+
 ## What your commands must allow
 
 - **Backward-compatible schema:** the old code runs against the new schema until rollout finishes. To drop a column, stop reading it in one deploy and remove it in the next.

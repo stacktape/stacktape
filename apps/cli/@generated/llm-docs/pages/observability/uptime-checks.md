@@ -4,7 +4,6 @@ Uptime checks probe public HTTP endpoints from multiple AWS regions inside your 
 
 Add one check per public-facing production service (APIs, web apps, webhook receivers). For multi-step user flows like sign-in or checkout, use [synthetic tests](/observability/synthetic-tests); for VPC-internal services, probers cannot reach private endpoints over the internet.
 
-
 ## Viewing results in the Console
 
 Open **Observability -> Uptime** in the Console to see every check's live status, 24-hour availability strip, average latency, and TLS certificate expiry warnings. Click a check to view its per-region **Regions** table, latency history, **Incidents** timeline, and quick links to **Logs**, **Failed traces**, **Errors**, and **Metrics**.
@@ -127,6 +126,12 @@ export default defineConfig(() => {
 Without `notificationChannels`, failures still open [incidents](/observability/incidents) in the Console.
 
 ## How it works
+
+One region that can't reach you is usually that region's network. The check goes down, and alerts you, only when a second region fails too:
+
+
+> Picture: An example of an uptime check that runs every minute from three regions. Between minutes 1 and 4 only us-east-1 fails, so the check stays up and nobody is alerted. At minute 7 both eu-west-1 and us-east-1 start to fail. After their second failed probe in a row, at minute 8, the check goes down and the incident opens. The endpoint answers again from minute 11, and after two good probes the check is up at minute 12.
+
 
 - **Multi-region quorum:** A check probes every 30 or 60 seconds and is marked down only when at least two regions fail at the same time (for multi-region checks; a region stays failing for up to 10 minutes after its last failing report) across `consecutiveFailures` consecutive evaluations. Recovery requires `consecutiveSuccesses` consecutive passing evaluations.
 - **Silent-prober detection:** If a prober stops reporting (for example, if deleted manually), the Console opens a monitoring-silent incident so a dead monitor never looks healthy.

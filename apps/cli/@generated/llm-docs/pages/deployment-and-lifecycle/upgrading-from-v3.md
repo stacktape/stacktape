@@ -239,7 +239,7 @@ stackConfig:
     availabilityZones: 3
 ```
 
-`stackConfig.nat: gateway` alone means two zones. v4 has no single-gateway option: if you had `availabilityZones: 1`, `type: gateway` with two zones keeps the existing gateway and its IP, and adds a second gateway (about $32 per month) with a new IP that you need to allowlist too.
+`stackConfig.nat: gateway` alone means two zones. v4 has no single-gateway option: if you had `availabilityZones: 1`, `type: gateway` with two zones keeps the existing gateway and its IP, and adds a second gateway (about $36 per month) with a new IP that you need to allowlist too.
 
 v4 also offers cheaper NAT instances, `ec2` and `ha-ec2`. Switching to them on a deployed stack changes the outbound IPs. See [NAT: internet access from private subnets](/configuration/connecting-resources#nat-internet-access-from-private-subnets) for the trade-offs. Once a stack has NAT, its [VPC Lambda functions use it too](#functions-in-a-vpc).
 

@@ -17,6 +17,14 @@ SQS bills per request with no monthly minimum (first 1 million requests/month ar
 - **Multi-step workflows**: a queue retries the entire message. Use a [durable workflow](/resources/compute/durable-workflow) when finished steps shouldn't repeat or when jobs pause for hours or approvals.
 - **Synchronous or real-time calls**: use direct calls, an [HTTP API Gateway](/resources/networking/http-api-gateway), or a [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
 
+## Queue, topic, bus or stream
+
+Stacktape has four resources that pass messages between services. What differs is who gets each message and how long it stays:
+
+
+> Picture: Use an SQS queue when one service does the work in each message. Use a Kinesis stream when several services read the same records in order, or read them again later. Use an event bus when rules on the content of each event decide who gets it. Otherwise use an SNS topic, which sends every subscriber a copy.
+
+
 ## Basic example
 
 No properties are required. Defaults create a standard queue with 1 MiB max message size, 4-day retention (345,600s), 30-second visibility timeout, and short polling (`longPollingSeconds: 0`).

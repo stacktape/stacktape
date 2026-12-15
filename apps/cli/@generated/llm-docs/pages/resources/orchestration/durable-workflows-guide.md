@@ -11,6 +11,9 @@ A workflow receives its input and a `context`. Put real work inside `context.ste
 - **Replay**: when the run resumes (or recovers after a crash, timeout, or retry), Lambda calls your function from the top. Finished steps return their saved checkpoint immediately without running again, and execution resumes at the first unfinished step.
 
 
+> Picture: The first invocation runs load-user and send-welcome, and AWS saves each result. At wait-a-day the invocation ends. A day later AWS calls the function again from the top. load-user and send-welcome return their saved results without running, and send-tips, the first unfinished step, runs.
+
+
 ```ts
 export const onboarding = async (event: { userId: string }, context: DurableContext) => {
   const user = await context.step('load-user', async () => getUser(event.userId)); // replay: saved result

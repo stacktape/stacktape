@@ -9,7 +9,25 @@ seoDescription: 'What Stacktape creates in your AWS account when you connect it:
 
 Connecting an AWS account deploys one CloudFormation stack in `eu-west-1` (`stacktape-<connectionId>`) that creates a cross-account IAM role and a private S3 bucket for daily AWS cost reports. Stacktape assumes that role with short-lived STS credentials—never static access keys. For setup steps, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
-<AwsRoleTrustPicture />
+Everything the Console does in your account starts with a new set of temporary credentials:
+
+<Sequence
+  label="What happens when you restart a service from the Console. 1: you click Restart. 2: Stacktape asks AWS STS for the role stacktape-connectionId with your connection's external ID. 3: AWS returns temporary credentials. 4: Stacktape restarts the api service with them. 5: CloudTrail in your account records the call with your Stacktape user ID."
+  title="No access key is stored"
+  actors={[
+    { id: 'you', name: 'You', type: 'user', detail: 'In the Console' },
+    { id: 'stacktape', name: 'Stacktape', type: 'computer' },
+    { id: 'sts', name: 'AWS STS', type: 'api', detail: 'Checks the role\'s trust' },
+    { id: 'api', name: 'api', type: 'web-service', mono: true, detail: 'In your AWS account' }
+  ]}
+  messages={[
+    { from: 'you', to: 'stacktape', text: 'Restart api' },
+    { from: 'stacktape', to: 'sts', text: 'AssumeRole', mono: true, detail: 'With your external ID', tone: 'on' },
+    { from: 'sts', to: 'stacktape', text: 'Temporary credentials', tone: 'reply' },
+    { from: 'stacktape', to: 'api', text: 'Restarts the service' },
+    { from: 'api', to: 'api', text: 'CloudTrail records who', detail: 'stp- and your user ID' }
+  ]}
+/>
 
 ## What the connection stack creates
 

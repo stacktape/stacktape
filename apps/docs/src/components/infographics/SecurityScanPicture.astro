@@ -1,66 +1,110 @@
 ---
-import Arrow from './kit/Arrow.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Place from './kit/Place.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
-import type { Row } from './kit/types';
 
 /*
- * The two checks of every deploy (`stacktape-console/security-scanning.mdx`; CLI side in
- * `apps/cli/src/commands/_utils/security-inventory-step.ts` and `apps/cli/src/domain/security-inventory/`): the CLI
- * evaluates configuration rules during the deploy and sends the findings, never secret values; Trivy writes a CycloneDX
- * package list to the stack's deployment bucket in the reader's AWS account, which the Console reads after the deploy
- * and every night and checks against OSV.dev, keeping only matches. Finding titles and severities from the page's
- * table and `ui/src/pages/SecurityPage/shared.tsx`; lodash 4.17.20 is a real advisory fixed in 4.17.21.
+ * The Console's Security → Overview page (`ui/src/pages/SecurityPage/SecurityOverviewPage.tsx`): the four numbers, the
+ * views, and what to fix with the fix under each finding. Titles and severities are the rules' own
+ * (`packages/console-api/src/security.ts`); lodash 4.17.20 has a real advisory, fixed in 4.17.21. The score follows the
+ * page's formula: a stack starts at 100 and loses 25 for a critical finding, 10 for a high one and 3 for a medium one.
+ * Production: 100 - 25 - 10 - 10 - 3 = 52; staging has nothing open, so the two together are 76.
  */
-const deploy: Row[] = [
-  { name: 'Configuration checks', detail: 'Findings go to the Console, secret values never do' },
-  { name: 'Package list', detail: 'Trivy, from lockfiles and rebuilt images' }
+const tiles = [
+  { label: 'Fix now', value: '3', note: '1 critical, 2 high' },
+  { label: 'Fix when you can', value: '1', note: '1 medium, 0 low' },
+  { label: 'Stacks scanned', value: '2 of 2', note: 'Every deployed stack' },
+  { label: 'Security score', value: '76/100', note: 'Scanned stacks only · 100 is best' }
 ];
-const bucket: Row[] = [{ name: 'Deployment bucket', detail: 'The package list stays here' }];
-const findings: Row[] = [
-  { name: 'Secret stored as a plain environment variable', detail: 'api · production', status: { tone: 'error', text: 'Critical' } },
-  { name: 'Database reachable from the internet', detail: 'mainDb · production', status: { tone: 'warn', text: 'High' } },
-  { name: 'lodash 4.17.20', mono: true, detail: 'Upgrade to 4.17.21', status: { tone: 'warn', text: 'High' } }
-];
+const columns = [
+  { label: 'Severity', width: '4.75rem', phoneWidth: '4.5rem' },
+  { label: 'What to fix', width: 'minmax(0, 1.5fr)' },
+  { label: 'Where', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Last seen', width: '4rem', wide: true }
+] as const;
+const stage = 'acme-shop / production';
+const fix = (text: string, detail: string) => ({ text, detail, strong: true, wrap: true });
+const rows = [
+  [
+    { status: { tone: 'error', text: 'Critical' } },
+    fix('Secret stored as a plain environment variable', 'Move it to a secret and replace the credential'),
+    { text: stage, detail: 'api · Function' },
+    '2h ago'
+  ],
+  [
+    { status: { tone: 'error', text: 'High' } },
+    fix('Database reachable from the internet', 'Restrict database access to the services that need it'),
+    { text: stage, detail: 'mainDb · SQL database' },
+    '2h ago'
+  ],
+  [
+    { status: { tone: 'error', text: 'High' } },
+    fix('Command Injection in lodash', 'Upgrade lodash to 4.17.21'),
+    { text: stage, detail: 'lodash · npm' },
+    '9h ago'
+  ],
+  [
+    { status: { tone: 'warn', text: 'Medium' } },
+    fix('Production database without deletion protection', 'Turn on deletion protection'),
+    { text: stage, detail: 'mainDb · SQL database' },
+    '2h ago'
+  ]
+] as const;
 ---
 
 <Figure
-  label="During a deploy the CLI runs the configuration checks and sends their findings to the Console, never secret values. Trivy writes the stack's package list to its deployment bucket in your AWS account. After the deploy and every night, the Console reads that list and checks it against OSV.dev. Security then lists what to fix, such as a secret in a plain environment variable, a database reachable from the internet and a vulnerable lodash version."
+  label="The Console's Security overview. Four numbers lead: 3 findings to fix now (1 critical, 2 high), 1 to fix when you can, 2 of 2 stacks scanned and a security score of 76 out of 100. Below, the fixes of acme-shop production by severity: a secret stored as a plain environment variable, a database reachable from the internet, a vulnerable lodash to upgrade to 4.17.21, and a production database without deletion protection."
 >
-  <Flow>
-    <div class="scan__sources">
-      <Place name="Your machine or runner">
-        <Sheet title="stacktape deploy" mono meta="production">
-          <Rows rows={deploy} />
-        </Sheet>
-      </Place>
-      <Place name="Your AWS account">
-        <Sheet tone="on">
-          <Rows rows={bucket} />
-        </Sheet>
-      </Place>
+  <ConsoleWindow crumbs={['Security', 'Overview']} active="Overview" open>
+    <PageHead title="Security" />
+    <div class="security__tiles">
+      {tiles.map((tile) => <p class="cs-panel"><span>{tile.label}</span><b>{tile.value}</b>{tile.note}</p>)}
     </div>
-    <Arrow label="After deploy and nightly" note="packages checked against OSV.dev" dashed />
-    <ConsoleWindow crumbs={['Security', 'Overview']} title="All fixes" class="scan__page">
-      <Rows rows={findings} />
-    </ConsoleWindow>
-  </Flow>
+    <Segments items={['All fixes', 'Configuration', 'Packages', 'By stack']} active="All fixes" />
+    <Panel>
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
+  </ConsoleWindow>
 </Figure>
 
 <style>
-.scan__sources {
-  display: flex;
-  flex: 0.9 1 0;
-  flex-direction: column;
-  gap: 0.625rem;
-  min-inline-size: 0;
+.security__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
 }
 
-:global(.scan__page) {
-  flex: 1.3 1 0;
+.security__tiles p {
+  display: grid;
+  align-content: start;
+  padding: 0.75rem 1rem;
+  color: var(--cs-subtle);
+  font-size: 0.75rem;
+}
+
+.security__tiles span {
+  color: var(--cs-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.security__tiles b {
+  color: var(--cs-strong);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.security__tiles p:first-child b {
+  color: var(--cs-error);
+}
+
+@container ig (max-width: 46rem) {
+  .security__tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

@@ -84,6 +84,9 @@ export default defineConfig(() => {
 `apiGateway` exposes a public URL forwarding to `server:3000`. `workload-internal` opens port `9090` on `metrics` for other containers in the same task without exposing it externally.
 
 
+> Picture: The HTTP API apiGateway sends every request to the container server on port 3000. server and metrics run in one ECS task and share its 0.5 vCPU and 1024 MB. server reaches metrics on localhost:9090, and nothing outside the task can.
+
+
 ## Containers
 
 Every entry in `containers` has its own packaging, environment variables, health check, and traffic events.
@@ -690,7 +693,7 @@ export default defineConfig(() => {
 Containers run in public subnets by default with direct internet egress. Set `usePrivateSubnetsWithNAT: true` only when external APIs require static egress IPs or your security policy forbids public IPs on tasks.
 
 
-> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 ## Logging

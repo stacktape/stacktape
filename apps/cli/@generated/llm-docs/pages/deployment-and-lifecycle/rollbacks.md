@@ -62,6 +62,12 @@ Every deploy that changes the stack (including fast deployments) records a numbe
    - **[Release commands](/deployment-and-lifecycle/release-commands):** rollback neither runs nor reverses database migrations.
 3. **Updates the stack and bucket syncs:** patches the deployment version, updates the CloudFormation stack, and restores synced S3 bucket files from the target version's manifest.
 
+A rollback moves the code and the configuration back, but the database schema stays where the last migration left it:
+
+
+> Picture: An example: v000003 runs until v000004 deploys with a migration, then v000005. Rolling back creates v000006, which runs the code and configuration of v000003. The database schema changes once, at v000004, and stays changed after the rollback.
+
+
 ### Artifact retention
 
 By default, Stacktape keeps **25 previous versions** (plus the current release) in S3 and ECR. Once older artifacts are cleaned up, you can't roll back to them. Adjust the retention window with `deploymentConfig.previousVersionsToKeep`:

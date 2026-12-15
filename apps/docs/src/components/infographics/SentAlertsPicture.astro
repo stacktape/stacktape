@@ -1,50 +1,50 @@
 ---
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Rows from './kit/Rows.astro';
 
 /*
- * The Console's Alerting → Sent alerts page: every alert, the channels it went to and whether they took it. One
- * incident page reached two of its three channels; the row names the one that refused it and why. The delivery words
- * are `components/Monitoring/delivery-outcome.ts` ("Sent", "Failed", "1 of 3 failed", and the failure reason without
- * the provider's code); the Slack refusal is the wording the Console stores for an archived channel. The alert titles
- * are the incident's and the deploy alert's (`api/src/messages/email-messages.ts`).
+ * The Console's Alerting → Sent alerts page (`AlertHistoryPage.tsx`): every alert, the channels it went to and whether
+ * they took it. One incident alert reached two of its three channels; the row says which one refused it and why. The
+ * delivery words are `components/Monitoring/delivery-outcome.ts` ("Sent", "1 of 3 failed", and the failure reason
+ * without the provider's code); the Slack refusal is the wording the Console stores for an archived channel.
  */
+const columns = [
+  { label: 'Time', width: '4rem', wide: true },
+  { label: 'Alert', width: 'minmax(0, 1.2fr)' },
+  { label: 'Sent to', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Delivery', width: 'minmax(0, 1.2fr)', phoneWidth: 'minmax(0, 1fr)' }
+] as const;
+const where = 'acme-shop / production';
+const sent = { status: { tone: 'ok', text: 'Sent' } } as const;
+const rows = [
+  {
+    on: true,
+    cells: [
+      '8m ago',
+      { text: 'Alarm "api-5xx" triggered', strong: true, wrap: true, detail: where },
+      { text: '#alerts, On-call email, #ops', wrap: true },
+      {
+        status: { tone: 'warn', text: '1 of 3 failed' },
+        wrap: true,
+        detail: '#ops: Slack refused the message: the channel is archived.'
+      }
+    ]
+  },
+  ['2h ago', { text: 'Deployment failed', strong: true, wrap: true, detail: 'acme-shop / staging' }, '#deploys', sent],
+  ['5h ago', { text: 'Deployment succeeded', strong: true, wrap: true, detail: where }, '#deploys', sent]
+] as const;
 ---
 
 <Figure
-  label="The Console's Sent alerts page lists each alert with where it went. The incident page for the alarm api-5xx reached #alerts and the on-call email, but Slack refused it on #ops because the channel is archived, so its delivery reads 1 of 3 failed. A failed deployment of acme-shop staging reached its one channel."
+  label="The Console's Sent alerts page lists each alert with where it went and whether it arrived. The alert for the alarm api-5xx reached #alerts and the on-call email, but Slack refused it on #ops because the channel is archived, so its delivery reads 1 of 3 failed. A failed deploy of staging and a successful deploy of production both reached #deploys."
 >
-  <ConsoleWindow crumbs={['Sent alerts']} title="Sent alerts" meta="Delivery">
-    <Rows
-      rows={[
-        { name: 'Alarm "api-5xx" triggered', detail: 'acme-shop / production · Sent to #alerts, on-call email, #ops', status: { tone: 'warn', text: '1 of 3 failed' }, on: true }
-      ]}
-    />
-    <p class="sent__why">
-      <b>#ops</b> Slack refused the message: the channel is archived.
-    </p>
-    <Rows
-      rows={[
-        { name: 'Deployment failed', detail: 'acme-shop / staging · Sent to #deploys', status: { tone: 'ok', text: 'Sent' } }
-      ]}
-    />
+  <ConsoleWindow crumbs={['Sent alerts']} open>
+    <PageHead title="Sent alerts" note="Last 7 days" />
+    <Panel>
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
   </ConsoleWindow>
 </Figure>
-
-<style>
-.sent__why {
-  margin: 0;
-  padding: 0.625rem 0.75rem;
-  border-block: 1px solid var(--ig-hair);
-  background: var(--ig-red-ground);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-}
-
-.sent__why b {
-  margin-inline-end: 0.375rem;
-  color: var(--ig-red);
-  font-weight: 600;
-}
-</style>

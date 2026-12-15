@@ -153,7 +153,11 @@ Lambda dispatches a batch when it hits `batchSize`, `maxBatchWindowSeconds` expi
 
 ## Error handling
 
-Throwing an unhandled error retries the entire batch, even when `reportBatchItemFailures` is enabled, so keep handlers idempotent.
+Throwing an unhandled error retries the entire batch, even when `reportBatchItemFailures` is enabled, so keep handlers idempotent. While a batch is retried, its shard waits. Without a limit, one record that always fails holds up every later record in that shard until it expires, 24 hours after it was written by default:
+
+
+> Picture: A record that always fails is written to shard 1 at hour 4. Without a limit on retries, shard 1 repeats it until the record expires at hour 28, and only then handles the records behind it. With maximumRetryAttempts 3, shard 1 gives up after three retries, sends the batch's metadata to the onFailure queue and goes on. Shard 2 is not affected.
+
 
 | Property | Effect |
 |---|---|

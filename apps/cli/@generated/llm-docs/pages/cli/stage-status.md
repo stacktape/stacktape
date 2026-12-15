@@ -12,7 +12,7 @@ stacktape stage status --stage <stage> --region <region>
 
 Example output:
 
-```
+```text
 Stage staging is asleep since Tue 1 Dec 19:02 (Europe/Prague).
 It is outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague).
 Next: it is up at Wed 2 Dec 08:00 (Europe/Prague), when its awake hours start. Waking starts at 07:47.
@@ -30,7 +30,7 @@ Asleep 62.5 hours in the last 7 days: about $1.83 not billed. That is an estimat
 
 A stage with `whenIdle` that went to sleep because nobody used it says so:
 
-```
+```text
 Stage pr-42 is asleep since Tue 1 Dec 21:14 (UTC).
 Nobody used it for 30 minutes. Opening its address or a message in a worker's queue wakes it.
 It stays asleep until someone opens its address, a message arrives in a worker's queue, or someone wakes it: `stacktape stage wake`, the Console, or a deploy.

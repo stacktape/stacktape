@@ -195,6 +195,8 @@ COPY . .
 CMD ["node", "src/server.js"]
 ```
 
+If the source is copied before `npm ci`, every edit installs the dependencies again:
+
 
 For smaller production images, use a multi-stage build (run `npm prune --omit=dev` in the builder stage if you want to strip dev dependencies before copying `node_modules`):
 

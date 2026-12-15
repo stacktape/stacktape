@@ -11,8 +11,6 @@ Forward CloudWatch logs from your Stacktape resources to **Datadog**, **Highligh
 
 If you only need to inspect logs, use the Console's **Logs** viewer or [`stacktape logs`](/observability/logs) instead of paying Firehose ingestion and external vendor fees. Original logs stay in CloudWatch Logs either way.
 
-<LogForwardingPicture />
-
 <Warning>
 CloudWatch Logs Infrequent Access does not support subscription filters, so Stacktape rejects combining `logClass: infrequent-access` with `logForwarding`. Keep the default `standard` log class for forwarded logs.
 </Warning>

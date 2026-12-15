@@ -471,9 +471,6 @@ export default defineConfig(() => {
 ```
 
 
-> Picture: Limits of a Lambda function. Timeout: up to 30 minutes, 20 seconds by default. Memory: up to 10,240 MB, 1,024 MB by default, with one vCPU for every 1,769 MB. Files in /tmp: up to 10,240 MB, 512 MB by default.
-
-
 - **`memory`:** `128` to `10,240` MB (default `1024` MB). CPU scales proportionally (`1,769` MB = 1 vCPU), so raising memory on CPU-bound code often lowers total cost.
 - **`architecture`:** `'x86_64'` (default) or `'arm64'` (AWS Graviton, ~20% cheaper per GB-second). `js-bundle` and `buildpack` build for the chosen architecture automatically.
 - **`storage`:** ephemeral `/tmp` size from `512` MB (default) to `10,240` MB. Files persist across warm invocations in the same environment, but Lambda can discard that environment at any time.
@@ -505,9 +502,6 @@ export default defineConfig(() => {
 ```
 
 
-Three instances stay warm, and never more than 25 run:
-
-
 ## Networking
 
 Leave `joinDefaultVpc` off unless the function must reach VPC-only resources such as a [relational database](/resources/databases/relational-database) with `accessibilityMode: 'vpc'`, [Redis](/resources/databases/redis), or [EFS](/resources/storage/efs-filesystem).
@@ -518,7 +512,7 @@ With `joinDefaultVpc: true`, Stacktape creates VPC endpoints for S3 and DynamoDB
 |---|---|---|
 | `ec2` | ~$7/month (1 Stacktape-managed instance) | None |
 | `ha-ec2` | ~$7/month per AZ | Automatic (~1 min outage on instance loss) |
-| `gateway` | ~$32/month per AZ + $0.045/GB | Managed AWS NAT Gateways |
+| `gateway` | ~$36/month per AZ + $0.045/GB | Managed AWS NAT Gateways |
 
 See [VPC and networking](/configuration/connecting-resources#vpc-and-networking) for details. If a workload needs both VPC access and heavy internet egress, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in public subnets avoids NAT costs.
 
@@ -748,7 +742,6 @@ Open the function in the Console to inspect and test it:
 - **Logs** tab: search CloudWatch **History** or stream **Live tail** (also reachable from **Logs** in the sidebar).
 - **Metrics** tab: check invocations, errors, and duration (also on **Metrics**).
 - **Invoke** tab: send a test HTTP request or event directly and inspect the response, duration, billed time, memory used, and cold start time.
-
 
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 

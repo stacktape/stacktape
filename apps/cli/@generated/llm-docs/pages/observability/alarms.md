@@ -5,6 +5,9 @@ Stacktape alarms watch CloudWatch metrics on deployed resources. Define `alarms`
 By default (`includeInHistory: true`), alarm state changes on an awake stage appear in the Console under **Alerting → Alarms** and open or join an [incident](/observability/incidents), which [notification rules](/observability/notifications) route to your [alert channels](/observability/alert-channels). You can also attach `notificationChannels` directly to an alarm.
 
 
+> Picture: The two ways an alarm reaches your team. The alarm on api sends every state change to the Stacktape Console, where it opens or joins an incident, and notification rules send the incident to your channels. An alarm with notificationChannels also sends straight from your AWS account to the channel, with a credential that never leaves the account.
+
+
 ## When to use alarms
 
 Use alarms to catch aggregate service degradation:
@@ -275,7 +278,11 @@ Use `evaluation` to filter out brief spikes:
 | `evaluationPeriods` | `1` | Number of recent periods to check (`5` default and minimum for durable workflow run alarms). |
 | `breachedPeriods` | `1` (workflow run alarms), otherwise omitted | How many periods must breach the threshold (cannot exceed `evaluationPeriods`). |
 
-For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute.
+For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute:
+
+
+> Picture: An example of an error rate over 14 minutes against a 5% threshold, with 60-second periods and 2 breached out of 3. One bad minute at 9% does not fire the alarm. Later the rate stays above 5% for four minutes: the alarm fires at the end of the second bad minute and returns to OK when only one of the last three is bad.
+
 
 ## Notification targets
 

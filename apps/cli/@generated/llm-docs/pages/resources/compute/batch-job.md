@@ -2,7 +2,6 @@
 
 A Stacktape batch job runs a containerized task to completion on AWS Batch (data processing, ML training, video encoding, imports). AWS starts EC2 instances when jobs queue and terminates them once the queue drains, so you only pay while instances run. Spot capacity cuts compute cost by up to 90% for restartable jobs.
 
-
 ## When to use
 
 - **Use a batch job** for long-running, compute- or GPU-heavy tasks that start, finish a unit of work, and exit, triggered by schedules, queues, streams, storage events, HTTP, or on-demand runs.
@@ -178,6 +177,11 @@ Defaults: `attempts: 1` (includes the first run), `retryIntervalSeconds: 0`, `re
 ## Spot capacity
 
 `useSpotInstances: true` runs jobs on spare EC2 capacity for up to 90% lower compute cost. Always pair it with `retryConfig` and checkpointing: when AWS reclaims a Spot instance, the container receives `SIGTERM` and has 120 seconds to shut down.
+
+A retry starts the job from the beginning. If the job saves its progress, for example to a bucket, the retry does only the rest:
+
+
+> Picture: An example: a job needs 60 minutes, and AWS takes its Spot instance back after 40. Without checkpoints the retry does all 60 minutes again, and the job ends after 105 minutes. With a checkpoint every 10 minutes the retry does the last 20 minutes, and the job ends after 65.
 
 
 Example (TypeScript):

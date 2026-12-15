@@ -4,7 +4,6 @@
 
 Docker must be running to start local database containers. Set `dev.remote: true` on any resource to use its deployed AWS database instead.
 
-
 ## Supported databases
 
 Each supported database runs in a Docker container with a host directory mounted for persistence:

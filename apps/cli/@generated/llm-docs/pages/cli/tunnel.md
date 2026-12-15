@@ -12,7 +12,7 @@ stacktape tunnel --port 5173 --region eu-west-1
 
 The command prints the name it uses, the address, and then a line for each request:
 
-```
+```text
 Tunnel name: shop (from the directory name; choose another with --name).
 Creating the public address of shop in eu-west-1. This takes about a minute and happens only once.
   5 of 8 resources ready (27 s)
@@ -21,7 +21,7 @@ Creating the public address of shop in eu-west-1. This takes about a minute and 
 │ https://abcdefghijklmnopqrstuvwxyz234567.lambda-url.eu-west-1.on.aws/        │
 │ → localhost:5173                                                             │
 │                                                                              │
-│ The address stays the same until `stacktape tunnel delete`. Press Ctrl+C to  │
+│ The address stays the same until stacktape tunnel delete. Press Ctrl+C to    │
 │ stop.                                                                        │
 └──────────────────────────────────────────────────────────────────────────────┘
 GET    / 200 48 ms

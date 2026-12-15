@@ -4,6 +4,11 @@ Creates a managed, pay-per-use AWS WebSocket API backed by Lambda functions. Def
 
 The default route selection expression is `$request.body.action`, so sending `{ "action": "sendMessage", "text": "hello" }` invokes the function owning `sendMessage`.
 
+A function can't hold the open connection, so the gateway does, and your functions keep a list of who is connected:
+
+
+> Picture: Two browsers are connected to the WebSocket API realtime, and $connect stored the ID of each connection in a DynamoDB table. Browser A sends a sendMessage action. The gateway invokes the function messages, which reads the connection IDs from the table and calls PostToConnection, and the gateway pushes the text to browser B.
+
 
 ## When to use
 

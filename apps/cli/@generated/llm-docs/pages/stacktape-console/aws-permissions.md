@@ -2,6 +2,11 @@
 
 Connecting an AWS account deploys one CloudFormation stack in `eu-west-1` (`stacktape-<connectionId>`) that creates a cross-account IAM role and a private S3 bucket for daily AWS cost reports. Stacktape assumes that role with short-lived STS credentials—never static access keys. For setup steps, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
+Everything the Console does in your account starts with a new set of temporary credentials:
+
+
+> Picture: What happens when you restart a service from the Console. 1: you click Restart. 2: Stacktape asks AWS STS for the role stacktape-connectionId with your connection's external ID. 3: AWS returns temporary credentials. 4: Stacktape restarts the api service with them. 5: CloudTrail in your account records the call with your Stacktape user ID.
+
 
 ## What the connection stack creates
 

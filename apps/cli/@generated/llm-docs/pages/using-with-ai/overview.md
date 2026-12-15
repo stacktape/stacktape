@@ -23,12 +23,7 @@ For per-agent details, manual config, or other MCP clients (pointing at `stackta
 Once connected, your assistant can write `stacktape.ts`, run local dev mode, implement application code, inspect logs and local databases to fix errors, and deploy when tests pass.
 
 
-## Flow
-1. **Generate config**: AI writes stacktape.ts from your requirements or existing codebase
-2. **Start dev mode**: Agent mode launches local workloads with an HTTP API
-3. **Write application code**: AI implements handlers, services, and business logic
-4. **Test and iterate**: AI reads logs, queries databases, triggers rebuilds, and fixes errors
-5. **Deploy**: AI deploys the working stack to AWS via the MCP server
+> Picture: You ask for a change. The coding agent looks up the config syntax with stacktape_docs, then runs the app in dev mode with stacktape_dev, reading logs and querying the local database until it works. Then it plans the deploy with stacktape_cli and shows you the plan. Only after you approve it, it runs the deploy, and the Stacktape MCP server deploys to AWS.
 
 
 The assistant looks up syntax offline with `stacktape_docs`, iterates against local workloads and databases through `stacktape_dev`, and runs deploys through `stacktape_cli` after you approve the plan.
@@ -36,7 +31,6 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 ## MCP server
 
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
-
 
 | Tool | Typical use |
 |---|---|
@@ -78,7 +72,6 @@ When an incident fires, start in the [Stacktape Console](/stacktape-console/cons
 - Click **Fix with AI** to have the runner open a pull request for review (nothing is merged or deployed automatically).
 
 Hosted runs use either your organization's provider API key (configured in **AI settings**) or your own provider subscription. See [AI assessment, investigation and fixes](/observability/incident-ai).
-
 
 To investigate locally with your own assistant instead:
 

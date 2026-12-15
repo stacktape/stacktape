@@ -661,12 +661,12 @@ export default defineConfig(() => {
 | | `ec2` | `ha-ec2` | `gateway` |
 | --- | --- | --- | --- |
 | What it is | One small EC2 instance (`t4g.nano` by default), managed by Stacktape | One instance per availability zone (two by default) | AWS-managed NAT Gateway per zone |
-| Cost | ~$7/month, no per-GB charge | ~$7/month per zone, no per-GB charge | ~$32/month per zone + $0.045/GB processed |
+| Cost | ~$7/month, no per-GB charge | ~$7/month per zone, no per-GB charge | ~$36/month per zone + $0.045/GB processed |
 | Throughput | 5 Gbps burst on `t4g.nano` (pick a larger `instanceSize` for sustained load) | Same, per zone | Up to 100 Gbps |
 | Instance failure | AWS replaces it (~3 min outage) | Fails over to another zone within ~1 min, then back once healthy (open connections reset) | AWS-managed, no visible impact |
 | Updates | Replaced on new Amazon Linux image or `instanceSize` (~3 min outage) | One zone at a time (~1 min failover per zone) | None needed |
 
-A gateway costs about six times as much as two NAT instances, and it charges for every gigabyte:
+Two gateways cost more than five times as much as two NAT instances, and they also charge for every gigabyte:
 
 
 - Use `ec2` for dev stages, `ha-ec2` for most production stacks, and `gateway` for high sustained throughput or zero-failover requirements.
@@ -705,8 +705,8 @@ export default defineConfig(() => {
 
 ### Shared network for non-production stages
 
-
 Non-production stages in an AWS account and region share one VPC (`stacktape-network`) instead of creating a VPC per stage. First deploys skip VPC setup, teams with many preview stages stay under AWS's default limit of 5 VPCs per region, and stages needing `stackConfig.nat` share one `t4g.nano` NAT (`stacktape-network-nat`, about $7.70/month total; `nat.instanceSize` does not apply on the shared NAT).
+
 
 The first stage to need each shared stack creates it during build (~1 minute for the network, ~3 minutes for the NAT). Every deploy prints where the stage runs and why:
 

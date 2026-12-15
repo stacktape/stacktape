@@ -3,6 +3,9 @@
 Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic delivers a copy to every matching subscriber, including [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), email, SMS, or HTTP endpoints.
 
 
+> Picture: The function checkout publishes one message to the SNS topic orderEvents, with the attribute orderType set to standard. The topic sends a copy to the function sendReceipt and a copy to the queue shipments, where a worker service takes it when it is ready. The function vipOrders has a filterPolicy for premium orders, so it gets nothing.
+
+
 [SNS pricing](https://aws.amazon.com/sns/pricing/) has no monthly base fee; you pay per request and delivery protocol (SMS and email carry separate charges).
 
 ## When to use
@@ -17,6 +20,8 @@ Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic
 - **Replayable history**: standard SNS topics don't retain messages. Use a [Kinesis stream](/resources/messaging/kinesis-stream).
 - **Nested JSON payload filtering**: use an [EventBridge event bus](/resources/messaging/event-bus) when message-attribute filters aren't enough.
 - **Request-response**: SNS is one-way. Call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 

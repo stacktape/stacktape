@@ -55,6 +55,9 @@ See the [`deploy` CLI reference](/cli/deploy) for all flags.
 Every deploy automatically picks either a **full deployment** through CloudFormation or a **fast deployment** that updates changed code directly. Both create a versioned release you can roll back to when workloads or infrastructure change.
 
 
+> Picture: Two ways from stacktape deploy to your stack. A full deploy sends a template to CloudFormation, which updates the api web service, the worker function and the mainDb database. A fast deploy skips CloudFormation and updates only the code of api and worker.
+
+
 ## Feature Comparison
 
 | Feature | Full deploy | Fast deploy |

@@ -118,6 +118,10 @@ Add at least one `notificationChannels` entry to receive [alarm notifications](/
 
 ## Cost
 
+How often a test runs decides most of its price:
+
+<SyntheticCostPicture />
+
 CloudWatch Synthetics bills roughly **$0.0012 per run** (first 100 runs/month free) plus Lambda, S3, and CloudWatch Logs usage:
 
 - `rate(5 minutes)` (~8,900 runs/month): **~$15–20/month** for a browser test, **~$11–13/month** for an API test.

@@ -2,8 +2,11 @@
 
 A Stacktape bastion host is an Amazon Linux 2023 EC2 instance inside an Auto Scaling group for keyless access to private VPC resources such as [relational databases](/resources/databases/relational-database), [Redis caches](/resources/databases/redis), and [OpenSearch domains](/resources/databases/opensearch). Connections run over AWS Systems Manager, so there are no SSH keys to manage.
 
-**Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
 
+> Picture: Your laptop opens a tunnel to AWS Systems Manager, and the bastion in a public subnet of your VPC opened its own connection to Systems Manager from the inside. From the bastion, the tunnel reaches mainDb and the cache, which accept no connections from the internet. The bastion has no open inbound port.
+
+
+**Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
 
 ## When to use
 

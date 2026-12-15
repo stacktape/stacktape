@@ -158,6 +158,10 @@ Rule priority (first match wins):
 
 While asleep, HTTP API routes and ALB rules for sleeping container services point to a lightweight waker function:
 
+
+> Picture: Opening a sleeping stage that has a database. The browser requests the page and the waker answers with a waking page and wakes the stage. The database starts first, and then the containers start and connect to it. The waking page reloads every 10 seconds, and after about 5 minutes the app answers.
+
+
 - **Browsers** (detected via `Sec-Fetch-Mode`, `Accept` allowing HTML, or `GET` without `Accept`) receive a waking page that reloads every 10 seconds until the app responds.
 - **API and programmatic callers** receive `503 Service Unavailable` with `Retry-After`, `Cache-Control: no-store`, `X-Stacktape-Stage: waking` (or `asleep` if the request didn't trigger a wake), and a JSON body:
 

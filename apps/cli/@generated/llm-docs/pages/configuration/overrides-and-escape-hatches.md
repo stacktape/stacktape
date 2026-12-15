@@ -7,7 +7,6 @@ Stacktape compiles your config into an AWS CloudFormation template. Check a reso
 - **Raw CloudFormation resources**: add a single AWS resource Stacktape doesn't have a built-in type for (such as a CloudWatch dashboard or SES configuration set).
 - **AWS CDK constructs**: add several interrelated AWS resources when raw CloudFormation gets verbose.
 
-
 Stacktape validates override target names, but it doesn't validate every CloudFormation property value. Overrides and transforms also depend on the shape of Stacktape's generated child resources, which can change across major versions. Inspect the compiled template with `stacktape synth` before deploying.
 
 ## Understanding child resources

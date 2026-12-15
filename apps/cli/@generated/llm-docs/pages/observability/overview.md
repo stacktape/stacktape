@@ -2,6 +2,14 @@
 
 The CLI reads CloudWatch logs, metrics, and alarm states directly from your AWS account. You don't need a Stacktape account for those commands. The Stacktape Console also shows X-Ray traces and synthetic test results, groups related problems into incidents, and routes alerts to your team. Deploying with a Console connection enables error tracking by default.
 
+## Which one do I need?
+
+Four of these tell you that something broke. Error tracking is on by default when you deploy with the Console; you add the others where they pay off:
+
+
+> Picture: Which monitor to add. If a whole flow such as sign-in or checkout has to work, add a synthetic test. If one public address has to answer, add an uptime check. If a number has to stay under a limit, such as the error rate or the database's CPU, add an alarm. Otherwise error tracking, which is on by default, reports what your code throws.
+
+
 ## Observability surfaces
 
 | Surface | CLI | Console | Config |
@@ -52,6 +60,11 @@ See [Alarms](/observability/alarms) for supported triggers, defaults, and evalua
 Stacktape correlates firing alarms, failing uptime checks and synthetic tests, production runtime error groups, unhealthy CloudFormation stacks, and expiring certificates into [incidents](/observability/incidents) using project, stage, region, resource, release, and time. Triage incidents from the Console or the CLI (`incident list`, `ack`, `show`, `resolve`, `watch`). `stacktape incident show` prints a read-only handoff bundle for coding agents.
 
 Connect an Anthropic, OpenAI, or xAI API key in the Console for automatic incident briefings. You can also start **Investigate with AI** or **Fix with AI** on your project's runner using an organization key or your own subscription. A fix needs a GitHub repository connected through the Stacktape GitHub App and a recorded release commit. See [AI assessment, investigation and fixes](/observability/incident-ai) for permissions and setup.
+
+From the first error to the fix, one incident collects everything:
+
+
+> Picture: One incident from the first error to the fix. 1: production throws a TypeError, and Stacktape opens an incident without an alert. 2: the alarm api-5xx fires and joins the same incident. 3: your team gets one alert in Slack. 4: someone acknowledges it. 5: they click Fix with AI. 6: Stacktape opens a draft pull request. 7: they merge it, which deploys production. 8: the alarm recovers. 9: they resolve the error, and the incident closes.
 
 
 ## Error tracking

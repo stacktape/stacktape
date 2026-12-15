@@ -8,6 +8,9 @@ In the Console, these rules are called **Git deployments**:
 - **Pull request opened:** deploys a `pr-<number>` preview stage for every pull request (merge request on GitLab) into one branch, redeploys on new commits, and deletes it when the pull request closes by default.
 
 
+> Picture: GitHub sends a webhook to Stacktape for every push and pull request. Stacktape starts the project's build runner in your AWS account, which deploys two stages there: production from a push to main, and pr-42 from pull request 42.
+
+
 ## When to use
 
 Use Git deployments for push-to-deploy and pull request previews without maintaining CI config files.
@@ -91,13 +94,18 @@ Deleting a Git deployment stops future automatic deploys; stages it already depl
 
 ## What triggers a deployment
 
-
 | Event | Result |
 |-------|--------|
 | Push to a branch with a **Push to a branch** rule | Deploys that rule's stage with the pushed commit (creates the stage if it doesn't exist). |
 | Pull request opened or reopened into a watched branch | Deploys `pr-<number>`. |
 | New commits pushed to that pull request | Redeploys `pr-<number>` with the latest commit. |
 | Pull request merged or closed | Deletes `pr-<number>` if cleanup is enabled; otherwise the stage keeps running. |
+
+A preview costs little while nobody looks at it: it [goes to sleep after 30 minutes without use](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) and wakes on the next visit.
+
+
+> Picture: An example pull request. It opens on Monday at 9:00 and Stacktape deploys the stage pr-42. The stage is awake while people use it, asleep over lunch and overnight, and awake again on Tuesday morning. When the pull request is merged on Tuesday at 13:00, Stacktape deletes pr-42 and production gets the new version.
+
 
 If a preview includes a database with `deletionProtection: true`, cleanup fails until you [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close).
 

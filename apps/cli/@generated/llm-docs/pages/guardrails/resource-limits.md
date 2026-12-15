@@ -2,7 +2,6 @@
 
 Resource limit guardrails cap Lambda and container sizing, ban unapproved resource types, and limit how many Stacktape resources a stack can declare. Configure them in the Console under **Security → Guardrails** (**Resource limits** and **Database restrictions** sections), scoped to **Production stages** or **Every stage**.
 
-
 | Console rule | Fields | Allowed range | Applies to |
 |---|---|---|---|
 | [Function memory limit](#function-memory-limit) | **Max memory** (MB) | `128`–`10,240` | [Lambda](/resources/compute/lambda-function) and [edge functions](/resources/compute/edge-function) |

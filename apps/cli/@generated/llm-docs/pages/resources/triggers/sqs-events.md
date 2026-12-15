@@ -110,6 +110,8 @@ export default defineConfig(() => {
 
 Set `maximumConcurrency` (2 to 1000) to cap parallel executions pulled from this queue while extra messages wait in SQS. For batch jobs, this caps the Lambda that starts jobs, not running jobs themselves.
 
+A lower limit doesn't lose messages, it takes longer to work through them:
+
 
 Example (TypeScript):
 

@@ -11,19 +11,30 @@ Stacktape error tracking automatically captures and groups runtime errors from y
 
 Because it reads CloudWatch logs instead of instrumenting your process, use a dedicated APM like Sentry or Datadog alongside or instead of it if you need breadcrumbs, user sessions, custom tags, or performance profiling. (For account-free CLI behavior, see [Without a Stacktape account](/without-an-account/overview).)
 
-<ErrorPipelinePicture />
+A detector in your AWS account picks the errors out of the logs and masks sensitive values before it sends anything:
+
+<Architecture
+  label="How an error gets to the Console. The api function writes a log line with a TypeError and a customer's email. A detector function in your AWS account picks the error out of the logs and masks the email. Only that error goes to the Stacktape Console, which groups it with the same ones and finds the source line with the source maps in your deployment bucket. All other logs stay in your account."
+  title="Only the error leaves your account"
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'api', in: 'aws', type: 'function', name: 'api', mono: true, detail: 'No SDK in your code' },
+    { id: 'detector', in: 'aws', type: 'function', name: 'Detector', detail: 'Added by Stacktape' },
+    { id: 'maps', in: 'aws', type: 'bucket', name: 'Deployment bucket', detail: 'Source maps' },
+    { id: 'console', type: 'computer', name: 'Error tracking', detail: 'Groups the same errors', on: true }
+  ]}
+  links={[
+    { from: 'api', to: 'detector', label: 'jane@acme.dev', tone: 'quiet' },
+    { from: 'detector', to: 'console', label: '[redacted:email]@acme.dev' },
+    { from: 'maps', to: 'console', label: 'Line numbers', tone: 'quiet', dashed: true }
+  ]}
+/>
 
 ## Viewing and triaging issues in the Console
 
 Open **Observability → Error tracking** in the Console sidebar.
 
-<ConsoleScreenshot
-  src="/static/screenshots/console-error-tracking-list.png"
-  width={1176}
-  height={366}
-  alt="Stacktape Console Error tracking page showing the status filter with Open, Resolved, Ignored and All counts, search, project and stage filters, and a table of open runtime errors with columns for error, events and last seen"
-  caption="The TypeError in the issue list"
-/>
+<ErrorListPicture />
 
 ### Filtering and statuses
 
@@ -53,13 +64,7 @@ Click any row to inspect:
 - The failing request's CloudWatch logs (or the saved log line if CloudWatch logs expired or lacked a request ID).
 - The reporting function, the deploy live when it first appeared, the latest deploy since then, and links to related traces, metrics, and sibling errors on the stage.
 
-<ConsoleScreenshot
-  src="/static/screenshots/console-error-tracking-issue.png"
-  width={1176}
-  height={706}
-  alt="Stacktape Console issue page for a TypeError: it is still happening and part of an open incident, with the stack trace in source files, the log lines of the failing request, and the function and deployments in an About this error panel"
-  caption="The same TypeError with its stack trace and request logs"
-/>
+<ErrorPagePicture />
 
 ## Managing issues from the CLI
 

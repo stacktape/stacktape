@@ -3,6 +3,9 @@
 Creates an Amazon EventBridge bus. Producers publish JSON events, and pattern rules route each match to [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), [batch jobs](/resources/compute/batch-job), or [durable workflows](/resources/compute/durable-workflow). You pay per event published to a custom bus, with no idle fee.
 
 
+> Picture: The api service publishes one OrderPlaced event to the event bus orderBus. Two rules match OrderPlaced: one invokes the function orderProcessor, the other puts the event in the queue invoices. The rule of the durable workflow refund matches OrderCancelled, so this event does not start it.
+
+
 ## When to use
 
 - **Content-based fan-out**: publish `OrderPlaced`, `OrderShipped`, and `OrderCancelled` to one bus and let separate consumers match the types they care about.
@@ -16,6 +19,8 @@ Creates an Amazon EventBridge bus. Producers publish JSON events, and pattern ru
 - **Simple broadcast**: if every subscriber gets every message, an [SNS topic](/resources/messaging/sns-topic) is simpler.
 - **Ordered, replayable streams**: use a [Kinesis stream](/resources/messaging/kinesis-stream) for continuous, ordered ingestion.
 - **Synchronous calls**: EventBridge is one-way. Use direct calls or an [HTTP API Gateway](/resources/networking/http-api-gateway) when the caller needs a response.
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 

@@ -93,6 +93,12 @@ export default defineConfig(() => {
 
 ## What gets instrumented
 
+A function sends its traces to X-Ray itself. A container sends them through a collector that Stacktape adds to its task:
+
+
+> Picture: Where traces go. The api function has OpenTelemetry built in and sends its spans to X-Ray over UDP. The app in the worker service sends them to a collector in the same task, on localhost:4318, and the collector sends them to X-Ray. X-Ray stores them in the aws/spans log group in your AWS account, and the Stacktape Console reads them from there.
+
+
 | Workload | Instrumentation | Notes |
 |---|---|---|
 | Node.js 18, 20, 22, 24, 26 (`js-bundle`) | Bundled OpenTelemetry wrapper | Instruments HTTP and `fetch` for ESM and CommonJS; sends spans to X-Ray over UDP. Not added to prebuilt artifacts. |

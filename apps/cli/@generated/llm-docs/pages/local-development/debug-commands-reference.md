@@ -108,6 +108,20 @@ stacktape metrics api Invocations --project my-project --stage prod --region eu-
 stacktape metrics mainDb CPUUtilization --project my-project --stage prod --region eu-west-1 --since 1d --period 3600
 ```
 
+In a terminal, the result is a small chart with the smallest, largest and average value:
+
+```text
+$ stacktape metrics api Errors --stage production --region eu-west-1 --stat Sum
+╭ Errors — api ───────────────────╮
+│ Sum, 300s period, 12 datapoints │
+│                                 │
+│ ▁▁▁▁▂▁▁▂▅█▇█                    │
+│ 1:00:00 PM 1:55:00 PM           │
+│                                 │
+│ Min 0  Max 15  Avg 4.75  Sum 57 │
+╰─────────────────────────────────╯
+```
+
 Options: `--period` (seconds, default `300`), `--stat` (`Average`, `Sum`, `Minimum`, `Maximum`, `SampleCount`; default `Average`), `--since` (default `1h`), `--until` (default now).
 
 ## Credentials and config requirements

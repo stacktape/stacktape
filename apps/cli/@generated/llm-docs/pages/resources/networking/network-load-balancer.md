@@ -2,7 +2,6 @@
 
 Creates an AWS Network Load Balancer (NLB) that forwards Layer 4 TCP and TLS traffic to container workloads with no HTTP parsing overhead. Use it for MQTT brokers, gRPC with TLS pass-through, database proxies, or game servers.
 
-
 ## When to use
 
 - **MQTT brokers**: IoT devices over TCP (port 1883) or TLS (port 8883).

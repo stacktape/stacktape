@@ -4,7 +4,6 @@
 
 Use `custom-artifact` when your CI pipeline already builds the deployment zip or uses custom tooling. If you want Stacktape to build from source, use [`js-bundle`](/packaging/function/js-bundle) (JS/TS) or [`buildpack`](/packaging/function/buildpack) (Python, Java, Go, Ruby, .NET, Rust).
 
-
 ## Basic example
 
 Set `packagePath` and `handler` in packaging, and `runtime` on the `LambdaFunction` (Stacktape does not infer them from the artifact):

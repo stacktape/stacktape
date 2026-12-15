@@ -20,6 +20,11 @@ Developers and Viewers have two access lists, set at invite time and updated any
 - **Projects**: controls which projects they see in the Console and can deploy from the CLI.
 - **AWS accounts**: controls where Stacktape grants them AWS access—CLI credentials, Console deploys, logs, metrics, secrets, parameters, debug sessions, rollbacks, and AI incident actions.
 
+A Developer with the project `acme-shop` and the AWS account `dev` can reach more than that project:
+
+
+> Picture: Ana is a Developer with the project acme-shop and the AWS account dev. With CLI credentials for dev, Ana reaches the staging stage of acme-shop and also the staging stage of marketing-site, which is not in Ana's projects, because AWS access covers the whole account. The production account is out of reach.
+
 
 > **Warning:** AWS access covers the entire AWS account. A Developer granted the `production` AWS account can use CLI credentials to reach other projects in `production`. Only assign an AWS account if the person may act across it—separate AWS accounts per stage or agency client give a hard boundary.
 

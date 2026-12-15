@@ -9,6 +9,10 @@ seoDescription: 'Track deployments, incidents, runtime errors and AWS costs, man
 
 The Stacktape Console is a web application for the organizations, projects and stages you deploy with Stacktape. It shows deployment activity, incidents, logs, metrics, traces, error tracking, security findings and AWS costs, and it manages members, alert channels, budgets, secrets, SSM parameters, AWS account connections and domains.
 
+It opens on **Projects**, with this month's AWS costs, the latest deploys and the state of every project:
+
+<ProjectsPagePicture />
+
 ## What the Console does
 
 Projects represent your applications, typically one per Git repository. Each project can have multiple stages (isolated deployments such as `production`, `staging` or `dev`), each with its own resources. A stage is deployed from a Stacktape configuration that describes which resources to create.
@@ -20,7 +24,7 @@ From the Console you can:
 - Read [logs](/observability/logs), [metrics](/observability/metrics) and [traces](/observability/tracing), and see the state of [uptime checks](/observability/uptime-checks) and [synthetic tests](/observability/synthetic-tests)
 - Triage runtime errors on the [Error tracking](/observability/error-tracking) page
 - Review [security findings and vulnerable packages](/stacktape-console/security-scanning) from each deployment and set [guardrails](/guardrails/overview) that are enforced on every deployment
-- Create [alert channels](/observability/alert-channels), [notification rules](/observability/notifications) and [budgets](/managing-costs/budgets), and check delivery in [Alert history](/observability/alert-history)
+- Create [alert channels](/observability/alert-channels), [notification rules](/observability/notifications) and [budgets](/managing-costs/budgets), and check delivery in [Sent alerts](/observability/alert-history)
 - Manage sensitive values in AWS Secrets Manager and configuration values in AWS Systems Manager Parameter Store
 - Connect [AWS accounts](/stacktape-console/connecting-your-aws-account) and [custom domains](/resources/networking/custom-domains)
 - Manage [members](/stacktape-console/team-and-access-control) with role-based access control, connect your identity provider for [single sign-on](/stacktape-console/single-sign-on), and review the [audit log](/stacktape-console/audit-log)
@@ -54,7 +58,7 @@ Projects is the organization's home page. Links to `/overview` still open the sa
 This walkthrough covers the path from first login to viewing a deployed stage.
 
 1. **Sign in.** The Console opens on Projects.
-2. **Connect an AWS account.** Open **AWS accounts** in the Configuration group and click **Connect AWS account**. Stacktape uses a cross-account IAM role, so you do not manage AWS credentials yourself. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
+2. **Connect an AWS account.** Open **AWS accounts** in the Configuration group and click **Connect an AWS account**. Stacktape uses a cross-account IAM role, so you do not manage AWS credentials yourself. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 3. **Deploy a stage.** Run [`stacktape deploy`](/cli/deploy), or connect a Git provider from **Git connections** in the Configuration group and set up [GitOps](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy.
 4. **View your stage.** Open **Projects** at the top of the sidebar and select your project to see its stages and deployment activity.
 

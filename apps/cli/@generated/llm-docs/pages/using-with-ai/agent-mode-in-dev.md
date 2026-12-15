@@ -511,14 +511,10 @@ Supported services include `lambda`, `dynamodb`, `s3`, `logs`, `cloudformation`,
 
 ## Typical AI agent workflow
 
+The assistant changes one function, rebuilds only that one, and checks the result in the logs and the database:
 
-## Flow
-1. **Write config**: AI writes or edits stacktape.ts based on your requirements
-2. **Start agent mode**: AI runs stacktape dev --agent to boot workloads and databases
-3. **Write application code**: AI implements handlers, services, and frontend code
-4. **Rebuild and test**: AI calls POST /rebuild/{name}, checks status, reads logs, queries databases
-5. **Fix and iterate**: AI reads error logs, fixes code, rebuilds — repeating until everything works
-6. **Deploy**: Once working locally, AI deploys to AWS with stacktape deploy
+
+> Picture: A loop in agent mode. The coding agent posts to /rebuild/api on the dev agent at 127.0.0.1:9900, which uploads the new code to the api function. The agent calls POST /notes on api and gets a 500. It asks the dev agent for GET /logs, reads the error and fixes src/handler.ts. After a second rebuild, POST /notes answers 201, and POST /dynamodb/notesTable/scan shows the stored note.
 
 
 ### Example session

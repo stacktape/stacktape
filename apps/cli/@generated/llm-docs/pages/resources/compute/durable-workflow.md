@@ -6,6 +6,11 @@ You write steps with AWS's SDK (`@aws/durable-execution-sdk-js` or `aws-durable-
 
 **Pricing:** Lambda compute plus AWS's charge per step/wait (~$8 per million operations) and ~$0.70/month fixed monitoring. Waiting costs zero compute. See [Pricing](#pricing).
 
+The [onboarding workflow](#long-workflow-a-wait-and-an-approval) below takes days, but its code runs for seconds:
+
+
+> Picture: A run of the onboarding workflow over four days. load-user and send-welcome run on day 0. The run then waits a day, and after that for manager-approval until day 3, and no code runs in that time. When someone approves it, send-tips runs. A deploy on day 2 does not change the run: it finishes on the version it started with.
+
 
 ## When to use
 

@@ -55,11 +55,8 @@ See the [`secret set` CLI reference](/cli/secret-set) for supported options.
 ### Using the Stacktape Console
 
 Open **Secrets** in the [Stacktape Console](/stacktape-console/console-overview), pick an AWS account and region, and
-click **Create new secret**. You can sort the table by name, last access, creation date, last update, or description.
-For long lists, use the page controls. Each row has actions to view, edit, or delete the secret.
-
-
-> Screenshot: Stacktape Console Secrets page showing a table of secrets with name, date columns, description, and action icons for view, edit, and delete Caption: Manage secrets per AWS account and region in the Stacktape Console.
+click **New secret**. **Used by** lists the deployed stages that read a secret, and says when one of them still runs its
+old value and needs a deploy. Each row has actions to show the value, change it, or delete the secret.
 
 
 ## Referencing secrets with $Secret()
@@ -241,6 +238,10 @@ version embedded in the deployed connection string so their credentials match th
 **Version pinning**: Every deployment pins to the secret version current at deploy time. Updating a secret in AWS
 Secrets Manager does not change running workloads until you redeploy the stack.
 
+
+> Picture: stripe-key changes in Secrets Manager from the old value to the new one. The deployed api keeps the old value until the next deploy of its stack, and reads the new one from then on.
+
+
 ## Who can read a secret
 
 Stacktape stores secrets in AWS Secrets Manager in your AWS account. Anyone whose AWS credentials allow
@@ -269,7 +270,7 @@ value, your browser reads it from AWS with short-lived credentials.
 [`stacktape secret get --show-secrets`](/cli/secret-get) prints a secret's current value. Without `--show-secrets`, it
 prints the secret's name, ARN, and creation date only (`value` is `<<OMITTED>>`).
 
-In the Stacktape Console, click the **view** action (eye icon) next to a secret to reveal its value.
+In the Stacktape Console, click **Show value** (the eye icon) next to a secret.
 
 ### Update a secret
 

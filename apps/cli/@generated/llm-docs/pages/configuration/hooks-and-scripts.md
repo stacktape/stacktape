@@ -215,6 +215,12 @@ export default defineConfig(() => {
 
 To run database migrations, use a [release command](/deployment-and-lifecycle/release-commands) rather than a hook: it runs inside the VPC before any workload gets the new code, and a failure stops the deploy. An `afterDeploy` hook runs after the new code is live, so its failure fails the command but does not undo the deployment.
 
+Pick by when the code has to run, and by what its failure should stop:
+
+
+> Picture: For code that must run before anything is built, use a beforeDeploy hook. For code that must run before the new version does, such as a migration, use a release command. If its failure should fail the CloudFormation deploy, use an after:deploy deployment script. For code that runs after every deploy, use an afterDeploy hook. Otherwise run the script yourself with stacktape script run.
+
+
 ### Lifecycle events
 
 | Hook | When it fires | Common use |
@@ -232,8 +238,7 @@ To run database migrations, use a [release command](/deployment-and-lifecycle/re
 
 ### When a hook fails
 
-
-A failed hook stops the command with an error and skips any remaining hooks in that list:
+A failed hook stops the command with an error and skips any remaining hooks in that list ([the order of a deploy](/deployment-and-lifecycle/deployment-scripts-and-hooks) shows what has already run by then):
 
 - **`beforeDeploy` failure:** stops the stack update before CloudFormation runs (Stacktape may already have created missing secrets or SSM parameters).
 - **`afterDeploy` failure:** the new version stays live and nothing rolls back, while `stacktape deploy` exits non-zero so CI fails. The Console, Slack, and email still mark the deploy as succeeded and send a "Deployed, but a hook failed" alert naming the hook. Fix the issue and re-run the script with [`stacktape script run`](/cli/script-run).

@@ -1,0 +1,88 @@
+---
+import { BiSearch } from 'react-icons/bi';
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { SectionTabs } from './kit/console/SectionTabs';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Console's Observability → Error tracking page: the tabs with their counts, and for each error its message, where
+ * it is thrown, how many events since when, and the last one (`ui/src/pages/IssuesPage`). An example.
+ */
+const columns = [
+  { label: 'Error', width: 'minmax(0, 1fr)' },
+  { label: 'Events', width: '8.5rem', phoneWidth: '4rem' },
+  { label: 'Last seen', width: '4.5rem', wide: true }
+] as const;
+const rows = [
+  {
+    on: true,
+    cells: [
+      {
+        text: "TypeError: Cannot read properties of undefined (reading 'id')",
+        strong: true,
+        wrap: true,
+        detail: 'acme-shop / production · api · src/orders/charge.ts:42'
+      },
+      { text: '214', after: 'since 19m ago' },
+      '1m ago'
+    ]
+  },
+  [
+    {
+      text: 'Error: connect ETIMEDOUT [redacted:ip]:5432',
+      strong: true,
+      wrap: true,
+      detail: 'acme-shop / production · worker · src/db.ts:18'
+    },
+    { text: '6', after: 'since 2d ago' },
+    '3h ago'
+  ],
+  [
+    {
+      text: "KeyError: 'currency'",
+      strong: true,
+      wrap: true,
+      detail: 'acme-shop / staging · invoices · invoices/total.py:57'
+    },
+    { text: '2', after: 'since 5d ago' },
+    '5d ago'
+  ]
+];
+const tabs = [
+  { text: 'Open', count: 3 },
+  { text: 'Resolved', count: 11 },
+  { text: 'Ignored', count: 2 },
+  { text: 'All', count: 16 }
+];
+---
+
+<Figure
+  label="The Console's Error tracking page with three open errors, newest first. A TypeError in the api function of acme-shop production, thrown at src/orders/charge.ts line 42, has 214 events since 19 minutes ago. A database timeout in worker has 6 events since 2 days ago. A KeyError in the staging function invoices has 2. Tabs switch between Open, Resolved, Ignored and All."
+>
+  <ConsoleWindow crumbs={['Error tracking']} open>
+    <PageHead title="Error tracking"><Button text="Settings" /></PageHead>
+    <SectionTabs tabs={tabs} active="Open" />
+    <Panel>
+      <p class="errors__search"><BiSearch size={15} />Search error messages</p>
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.errors__search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-inline-size: 16rem;
+  margin: 0.625rem 0.75rem;
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid var(--cs-field-line);
+  background: rgb(0 0 0 / 22%);
+  color: var(--cs-subtle);
+}
+</style>

@@ -54,7 +54,6 @@ Connect MongoDB Atlas once per AWS account in the Console so every stack in that
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store (Owners and Admins can view, update, or disconnect them).
 
-
 To override credentials per config instead, set `publicKey`, `privateKey` (via [`$Secret()`](/configuration/secrets)), and `organizationId` under `providerConfig.mongoDbAtlas`. Never commit Atlas private keys in plain text.
 
 Stacktape creates one Atlas project per stack, and [network access](#networking) applies to every cluster in that project.
@@ -255,6 +254,12 @@ Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas cl
 | `whitelisted-ips-only` | Only listed IPs/CIDRs | Known IP allowlist |
 
 `whitelistedIps` adds extra IPs/CIDRs in VPC modes and is ignored in `internet` mode. Lambda functions reaching a VPC-peered cluster must set `joinDefaultVpc: true`.
+
+The cluster runs in Atlas's network, not in your AWS account. In both VPC modes, Stacktape peers that network with the stack's VPC, and Atlas checks who connects:
+
+
+> Picture: In scoping-workloads-in-vpc mode, the web service api in your stack's VPC lists mainDb in connectTo and reaches the Atlas cluster through VPC peering. The worker service reports does not list it and is refused. Your office reaches the cluster over the internet because its IP address is in whitelistedIps.
+
 
 ## Sharding
 

@@ -90,7 +90,7 @@ In the Console, open **Costs → Budgets**, click **New budget**, and create a m
 
 ## 8. Enable gradual deployments
 
-[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear rollouts. For a web service, switch from the default HTTP API Gateway (which cannot shift traffic) to an Application Load Balancer (roughly $18/month plus usage, depending on region):
+[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear rollouts. For a web service, switch from the default HTTP API Gateway (which cannot shift traffic) to an Application Load Balancer (roughly $29/month plus usage, depending on region):
 
 
 Example (TypeScript):
@@ -126,3 +126,16 @@ With `Canary10Percent5Minutes`, 10% of traffic shifts to the new version for 5 m
 ## 9. Turn on organization guardrails
 
 In the Console, open **Security → Guardrails** to block deploys that violate rules — such as public SQL/OpenSearch databases, missing database deletion protection or stack termination protection, or unapproved AWS regions. See [Guardrails](/guardrails/overview).
+
+A deploy that breaks a rule stops before anything changes in AWS:
+
+```text
+$ stacktape deploy --stage production --region eu-west-1
+[x] GUARDRAIL Error
+
+Blocked by the organization guardrail "Protect databases from deletion". Database `mainDb` must enable
+`deletionProtection`.
+
+Hints:
+  → Change the configuration, or ask an organization admin to change the guardrail in the Stacktape Console.
+```

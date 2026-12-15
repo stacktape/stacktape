@@ -18,6 +18,14 @@ To turn a recurring security finding into a blocking rule, open the finding unde
 
 When anyone in your organization runs a guarded command (`deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, `stack recover`, or `diff`), the CLI fetches active guardrails and validates the operation before touching AWS. Resource checks require a loaded config; commands without one (such as `rollback`) still enforce stage, region, and command rules. If a rule fails, the CLI stops and names the guardrail and failing resource or parameter.
 
+```text
+[x] GUARDRAIL Error
+
+Blocked by the organization guardrail "Protect databases from deletion". Database mainDb must enable deletionProtection.
+
+Hints:
+  → Change the configuration, or ask an organization admin to change the guardrail in the Stacktape Console.
+```
 
 ### Stage scoping
 

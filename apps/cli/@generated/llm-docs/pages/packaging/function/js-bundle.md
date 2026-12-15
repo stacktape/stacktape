@@ -158,7 +158,6 @@ export default defineConfig(() => {
 
 By default, Stacktape uploads source maps (without source code) to your stack's deployment bucket instead of shipping them inside the Lambda zip. Maps are retained for every release you can [roll back](/cli/rollback) to, and [Error tracking](/observability/error-tracking) uses them to show original file, line, and function names.
 
-
 - **`keepSourceMapsInPackage: true`:** Includes maps in the zip and enables Node.js `--enable-source-maps` so raw CloudWatch logs are mapped too (larger zip and slower cold starts).
 - **`outputSourceMapsTo`:** Also writes complete maps (with original source) to a local directory for uploading to Sentry or Datadog.
 - **`disableSourceMaps: true`:** Skips generating maps entirely.
@@ -167,10 +166,12 @@ By default, Stacktape uploads source maps (without source code) to your stack's 
 
 When a stack has two or more compatible JS/TS Lambda functions, Stacktape builds them in one pass and moves shared npm dependencies into up to **three** [Lambda layers](https://docs.aws.amazon.com/lambda/latest/dg/chapter-layers.html) (leaving two of Lambda's five layer slots free for your own layers).
 
-
 - Your own shared modules stay in each function's zip while totaling 2 MB or less, so editing shared code deploys quickly without publishing a new layer version (unless a shared module runs setup code before packages load, in which case modules and packages stay together in layers to preserve load order).
 - Code used by only one function is never moved to a layer.
 - Editing one handler updates only that function's zip; changing a shared npm dependency publishes a new layer version.
+
+Because all functions are built in one pass, packaging 50 functions takes about as long as packaging one:
+
 
 ### When a function is packaged on its own
 

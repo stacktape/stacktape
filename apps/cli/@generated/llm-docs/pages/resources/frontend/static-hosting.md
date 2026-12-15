@@ -2,7 +2,6 @@
 
 `hosting-bucket` uploads static frontend files to S3 and serves them through CloudFront. Use it for static sites, SPAs, and prerendered framework builds that output HTML, CSS, JS, and assets with no server process.
 
-
 ## When to use
 
 - **SPAs (Vite, React, Vue, Angular)**: use `hostingContentType: 'single-page-app'` so client-side routes like `/about` serve `index.html`.
@@ -127,7 +126,6 @@ export default defineConfig(() => {
 
 To clear cached files manually after a deploy, open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**). The same tab shows edge status, served domains, and **Recent cache clears**.
 
-
 ## Custom domains
 
 Attach custom hostnames to CloudFront with `customDomains` (omit `https://`). CloudFront requires an issued ACM certificate in `us-east-1`.
@@ -202,6 +200,12 @@ During `stacktape dev`:
 ## Routing
 
 `routeRewrites` forwards matching URL patterns (such as `/api/*`) to another origin like an HTTP API Gateway or Lambda function. Rules evaluate in order (first match wins); unmatched paths go to the S3 bucket. See `CdnRouteRewrite` in the [API reference](#api-reference).
+
+The site and its API then share one domain, so the browser needs no CORS:
+
+
+> Picture: Visitors open www.acme-shop.com, which CloudFront serves. Requests for /api/* go to the HTTP API and its Lambda function api. Every other request gets a file from the site's S3 bucket.
+
 
 ## Edge functions
 

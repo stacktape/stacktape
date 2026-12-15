@@ -8,6 +8,11 @@ Once you've connected AWS in the Console, your coding agent can set up your app 
 2. Click **Copy prompt** (**Read full prompt** shows it all). It already names your organization and connected AWS account; with several accounts, the agent asks which.
 3. Open your coding agent in your app's folder and paste. Any coding agent that runs terminal commands works.
 
+The agent stops twice and waits for you: before anything is created, and for the secrets.
+
+
+> Picture: 1: you paste the prompt into your coding agent. 2: the agent runs stacktape init, which writes the config from your code. 3: it checks the config against the code. 4: it shows you the resources and their monthly cost, and waits. 5: you approve. 6: you enter each secret in your own terminal with stacktape secret set. 7: the agent runs stacktape deploy with the stage dev. 8: the CLI creates the resources in your AWS account. 9: the agent reports your URLs.
+
 
 If the CLI isn't signed in, the agent asks you to run `npx stacktape login`. It then runs `init`, checks the config against your code, and waits for your go-ahead on the resources and estimated monthly cost.
 

@@ -2,6 +2,11 @@
 
 An incident groups related monitoring signals into one problem that needs a reaction. Instead of paging you separately for an error spike, a CloudWatch alarm, and an uptime outage after a bad deploy, Stacktape correlates them into a single incident.
 
+A bad deploy at 13:41, seen by three monitors, is one incident with two alerts:
+
+
+> Picture: An example of one incident on production. A deploy goes live at 13:41. At 13:47 a new error opens the incident without an alert. At 13:49 the alarm api-5xx joins and your channels get the first alert. At 13:51 the uptime check joins and they get a second one. After a rollback at 14:06 the uptime check recovers at 14:08 and the alarm at 14:11. The error is resolved by hand at 14:22, which resolves the incident.
+
 
 ## What opens an incident
 
@@ -24,13 +29,16 @@ Signals correlate by project, stage, region, release, resource, and time. An inc
 | `ACKNOWLEDGED` | Someone owns it. New signals or severity escalations can still alert. |
 | `RESOLVED` | Every stateful signal recovered, someone resolved it manually, or an error-only incident expired after going quiet. |
 
-An incident reopens automatically if any of its signals recurs. Acknowledging or manually resolving an incident never suppresses future evidence.
+If a monitor fails again within 15 minutes of recovering, its incident reopens. After that, it opens a new one. Acknowledging or manually resolving an incident never suppresses future evidence.
 
 ## Managing incidents in the Console
 
 Open **Incidents** in the Console sidebar to view the team queue. Switch between **Active**, **Resolved**, and **All** tabs, and filter by project, stage, or search text.
 
-Open any incident to triage across four tabs:
+An incident's page opens with what still fails, the likely cause and the next step:
+
+
+It has four tabs:
 
 - **Overview:** Current status, leading error or failing signal, latest AI assessment summary, and direct links to scoped **Logs**, **Failed traces**, **Metrics**, and **Errors**.
 - **Signals:** Every attached signal with its state and evidence.

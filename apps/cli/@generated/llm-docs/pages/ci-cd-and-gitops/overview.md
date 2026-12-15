@@ -3,6 +3,9 @@
 Stacktape gives you three ways to automate deployments: **GitOps in the Console**, **custom CI/CD pipelines** calling the Stacktape CLI, and [**self-hosted GitHub Actions runners**](/ci-cd-and-gitops/self-hosted-github-actions-runners). Use Console GitOps when you want branch deploys and PR previews with no pipeline files. Use custom CI/CD or self-hosted runners when you need tests, approvals, or custom steps before deploying.
 
 
+> Picture: If every push should deploy with no steps before it, use GitOps with Console. If you want your own GitHub workflow on a faster machine in your AWS account, use a self-hosted GitHub Actions runner. Otherwise call the Stacktape CLI from your own pipeline.
+
+
 ## Automation options at a glance
 
 

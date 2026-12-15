@@ -4,7 +4,6 @@ A Stacktape `EfsFilesystem` creates an encrypted Amazon Elastic File System that
 
 EFS Standard costs ~$0.30/GB/month (no minimum commitment) plus throughput charges based on your throughput mode.
 
-
 ## When to use
 
 Use `EfsFilesystem` when your code expects a mounted POSIX directory (`fs.readFile`, `open()`) rather than an object-storage SDK:

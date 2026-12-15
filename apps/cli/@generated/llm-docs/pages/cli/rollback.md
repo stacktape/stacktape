@@ -43,15 +43,12 @@ stacktape rollback --region eu-west-1 --stage production --rollback-steps 3
 
 Stacktape keeps CloudFormation templates and Lambda zips in the stack's S3 deployment bucket, and Stacktape-built container images in the stack's ECR repository.
 
-
-## Flow
-1. **Version resolution**: Picks --target-version, or steps back --rollback-steps among older releases still stored.
-2. **Capacity and artifact checks**: Checks Spot, sleep, and Fargate capacity transitions, then verifies the target release's artifacts. Asks to confirm if rollback would remove or replace a workflow with active runs.
-3. **Safety check**: Reads rollback safety metadata and warns about local/external directives, TypeScript transforms, custom directives, or afterDeploy hooks.
-4. **Template preparation**: Downloads the old template as a new release, copies its function zips, and retags its Stacktape-built container images so CloudFormation updates every workload.
-5. **Deployment**: CloudFormation deploys the rollback template without rebuilding code. Container services can still redeploy even if their code did not change.
-6. **Bucket restoration**: For stacks with bucket-synced static content, restores files from the target release's version manifest.
-
+1. **Picks the version**: `--target-version`, or `--rollback-steps` back among the older releases still stored.
+2. **Checks capacity and artifacts**: checks Spot, sleep, and Fargate capacity transitions, then verifies the target release's artifacts. Asks to confirm if the rollback would remove or replace a workflow with active runs.
+3. **Warns**: reads the rollback safety metadata and warns about local/external directives, TypeScript transforms, custom directives, and `afterDeploy` hooks.
+4. **Prepares the template**: downloads the old template as a new release, copies its function zips, and retags its Stacktape-built container images so CloudFormation updates every workload.
+5. **Deploys**: CloudFormation deploys the template without rebuilding code. Container services can still redeploy even if their code did not change.
+6. **Restores bucket files**: for stacks with bucket-synced static content, restores files from the target release's version manifest.
 
 Each rollback creates a new release number (rolling back from `v000008` to `v000005` creates `v000009`), so you can roll forward again while `v000008` is still stored.
 

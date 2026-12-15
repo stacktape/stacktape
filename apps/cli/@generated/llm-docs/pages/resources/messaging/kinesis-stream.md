@@ -2,7 +2,6 @@
 
 Creates an Amazon Kinesis Data Stream for ordered, replayable, real-time data ingestion. Producers write records continuously and consumers read them in order per partition key.
 
-
 On-demand Standard bills per stream-hour plus GB written and read; provisioned streams bill per shard-hour plus 25 KB PUT payload units. Retention beyond 24 hours and enhanced fan-out add extra [AWS charges](https://aws.amazon.com/kinesis/data-streams/pricing/).
 
 ## When to use
@@ -18,6 +17,8 @@ On-demand Standard bills per stream-hour plus GB written and read; provisioned s
 - **Simple fan-out without replay**: use an [SNS topic](/resources/messaging/sns-topic) or [EventBridge event bus](/resources/messaging/event-bus).
 - **Request-response**: writes don't wait for consumers. Call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
 - **Sporadic low-volume events**: Kinesis bills hourly even when idle; [EventBridge](/resources/messaging/event-bus) or [SQS](/resources/messaging/sqs-queue) costs less.
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 
@@ -209,6 +210,11 @@ export default defineConfig(() => {
 By default, Lambda polls each shard about once per second and shares the shard's 2 MB/s read throughput with other consumers. Enhanced fan-out pushes records over a dedicated connection with up to 2 MB/s per shard.
 
 Configure it on the consumer's [Kinesis trigger](/resources/triggers/kinesis-events) with `autoCreateConsumer: true` (or an existing `consumerArn`). The deprecated `enableEnhancedFanOut` property on `KinesisStream` has no effect. Skip enhanced fan-out unless you need lower latency or dedicated read throughput: on provisioned streams, AWS bills per consumer-shard-hour and per GB retrieved.
+
+Every consumer you add leaves less for the others, unless each has its own connection:
+
+
+> Picture: What each consumer can read from one shard. Sharing the shard, one consumer reads up to 2 MB a second, two consumers 1 MB a second each and five consumers 0.4 MB a second each. With enhanced fan-out each consumer has its own connection and reads up to 2 MB a second.
 
 
 Example (TypeScript):

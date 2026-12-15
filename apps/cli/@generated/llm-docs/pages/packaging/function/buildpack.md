@@ -6,7 +6,6 @@
 - For **pre-built zips or custom build pipelines**, use [`custom-artifact`](/packaging/function/custom-artifact).
 - **PHP** is not supported on Lambda; run PHP in a container using [container `buildpack`](/packaging/containers/buildpack).
 
-
 ## Basic example
 
 `entryfilePath` (relative to your Stacktape config file) is the only required property:

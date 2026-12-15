@@ -32,7 +32,6 @@ No spend limit, no minimum fee, plus [single sign-on](/stacktape-console/single-
 
 One rate applies to the whole month's managed AWS spend, billed on the **7th of the following month (UTC)** via Paddle. Resources in your AWS accounts outside Stacktape-managed stacks are never charged.
 
-
 | Monthly managed AWS spend | Rate | Example fee |
 |---|---|---|
 | Up to $1,000 | 29% | $500 → $145 · $1,000 → $290 |

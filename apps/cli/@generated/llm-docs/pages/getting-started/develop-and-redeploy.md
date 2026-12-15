@@ -15,7 +15,6 @@ For eligible code-only changes, Stacktape skips CloudFormation and updates the w
 - **Lambda functions** and their shared layers update directly in seconds.
 - **Container services** built by Stacktape roll out a new image through ECS. Eligible Node.js and Python Fargate web services can opt into [in-place code swap](/deployment-and-lifecycle/code-swap).
 
-
 Look for `Updated 1 workload` and `DEPLOYMENT SUCCESSFUL`. Infrastructure changes, gradual deployments, and some layer changes trigger a full CloudFormation update (pass `--full` to force one). See [Fast deployments](/cli/deploy#fast-deployments).
 
 Preview infrastructure changes before deploying with [`npx stacktape diff`](/cli/diff) (it checks `$Secret()` and `$SsmParam()` references first and can prompt to create missing values):
@@ -63,7 +62,6 @@ npx stacktape delete --stage staging
 ```bash cli-check=defaults:region
 npx stacktape dev --stage local --watch
 ```
-
 
 ### What runs locally vs in AWS
 

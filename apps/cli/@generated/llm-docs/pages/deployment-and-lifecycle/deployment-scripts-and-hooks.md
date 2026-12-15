@@ -5,6 +5,11 @@ Use a **hook** to run your existing build or migration CLI before or after a com
 - **Hooks** run named scripts before or after `deploy`, `delete`, or `dev`, on your machine, a CI runner, or a bastion host.
 - **Deployment scripts** run as AWS Lambda functions inside CloudFormation during `after:deploy` or `before:delete`.
 
+On a deploy, the new code goes live after the `beforeDeploy` hooks and the [release command](/deployment-and-lifecycle/release-commands), and before the `after:deploy` deployment script and the `afterDeploy` hooks:
+
+
+> Picture: The order of a deploy. On your machine or CI, beforeDeploy hooks run, then Stacktape builds and uploads. In your AWS account, the release command runs in a one-off task, then the new code goes live in api, then the after:deploy deployment script runs. Back on your machine or CI, afterDeploy hooks run last. A failure before the new code is live leaves the old code serving. After that, the new code is already live.
+
 
 ## Hooks vs deployment scripts
 

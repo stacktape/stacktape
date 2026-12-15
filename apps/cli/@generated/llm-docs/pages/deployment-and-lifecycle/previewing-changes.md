@@ -34,13 +34,7 @@ Save a default stage and region with [`stacktape defaults set`](/cli/defaults-co
 `diff` runs the same validation, packaging, and template generation as [`deploy`](/deployment-and-lifecycle/deploying-stacks), asks CloudFormation for a property-level change set, strips internal deployment-version churn, and stops without executing it.
 
 
-## Flow
-1. **Validate & prepare**: Parse config, check guardrails, prepare any missing secrets and SSM parameters
-2. **Package workloads**: Bundle Lambda code and build container images (reuses cached builds)
-3. **Resolve & generate**: Resolve resources and produce the new CloudFormation template
-4. **Upload & validate**: Upload a temporary template to S3 and validate it with CloudFormation
-5. **Create change set**: Ask CloudFormation to compare old vs new template with property-level detail
-6. **Display results**: Normalize out internal churn and print meaningful resource changes
+> Picture: 1: the CLI validates the config and packages the code. 2: it uploads a temporary template to the stack's deployment bucket. 3: it asks CloudFormation for a change set. 4: CloudFormation answers with what would change. 5: the CLI deletes the template. The change set is never executed, so the stack stays as it is.
 
 
 ### What diff can modify in AWS

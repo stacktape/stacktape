@@ -4,7 +4,6 @@ Stacktape deploys into your own AWS account through a cross-account IAM role cre
 
 Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/stacktape-console/aws-permissions). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
 
-
 ## Connect from the Console
 
 Requires **Owner** or **Admin** (`org:manage-aws-accounts`).

@@ -4,13 +4,15 @@ Stacktape error tracking automatically captures and groups runtime errors from y
 
 Because it reads CloudWatch logs instead of instrumenting your process, use a dedicated APM like Sentry or Datadog alongside or instead of it if you need breadcrumbs, user sessions, custom tags, or performance profiling. (For account-free CLI behavior, see [Without a Stacktape account](/without-an-account/overview).)
 
+A detector in your AWS account picks the errors out of the logs and masks sensitive values before it sends anything:
+
+
+> Picture: How an error gets to the Console. The api function writes a log line with a TypeError and a customer's email. A detector function in your AWS account picks the error out of the logs and masks the email. Only that error goes to the Stacktape Console, which groups it with the same ones and finds the source line with the source maps in your deployment bucket. All other logs stay in your account.
+
 
 ## Viewing and triaging issues in the Console
 
 Open **Observability → Error tracking** in the Console sidebar.
-
-
-> Screenshot: Stacktape Console Error tracking page showing the status filter with Open, Resolved, Ignored and All counts, search, project and stage filters, and a table of open runtime errors with columns for error, events and last seen Caption: The TypeError in the issue list
 
 
 ### Filtering and statuses
@@ -40,9 +42,6 @@ Click any row to inspect:
 - The full error message, classification label, and stack trace (mapped to your source files for [bundled JavaScript](#stack-traces-of-bundled-javascript)).
 - The failing request's CloudWatch logs (or the saved log line if CloudWatch logs expired or lacked a request ID).
 - The reporting function, the deploy live when it first appeared, the latest deploy since then, and links to related traces, metrics, and sibling errors on the stage.
-
-
-> Screenshot: Stacktape Console issue page for a TypeError: it is still happening and part of an open incident, with the stack trace in source files, the log lines of the failing request, and the function and deployments in an About this error panel Caption: The same TypeError with its stack trace and request logs
 
 
 ## Managing issues from the CLI

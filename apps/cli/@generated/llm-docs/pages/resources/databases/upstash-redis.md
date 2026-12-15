@@ -20,6 +20,9 @@ Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when you need singl
 | Stacktape config | Only `enableEviction` | Instance sizing, patching, failover |
 | Best for | Serverless / bursty workloads | High-throughput container workloads |
 
+The smallest ElastiCache node costs as much as about 5 million Upstash commands:
+
+
 ## Provider configuration
 
 Connect Upstash once per AWS account in the Stacktape Console:
@@ -29,7 +32,6 @@ Connect Upstash once per AWS account in the Stacktape Console:
 3. Enter your **Account email** and **API key** (from **Account > API Keys** in the Upstash console) and click **Connect**.
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store in `eu-west-1`. Every stack deployed to that AWS account uses them automatically, so you can omit `providerConfig.upstash` from `stacktape.ts`.
-
 
 To override credentials per stack (or configure them in code without the Console), add `providerConfig.upstash` to `stacktape.ts` with `apiKey` stored as a [secret](/configuration/secrets) (via **Configuration → Secrets → New secret** or [`stacktape secret set`](/cli/secret-set)) and referenced with `$Secret()`.
 

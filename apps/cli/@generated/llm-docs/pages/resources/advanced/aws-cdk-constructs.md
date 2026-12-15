@@ -2,7 +2,6 @@
 
 An `AwsCdkConstruct` synthesizes an AWS CDK v2 construct and merges its CloudFormation resources and outputs into your Stacktape stack. Point `entryfilePath` to a TypeScript or JavaScript class extending `Construct`, and pass values via `constructProperties`.
 
-
 ## When to use
 
 Use `AwsCdkConstruct` for AWS services without a native Stacktape type (Cognito identity pools, IoT Core rules, AWS Glue jobs), multi-resource L2/L3 patterns, or existing CDK constructs your team maintains.

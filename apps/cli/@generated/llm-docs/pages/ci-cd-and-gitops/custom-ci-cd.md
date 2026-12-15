@@ -2,7 +2,6 @@
 
 Stacktape runs in any CI/CD system that executes shell commands: GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or custom scripts. Pass your `STACKTAPE_API_KEY` as a CI secret, then call [`deploy`](/cli/deploy) or [`delete`](/cli/delete) in your pipeline.
 
-
 ## When to use custom CI/CD
 
 Choose custom CI/CD when you need steps around the deployment itself:

@@ -8,6 +8,8 @@ Some config values do not exist when you write the file (a database host is assi
 
 ## Local vs runtime directives
 
+On one deploy, local directives resolve where you run Stacktape, and runtime directives resolve later, in AWS:
+
 
 | Category | Resolved when | Use for |
 |----------|---------------|---------|

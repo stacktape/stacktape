@@ -7,7 +7,6 @@ Stacktape Console runs GitOps deployments, Console-started operations, and self-
 
 The runner keeps dependency and Docker build caches on a persistent EBS volume and stops after 15 minutes idle by default (hibernating where EC2 supports it) so compute charges pause between runs.
 
-
 ## When the runner is used
 
 The EC2 runner executes work started from Stacktape Console:
@@ -39,6 +38,9 @@ With **Instance size** set to **Automatic**, Stacktape uses the regional default
 | `c7a.4xlarge` | 16 | 32 GiB | Large monorepos and multi-stage containers |
 | `c7a.8xlarge` | 32 | 64 GiB | Heavy compilation and container packaging |
 
+You pay for the hours the runner runs, so a larger size that finishes sooner doesn't have to cost more:
+
+
 `c7a` gives more CPU per GiB of memory; `m6a` gives more memory per vCPU. Changing the size replaces the EC2 instance after active work finishes and keeps the cache volume intact.
 
 ### Runner region
@@ -63,7 +65,11 @@ Key behavior:
 
 Adding a project's first Git deployment in an AWS account and region prepares the runner in the background, then stops it until work arrives (unless **When idle** is set to **Keep running**).
 
-By default, Stacktape stops the runner after 15 minutes with no active work (using EC2 hibernation where supported, otherwise a regular stop). Under **Settings → Machine → When idle**, choose presets from 5 minutes to 24 hours, or **Keep running**.
+By default, Stacktape stops the runner after 15 minutes with no active work (using EC2 hibernation where supported, otherwise a regular stop), so a busy hour costs a little more than its jobs. Under **Settings → Machine → When idle**, choose presets from 5 minutes to 24 hours, or **Keep running**.
+
+
+> Picture: An example hour on one runner. Two deployments and two GitHub Actions jobs overlap in its four slots between minute 4 and minute 42. AWS bills the instance from its start until minute 57, 15 minutes after the last job ends, and then it stops.
+
 
 You pay AWS directly:
 
@@ -101,7 +107,6 @@ Source: `apps/docs/content/ci-cd-and-gitops/custom-ci-cd.mdx`
 Route: `/ci-cd-and-gitops/custom-ci-cd`
 
 Stacktape runs in any CI/CD system that executes shell commands: GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or custom scripts. Pass your `STACKTAPE_API_KEY` as a CI secret, then call [`deploy`](/cli/deploy) or [`delete`](/cli/delete) in your pipeline.
-
 
 ## When to use custom CI/CD
 
@@ -505,6 +510,9 @@ In the Console, these rules are called **Git deployments**:
 - **Pull request opened:** deploys a `pr-<number>` preview stage for every pull request (merge request on GitLab) into one branch, redeploys on new commits, and deletes it when the pull request closes by default.
 
 
+> Picture: GitHub sends a webhook to Stacktape for every push and pull request. Stacktape starts the project's build runner in your AWS account, which deploys two stages there: production from a push to main, and pr-42 from pull request 42.
+
+
 ## When to use
 
 Use Git deployments for push-to-deploy and pull request previews without maintaining CI config files.
@@ -588,13 +596,18 @@ Deleting a Git deployment stops future automatic deploys; stages it already depl
 
 ## What triggers a deployment
 
-
 | Event | Result |
 |-------|--------|
 | Push to a branch with a **Push to a branch** rule | Deploys that rule's stage with the pushed commit (creates the stage if it doesn't exist). |
 | Pull request opened or reopened into a watched branch | Deploys `pr-<number>`. |
 | New commits pushed to that pull request | Redeploys `pr-<number>` with the latest commit. |
 | Pull request merged or closed | Deletes `pr-<number>` if cleanup is enabled; otherwise the stage keeps running. |
+
+A preview costs little while nobody looks at it: it [goes to sleep after 30 minutes without use](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) and wakes on the next visit.
+
+
+> Picture: An example pull request. It opens on Monday at 9:00 and Stacktape deploys the stage pr-42. The stage is awake while people use it, asleep over lunch and overnight, and awake again on Tuesday morning. When the pull request is merged on Tuesday at 13:00, Stacktape deletes pr-42 and production gets the new version.
+
 
 If a preview includes a database with `deletionProtection: true`, cleanup fails until you [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close).
 
@@ -678,6 +691,9 @@ Source: `apps/docs/content/ci-cd-and-gitops/overview.mdx`
 Route: `/ci-cd-and-gitops/overview`
 
 Stacktape gives you three ways to automate deployments: **GitOps in the Console**, **custom CI/CD pipelines** calling the Stacktape CLI, and [**self-hosted GitHub Actions runners**](/ci-cd-and-gitops/self-hosted-github-actions-runners). Use Console GitOps when you want branch deploys and PR previews with no pipeline files. Use custom CI/CD or self-hosted runners when you need tests, approvals, or custom steps before deploying.
+
+
+> Picture: If every push should deploy with no steps before it, use GitOps with Console. If you want your own GitHub workflow on a faster machine in your AWS account, use a self-hosted GitHub Actions runner. Otherwise call the Stacktape CLI from your own pipeline.
 
 
 ## Automation options at a glance
@@ -846,12 +862,7 @@ When a GitHub Actions job is queued with the `stacktape` label, the Stacktape Gi
 4. **Dispatches over SSM:** launches the ephemeral runner agent inside an isolated Linux user with its own rootless Docker daemon and a job-scoped Stacktape token so Stacktape CLI commands authenticate automatically.
 
 
-## Flow
-1. **Workflow queued**: GitHub sends a workflow_job webhook with the 'stacktape' label to the Stacktape GitHub App.
-2. **Trust verified**: Stacktape checks the private repository, workflow event, and source. Exactly one linked project must have the runner enabled.
-3. **Runner prepared**: Stacktape wakes or launches the project's EC2 runner and allocates a background execution slot.
-4. **JIT runner dispatched**: A single-use GitHub JIT runner starts via SSM in an isolated user slot and runs your job steps.
-5. **Idle stop**: After 15 minutes idle (configurable), the instance hibernates or stops while keeping its EBS cache.
+> Picture: 1: GitHub tells Stacktape that a job with the stacktape label is queued. 2: Stacktape checks the repository and the workflow. 3: it wakes the EC2 runner in your AWS account and reserves a slot. 4: it gets a single-use runner configuration from GitHub. 5: it starts the runner agent in that slot. 6: the runner takes the job from GitHub and runs it. After 15 minutes idle, 7: the instance stops and keeps its caches.
 
 
 ## Setting up
@@ -868,6 +879,7 @@ In the Console sidebar, open **Configuration → Runners**, select the project's
 1. Under **GitHub Actions**, turn on **Run jobs on this runner** (if jobs already run on another location, click **Use this runner instead**).
 2. Under **Machine**, adjust **Instance size** (default **Automatic**), **When idle** (default 15 minutes; presets from 5 minutes to 24 hours or **Keep running**), and **Build cache limit** (50 to 2,000 GiB, default 200 GiB), then click **Save changes**.
 
+[Build runners](/ci-cd-and-gitops/build-runners#runner-configuration) shows the **Settings** tab.
 
 ### Using the runner in a workflow
 
@@ -1068,7 +1080,6 @@ Source: `apps/docs/content/ci-cd-and-gitops/stacks-per-git-branch-pattern.mdx`
 Route: `/ci-cd-and-gitops/stacks-per-git-branch-pattern`
 
 The stacks-per-branch pattern maps Git branches and pull requests to isolated Stacktape stages. Each branch or PR gets its own deployed compute, databases, and endpoints from the same config file, automated with [GitOps in the Console](/ci-cd-and-gitops/gitops-with-console) or [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
-
 
 ## How the pattern works
 
@@ -3486,7 +3497,7 @@ stacktape dev network --region eu-west-1
 
 Shows the dev box status, active `stacktape dev` sessions, dev functions in the network, and stages holding relay ports:
 
-```
+```text
 Dev network stacktape-dev-network in eu-west-1 (VPC vpc-0a1b2c3d4e5f60718)
   Dev box: i-0123456789abcdef0, running (about $0.01 per hour; it stops itself 30 minutes after the last session)
   Dev sessions (stage: who runs it, since when):
@@ -3979,7 +3990,7 @@ stacktape diff --stage production --region eu-west-1 --agent
 
 A typical diff output looks like this:
 
-```
+```text
 Meaningful Stacktape resource changes
 
 ~ myApi (lambda-function) - updated
@@ -3992,13 +4003,13 @@ Meaningful Stacktape resource changes
 
 When no resources change, the output is:
 
-```
+```text
 ✓ NO CHANGES DETECTED
 ```
 
 When CloudFormation detects only internal changes that Stacktape filters out, the output includes an explanatory message before the final summary:
 
-```
+```text
 Meaningful Stacktape resource changes
 
 · No meaningful Stacktape resource changes detected
@@ -7272,15 +7283,12 @@ stacktape rollback --region eu-west-1 --stage production --rollback-steps 3
 
 Stacktape keeps CloudFormation templates and Lambda zips in the stack's S3 deployment bucket, and Stacktape-built container images in the stack's ECR repository.
 
-
-## Flow
-1. **Version resolution**: Picks --target-version, or steps back --rollback-steps among older releases still stored.
-2. **Capacity and artifact checks**: Checks Spot, sleep, and Fargate capacity transitions, then verifies the target release's artifacts. Asks to confirm if rollback would remove or replace a workflow with active runs.
-3. **Safety check**: Reads rollback safety metadata and warns about local/external directives, TypeScript transforms, custom directives, or afterDeploy hooks.
-4. **Template preparation**: Downloads the old template as a new release, copies its function zips, and retags its Stacktape-built container images so CloudFormation updates every workload.
-5. **Deployment**: CloudFormation deploys the rollback template without rebuilding code. Container services can still redeploy even if their code did not change.
-6. **Bucket restoration**: For stacks with bucket-synced static content, restores files from the target release's version manifest.
-
+1. **Picks the version**: `--target-version`, or `--rollback-steps` back among the older releases still stored.
+2. **Checks capacity and artifacts**: checks Spot, sleep, and Fargate capacity transitions, then verifies the target release's artifacts. Asks to confirm if the rollback would remove or replace a workflow with active runs.
+3. **Warns**: reads the rollback safety metadata and warns about local/external directives, TypeScript transforms, custom directives, and `afterDeploy` hooks.
+4. **Prepares the template**: downloads the old template as a new release, copies its function zips, and retags its Stacktape-built container images so CloudFormation updates every workload.
+5. **Deploys**: CloudFormation deploys the template without rebuilding code. Container services can still redeploy even if their code did not change.
+6. **Restores bucket files**: for stacks with bucket-synced static content, restores files from the target release's version manifest.
 
 Each rollback creates a new release number (rolling back from `v000008` to `v000005` creates `v000009`), so you can roll forward again while `v000008` is still stored.
 
@@ -7733,7 +7741,7 @@ stacktape stage status --stage <stage> --region <region>
 
 Example output:
 
-```
+```text
 Stage staging is asleep since Tue 1 Dec 19:02 (Europe/Prague).
 It is outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague).
 Next: it is up at Wed 2 Dec 08:00 (Europe/Prague), when its awake hours start. Waking starts at 07:47.
@@ -7751,7 +7759,7 @@ Asleep 62.5 hours in the last 7 days: about $1.83 not billed. That is an estimat
 
 A stage with `whenIdle` that went to sleep because nobody used it says so:
 
-```
+```text
 Stage pr-42 is asleep since Tue 1 Dec 21:14 (UTC).
 Nobody used it for 30 minutes. Opening its address or a message in a worker's queue wakes it.
 It stays asleep until someone opens its address, a message arrives in a worker's queue, or someone wakes it: `stacktape stage wake`, the Console, or a deploy.
@@ -7981,7 +7989,7 @@ stacktape tunnel --port 5173 --region eu-west-1
 
 The command prints the name it uses, the address, and then a line for each request:
 
-```
+```text
 Tunnel name: shop (from the directory name; choose another with --name).
 Creating the public address of shop in eu-west-1. This takes about a minute and happens only once.
   5 of 8 resources ready (27 s)
@@ -7990,7 +7998,7 @@ Creating the public address of shop in eu-west-1. This takes about a minute and 
 │ https://abcdefghijklmnopqrstuvwxyz234567.lambda-url.eu-west-1.on.aws/        │
 │ → localhost:5173                                                             │
 │                                                                              │
-│ The address stays the same until `stacktape tunnel delete`. Press Ctrl+C to  │
+│ The address stays the same until stacktape tunnel delete. Press Ctrl+C to    │
 │ stop.                                                                        │
 └──────────────────────────────────────────────────────────────────────────────┘
 GET    / 200 48 ms
@@ -9007,7 +9015,6 @@ export default defineConfig(() => {
 ### The defineConfig callback
 
 `defineConfig` passes deploy-time context to your callback so you can branch by stage or region without separate config files.
-
 
 | Property      | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
@@ -10072,12 +10079,12 @@ export default defineConfig(() => {
 | | `ec2` | `ha-ec2` | `gateway` |
 | --- | --- | --- | --- |
 | What it is | One small EC2 instance (`t4g.nano` by default), managed by Stacktape | One instance per availability zone (two by default) | AWS-managed NAT Gateway per zone |
-| Cost | ~$7/month, no per-GB charge | ~$7/month per zone, no per-GB charge | ~$32/month per zone + $0.045/GB processed |
+| Cost | ~$7/month, no per-GB charge | ~$7/month per zone, no per-GB charge | ~$36/month per zone + $0.045/GB processed |
 | Throughput | 5 Gbps burst on `t4g.nano` (pick a larger `instanceSize` for sustained load) | Same, per zone | Up to 100 Gbps |
 | Instance failure | AWS replaces it (~3 min outage) | Fails over to another zone within ~1 min, then back once healthy (open connections reset) | AWS-managed, no visible impact |
 | Updates | Replaced on new Amazon Linux image or `instanceSize` (~3 min outage) | One zone at a time (~1 min failover per zone) | None needed |
 
-A gateway costs about six times as much as two NAT instances, and it charges for every gigabyte:
+Two gateways cost more than five times as much as two NAT instances, and they also charge for every gigabyte:
 
 
 - Use `ec2` for dev stages, `ha-ec2` for most production stacks, and `gateway` for high sustained throughput or zero-failover requirements.
@@ -10116,8 +10123,8 @@ export default defineConfig(() => {
 
 ### Shared network for non-production stages
 
-
 Non-production stages in an AWS account and region share one VPC (`stacktape-network`) instead of creating a VPC per stage. First deploys skip VPC setup, teams with many preview stages stay under AWS's default limit of 5 VPCs per region, and stages needing `stackConfig.nat` share one `t4g.nano` NAT (`stacktape-network-nat`, about $7.70/month total; `nat.instanceSize` does not apply on the shared NAT).
+
 
 The first stage to need each shared stack creates it during build (~1 minute for the network, ~3 minutes for the NAT). Every deploy prints where the stage runs and why:
 
@@ -10184,6 +10191,8 @@ Directives are `$`-prefixed functions that inject values you cannot or should no
 Some config values do not exist when you write the file (a database host is assigned by AWS during deployment), and others should never be committed to Git (passwords and API keys). Directives defer resolution to the right phase: either when Stacktape parses your config (local directives) or when CloudFormation deploys the stack (runtime directives).
 
 ## Local vs runtime directives
+
+On one deploy, local directives resolve where you run Stacktape, and runtime directives resolve later, in AWS:
 
 
 | Category | Resolved when | Use for |
@@ -11068,6 +11077,12 @@ export default defineConfig(() => {
 
 To run database migrations, use a [release command](/deployment-and-lifecycle/release-commands) rather than a hook: it runs inside the VPC before any workload gets the new code, and a failure stops the deploy. An `afterDeploy` hook runs after the new code is live, so its failure fails the command but does not undo the deployment.
 
+Pick by when the code has to run, and by what its failure should stop:
+
+
+> Picture: For code that must run before anything is built, use a beforeDeploy hook. For code that must run before the new version does, such as a migration, use a release command. If its failure should fail the CloudFormation deploy, use an after:deploy deployment script. For code that runs after every deploy, use an afterDeploy hook. Otherwise run the script yourself with stacktape script run.
+
+
 ### Lifecycle events
 
 | Hook | When it fires | Common use |
@@ -11085,8 +11100,7 @@ To run database migrations, use a [release command](/deployment-and-lifecycle/re
 
 ### When a hook fails
 
-
-A failed hook stops the command with an error and skips any remaining hooks in that list:
+A failed hook stops the command with an error and skips any remaining hooks in that list ([the order of a deploy](/deployment-and-lifecycle/deployment-scripts-and-hooks) shows what has already run by then):
 
 - **`beforeDeploy` failure:** stops the stack update before CloudFormation runs (Stacktape may already have created missing secrets or SSM parameters).
 - **`afterDeploy` failure:** the new version stays live and nothing rolls back, while `stacktape deploy` exits non-zero so CI fails. The Console, Slack, and email still mark the deploy as succeeded and send a "Deployed, but a hook failed" alert naming the hook. Fix the issue and re-run the script with [`stacktape script run`](/cli/script-run).
@@ -11173,7 +11187,6 @@ Stacktape compiles your config into an AWS CloudFormation template. Check a reso
 - **Transforms**: run a TypeScript function on a child resource's generated `Properties` to append to an array, delete a key, or compute a value.
 - **Raw CloudFormation resources**: add a single AWS resource Stacktape doesn't have a built-in type for (such as a CloudWatch dashboard or SES configuration set).
 - **AWS CDK constructs**: add several interrelated AWS resources when raw CloudFormation gets verbose.
-
 
 Stacktape validates override target names, but it doesn't validate every CloudFormation property value. Overrides and transforms also depend on the shape of Stacktape's generated child resources, which can change across major versions. Inspect the compiled template with `stacktape synth` before deploying.
 
@@ -12422,11 +12435,8 @@ See the [`secret set` CLI reference](/cli/secret-set) for supported options.
 ### Using the Stacktape Console
 
 Open **Secrets** in the [Stacktape Console](/stacktape-console/console-overview), pick an AWS account and region, and
-click **Create new secret**. You can sort the table by name, last access, creation date, last update, or description.
-For long lists, use the page controls. Each row has actions to view, edit, or delete the secret.
-
-
-> Screenshot: Stacktape Console Secrets page showing a table of secrets with name, date columns, description, and action icons for view, edit, and delete Caption: Manage secrets per AWS account and region in the Stacktape Console.
+click **New secret**. **Used by** lists the deployed stages that read a secret, and says when one of them still runs its
+old value and needs a deploy. Each row has actions to show the value, change it, or delete the secret.
 
 
 ## Referencing secrets with $Secret()
@@ -12608,6 +12618,10 @@ version embedded in the deployed connection string so their credentials match th
 **Version pinning**: Every deployment pins to the secret version current at deploy time. Updating a secret in AWS
 Secrets Manager does not change running workloads until you redeploy the stack.
 
+
+> Picture: stripe-key changes in Secrets Manager from the old value to the new one. The deployed api keeps the old value until the next deploy of its stack, and reads the new one from then on.
+
+
 ## Who can read a secret
 
 Stacktape stores secrets in AWS Secrets Manager in your AWS account. Anyone whose AWS credentials allow
@@ -12636,7 +12650,7 @@ value, your browser reads it from AWS with short-lived credentials.
 [`stacktape secret get --show-secrets`](/cli/secret-get) prints a secret's current value. Without `--show-secrets`, it
 prints the secret's name, ARN, and creation date only (`value` is `<<OMITTED>>`).
 
-In the Stacktape Console, click the **view** action (eye icon) next to a secret to reveal its value.
+In the Stacktape Console, click **Show value** (the eye icon) next to a secret.
 
 ### Update a secret
 
@@ -12759,7 +12773,6 @@ Source: `apps/docs/content/configuration/stages-and-environments.mdx`
 Route: `/configuration/stages-and-environments`
 
 A stage is a named deployment of your project, such as `dev`, `staging`, or `production`. Each stage deploys as its own AWS CloudFormation stack (`{projectName}-{stage}`), so one `stacktape.ts` can deploy small dev resources, a staging environment, and a redundant production stack without duplicating config files.
-
 
 ## Managing stages
 
@@ -12931,6 +12944,9 @@ export default defineConfig(({ stage, isProd }) => {
   };
 });
 ```
+
+
+With these tiers, `production` costs about four times as much as `dev` before it serves any traffic, mostly because its database is larger and runs in two zones:
 
 
 ### Feature branch and PR preview stages
@@ -13489,7 +13505,10 @@ Before starting a candidate, each task reads its kernel lifetime memory peak and
 2 × 1.25 × peak + 64 MiB ≤ 0.9 × memory limit
 ```
 
-If the peak is unreadable, the memory layout is unsupported, or the check fails, Stacktape uses an image deploy instead. Because the lifetime peak includes startup, workers, caches, and overlap from earlier swaps, a successful swap can raise the peak enough that the next edit uses an image deploy. Increase `resources.memory` (for example from 512 to 1024 MiB), cut memory use, or let it fall back to image deploys.
+If the peak is unreadable, the memory layout is unsupported, or the check fails, Stacktape uses an image deploy instead. So the app's peak may be about a third of the task's memory:
+
+
+Because the lifetime peak includes startup, workers, caches, and overlap from earlier swaps, a successful swap can raise the peak enough that the next edit uses an image deploy. Increase `resources.memory` (for example from 512 to 1024 MiB), cut memory use, or let it fall back to image deploys.
 
 ## Completion and fallback
 
@@ -13567,8 +13586,7 @@ Directives use the form `$DirectiveName(param1, param2)`, standalone or combined
 | **Config-time** | In the CLI before generating the CloudFormation template (bakes concrete values into the template) | `$Stage`, `$Region`, `$CliArgs`, `$File`, `$FileRaw`, `$Format`, `$GitInfo`, `$AwsAccountId`, `$Profile`, `$StackOutput`, `$Var`, `$This` |
 | **Runtime (CloudFormation-time)** | Inside AWS during stack creation/update via CloudFormation expressions (`Fn::Sub`, `Fn::ImportValue`, Secrets Manager / SSM dynamic references, `Fn::GetAtt` / `Ref`) | `$CfFormat`, `$CfStackOutput`, `$Secret`, `$SsmParam`, `$ResourceParam`, `$CfResourceParam` |
 
-
-During [`stacktape dev`](/local-development/dev-mode-overview), runtime directives resolve locally from AWS or the deployed stack. See [Directives](/configuration/directives) for the full reference.
+During [`stacktape dev`](/local-development/dev-mode-overview), runtime directives resolve locally from AWS or the deployed stack. See [Directives](/configuration/directives#local-vs-runtime-directives) for the order on one deploy and the full reference.
 
 ## Deployment context directives
 
@@ -13909,6 +13927,9 @@ See the [`deploy` CLI reference](/cli/deploy) for all flags.
 Every deploy automatically picks either a **full deployment** through CloudFormation or a **fast deployment** that updates changed code directly. Both create a versioned release you can roll back to when workloads or infrastructure change.
 
 
+> Picture: Two ways from stacktape deploy to your stack. A full deploy sends a template to CloudFormation, which updates the api web service, the worker function and the mainDb database. A fast deploy skips CloudFormation and updates only the code of api and worker.
+
+
 ## Feature Comparison
 
 | Feature | Full deploy | Fast deploy |
@@ -14079,6 +14100,11 @@ Use a **hook** to run your existing build or migration CLI before or after a com
 
 - **Hooks** run named scripts before or after `deploy`, `delete`, or `dev`, on your machine, a CI runner, or a bastion host.
 - **Deployment scripts** run as AWS Lambda functions inside CloudFormation during `after:deploy` or `before:delete`.
+
+On a deploy, the new code goes live after the `beforeDeploy` hooks and the [release command](/deployment-and-lifecycle/release-commands), and before the `after:deploy` deployment script and the `afterDeploy` hooks:
+
+
+> Picture: The order of a deploy. On your machine or CI, beforeDeploy hooks run, then Stacktape builds and uploads. In your AWS account, the release command runs in a one-off task, then the new code goes live in api, then the after:deploy deployment script runs. Back on your machine or CI, afterDeploy hooks run last. A failure before the new code is live leaves the old code serving. After that, the new code is already live.
 
 
 ## Hooks vs deployment scripts
@@ -14827,6 +14853,11 @@ AWS CodeDeploy shifts traffic gradually between releases for [Lambda functions](
 - **Lambda functions**: CodeDeploy automatically rolls back to 100% on the previous version if the deploy fails (including a failed `beforeAllowTrafficFunction`), a configured rollback alarm fires, or the deploy is stopped.
 - **Container workloads**: CodeDeploy automatic rollback is disabled; use `beforeAllowTrafficFunction` to block a broken release before traffic shifts, and roll back afterward from the stage's **Activity** tab (**Roll back to this**) or with [`stacktape rollback`](/cli/rollback).
 
+A canary strategy waits once and then moves everything. A linear one moves a little every minute:
+
+
+> Picture: The share of traffic on the new version over ten minutes. Canary10Percent5Minutes sends 10% at once and the rest after 5 minutes. Linear10PercentEvery1Minute adds 10% every minute, until all traffic is on the new version after 9 minutes.
+
 
 Use gradual deployments for production APIs where runtime-only bugs (memory leaks, connection-pool exhaustion, upstream regressions) slip past staging. Skip them in early dev where fast deploys matter more. [Worker services](/resources/compute/worker-service), [private services](/resources/compute/private-service), HTTP API Gateway containers, and Network Load Balancer containers don't support gradual deployments.
 
@@ -14915,12 +14946,15 @@ export default defineConfig(() => {
 ```
 
 
+> Picture: 1: CodeDeploy invokes smokeTest while all requests still go to the old version of api. 2: smokeTest reports that it passed. 3: CodeDeploy sends 10% of requests to the new version. Ten minutes later, 4: it sends all of them. If smokeTest fails, no request reaches the new version.
+
+
 ## Container workload strategies
 
 [Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support five CodeDeploy blue/green strategies.
 
 
-> **Warning:** Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
+> **Warning:** Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$29/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
 
 
 | Strategy | Behavior |
@@ -15044,7 +15078,7 @@ Hook functions (`beforeAllowTrafficFunction` and `afterTrafficShiftFunction`) mu
 
 ## Deploy time, cost, and comparison
 
-Updating a workload with traffic shifting goes through CloudFormation (unchanged or non-shifting workloads still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments)). CodeDeploy adds no AWS fee itself; container costs come from the ALB (~$18/month plus LCU usage) and running old and new tasks simultaneously during the rollout.
+Updating a workload with traffic shifting goes through CloudFormation (unchanged or non-shifting workloads still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments)). CodeDeploy adds no AWS fee itself; container costs come from the ALB (~$29/month plus LCU usage) and running old and new tasks simultaneously during the rollout.
 
 | Aspect | Lambda functions | Web services / multi-container workloads |
 |--------|-----------------|------------------------------------------|
@@ -15094,7 +15128,10 @@ When traffic is low (5 minutes may not collect enough requests to surface errors
 Source: `apps/docs/content/deployment-and-lifecycle/multi-region-deployments.mdx`
 Route: `/deployment-and-lifecycle/multi-region-deployments`
 
-Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking.
+Each Stacktape stack deploys to one AWS region. To serve distant users with low API latency, meet regional data-residency rules, or survive a regional AWS outage, deploy the same config to multiple regions as independent stacks. Each region gets its own CloudFormation stack, compute, databases, and networking. You add two things yourself: the DNS records that send users to a region, and the replication between the databases.
+
+
+> Picture: Users reach Route 53, which sends each of them to one of two regions. eu-west-1 and us-east-1 each have their own stack with a web service api and a database mainDb. Both databases connect to the replication between them, which you set up yourself.
 
 
 Start with a single region plus a [CDN](/resources/networking/cdn) if static asset speed is your main goal. Multi-region multiplies infrastructure spend per region and requires you to configure cross-region data replication and Route 53 routing separately.
@@ -15256,13 +15293,7 @@ Save a default stage and region with [`stacktape defaults set`](/cli/defaults-co
 `diff` runs the same validation, packaging, and template generation as [`deploy`](/deployment-and-lifecycle/deploying-stacks), asks CloudFormation for a property-level change set, strips internal deployment-version churn, and stops without executing it.
 
 
-## Flow
-1. **Validate & prepare**: Parse config, check guardrails, prepare any missing secrets and SSM parameters
-2. **Package workloads**: Bundle Lambda code and build container images (reuses cached builds)
-3. **Resolve & generate**: Resolve resources and produce the new CloudFormation template
-4. **Upload & validate**: Upload a temporary template to S3 and validate it with CloudFormation
-5. **Create change set**: Ask CloudFormation to compare old vs new template with property-level detail
-6. **Display results**: Normalize out internal churn and print meaningful resource changes
+> Picture: 1: the CLI validates the config and packages the code. 2: it uploads a temporary template to the stack's deployment bucket. 3: it asks CloudFormation for a change set. 4: CloudFormation answers with what would change. 5: the CLI deletes the template. The change set is never executed, so the stack stays as it is.
 
 
 ### What diff can modify in AWS
@@ -15413,6 +15444,9 @@ export default defineConfig(() => {
 
 
 Stacktape runs the command in a one-off ECS task using the image you are about to deploy, with the service's environment variables, secrets, IAM role, and VPC access, so it reaches a private database with no bastion. The deploy waits for the task and streams its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
+
+
+> Picture: 1: the CLI starts a one-off task with the new image. 2: the task runs the migration against the database, while api keeps serving with the old code. 3: the task exits with code 0. 4: only then api gets the new code. If the command fails, the deploy stops and api keeps the old code.
 
 
 ## What your commands must allow
@@ -15653,6 +15687,12 @@ Every deploy that changes the stack (including fast deployments) records a numbe
    - **TypeScript transforms and `afterDeploy` [hooks](/configuration/hooks-and-scripts):** not re-run during rollback.
    - **[Release commands](/deployment-and-lifecycle/release-commands):** rollback neither runs nor reverses database migrations.
 3. **Updates the stack and bucket syncs:** patches the deployment version, updates the CloudFormation stack, and restores synced S3 bucket files from the target version's manifest.
+
+A rollback moves the code and the configuration back, but the database schema stays where the last migration left it:
+
+
+> Picture: An example: v000003 runs until v000004 deploys with a migration, then v000005. Rolling back creates v000006, which runs the code and configuration of v000003. The database schema changes once, at v000004, and stays changed after the rollback.
+
 
 ### Artifact retention
 
@@ -15955,7 +15995,7 @@ stackConfig:
     availabilityZones: 3
 ```
 
-`stackConfig.nat: gateway` alone means two zones. v4 has no single-gateway option: if you had `availabilityZones: 1`, `type: gateway` with two zones keeps the existing gateway and its IP, and adds a second gateway (about $32 per month) with a new IP that you need to allowlist too.
+`stackConfig.nat: gateway` alone means two zones. v4 has no single-gateway option: if you had `availabilityZones: 1`, `type: gateway` with two zones keeps the existing gateway and its IP, and adds a second gateway (about $36 per month) with a new IP that you need to allowlist too.
 
 v4 also offers cheaper NAT instances, `ec2` and `ha-ec2`. Switching to them on a deployed stack changes the outbound IPs. See [NAT: internet access from private subnets](/configuration/connecting-resources#nat-internet-access-from-private-subnets) for the trade-offs. Once a stack has NAT, its [VPC Lambda functions use it too](#functions-in-a-vpc).
 
@@ -17022,6 +17062,11 @@ Once you've connected AWS in the Console, your coding agent can set up your app 
 2. Click **Copy prompt** (**Read full prompt** shows it all). It already names your organization and connected AWS account; with several accounts, the agent asks which.
 3. Open your coding agent in your app's folder and paste. Any coding agent that runs terminal commands works.
 
+The agent stops twice and waits for you: before anything is created, and for the secrets.
+
+
+> Picture: 1: you paste the prompt into your coding agent. 2: the agent runs stacktape init, which writes the config from your code. 3: it checks the config against the code. 4: it shows you the resources and their monthly cost, and waits. 5: you approve. 6: you enter each secret in your own terminal with stacktape secret set. 7: the agent runs stacktape deploy with the stage dev. 8: the CLI creates the resources in your AWS account. 9: the agent reports your URLs.
+
 
 If the CLI isn't signed in, the agent asks you to run `npx stacktape login`. It then runs `init`, checks the config against your code, and waits for your go-ahead on the resources and estimated monthly cost.
 
@@ -17139,7 +17184,6 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
 - **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time (pass a second argument like `$Secret('mainDb', 'password')` to read one key from a JSON secret).
 - **`resources: { database, api }`** names the resources for [`npx stacktape logs`](/cli/logs), Console views, and [`$ResourceParam()`](/configuration/directives).
 
-
 At deploy time, these two declarations compile into a standard CloudFormation stack with ECS Fargate, HTTP API Gateway, RDS, VPC networking, IAM roles, and CloudWatch log groups. [Inspect the template with `synth`](/getting-started/how-stacktape-works#from-config-to-plain-cloudformation) or customize it with [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
 
 ## Where Stacktape finds your config
@@ -17182,7 +17226,6 @@ For eligible code-only changes, Stacktape skips CloudFormation and updates the w
 
 - **Lambda functions** and their shared layers update directly in seconds.
 - **Container services** built by Stacktape roll out a new image through ECS. Eligible Node.js and Python Fargate web services can opt into [in-place code swap](/deployment-and-lifecycle/code-swap).
-
 
 Look for `Updated 1 workload` and `DEPLOYMENT SUCCESSFUL`. Infrastructure changes, gradual deployments, and some layer changes trigger a full CloudFormation update (pass `--full` to force one). See [Fast deployments](/cli/deploy#fast-deployments).
 
@@ -17231,7 +17274,6 @@ npx stacktape delete --stage staging
 ```bash cli-check=defaults:region
 npx stacktape dev --stage local --watch
 ```
-
 
 ### What runs locally vs in AWS
 
@@ -17376,7 +17418,7 @@ In the Console, open **Costs → Budgets**, click **New budget**, and create a m
 
 ## 8. Enable gradual deployments
 
-[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear rollouts. For a web service, switch from the default HTTP API Gateway (which cannot shift traffic) to an Application Load Balancer (roughly $18/month plus usage, depending on region):
+[Lambda functions and ECS services](/deployment-and-lifecycle/gradual-deployments) support canary and linear rollouts. For a web service, switch from the default HTTP API Gateway (which cannot shift traffic) to an Application Load Balancer (roughly $29/month plus usage, depending on region):
 
 
 Example (TypeScript):
@@ -17412,6 +17454,19 @@ With `Canary10Percent5Minutes`, 10% of traffic shifts to the new version for 5 m
 ## 9. Turn on organization guardrails
 
 In the Console, open **Security → Guardrails** to block deploys that violate rules — such as public SQL/OpenSearch databases, missing database deletion protection or stack termination protection, or unapproved AWS regions. See [Guardrails](/guardrails/overview).
+
+A deploy that breaks a rule stops before anything changes in AWS:
+
+```text
+$ stacktape deploy --stage production --region eu-west-1
+[x] GUARDRAIL Error
+
+Blocked by the organization guardrail "Protect databases from deletion". Database `mainDb` must enable
+`deletionProtection`.
+
+Hints:
+  → Change the configuration, or ask an organization admin to change the guardrail in the Stacktape Console.
+```
 
 ---
 
@@ -17492,7 +17547,6 @@ Connect your AWS account in the Stacktape Console, generate a config with `npx s
 2. **Open AWS CloudFormation:** Open **Configuration → AWS accounts** (or **Connect one** on the empty **Projects** page). Enter an **Account name** your team recognizes (for example, `acme-aws`) and click **Open AWS CloudFormation**.
 3. **Create the stack in AWS:** AWS CloudFormation opens prefilled in a new tab in `eu-west-1`. Check the box allowing CloudFormation to create IAM resources, then click **Create stack**.
 4. **Return to the Console:** Setup takes about a minute, and the status switches to **Connected**. Your projects can now deploy to this AWS account in any supported region.
-
 
 ## Sign in to the CLI
 
@@ -17673,7 +17727,6 @@ Route: `/guardrails/databases`
 
 Database guardrails block non-compliant database configs before they reach AWS: unapproved engines, unreviewed provisioned instance sizes, public network modes, and missing deletion protection. Configure them in the Console under **Security → Guardrails** (**Database restrictions** and **Security & data protection** sections), scoped to **Production stages** or **Every stage**.
 
-
 | Console rule | Console section | Control | What it enforces |
 |---|---|---|---|
 | [Allowed database engines](#engine-restriction) | Database restrictions | Multi-select allowlist | Permitted [relational database](/resources/databases/relational-database) `engine.type` values |
@@ -17775,7 +17828,6 @@ Deployment guardrails restrict where and how your team deploys: allowed stages, 
 
 Every rule on this page except **Stage restriction** can be scoped under **Applies to** for **Production stages** or **Every stage**. See [Guardrails overview](/guardrails/overview) for all 18 rules and Console permissions.
 
-
 ## Stage restriction
 
 **Stage restriction** (`stage-restriction`) allows only exact stage names listed in **Allowed stages** (for example, `production`, `staging`, `dev`). Any other stage name stops before deployment, preventing accidental typos like `prod` vs `prd` from creating orphaned stacks. Because this rule names the allowed stages itself, it always applies to every stage.
@@ -17860,6 +17912,14 @@ To turn a recurring security finding into a blocking rule, open the finding unde
 
 When anyone in your organization runs a guarded command (`deploy`, `delete`, `dev`, `deployment-script run`, `script run`, `rollback`, `stack recover`, or `diff`), the CLI fetches active guardrails and validates the operation before touching AWS. Resource checks require a loaded config; commands without one (such as `rollback`) still enforce stage, region, and command rules. If a rule fails, the CLI stops and names the guardrail and failing resource or parameter.
 
+```text
+[x] GUARDRAIL Error
+
+Blocked by the organization guardrail "Protect databases from deletion". Database mainDb must enable deletionProtection.
+
+Hints:
+  → Change the configuration, or ask an organization admin to change the guardrail in the Stacktape Console.
+```
 
 ### Stage scoping
 
@@ -17928,7 +17988,6 @@ Route: `/guardrails/resource-limits`
 
 Resource limit guardrails cap Lambda and container sizing, ban unapproved resource types, and limit how many Stacktape resources a stack can declare. Configure them in the Console under **Security → Guardrails** (**Resource limits** and **Database restrictions** sections), scoped to **Production stages** or **Every stage**.
 
-
 | Console rule | Fields | Allowed range | Applies to |
 |---|---|---|---|
 | [Function memory limit](#function-memory-limit) | **Max memory** (MB) | `128`–`10,240` | [Lambda](/resources/compute/lambda-function) and [edge functions](/resources/compute/edge-function) |
@@ -17991,7 +18050,6 @@ Source: `apps/docs/content/guardrails/security-and-data-protection.mdx`
 Route: `/guardrails/security-and-data-protection`
 
 Security and data-protection guardrails verify safety settings before deploy so a rushed PR can't ship a public database, missing backups, or an unprotected stack. Turn them on in the Console under **Security → Guardrails**, scoped to **Production stages** or **Every stage**.
-
 
 | Console rule | Console section | What it enforces | Typical scope |
 |---|---|---|---|
@@ -18494,6 +18552,20 @@ stacktape metrics api Invocations --project my-project --stage prod --region eu-
 stacktape metrics mainDb CPUUtilization --project my-project --stage prod --region eu-west-1 --since 1d --period 3600
 ```
 
+In a terminal, the result is a small chart with the smallest, largest and average value:
+
+```text
+$ stacktape metrics api Errors --stage production --region eu-west-1 --stat Sum
+╭ Errors — api ───────────────────╮
+│ Sum, 300s period, 12 datapoints │
+│                                 │
+│ ▁▁▁▁▂▁▁▂▅█▇█                    │
+│ 1:00:00 PM 1:55:00 PM           │
+│                                 │
+│ Min 0  Max 15  Avg 4.75  Sum 57 │
+╰─────────────────────────────────╯
+```
+
 Options: `--period` (seconds, default `300`), `--stat` (`Average`, `Sum`, `Minimum`, `Maximum`, `SampleCount`; default `Average`), `--since` (default `1h`), `--until` (default now).
 
 ## Credentials and config requirements
@@ -18800,8 +18872,7 @@ For Standard log groups, a terminal prints up to `100` events from the last hour
 
 Deployed dev functions reach your [local Docker databases](/local-development/local-databases) through the **dev box**, using the same `STP_*` variables from `connectTo` or `$ResourceParam`.
 
-
-Key details and limits:
+The [picture in the dev mode overview](/local-development/dev-mode-overview) shows the whole path. Key details and limits:
 
 - **Trust boundary:** nothing is exposed on the internet, and relay ports admit only dev functions. Every dev function in the same AWS account's dev network can reach every developer's relay ports, and local DB passwords appear in the dev Lambda environment. Use separate AWS accounts if developers must not reach each other's local databases.
 - **Reconnect window:** a relay port stays open for 2 minutes after a session ends, and incoming connections wait up to 30 seconds for a restarting session before closing.
@@ -18822,7 +18893,10 @@ The first `stacktape dev` that needs it creates one shared **dev network** per A
 
 ### Several developers
 
-Each developer uses their own stage and gets dedicated relay ports. Only one session can hold a stage at a time; a second start refuses and names the current holder (user, host, directory). Re-run with [`--take-over`](/cli/dev#--take-over) to move the stage's ports to your session and stop the previous one.
+Each developer uses their own stage, and the dev box gives every stage its own relay ports:
+
+
+Only one session can hold a stage at a time; a second start refuses and names the current holder (user, host, directory). Re-run with [`--take-over`](/cli/dev#--take-over) to move the stage's ports to your session and stop the previous one.
 
 ### AWS permissions
 
@@ -18983,7 +19057,6 @@ Private services, worker services, and multi-container workloads can't use `--pu
 - **Offline when stopped:** stopping dev mode (`Ctrl+C` or `stacktape dev stop`) or starting without `--public` takes the URL offline immediately; visitors see an offline page, and dev mode never forwards traffic to unrelated local ports.
 - **Single holder:** one session serves a public URL at a time. Pass `--take-over` to move it to your session (stopping the previous session). After a crash, wait up to ~1 minute for the old hold to expire.
 
-
 | | `--public` (default HTTP) | `--public` with `--websockets` |
 |---|---|---|
 | **WebSockets & remote HMR** | No (reload manually over public URL; `localhost` HMR still works) | Yes |
@@ -19133,7 +19206,6 @@ Route: `/local-development/local-databases`
 [`stacktape dev`](/local-development/dev-mode-overview) runs supported databases locally in Docker with persistent storage and automatic connection info. You don't need an AWS database for day-to-day work, though dev-stack resources and the [dev network](/local-development/debugging-lambda-functions#the-dev-network) can still incur AWS charges.
 
 Docker must be running to start local database containers. Set `dev.remote: true` on any resource to use its deployed AWS database instead.
-
 
 ## Supported databases
 
@@ -19708,6 +19780,11 @@ Start in the Console before editing config:
 Open a suggestion and click **How to apply** to get the config change and the deploy command for that stage:
 
 
+## What each change saves
+
+Start with what bills by the hour and nobody needs. The same change saves more on a larger resource:
+
+
 ## Choose the right compute model
 
 
@@ -19787,7 +19864,7 @@ On [web services](/resources/compute/web-service), `loadBalancing` directly affe
 | Type | Cost | When to use |
 |---|---|---|
 | `http-api-gateway` (default) | ~$1 per million requests, $0 base fee | Low to moderate HTTP traffic |
-| `application-load-balancer` | ~$18/month + usage | High volume (compare against API Gateway), [gradual deployments](/deployment-and-lifecycle/gradual-deployments), top-level [WAF](/resources/security/web-application-firewall), or WebSockets |
+| `application-load-balancer` | ~$29/month + usage | High volume (compare against API Gateway), [gradual deployments](/deployment-and-lifecycle/gradual-deployments), top-level [WAF](/resources/security/web-application-firewall), or WebSockets |
 | `network-load-balancer` | Per-hour + usage | Raw TCP/TLS protocols (MQTT, game servers). No CDN, top-level WAF, or gradual deployments |
 
 ## Right-size Lambda memory
@@ -19883,7 +19960,7 @@ export default defineConfig(() => {
 
 ## Avoid unnecessary NAT Gateways
 
-A NAT gateway costs ~$32/month per Availability Zone plus per-GB data processing fees. Check whether private workloads actually need outbound internet access or a static IP. If they do, use [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) with NAT instances (no per-GB fee):
+A NAT gateway costs ~$36/month per Availability Zone plus per-GB data processing fees. Check whether private workloads actually need outbound internet access or a static IP. If they do, use [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) with NAT instances (no per-GB fee):
 
 - **`ec2`:** one instance, ~$7/month (~3-minute outage if AWS replaces a failed instance).
 - **`ha-ec2`:** one instance per zone, ~$7/zone/month (~1-minute failover that resets open connections).
@@ -19942,7 +20019,6 @@ AWS bills your infrastructure directly to your AWS account, and Stacktape bills 
 | Catch overspend and runaway spikes | Console **Costs → Budgets**, **Costs → Savings**, `stackConfig.spendProtection` | [Budgets](/managing-costs/budgets), [Spend protection](/managing-costs/spend-protection) |
 | Cut idle and baseline spend | Console **Costs → Savings → Suggestions**, `stackConfig.sleep` | [Optimization tips](/managing-costs/optimization-tips), [Sleeping stages](/managing-costs/sleeping-stages) |
 
-
 ## Stacktape charges vs. AWS charges
 
 | Charge | Billed by | What it covers |
@@ -19966,6 +20042,9 @@ New stages take about a day to appear after their first deployment because AWS g
 - **[Spend protection](/managing-costs/spend-protection):** enable `stackConfig.spendProtection` to detect per-resource spikes in 10 to 20 minutes (hours faster than daily cost reports) and optionally pause safe causes like a runaway queue consumer. Review and respond in **Costs → Savings** or on the stage's **Costs** tab.
 
 ## Reducing spend
+
+A few resources that bill by the hour often make up most of a stage's bill, whether anyone uses them or not. In this example, the database and the containers are 84% of it:
+
 
 Open **Costs → Savings → Suggestions** in the Console to see savings opportunities Stacktape detects in nightly checks of your deployed stages (or run `stacktape cost --region <region>` locally). Common levers in your config:
 
@@ -20213,6 +20292,10 @@ Rule priority (first match wins):
 ### Opening a sleeping stage
 
 While asleep, HTTP API routes and ALB rules for sleeping container services point to a lightweight waker function:
+
+
+> Picture: Opening a sleeping stage that has a database. The browser requests the page and the waker answers with a waking page and wakes the stage. The database starts first, and then the containers start and connect to it. The waking page reloads every 10 seconds, and after about 5 minutes the app answers.
+
 
 - **Browsers** (detected via `Sec-Fetch-Mode`, `Accept` allowing HTML, or `GET` without `Accept`) receive a waking page that reloads every 10 seconds until the app responds.
 - **API and programmatic callers** receive `503 Service Unavailable` with `Retry-After`, `Cache-Control: no-store`, `X-Stacktape-Stage: waking` (or `asleep` if the request didn't trigger a wake), and a JSON body:
@@ -20513,7 +20596,13 @@ A recovery alert is sent once spend returns below the threshold, and undelivered
 
 ## How late an alert can be
 
-Expect **10 to 20 minutes** from runaway start to alert (longer for multi-minute Lambda invocations, since Lambda reports duration when an invocation finishes). Measured on AWS (`eu-west-1`, 1 Dec 2026) across four canary runs of a queue-triggered function jumping from $0.005/hr to $0.23/hr on a non-production stage (with post-deploy grace cleared):
+Expect **10 to 20 minutes** from runaway start to alert (longer for multi-minute Lambda invocations, since Lambda reports duration when an invocation finishes). Two windows have to pass, their metrics have to arrive, and the check has to come round:
+
+
+> Picture: An example of how an alert takes 15 minutes. A queue consumer runs away at minute 0. The windows from 0 to 5 and from 5 to 10 minutes are both far above normal. The check waits 3 more minutes for late metrics, until minute 13. The next 5-minute check is at minute 15: it sends the alert and pauses the queue trigger.
+
+
+Measured on AWS (`eu-west-1`, 1 Dec 2026) across four canary runs of a queue-triggered function jumping from $0.005/hr to $0.23/hr on a non-production stage (with post-deploy grace cleared):
 
 | From runaway start to | Run 1 | Run 2 | Run 3 | Run 4 |
 |---|---|---|---|---|
@@ -20585,6 +20674,9 @@ Route: `/observability/alarms`
 Stacktape alarms watch CloudWatch metrics on deployed resources. Define `alarms` directly on a resource in your stack config and deploy to apply them (`stacktape dev` skips alarms).
 
 By default (`includeInHistory: true`), alarm state changes on an awake stage appear in the Console under **Alerting → Alarms** and open or join an [incident](/observability/incidents), which [notification rules](/observability/notifications) route to your [alert channels](/observability/alert-channels). You can also attach `notificationChannels` directly to an alarm.
+
+
+> Picture: The two ways an alarm reaches your team. The alarm on api sends every state change to the Stacktape Console, where it opens or joins an incident, and notification rules send the incident to your channels. An alarm with notificationChannels also sends straight from your AWS account to the channel, with a credential that never leaves the account.
 
 
 ## When to use alarms
@@ -20857,7 +20949,11 @@ Use `evaluation` to filter out brief spikes:
 | `evaluationPeriods` | `1` | Number of recent periods to check (`5` default and minimum for durable workflow run alarms). |
 | `breachedPeriods` | `1` (workflow run alarms), otherwise omitted | How many periods must breach the threshold (cannot exceed `evaluationPeriods`). |
 
-For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute.
+For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute:
+
+
+> Picture: An example of an error rate over 14 minutes against a 5% threshold, with 60-second periods and 2 breached out of 3. One bad minute at 9% does not fire the alarm. Later the rate stays above 5% for four minutes: the alarm fires at the end of the second bad minute and returns to OK when only one of the last three is bad.
+
 
 ## Notification targets
 
@@ -21152,13 +21248,15 @@ Stacktape error tracking automatically captures and groups runtime errors from y
 
 Because it reads CloudWatch logs instead of instrumenting your process, use a dedicated APM like Sentry or Datadog alongside or instead of it if you need breadcrumbs, user sessions, custom tags, or performance profiling. (For account-free CLI behavior, see [Without a Stacktape account](/without-an-account/overview).)
 
+A detector in your AWS account picks the errors out of the logs and masks sensitive values before it sends anything:
+
+
+> Picture: How an error gets to the Console. The api function writes a log line with a TypeError and a customer's email. A detector function in your AWS account picks the error out of the logs and masks the email. Only that error goes to the Stacktape Console, which groups it with the same ones and finds the source line with the source maps in your deployment bucket. All other logs stay in your account.
+
 
 ## Viewing and triaging issues in the Console
 
 Open **Observability → Error tracking** in the Console sidebar.
-
-
-> Screenshot: Stacktape Console Error tracking page showing the status filter with Open, Resolved, Ignored and All counts, search, project and stage filters, and a table of open runtime errors with columns for error, events and last seen Caption: The TypeError in the issue list
 
 
 ### Filtering and statuses
@@ -21188,9 +21286,6 @@ Click any row to inspect:
 - The full error message, classification label, and stack trace (mapped to your source files for [bundled JavaScript](#stack-traces-of-bundled-javascript)).
 - The failing request's CloudWatch logs (or the saved log line if CloudWatch logs expired or lacked a request ID).
 - The reporting function, the deploy live when it first appeared, the latest deploy since then, and links to related traces, metrics, and sibling errors on the stage.
-
-
-> Screenshot: Stacktape Console issue page for a TypeError: it is still happening and part of an open incident, with the stack trace in source files, the log lines of the failing request, and the function and deployments in an About this error panel Caption: The same TypeError with its stack trace and request logs
 
 
 ## Managing issues from the CLI
@@ -21341,7 +21436,6 @@ Stacktape applies AI to [incidents](/observability/incidents) in three ways, all
 | Output | Briefing on incident page and Slack card | Findings report and step log | Findings report, step log, and draft PR |
 | Changes | None | None outside the runner | Pushes `stacktape/fix-<run>`, opens one PR, deploys nothing |
 
-
 ## Automatic briefing
 
 An Owner or Admin connects an Anthropic, OpenAI, or xAI API key from **Connect AI key** on any incident's **AI assessment** tab (or from **Configuration -> AI settings**). Once connected, Stacktape generates a briefing when an incident opens and updates it when a new signal joins, severity escalates, or the incident reopens. Briefings usually arrive within two minutes; alerts and pages never wait for them.
@@ -21435,6 +21529,9 @@ If any requirement is missing (for example, GitLab/Bitbucket repos or missing Ap
 
 ### How a fix runs
 
+Stacktape gives the runner a Git token only after the agent has exited:
+
+
 1. The runner checks out the live release's recorded commit. The agent investigates, edits files, and runs tests.
 2. After the agent exits, the runner collects all Git-tracked and untracked non-ignored changes (including binary files, up to 20 MB; nested Git directories are refused).
 3. Stacktape mints a single-repository GitHub Contents token and passes it to the runner via an SSM parameter only the runner role can read; the runner reads and deletes it so the agent never sees it.
@@ -21514,6 +21611,11 @@ Route: `/observability/incidents`
 
 An incident groups related monitoring signals into one problem that needs a reaction. Instead of paging you separately for an error spike, a CloudWatch alarm, and an uptime outage after a bad deploy, Stacktape correlates them into a single incident.
 
+A bad deploy at 13:41, seen by three monitors, is one incident with two alerts:
+
+
+> Picture: An example of one incident on production. A deploy goes live at 13:41. At 13:47 a new error opens the incident without an alert. At 13:49 the alarm api-5xx joins and your channels get the first alert. At 13:51 the uptime check joins and they get a second one. After a rollback at 14:06 the uptime check recovers at 14:08 and the alarm at 14:11. The error is resolved by hand at 14:22, which resolves the incident.
+
 
 ## What opens an incident
 
@@ -21536,13 +21638,16 @@ Signals correlate by project, stage, region, release, resource, and time. An inc
 | `ACKNOWLEDGED` | Someone owns it. New signals or severity escalations can still alert. |
 | `RESOLVED` | Every stateful signal recovered, someone resolved it manually, or an error-only incident expired after going quiet. |
 
-An incident reopens automatically if any of its signals recurs. Acknowledging or manually resolving an incident never suppresses future evidence.
+If a monitor fails again within 15 minutes of recovering, its incident reopens. After that, it opens a new one. Acknowledging or manually resolving an incident never suppresses future evidence.
 
 ## Managing incidents in the Console
 
 Open **Incidents** in the Console sidebar to view the team queue. Switch between **Active**, **Resolved**, and **All** tabs, and filter by project, stage, or search text.
 
-Open any incident to triage across four tabs:
+An incident's page opens with what still fails, the likely cause and the next step:
+
+
+It has four tabs:
 
 - **Overview:** Current status, leading error or failing signal, latest AI assessment summary, and direct links to scoped **Logs**, **Failed traces**, **Metrics**, and **Errors**.
 - **Signals:** Every attached signal with its state and evidence.
@@ -22070,6 +22175,9 @@ To ship logs to Datadog, Highlight.io, or a custom HTTPS collector, see [log for
 
 AWS CloudWatch Logs bills your AWS account for ingestion, storage, Logs Insights data scanned, and live tail minutes, with rates varying by region. See the [AWS CloudWatch pricing page](https://aws.amazon.com/cloudwatch/pricing/) and [Managing Costs](/managing-costs/overview).
 
+Most of the bill is writing the logs, so logging less saves more than a shorter `logging.retentionDays`:
+
+
 ### Can I search logs across multiple resources at once?
 
 No. Both the Console and [`stacktape logs`](/cli/logs) read one log group at a time. For cross-service log search, forward logs to an external platform with [log forwarding](/observability/log-forwarding).
@@ -22205,7 +22313,6 @@ Open **Alerting -> Channels** in the Stacktape Console and click a channel. Its 
 
 The **Channels** list summarizes every channel's rules in its **Receives** column.
 
-
 - **Add a rule:** Click **New rule**, pick **Events**, optionally narrow **Stage type**, **Projects**, and **Stages**, then click **Add rule**. On a channel with no rules yet, the dialog preselects failure events, incident events, and new security findings.
 - **Delete a rule:** Choose **Delete** in the row's action menu and confirm **Delete rule**. The channel itself stays intact.
 - **Permissions:** Any member can view rules; adding or deleting rules requires Owner or Admin (`org:manage-notifications`).
@@ -22278,6 +22385,14 @@ Route: `/observability/overview`
 
 The CLI reads CloudWatch logs, metrics, and alarm states directly from your AWS account. You don't need a Stacktape account for those commands. The Stacktape Console also shows X-Ray traces and synthetic test results, groups related problems into incidents, and routes alerts to your team. Deploying with a Console connection enables error tracking by default.
 
+## Which one do I need?
+
+Four of these tell you that something broke. Error tracking is on by default when you deploy with the Console; you add the others where they pay off:
+
+
+> Picture: Which monitor to add. If a whole flow such as sign-in or checkout has to work, add a synthetic test. If one public address has to answer, add an uptime check. If a number has to stay under a limit, such as the error rate or the database's CPU, add an alarm. Otherwise error tracking, which is on by default, reports what your code throws.
+
+
 ## Observability surfaces
 
 | Surface | CLI | Console | Config |
@@ -22328,6 +22443,11 @@ See [Alarms](/observability/alarms) for supported triggers, defaults, and evalua
 Stacktape correlates firing alarms, failing uptime checks and synthetic tests, production runtime error groups, unhealthy CloudFormation stacks, and expiring certificates into [incidents](/observability/incidents) using project, stage, region, resource, release, and time. Triage incidents from the Console or the CLI (`incident list`, `ack`, `show`, `resolve`, `watch`). `stacktape incident show` prints a read-only handoff bundle for coding agents.
 
 Connect an Anthropic, OpenAI, or xAI API key in the Console for automatic incident briefings. You can also start **Investigate with AI** or **Fix with AI** on your project's runner using an organization key or your own subscription. A fix needs a GitHub repository connected through the Stacktape GitHub App and a recorded release commit. See [AI assessment, investigation and fixes](/observability/incident-ai) for permissions and setup.
+
+From the first error to the fix, one incident collects everything:
+
+
+> Picture: One incident from the first error to the fix. 1: production throws a TypeError, and Stacktape opens an incident without an alert. 2: the alarm api-5xx fires and joins the same incident. 3: your team gets one alert in Slack. 4: someone acknowledges it. 5: they click Fix with AI. 6: Stacktape opens a draft pull request. 7: they merge it, which deploys production. 8: the alarm recovers. 9: they resolve the error, and the incident closes.
 
 
 ## Error tracking
@@ -22527,6 +22647,9 @@ Add at least one `notificationChannels` entry to receive [alarm notifications](/
 
 ## Cost
 
+How often a test runs decides most of its price:
+
+
 CloudWatch Synthetics bills roughly **$0.0012 per run** (first 100 runs/month free) plus Lambda, S3, and CloudWatch Logs usage:
 
 - `rate(5 minutes)` (~8,900 runs/month): **~$15–20/month** for a browser test, **~$11–13/month** for an API test.
@@ -22647,6 +22770,12 @@ export default defineConfig(() => {
 
 ## What gets instrumented
 
+A function sends its traces to X-Ray itself. A container sends them through a collector that Stacktape adds to its task:
+
+
+> Picture: Where traces go. The api function has OpenTelemetry built in and sends its spans to X-Ray over UDP. The app in the worker service sends them to a collector in the same task, on localhost:4318, and the collector sends them to X-Ray. X-Ray stores them in the aws/spans log group in your AWS account, and the Stacktape Console reads them from there.
+
+
 | Workload | Instrumentation | Notes |
 |---|---|---|
 | Node.js 18, 20, 22, 24, 26 (`js-bundle`) | Bundled OpenTelemetry wrapper | Instruments HTTP and `fetch` for ESM and CommonJS; sends spans to X-Ray over UDP. Not added to prebuilt artifacts. |
@@ -22688,7 +22817,6 @@ Route: `/observability/uptime-checks`
 Uptime checks probe public HTTP endpoints from multiple AWS regions inside your own AWS account and alert you before users notice an outage. Stacktape runs a small shared prober Lambda in each region, so there is no external monitoring vendor or per-check subscription fee.
 
 Add one check per public-facing production service (APIs, web apps, webhook receivers). For multi-step user flows like sign-in or checkout, use [synthetic tests](/observability/synthetic-tests); for VPC-internal services, probers cannot reach private endpoints over the internet.
-
 
 ## Viewing results in the Console
 
@@ -22813,6 +22941,12 @@ Without `notificationChannels`, failures still open [incidents](/observability/i
 
 ## How it works
 
+One region that can't reach you is usually that region's network. The check goes down, and alerts you, only when a second region fails too:
+
+
+> Picture: An example of an uptime check that runs every minute from three regions. Between minutes 1 and 4 only us-east-1 fails, so the check stays up and nobody is alerted. At minute 7 both eu-west-1 and us-east-1 start to fail. After their second failed probe in a row, at minute 8, the check goes down and the incident opens. The endpoint answers again from minute 11, and after two good probes the check is up at minute 12.
+
+
 - **Multi-region quorum:** A check probes every 30 or 60 seconds and is marked down only when at least two regions fail at the same time (for multi-region checks; a region stays failing for up to 10 minutes after its last failing report) across `consecutiveFailures` consecutive evaluations. Recovery requires `consecutiveSuccesses` consecutive passing evaluations.
 - **Silent-prober detection:** If a prober stops reporting (for example, if deleted manually), the Console opens a monitoring-silent incident so a dead monitor never looks healthy.
 - **Sleeping stages:** Probes on a [sleeping stage](/managing-costs/sleeping-stages#alarms-and-uptime-checks) count neither as failures nor successes.
@@ -22844,7 +22978,6 @@ Route: `/packaging/containers/buildpack`
 `buildpack` packaging (`BuildpackImagePackaging`) builds a container image from a project directory without a Dockerfile. Powered by [Railpack](https://railpack.com), Stacktape detects your language, framework, package manager, tool versions, and start command, builds the image, and uploads it to a managed ECR repository.
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
-
 
 ## When to use
 
@@ -23308,6 +23441,8 @@ COPY . .
 CMD ["node", "src/server.js"]
 ```
 
+If the source is copied before `npm ci`, every edit installs the dependencies again:
+
 
 For smaller production images, use a multi-stage build (run `npm prune --omit=dev` in the builder stage if you want to strip dev dependencies before copying `node_modules`):
 
@@ -23455,7 +23590,6 @@ Route: `/packaging/containers/js-bundle`
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-
 ## When to use
 
 - **Use `js-bundle`** for single-entry Node.js, Bun, or Deno services (Express, Hono, Fastify, NestJS, workers).
@@ -23500,6 +23634,9 @@ export default defineConfig(() => {
 1. Stacktape bundles `entryfilePath` and its imports into one minified file with source maps.
 2. Packages with native binaries (or listed in `dependenciesToExcludeFromBundle`) are installed inside Docker.
 3. The bundle and external packages are placed in a minimal runtime image (Node.js on Alpine by default) and pushed to a managed ECR repository. Unchanged inputs reuse the cached image.
+
+The image holds one bundled file instead of the whole `node_modules`, so it is small and a changed dependency uploads little. Only a code edit pushes more than a layered Dockerfile does, because the bundle is one file:
+
 
 Minimal-image details:
 
@@ -23742,7 +23879,6 @@ Route: `/packaging/containers/prebuilt-image`
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime) (AgentCore uses only `image`; set its startup command inside the image).
 
-
 If you want Stacktape to build from source on every deploy, use [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), or [`dockerfile`](/packaging/containers/dockerfile). Pushing a new image to the same mutable tag will not trigger a rollout by itself; change the tag or digest in your config to roll out a new version.
 
 ## Basic example
@@ -23980,7 +24116,6 @@ Route: `/packaging/function/buildpack`
 - For **JavaScript / TypeScript** functions, use [`js-bundle`](/packaging/function/js-bundle).
 - For **pre-built zips or custom build pipelines**, use [`custom-artifact`](/packaging/function/custom-artifact).
 - **PHP** is not supported on Lambda; run PHP in a container using [container `buildpack`](/packaging/containers/buildpack).
-
 
 ## Basic example
 
@@ -24300,7 +24435,6 @@ Route: `/packaging/function/custom-artifact`
 
 Use `custom-artifact` when your CI pipeline already builds the deployment zip or uses custom tooling. If you want Stacktape to build from source, use [`js-bundle`](/packaging/function/js-bundle) (JS/TS) or [`buildpack`](/packaging/function/buildpack) (Python, Java, Go, Ruby, .NET, Rust).
 
-
 ## Basic example
 
 Set `packagePath` and `handler` in packaging, and `runtime` on the `LambdaFunction` (Stacktape does not infer them from the artifact):
@@ -24611,7 +24745,6 @@ export default defineConfig(() => {
 
 By default, Stacktape uploads source maps (without source code) to your stack's deployment bucket instead of shipping them inside the Lambda zip. Maps are retained for every release you can [roll back](/cli/rollback) to, and [Error tracking](/observability/error-tracking) uses them to show original file, line, and function names.
 
-
 - **`keepSourceMapsInPackage: true`:** Includes maps in the zip and enables Node.js `--enable-source-maps` so raw CloudWatch logs are mapped too (larger zip and slower cold starts).
 - **`outputSourceMapsTo`:** Also writes complete maps (with original source) to a local directory for uploading to Sentry or Datadog.
 - **`disableSourceMaps: true`:** Skips generating maps entirely.
@@ -24620,10 +24753,12 @@ By default, Stacktape uploads source maps (without source code) to your stack's 
 
 When a stack has two or more compatible JS/TS Lambda functions, Stacktape builds them in one pass and moves shared npm dependencies into up to **three** [Lambda layers](https://docs.aws.amazon.com/lambda/latest/dg/chapter-layers.html) (leaving two of Lambda's five layer slots free for your own layers).
 
-
 - Your own shared modules stay in each function's zip while totaling 2 MB or less, so editing shared code deploys quickly without publishing a new layer version (unless a shared module runs setup code before packages load, in which case modules and packages stay together in layers to preserve load order).
 - Code used by only one function is never moved to a layer.
 - Editing one handler updates only that function's zip; changing a shared npm dependency publishes a new layer version.
+
+Because all functions are built in one pass, packaging 50 functions takes about as long as packaging one:
+
 
 ### When a function is packaged on its own
 
@@ -24697,7 +24832,6 @@ Route: `/packaging/overview`
 
 Stacktape packaging turns your code into a deployable artifact: a Lambda zip for functions or an OCI container image for container workloads. Your [resource type](/configuration/resources) decides which category applies; the packaging type decides how Stacktape builds it.
 
-
 ## Two packaging categories
 
 - **Function packaging** produces a Lambda deployment zip. Applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
@@ -24735,6 +24869,12 @@ export default defineConfig(() => {
 Set `js-bundle` options (`nodeVersion`, `outputModuleFormat`, `keepSourceMapsInPackage`) directly next to `entryfilePath`; see [JS Bundle for Lambda](/packaging/function/js-bundle). For other languages, `runtime` on the function picks the version; see [Buildpack for Lambda](/packaging/function/buildpack).
 
 ## Container packaging
+
+Most services need `js-bundle` or `buildpack`:
+
+
+> Picture: Use prebuilt-image when the image is already in a registry. Use dockerfile when the image needs its own Dockerfile. Use js-bundle when one JavaScript or TypeScript file starts the app. Otherwise use buildpack, which detects the language and the start command.
+
 
 | Type | Class | Use when |
 |------|-------|----------|
@@ -24810,7 +24950,6 @@ Source: `apps/docs/content/resources/advanced/aws-cdk-constructs.mdx`
 Route: `/resources/advanced/aws-cdk-constructs`
 
 An `AwsCdkConstruct` synthesizes an AWS CDK v2 construct and merges its CloudFormation resources and outputs into your Stacktape stack. Point `entryfilePath` to a TypeScript or JavaScript class extending `Construct`, and pass values via `constructProperties`.
-
 
 ## When to use
 
@@ -25067,6 +25206,9 @@ Skip custom resources when a simpler option fits:
 
 - **`CustomResourceDefinition`** configures the backing Lambda (packaging, timeout, memory, environment, permissions). On its own, it never runs.
 - **`CustomResourceInstance`** points to a definition by name and passes `resourceProperties` to it. Each instance creates an `AWS::CloudFormation::CustomResource` that invokes the Lambda with `RequestType` set to `Create`, `Update`, or `Delete`. Multiple instances can share one definition.
+
+
+> Picture: During a deploy CloudFormation invokes the Lambda function webhookProvider with RequestType Create, your resourceProperties and a ResponseURL. The function creates the webhook with the external API, then sends SUCCESS, the webhook's ID and its Data to the ResponseURL. CloudFormation waits for that answer. When resourceProperties change it sends Update, and when the instance is removed, Delete.
 
 
 ## Basic example
@@ -25484,7 +25626,6 @@ Route: `/resources/advanced/deployment-scripts`
 
 A deployment script runs a [Lambda function](/resources/compute/lambda-function) automatically during stack deployment or deletion. Use it for database migrations, seed data, cache warming, or pre-deletion cleanup inside AWS, including VPC-protected databases and Redis caches via `connectTo` and `joinDefaultVpc: true`. You pay standard AWS Lambda rates only when it runs, with zero idle cost.
 
-
 ## When to use
 
 Use a deployment script for deploy-time or delete-time tasks that run inside AWS (migrations, seeding, schema/index setup, pre-deletion cleanup) and finish well under 15 minutes.
@@ -25743,7 +25884,6 @@ Source: `apps/docs/content/resources/advanced/raw-cloudformation-resources.mdx`
 Route: `/resources/advanced/raw-cloudformation-resources`
 
 The top-level `cloudformationResources` property merges raw AWS CloudFormation resource definitions directly into your stack's template. Use it for AWS services Stacktape doesn't wrap natively, or when migrating an existing CloudFormation stack incrementally.
-
 
 ## When to use
 
@@ -26369,6 +26509,9 @@ Route: `/resources/ai/agentcore-gateway`
 AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore::Gateway`) on AWS Bedrock AgentCore. Each tool maps JSON input/output schemas to a [Lambda function](/resources/compute/lambda-function) (`function` or `lambdaArn`), and Stacktape grants the gateway `lambda:InvokeFunction` automatically. Attach it to an [AgentCore runtime](/resources/ai/agentcore-runtime) with `useGateway` to inject `STP_AGENTCORE_GATEWAY_URL`.
 
 Every gateway requires an `authorizer`. Choose `AgentCoreGatewayJwtAuthorizer` for JWT authentication or `AgentCoreGatewayNoAuthorizer` for unauthenticated access.
+
+
+> Picture: An AgentCore runtime and any other MCP client call the gateway toolGateway over MCP. With a JWT authorizer the gateway checks the caller's token against your identity provider. It then invokes the Lambda function of the tool: orderFn for orders, inventoryFn for inventory.
 
 
 ## When to use
@@ -27082,7 +27225,6 @@ AgentCore Runtime deploys a container-packaged AI agent on AWS Bedrock AgentCore
 
 Stacktape provisions the IAM execution role (`bedrock:*`, `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, ECR pull, CloudWatch Logs) and injects environment variables for attached tools automatically.
 
-
 ## When to use
 
 - **Use AgentCore Runtime** for multi-turn agents needing session lifecycle controls, managed AgentCore tools, or MCP/A2A/AGUI protocol routing.
@@ -27637,7 +27779,6 @@ Route: `/resources/compute/batch-job`
 
 A Stacktape batch job runs a containerized task to completion on AWS Batch (data processing, ML training, video encoding, imports). AWS starts EC2 instances when jobs queue and terminates them once the queue drains, so you only pay while instances run. Spot capacity cuts compute cost by up to 90% for restartable jobs.
 
-
 ## When to use
 
 - **Use a batch job** for long-running, compute- or GPU-heavy tasks that start, finish a unit of work, and exit, triggered by schedules, queues, streams, storage events, HTTP, or on-demand runs.
@@ -27814,6 +27955,11 @@ Defaults: `attempts: 1` (includes the first run), `retryIntervalSeconds: 0`, `re
 
 `useSpotInstances: true` runs jobs on spare EC2 capacity for up to 90% lower compute cost. Always pair it with `retryConfig` and checkpointing: when AWS reclaims a Spot instance, the container receives `SIGTERM` and has 120 seconds to shut down.
 
+A retry starts the job from the beginning. If the job saves its progress, for example to a bucket, the retry does only the rest:
+
+
+> Picture: An example: a job needs 60 minutes, and AWS takes its Spot instance back after 40. Without checkpoints the retry does all 60 minutes again, and the job ends after 105 minutes. With a checkpoint every 10 minutes the retry does the last 20 minutes, and the job ends after 65.
+
 
 Example (TypeScript):
 
@@ -27979,7 +28125,10 @@ Route: `/resources/compute/convex`
 
 The `Convex` resource deploys a self-hosted [Convex](https://www.convex.dev) backend in your AWS account: the single-process Rust server on ECS Fargate (or EC2), a dedicated RDS PostgreSQL database, five internal S3 buckets, an Application Load Balancer for HTTPS/WebSockets, and an optional admin dashboard. After infrastructure deploys, Stacktape pushes your Convex functions automatically.
 
-The default configuration (single-AZ `db.t4g.micro` Postgres, 0.5 vCPU / 1 GB Fargate backend, 0.25 vCPU / 512 MB dashboard, ALB, S3) costs roughly **$45–65/month idle**.
+The default configuration (single-AZ `db.t4g.micro` Postgres, 0.5 vCPU / 1 GB Fargate backend, 0.25 vCPU / 512 MB dashboard, ALB, S3) costs about **$78/month** without traffic in `eu-west-1`.
+
+
+> Picture: Your app and webhooks reach one load balancer. It sends ports 3210, for queries and WebSockets, and 3211, for HTTP actions, to the backend container, and port 6791 to the dashboard. The backend keeps its data in a Postgres database of its own and in five S3 buckets.
 
 
 ## When to use
@@ -28479,7 +28628,10 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does self-hosted Convex cost on AWS?
 
-Roughly $45–65/month idle for the defaults: ALB, RDS PostgreSQL `db.t4g.micro` (~$13/month), and Fargate compute for the backend and dashboard. Larger containers or RDS instances scale up from there.
+About $78/month without traffic for the defaults in `eu-west-1`. The load balancer and the two containers are most of it, and each has public IPv4 addresses that AWS bills:
+
+
+Turning the dashboard off saves about $12 a month. Larger containers or RDS instances cost more.
 
 ### Can I scale the Convex backend horizontally?
 
@@ -28505,6 +28657,11 @@ A durable workflow runs background work as named steps on AWS Lambda durable fun
 You write steps with AWS's SDK (`@aws/durable-execution-sdk-js` or `aws-durable-execution-sdk-python`). Stacktape deploys the workflow, keeps in-flight runs on their original code version across deploys, gives your app a typed `start()` helper, alerts on failures, and lets you inspect, start, approve, and stop runs in the Console.
 
 **Pricing:** Lambda compute plus AWS's charge per step/wait (~$8 per million operations) and ~$0.70/month fixed monitoring. Waiting costs zero compute. See [Pricing](#pricing).
+
+The [onboarding workflow](#long-workflow-a-wait-and-an-approval) below takes days, but its code runs for seconds:
+
+
+> Picture: A run of the onboarding workflow over four days. load-user and send-welcome run on day 0. The run then waits a day, and after that for manager-approval until day 3, and no code runs in that time. When someone approves it, send-tips runs. A deploy on day 2 does not change the run: it finishes on the version it started with.
 
 
 ## When to use
@@ -28875,6 +29032,11 @@ export default defineConfig(() => {
 ## CDN attachment
 
 Reference the resource name under `edgeFunctions` on your [CDN](/resources/networking/cdn) (`onRequest`, `onResponse`, `onOriginRequest`, `onOriginResponse`). Keep cache rules, origins, and custom domains on the CDN resource.
+
+The viewer hooks run on every request. The origin hooks run only when CloudFront has no cached copy:
+
+
+> Picture: The first visitor requests /pricing. onRequest runs, CloudFront has no copy, onOriginRequest runs before the request goes to the origin, onOriginResponse before the response is cached, and onResponse before the visitor gets it. The next visitor requests the same page: onRequest runs, CloudFront answers from its cache, and onResponse runs. The origin hooks do not run.
 
 
 ## Runtime limits
@@ -29547,9 +29709,6 @@ export default defineConfig(() => {
 ```
 
 
-> Picture: Limits of a Lambda function. Timeout: up to 30 minutes, 20 seconds by default. Memory: up to 10,240 MB, 1,024 MB by default, with one vCPU for every 1,769 MB. Files in /tmp: up to 10,240 MB, 512 MB by default.
-
-
 - **`memory`:** `128` to `10,240` MB (default `1024` MB). CPU scales proportionally (`1,769` MB = 1 vCPU), so raising memory on CPU-bound code often lowers total cost.
 - **`architecture`:** `'x86_64'` (default) or `'arm64'` (AWS Graviton, ~20% cheaper per GB-second). `js-bundle` and `buildpack` build for the chosen architecture automatically.
 - **`storage`:** ephemeral `/tmp` size from `512` MB (default) to `10,240` MB. Files persist across warm invocations in the same environment, but Lambda can discard that environment at any time.
@@ -29581,9 +29740,6 @@ export default defineConfig(() => {
 ```
 
 
-Three instances stay warm, and never more than 25 run:
-
-
 ## Networking
 
 Leave `joinDefaultVpc` off unless the function must reach VPC-only resources such as a [relational database](/resources/databases/relational-database) with `accessibilityMode: 'vpc'`, [Redis](/resources/databases/redis), or [EFS](/resources/storage/efs-filesystem).
@@ -29594,7 +29750,7 @@ With `joinDefaultVpc: true`, Stacktape creates VPC endpoints for S3 and DynamoDB
 |---|---|---|
 | `ec2` | ~$7/month (1 Stacktape-managed instance) | None |
 | `ha-ec2` | ~$7/month per AZ | Automatic (~1 min outage on instance loss) |
-| `gateway` | ~$32/month per AZ + $0.045/GB | Managed AWS NAT Gateways |
+| `gateway` | ~$36/month per AZ + $0.045/GB | Managed AWS NAT Gateways |
 
 See [VPC and networking](/configuration/connecting-resources#vpc-and-networking) for details. If a workload needs both VPC access and heavy internet egress, a [web service](/resources/compute/web-service) or [worker service](/resources/compute/worker-service) in public subnets avoids NAT costs.
 
@@ -29825,7 +29981,6 @@ Open the function in the Console to inspect and test it:
 - **Metrics** tab: check invocations, errors, and duration (also on **Metrics**).
 - **Invoke** tab: send a test HTTP request or event directly and inspect the response, duration, billed time, memory used, and cold start time.
 
-
 From the CLI, use [`stacktape logs`](/cli/logs) and [`stacktape metrics`](/cli/metrics).
 
 `logging.retentionDays` defaults to `90`. Set `logging.disabled: true` to turn off CloudWatch logging, or use `logging.logForwarding` to send logs to HTTP endpoints, Datadog, or Highlight.io (see [log forwarding](/observability/log-forwarding)).
@@ -30027,6 +30182,9 @@ export default defineConfig(() => {
 
 
 `apiGateway` exposes a public URL forwarding to `server:3000`. `workload-internal` opens port `9090` on `metrics` for other containers in the same task without exposing it externally.
+
+
+> Picture: The HTTP API apiGateway sends every request to the container server on port 3000. server and metrics run in one ECS task and share its 0.5 vCPU and 1024 MB. server reaches metrics on localhost:9090, and nothing outside the task can.
 
 
 ## Containers
@@ -30635,7 +30793,7 @@ export default defineConfig(() => {
 Containers run in public subnets by default with direct internet egress. Set `usePrivateSubnetsWithNAT: true` only when external APIs require static egress IPs or your security policy forbids public IPs on tasks.
 
 
-> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 ## Logging
@@ -30871,6 +31029,9 @@ Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroo
 ## Load balancing
 
 Choose between `service-connect` (default) and `application-load-balancer`.
+
+
+> Picture: Service Connect, the default, costs about $0.50 a month; only containers of the same stack can call the service, and it has no health check of its own. An application load balancer costs about $18 a month plus usage; everything in the VPC can call it, including Lambda functions and bastion hosts, and it checks each task over HTTP.
 
 
 - **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. It does not isolate access by itself: the security group allows VPC traffic on the service port (dynamic host port range on EC2).
@@ -31150,7 +31311,7 @@ export default defineConfig(() => {
 By default, tasks run in public subnets with direct internet egress (still with no inbound public endpoint). Set `usePrivateSubnetsWithNAT: true` only if external APIs require static egress IPs or security policy forbids public IPs on containers.
 
 
-> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 ## Logging
@@ -31244,7 +31405,7 @@ By default, a `WebService` runs an always-on ECS container behind a public HTTPS
 
 <span id="pricing" />
 
-The [basic example](#basic-example) (0.5 vCPU, 1 GB, one task) costs about $21/month in `us-east-1`, plus API requests. Fargate bills for every running task: in `us-east-1`, compute is about $7.29/month per 0.25 vCPU and $1.60/month per 512 MB of memory, plus about $3.60/month for the public IPv4 address on each task in a public subnet. HTTP API Gateway costs about $1/million requests; Application Load Balancer starts at about $23/month (including its two public IPv4 addresses) plus usage.
+The [basic example](#basic-example) (0.5 vCPU, 1 GB, one task) costs about $21/month in `us-east-1`, plus API requests. Fargate bills for every running task: in `us-east-1`, compute is about $7.29/month per 0.25 vCPU and $1.60/month per 512 MB of memory, plus about $3.60/month for the public IPv4 address on each task in a public subnet. HTTP API Gateway costs about $1/million requests; Application Load Balancer starts at about $27/month (including its three public IPv4 addresses) plus usage.
 
 ## When to use
 
@@ -31294,6 +31455,12 @@ export default defineConfig(() => {
 ```
 
 
+The HTTP API gives the service its HTTPS address and spreads requests over the running containers. A CDN in front of it is optional:
+
+
+> Picture: Visitors reach the web service api through an HTTP API, with CloudFront in front of it when cdn is enabled. The containers of api run in the stack's VPC, as many as scaling sets, and reach the database mainDb and the bucket uploads through connectTo.
+
+
 `entryfilePath` points to the entry file that `js-bundle` compiles into a container image. `resources.cpu` and `resources.memory` must be set explicitly for Fargate (there is no default task size). Fargate is used unless you set `resources.instanceTypes` for EC2. See the [API reference](#api-reference) for all compute options. With HTTP API Gateway or an ALB, listen on the [port](#port) in the `PORT` environment variable (`3000` by default).
 
 ## Traffic
@@ -31303,8 +31470,11 @@ A web service supports three load balancing modes via `loadBalancing`: `http-api
 | Mode | Best for | Cost and tradeoff |
 |------|----------|-------------------|
 | `http-api-gateway` (default) | Most HTTP APIs and web apps | Pay-per-request (about $1/million requests); supports `cors`, but has no load-balancer health check |
-| `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $23/month plus usage. It can cost less than HTTP API Gateway at high request volume |
+| `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $27/month plus usage. It can cost less than HTTP API Gateway at high request volume |
 | `network-load-balancer` | Raw TCP or TLS protocols such as MQTT, game servers, or custom protocols | Requires explicit `ports`; does not support `cdn`, top-level `useFirewall`, `cors`, or gradual deployments |
+
+An HTTP API bills each request, a load balancer mostly its hours. In `eu-west-1` they cost the same at about 28 million requests a month:
+
 
 Switch to `application-load-balancer` when you need WebSockets, [gradual deployments](/deployment-and-lifecycle/gradual-deployments), or a regional [web application firewall](/resources/security/web-application-firewall) via `useFirewall`. ALB health checks default to path `/`, interval `5` seconds, and timeout `4` seconds. Override them in `WebServiceAlbLoadBalancing`. When deploying without the Console, set `customDomains` on ALB mode and on NLB mode with a `TLS` listener, or the deploy stops with `CONFIG_NEEDS_CONSOLE` (default `*.stacktape-app.com` domains require the Console). If you also enable a CDN on an ALB without the Console, set `cdn.customDomains` too.
 
@@ -31424,6 +31594,8 @@ Firewall attachment depends on which layer you protect: top-level `useFirewall` 
 ## Compute resources
 
 Web services run on AWS Fargate by default: you set `cpu` and `memory`, pay while tasks run, and manage no servers. Set `architecture: 'arm64'` under `resources` (default `x86_64`) to run on AWS Graviton, which is about 20% cheaper in `us-east-1` when your dependencies support ARM.
+
+Most of the price is vCPU, so a service that needs memory but little CPU costs less with a smaller `cpu` and more `memory`:
 
 
 Example (TypeScript):
@@ -31564,6 +31736,9 @@ export default defineConfig(() => {
 ```
 
 
+You pay for the tasks that run, so a service that scales costs less than one sized for its busiest hour:
+
+
 `minInstances` sets the baseline task count while the stage is awake and must be at least `1`. `maxInstances` caps scale-out. [Sleeping stages](/managing-costs/sleeping-stages#what-stops) can stop idle Fargate services in non-production. Services on EC2 or with gradual deployments keep running.
 
 ## Packaging
@@ -31679,6 +31854,12 @@ containers stop receiving new requests, get 30 seconds to finish the requests th
 sends `SIGTERM` and, if the process is still running after `stopTimeout` (default 30 seconds), `SIGKILL`. Handle
 `SIGTERM` in your app so an old container exits once its requests are done. An app that ignores the signal keeps a full
 deploy waiting for the whole `stopTimeout`.
+
+With the default `http-api-gateway` and an `internalHealthCheck`, one container is replaced in this order:
+
+
+> Picture: The new container starts and passes its health check, then takes requests. A fast deployment finishes 4 seconds after that. The old container leaves the routing about 15 seconds after the new one is healthy, answers late requests for 35 more seconds, and then gets SIGTERM and up to 30 seconds to exit. A full deployment finishes only when it has stopped.
+
 
 A full deployment finishes after the old containers have stopped, because CloudFormation waits for that. A
 [fast deployment](/deployment-and-lifecycle/deploying-stacks#fast-deployments), which Stacktape uses when only your code
@@ -31870,7 +32051,7 @@ With gradual deployments enabled, containers use a 5-second drain and a 2-second
 
 ## Private subnets
 
-Set `usePrivateSubnetsWithNAT: true` to remove the container's public IP and route outbound traffic through the stack's NAT, for example when external APIs require allowlisted IPs. This requires `stackConfig.nat`: `ec2` (one Stacktape-managed instance, about $7/month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7/month per zone), or `gateway` (AWS NAT Gateways, about $32/month per zone plus per-GB data fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+Set `usePrivateSubnetsWithNAT: true` to remove the container's public IP and route outbound traffic through the stack's NAT, for example when external APIs require allowlisted IPs. This requires `stackConfig.nat`: `ec2` (one Stacktape-managed instance, about $7/month, no failover), `ha-ec2` (one instance per availability zone with automatic failover, about $7/month per zone), or `gateway` (AWS NAT Gateways, about $36/month per zone plus per-GB data fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 Example (TypeScript):
@@ -32343,6 +32524,12 @@ Exit code `0` means healthy. Defaults: `intervalSeconds: 30` (5–300), `timeout
 - **[Fast deployment](/deployment-and-lifecycle/deploying-stacks#fast-deployments) (code-only change):** finishes once new workers pass `internalHealthCheck` (or 40 seconds after starting if no health check is set), letting old workers drain in the background.
 
 
+> Picture: ECS sends SIGTERM to a worker that has 18 seconds of work left. A worker that handles the signal finishes the job and exits after 18 seconds. A job that needs 45 more seconds is killed at 30 seconds, the default stopTimeout, and its work is lost. With stopTimeout: 60 the same job finishes.
+
+
+This worker gets a minute to finish:
+
+
 Example (TypeScript):
 
 ```typescript
@@ -32483,7 +32670,7 @@ export default defineConfig(() => {
 ```
 
 
-**Cost:** requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ, ~1 minute outage on instance loss), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+**Cost:** requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ, ~1 minute outage on instance loss), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 ## Logging
 
@@ -32861,7 +33048,8 @@ export default defineConfig(() => {
 
 ### On-demand mode
 
-Default when `provisionedThroughput` is omitted (`PAY_PER_REQUEST`). Start here and switch to provisioned only once traffic is steady.
+Default when `provisionedThroughput` is omitted (`PAY_PER_REQUEST`). Start here and switch to provisioned only once traffic is steady: a provisioned unit bills every hour, so it costs less only when the table uses more than about 29% of what you provision.
+
 
 ### Provisioned mode
 
@@ -33214,7 +33402,6 @@ Connect MongoDB Atlas once per AWS account in the Console so every stack in that
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store (Owners and Admins can view, update, or disconnect them).
 
-
 To override credentials per config instead, set `publicKey`, `privateKey` (via [`$Secret()`](/configuration/secrets)), and `organizationId` under `providerConfig.mongoDbAtlas`. Never commit Atlas private keys in plain text.
 
 Stacktape creates one Atlas project per stack, and [network access](#networking) applies to every cluster in that project.
@@ -33415,6 +33602,12 @@ Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas cl
 | `whitelisted-ips-only` | Only listed IPs/CIDRs | Known IP allowlist |
 
 `whitelistedIps` adds extra IPs/CIDRs in VPC modes and is ignored in `internet` mode. Lambda functions reaching a VPC-peered cluster must set `joinDefaultVpc: true`.
+
+The cluster runs in Atlas's network, not in your AWS account. In both VPC modes, Stacktape peers that network with the stack's VPC, and Atlas checks who connects:
+
+
+> Picture: In scoping-workloads-in-vpc mode, the web service api in your stack's VPC lists mainDb in connectTo and reaches the Atlas cluster through VPC peering. The worker service reports does not list it and is refused. Your office reaches the cluster over the internet because its IP address is in whitelistedIps.
+
 
 ## Sharding
 
@@ -33658,6 +33851,12 @@ With `instanceCount >= 2`, Stacktape enables zone awareness across 2 AZs (for 2 
 
 `standbyEnabled: true` enables [Multi-AZ with Standby](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-multiaz.html) (one of 3 zones stays on standby). It requires OpenSearch `1.3+`, 3 dedicated masters, and a multiple of 3 data nodes.
 
+The standby zone gets every write but answers no searches, so when an active zone fails it already has the data:
+
+
+> Picture: The production example in three availability zones, each with one data node and one dedicated master. The web service api uses one domain endpoint. The data nodes in zones B and C answer its searches. The data node in zone A is the standby: it gets a copy of every write and answers searches only when zone B or C fails.
+
+
 ## Storage
 
 For EBS-backed nodes, Stacktape selects `gp3` when supported (otherwise `gp2`), rejecting `storage` on non-EBS instances and rejecting `iops`/`throughput` when GP3 is unsupported. AWS charges extra above the [GP3 baseline](https://aws.amazon.com/blogs/big-data/lower-your-amazon-opensearch-service-storage-cost-with-gp3-amazon-ebs-volumes/).
@@ -33799,7 +33998,6 @@ export default defineConfig(() => {
 
 
 In the Console, open the OpenSearch domain and click **Connect** for ready-to-copy instructions (**From your app**, **From your laptop**, or **Run one query**).
-
 
 From the CLI, run queries with [`stacktape query opensearch`](/cli/query-opensearch). See [connecting resources](/configuration/connecting-resources) for all injected variables.
 
@@ -33997,6 +34195,7 @@ export default defineConfig(() => {
 
 
 No instances to size. Stores up to 5,000 GB, billed by stored data (100 MB minimum, ~$61/GB-month) plus ElastiCache Processing Units (1 ECPU per `GET`/`SET` up to 1 KB). Above ~150 MB of data, a small `valkey` node costs less.
+
 
 - **Cluster mode required:** AWS [requires a cluster-capable client](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html). Multi-key commands (`MGET`, `MSET`, transactions, Lua scripts) fail with `CROSSSLOT` unless keys share a hash tag (for example, `{user:42}:cart` and `{user:42}:profile`, or `prefix: '{bull}'` for BullMQ). Keyspace notifications are not supported.
 - **Ports:** `6379` for reads/writes; `6380` (`reader*` parameters) for lower-latency eventually consistent reads with `READONLY`.
@@ -35083,6 +35282,9 @@ Prefer AWS ElastiCache ([Redis](/resources/databases/redis)) when you need singl
 | Stacktape config | Only `enableEviction` | Instance sizing, patching, failover |
 | Best for | Serverless / bursty workloads | High-throughput container workloads |
 
+The smallest ElastiCache node costs as much as about 5 million Upstash commands:
+
+
 ## Provider configuration
 
 Connect Upstash once per AWS account in the Stacktape Console:
@@ -35092,7 +35294,6 @@ Connect Upstash once per AWS account in the Stacktape Console:
 3. Enter your **Account email** and **API key** (from **Account > API Keys** in the Upstash console) and click **Connect**.
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store in `eu-west-1`. Every stack deployed to that AWS account uses them automatically, so you can omit `providerConfig.upstash` from `stacktape.ts`.
-
 
 To override credentials per stack (or configure them in code without the Console), add `providerConfig.upstash` to `stacktape.ts` with `apiKey` stored as a [secret](/configuration/secrets) (via **Configuration → Secrets → New secret** or [`stacktape secret set`](/cli/secret-set)) and referenced with `$Secret()`.
 
@@ -36870,7 +37071,6 @@ Route: `/resources/frontend/static-hosting`
 
 `hosting-bucket` uploads static frontend files to S3 and serves them through CloudFront. Use it for static sites, SPAs, and prerendered framework builds that output HTML, CSS, JS, and assets with no server process.
 
-
 ## When to use
 
 - **SPAs (Vite, React, Vue, Angular)**: use `hostingContentType: 'single-page-app'` so client-side routes like `/about` serve `index.html`.
@@ -36995,7 +37195,6 @@ export default defineConfig(() => {
 
 To clear cached files manually after a deploy, open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**). The same tab shows edge status, served domains, and **Recent cache clears**.
 
-
 ## Custom domains
 
 Attach custom hostnames to CloudFront with `customDomains` (omit `https://`). CloudFront requires an issued ACM certificate in `us-east-1`.
@@ -37070,6 +37269,12 @@ During `stacktape dev`:
 ## Routing
 
 `routeRewrites` forwards matching URL patterns (such as `/api/*`) to another origin like an HTTP API Gateway or Lambda function. Rules evaluate in order (first match wins); unmatched paths go to the S3 bucket. See `CdnRouteRewrite` in the [API reference](#api-reference).
+
+The site and its API then share one domain, so the browser needs no CORS:
+
+
+> Picture: Visitors open www.acme-shop.com, which CloudFront serves. Requests for /api/* go to the HTTP API and its Lambda function api. Every other request gets a file from the site's S3 bucket.
+
 
 ## Edge functions
 
@@ -37784,6 +37989,9 @@ Open **Projects → `<project>` → `<stage>` → `<resource>`** in the Stacktap
 Managed SES identities belong to the AWS account and region, not to a single Stacktape project or stage. Stacktape creates one deterministic, termination-protected shared CloudFormation stack per canonical identity (`example.com` is shared across every project and stage in that account and region; `billing@example.com` is a separate identity).
 
 
+> Picture: In one AWS account and region, the production and staging stages of acme-shop and the production stage of acme-blog all send through one shared SES identity, example.com. Bounces and complaints from all three go to one feedback topic, which invokes the function processEmailFeedback in acme-shop production.
+
+
 - **Retained on stack delete**: deleting a project stack does not delete the shared identity stack; the delete output lists retained shared resources. Stacktape does not garbage-collect shared email identities automatically.
 - **Shared configuration set & feedback**: the shared stack owns one default configuration set (suppressing bounces and complaints automatically), one standard SNS feedback topic, and one event destination publishing `BOUNCE` and `COMPLAINT` events to it.
 - **Identity-wide feedback**: subscribers receive events for every send using that identity and configuration set across all projects and stages. Make feedback handlers idempotent.
@@ -37884,6 +38092,9 @@ Route: `/resources/messaging/event-bus`
 Creates an Amazon EventBridge bus. Producers publish JSON events, and pattern rules route each match to [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), [batch jobs](/resources/compute/batch-job), or [durable workflows](/resources/compute/durable-workflow). You pay per event published to a custom bus, with no idle fee.
 
 
+> Picture: The api service publishes one OrderPlaced event to the event bus orderBus. Two rules match OrderPlaced: one invokes the function orderProcessor, the other puts the event in the queue invoices. The rule of the durable workflow refund matches OrderCancelled, so this event does not start it.
+
+
 ## When to use
 
 - **Content-based fan-out**: publish `OrderPlaced`, `OrderShipped`, and `OrderCancelled` to one bus and let separate consumers match the types they care about.
@@ -37897,6 +38108,8 @@ Creates an Amazon EventBridge bus. Producers publish JSON events, and pattern ru
 - **Simple broadcast**: if every subscriber gets every message, an [SNS topic](/resources/messaging/sns-topic) is simpler.
 - **Ordered, replayable streams**: use a [Kinesis stream](/resources/messaging/kinesis-stream) for continuous, ordered ingestion.
 - **Synchronous calls**: EventBridge is one-way. Use direct calls or an [HTTP API Gateway](/resources/networking/http-api-gateway) when the caller needs a response.
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 
@@ -38163,7 +38376,6 @@ Route: `/resources/messaging/kafka-cluster`
 
 Creates an IAM-authenticated Amazon MSK Serverless cluster in Stacktape's default VPC with a dedicated security group. There are no broker sizes, capacity units, authentication, or network knobs to configure.
 
-
 > **Cost warning:** MSK Serverless bills continuously. AWS's US East (Ohio) example is about **$0.75/cluster-hour (~$558/month)** before partition, data, transfer, and storage fees, and every stage creates its own cluster. Lambda Kafka triggers also add Lambda and STS interface endpoints (billed hourly per AZ plus data processed). Use [SQS](/resources/messaging/sqs-queue) or [Kinesis](/resources/messaging/kinesis-stream) unless Kafka compatibility is required.
 
 ## Basic example
@@ -38290,7 +38502,6 @@ Route: `/resources/messaging/kinesis-stream`
 
 Creates an Amazon Kinesis Data Stream for ordered, replayable, real-time data ingestion. Producers write records continuously and consumers read them in order per partition key.
 
-
 On-demand Standard bills per stream-hour plus GB written and read; provisioned streams bill per shard-hour plus 25 KB PUT payload units. Retention beyond 24 hours and enhanced fan-out add extra [AWS charges](https://aws.amazon.com/kinesis/data-streams/pricing/).
 
 ## When to use
@@ -38306,6 +38517,8 @@ On-demand Standard bills per stream-hour plus GB written and read; provisioned s
 - **Simple fan-out without replay**: use an [SNS topic](/resources/messaging/sns-topic) or [EventBridge event bus](/resources/messaging/event-bus).
 - **Request-response**: writes don't wait for consumers. Call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
 - **Sporadic low-volume events**: Kinesis bills hourly even when idle; [EventBridge](/resources/messaging/event-bus) or [SQS](/resources/messaging/sqs-queue) costs less.
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 
@@ -38497,6 +38710,11 @@ export default defineConfig(() => {
 By default, Lambda polls each shard about once per second and shares the shard's 2 MB/s read throughput with other consumers. Enhanced fan-out pushes records over a dedicated connection with up to 2 MB/s per shard.
 
 Configure it on the consumer's [Kinesis trigger](/resources/triggers/kinesis-events) with `autoCreateConsumer: true` (or an existing `consumerArn`). The deprecated `enableEnhancedFanOut` property on `KinesisStream` has no effect. Skip enhanced fan-out unless you need lower latency or dedicated read throughput: on provisioned streams, AWS bills per consumer-shard-hour and per GB retrieved.
+
+Every consumer you add leaves less for the others, unless each has its own connection:
+
+
+> Picture: What each consumer can read from one shard. Sharing the shard, one consumer reads up to 2 MB a second, two consumers 1 MB a second each and five consumers 0.4 MB a second each. With enhanced fan-out each consumer has its own connection and reads up to 2 MB a second.
 
 
 Example (TypeScript):
@@ -38752,6 +38970,9 @@ Route: `/resources/messaging/sns-topic`
 Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic delivers a copy to every matching subscriber, including [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), email, SMS, or HTTP endpoints.
 
 
+> Picture: The function checkout publishes one message to the SNS topic orderEvents, with the attribute orderType set to standard. The topic sends a copy to the function sendReceipt and a copy to the queue shipments, where a worker service takes it when it is ready. The function vipOrders has a filterPolicy for premium orders, so it gets nothing.
+
+
 [SNS pricing](https://aws.amazon.com/sns/pricing/) has no monthly base fee; you pay per request and delivery protocol (SMS and email carry separate charges).
 
 ## When to use
@@ -38766,6 +38987,8 @@ Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic
 - **Replayable history**: standard SNS topics don't retain messages. Use a [Kinesis stream](/resources/messaging/kinesis-stream).
 - **Nested JSON payload filtering**: use an [EventBridge event bus](/resources/messaging/event-bus) when message-attribute filters aren't enough.
 - **Request-response**: SNS is one-way. Call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 
@@ -39077,6 +39300,14 @@ SQS bills per request with no monthly minimum (first 1 million requests/month ar
 - **Replayable streams**: messages are deleted after processing. Use a [Kinesis stream](/resources/messaging/kinesis-stream) for replay.
 - **Multi-step workflows**: a queue retries the entire message. Use a [durable workflow](/resources/compute/durable-workflow) when finished steps shouldn't repeat or when jobs pause for hours or approvals.
 - **Synchronous or real-time calls**: use direct calls, an [HTTP API Gateway](/resources/networking/http-api-gateway), or a [WebSocket API Gateway](/resources/networking/websocket-api-gateway).
+
+## Queue, topic, bus or stream
+
+Stacktape has four resources that pass messages between services. What differs is who gets each message and how long it stays:
+
+
+> Picture: Use an SQS queue when one service does the work in each message. Use a Kinesis stream when several services read the same records in order, or read them again later. Use an event bus when rules on the content of each event decide who gets it. Otherwise use an SNS topic, which sends every subscriber a copy.
+
 
 ## Basic example
 
@@ -39518,8 +39749,7 @@ Yes. Set `delayMessagesSecond` between `0` and `900` (15 minutes) so consumers d
 Source: `apps/docs/content/resources/networking/application-load-balancer.mdx`
 Route: `/resources/networking/application-load-balancer`
 
-Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$18/month (AWS Free Tier eligible) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
-
+Creates an AWS Application Load Balancer (ALB) that routes HTTP and HTTPS traffic to container workloads, [Lambda functions](/resources/compute/lambda-function), and [batch jobs](/resources/compute/batch-job) by path, host, headers, query parameters, and source IPs. It starts at ~$29/month (about $18 for the load balancer, which is AWS Free Tier eligible, and $11 for its three public IPv4 addresses) plus Load Balancer Capacity Units (LCUs), and supports WebSockets, direct [WAF](/resources/security/web-application-firewall) attachment, and [gradual deployments](/deployment-and-lifecycle/gradual-deployments).
 
 Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.com` domain automatically (without a Stacktape account, set `customDomains` or listener `customCertificateArns`; see [Without an account](/without-an-account/overview)).
 
@@ -39534,7 +39764,7 @@ Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.c
 
 ## When NOT to use
 
-- **Low or variable Lambda traffic**: use [HTTP API Gateway](/resources/networking/http-api-gateway), which costs nothing when idle. An ALB bills ~$18/month even at zero requests.
+- **Low or variable Lambda traffic**: use [HTTP API Gateway](/resources/networking/http-api-gateway), which costs nothing when idle. An ALB bills ~$29/month even at zero requests.
 - **Non-HTTP protocols (TCP/TLS)**: use a [Network Load Balancer](/resources/networking/network-load-balancer).
 - **Single-Lambda catch-all APIs**: HTTP API Gateway is simpler and cheaper at low-to-moderate volume.
 
@@ -39543,7 +39773,7 @@ Without `customDomains`, Stacktape serves the ALB on an HTTPS `*.stacktape-app.c
 
 | Feature | Application Load Balancer | HTTP API Gateway |
 | --- | --- | --- |
-| Pricing model | Flat ~$18/month + LCU-based | Pay-per-request |
+| Pricing model | Flat ~$29/month + LCU-based | Pay-per-request |
 | Best for | Container workloads | Lambda functions |
 | Scales to zero cost | No | Yes |
 | Routing options | Path, method, host, headers, query params, source IPs | Method + path |
@@ -39590,6 +39820,12 @@ Each target integration needs a unique `priority` per listener (lowest runs firs
 | `sourceIps` | `['10.0.0.0/8']` | Client IP in CIDR format |
 
 Conditions on one integration combine with AND; values inside one array combine with OR. See [HTTP triggers](/resources/triggers/http-triggers) for all integration options.
+
+The load balancer checks the rules from the lowest priority number up and stops at the first that matches. Put the narrow rules first:
+
+
+> Picture: The load balancer myAlb checks its rules in order of priority. Priority 10 sends requests with the header X-Tenant: acme to acmeApi. Priority 20 sends requests for admin.example.com to admin. Priority 30 sends everything under /api/ to api. A request for /api/orders with the header X-Tenant: acme goes to acmeApi, because priority 10 is checked first.
+
 
 ### Multi-service routing
 
@@ -39879,7 +40115,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ### How much does an Application Load Balancer cost?
 
-~$18/month flat base fee plus LCU charges based on connections, bandwidth, and rule evaluations (see [AWS pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)). Because it bills even at zero traffic, [HTTP API Gateway](/resources/networking/http-api-gateway) costs less for low or spiky volume.
+A flat ~$29/month (about $18 for the load balancer and $11 for its three public IPv4 addresses, which an internal load balancer does not have) plus LCU charges based on connections, bandwidth, and rule evaluations (see [AWS pricing](https://aws.amazon.com/elasticloadbalancing/pricing/)). Because it bills even at zero traffic, [HTTP API Gateway](/resources/networking/http-api-gateway) costs less for low or spiky volume, [up to about 28 million requests a month](/resources/networking/http-api-gateway#when-not-to-use).
 
 ### When should I use an ALB vs HTTP API Gateway or NLB?
 
@@ -39903,7 +40139,6 @@ Route: `/resources/networking/appsync-api`
 Creates a managed, pay-per-request AWS AppSync GraphQL endpoint backed by Lambda resolvers. Provide a `schema.graphql` file and attach Lambda functions directly to fields; Stacktape creates the API, data sources, scoped IAM roles, resolvers, and logs.
 
 Each configured field maps directly to one Lambda function (no VTL or pipeline resolvers to learn). The handler receives the standard AppSync event with `arguments`, `identity`, `source`, and field metadata.
-
 
 ## Basic example
 
@@ -40248,6 +40483,9 @@ Supported values: cookies (`none`, `all`, `whitelist`, `allExcept`), headers (`n
 Route different path patterns (such as `/assets/*` or `/api/*`) to different origins on one distribution. Rewrites match in order, first match wins, and unmatched paths go to the parent resource. Each rewrite can override `cachingOptions`, `forwardingOptions`, and `edgeFunctions`.
 
 
+> Picture: One CloudFront distribution in front of myApi. Requests for /assets/* go to the bucket assetsBucket, requests for /blog/* go to an external site, and everything else goes to the HTTP API myApi.
+
+
 Example (TypeScript):
 
 ```typescript
@@ -40368,7 +40606,6 @@ CloudFront viewer certificates must live in ACM `us-east-1`, regardless of your 
 ## Edge functions
 
 Attach [edge Lambda functions](/resources/compute/edge-function) to CloudFront request/response hooks (top-level or per `routeRewrites` entry). Keep them lightweight (JWT checks, rewrites, security headers) because edge functions replicate globally and deploy slower than origin code.
-
 
 | Hook | Typical use |
 |---|---|
@@ -40833,6 +41070,9 @@ Route: `/resources/networking/http-api-gateway`
 Creates an AWS API Gateway V2 (HTTP API) endpoint that routes HTTP requests to [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). It includes automatic TLS, JSON access logging, built-in throttling, and pay-per-request pricing (~$1 per million requests, $0 when idle).
 
 
+> Picture: One HTTP API, myApi, sends each request to the resource whose method and path match. GET /users goes to the function getUsers, anything under /shop/ to the multi-container workload shop, and POST /reports starts the batch job report.
+
+
 Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
 
 ## When to use
@@ -40859,6 +41099,9 @@ Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com`
 | Routing options | Method + path | Method, path, headers, query params, source IPs |
 | Route-level authorizers | yes | no |
 | CDN attachable | yes | yes |
+
+
+A load balancer bills every hour, even when nobody calls it, so it takes a lot of traffic before it costs less:
 
 
 ## Basic example
@@ -41216,7 +41459,6 @@ Route: `/resources/networking/network-load-balancer`
 
 Creates an AWS Network Load Balancer (NLB) that forwards Layer 4 TCP and TLS traffic to container workloads with no HTTP parsing overhead. Use it for MQTT brokers, gRPC with TLS pass-through, database proxies, or game servers.
 
-
 ## When to use
 
 - **MQTT brokers**: IoT devices over TCP (port 1883) or TLS (port 8883).
@@ -41458,6 +41700,11 @@ Route: `/resources/networking/websocket-api-gateway`
 Creates a managed, pay-per-use AWS WebSocket API backed by Lambda functions. Define the gateway once and attach routes (`$connect`, `$disconnect`, `$default`, and custom action routes) on your functions. Stacktape sets up the API, integrations, stage, access logs, and `execute-api:ManageConnections` permissions.
 
 The default route selection expression is `$request.body.action`, so sending `{ "action": "sendMessage", "text": "hello" }` invokes the function owning `sendMessage`.
+
+A function can't hold the open connection, so the gateway does, and your functions keep a list of who is connected:
+
+
+> Picture: Two browsers are connected to the WebSocket API realtime, and $connect stored the ID of each connection in a DynamoDB table. Browser A sends a sendMessage action. The gateway invokes the function messages, which reads the connection IDs from the table and calls PostToConnection, and the gateway pushes the text to browser B.
 
 
 ## When to use
@@ -41805,6 +42052,9 @@ A workflow receives its input and a `context`. Put real work inside `context.ste
 - **Replay**: when the run resumes (or recovers after a crash, timeout, or retry), Lambda calls your function from the top. Finished steps return their saved checkpoint immediately without running again, and execution resumes at the first unfinished step.
 
 
+> Picture: The first invocation runs load-user and send-welcome, and AWS saves each result. At wait-a-day the invocation ends. A day later AWS calls the function again from the top. load-user and send-welcome return their saved results without running, and send-tips, the first unfinished step, runs.
+
+
 ```ts
 export const onboarding = async (event: { userId: string }, context: DurableContext) => {
   const user = await context.step('load-user', async () => getUser(event.userId)); // replay: saved result
@@ -42071,7 +42321,6 @@ Route: `/resources/orchestration/state-machine`
 
 A Stacktape state machine deploys an AWS Step Functions workflow for multi-step orchestration with branching, retries, parallel execution, and error handling. You write the workflow in [Amazon States Language (ASL)](https://states-language.net/spec.html), and Stacktape creates the state machine and its execution role. Standard workflows bill per state transition (~$0.025 per 1,000 transitions).
 
-
 ## When to use
 
 Use a state machine when you need execution history, per-step retries, or branching logic across steps:
@@ -42182,6 +42431,9 @@ export default defineConfig(() => {
   };
 });
 ```
+
+
+> Picture: The order workflow. ValidateOrder calls the function validateOrder and leads to the choice CheckValidity. A valid order goes on to ProcessOrder, which calls processOrder and retries after 3 and 6 seconds. An invalid order, or an error in ValidateOrder, ends in OrderFailed.
 
 
 Every `definition` requires `StartAt` and `States`. Most states continue with `Next` or finish with `End: true`; `Choice` routes via `Choices`/`Default`, and `Succeed`/`Fail` terminate without either.
@@ -42518,8 +42770,11 @@ Route: `/resources/security/bastion-host`
 
 A Stacktape bastion host is an Amazon Linux 2023 EC2 instance inside an Auto Scaling group for keyless access to private VPC resources such as [relational databases](/resources/databases/relational-database), [Redis caches](/resources/databases/redis), and [OpenSearch domains](/resources/databases/opensearch). Connections run over AWS Systems Manager, so there are no SSH keys to manage.
 
-**Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
 
+> Picture: Your laptop opens a tunnel to AWS Systems Manager, and the bastion in a public subnet of your VPC opened its own connection to Systems Manager from the inside. From the bastion, the tunnel reaches mainDb and the cache, which accept no connections from the internet. The bastion has no open inbound port.
+
+
+**Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
 
 ## When to use
 
@@ -42782,6 +43037,11 @@ Route: `/resources/security/user-auth-pool`
 A Stacktape `UserAuthPool` creates an Amazon Cognito user pool, app client, Hosted UI domain, and SMS IAM role for sign-up, sign-in, MFA, social login, OIDC SSO, and JWT API protection.
 
 [Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/) groups direct and social sign-ins together; SAML and OIDC federation have separate monthly active user rates.
+
+The pool signs people in and issues the tokens; the gateway checks them, so your function runs only for signed-in users:
+
+
+> Picture: The browser signs in to the user pool auth and gets an access token, valid for one hour, and a refresh token, valid for 30 days. It sends the access token with each request. The HTTP API checks it and invokes the function. After an hour the HTTP API answers 401 without running the function, and the browser gets a new access token with the refresh token.
 
 
 ## When to use
@@ -43528,12 +43788,17 @@ export default defineConfig(() => {
 | `regional` | Your stack's region | [Application Load Balancers](/resources/networking/application-load-balancer), ALB-backed [web services](/resources/compute/web-service), [user auth pools](/resources/security/user-auth-pool) |
 | `cdn` | `us-east-1` automatically (AWS requirement for CloudFront) | [Static hosting](/resources/frontend/static-hosting), SSR web apps (`NextjsWeb`, `AstroWeb`, `NuxtWeb`, `RemixWeb`, `SvelteKitWeb`, `SolidStartWeb`, `TanStackWeb`), and CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), and [web services](/resources/compute/web-service) |
 
+The scope decides where requests are stopped. A `cdn` firewall filters at CloudFront, before the request reaches your region; a `regional` one stands at the load balancer or user pool itself. An HTTP API takes only the first:
+
+
+> Picture: A firewall with scope cdn, deployed in us-east-1, filters requests at CloudFront, in front of a static site and an HTTP API. A firewall with scope regional, deployed in eu-west-1, filters requests at an application load balancer and a user auth pool.
+
+
 ## Rules
 
 Stacktape supports three rule types: managed rule groups, rate-based rules, and custom rule groups. Omitting `rules` applies `AWSManagedRulesCommonRuleSet` (priority `0`) and `AWSManagedRulesKnownBadInputsRuleSet` (priority `1`). Once you define `rules`, list every rule group you want, because Stacktape does not append defaults to a custom list.
 
 Every rule needs a unique `priority` (lower numbers run first) and a `name`.
-
 
 ### Managed rule groups
 
@@ -43793,7 +44058,6 @@ Route: `/resources/storage/efs-filesystem`
 A Stacktape `EfsFilesystem` creates an encrypted Amazon Elastic File System that multiple containers, Lambda functions, or durable workflows can mount concurrently over NFS. Storage scales automatically without capacity planning, and Stacktape creates one mount target per availability zone along with the NFS security group rules.
 
 EFS Standard costs ~$0.30/GB/month (no minimum commitment) plus throughput charges based on your throughput mode.
-
 
 ## When to use
 
@@ -44185,6 +44449,12 @@ export default defineConfig(() => {
   };
 });
 ```
+
+
+With these rules, a log file is in cheaper storage from day 30 and gone after a year, while other files stay as they are:
+
+
+> Picture: What the rules do to three files uploaded on day 0. A file in logs/ is in the STANDARD class for 30 days, then in STANDARD_IA, and is deleted on day 365. A file in images/ stays in STANDARD. An upload that never finished is deleted on day 7.
 
 
 Add an `abort-incomplete-multipart-upload` rule (for example, 7 days) to buckets that accept large uploads. Failed multipart uploads leave hidden partial objects that still incur storage charges.
@@ -45971,7 +46241,11 @@ Lambda dispatches a batch when it hits `batchSize`, `maxBatchWindowSeconds` expi
 
 ## Error handling
 
-Throwing an unhandled error retries the entire batch, even when `reportBatchItemFailures` is enabled, so keep handlers idempotent.
+Throwing an unhandled error retries the entire batch, even when `reportBatchItemFailures` is enabled, so keep handlers idempotent. While a batch is retried, its shard waits. Without a limit, one record that always fails holds up every later record in that shard until it expires, 24 hours after it was written by default:
+
+
+> Picture: A record that always fails is written to shard 1 at hour 4. Without a limit on retries, shard 1 repeats it until the record expires at hour 28, and only then handles the records behind it. With maximumRetryAttempts 3, shard 1 gives up after three retries, sends the batch's metadata to the onFailure queue and goes on. Shard 2 is not affected.
+
 
 | Property | Effect |
 |---|---|
@@ -46056,6 +46330,11 @@ WebSocket routes invoke Lambda on `$connect`, `$disconnect`, and message routes.
 ### Asynchronous triggers
 
 **Push** sources invoke your target when an event happens. **Poll** sources use an AWS Lambda event-source mapping that polls the source and invokes your function with batches of records.
+
+Four events in the same five seconds start four invocations from a push source, and one from a poll source that waits for a batch:
+
+
+> Picture: Four events arrive within four seconds. A push source such as S3 or SNS invokes the function once for each event, at once. A queue with maxBatchWindowSeconds 5 collects them for five seconds and invokes the function once, with all four.
 
 
 | Trigger | Type value | Delivery | Dedicated page |
@@ -47171,6 +47450,8 @@ export default defineConfig(() => {
 
 Set `maximumConcurrency` (2 to 1000) to cap parallel executions pulled from this queue while extra messages wait in SQS. For batch jobs, this caps the Lambda that starts jobs, not running jobs themselves.
 
+A lower limit doesn't lose messages, it takes longer to work through them:
+
 
 Example (TypeScript):
 
@@ -47682,6 +47963,11 @@ Route: `/stacktape-console/aws-permissions`
 
 Connecting an AWS account deploys one CloudFormation stack in `eu-west-1` (`stacktape-<connectionId>`) that creates a cross-account IAM role and a private S3 bucket for daily AWS cost reports. Stacktape assumes that role with short-lived STS credentials—never static access keys. For setup steps, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
+Everything the Console does in your account starts with a new set of temporary credentials:
+
+
+> Picture: What happens when you restart a service from the Console. 1: you click Restart. 2: Stacktape asks AWS STS for the role stacktape-connectionId with your connection's external ID. 3: AWS returns temporary credentials. 4: Stacktape restarts the api service with them. 5: CloudTrail in your account records the call with your Stacktape user ID.
+
 
 ## What the connection stack creates
 
@@ -47798,7 +48084,6 @@ No spend limit, no minimum fee, plus [single sign-on](/stacktape-console/single-
 
 One rate applies to the whole month's managed AWS spend, billed on the **7th of the following month (UTC)** via Paddle. Resources in your AWS accounts outside Stacktape-managed stacks are never charged.
 
-
 | Monthly managed AWS spend | Rate | Example fee |
 |---|---|---|
 | Up to $1,000 | 29% | $500 → $145 · $1,000 → $290 |
@@ -47883,7 +48168,6 @@ Route: `/stacktape-console/connecting-your-aws-account`
 Stacktape deploys into your own AWS account through a cross-account IAM role created by one CloudFormation stack in `eu-west-1`. Stacktape assumes temporary STS credentials automatically—no static AWS access keys to store or rotate—and your projects can deploy to any supported AWS region.
 
 Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/stacktape-console/aws-permissions). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
-
 
 ## Connect from the Console
 
@@ -47977,6 +48261,9 @@ Route: `/stacktape-console/console-overview`
 
 The Stacktape Console is a web application for the organizations, projects and stages you deploy with Stacktape. It shows deployment activity, incidents, logs, metrics, traces, error tracking, security findings and AWS costs, and it manages members, alert channels, budgets, secrets, SSM parameters, AWS account connections and domains.
 
+It opens on **Projects**, with this month's AWS costs, the latest deploys and the state of every project:
+
+
 ## What the Console does
 
 Projects represent your applications, typically one per Git repository. Each project can have multiple stages (isolated deployments such as `production`, `staging` or `dev`), each with its own resources. A stage is deployed from a Stacktape configuration that describes which resources to create.
@@ -47988,7 +48275,7 @@ From the Console you can:
 - Read [logs](/observability/logs), [metrics](/observability/metrics) and [traces](/observability/tracing), and see the state of [uptime checks](/observability/uptime-checks) and [synthetic tests](/observability/synthetic-tests)
 - Triage runtime errors on the [Error tracking](/observability/error-tracking) page
 - Review [security findings and vulnerable packages](/stacktape-console/security-scanning) from each deployment and set [guardrails](/guardrails/overview) that are enforced on every deployment
-- Create [alert channels](/observability/alert-channels), [notification rules](/observability/notifications) and [budgets](/managing-costs/budgets), and check delivery in [Alert history](/observability/alert-history)
+- Create [alert channels](/observability/alert-channels), [notification rules](/observability/notifications) and [budgets](/managing-costs/budgets), and check delivery in [Sent alerts](/observability/alert-history)
 - Manage sensitive values in AWS Secrets Manager and configuration values in AWS Systems Manager Parameter Store
 - Connect [AWS accounts](/stacktape-console/connecting-your-aws-account) and [custom domains](/resources/networking/custom-domains)
 - Manage [members](/stacktape-console/team-and-access-control) with role-based access control, connect your identity provider for [single sign-on](/stacktape-console/single-sign-on), and review the [audit log](/stacktape-console/audit-log)
@@ -48022,7 +48309,7 @@ Projects is the organization's home page. Links to `/overview` still open the sa
 This walkthrough covers the path from first login to viewing a deployed stage.
 
 1. **Sign in.** The Console opens on Projects.
-2. **Connect an AWS account.** Open **AWS accounts** in the Configuration group and click **Connect AWS account**. Stacktape uses a cross-account IAM role, so you do not manage AWS credentials yourself. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
+2. **Connect an AWS account.** Open **AWS accounts** in the Configuration group and click **Connect an AWS account**. Stacktape uses a cross-account IAM role, so you do not manage AWS credentials yourself. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 3. **Deploy a stage.** Run [`stacktape deploy`](/cli/deploy), or connect a Git provider from **Git connections** in the Configuration group and set up [GitOps](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy.
 4. **View your stage.** Open **Projects** at the top of the sidebar and select your project to see its stages and deployment activity.
 
@@ -48176,6 +48463,11 @@ The Stacktape Console organizes your infrastructure into three levels:
 2. **Project**: one application, usually mapped 1:1 to a Git repository.
 3. **Stage**: one deployed instance of a project (`production`, `staging`, `dev`, or PR previews), backed by its own CloudFormation stack.
 
+A stage can go to any AWS account of the organization, so production can have its own:
+
+
+> Picture: The project acme-shop has three stages. staging and the pull request preview pr-142 are in the AWS account dev, and production is in the AWS account production. Every stage is its own CloudFormation stack.
+
 
 Switching organizations changes the projects, AWS accounts, costs, alarms, API keys, and members you see; your personal [Account settings](/stacktape-console/account-settings) follow you across organizations.
 
@@ -48300,6 +48592,10 @@ During deploy, the CLI uses Trivy (downloaded once, ~50 MB) to build a CycloneDX
 
 After deploy—and again every night—the Console reads that list via your AWS connection, checks packages against [OSV.dev](https://osv.dev), and stores only matched vulnerabilities. New advisories show up without redeploying. Package checks run only while **Configuration** checks are on.
 
+
+> Picture: How a deploy is checked. 1: stacktape deploy checks the configuration. 2: it sends the findings to Stacktape, without secret values. 3: it saves the package list to the deployment bucket in your AWS account. 4: Stacktape reads the list. 5: it asks OSV.dev about the packages and 6: gets the known vulnerabilities. Every night, 7: it checks the same list again, so new advisories show up without a deploy.
+
+
 ## The Security pages
 
 Open **Security** in the Console sidebar:
@@ -48420,6 +48716,10 @@ Open **Single sign-on** under **Organization settings** (`/organization-settings
 
 Members click **Sign in with SSO** on the Stacktape sign-in page and enter their work email (or launch Stacktape from their IdP tile, such as Okta). First SSO sign-in links to an existing account with that email or creates one and adds them to the organization with the [Role for new members](#4-access).
 
+
+> Picture: The first SSO sign-in of a new member. 1: Maria enters maria@acme.com on the Stacktape sign-in page. 2: acme.com is a verified domain, so Stacktape sends Maria to your identity provider. 3: Maria signs in there. 4: the provider confirms who signed in. 5: Stacktape adds Maria to the organization as a Viewer, the default role for new members.
+
+
 SSO sign-in counts as two-step verification and works with [`stacktape login`](/cli/login) in the CLI.
 
 
@@ -48533,6 +48833,11 @@ Developers and Viewers have two access lists, set at invite time and updated any
 
 - **Projects**: controls which projects they see in the Console and can deploy from the CLI.
 - **AWS accounts**: controls where Stacktape grants them AWS access—CLI credentials, Console deploys, logs, metrics, secrets, parameters, debug sessions, rollbacks, and AI incident actions.
+
+A Developer with the project `acme-shop` and the AWS account `dev` can reach more than that project:
+
+
+> Picture: Ana is a Developer with the project acme-shop and the AWS account dev. With CLI credentials for dev, Ana reaches the staging stage of acme-shop and also the staging stage of marketing-site, which is not in Ana's projects, because AWS access covers the whole account. The production account is out of reach.
 
 
 > **Warning:** AWS access covers the entire AWS account. A Developer granted the `production` AWS account can use CLI credentials to reach other projects in `production`. Only assign an AWS account if the person may act across it—separate AWS accounts per stage or agency client give a hard boundary.
@@ -49106,14 +49411,10 @@ Supported services include `lambda`, `dynamodb`, `s3`, `logs`, `cloudformation`,
 
 ## Typical AI agent workflow
 
+The assistant changes one function, rebuilds only that one, and checks the result in the logs and the database:
 
-## Flow
-1. **Write config**: AI writes or edits stacktape.ts based on your requirements
-2. **Start agent mode**: AI runs stacktape dev --agent to boot workloads and databases
-3. **Write application code**: AI implements handlers, services, and frontend code
-4. **Rebuild and test**: AI calls POST /rebuild/{name}, checks status, reads logs, queries databases
-5. **Fix and iterate**: AI reads error logs, fixes code, rebuilds — repeating until everything works
-6. **Deploy**: Once working locally, AI deploys to AWS with stacktape deploy
+
+> Picture: A loop in agent mode. The coding agent posts to /rebuild/api on the dev agent at 127.0.0.1:9900, which uploads the new code to the api function. The agent calls POST /notes on api and gets a 500. It asks the dev agent for GET /logs, reads the error and fixes src/handler.ts. After a second rebuild, POST /notes answers 201, and POST /dynamodb/notesTable/scan shows the stored note.
 
 
 ### Example session
@@ -49519,6 +49820,11 @@ Every CLI command is classified into a safety level:
 | `destructive` | Requires direct user confirmation through the client's confirmation form | [`delete`](/cli/delete), [`secret delete`](/cli/secret-delete) |
 | `interactive` | Rejected; run in your terminal | [`login`](/cli/login), [`dev`](/cli/dev) (use `stacktape_dev`), `bastion shell` |
 
+The agent can't confirm a destructive command for you. The server asks you directly, in a form your client shows:
+
+
+> Picture: A coding agent asks the Stacktape MCP server to delete acme-shop staging. The server does not run it: it asks you, in a form that names the exact command, the target and the project folder. You confirm within 2 minutes, the server deletes the stage once, and the agent gets the result. If you decline, do not answer, or your client has no forms, nothing runs.
+
 
 - **Human confirmation for deletes:** destructive commands trigger a short-lived, single-use confirmation form bound to the exact command, arguments, and project directory. If declined, expired, or unsupported by your client, the server refuses execution and tells the assistant to ask you to run the command in your terminal.
 - **Read-only diagnostics:** diagnostic query commands reject write statements (`query sql` allows only `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE`, `EXPLAIN`; `aws call` uses the [reviewed read-only allowlist](/cli/aws-call#safety-model)). Returned application data can still be sensitive, so be mindful when querying production.
@@ -49616,12 +49922,7 @@ For per-agent details, manual config, or other MCP clients (pointing at `stackta
 Once connected, your assistant can write `stacktape.ts`, run local dev mode, implement application code, inspect logs and local databases to fix errors, and deploy when tests pass.
 
 
-## Flow
-1. **Generate config**: AI writes stacktape.ts from your requirements or existing codebase
-2. **Start dev mode**: Agent mode launches local workloads with an HTTP API
-3. **Write application code**: AI implements handlers, services, and business logic
-4. **Test and iterate**: AI reads logs, queries databases, triggers rebuilds, and fixes errors
-5. **Deploy**: AI deploys the working stack to AWS via the MCP server
+> Picture: You ask for a change. The coding agent looks up the config syntax with stacktape_docs, then runs the app in dev mode with stacktape_dev, reading logs and querying the local database until it works. Then it plans the deploy with stacktape_cli and shows you the plan. Only after you approve it, it runs the deploy, and the Stacktape MCP server deploys to AWS.
 
 
 The assistant looks up syntax offline with `stacktape_docs`, iterates against local workloads and databases through `stacktape_dev`, and runs deploys through `stacktape_cli` after you approve the plan.
@@ -49629,7 +49930,6 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 ## MCP server
 
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
-
 
 | Tool | Typical use |
 |---|---|
@@ -49671,7 +49971,6 @@ When an incident fires, start in the [Stacktape Console](/stacktape-console/cons
 - Click **Fix with AI** to have the runner open a pull request for review (nothing is merged or deployed automatically).
 
 Hosted runs use either your organization's provider API key (configured in **AI settings**) or your own provider subscription. See [AI assessment, investigation and fixes](/observability/incident-ai).
-
 
 To investigate locally with your own assistant instead:
 
@@ -49822,7 +50121,6 @@ Route: `/without-an-account/overview`
 The Stacktape CLI is open source under the [MIT license](https://github.com/stacktape/stacktape/blob/main/LICENSE) and deploys to AWS using your local AWS credentials — no Stacktape account and no Stacktape servers required.
 
 When the CLI has no login session (no [`stacktape login`](/cli/login) and no `STACKTAPE_API_KEY`), stack commands run directly against AWS and never call the Stacktape API. Your infrastructure is identical to signed-in mode: the same config produces the same CloudFormation stack, deployment bucket, and AWS resources.
-
 
 ## Deploy without an account
 

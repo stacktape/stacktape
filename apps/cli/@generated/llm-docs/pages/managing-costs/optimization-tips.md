@@ -10,6 +10,11 @@ Start in the Console before editing config:
 Open a suggestion and click **How to apply** to get the config change and the deploy command for that stage:
 
 
+## What each change saves
+
+Start with what bills by the hour and nobody needs. The same change saves more on a larger resource:
+
+
 ## Choose the right compute model
 
 
@@ -89,7 +94,7 @@ On [web services](/resources/compute/web-service), `loadBalancing` directly affe
 | Type | Cost | When to use |
 |---|---|---|
 | `http-api-gateway` (default) | ~$1 per million requests, $0 base fee | Low to moderate HTTP traffic |
-| `application-load-balancer` | ~$18/month + usage | High volume (compare against API Gateway), [gradual deployments](/deployment-and-lifecycle/gradual-deployments), top-level [WAF](/resources/security/web-application-firewall), or WebSockets |
+| `application-load-balancer` | ~$29/month + usage | High volume (compare against API Gateway), [gradual deployments](/deployment-and-lifecycle/gradual-deployments), top-level [WAF](/resources/security/web-application-firewall), or WebSockets |
 | `network-load-balancer` | Per-hour + usage | Raw TCP/TLS protocols (MQTT, game servers). No CDN, top-level WAF, or gradual deployments |
 
 ## Right-size Lambda memory
@@ -185,7 +190,7 @@ export default defineConfig(() => {
 
 ## Avoid unnecessary NAT Gateways
 
-A NAT gateway costs ~$32/month per Availability Zone plus per-GB data processing fees. Check whether private workloads actually need outbound internet access or a static IP. If they do, use [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) with NAT instances (no per-GB fee):
+A NAT gateway costs ~$36/month per Availability Zone plus per-GB data processing fees. Check whether private workloads actually need outbound internet access or a static IP. If they do, use [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) with NAT instances (no per-GB fee):
 
 - **`ec2`:** one instance, ~$7/month (~3-minute outage if AWS replaces a failed instance).
 - **`ha-ec2`:** one instance per zone, ~$7/zone/month (~1-minute failover that resets open connections).

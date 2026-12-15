@@ -1,5 +1,4 @@
 ---
-import AlarmRoutesPicture from '@/components/infographics/AlarmRoutesPicture.astro';
 import AlarmsListPicture from '@/components/infographics/AlarmsListPicture.astro';
 import AlertChannelsPicture from '@/components/infographics/AlertChannelsPicture.astro';
 import AwsSpendPicture from '@/components/infographics/AwsSpendPicture.astro';
@@ -8,10 +7,8 @@ import TipSavingsPicture from '@/components/infographics/TipSavingsPicture.astro
 import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.astro';
 import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
 import CdnCachePicture from '@/components/infographics/CdnCachePicture.astro';
-import ChannelRulesPicture from '@/components/infographics/ChannelRulesPicture.astro';
 import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
 import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
-import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
 import ConnectDialogPicture from '@/components/infographics/ConnectDialogPicture.astro';
 import ContainerShellPicture from '@/components/infographics/ContainerShellPicture.astro';
 import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
@@ -22,23 +19,22 @@ import DomainsConsolePicture from '@/components/infographics/DomainsConsolePictu
 import DomainSetupPicture from '@/components/infographics/DomainSetupPicture.astro';
 import DynamoItemsPicture from '@/components/infographics/DynamoItemsPicture.astro';
 import DynamoKeysPicture from '@/components/infographics/DynamoKeysPicture.astro';
-import ErrorPipelinePicture from '@/components/infographics/ErrorPipelinePicture.astro';
 import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import IncidentPagePicture from '@/components/infographics/IncidentPagePicture.astro';
+import ErrorListPicture from '@/components/infographics/ErrorListPicture.astro';
+import ErrorPagePicture from '@/components/infographics/ErrorPagePicture.astro';
+import LogCostPicture from '@/components/infographics/LogCostPicture.astro';
+import SyntheticCostPicture from '@/components/infographics/SyntheticCostPicture.astro';
+import ProjectsPagePicture from '@/components/infographics/ProjectsPagePicture.astro';
 import IncidentAiPicture from '@/components/infographics/IncidentAiPicture.astro';
-import IncidentPicture from '@/components/infographics/IncidentPicture.astro';
-import AccessScopePicture from '@/components/infographics/AccessScopePicture.astro';
 import AuditLogPicture from '@/components/infographics/AuditLogPicture.astro';
 import AwsAccountsPicture from '@/components/infographics/AwsAccountsPicture.astro';
-import AwsRoleTrustPicture from '@/components/infographics/AwsRoleTrustPicture.astro';
 import DockerLayersPicture from '@/components/infographics/DockerLayersPicture.astro';
 import FunctionBuildsPicture from '@/components/infographics/FunctionBuildsPicture.astro';
 import ImageSizePicture from '@/components/infographics/ImageSizePicture.astro';
-import FlexibleFeePicture from '@/components/infographics/FlexibleFeePicture.astro';
-import IncidentSignalsPicture from '@/components/infographics/IncidentSignalsPicture.astro';
 import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
 import LambdaTriggersPicture from '@/components/infographics/LambdaTriggersPicture.astro';
 import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
-import OrgHierarchyPicture from '@/components/infographics/OrgHierarchyPicture.astro';
 import RdsEnginesPicture from '@/components/infographics/RdsEnginesPicture.astro';
 import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
 import RunnerCostPicture from '@/components/infographics/RunnerCostPicture.astro';
@@ -97,7 +93,6 @@ import KitParts from './_KitParts.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
-import LogForwardingPicture from '@/components/infographics/LogForwardingPicture.astro';
 import LogsPicture from '@/components/infographics/LogsPicture.astro';
 import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
 import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
@@ -107,7 +102,6 @@ import SpendSpikePicture from '@/components/infographics/SpendSpikePicture.astro
 import StageCostsPicture from '@/components/infographics/StageCostsPicture.astro';
 import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
 import TracingPicture from '@/components/infographics/TracingPicture.astro';
-import UptimeRegionsPicture from '@/components/infographics/UptimeRegionsPicture.astro';
 import DocsLayout from '@/layouts/DocsLayout.astro';
 import type { ComponentProps } from 'astro/types';
 import type { StacktapeConfig } from '@stacktape/config';
@@ -128,9 +122,7 @@ const sections = [
   ['stages', 'Stages'],
   ['savings', 'Savings'],
   ['sleep', 'Sleep when unused'],
-  ['incident', 'From alarm to fix'],
   ['local-dev', 'Local development'],
-  ['connect-aws', 'Connect your AWS account'],
   ['ssr-web', 'Framework web routing'],
   ['ssr-web-nextjs', 'Next.js routing'],
   ['cdn-cache', 'CDN tab and cache clears'],
@@ -157,34 +149,31 @@ const sections = [
   ['convex-cost', 'Convex cost'],
   ['lambda-cost', 'A function or a container'],
   ['lambda-invoke', 'Lambda Invoke tab'],
-  ['org-hierarchy', 'Organization, projects, stages'],
   ['stage-page', 'A stage in the Console'],
   ['aws-accounts', 'AWS accounts page'],
-  ['aws-role-trust', 'How Stacktape reaches your AWS account'],
-  ['access-scope', 'Project and AWS account access'],
   ['sso-setup', 'Single sign-on setup'],
-  ['audit-log', 'Audit log sources'],
+  ['audit-log', 'Audit log page'],
   ['security-scan', 'Security scanning'],
   ['flexible-fee', 'Flexible fee'],
   ['docker-layers', 'Docker layer caching'],
   ['image-size', 'Image size and uploads'],
   ['function-builds', 'Packaging many functions'],
-  ['obs-incident-signals', 'Signals into one incident'],
-  ['obs-alarm-routes', 'Where an alarm goes'],
   ['obs-alarms-list', 'Alarms page'],
   ['obs-sent-alerts', 'Sent alerts'],
   ['obs-alert-channels', 'Alert channels'],
-  ['obs-channel-rules', 'Notification rules'],
   ['obs-tracing', 'Tracing'],
   ['obs-metrics', 'Metrics page'],
   ['obs-logs', 'Logs page'],
-  ['obs-uptime', 'Uptime regions'],
   ['obs-synthetics', 'Synthetic test runs'],
-  ['obs-errors', 'Error tracking pipeline'],
-  ['obs-incident-ai', 'AI on an incident'],
-  ['obs-log-forwarding', 'Log forwarding'],
   ['stage-bill', 'What a monthly bill is made of'],
   ['tip-savings', 'What each change saves'],
+  ['obs-incident-page', 'Incident page'],
+  ['obs-error-list', 'Error tracking page'],
+  ['obs-error-page', 'One error'],
+  ['obs-log-cost', 'Log cost by retention'],
+  ['obs-synthetic-cost', 'Synthetic test cost'],
+  ['projects-page', 'Projects page'],
+  ['obs-incident-ai', 'How a fix runs'],
   ['aws-spend', 'AWS spend'],
   ['stage-costs', 'Costs of a stage'],
   ['budget-alert', 'Budget alert'],
@@ -306,17 +295,9 @@ const stackOnPhone = {
   <p>{before}</p>
   <SleepPicture />
   <p>{after}</p>
-  <h2 id="incident">From alarm to fix</h2>
-  <p>{before}</p>
-  <IncidentPicture />
-  <p>{after}</p>
   <h2 id="local-dev">Local development</h2>
   <p>{before}</p>
   <LocalDevPicture />
-  <p>{after}</p>
-  <h2 id="connect-aws">Connect your AWS account</h2>
-  <p>{before}</p>
-  <ConnectAwsPicture />
   <p>{after}</p>
   <h2 id="ssr-web">Framework web routing</h2>
   <p>{before}</p>
@@ -415,9 +396,7 @@ const stackOnPhone = {
   <p>{before}</p>
   <LambdaInvokePicture />
   <p>{after}</p>
-  <h2 id="org-hierarchy">Organization, projects, stages</h2>
   <p>{before}</p>
-  <OrgHierarchyPicture />
   <p>{after}</p>
   <h2 id="stage-page">A stage in the Console</h2>
   <p>{before}</p>
@@ -427,25 +406,13 @@ const stackOnPhone = {
   <p>{before}</p>
   <AwsAccountsPicture />
   <p>{after}</p>
-  <h2 id="aws-role-trust">How Stacktape reaches your AWS account</h2>
-  <p>{before}</p>
-  <AwsRoleTrustPicture />
-  <p>{after}</p>
-  <h2 id="access-scope">Project and AWS account access</h2>
-  <p>{before}</p>
-  <AccessScopePicture />
-  <p>{after}</p>
-  <h2 id="audit-log">Audit log sources</h2>
+  <h2 id="audit-log">Audit log page</h2>
   <p>{before}</p>
   <AuditLogPicture />
   <p>{after}</p>
   <h2 id="security-scan">Security scanning</h2>
   <p>{before}</p>
   <SecurityScanPicture />
-  <p>{after}</p>
-  <h2 id="flexible-fee">Flexible fee</h2>
-  <p>{before}</p>
-  <FlexibleFeePicture />
   <p>{after}</p>
   <h2 id="docker-layers">Docker layer caching</h2>
   <p>{before}</p>
@@ -459,13 +426,9 @@ const stackOnPhone = {
 
   <FunctionBuildsPicture />
   <p>{after}</p>
-  <h2 id="obs-incident-signals">Signals into one incident</h2>
   <p>{before}</p>
-  <IncidentSignalsPicture />
   <p>{after}</p>
-  <h2 id="obs-alarm-routes">Where an alarm goes</h2>
   <p>{before}</p>
-  <AlarmRoutesPicture />
   <p>{after}</p>
   <h2 id="obs-alarms-list">Alarms page</h2>
   <p>{before}</p>
@@ -481,10 +444,6 @@ const stackOnPhone = {
   <NewChannelPicture />
   <SlackCardPicture />
   <p>{after}</p>
-  <h2 id="obs-channel-rules">Notification rules</h2>
-  <p>{before}</p>
-  <ChannelRulesPicture />
-  <p>{after}</p>
   <h2 id="obs-tracing">Tracing</h2>
   <p>{before}</p>
   <TracingPicture />
@@ -497,25 +456,39 @@ const stackOnPhone = {
   <p>{before}</p>
   <LogsPicture />
   <p>{after}</p>
-  <h2 id="obs-uptime">Uptime regions</h2>
-  <p>{before}</p>
-  <UptimeRegionsPicture />
-  <p>{after}</p>
   <h2 id="obs-synthetics">Synthetic test runs</h2>
   <p>{before}</p>
   <SyntheticRunsPicture />
   <p>{after}</p>
-  <h2 id="obs-errors">Error tracking pipeline</h2>
+  <h2 id="obs-incident-page">Incident page</h2>
   <p>{before}</p>
-  <ErrorPipelinePicture />
+  <IncidentPagePicture />
   <p>{after}</p>
-  <h2 id="obs-incident-ai">AI on an incident</h2>
+  <h2 id="obs-error-list">Error tracking page</h2>
+  <p>{before}</p>
+  <ErrorListPicture />
+  <p>{after}</p>
+  <h2 id="obs-error-page">One error</h2>
+  <p>{before}</p>
+  <ErrorPagePicture />
+  <p>{after}</p>
+  <h2 id="obs-log-cost">Log cost by retention</h2>
+  <p>{before}</p>
+  <LogCostPicture />
+  <p>{after}</p>
+  <h2 id="obs-synthetic-cost">Synthetic test cost</h2>
+  <p>{before}</p>
+  <SyntheticCostPicture />
+  <p>{after}</p>
+  <h2 id="projects-page">Projects page</h2>
+  <p>{before}</p>
+  <ProjectsPagePicture />
+  <p>{after}</p>
+  <h2 id="obs-incident-ai">How a fix runs</h2>
   <p>{before}</p>
   <IncidentAiPicture />
   <p>{after}</p>
-  <h2 id="obs-log-forwarding">Log forwarding</h2>
   <p>{before}</p>
-  <LogForwardingPicture />
   <p>{after}</p>
   <h2 id="stage-bill">What a monthly bill is made of</h2>
 

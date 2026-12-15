@@ -2,7 +2,6 @@
 
 A deployment script runs a [Lambda function](/resources/compute/lambda-function) automatically during stack deployment or deletion. Use it for database migrations, seed data, cache warming, or pre-deletion cleanup inside AWS, including VPC-protected databases and Redis caches via `connectTo` and `joinDefaultVpc: true`. You pay standard AWS Lambda rates only when it runs, with zero idle cost.
 
-
 ## When to use
 
 Use a deployment script for deploy-time or delete-time tasks that run inside AWS (migrations, seeding, schema/index setup, pre-deletion cleanup) and finish well under 15 minutes.

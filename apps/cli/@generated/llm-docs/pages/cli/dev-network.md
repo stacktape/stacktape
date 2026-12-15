@@ -12,7 +12,7 @@ stacktape dev network --region eu-west-1
 
 Shows the dev box status, active `stacktape dev` sessions, dev functions in the network, and stages holding relay ports:
 
-```
+```text
 Dev network stacktape-dev-network in eu-west-1 (VPC vpc-0a1b2c3d4e5f60718)
   Dev box: i-0123456789abcdef0, running (about $0.01 per hour; it stops itself 30 minutes after the last session)
   Dev sessions (stage: who runs it, since when):

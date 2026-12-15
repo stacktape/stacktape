@@ -242,6 +242,12 @@ export default defineConfig(() => {
 ```
 
 
+With these rules, a log file is in cheaper storage from day 30 and gone after a year, while other files stay as they are:
+
+
+> Picture: What the rules do to three files uploaded on day 0. A file in logs/ is in the STANDARD class for 30 days, then in STANDARD_IA, and is deleted on day 365. A file in images/ stays in STANDARD. An upload that never finished is deleted on day 7.
+
+
 Add an `abort-incomplete-multipart-upload` rule (for example, 7 days) to buckets that accept large uploads. Failed multipart uploads leave hidden partial objects that still incur storage charges.
 
 ### Storage classes

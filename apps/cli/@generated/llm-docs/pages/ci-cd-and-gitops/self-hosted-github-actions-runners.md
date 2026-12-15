@@ -27,12 +27,7 @@ When a GitHub Actions job is queued with the `stacktape` label, the Stacktape Gi
 4. **Dispatches over SSM:** launches the ephemeral runner agent inside an isolated Linux user with its own rootless Docker daemon and a job-scoped Stacktape token so Stacktape CLI commands authenticate automatically.
 
 
-## Flow
-1. **Workflow queued**: GitHub sends a workflow_job webhook with the 'stacktape' label to the Stacktape GitHub App.
-2. **Trust verified**: Stacktape checks the private repository, workflow event, and source. Exactly one linked project must have the runner enabled.
-3. **Runner prepared**: Stacktape wakes or launches the project's EC2 runner and allocates a background execution slot.
-4. **JIT runner dispatched**: A single-use GitHub JIT runner starts via SSM in an isolated user slot and runs your job steps.
-5. **Idle stop**: After 15 minutes idle (configurable), the instance hibernates or stops while keeping its EBS cache.
+> Picture: 1: GitHub tells Stacktape that a job with the stacktape label is queued. 2: Stacktape checks the repository and the workflow. 3: it wakes the EC2 runner in your AWS account and reserves a slot. 4: it gets a single-use runner configuration from GitHub. 5: it starts the runner agent in that slot. 6: the runner takes the job from GitHub and runs it. After 15 minutes idle, 7: the instance stops and keeps its caches.
 
 
 ## Setting up
@@ -49,6 +44,7 @@ In the Console sidebar, open **Configuration → Runners**, select the project's
 1. Under **GitHub Actions**, turn on **Run jobs on this runner** (if jobs already run on another location, click **Use this runner instead**).
 2. Under **Machine**, adjust **Instance size** (default **Automatic**), **When idle** (default 15 minutes; presets from 5 minutes to 24 hours or **Keep running**), and **Build cache limit** (50 to 2,000 GiB, default 200 GiB), then click **Save changes**.
 
+[Build runners](/ci-cd-and-gitops/build-runners#runner-configuration) shows the **Settings** tab.
 
 ### Using the runner in a workflow
 

@@ -26,12 +26,15 @@ export const PRICES = {
   t4gNanoHour: 0.0046,
   diskGp3GbMonth: 0.088,
   logIngestionGb: 0.57,
+  logStorageGbMonth: 0.03,
   dynamoWrite: 0.000000705,
   dynamoWriteUnitHour: 0.000735,
   valkeyServerlessGbHour: 0.094,
   valkeyT4gMicroHour: 0.0136,
   valkeyT4gSmallHour: 0.0272,
-  upstashCommand: 0.000002
+  upstashCommand: 0.000002,
+  /** From `packages/config/src/synthetic-tests.ts`. The first `SYNTHETICS_FREE_RUNS` of a month are free. */
+  syntheticsRun: 0.0012
 };
 
 /**
@@ -48,6 +51,8 @@ export const RUNNER_HOUR = {
 };
 
 export const RUNNER_PRICE_SOURCE = 'AWS list prices in us-east-1, December 2026.';
+
+export const SYNTHETICS_FREE_RUNS = 100;
 
 /** One Fargate task that runs all month, with its public address. */
 export const fargateTaskMonth = ({ cpu, memoryGb }: { cpu: number; memoryGb: number }) =>

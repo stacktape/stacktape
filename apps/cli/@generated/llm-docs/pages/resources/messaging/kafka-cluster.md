@@ -2,7 +2,6 @@
 
 Creates an IAM-authenticated Amazon MSK Serverless cluster in Stacktape's default VPC with a dedicated security group. There are no broker sizes, capacity units, authentication, or network knobs to configure.
 
-
 > **Cost warning:** MSK Serverless bills continuously. AWS's US East (Ohio) example is about **$0.75/cluster-hour (~$558/month)** before partition, data, transfer, and storage fees, and every stage creates its own cluster. Lambda Kafka triggers also add Lambda and STS interface endpoints (billed hourly per AZ plus data processed). Use [SQS](/resources/messaging/sqs-queue) or [Kinesis](/resources/messaging/kinesis-stream) unless Kafka compatibility is required.
 
 ## Basic example

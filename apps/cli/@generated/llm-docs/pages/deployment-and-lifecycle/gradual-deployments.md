@@ -5,6 +5,11 @@ AWS CodeDeploy shifts traffic gradually between releases for [Lambda functions](
 - **Lambda functions**: CodeDeploy automatically rolls back to 100% on the previous version if the deploy fails (including a failed `beforeAllowTrafficFunction`), a configured rollback alarm fires, or the deploy is stopped.
 - **Container workloads**: CodeDeploy automatic rollback is disabled; use `beforeAllowTrafficFunction` to block a broken release before traffic shifts, and roll back afterward from the stage's **Activity** tab (**Roll back to this**) or with [`stacktape rollback`](/cli/rollback).
 
+A canary strategy waits once and then moves everything. A linear one moves a little every minute:
+
+
+> Picture: The share of traffic on the new version over ten minutes. Canary10Percent5Minutes sends 10% at once and the rest after 5 minutes. Linear10PercentEvery1Minute adds 10% every minute, until all traffic is on the new version after 9 minutes.
+
 
 Use gradual deployments for production APIs where runtime-only bugs (memory leaks, connection-pool exhaustion, upstream regressions) slip past staging. Skip them in early dev where fast deploys matter more. [Worker services](/resources/compute/worker-service), [private services](/resources/compute/private-service), HTTP API Gateway containers, and Network Load Balancer containers don't support gradual deployments.
 
@@ -93,12 +98,15 @@ export default defineConfig(() => {
 ```
 
 
+> Picture: 1: CodeDeploy invokes smokeTest while all requests still go to the old version of api. 2: smokeTest reports that it passed. 3: CodeDeploy sends 10% of requests to the new version. Ten minutes later, 4: it sends all of them. If smokeTest fails, no request reaches the new version.
+
+
 ## Container workload strategies
 
 [Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support five CodeDeploy blue/green strategies.
 
 
-> **Warning:** Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
+> **Warning:** Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$29/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
 
 
 | Strategy | Behavior |
@@ -222,7 +230,7 @@ Hook functions (`beforeAllowTrafficFunction` and `afterTrafficShiftFunction`) mu
 
 ## Deploy time, cost, and comparison
 
-Updating a workload with traffic shifting goes through CloudFormation (unchanged or non-shifting workloads still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments)). CodeDeploy adds no AWS fee itself; container costs come from the ALB (~$18/month plus LCU usage) and running old and new tasks simultaneously during the rollout.
+Updating a workload with traffic shifting goes through CloudFormation (unchanged or non-shifting workloads still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments)). CodeDeploy adds no AWS fee itself; container costs come from the ALB (~$29/month plus LCU usage) and running old and new tasks simultaneously during the rollout.
 
 | Aspect | Lambda functions | Web services / multi-container workloads |
 |--------|-----------------|------------------------------------------|

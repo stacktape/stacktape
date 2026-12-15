@@ -95,7 +95,13 @@ A recovery alert is sent once spend returns below the threshold, and undelivered
 
 ## How late an alert can be
 
-Expect **10 to 20 minutes** from runaway start to alert (longer for multi-minute Lambda invocations, since Lambda reports duration when an invocation finishes). Measured on AWS (`eu-west-1`, 1 Dec 2026) across four canary runs of a queue-triggered function jumping from $0.005/hr to $0.23/hr on a non-production stage (with post-deploy grace cleared):
+Expect **10 to 20 minutes** from runaway start to alert (longer for multi-minute Lambda invocations, since Lambda reports duration when an invocation finishes). Two windows have to pass, their metrics have to arrive, and the check has to come round:
+
+
+> Picture: An example of how an alert takes 15 minutes. A queue consumer runs away at minute 0. The windows from 0 to 5 and from 5 to 10 minutes are both far above normal. The check waits 3 more minutes for late metrics, until minute 13. The next 5-minute check is at minute 15: it sends the alert and pauses the queue trigger.
+
+
+Measured on AWS (`eu-west-1`, 1 Dec 2026) across four canary runs of a queue-triggered function jumping from $0.005/hr to $0.23/hr on a non-production stage (with post-deploy grace cleared):
 
 | From runaway start to | Run 1 | Run 2 | Run 3 | Run 4 |
 |---|---|---|---|---|

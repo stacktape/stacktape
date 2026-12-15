@@ -6,6 +6,11 @@ The Stacktape Console organizes your infrastructure into three levels:
 2. **Project**: one application, usually mapped 1:1 to a Git repository.
 3. **Stage**: one deployed instance of a project (`production`, `staging`, `dev`, or PR previews), backed by its own CloudFormation stack.
 
+A stage can go to any AWS account of the organization, so production can have its own:
+
+
+> Picture: The project acme-shop has three stages. staging and the pull request preview pr-142 are in the AWS account dev, and production is in the AWS account production. Every stage is its own CloudFormation stack.
+
 
 Switching organizations changes the projects, AWS accounts, costs, alarms, API keys, and members you see; your personal [Account settings](/stacktape-console/account-settings) follow you across organizations.
 

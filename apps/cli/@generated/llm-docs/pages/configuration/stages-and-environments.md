@@ -2,7 +2,6 @@
 
 A stage is a named deployment of your project, such as `dev`, `staging`, or `production`. Each stage deploys as its own AWS CloudFormation stack (`{projectName}-{stage}`), so one `stacktape.ts` can deploy small dev resources, a staging environment, and a redundant production stack without duplicating config files.
 
-
 ## Managing stages
 
 In the Stacktape Console, open your project under **Projects**. Your stages appear as tabs across the top of the project with a live status dot on each.
@@ -173,6 +172,9 @@ export default defineConfig(({ stage, isProd }) => {
   };
 });
 ```
+
+
+With these tiers, `production` costs about four times as much as `dev` before it serves any traffic, mostly because its database is larger and runs in two zones:
 
 
 ### Feature branch and PR preview stages

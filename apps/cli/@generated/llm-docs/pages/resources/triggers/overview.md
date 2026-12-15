@@ -31,6 +31,11 @@ WebSocket routes invoke Lambda on `$connect`, `$disconnect`, and message routes.
 
 **Push** sources invoke your target when an event happens. **Poll** sources use an AWS Lambda event-source mapping that polls the source and invokes your function with batches of records.
 
+Four events in the same five seconds start four invocations from a push source, and one from a poll source that waits for a batch:
+
+
+> Picture: Four events arrive within four seconds. A push source such as S3 or SNS invokes the function once for each event, at once. A queue with maxBatchWindowSeconds 5 collects them for five seconds and invokes the function once, with all four.
+
 
 | Trigger | Type value | Delivery | Dedicated page |
 |---------|-----------|----------|----------------|

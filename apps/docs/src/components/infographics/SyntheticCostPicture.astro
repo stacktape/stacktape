@@ -1,0 +1,29 @@
+---
+import Bars from './kit/Bars.astro';
+import { HOURS_A_MONTH, PRICES, SYNTHETICS_FREE_RUNS } from './list-prices';
+
+/*
+ * What CloudWatch Synthetics charges for the runs of one test, by how often it runs: $0.0012 a run, the first 100 runs
+ * of a month free (`packages/config/src/synthetic-tests.ts` and the page's "Cost"). The default is every 5 minutes; a
+ * schedule can go from a minute to an hour.
+ */
+const runsAt = (minutes: number) => (HOURS_A_MONTH * 60) / minutes;
+const feeAt = (minutes: number) => (runsAt(minutes) - SYNTHETICS_FREE_RUNS) * PRICES.syntheticsRun;
+const money = (minutes: number) => `$${feeAt(minutes).toFixed(feeAt(minutes) < 10 ? 2 : 0)}`;
+const bar = (label: string, minutes: number, isDefault = false) => ({
+  label,
+  detail: `${runsAt(minutes).toLocaleString('en-US')} runs${isDefault ? ', the default' : ''}`,
+  value: feeAt(minutes),
+  text: money(minutes),
+  on: isDefault
+});
+---
+
+<Bars
+  label={`The run charges of one synthetic test a month: ${money(60)} every hour, ${money(15)} every 15 minutes, ${money(5)} every 5 minutes, which is the default, and ${money(1)} every minute.`}
+  title="How often it runs sets the price"
+  meta="Run charges a month"
+  bars={[bar('Every hour', 60), bar('Every 15 minutes', 15), bar('Every 5 minutes', 5, true), bar('Every minute', 1)]}
+  axis={false}
+  source="$0.0012 a run, the first 100 runs of a month free. Lambda, S3 and CloudWatch Logs come on top."
+/>

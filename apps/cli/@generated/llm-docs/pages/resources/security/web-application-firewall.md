@@ -50,12 +50,17 @@ export default defineConfig(() => {
 | `regional` | Your stack's region | [Application Load Balancers](/resources/networking/application-load-balancer), ALB-backed [web services](/resources/compute/web-service), [user auth pools](/resources/security/user-auth-pool) |
 | `cdn` | `us-east-1` automatically (AWS requirement for CloudFront) | [Static hosting](/resources/frontend/static-hosting), SSR web apps (`NextjsWeb`, `AstroWeb`, `NuxtWeb`, `RemixWeb`, `SvelteKitWeb`, `SolidStartWeb`, `TanStackWeb`), and CDN-enabled [buckets](/resources/storage/s3-bucket), [ALBs](/resources/networking/application-load-balancer), [HTTP API Gateways](/resources/networking/http-api-gateway), [Lambda functions](/resources/compute/lambda-function), and [web services](/resources/compute/web-service) |
 
+The scope decides where requests are stopped. A `cdn` firewall filters at CloudFront, before the request reaches your region; a `regional` one stands at the load balancer or user pool itself. An HTTP API takes only the first:
+
+
+> Picture: A firewall with scope cdn, deployed in us-east-1, filters requests at CloudFront, in front of a static site and an HTTP API. A firewall with scope regional, deployed in eu-west-1, filters requests at an application load balancer and a user auth pool.
+
+
 ## Rules
 
 Stacktape supports three rule types: managed rule groups, rate-based rules, and custom rule groups. Omitting `rules` applies `AWSManagedRulesCommonRuleSet` (priority `0`) and `AWSManagedRulesKnownBadInputsRuleSet` (priority `1`). Once you define `rules`, list every rule group you want, because Stacktape does not append defaults to a custom list.
 
 Every rule needs a unique `priority` (lower numbers run first) and a `name`.
-
 
 ### Managed rule groups
 

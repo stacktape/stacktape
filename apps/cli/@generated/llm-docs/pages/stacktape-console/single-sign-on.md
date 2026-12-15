@@ -10,6 +10,10 @@ Open **Single sign-on** under **Organization settings** (`/organization-settings
 
 Members click **Sign in with SSO** on the Stacktape sign-in page and enter their work email (or launch Stacktape from their IdP tile, such as Okta). First SSO sign-in links to an existing account with that email or creates one and adds them to the organization with the [Role for new members](#4-access).
 
+
+> Picture: The first SSO sign-in of a new member. 1: Maria enters maria@acme.com on the Stacktape sign-in page. 2: acme.com is a verified domain, so Stacktape sends Maria to your identity provider. 3: Maria signs in there. 4: the provider confirms who signed in. 5: Stacktape adds Maria to the organization as a Viewer, the default role for new members.
+
+
 SSO sign-in counts as two-step verification and works with [`stacktape login`](/cli/login) in the CLI.
 
 

@@ -4,6 +4,11 @@ A Stacktape `UserAuthPool` creates an Amazon Cognito user pool, app client, Host
 
 [Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/) groups direct and social sign-ins together; SAML and OIDC federation have separate monthly active user rates.
 
+The pool signs people in and issues the tokens; the gateway checks them, so your function runs only for signed-in users:
+
+
+> Picture: The browser signs in to the user pool auth and gets an access token, valid for one hour, and a refresh token, valid for 30 days. It sends the access token with each request. The HTTP API checks it and invokes the function. After an hour the HTTP API answers 401 without running the function, and the browser gets a new access token with the refresh token.
+
 
 ## When to use
 

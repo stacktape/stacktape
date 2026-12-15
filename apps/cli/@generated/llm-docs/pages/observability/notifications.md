@@ -15,7 +15,6 @@ Open **Alerting -> Channels** in the Stacktape Console and click a channel. Its 
 
 The **Channels** list summarizes every channel's rules in its **Receives** column.
 
-
 - **Add a rule:** Click **New rule**, pick **Events**, optionally narrow **Stage type**, **Projects**, and **Stages**, then click **Add rule**. On a channel with no rules yet, the dialog preselects failure events, incident events, and new security findings.
 - **Delete a rule:** Choose **Delete** in the row's action menu and confirm **Delete rule**. The channel itself stays intact.
 - **Permissions:** Any member can view rules; adding or deleting rules requires Owner or Admin (`org:manage-notifications`).

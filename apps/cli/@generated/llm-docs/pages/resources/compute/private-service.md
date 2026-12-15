@@ -160,6 +160,9 @@ Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroo
 Choose between `service-connect` (default) and `application-load-balancer`.
 
 
+> Picture: Service Connect, the default, costs about $0.50 a month; only containers of the same stack can call the service, and it has no health check of its own. An application load balancer costs about $18 a month plus usage; everything in the VPC can call it, including Lambda functions and bastion hosts, and it checks each task over HTTP.
+
+
 - **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. It does not isolate access by itself: the security group allows VPC traffic on the service port (dynamic host port range on EC2).
 - **Application Load Balancer:** provisions an internal HTTP ALB reachable from any VPC client, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.
 
@@ -437,7 +440,7 @@ export default defineConfig(() => {
 By default, tasks run in public subnets with direct internet egress (still with no inbound public endpoint). Set `usePrivateSubnetsWithNAT: true` only if external APIs require static egress IPs or security policy forbids public IPs on containers.
 
 
-> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$32/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
+> **Warning:** `usePrivateSubnetsWithNAT` requires `stackConfig.nat`: `ec2` (~$7/month, no failover), `ha-ec2` (~$7/month per AZ), or `gateway` (~$36/month per AZ plus per-GB fees). See [VPC and networking](/configuration/connecting-resources#vpc-and-networking).
 
 
 ## Logging

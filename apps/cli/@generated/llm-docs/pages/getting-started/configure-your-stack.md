@@ -76,7 +76,6 @@ export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ s
 - **`$Secret('db-password-' + stage)`** resolves a secret from AWS Secrets Manager at deploy time (pass a second argument like `$Secret('mainDb', 'password')` to read one key from a JSON secret).
 - **`resources: { database, api }`** names the resources for [`npx stacktape logs`](/cli/logs), Console views, and [`$ResourceParam()`](/configuration/directives).
 
-
 At deploy time, these two declarations compile into a standard CloudFormation stack with ECS Fargate, HTTP API Gateway, RDS, VPC networking, IAM roles, and CloudWatch log groups. [Inspect the template with `synth`](/getting-started/how-stacktape-works#from-config-to-plain-cloudformation) or customize it with [Overrides and escape hatches](/configuration/overrides-and-escape-hatches).
 
 ## Where Stacktape finds your config

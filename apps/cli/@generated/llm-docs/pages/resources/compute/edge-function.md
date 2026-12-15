@@ -53,6 +53,11 @@ export default defineConfig(() => {
 
 Reference the resource name under `edgeFunctions` on your [CDN](/resources/networking/cdn) (`onRequest`, `onResponse`, `onOriginRequest`, `onOriginResponse`). Keep cache rules, origins, and custom domains on the CDN resource.
 
+The viewer hooks run on every request. The origin hooks run only when CloudFront has no cached copy:
+
+
+> Picture: The first visitor requests /pricing. onRequest runs, CloudFront has no copy, onOriginRequest runs before the request goes to the origin, onOriginResponse before the response is cached, and onResponse before the visitor gets it. The next visitor requests the same page: onRequest runs, CloudFront answers from its cache, and onResponse runs. The origin hooks do not run.
+
 
 ## Runtime limits
 

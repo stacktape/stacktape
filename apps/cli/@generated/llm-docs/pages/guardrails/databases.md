@@ -2,7 +2,6 @@
 
 Database guardrails block non-compliant database configs before they reach AWS: unapproved engines, unreviewed provisioned instance sizes, public network modes, and missing deletion protection. Configure them in the Console under **Security → Guardrails** (**Database restrictions** and **Security & data protection** sections), scoped to **Production stages** or **Every stage**.
 
-
 | Console rule | Console section | Control | What it enforces |
 |---|---|---|---|
 | [Allowed database engines](#engine-restriction) | Database restrictions | Multi-select allowlist | Permitted [relational database](/resources/databases/relational-database) `engine.type` values |

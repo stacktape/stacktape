@@ -4,7 +4,6 @@ AgentCore Runtime deploys a container-packaged AI agent on AWS Bedrock AgentCore
 
 Stacktape provisions the IAM execution role (`bedrock:*`, `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, ECR pull, CloudWatch Logs) and injects environment variables for attached tools automatically.
 
-
 ## When to use
 
 - **Use AgentCore Runtime** for multi-turn agents needing session lifecycle controls, managed AgentCore tools, or MCP/A2A/AGUI protocol routing.

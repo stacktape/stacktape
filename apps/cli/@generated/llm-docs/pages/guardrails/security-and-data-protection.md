@@ -2,7 +2,6 @@
 
 Security and data-protection guardrails verify safety settings before deploy so a rushed PR can't ship a public database, missing backups, or an unprotected stack. Turn them on in the Console under **Security → Guardrails**, scoped to **Production stages** or **Every stage**.
 
-
 | Console rule | Console section | What it enforces | Typical scope |
 |---|---|---|---|
 | [Keep SQL and OpenSearch private](#require-vpc-databases) | Security & data protection | VPC access mode on relational databases and OpenSearch; blocks DSQL | Production stages |

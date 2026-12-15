@@ -9,7 +9,6 @@ Connect your AWS account in the Stacktape Console, generate a config with `npx s
 3. **Create the stack in AWS:** AWS CloudFormation opens prefilled in a new tab in `eu-west-1`. Check the box allowing CloudFormation to create IAM resources, then click **Create stack**.
 4. **Return to the Console:** Setup takes about a minute, and the status switches to **Connected**. Your projects can now deploy to this AWS account in any supported region.
 
-
 ## Sign in to the CLI
 
 The CLI does not share your browser session with the Console. Sign in once from your terminal:

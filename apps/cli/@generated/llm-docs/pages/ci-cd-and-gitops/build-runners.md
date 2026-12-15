@@ -4,7 +4,6 @@ Stacktape Console runs GitOps deployments, Console-started operations, and self-
 
 The runner keeps dependency and Docker build caches on a persistent EBS volume and stops after 15 minutes idle by default (hibernating where EC2 supports it) so compute charges pause between runs.
 
-
 ## When the runner is used
 
 The EC2 runner executes work started from Stacktape Console:
@@ -36,6 +35,9 @@ With **Instance size** set to **Automatic**, Stacktape uses the regional default
 | `c7a.4xlarge` | 16 | 32 GiB | Large monorepos and multi-stage containers |
 | `c7a.8xlarge` | 32 | 64 GiB | Heavy compilation and container packaging |
 
+You pay for the hours the runner runs, so a larger size that finishes sooner doesn't have to cost more:
+
+
 `c7a` gives more CPU per GiB of memory; `m6a` gives more memory per vCPU. Changing the size replaces the EC2 instance after active work finishes and keeps the cache volume intact.
 
 ### Runner region
@@ -60,7 +62,11 @@ Key behavior:
 
 Adding a project's first Git deployment in an AWS account and region prepares the runner in the background, then stops it until work arrives (unless **When idle** is set to **Keep running**).
 
-By default, Stacktape stops the runner after 15 minutes with no active work (using EC2 hibernation where supported, otherwise a regular stop). Under **Settings → Machine → When idle**, choose presets from 5 minutes to 24 hours, or **Keep running**.
+By default, Stacktape stops the runner after 15 minutes with no active work (using EC2 hibernation where supported, otherwise a regular stop), so a busy hour costs a little more than its jobs. Under **Settings → Machine → When idle**, choose presets from 5 minutes to 24 hours, or **Keep running**.
+
+
+> Picture: An example hour on one runner. Two deployments and two GitHub Actions jobs overlap in its four slots between minute 4 and minute 42. AWS bills the instance from its start until minute 57, 15 minutes after the last job ends, and then it stops.
+
 
 You pay AWS directly:
 

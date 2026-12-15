@@ -2,7 +2,6 @@
 
 The top-level `cloudformationResources` property merges raw AWS CloudFormation resource definitions directly into your stack's template. Use it for AWS services Stacktape doesn't wrap natively, or when migrating an existing CloudFormation stack incrementally.
 
-
 ## When to use
 
 - **Use `cloudformationResources`** for one or two standalone AWS resources outside Stacktape's [built-in catalog](/configuration/resources) (CloudWatch Dashboards, Cognito Identity Pools, AWS Glue jobs, IoT Core rules) or during an incremental CloudFormation migration.
