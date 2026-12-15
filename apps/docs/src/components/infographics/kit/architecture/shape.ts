@@ -33,6 +33,8 @@ const DETAIL = { size: 12, line: 16 };
 const ROW_GAP = 10;
 /** Between a solid and the links that meet it. */
 const LINK_GAP = 5;
+/** How far under the other links an answer (`back`) meets a resource, so the two never look like one line. */
+export const BACK = { stand: 19, small: 19, row: 12 };
 /** A step's number before a link's label. */
 export const STEP = 20;
 export const LABEL = { size: 12, height: 20, pad: 7 };

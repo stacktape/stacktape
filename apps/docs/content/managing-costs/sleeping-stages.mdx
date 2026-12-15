@@ -70,7 +70,7 @@ A stage can sleep only when Stacktape knows it isn't production:
 
 Ambiguous names like `main` count as production unless you set `stageType: non-production`. On production stages, `stacktape deploy` ignores `sleep` (and wakes/removes sleep if the stage used to sleep):
 
-```text
+```terminal
 Sleep: off for stage `production`, which counts as production because of its name. Stacktape never puts production to sleep. If it isn't, set `stackConfig.stageType: non-production`.
 ```
 
@@ -182,6 +182,27 @@ Rule priority (first match wins):
 ### Opening a sleeping stage
 
 While asleep, HTTP API routes and ALB rules for sleeping container services point to a lightweight waker function:
+
+<Sequence
+  label="Opening a sleeping stage that has a database. The browser requests the page and the waker answers with a waking page and wakes the stage. The database starts first, and then the containers start and connect to it. The waking page reloads every 10 seconds, and after about 5 minutes the app answers."
+  title="Opening a sleeping stage"
+  actors={[
+    { id: 'browser', name: 'Browser', type: 'computer' },
+    { id: 'waker', name: 'Waker', type: 'function' },
+    { id: 'db', name: 'mainDb', type: 'relational-database', mono: true },
+    { id: 'api', name: 'api', type: 'web-service', mono: true }
+  ]}
+  messages={[
+    { from: 'browser', to: 'waker', text: 'GET /', mono: true },
+    { from: 'waker', to: 'browser', text: 'Waking page', detail: 'Reloads every 10 s', tone: 'reply' },
+    { from: 'waker', to: 'db', text: 'Starts it first' },
+    { pause: 'A few minutes, the database takes longest' },
+    { from: 'waker', to: 'api', text: 'Starts its containers' },
+    { from: 'api', to: 'db', text: 'Connects' },
+    { from: 'browser', to: 'api', text: 'The next reload reaches the app', tone: 'on' }
+  ]}
+  note="With RDS behind a load balancer: 4.5 to 6 minutes. With containers only: 1.5 to 2 minutes."
+/>
 
 - **Browsers** (detected via `Sec-Fetch-Mode`, `Accept` allowing HTML, or `GET` without `Accept`) receive a waking page that reloads every 10 seconds until the app responds.
 - **API and programmatic callers** receive `503 Service Unavailable` with `Retry-After`, `Cache-Control: no-store`, `X-Stacktape-Stage: waking` (or `asleep` if the request didn't trigger a wake), and a JSON body:

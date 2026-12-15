@@ -9,8 +9,6 @@ seoDescription: 'Choose between Lambda function packaging and container image pa
 
 Stacktape packaging turns your code into a deployable artifact: a Lambda zip for functions or an OCI container image for container workloads. Your [resource type](/configuration/resources) decides which category applies; the packaging type decides how Stacktape builds it.
 
-<PackagingMapPicture />
-
 ## Two packaging categories
 
 - **Function packaging** produces a Lambda deployment zip. Applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
@@ -53,6 +51,36 @@ export default defineConfig(() => {
 Set `js-bundle` options (`nodeVersion`, `outputModuleFormat`, `keepSourceMapsInPackage`) directly next to `entryfilePath`; see [JS Bundle for Lambda](/packaging/function/js-bundle). For other languages, `runtime` on the function picks the version; see [Buildpack for Lambda](/packaging/function/buildpack).
 
 ## Container packaging
+
+Most services need `js-bundle` or `buildpack`:
+
+<Decision
+  label="Use prebuilt-image when the image is already in a registry. Use dockerfile when the image needs its own Dockerfile. Use js-bundle when one JavaScript or TypeScript file starts the app. Otherwise use buildpack, which detects the language and the start command."
+  readable
+  questions={[
+    {
+      ask: 'Is the image already in a registry?',
+      detail: "Built in your CI, or somebody else's: Redis, Nginx",
+      yes: { name: 'prebuilt-image', mono: true, detail: 'Runs it as it is', href: '/packaging/containers/prebuilt-image/' }
+    },
+    {
+      ask: 'Do you have a Dockerfile, or need one?',
+      detail: 'A special base image, GPU drivers, build stages',
+      yes: { name: 'dockerfile', mono: true, detail: 'You control the whole image', href: '/packaging/containers/dockerfile/' }
+    },
+    {
+      ask: 'Does one JS or TS file start the app?',
+      detail: 'Express, Hono, Fastify, NestJS',
+      yes: { name: 'js-bundle', mono: true, detail: 'A small image with one bundled file', href: '/packaging/containers/js-bundle/' }
+    }
+  ]}
+  otherwise={{
+    name: 'buildpack',
+    mono: true,
+    detail: 'Python, Go, PHP, Next.js: it finds out how to build and start the app',
+    href: '/packaging/containers/buildpack/'
+  }}
+/>
 
 | Type | Class | Use when |
 |------|-------|----------|

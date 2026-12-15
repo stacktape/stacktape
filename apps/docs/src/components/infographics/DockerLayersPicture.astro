@@ -1,38 +1,71 @@
 ---
 import Figure from './kit/Figure.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import './kit/parts/layer-stack.css';
+import { LayerStack, type Layer } from './kit/parts/LayerStack';
 import Split from './kit/Split.astro';
-import type { Row } from './kit/types';
+import { containerBuilds, PACKAGING_SOURCE } from './packaging-benchmarks';
 
 /*
- * Docker layer caching after a code-only edit, with the page's own Dockerfile (`packaging/containers/dockerfile.mdx`):
- * Docker reuses every layer up to the first instruction whose input changed and runs everything after it again. With
- * the source copied before `npm ci`, every edit reinstalls the dependencies; with the manifests copied first, only
- * `COPY . .` runs again.
+ * Docker's layer cache after a code edit, with the page's own Dockerfile (`packaging/containers/dockerfile.mdx`): Docker
+ * reuses every layer up to the first one whose input changed and builds everything on top of it again. With the source
+ * copied before `npm ci`, every edit installs the dependencies again; with the manifests copied first, only `COPY . .`
+ * runs again. The times are the benchmark's two rebuilds of one image: with the dependencies installed again and not.
  */
-const codeFirst: Row[] = [
-  { name: 'FROM node:20-alpine', mono: true, value: 'Cached', quiet: true },
-  { name: 'COPY . .', mono: true, detail: 'Your edit changed this', value: 'Runs again' },
-  { name: 'RUN npm ci --omit=dev', mono: true, detail: 'Every dependency again', value: 'Runs again' }
+const { codeSeconds, dependencySeconds } = containerBuilds.dockerfile;
+const from = 'FROM node:20-alpine';
+const install = 'RUN npm ci --omit=dev';
+const sourceFirst: Layer[] = [
+  { text: from },
+  { text: 'COPY . .', detail: 'Your edit', again: true },
+  { text: install, detail: 'Installs everything again', again: true }
 ];
-const depsFirst: Row[] = [
-  { name: 'FROM node:20-alpine', mono: true, value: 'Cached', quiet: true },
-  { name: 'COPY package*.json ./', mono: true, value: 'Cached', quiet: true },
-  { name: 'RUN npm ci --omit=dev', mono: true, value: 'Cached', quiet: true },
-  { name: 'COPY . .', mono: true, detail: 'Your edit changed this', value: 'Runs again', on: true }
+const dependenciesFirst: Layer[] = [
+  { text: from },
+  { text: 'COPY package*.json ./' },
+  { text: install },
+  { text: 'COPY . .', detail: 'Your edit', again: true }
 ];
+const time = (seconds: number) => `${seconds.toFixed(seconds < 10 ? 1 : 0)} s`;
 ---
 
 <Figure
-  label="After an edit to the source code: a Dockerfile that copies the source before npm ci runs npm ci again on every edit. A Dockerfile that copies package.json and runs npm ci first reuses those layers from the cache, and only COPY . . runs again."
+  label={`The image's layers after an edit to the source code. When the Dockerfile copies the source before npm ci, the edit changes that layer and Docker installs every dependency again: about ${time(dependencySeconds)} in a measured build. When it copies package.json and runs npm ci first, those layers come from the cache and only COPY . . runs again: ${time(codeSeconds)}.`}
+  title="The image after you edit one line"
+  meta="Rebuild time"
+  source={`Times: an Express API with Prisma, one run each. ${PACKAGING_SOURCE}`}
 >
   <Split before="Source first" after="Dependencies first">
-    <Sheet slot="before" title="Dockerfile" mono meta="after a code edit">
-      <Rows rows={codeFirst} />
-    </Sheet>
-    <Sheet slot="after" title="Dockerfile" mono meta="after a code edit" tone="on">
-      <Rows rows={depsFirst} />
-    </Sheet>
+    <div slot="before" class="docker">
+      <LayerStack layers={sourceFirst} />
+      <p><b>{time(dependencySeconds)}</b></p>
+    </div>
+    <div slot="after" class="docker">
+      <LayerStack layers={dependenciesFirst} />
+      <p><b>{time(codeSeconds)}</b></p>
+    </div>
   </Split>
 </Figure>
+
+<style>
+.docker {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.docker p {
+  margin: 0;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.docker b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 1.375rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+</style>

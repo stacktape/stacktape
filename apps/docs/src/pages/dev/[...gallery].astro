@@ -3,6 +3,8 @@ import AlarmRoutesPicture from '@/components/infographics/AlarmRoutesPicture.ast
 import AlarmsListPicture from '@/components/infographics/AlarmsListPicture.astro';
 import AlertChannelsPicture from '@/components/infographics/AlertChannelsPicture.astro';
 import AwsSpendPicture from '@/components/infographics/AwsSpendPicture.astro';
+import StageBillPicture from '@/components/infographics/StageBillPicture.astro';
+import TipSavingsPicture from '@/components/infographics/TipSavingsPicture.astro';
 import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.astro';
 import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
 import CdnCachePicture from '@/components/infographics/CdnCachePicture.astro';
@@ -13,12 +15,10 @@ import ConnectAccountPicture from '@/components/infographics/ConnectAccountPictu
 import ConnectAwsPicture from '@/components/infographics/ConnectAwsPicture.astro';
 import ConnectDialogPicture from '@/components/infographics/ConnectDialogPicture.astro';
 import ContainerShellPicture from '@/components/infographics/ContainerShellPicture.astro';
-import CostControlsPicture from '@/components/infographics/CostControlsPicture.astro';
 import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
 import DatabaseResizePicture from '@/components/infographics/DatabaseResizePicture.astro';
 import DeployPicture from '@/components/infographics/DeployPicture.astro';
 import AgentSetupPicture from '@/components/infographics/AgentSetupPicture.astro';
-import DevAgentPicture from '@/components/infographics/DevAgentPicture.astro';
 import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
 import DomainsConsolePicture from '@/components/infographics/DomainsConsolePicture.astro';
 import DomainSetupPicture from '@/components/infographics/DomainSetupPicture.astro';
@@ -40,16 +40,15 @@ import AwsRoleTrustPicture from '@/components/infographics/AwsRoleTrustPicture.a
 import BatchJobRunPicture from '@/components/infographics/BatchJobRunPicture.astro';
 import ConvexStackPicture from '@/components/infographics/ConvexStackPicture.astro';
 import DockerLayersPicture from '@/components/infographics/DockerLayersPicture.astro';
+import FunctionBuildsPicture from '@/components/infographics/FunctionBuildsPicture.astro';
+import ImageSizePicture from '@/components/infographics/ImageSizePicture.astro';
 import DurableRunPicture from '@/components/infographics/DurableRunPicture.astro';
 import FlexibleFeePicture from '@/components/infographics/FlexibleFeePicture.astro';
 import IncidentSignalsPicture from '@/components/infographics/IncidentSignalsPicture.astro';
 import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
 import LambdaTriggersPicture from '@/components/infographics/LambdaTriggersPicture.astro';
 import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
-import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
 import OrgHierarchyPicture from '@/components/infographics/OrgHierarchyPicture.astro';
-import PackagingFlowPicture from '@/components/infographics/PackagingFlowPicture.astro';
-import PackagingMapPicture from '@/components/infographics/PackagingMapPicture.astro';
 import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
 import PrivateServiceRoutingPicture from '@/components/infographics/PrivateServiceRoutingPicture.astro';
 import ProvidersConsolePicture from '@/components/infographics/ProvidersConsolePicture.astro';
@@ -60,9 +59,7 @@ import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SlackCardPicture from '@/components/infographics/SlackCardPicture.astro';
 import NewChannelPicture from '@/components/infographics/NewChannelPicture.astro';
 import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
-import SharedLayersPicture from '@/components/infographics/SharedLayersPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
-import SourceMapsPicture from '@/components/infographics/SourceMapsPicture.astro';
 import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
 import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
 import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
@@ -87,7 +84,6 @@ import DiffPicture from '@/components/infographics/DiffPicture.astro';
 import DirectivePhasesPicture from '@/components/infographics/DirectivePhasesPicture.astro';
 import EfsSharedPicture from '@/components/infographics/EfsSharedPicture.astro';
 import EscapeHatchesPicture from '@/components/infographics/EscapeHatchesPicture.astro';
-import GuardrailCheckPicture from '@/components/infographics/GuardrailCheckPicture.astro';
 import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
 import HttpRoutingPicture from '@/components/infographics/HttpRoutingPicture.astro';
 import KafkaNetworkPicture from '@/components/infographics/KafkaNetworkPicture.astro';
@@ -133,13 +129,9 @@ import KitParts from './_KitParts.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
-import LocalDatabasesPicture from '@/components/infographics/LocalDatabasesPicture.astro';
 import LogForwardingPicture from '@/components/infographics/LogForwardingPicture.astro';
 import LogsPicture from '@/components/infographics/LogsPicture.astro';
-import McpConfirmPicture from '@/components/infographics/McpConfirmPicture.astro';
-import McpToolsPicture from '@/components/infographics/McpToolsPicture.astro';
 import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
-import PublicUrlModesPicture from '@/components/infographics/PublicUrlModesPicture.astro';
 import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
 import SleepDayPicture from '@/components/infographics/SleepDayPicture.astro';
 import SleepingStagesPicture from '@/components/infographics/SleepingStagesPicture.astro';
@@ -216,15 +208,9 @@ const sections = [
   ['audit-log', 'Audit log sources'],
   ['security-scan', 'Security scanning'],
   ['flexible-fee', 'Flexible fee'],
-  ['packaging-map', 'Packaging types'],
-  ['flow-lambda-buildpack', 'Buildpack for Lambda'],
-  ['flow-custom-artifact', 'Custom artifact'],
-  ['flow-container-buildpack', 'Buildpack for containers'],
-  ['flow-container-js-bundle', 'JS bundle for containers'],
-  ['flow-prebuilt-image', 'Prebuilt image'],
   ['docker-layers', 'Docker layer caching'],
-  ['shared-layers', 'Shared Lambda layers'],
-  ['source-maps', 'Source maps'],
+  ['image-size', 'Image size and uploads'],
+  ['function-builds', 'Packaging many functions'],
   ['obs-incident-signals', 'Signals into one incident'],
   ['obs-alarm-routes', 'Where an alarm goes'],
   ['obs-alarms-list', 'Alarms page'],
@@ -239,7 +225,8 @@ const sections = [
   ['obs-errors', 'Error tracking pipeline'],
   ['obs-incident-ai', 'AI on an incident'],
   ['obs-log-forwarding', 'Log forwarding'],
-  ['cost-controls', 'Cost controls'],
+  ['stage-bill', 'What a monthly bill is made of'],
+  ['tip-savings', 'What each change saves'],
   ['aws-spend', 'AWS spend'],
   ['stage-costs', 'Costs of a stage'],
   ['budget-alert', 'Budget alert'],
@@ -248,14 +235,9 @@ const sections = [
   ['sleep-cost', 'Sleeping stage cost'],
   ['sleeping-stages', 'Sleeping stages tab'],
   ['billing-hours', 'Billed hours'],
-  ['public-url-modes', 'Public URL modes'],
   ['dev-box-tunnel', 'Dev box tunnel'],
   ['container-shell', 'Container shell'],
-  ['local-databases', 'Local databases'],
-  ['mcp-tools', 'MCP tools'],
-  ['mcp-confirm', 'MCP confirmation'],
   ['agent-setup', 'Setup by a coding agent'],
-  ['dev-agent', 'Dev agent mode'],
   ['config-expand', 'Config to CloudFormation'],
   ['connect-account', 'Connect an AWS account (Quickstart)'],
   ['stage-live', 'A stage after its first deploy'],
@@ -263,9 +245,7 @@ const sections = [
   ['resource-logs', 'Logs tab'],
   ['git-deploy', 'Git deployments'],
   ['guardrails', 'Guardrails'],
-  ['no-account', 'Without a Stacktape account'],
   ['guardrail-rules', 'Guardrails in the Console'],
-  ['guardrail-check', 'A guardrail stops a deploy'],
   ['directive-phases', 'When directives resolve'],
   ['deploy-lifecycle', 'The order of a deploy'],
   ['release-command', 'A release command'],
@@ -581,41 +561,18 @@ const stackOnPhone = {
   <p>{before}</p>
   <FlexibleFeePicture />
   <p>{after}</p>
-  <h2 id="packaging-map">Packaging types</h2>
-  <p>{before}</p>
-  <PackagingMapPicture />
-  <p>{after}</p>
-  <h2 id="flow-lambda-buildpack">Buildpack for Lambda</h2>
-  <p>{before}</p>
-  <PackagingFlowPicture type="lambda-buildpack" />
-  <p>{after}</p>
-  <h2 id="flow-custom-artifact">Custom artifact</h2>
-  <p>{before}</p>
-  <PackagingFlowPicture type="custom-artifact" />
-  <p>{after}</p>
-  <h2 id="flow-container-buildpack">Buildpack for containers</h2>
-  <p>{before}</p>
-  <PackagingFlowPicture type="container-buildpack" />
-  <p>{after}</p>
-  <h2 id="flow-container-js-bundle">JS bundle for containers</h2>
-  <p>{before}</p>
-  <PackagingFlowPicture type="container-js-bundle" />
-  <p>{after}</p>
-  <h2 id="flow-prebuilt-image">Prebuilt image</h2>
-  <p>{before}</p>
-  <PackagingFlowPicture type="prebuilt-image" />
-  <p>{after}</p>
   <h2 id="docker-layers">Docker layer caching</h2>
   <p>{before}</p>
   <DockerLayersPicture />
+
+  <h2 id="image-size">Image size and uploads</h2>
+
+  <ImageSizePicture />
+
+  <h2 id="function-builds">Packaging many functions</h2>
+
+  <FunctionBuildsPicture />
   <p>{after}</p>
-  <h2 id="shared-layers">Shared Lambda layers</h2>
-  <p>{before}</p>
-  <SharedLayersPicture />
-  <p>{after}</p>
-  <h2 id="source-maps">Source maps</h2>
-  <p>{before}</p>
-  <SourceMapsPicture />
   <h2 id="obs-incident-signals">Signals into one incident</h2>
   <p>{before}</p>
   <IncidentSignalsPicture />
@@ -674,10 +631,14 @@ const stackOnPhone = {
   <p>{before}</p>
   <LogForwardingPicture />
   <p>{after}</p>
-  <h2 id="cost-controls">Cost controls</h2>
-  <p>{before}</p>
-  <CostControlsPicture />
-  <p>{after}</p>
+  <h2 id="stage-bill">What a monthly bill is made of</h2>
+
+  <StageBillPicture />
+
+  <h2 id="tip-savings">What each change saves</h2>
+
+  <TipSavingsPicture />
+
   <h2 id="aws-spend">AWS spend</h2>
   <p>{before}</p>
   <AwsSpendPicture />
@@ -710,10 +671,6 @@ const stackOnPhone = {
   <p>{before}</p>
   <BillingHoursPicture />
   <p>{after}</p>
-  <h2 id="public-url-modes">Public URL modes</h2>
-  <p>{before}</p>
-  <PublicUrlModesPicture />
-  <p>{after}</p>
   <h2 id="dev-box-tunnel">Dev box tunnel</h2>
   <p>{before}</p>
   <DevBoxTunnelPicture />
@@ -722,25 +679,9 @@ const stackOnPhone = {
   <p>{before}</p>
   <ContainerShellPicture />
   <p>{after}</p>
-  <h2 id="local-databases">Local databases</h2>
-  <p>{before}</p>
-  <LocalDatabasesPicture />
-  <p>{after}</p>
-  <h2 id="mcp-tools">MCP tools</h2>
-  <p>{before}</p>
-  <McpToolsPicture />
-  <p>{after}</p>
-  <h2 id="mcp-confirm">MCP confirmation</h2>
-  <p>{before}</p>
-  <McpConfirmPicture />
-  <p>{after}</p>
   <h2 id="agent-setup">Setup by a coding agent</h2>
   <p>{before}</p>
   <AgentSetupPicture />
-  <p>{after}</p>
-  <h2 id="dev-agent">Dev agent mode</h2>
-  <p>{before}</p>
-  <DevAgentPicture />
   <p>{after}</p>
   <h2 id="config-expand">Config to CloudFormation</h2>
   <ConfigExpandPicture />
@@ -756,19 +697,9 @@ const stackOnPhone = {
   <GitDeployPicture />
   <h2 id="guardrails">Guardrails</h2>
   <GuardrailsPicture />
-  <h2 id="no-account">Without a Stacktape account</h2>
-  <NoAccountPicture />
   <h2 id="guardrail-rules">Guardrails in the Console</h2>
   <p>{before}</p>
-  <GuardrailRulesPicture section="overview" />
-  <GuardrailRulesPicture section="deployment" />
-  <GuardrailRulesPicture section="security" />
-  <GuardrailRulesPicture section="limits" />
-  <GuardrailRulesPicture section="databases" />
-  <p>{after}</p>
-  <h2 id="guardrail-check">A guardrail stops a deploy</h2>
-  <p>{before}</p>
-  <GuardrailCheckPicture />
+  <GuardrailRulesPicture />
   <p>{after}</p>
   <h2 id="directive-phases">When directives resolve</h2>
   <p>{before}</p>

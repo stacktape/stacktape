@@ -11,8 +11,6 @@ seoDescription: 'Build container images from a JavaScript or TypeScript entry fi
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-<PackagingFlowPicture type="container-js-bundle" />
-
 ## When to use
 
 - **Use `js-bundle`** for single-entry Node.js, Bun, or Deno services (Express, Hono, Fastify, NestJS, workers).
@@ -62,6 +60,10 @@ export default defineConfig(() => {
 1. Stacktape bundles `entryfilePath` and its imports into one minified file with source maps.
 2. Packages with native binaries (or listed in `dependenciesToExcludeFromBundle`) are installed inside Docker.
 3. The bundle and external packages are placed in a minimal runtime image (Node.js on Alpine by default) and pushed to a managed ECR repository. Unchanged inputs reuse the cached image.
+
+The image holds one bundled file instead of the whole `node_modules`, so it is small and a changed dependency uploads little. Only a code edit pushes more than a layered Dockerfile does, because the bundle is one file:
+
+<ImageSizePicture />
 
 Minimal-image details:
 

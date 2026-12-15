@@ -13,8 +13,6 @@ Stacktape [dev mode](/local-development/dev-mode-overview) can run a local HTTP 
 Agent mode is in active development. Call `GET /` on the running server to see live endpoints, as some details may change between releases.
 </Warning>
 
-<DevAgentPicture />
-
 If your AI tool supports MCP, use the [MCP server](/using-with-ai/mcp-server-setup) (`stacktape_dev` wraps these endpoints and handles tokens automatically). Use this HTTP API directly from scripts or non-MCP clients.
 
 ## When to use
@@ -527,14 +525,29 @@ Supported services include `lambda`, `dynamodb`, `s3`, `logs`, `cloudformation`,
 
 ## Typical AI agent workflow
 
-<FlowDiagram steps={[
-  { title: "Write config", description: "AI writes or edits stacktape.ts based on your requirements" },
-  { title: "Start agent mode", description: "AI runs stacktape dev --agent to boot workloads and databases" },
-  { title: "Write application code", description: "AI implements handlers, services, and frontend code" },
-  { title: "Rebuild and test", description: "AI calls POST /rebuild/{name}, checks status, reads logs, queries databases" },
-  { title: "Fix and iterate", description: "AI reads error logs, fixes code, rebuilds — repeating until everything works" },
-  { title: "Deploy", description: "Once working locally, AI deploys to AWS with stacktape deploy" }
-]} />
+The assistant changes one function, rebuilds only that one, and checks the result in the logs and the database:
+
+<Sequence
+  label="A loop in agent mode. The coding agent posts to /rebuild/api on the dev agent at 127.0.0.1:9900, which uploads the new code to the api function. The agent calls POST /notes on api and gets a 500. It asks the dev agent for GET /logs, reads the error and fixes src/handler.ts. After a second rebuild, POST /notes answers 201, and POST /dynamodb/notesTable/scan shows the stored note."
+  actors={[
+    { id: 'agent', name: 'Coding agent', type: 'code' },
+    { id: 'dev', name: 'Agent mode', type: 'api', detail: '127.0.0.1:9900' },
+    { id: 'api', name: 'api', type: 'function', mono: true },
+    { id: 'table', name: 'notesTable', type: 'dynamo-db-table', mono: true }
+  ]}
+  messages={[
+    { from: 'agent', to: 'dev', text: 'POST /rebuild/api', mono: true },
+    { from: 'dev', to: 'api', text: 'Uploads the new code' },
+    { from: 'agent', to: 'api', text: 'POST /notes', mono: true },
+    { from: 'api', to: 'agent', text: '500', mono: true, tone: 'bad' },
+    { from: 'agent', to: 'dev', text: 'GET /logs', mono: true, detail: 'Finds the error', tone: 'on' },
+    { pause: 'Fixes src/handler.ts and rebuilds' },
+    { from: 'agent', to: 'api', text: 'POST /notes', mono: true },
+    { from: 'api', to: 'table', text: 'Stores the note' },
+    { from: 'api', to: 'agent', text: '201', mono: true, tone: 'reply' },
+    { from: 'agent', to: 'dev', text: 'POST /dynamodb/…/scan', mono: true, detail: 'Is the note there?' }
+  ]}
+/>
 
 ### Example session
 

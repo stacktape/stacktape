@@ -19,8 +19,6 @@ Deployment guardrails restrict where and how your team deploys: allowed stages, 
 
 Every rule on this page except **Stage restriction** can be scoped under **Applies to** for **Production stages** or **Every stage**. See [Guardrails overview](/guardrails/overview) for all 18 rules and Console permissions.
 
-<GuardrailRulesPicture section="deployment" />
-
 ## Stage restriction
 
 **Stage restriction** (`stage-restriction`) allows only exact stage names listed in **Allowed stages** (for example, `production`, `staging`, `dev`). Any other stage name stops before deployment, preventing accidental typos like `prod` vs `prd` from creating orphaned stacks. Because this rule names the allowed stages itself, it always applies to every stage.

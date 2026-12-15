@@ -301,7 +301,25 @@ Every CLI command is classified into a safety level:
 | `destructive` | Requires direct user confirmation through the client's confirmation form | [`delete`](/cli/delete), [`secret delete`](/cli/secret-delete) |
 | `interactive` | Rejected; run in your terminal | [`login`](/cli/login), [`dev`](/cli/dev) (use `stacktape_dev`), `bastion shell` |
 
-<McpConfirmPicture />
+The agent can't confirm a destructive command for you. The server asks you directly, in a form your client shows:
+
+<Sequence
+  label="A coding agent asks the Stacktape MCP server to delete acme-shop staging. The server does not run it: it asks you, in a form that names the exact command, the target and the project folder. You confirm within 2 minutes, the server deletes the stage once, and the agent gets the result. If you decline, do not answer, or your client has no forms, nothing runs."
+  actors={[
+    { id: 'you', name: 'You', type: 'user', detail: 'In your MCP client' },
+    { id: 'agent', name: 'Coding agent', type: 'code' },
+    { id: 'mcp', name: 'Stacktape MCP', type: 'api' },
+    { id: 'aws', name: 'Your AWS account', type: 'internet' }
+  ]}
+  messages={[
+    { from: 'agent', to: 'mcp', text: 'delete', mono: true, detail: 'acme-shop, staging' },
+    { from: 'mcp', to: 'you', text: 'Delete acme-shop staging?', detail: 'The exact command, target and folder', tone: 'on' },
+    { from: 'you', to: 'mcp', text: 'You confirm', detail: 'Within 2 minutes' },
+    { from: 'mcp', to: 'aws', text: 'Deletes it, once' },
+    { from: 'mcp', to: 'agent', text: 'Result', tone: 'reply' }
+  ]}
+  note="If you decline, don't answer, or your client has no forms, nothing runs."
+/>
 
 - **Human confirmation for deletes:** destructive commands trigger a short-lived, single-use confirmation form bound to the exact command, arguments, and project directory. If declined, expired, or unsupported by your client, the server refuses execution and tells the assistant to ask you to run the command in your terminal.
 - **Read-only diagnostics:** diagnostic query commands reject write statements (`query sql` allows only `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE`, `EXPLAIN`; `aws call` uses the [reviewed read-only allowlist](/cli/aws-call#safety-model)). Returned application data can still be sensitive, so be mindful when querying production.

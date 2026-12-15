@@ -1,5 +1,5 @@
 import { textWidth } from './measure';
-import { type Box, LABEL, type Layout, type LayoutInput, reachOf, sizeOf, SOLID, STEP } from './shape';
+import { BACK, type Box, LABEL, type Layout, type LayoutInput, reachOf, sizeOf, SOLID, STEP } from './shape';
 import type { Link, Node, Zone } from './types';
 
 /*
@@ -60,8 +60,10 @@ const inOrderOfLinks = (items: Item[], links: Link[]): Item[] => {
 
 /** Links that share an end and look the same run in one lane: many triggers of one function, one queue of two tables. */
 const laneKeys = (links: Link[]) => {
-  const into = (id: string) => links.filter(({ to }) => to === id).length;
-  return links.map(({ from, to, tone, dashed }) => `${into(to) > 1 ? `to-${to}` : `from-${from}`}-${tone}-${dashed}`);
+  const into = (id: string) => links.filter(({ to, back }) => to === id && !back).length;
+  return links.map(({ from, to, tone, dashed, back }) =>
+    back ? `back-${from}-${to}` : `${into(to) > 1 ? `to-${to}` : `from-${from}`}-${tone}-${dashed}`
+  );
 };
 
 /** How many zones stand inside each other, at most. */
@@ -166,7 +168,8 @@ export const layoutRail = ({ nodes, zones, links }: LayoutInput): Layout => {
   };
   layout.links = links.map((link, index) => {
     const lane = groups.find(({ key }) => key === keys[index])!.lane;
-    const [from, to] = [middleOf(link.from), middleOf(link.to)];
+    const down = link.back ? BACK.row : 0;
+    const [from, to] = [middleOf(link.from), middleOf(link.to)].map(({ x, y }) => ({ x, y: y + down }));
     const x = solidX - 4 - (lane + 1) * LANE + LANE / 2;
     const turn = to.y > from.y ? BEND : -BEND;
     const path = `M ${from.x} ${from.y} L ${x + BEND} ${from.y} Q ${x} ${from.y} ${x} ${from.y + turn} L ${x} ${to.y - turn} Q ${x} ${to.y} ${x + BEND} ${to.y} L ${to.x} ${to.y}`;

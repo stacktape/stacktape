@@ -11,8 +11,6 @@ The Stacktape CLI is open source under the [MIT license](https://github.com/stac
 
 When the CLI has no login session (no [`stacktape login`](/cli/login) and no `STACKTAPE_API_KEY`), stack commands run directly against AWS and never call the Stacktape API. Your infrastructure is identical to signed-in mode: the same config produces the same CloudFormation stack, deployment bucket, and AWS resources.
 
-<NoAccountPicture />
-
 ## Deploy without an account
 
 Configure [local AWS credentials](/without-an-account/aws-credentials) (SSO, `~/.aws` profile, or environment variables) and deploy with `--profile`:

@@ -146,9 +146,7 @@ For Standard log groups, a terminal prints up to `100` events from the last hour
 
 Deployed dev functions reach your [local Docker databases](/local-development/local-databases) through the **dev box**, using the same `STP_*` variables from `connectTo` or `$ResourceParam`.
 
-<DevBoxTunnelPicture />
-
-Key details and limits:
+The [picture in the dev mode overview](/local-development/dev-mode-overview) shows the whole path. Key details and limits:
 
 - **Trust boundary:** nothing is exposed on the internet, and relay ports admit only dev functions. Every dev function in the same AWS account's dev network can reach every developer's relay ports, and local DB passwords appear in the dev Lambda environment. Use separate AWS accounts if developers must not reach each other's local databases.
 - **Reconnect window:** a relay port stays open for 2 minutes after a session ends, and incoming connections wait up to 30 seconds for a restarting session before closing.
@@ -169,7 +167,11 @@ The first `stacktape dev` that needs it creates one shared **dev network** per A
 
 ### Several developers
 
-Each developer uses their own stage and gets dedicated relay ports. Only one session can hold a stage at a time; a second start refuses and names the current holder (user, host, directory). Re-run with [`--take-over`](/cli/dev#--take-over) to move the stage's ports to your session and stop the previous one.
+Each developer uses their own stage, and the dev box gives every stage its own relay ports:
+
+<DevBoxTunnelPicture />
+
+Only one session can hold a stage at a time; a second start refuses and names the current holder (user, host, directory). Re-run with [`--take-over`](/cli/dev#--take-over) to move the stage's ports to your session and stop the previous one.
 
 ### AWS permissions
 

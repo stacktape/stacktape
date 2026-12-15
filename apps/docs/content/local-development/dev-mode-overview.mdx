@@ -107,8 +107,6 @@ Private services, worker services, and multi-container workloads can't use `--pu
 - **Offline when stopped:** stopping dev mode (`Ctrl+C` or `stacktape dev stop`) or starting without `--public` takes the URL offline immediately; visitors see an offline page, and dev mode never forwards traffic to unrelated local ports.
 - **Single holder:** one session serves a public URL at a time. Pass `--take-over` to move it to your session (stopping the previous session). After a crash, wait up to ~1 minute for the old hold to expire.
 
-<PublicUrlModesPicture />
-
 | | `--public` (default HTTP) | `--public` with `--websockets` |
 |---|---|---|
 | **WebSockets & remote HMR** | No (reload manually over public URL; `localhost` HMR still works) | Yes |

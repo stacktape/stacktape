@@ -137,6 +137,16 @@
   font-weight: 650;
 }
 
+/* A choice typed in the config, with no resource to draw beside it. */
+.pick__choice--mono :is(a, b) {
+  font-family: var(--brand-font-mono);
+  font-weight: 600;
+}
+
+.pick__choice:not(:has(svg)) {
+  padding-inline-start: 0.875rem;
+}
+
 .pick__last .pick__choice {
   grid-column: 1;
 }
@@ -147,7 +157,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .pick__choice {
+  .pick__choice:has(svg) {
     padding-inline-start: 0.5rem;
   }
 

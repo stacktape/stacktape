@@ -11,8 +11,6 @@ seoDescription: 'Deploy a pre-built Lambda zip, directory, or binary with Stackt
 
 Use `custom-artifact` when your CI pipeline already builds the deployment zip or uses custom tooling. If you want Stacktape to build from source, use [`js-bundle`](/packaging/function/js-bundle) (JS/TS) or [`buildpack`](/packaging/function/buildpack) (Python, Java, Go, Ruby, .NET, Rust).
 
-<PackagingFlowPicture type="custom-artifact" />
-
 ## Basic example
 
 Set `packagePath` and `handler` in packaging, and `runtime` on the `LambdaFunction` (Stacktape does not infer them from the artifact):

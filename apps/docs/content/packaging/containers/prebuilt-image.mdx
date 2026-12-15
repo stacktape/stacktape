@@ -11,8 +11,6 @@ seoDescription: 'Deploy existing container images from Docker Hub, Amazon ECR, G
 
 Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime) (AgentCore uses only `image`; set its startup command inside the image).
 
-<PackagingFlowPicture type="prebuilt-image" />
-
 If you want Stacktape to build from source on every deploy, use [`js-bundle`](/packaging/containers/js-bundle), [`buildpack`](/packaging/containers/buildpack), or [`dockerfile`](/packaging/containers/dockerfile). Pushing a new image to the same mutable tag will not trigger a rollout by itself; change the tag or digest in your config to roll out a new version.
 
 ## Basic example

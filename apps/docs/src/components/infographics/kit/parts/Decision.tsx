@@ -1,10 +1,13 @@
 import { ResourceSolid } from '@stacktape/ui-react/isometric-diagram/resource-solid';
+import clsx from 'clsx';
 import { drawingId } from '../id';
 
 export type Choice = {
   name: string;
-  /** A resource type, drawn beside the name. */
-  type: string;
+  /** A resource type, drawn beside the name. Leave it out when the choices are not resources. */
+  type?: string;
+  /** The name is a value typed in the config. */
+  mono?: boolean;
   /** One short reason or fact. */
   detail?: string;
   href?: string;
@@ -26,8 +29,8 @@ export type DecisionProps = {
 };
 
 const Pick = ({ choice, id }: { choice: Choice; id: string }) => (
-  <div className="pick__choice">
-    <ResourceSolid id={id} resourceType={choice.type} size={56} />
+  <div className={clsx('pick__choice', choice.mono && 'pick__choice--mono')}>
+    {choice.type && <ResourceSolid id={id} resourceType={choice.type} size={56} />}
     <p>
       {choice.href ? <a href={choice.href}>{choice.name}</a> : <b>{choice.name}</b>}
       {choice.detail && <small>{choice.detail}</small>}
