@@ -1,0 +1,36 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { dollars, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * When paying for each command costs more than a node that runs all month: Upstash's pay-as-you-go price against the
+ * smallest ElastiCache node Stacktape creates, a cache.t4g.micro with Valkey.
+ */
+const perMillion = PRICES.upstashCommand * 1_000_000;
+const node = PRICES.valkeyT4gMicroHour * HOURS_A_MONTH;
+const crossing = node / perMillion;
+const end = 12;
+---
+
+<LineChart
+  label={`What a cache costs a month as its commands grow. Upstash costs ${dollars(perMillion)} per million commands: ${dollars(perMillion * 2)} for 2 million and ${dollars(perMillion * end)} for ${end} million. A cache.t4g.micro node costs ${dollars(node)} at any number. They cost the same at about ${Math.round(crossing)} million commands a month.`}
+  title={`Upstash costs less under ${Math.round(crossing)} million commands a month`}
+  meta="One cache a month"
+  unit="$"
+  x={{
+    to: end,
+    title: 'Commands a month',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 4, label: '4 million' },
+      { at: 8, label: '8 million' },
+      { at: end, label: '12 million' }
+    ]
+  }}
+  marks={[{ at: crossing, label: `About ${Math.round((crossing * 1_000_000) / (HOURS_A_MONTH * 3600))} a second` }]}
+  series={[
+    { name: 'Upstash', points: [[0, 0], [end, perMillion * end]], text: `${dollars(perMillion * end)} a month` },
+    { name: 'ElastiCache node', points: [[0, node], [end, node]], text: `${dollars(node)} a month`, color: 'grey' }
+  ]}
+  source={`Upstash pay-as-you-go, $0.20 per 100,000 commands, without storage. Node: one cache.t4g.micro with Valkey. ${PRICE_SOURCE}`}
+/>

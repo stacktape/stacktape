@@ -114,7 +114,9 @@ export default defineConfig(() => {
 
 ### On-demand mode
 
-Default when `provisionedThroughput` is omitted (`PAY_PER_REQUEST`). Start here and switch to provisioned only once traffic is steady.
+Default when `provisionedThroughput` is omitted (`PAY_PER_REQUEST`). Start here and switch to provisioned only once traffic is steady: a provisioned unit bills every hour, so it costs less only when the table uses more than about 29% of what you provision.
+
+<DynamoCapacityCostPicture />
 
 ### Provisioned mode
 

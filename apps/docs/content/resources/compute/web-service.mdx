@@ -11,7 +11,7 @@ By default, a `WebService` runs an always-on ECS container behind a public HTTPS
 
 <span id="pricing" />
 
-The [basic example](#basic-example) (0.5 vCPU, 1 GB, one task) costs about $21/month in `us-east-1`, plus API requests. Fargate bills for every running task: in `us-east-1`, compute is about $7.29/month per 0.25 vCPU and $1.60/month per 512 MB of memory, plus about $3.60/month for the public IPv4 address on each task in a public subnet. HTTP API Gateway costs about $1/million requests; Application Load Balancer starts at about $23/month (including its two public IPv4 addresses) plus usage.
+The [basic example](#basic-example) (0.5 vCPU, 1 GB, one task) costs about $21/month in `us-east-1`, plus API requests. Fargate bills for every running task: in `us-east-1`, compute is about $7.29/month per 0.25 vCPU and $1.60/month per 512 MB of memory, plus about $3.60/month for the public IPv4 address on each task in a public subnet. HTTP API Gateway costs about $1/million requests; Application Load Balancer starts at about $27/month (including its three public IPv4 addresses) plus usage.
 
 ## When to use
 
@@ -102,12 +102,12 @@ A web service supports three load balancing modes via `loadBalancing`: `http-api
 | Mode | Best for | Cost and tradeoff |
 |------|----------|-------------------|
 | `http-api-gateway` (default) | Most HTTP APIs and web apps | Pay-per-request (about $1/million requests); supports `cors`, but has no load-balancer health check |
-| `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $23/month plus usage. It can cost less than HTTP API Gateway at high request volume |
+| `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $27/month plus usage. It can cost less than HTTP API Gateway at high request volume |
 | `network-load-balancer` | Raw TCP or TLS protocols such as MQTT, game servers, or custom protocols | Requires explicit `ports`; does not support `cdn`, top-level `useFirewall`, `cors`, or gradual deployments |
 
-An HTTP API bills each request, a load balancer mostly its hours. In `eu-west-1` they cost the same at about 25 million requests a month:
+An HTTP API bills each request, a load balancer mostly its hours. In `eu-west-1` they cost the same at about 28 million requests a month:
 
-<WebServiceGatewayCostPicture />
+<HttpApiCostPicture />
 
 Switch to `application-load-balancer` when you need WebSockets, [gradual deployments](/deployment-and-lifecycle/gradual-deployments), or a regional [web application firewall](/resources/security/web-application-firewall) via `useFirewall`. ALB health checks default to path `/`, interval `5` seconds, and timeout `4` seconds. Override them in `WebServiceAlbLoadBalancing`. When deploying without the Console, set `customDomains` on ALB mode and on NLB mode with a `TLS` listener, or the deploy stops with `CONFIG_NEEDS_CONSOLE` (default `*.stacktape-app.com` domains require the Console). If you also enable a CDN on an ALB without the Console, set `cdn.customDomains` too.
 

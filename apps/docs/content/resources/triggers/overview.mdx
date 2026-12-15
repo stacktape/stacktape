@@ -38,7 +38,50 @@ WebSocket routes invoke Lambda on `$connect`, `$disconnect`, and message routes.
 
 **Push** sources invoke your target when an event happens. **Poll** sources use an AWS Lambda event-source mapping that polls the source and invokes your function with batches of records.
 
-<TriggerDeliveryPicture />
+Four events in the same five seconds start four invocations from a push source, and one from a poll source that waits for a batch:
+
+<Timeline
+  label="Four events arrive within four seconds. A push source such as S3 or SNS invokes the function once for each event, at once. A queue with maxBatchWindowSeconds 5 collects them for five seconds and invokes the function once, with all four."
+  title="The same four events, delivered two ways"
+  meta="Seconds, an example"
+  scale={8}
+  rows={[
+    {
+      label: 'Events',
+      spans: [
+        { from: 0.4, to: 0.5, tone: 'event' },
+        { from: 1.6, to: 1.7, tone: 'event' },
+        { from: 2.8, to: 2.9, tone: 'event' },
+        { from: 4, to: 4.1, tone: 'event' }
+      ]
+    },
+    {
+      label: 'Push',
+      detail: 'S3, SNS, schedule',
+      spans: [
+        { from: 0.5, to: 1.5, text: '1 event' },
+        { from: 1.7, to: 2.7, text: '1 event' },
+        { from: 2.9, to: 3.9, text: '1 event' },
+        { from: 4.1, to: 5.1, text: '1 event' }
+      ]
+    },
+    {
+      label: 'Poll',
+      detail: 'SQS, 5-second window',
+      spans: [
+        { from: 0.5, to: 5.5, text: 'Collects a batch', tone: 'wait' },
+        { from: 5.5, to: 7.2, text: '4 events' }
+      ]
+    }
+  ]}
+  ticks={[
+    { at: 0, label: '0 s' },
+    { at: 2, label: '2 s' },
+    { at: 4, label: '4 s' },
+    { at: 6, label: '6 s' },
+    { at: 8, label: '8 s' }
+  ]}
+/>
 
 | Trigger | Type value | Delivery | Dedicated page |
 |---------|-----------|----------|----------------|

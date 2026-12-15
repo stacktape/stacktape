@@ -23,7 +23,7 @@ const total = database + containers + loadBalancerMonth + perUse;
   parts={[
     { name: 'Database', value: database, text: dollars(database), detail: 't4g.medium with a standby, 50 GB' },
     { name: 'Containers', value: containers, text: dollars(containers), detail: '2 tasks, 1 vCPU and 2 GB' },
-    { name: 'Load balancer', value: loadBalancerMonth, text: dollars(loadBalancerMonth), detail: 'With 2 public addresses' },
+    { name: 'Load balancer', value: loadBalancerMonth, text: dollars(loadBalancerMonth), detail: 'With 3 public addresses' },
     { name: 'Billed by use', value: perUse, text: dollars(perUse), detail: '1M function calls, 10 GB logs', rest: true }
   ]}
   source={PRICE_SOURCE}

@@ -1,8 +1,7 @@
 /*
- * The AWS list prices the cost charts count with, in dollars: eu-west-1, from AWS's price files on 1 December 2026, as
- * `packages/cost/src/__fixtures__/snapshot.ts` records them. The load balancer's capacity units and the HTTP API's
- * requests are not in that file; they are from the same price files (`AWSELB`, `AmazonApiGateway`), read on
- * 15 December 2026. A month is 30 days, as in the docs' monthly prices.
+ * The AWS list prices the cost charts count with, in dollars: eu-west-1, from AWS's price files in December 2026, as
+ * `packages/cost/src/__fixtures__/snapshot.ts` and the catalog the CLI ships (`@stacktape/pricing/bundled`) record them.
+ * A month is 30 days, as in the docs' monthly prices.
  */
 export const HOURS_A_MONTH = 720;
 
@@ -24,15 +23,24 @@ export const PRICES = {
   auroraAcuHour: 0.14,
   natGatewayHour: 0.048,
   t4gNanoHour: 0.0046,
-  logIngestionGb: 0.57
+  logIngestionGb: 0.57,
+  dynamoWrite: 0.000000705,
+  dynamoWriteUnitHour: 0.000735,
+  valkeyServerlessGbHour: 0.094,
+  valkeyT4gMicroHour: 0.0136,
+  valkeyT4gSmallHour: 0.0272,
+  upstashCommand: 0.000002
 };
 
 /** One Fargate task that runs all month, with its public address. */
 export const fargateTaskMonth = ({ cpu, memoryGb }: { cpu: number; memoryGb: number }) =>
   (cpu * PRICES.fargateCpuHour + memoryGb * PRICES.fargateGbHour + PRICES.publicIpHour) * HOURS_A_MONTH;
 
-/** An application load balancer without traffic: its hours and a public address in each of its two zones. */
-export const loadBalancerMonth = (PRICES.loadBalancerHour + 2 * PRICES.publicIpHour) * HOURS_A_MONTH;
+/**
+ * An application load balancer without traffic: its hours and a public address in each of its three zones
+ * (`LOAD_BALANCER_ZONES` in `packages/pricing/src/internal/estimate.ts`).
+ */
+export const loadBalancerMonth = (PRICES.loadBalancerHour + 3 * PRICES.publicIpHour) * HOURS_A_MONTH;
 
 export const dollars = (amount: number) => `$${Math.round(amount)}`;
 

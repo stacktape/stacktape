@@ -243,8 +243,6 @@ export default defineConfig(() => {
 | `non-current-version-class-transition` | Move old versions to a cheaper `storageClass` (requires versioning) |
 | `abort-incomplete-multipart-upload` | Clean up failed multipart uploads after `daysAfterInitiation` |
 
-<S3LifecyclePicture />
-
 <CodeBlock
   intellisense
   tabs={[
@@ -286,6 +284,39 @@ export default defineConfig(() => {
 });
 // [!code focus-end]`
     }
+  ]}
+/>
+
+With these rules, a log file is in cheaper storage from day 30 and gone after a year, while other files stay as they are:
+
+<Timeline
+  label="What the rules do to three files uploaded on day 0. A file in logs/ is in the STANDARD class for 30 days, then in STANDARD_IA, and is deleted on day 365. A file in images/ stays in STANDARD. An upload that never finished is deleted on day 7."
+  title="Days after the upload"
+  scale={420}
+  rows={[
+    {
+      label: 'logs/app.log',
+      mono: true,
+      spans: [
+        { from: 0, to: 30, tone: 'off' },
+        { from: 30, to: 365, text: 'STANDARD_IA' }
+      ]
+    },
+    {
+      label: 'images/logo.png',
+      mono: true,
+      spans: [{ from: 0, to: 420, text: 'STANDARD', tone: 'off' }]
+    },
+    {
+      label: 'Unfinished upload',
+      spans: [{ from: 0, to: 7, text: 'Deleted on day 7', tone: 'wait' }]
+    }
+  ]}
+  marks={[{ at: 365, label: 'Deleted', tone: 'quiet' }]}
+  ticks={[
+    { at: 30, label: '30' },
+    { at: 180, label: '180' },
+    { at: 365, label: '365' }
   ]}
 />
 

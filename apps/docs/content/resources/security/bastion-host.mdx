@@ -9,9 +9,28 @@ seoDescription: 'Deploy a keyless EC2 bastion host in Stacktape to open a shell 
 
 A Stacktape bastion host is an Amazon Linux 2023 EC2 instance inside an Auto Scaling group for keyless access to private VPC resources such as [relational databases](/resources/databases/relational-database), [Redis caches](/resources/databases/redis), and [OpenSearch domains](/resources/databases/opensearch). Connections run over AWS Systems Manager, so there are no SSH keys to manage.
 
-**Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
+<Architecture
+  label="Your laptop opens a tunnel to AWS Systems Manager, and the bastion in a public subnet of your VPC opened its own connection to Systems Manager from the inside. From the bastion, the tunnel reaches mainDb and the cache, which accept no connections from the internet. The bastion has no open inbound port."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'vpc', in: 'aws', kind: 'vpc', name: 'VPC' }
+  ]}
+  nodes={[
+    { id: 'laptop', type: 'computer', name: 'Your laptop', detail: 'localhost:5432' },
+    { id: 'ssm', in: 'aws', type: 'api', name: 'Systems Manager', detail: 'Checks IAM access' },
+    { id: 'bastion', in: 'vpc', type: 'bastion', name: 'bastion', mono: true, detail: 'No open port', on: true },
+    { id: 'db', in: 'vpc', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'cache', in: 'vpc', type: 'redis-cluster', name: 'cache', mono: true }
+  ]}
+  links={[
+    { from: 'laptop', to: 'ssm', label: 'HTTPS' },
+    { from: 'ssm', to: 'bastion', label: 'Tunnel' },
+    { from: 'bastion', to: 'db', label: '5432' },
+    { from: 'bastion', to: 'cache', label: '6379' }
+  ]}
+/>
 
-<BastionTunnelPicture />
+**Pricing:** About $7.50/month for the default `t3.micro` instance (varies by region), plus storage, public IPv4, logs, and data transfer.
 
 ## When to use
 

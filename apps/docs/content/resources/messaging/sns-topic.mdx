@@ -9,7 +9,24 @@ seoDescription: 'Deploy Amazon SNS topics with Stacktape. Standard and FIFO pub/
 
 Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic delivers a copy to every matching subscriber, including [Lambda functions](/resources/compute/lambda-function), [SQS queues](/resources/messaging/sqs-queue), email, SMS, or HTTP endpoints.
 
-<TopicFanOutPicture kind="sns" />
+<Architecture
+  label="The function checkout publishes one message to the SNS topic orderEvents, with the attribute orderType set to standard. The topic sends a copy to the function sendReceipt and a copy to the queue shipments, where a worker service takes it when it is ready. The function vipOrders has a filterPolicy for premium orders, so it gets nothing."
+  nodes={[
+    { id: 'checkout', type: 'function', name: 'checkout', mono: true, detail: 'Publishes once' },
+    { id: 'topic', type: 'sns-topic', name: 'orderEvents', mono: true, detail: 'SNS topic', on: true },
+    { id: 'receipt', type: 'function', name: 'sendReceipt', mono: true, detail: 'Runs at once' },
+    { id: 'queue', type: 'sqs-queue', name: 'shipments', mono: true, detail: 'SQS queue' },
+    { id: 'vip', type: 'function', name: 'vipOrders', mono: true, detail: 'Not invoked' },
+    { id: 'worker', type: 'worker-service', name: 'shipper', mono: true, detail: 'At its own pace' }
+  ]}
+  links={[
+    { from: 'checkout', to: 'topic', label: 'orderType: standard' },
+    { from: 'topic', to: 'receipt', label: 'Copy' },
+    { from: 'topic', to: 'queue', label: 'Copy' },
+    { from: 'topic', to: 'vip', label: 'Only premium', tone: 'quiet', dashed: true },
+    { from: 'queue', to: 'worker' }
+  ]}
+/>
 
 [SNS pricing](https://aws.amazon.com/sns/pricing/) has no monthly base fee; you pay per request and delivery protocol (SMS and email carry separate charges).
 
@@ -25,6 +42,8 @@ Creates an Amazon SNS pub/sub topic. Publish a message once and a standard topic
 - **Replayable history**: standard SNS topics don't retain messages. Use a [Kinesis stream](/resources/messaging/kinesis-stream).
 - **Nested JSON payload filtering**: use an [EventBridge event bus](/resources/messaging/event-bus) when message-attribute filters aren't enough.
 - **Request-response**: SNS is one-way. Call the service directly or use an [HTTP API Gateway](/resources/networking/http-api-gateway).
+
+[Queue, topic, bus or stream](/resources/messaging/sqs-queue#queue-topic-bus-or-stream) compares the four.
 
 ## Basic example
 

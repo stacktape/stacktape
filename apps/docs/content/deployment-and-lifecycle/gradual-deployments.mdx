@@ -118,7 +118,7 @@ export default defineConfig(() => {
 [Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support five CodeDeploy blue/green strategies.
 
 <Warning>
-Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
+Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$29/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
 </Warning>
 
 | Strategy | Behavior |
@@ -252,7 +252,7 @@ Hook functions (`beforeAllowTrafficFunction` and `afterTrafficShiftFunction`) mu
 
 ## Deploy time, cost, and comparison
 
-Updating a workload with traffic shifting goes through CloudFormation (unchanged or non-shifting workloads still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments)). CodeDeploy adds no AWS fee itself; container costs come from the ALB (~$18/month plus LCU usage) and running old and new tasks simultaneously during the rollout.
+Updating a workload with traffic shifting goes through CloudFormation (unchanged or non-shifting workloads still qualify for [fast deploy](/deployment-and-lifecycle/deploying-stacks#fast-deployments)). CodeDeploy adds no AWS fee itself; container costs come from the ALB (~$29/month plus LCU usage) and running old and new tasks simultaneously during the rollout.
 
 | Aspect | Lambda functions | Web services / multi-container workloads |
 |--------|-----------------|------------------------------------------|

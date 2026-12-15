@@ -11,7 +11,29 @@ Creates a managed, pay-per-use AWS WebSocket API backed by Lambda functions. Def
 
 The default route selection expression is `$request.body.action`, so sending `{ "action": "sendMessage", "text": "hello" }` invokes the function owning `sendMessage`.
 
-<WebSocketPushPicture />
+A function can't hold the open connection, so the gateway does, and your functions keep a list of who is connected:
+
+<Sequence
+  label="Two browsers are connected to the WebSocket API realtime, and $connect stored the ID of each connection in a DynamoDB table. Browser A sends a sendMessage action. The gateway invokes the function messages, which reads the connection IDs from the table and calls PostToConnection, and the gateway pushes the text to browser B."
+  actors={[
+    { id: 'a', name: 'Browser A', type: 'computer' },
+    { id: 'gateway', name: 'realtime', mono: true, type: 'websocket-api-gateway' },
+    { id: 'fn', name: 'messages', mono: true, type: 'function' },
+    { id: 'table', name: 'Table', type: 'dynamo-db-table' },
+    { id: 'b', name: 'Browser B', type: 'computer' }
+  ]}
+  messages={[
+    { from: 'a', to: 'gateway', text: 'Connects' },
+    { from: 'gateway', to: 'fn', text: '$connect', mono: true },
+    { from: 'fn', to: 'table', text: 'Saves A' },
+    { pause: 'Browser B connects the same way' },
+    { from: 'a', to: 'gateway', text: 'sendMessage', mono: true },
+    { from: 'gateway', to: 'fn', text: 'sendMessage', mono: true },
+    { from: 'fn', to: 'table', text: 'Reads the IDs' },
+    { from: 'fn', to: 'gateway', text: 'PostToConnection', mono: true },
+    { from: 'gateway', to: 'b', text: 'Pushes the text', tone: 'on' }
+  ]}
+/>
 
 ## When to use
 
