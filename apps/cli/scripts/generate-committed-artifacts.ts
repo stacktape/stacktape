@@ -1,13 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
+  CONFIG_CLASSES_PATH,
   CONFIG_SCHEMA_PATH,
   LLM_DOCS_FOLDER_PATH,
   STARTER_PROJECTS_METADATA_FOLDER_NAME
 } from 'src/config/project-paths';
 import { logSuccess } from '@scripts/support/logging';
 import { assertGeneratedDirectoryCurrent, assertGeneratedFileCurrent } from './generation/generated-files';
+import { renderConfigClassesModule } from './code-generation/config-options';
 import { getJsonSchemaGenerator } from './code-generation/utils';
 import { enhanceConfigSchema } from './enhance-config-schema';
 import { generateLlmDocs } from './generate-llm-docs';
@@ -16,7 +18,17 @@ import { generateStarterProjectsMetadata } from './generate-starter-projects-met
 
 const FIX_COMMAND = 'pnpm --filter @stacktape/cli generate';
 
+/** Fails when an option of the configuration has no class: see code-generation/config-options.ts. */
+const generateConfigClasses = async (path: string) => {
+  const source = renderConfigClassesModule();
+  await mkdir(dirname(path), { recursive: true });
+  // Other tasks of the same build read this module, so an unchanged one is left alone.
+  const current = await readFile(path, 'utf8').catch(() => undefined);
+  if (current !== source) await writeFile(path, source);
+};
+
 export const generateCommittedArtifacts = async () => {
+  await generateConfigClasses(CONFIG_CLASSES_PATH);
   const generator = await getJsonSchemaGenerator();
   const schema = await generateSchemas({ jsonSchemaGenerator: generator });
   await enhanceConfigSchema({ generator, schema });
@@ -25,6 +37,7 @@ export const generateCommittedArtifacts = async () => {
 
 export const checkCommittedArtifacts = async () => {
   const temporaryDirectory = await mkdtemp(join(tmpdir(), 'stacktape-committed-artifacts-'));
+  const configClassesPath = join(temporaryDirectory, 'config-classes.ts');
   const configSchemaPath = join(temporaryDirectory, 'config-schema.json');
   const schemaDirectory = join(temporaryDirectory, 'schemas');
   const zodSchemaPath = join(schemaDirectory, 'validate-config-zod.ts');
@@ -33,6 +46,7 @@ export const checkCommittedArtifacts = async () => {
   const llmDocsDirectory = join(temporaryDirectory, 'llm-docs');
 
   try {
+    await generateConfigClasses(configClassesPath);
     const generator = await getJsonSchemaGenerator();
     const schema = await generateSchemas({
       configSchemaPath,
@@ -44,6 +58,12 @@ export const checkCommittedArtifacts = async () => {
     await generateLlmDocs({ apiReferenceDataPath, enhancedConfigSchemaPath, outputDirectory: llmDocsDirectory });
 
     const checks = await Promise.allSettled([
+      assertGeneratedFileCurrent({
+        actualPath: CONFIG_CLASSES_PATH,
+        expectedPath: configClassesPath,
+        label: 'Classes of the TypeScript configuration',
+        fixCommand: FIX_COMMAND
+      }),
       assertGeneratedFileCurrent({
         actualPath: CONFIG_SCHEMA_PATH,
         expectedPath: configSchemaPath,

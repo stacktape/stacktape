@@ -23,6 +23,7 @@ export interface LogForwardingBase extends CloudWatchLogGroupOptions {
 }
 
 
+/** #### Forward logs to your own HTTPS endpoint. */
 export interface HttpEndpointLogForwarding {
   type: 'http-endpoint';
   properties: HttpEndpointLogForwardingProps;
@@ -57,6 +58,7 @@ export interface HttpEndpointLogForwardingProps {
 }
 
 
+/** #### Forward logs to Highlight.io. */
 export interface HighlightLogForwarding {
   type: 'highlight';
   properties: HighlightLogForwardingProps;
@@ -77,6 +79,7 @@ export interface HighlightLogForwardingProps {
 }
 
 
+/** #### Forward logs to Datadog. */
 export interface DatadogLogForwarding {
   type: 'datadog';
   properties: DatadogLogForwardingProps;

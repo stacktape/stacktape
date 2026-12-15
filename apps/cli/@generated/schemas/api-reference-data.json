@@ -1,6 +1,7 @@
 {
   "AbortIncompleteMultipartUpload": {
     "definitionName": "AbortIncompleteMultipartUpload",
+    "shortDescription": "<p> Clean up multipart uploads that were never finished.</p>",
     "properties": [
       {
         "name": "properties",
@@ -1615,6 +1616,7 @@
             {
               "label": "application-load-balancer-custom",
               "typeName": "ApplicationLoadBalancerCustomTrigger",
+              "shortDescription": "<p> Triggers an alarm based on any Application Load Balancer CloudWatch metric.</p>",
               "properties": [
                 {
                   "name": "metric",
@@ -1739,6 +1741,7 @@
             {
               "label": "application-load-balancer-error-rate",
               "typeName": "ApplicationLoadBalancerErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -1776,6 +1779,7 @@
             {
               "label": "application-load-balancer-unhealthy-targets",
               "typeName": "ApplicationLoadBalancerUnhealthyTargetsTrigger",
+              "shortDescription": "<p> Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -1828,6 +1832,7 @@
             {
               "label": "sqs-queue-received-messages-count",
               "typeName": "SqsQueueReceivedMessagesCountTrigger",
+              "shortDescription": "<p> Triggers an alarm when the number of messages received from the queue crosses the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdCount",
@@ -1887,11 +1892,13 @@
             {
               "label": "sqs-queue-not-empty",
               "typeName": "SqsQueueNotEmptyTrigger",
+              "shortDescription": "<p> Triggers an alarm when the queue is not empty. Useful for dead-letter queues.</p>",
               "properties": []
             },
             {
               "label": "lambda-error-rate",
               "typeName": "LambdaErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the percentage of failed function invocations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -1929,6 +1936,7 @@
             {
               "label": "lambda-duration",
               "typeName": "LambdaDurationTrigger",
+              "shortDescription": "<p> Triggers an alarm when function execution time exceeds the threshold (in milliseconds).</p>",
               "properties": [
                 {
                   "name": "thresholdMilliseconds",
@@ -1988,16 +1996,19 @@
             {
               "label": "durable-workflow-failed-runs",
               "typeName": "DurableWorkflowFailedRunsTrigger",
+              "shortDescription": "<p> Triggers an alarm when a run of the durable workflow fails.</p>",
               "properties": []
             },
             {
               "label": "durable-workflow-timed-out-runs",
               "typeName": "DurableWorkflowTimedOutRunsTrigger",
+              "shortDescription": "<p> Triggers an alarm when a run of the durable workflow exceeds its run timeout.</p>",
               "properties": []
             },
             {
               "label": "http-api-gateway-error-rate",
               "typeName": "HttpApiGatewayErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -2035,6 +2046,7 @@
             {
               "label": "http-api-gateway-latency",
               "typeName": "HttpApiGatewayLatencyTrigger",
+              "shortDescription": "<p> Triggers an alarm when HTTP API Gateway latency exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdMilliseconds",
@@ -2094,6 +2106,7 @@
             {
               "label": "database-read-latency",
               "typeName": "RelationalDatabaseReadLatencyTrigger",
+              "shortDescription": "<p> Triggers an alarm when the average time of database read operations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdSeconds",
@@ -2153,6 +2166,7 @@
             {
               "label": "database-write-latency",
               "typeName": "RelationalDatabaseWriteLatencyTrigger",
+              "shortDescription": "<p> Triggers an alarm when the average time of database write operations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdSeconds",
@@ -2212,6 +2226,7 @@
             {
               "label": "database-cpu-utilization",
               "typeName": "RelationalDatabaseCPUUtilizationTrigger",
+              "shortDescription": "<p> Triggers an alarm when database CPU utilization exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -2271,6 +2286,7 @@
             {
               "label": "database-free-storage",
               "typeName": "RelationalDatabaseFreeStorageTrigger",
+              "shortDescription": "<p> Triggers an alarm when free database storage falls below the threshold (in MB).</p>",
               "properties": [
                 {
                   "name": "thresholdMB",
@@ -2330,6 +2346,7 @@
             {
               "label": "database-free-memory",
               "typeName": "RelationalDatabaseFreeMemoryTrigger",
+              "shortDescription": "<p> Triggers an alarm when free database memory falls below the threshold (in MB).</p>",
               "properties": [
                 {
                   "name": "thresholdMB",
@@ -2389,6 +2406,7 @@
             {
               "label": "database-connection-count",
               "typeName": "RelationalDatabaseConnectionCountTrigger",
+              "shortDescription": "<p> Triggers an alarm when the number of database connections exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdCount",
@@ -2527,6 +2545,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -2557,6 +2576,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -2575,6 +2595,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -2593,6 +2614,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -2623,6 +2645,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -2641,6 +2664,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -2680,6 +2704,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -2757,6 +2782,7 @@
   },
   "AlarmIntegration": {
     "definitionName": "AlarmIntegration",
+    "shortDescription": "<p> Triggers the function when an alarm from the <code>alarms</code> section goes off.</p>",
     "properties": [
       {
         "name": "properties",
@@ -2995,6 +3021,26 @@
     },
     "typeDeclaration": "// [!code focus-start]\ntype AppSyncApiIntegrationProps = {\n  /** Name of the `appsync-api` resource. */\n  appsyncApiName: string;\n  /** GraphQL field handled by this function, written as `Type.field`.\n\n**Examples:** `Query.user`, `Mutation.createOrder` */\n  field: string;\n};\n// [!code focus-end]"
   },
+  "AppSyncApiKeyAuthentication": {
+    "definitionName": "AppSyncApiKeyAuthentication",
+    "properties": [
+      {
+        "name": "properties",
+        "required": true,
+        "shortDescription": "",
+        "longDescription": "",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "AppSyncApiKeyAuthenticationProps"
+        }
+      }
+    ],
+    "stats": {
+      "requiredCount": 1,
+      "optionalCount": 0
+    },
+    "typeDeclaration": "import type { AppSyncApiKeyAuthenticationProps } from 'stacktape';\n\n// [!code focus-start]\ntype AppSyncApiKeyAuthentication = {\n  properties: AppSyncApiKeyAuthenticationProps;\n};\n// [!code focus-end]"
+  },
   "AppSyncApiKeyAuthenticationProps": {
     "definitionName": "AppSyncApiKeyAuthenticationProps",
     "properties": [
@@ -3092,6 +3138,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -3157,6 +3204,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -3188,6 +3236,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -3272,10 +3321,12 @@
           "branches": [
             {
               "label": "aws-iam",
+              "typeName": "AppSyncIamAuthentication",
               "properties": []
             },
             {
               "label": "user-auth-pool",
+              "typeName": "AppSyncUserAuthPoolAuthentication",
               "properties": [
                 {
                   "name": "userAuthPoolName",
@@ -3293,6 +3344,7 @@
             },
             {
               "label": "api-key",
+              "typeName": "AppSyncApiKeyAuthentication",
               "properties": [
                 {
                   "name": "expiresAt",
@@ -3401,7 +3453,27 @@
       "requiredCount": 1,
       "optionalCount": 7
     },
-    "typeDeclaration": "import type { AppSyncApiLogging, DomainConfiguration } from 'stacktape';\n\n// [!code focus-start]\ntype AppSyncApiProps = {\n  /** Authentication required by every GraphQL request. */\n  authentication: AppSyncApiAuthentication;\n  /** Optional custom domain for the GraphQL API. */\n  customDomain?: DomainConfiguration;\n  /** Allow clients and GraphQL tooling to inspect the schema.\n\nDisable this only when your security policy requires it; disabling introspection does not replace authorization. */\n  introspectionEnabled?: boolean;\n  /** Field-level AppSync logging. */\n  logging?: AppSyncApiLogging;\n  /** Maximum nested selection depth accepted by a GraphQL operation.\n\nSet to `0` only if you intentionally want no depth limit. */\n  queryDepthLimit?: number;\n  /** Maximum number of resolvers a single GraphQL operation can execute.\n\nSet to `0` only if you intentionally want no resolver-count limit. */\n  resolverCountLimit?: number;\n  /** Path to the GraphQL schema. */\n  schemaFilePath?: string;\n  /** Trace requests with AWS X-Ray. */\n  xrayEnabled?: boolean;\n};\n\n/** Union choices used by the properties above. */\ntype AppSyncApiAuthentication =\n  | \"aws-iam\"\n  | \"user-auth-pool\"\n  | \"api-key\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { AppSyncApiKeyAuthentication, AppSyncApiLogging, AppSyncIamAuthentication, AppSyncUserAuthPoolAuthentication, DomainConfiguration } from 'stacktape';\n\n// [!code focus-start]\ntype AppSyncApiProps = {\n  /** Authentication required by every GraphQL request. */\n  authentication: AppSyncApiAuthentication;\n  /** Optional custom domain for the GraphQL API. */\n  customDomain?: DomainConfiguration;\n  /** Allow clients and GraphQL tooling to inspect the schema.\n\nDisable this only when your security policy requires it; disabling introspection does not replace authorization. */\n  introspectionEnabled?: boolean;\n  /** Field-level AppSync logging. */\n  logging?: AppSyncApiLogging;\n  /** Maximum nested selection depth accepted by a GraphQL operation.\n\nSet to `0` only if you intentionally want no depth limit. */\n  queryDepthLimit?: number;\n  /** Maximum number of resolvers a single GraphQL operation can execute.\n\nSet to `0` only if you intentionally want no resolver-count limit. */\n  resolverCountLimit?: number;\n  /** Path to the GraphQL schema. */\n  schemaFilePath?: string;\n  /** Trace requests with AWS X-Ray. */\n  xrayEnabled?: boolean;\n};\n\n/** Union choices used by the properties above. */\ntype AppSyncApiAuthentication =\n  | AppSyncIamAuthentication\n  | AppSyncUserAuthPoolAuthentication\n  | AppSyncApiKeyAuthentication;\n// [!code focus-end]"
+  },
+  "AppSyncUserAuthPoolAuthentication": {
+    "definitionName": "AppSyncUserAuthPoolAuthentication",
+    "properties": [
+      {
+        "name": "properties",
+        "required": true,
+        "shortDescription": "",
+        "longDescription": "",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "AppSyncUserAuthPoolAuthenticationProps"
+        }
+      }
+    ],
+    "stats": {
+      "requiredCount": 1,
+      "optionalCount": 0
+    },
+    "typeDeclaration": "import type { AppSyncUserAuthPoolAuthenticationProps } from 'stacktape';\n\n// [!code focus-start]\ntype AppSyncUserAuthPoolAuthentication = {\n  properties: AppSyncUserAuthPoolAuthenticationProps;\n};\n// [!code focus-end]"
   },
   "AppSyncUserAuthPoolAuthenticationProps": {
     "definitionName": "AppSyncUserAuthPoolAuthenticationProps",
@@ -3470,6 +3542,7 @@
             {
               "label": "application-load-balancer-custom",
               "typeName": "ApplicationLoadBalancerCustomTrigger",
+              "shortDescription": "<p> Triggers an alarm based on any Application Load Balancer CloudWatch metric.</p>",
               "properties": [
                 {
                   "name": "metric",
@@ -3594,6 +3667,7 @@
             {
               "label": "application-load-balancer-error-rate",
               "typeName": "ApplicationLoadBalancerErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -3631,6 +3705,7 @@
             {
               "label": "application-load-balancer-unhealthy-targets",
               "typeName": "ApplicationLoadBalancerUnhealthyTargetsTrigger",
+              "shortDescription": "<p> Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -3732,6 +3807,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -3762,6 +3838,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -3780,6 +3857,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -3798,6 +3876,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -3828,6 +3907,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -3846,6 +3926,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -3885,6 +3966,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -4097,6 +4179,7 @@
   },
   "ApplicationLoadBalancerCustomTrigger": {
     "definitionName": "ApplicationLoadBalancerCustomTrigger",
+    "shortDescription": "<p> Triggers an alarm based on any Application Load Balancer CloudWatch metric.</p>",
     "properties": [
       {
         "name": "properties",
@@ -4245,6 +4328,7 @@
   },
   "ApplicationLoadBalancerErrorRateTrigger": {
     "definitionName": "ApplicationLoadBalancerErrorRateTrigger",
+    "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -4647,6 +4731,7 @@
   },
   "ApplicationLoadBalancerUnhealthyTargetsTrigger": {
     "definitionName": "ApplicationLoadBalancerUnhealthyTargetsTrigger",
+    "shortDescription": "<p> Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -5503,6 +5588,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -5568,6 +5654,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -5599,6 +5686,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -6463,6 +6551,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -6528,6 +6617,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -6559,6 +6649,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -7517,6 +7608,7 @@
                         {
                           "label": "aws-iam",
                           "typeName": "IamAuthorizer",
+                          "shortDescription": "<p> Allow only requests signed with AWS credentials that may call the route.</p>",
                           "properties": []
                         }
                       ]
@@ -7801,6 +7893,7 @@
   },
   "BodyContainsAssertion": {
     "definitionName": "BodyContainsAssertion",
+    "shortDescription": "<p> Require the response body to contain a text.</p>",
     "properties": [
       {
         "name": "properties",
@@ -8388,6 +8481,7 @@
               {
                 "label": "expiration",
                 "typeName": "Expiration",
+                "shortDescription": "<p> Delete objects a number of days after upload.</p>",
                 "properties": [
                   {
                     "name": "daysAfterUpload",
@@ -8431,6 +8525,7 @@
               {
                 "label": "non-current-version-expiration",
                 "typeName": "NonCurrentVersionExpiration",
+                "shortDescription": "<p> Delete old object versions a number of days after they become non-current.</p>",
                 "properties": [
                   {
                     "name": "daysAfterVersioned",
@@ -8474,6 +8569,7 @@
               {
                 "label": "class-transition",
                 "typeName": "ClassTransition",
+                "shortDescription": "<p> Move objects to a cheaper storage class a number of days after upload.</p>",
                 "properties": [
                   {
                     "name": "daysAfterUpload",
@@ -8536,6 +8632,7 @@
               {
                 "label": "non-current-version-class-transition",
                 "typeName": "NonCurrentVersionClassTransition",
+                "shortDescription": "<p> Move old object versions to a cheaper storage class after they become non-current.</p>",
                 "properties": [
                   {
                     "name": "daysAfterVersioned",
@@ -8598,6 +8695,7 @@
               {
                 "label": "abort-incomplete-multipart-upload",
                 "typeName": "AbortIncompleteMultipartUpload",
+                "shortDescription": "<p> Clean up multipart uploads that were never finished.</p>",
                 "properties": [
                   {
                     "name": "daysAfterInitiation",
@@ -9281,6 +9379,7 @@
   },
   "CdnBucketRoute": {
     "definitionName": "CdnBucketRoute",
+    "shortDescription": "<p> Serve the matching requests from an S3 bucket.</p>",
     "properties": [
       {
         "name": "properties",
@@ -9787,6 +9886,7 @@
   },
   "CdnCustomDomainRoute": {
     "definitionName": "CdnCustomDomainRoute",
+    "shortDescription": "<p> Serve the matching requests from any other domain.</p>",
     "properties": [
       {
         "name": "properties",
@@ -10228,6 +10328,7 @@
   },
   "CdnHttpApiGatewayRoute": {
     "definitionName": "CdnHttpApiGatewayRoute",
+    "shortDescription": "<p> Serve the matching requests from an HTTP API Gateway.</p>",
     "properties": [
       {
         "name": "properties",
@@ -10270,6 +10371,7 @@
   },
   "CdnLambdaFunctionRoute": {
     "definitionName": "CdnLambdaFunctionRoute",
+    "shortDescription": "<p> Serve the matching requests from a Lambda function with an enabled function URL.</p>",
     "properties": [
       {
         "name": "properties",
@@ -10336,6 +10438,7 @@
   },
   "CdnLoadBalancerRoute": {
     "definitionName": "CdnLoadBalancerRoute",
+    "shortDescription": "<p> Serve the matching requests from an Application Load Balancer.</p>",
     "properties": [
       {
         "name": "properties",
@@ -10423,6 +10526,7 @@
             {
               "label": "application-load-balancer",
               "typeName": "CdnLoadBalancerRoute",
+              "shortDescription": "<p> Serve the matching requests from an Application Load Balancer.</p>",
               "properties": [
                 {
                   "name": "loadBalancerName",
@@ -10465,6 +10569,7 @@
             {
               "label": "http-api-gateway",
               "typeName": "CdnHttpApiGatewayRoute",
+              "shortDescription": "<p> Serve the matching requests from an HTTP API Gateway.</p>",
               "properties": [
                 {
                   "name": "httpApiGatewayName",
@@ -10483,6 +10588,7 @@
             {
               "label": "function",
               "typeName": "CdnLambdaFunctionRoute",
+              "shortDescription": "<p> Serve the matching requests from a Lambda function with an enabled function URL.</p>",
               "properties": [
                 {
                   "name": "functionName",
@@ -10501,6 +10607,7 @@
             {
               "label": "custom-origin",
               "typeName": "CdnCustomDomainRoute",
+              "shortDescription": "<p> Serve the matching requests from any other domain.</p>",
               "properties": [
                 {
                   "name": "domainName",
@@ -10548,6 +10655,7 @@
             {
               "label": "bucket",
               "typeName": "CdnBucketRoute",
+              "shortDescription": "<p> Serve the matching requests from an S3 bucket.</p>",
               "properties": [
                 {
                   "name": "bucketName",
@@ -10699,6 +10807,7 @@
   },
   "ClassTransition": {
     "definitionName": "ClassTransition",
+    "shortDescription": "<p> Move objects to a cheaper storage class a number of days after upload.</p>",
     "properties": [
       {
         "name": "properties",
@@ -11056,6 +11165,7 @@
   },
   "ConsoleChannelIntegration": {
     "definitionName": "ConsoleChannelIntegration",
+    "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
     "properties": [
       {
         "name": "properties",
@@ -12206,6 +12316,7 @@
                         {
                           "label": "aws-iam",
                           "typeName": "IamAuthorizer",
+                          "shortDescription": "<p> Allow only requests signed with AWS credentials that may call the route.</p>",
                           "properties": []
                         }
                       ]
@@ -12465,6 +12576,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -12530,6 +12642,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -12561,6 +12674,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -12880,6 +12994,7 @@
             {
               "label": "aws-iam",
               "typeName": "IamAuthorizer",
+              "shortDescription": "<p> Allow only requests signed with AWS credentials that may call the route.</p>",
               "properties": []
             }
           ]
@@ -14303,6 +14418,7 @@
                         {
                           "label": "application-load-balancer-custom",
                           "typeName": "ApplicationLoadBalancerCustomTrigger",
+                          "shortDescription": "<p> Triggers an alarm based on any Application Load Balancer CloudWatch metric.</p>",
                           "properties": [
                             {
                               "name": "metric",
@@ -14427,6 +14543,7 @@
                         {
                           "label": "application-load-balancer-error-rate",
                           "typeName": "ApplicationLoadBalancerErrorRateTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdPercent",
@@ -14464,6 +14581,7 @@
                         {
                           "label": "application-load-balancer-unhealthy-targets",
                           "typeName": "ApplicationLoadBalancerUnhealthyTargetsTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdPercent",
@@ -14540,6 +14658,7 @@
                           {
                             "label": "slack",
                             "typeName": "SlackIntegration",
+                            "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                             "properties": [
                               {
                                 "name": "conversationId",
@@ -14570,6 +14689,7 @@
                           {
                             "label": "slack-app",
                             "typeName": "SlackAppIntegration",
+                            "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                             "properties": [
                               {
                                 "name": "channel",
@@ -14588,6 +14708,7 @@
                           {
                             "label": "ms-teams",
                             "typeName": "MsTeamsIntegration",
+                            "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -14606,6 +14727,7 @@
                           {
                             "label": "email",
                             "typeName": "EmailIntegration",
+                            "shortDescription": "<p> Send the notification by email.</p>",
                             "properties": [
                               {
                                 "name": "sender",
@@ -14636,6 +14758,7 @@
                           {
                             "label": "discord",
                             "typeName": "DiscordIntegration",
+                            "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -14654,6 +14777,7 @@
                           {
                             "label": "webhook",
                             "typeName": "WebhookIntegration",
+                            "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                             "properties": [
                               {
                                 "name": "url",
@@ -14693,6 +14817,7 @@
                           {
                             "label": "console-channel",
                             "typeName": "ConsoleChannelIntegration",
+                            "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                             "properties": [
                               {
                                 "name": "channelName",
@@ -14755,6 +14880,7 @@
                         {
                           "label": "database-read-latency",
                           "typeName": "RelationalDatabaseReadLatencyTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the average time of database read operations exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdSeconds",
@@ -14814,6 +14940,7 @@
                         {
                           "label": "database-write-latency",
                           "typeName": "RelationalDatabaseWriteLatencyTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the average time of database write operations exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdSeconds",
@@ -14873,6 +15000,7 @@
                         {
                           "label": "database-cpu-utilization",
                           "typeName": "RelationalDatabaseCPUUtilizationTrigger",
+                          "shortDescription": "<p> Triggers an alarm when database CPU utilization exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdPercent",
@@ -14932,6 +15060,7 @@
                         {
                           "label": "database-free-storage",
                           "typeName": "RelationalDatabaseFreeStorageTrigger",
+                          "shortDescription": "<p> Triggers an alarm when free database storage falls below the threshold (in MB).</p>",
                           "properties": [
                             {
                               "name": "thresholdMB",
@@ -14991,6 +15120,7 @@
                         {
                           "label": "database-free-memory",
                           "typeName": "RelationalDatabaseFreeMemoryTrigger",
+                          "shortDescription": "<p> Triggers an alarm when free database memory falls below the threshold (in MB).</p>",
                           "properties": [
                             {
                               "name": "thresholdMB",
@@ -15050,6 +15180,7 @@
                         {
                           "label": "database-connection-count",
                           "typeName": "RelationalDatabaseConnectionCountTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the number of database connections exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdCount",
@@ -15133,6 +15264,7 @@
                           {
                             "label": "slack",
                             "typeName": "SlackIntegration",
+                            "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                             "properties": [
                               {
                                 "name": "conversationId",
@@ -15163,6 +15295,7 @@
                           {
                             "label": "slack-app",
                             "typeName": "SlackAppIntegration",
+                            "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                             "properties": [
                               {
                                 "name": "channel",
@@ -15181,6 +15314,7 @@
                           {
                             "label": "ms-teams",
                             "typeName": "MsTeamsIntegration",
+                            "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -15199,6 +15333,7 @@
                           {
                             "label": "email",
                             "typeName": "EmailIntegration",
+                            "shortDescription": "<p> Send the notification by email.</p>",
                             "properties": [
                               {
                                 "name": "sender",
@@ -15229,6 +15364,7 @@
                           {
                             "label": "discord",
                             "typeName": "DiscordIntegration",
+                            "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -15247,6 +15383,7 @@
                           {
                             "label": "webhook",
                             "typeName": "WebhookIntegration",
+                            "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                             "properties": [
                               {
                                 "name": "url",
@@ -15286,6 +15423,7 @@
                           {
                             "label": "console-channel",
                             "typeName": "ConsoleChannelIntegration",
+                            "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                             "properties": [
                               {
                                 "name": "channelName",
@@ -15472,6 +15610,7 @@
               {
                 "label": "expiration",
                 "typeName": "Expiration",
+                "shortDescription": "<p> Delete objects a number of days after upload.</p>",
                 "properties": [
                   {
                     "name": "daysAfterUpload",
@@ -15515,6 +15654,7 @@
               {
                 "label": "non-current-version-expiration",
                 "typeName": "NonCurrentVersionExpiration",
+                "shortDescription": "<p> Delete old object versions a number of days after they become non-current.</p>",
                 "properties": [
                   {
                     "name": "daysAfterVersioned",
@@ -15558,6 +15698,7 @@
               {
                 "label": "class-transition",
                 "typeName": "ClassTransition",
+                "shortDescription": "<p> Move objects to a cheaper storage class a number of days after upload.</p>",
                 "properties": [
                   {
                     "name": "daysAfterUpload",
@@ -15620,6 +15761,7 @@
               {
                 "label": "non-current-version-class-transition",
                 "typeName": "NonCurrentVersionClassTransition",
+                "shortDescription": "<p> Move old object versions to a cheaper storage class after they become non-current.</p>",
                 "properties": [
                   {
                     "name": "daysAfterVersioned",
@@ -15682,6 +15824,7 @@
               {
                 "label": "abort-incomplete-multipart-upload",
                 "typeName": "AbortIncompleteMultipartUpload",
+                "shortDescription": "<p> Clean up multipart uploads that were never finished.</p>",
                 "properties": [
                   {
                     "name": "daysAfterInitiation",
@@ -15816,6 +15959,7 @@
             {
               "label": "KafkaSASLAuth",
               "typeName": "KafkaSASLAuth",
+              "shortDescription": "<p> Authenticate to the Kafka cluster with a username and password.</p>",
               "properties": [
                 {
                   "name": "authenticationSecretArn",
@@ -15834,6 +15978,7 @@
             {
               "label": "KafkaMTLSAuth",
               "typeName": "KafkaMTLSAuth",
+              "shortDescription": "<p> Authenticate to the Kafka cluster with a client TLS certificate.</p>",
               "properties": [
                 {
                   "name": "clientCertificate",
@@ -16489,6 +16634,7 @@
   },
   "CustomRuleGroup": {
     "definitionName": "CustomRuleGroup",
+    "shortDescription": "<p> Check requests against a rule group you created in AWS WAF.</p>",
     "properties": [
       {
         "name": "properties",
@@ -16653,6 +16799,7 @@
   },
   "DatadogLogForwarding": {
     "definitionName": "DatadogLogForwarding",
+    "shortDescription": "<p> Forward logs to Datadog.</p>",
     "properties": [
       {
         "name": "properties",
@@ -17662,6 +17809,7 @@
   },
   "DiscordIntegration": {
     "definitionName": "DiscordIntegration",
+    "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
     "properties": [
       {
         "name": "properties",
@@ -18098,6 +18246,7 @@
             {
               "label": "lambda-error-rate",
               "typeName": "LambdaErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the percentage of failed function invocations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -18135,6 +18284,7 @@
             {
               "label": "lambda-duration",
               "typeName": "LambdaDurationTrigger",
+              "shortDescription": "<p> Triggers an alarm when function execution time exceeds the threshold (in milliseconds).</p>",
               "properties": [
                 {
                   "name": "thresholdMilliseconds",
@@ -18194,11 +18344,13 @@
             {
               "label": "durable-workflow-failed-runs",
               "typeName": "DurableWorkflowFailedRunsTrigger",
+              "shortDescription": "<p> Triggers an alarm when a run of the durable workflow fails.</p>",
               "properties": []
             },
             {
               "label": "durable-workflow-timed-out-runs",
               "typeName": "DurableWorkflowTimedOutRunsTrigger",
+              "shortDescription": "<p> Triggers an alarm when a run of the durable workflow exceeds its run timeout.</p>",
               "properties": []
             }
           ]
@@ -18253,6 +18405,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -18283,6 +18436,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -18301,6 +18455,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -18319,6 +18474,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -18349,6 +18505,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -18367,6 +18524,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -18406,6 +18564,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -19435,6 +19594,7 @@
               {
                 "label": "cloudwatch-alarm",
                 "typeName": "AlarmIntegration",
+                "shortDescription": "<p> Triggers the function when an alarm from the <code>alarms</code> section goes off.</p>",
                 "properties": [
                   {
                     "name": "alarmName",
@@ -21209,6 +21369,7 @@
   },
   "EmailIntegration": {
     "definitionName": "EmailIntegration",
+    "shortDescription": "<p> Send the notification by email.</p>",
     "properties": [
       {
         "name": "properties",
@@ -21764,6 +21925,7 @@
   },
   "Expiration": {
     "definitionName": "Expiration",
+    "shortDescription": "<p> Delete objects a number of days after upload.</p>",
     "properties": [
       {
         "name": "properties",
@@ -22217,6 +22379,7 @@
   },
   "HighlightLogForwarding": {
     "definitionName": "HighlightLogForwarding",
+    "shortDescription": "<p> Forward logs to Highlight.io.</p>",
     "properties": [
       {
         "name": "properties",
@@ -22715,6 +22878,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -22780,6 +22944,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -22811,6 +22976,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -23044,6 +23210,7 @@
             {
               "label": "http-api-gateway-error-rate",
               "typeName": "HttpApiGatewayErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -23081,6 +23248,7 @@
             {
               "label": "http-api-gateway-latency",
               "typeName": "HttpApiGatewayLatencyTrigger",
+              "shortDescription": "<p> Triggers an alarm when HTTP API Gateway latency exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdMilliseconds",
@@ -23189,6 +23357,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -23219,6 +23388,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -23237,6 +23407,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -23255,6 +23426,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -23285,6 +23457,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -23303,6 +23476,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -23342,6 +23516,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -23370,6 +23545,7 @@
   },
   "HttpApiGatewayErrorRateTrigger": {
     "definitionName": "HttpApiGatewayErrorRateTrigger",
+    "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -23431,6 +23607,7 @@
   },
   "HttpApiGatewayLatencyTrigger": {
     "definitionName": "HttpApiGatewayLatencyTrigger",
+    "shortDescription": "<p> Triggers an alarm when HTTP API Gateway latency exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -23781,6 +23958,7 @@
             {
               "label": "aws-iam",
               "typeName": "IamAuthorizer",
+              "shortDescription": "<p> Allow only requests signed with AWS credentials that may call the route.</p>",
               "properties": []
             }
           ]
@@ -23812,6 +23990,7 @@
   },
   "HttpEndpointLogForwarding": {
     "definitionName": "HttpEndpointLogForwarding",
+    "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
     "properties": [
       {
         "name": "properties",
@@ -25025,6 +25204,7 @@
   },
   "KafkaMTLSAuth": {
     "definitionName": "KafkaMTLSAuth",
+    "shortDescription": "<p> Authenticate to the Kafka cluster with a client TLS certificate.</p>",
     "properties": [
       {
         "name": "properties",
@@ -25079,6 +25259,7 @@
   },
   "KafkaSASLAuth": {
     "definitionName": "KafkaSASLAuth",
+    "shortDescription": "<p> Authenticate to the Kafka cluster with a username and password.</p>",
     "properties": [
       {
         "name": "properties",
@@ -25771,6 +25952,7 @@
             {
               "label": "lambda-error-rate",
               "typeName": "LambdaErrorRateTrigger",
+              "shortDescription": "<p> Triggers an alarm when the percentage of failed function invocations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -25808,6 +25990,7 @@
             {
               "label": "lambda-duration",
               "typeName": "LambdaDurationTrigger",
+              "shortDescription": "<p> Triggers an alarm when function execution time exceeds the threshold (in milliseconds).</p>",
               "properties": [
                 {
                   "name": "thresholdMilliseconds",
@@ -25916,6 +26099,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -25946,6 +26130,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -25964,6 +26149,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -25982,6 +26168,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -26012,6 +26199,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -26030,6 +26218,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -26069,6 +26258,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -26235,6 +26425,7 @@
   },
   "LambdaDurationTrigger": {
     "definitionName": "LambdaDurationTrigger",
+    "shortDescription": "<p> Triggers an alarm when function execution time exceeds the threshold (in milliseconds).</p>",
     "properties": [
       {
         "name": "properties",
@@ -26385,6 +26576,7 @@
   },
   "LambdaErrorRateTrigger": {
     "definitionName": "LambdaErrorRateTrigger",
+    "shortDescription": "<p> Triggers an alarm when the percentage of failed function invocations exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -26553,6 +26745,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -26618,6 +26811,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -26649,6 +26843,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -27881,6 +28076,7 @@
               {
                 "label": "cloudwatch-alarm",
                 "typeName": "AlarmIntegration",
+                "shortDescription": "<p> Triggers the function when an alarm from the <code>alarms</code> section goes off.</p>",
                 "properties": [
                   {
                     "name": "alarmName",
@@ -28080,6 +28276,7 @@
                         {
                           "label": "aws-iam",
                           "typeName": "IamAuthorizer",
+                          "shortDescription": "<p> Allow only requests signed with AWS credentials that may call the route.</p>",
                           "properties": []
                         }
                       ]
@@ -28175,10 +28372,12 @@
                       "branches": [
                         {
                           "label": "aws-iam",
+                          "typeName": "WebSocketIamAuthorizer",
                           "properties": []
                         },
                         {
                           "label": "lambda",
+                          "typeName": "WebSocketLambdaAuthorizer",
                           "properties": [
                             {
                               "name": "functionName",
@@ -29334,6 +29533,7 @@
   },
   "LbRedirect": {
     "definitionName": "LbRedirect",
+    "shortDescription": "<p> Redirect requests that match no integration to another address.</p>",
     "properties": [
       {
         "name": "properties",
@@ -29875,6 +30075,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -29940,6 +30141,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -29971,6 +30173,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -30011,6 +30214,7 @@
   },
   "ManagedRuleGroup": {
     "definitionName": "ManagedRuleGroup",
+    "shortDescription": "<p> Check requests against rules maintained by AWS or a vendor.</p>",
     "properties": [
       {
         "name": "properties",
@@ -30700,6 +30904,7 @@
   },
   "MsTeamsIntegration": {
     "definitionName": "MsTeamsIntegration",
+    "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
     "properties": [
       {
         "name": "properties",
@@ -31443,6 +31648,7 @@
   },
   "NonCurrentVersionClassTransition": {
     "definitionName": "NonCurrentVersionClassTransition",
+    "shortDescription": "<p> Move old object versions to a cheaper storage class after they become non-current.</p>",
     "properties": [
       {
         "name": "properties",
@@ -31529,6 +31735,7 @@
   },
   "NonCurrentVersionExpiration": {
     "definitionName": "NonCurrentVersionExpiration",
+    "shortDescription": "<p> Delete old object versions a number of days after they become non-current.</p>",
     "properties": [
       {
         "name": "properties",
@@ -33111,6 +33318,7 @@
   },
   "PrivateServiceLoadBalancing": {
     "definitionName": "PrivateServiceLoadBalancing",
+    "shortDescription": "<p> How other resources reach the service.</p>",
     "properties": [
       {
         "name": "type",
@@ -34182,6 +34390,7 @@
   },
   "RateBasedStatement": {
     "definitionName": "RateBasedStatement",
+    "shortDescription": "<p> Limit the number of requests from one IP address in a 5-minute window.</p>",
     "properties": [
       {
         "name": "properties",
@@ -34677,6 +34886,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -34742,6 +34952,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -34773,6 +34984,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -35545,6 +35757,7 @@
             {
               "label": "database-read-latency",
               "typeName": "RelationalDatabaseReadLatencyTrigger",
+              "shortDescription": "<p> Triggers an alarm when the average time of database read operations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdSeconds",
@@ -35604,6 +35817,7 @@
             {
               "label": "database-write-latency",
               "typeName": "RelationalDatabaseWriteLatencyTrigger",
+              "shortDescription": "<p> Triggers an alarm when the average time of database write operations exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdSeconds",
@@ -35663,6 +35877,7 @@
             {
               "label": "database-cpu-utilization",
               "typeName": "RelationalDatabaseCPUUtilizationTrigger",
+              "shortDescription": "<p> Triggers an alarm when database CPU utilization exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdPercent",
@@ -35722,6 +35937,7 @@
             {
               "label": "database-free-storage",
               "typeName": "RelationalDatabaseFreeStorageTrigger",
+              "shortDescription": "<p> Triggers an alarm when free database storage falls below the threshold (in MB).</p>",
               "properties": [
                 {
                   "name": "thresholdMB",
@@ -35781,6 +35997,7 @@
             {
               "label": "database-free-memory",
               "typeName": "RelationalDatabaseFreeMemoryTrigger",
+              "shortDescription": "<p> Triggers an alarm when free database memory falls below the threshold (in MB).</p>",
               "properties": [
                 {
                   "name": "thresholdMB",
@@ -35840,6 +36057,7 @@
             {
               "label": "database-connection-count",
               "typeName": "RelationalDatabaseConnectionCountTrigger",
+              "shortDescription": "<p> Triggers an alarm when the number of database connections exceeds the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdCount",
@@ -35948,6 +36166,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -35978,6 +36197,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -35996,6 +36216,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -36014,6 +36235,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -36044,6 +36266,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -36062,6 +36285,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -36101,6 +36325,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -36129,6 +36354,7 @@
   },
   "RelationalDatabaseCPUUtilizationTrigger": {
     "definitionName": "RelationalDatabaseCPUUtilizationTrigger",
+    "shortDescription": "<p> Triggers an alarm when database CPU utilization exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -36212,6 +36438,7 @@
   },
   "RelationalDatabaseConnectionCountTrigger": {
     "definitionName": "RelationalDatabaseConnectionCountTrigger",
+    "shortDescription": "<p> Triggers an alarm when the number of database connections exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -36330,6 +36557,7 @@
   },
   "RelationalDatabaseFreeMemoryTrigger": {
     "definitionName": "RelationalDatabaseFreeMemoryTrigger",
+    "shortDescription": "<p> Triggers an alarm when free database memory falls below the threshold (in MB).</p>",
     "properties": [
       {
         "name": "properties",
@@ -36413,6 +36641,7 @@
   },
   "RelationalDatabaseFreeStorageTrigger": {
     "definitionName": "RelationalDatabaseFreeStorageTrigger",
+    "shortDescription": "<p> Triggers an alarm when free database storage falls below the threshold (in MB).</p>",
     "properties": [
       {
         "name": "properties",
@@ -36671,6 +36900,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -36736,6 +36966,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -36767,6 +36998,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -37231,6 +37463,7 @@
   },
   "RelationalDatabaseReadLatencyTrigger": {
     "definitionName": "RelationalDatabaseReadLatencyTrigger",
+    "shortDescription": "<p> Triggers an alarm when the average time of database read operations exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -37314,6 +37547,7 @@
   },
   "RelationalDatabaseWriteLatencyTrigger": {
     "definitionName": "RelationalDatabaseWriteLatencyTrigger",
+    "shortDescription": "<p> Triggers an alarm when the average time of database write operations exceeds the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -38657,6 +38891,7 @@
   },
   "SlackAppIntegration": {
     "definitionName": "SlackAppIntegration",
+    "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
     "properties": [
       {
         "name": "properties",
@@ -38699,6 +38934,7 @@
   },
   "SlackIntegration": {
     "definitionName": "SlackIntegration",
+    "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
     "properties": [
       {
         "name": "properties",
@@ -39448,6 +39684,7 @@
             {
               "label": "sqs-queue-received-messages-count",
               "typeName": "SqsQueueReceivedMessagesCountTrigger",
+              "shortDescription": "<p> Triggers an alarm when the number of messages received from the queue crosses the threshold.</p>",
               "properties": [
                 {
                   "name": "thresholdCount",
@@ -39507,6 +39744,7 @@
             {
               "label": "sqs-queue-not-empty",
               "typeName": "SqsQueueNotEmptyTrigger",
+              "shortDescription": "<p> Triggers an alarm when the queue is not empty. Useful for dead-letter queues.</p>",
               "properties": []
             }
           ]
@@ -39561,6 +39799,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -39591,6 +39830,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -39609,6 +39849,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -39627,6 +39868,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -39657,6 +39899,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -39675,6 +39918,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -39714,6 +39958,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -40103,6 +40348,7 @@
   },
   "SqsQueueReceivedMessagesCountTrigger": {
     "definitionName": "SqsQueueReceivedMessagesCountTrigger",
+    "shortDescription": "<p> Triggers an alarm when the number of messages received from the queue crosses the threshold.</p>",
     "properties": [
       {
         "name": "properties",
@@ -41332,6 +41578,7 @@
   },
   "StatusCodeAssertion": {
     "definitionName": "StatusCodeAssertion",
+    "shortDescription": "<p> Require the response to have one of the listed status codes.</p>",
     "properties": [
       {
         "name": "properties",
@@ -42632,6 +42879,7 @@
   },
   "SyntheticApiTest": {
     "definitionName": "SyntheticApiTest",
+    "shortDescription": "<p> Run a script that makes HTTP calls, without a browser.</p>",
     "properties": [
       {
         "name": "properties",
@@ -42674,6 +42922,7 @@
   },
   "SyntheticBrowserTest": {
     "definitionName": "SyntheticBrowserTest",
+    "shortDescription": "<p> Run a Playwright script in a real browser.</p>",
     "properties": [
       {
         "name": "properties",
@@ -42758,6 +43007,7 @@
             {
               "label": "browser",
               "typeName": "SyntheticBrowserTest",
+              "shortDescription": "<p> Run a Playwright script in a real browser.</p>",
               "properties": [
                 {
                   "name": "scriptPath",
@@ -42776,6 +43026,7 @@
             {
               "label": "api",
               "typeName": "SyntheticApiTest",
+              "shortDescription": "<p> Run a script that makes HTTP calls, without a browser.</p>",
               "properties": [
                 {
                   "name": "scriptPath",
@@ -42834,6 +43085,7 @@
               {
                 "label": "slack",
                 "typeName": "SlackIntegration",
+                "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                 "properties": [
                   {
                     "name": "conversationId",
@@ -42864,6 +43116,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -42882,6 +43135,7 @@
               {
                 "label": "ms-teams",
                 "typeName": "MsTeamsIntegration",
+                "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -42900,6 +43154,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -42930,6 +43185,7 @@
               {
                 "label": "discord",
                 "typeName": "DiscordIntegration",
+                "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                 "properties": [
                   {
                     "name": "webhookUrl",
@@ -42948,6 +43204,7 @@
               {
                 "label": "webhook",
                 "typeName": "WebhookIntegration",
+                "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                 "properties": [
                   {
                     "name": "url",
@@ -42987,6 +43244,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -43693,6 +43951,7 @@
               {
                 "label": "status-code",
                 "typeName": "StatusCodeAssertion",
+                "shortDescription": "<p> Require the response to have one of the listed status codes.</p>",
                 "properties": [
                   {
                     "name": "accepted",
@@ -43714,6 +43973,7 @@
               {
                 "label": "body-contains",
                 "typeName": "BodyContainsAssertion",
+                "shortDescription": "<p> Require the response body to contain a text.</p>",
                 "properties": [
                   {
                     "name": "value",
@@ -43817,6 +44077,7 @@
               {
                 "label": "slack-app",
                 "typeName": "SlackAppIntegration",
+                "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                 "properties": [
                   {
                     "name": "channel",
@@ -43835,6 +44096,7 @@
               {
                 "label": "email",
                 "typeName": "EmailIntegration",
+                "shortDescription": "<p> Send the notification by email.</p>",
                 "properties": [
                   {
                     "name": "sender",
@@ -43865,6 +44127,7 @@
               {
                 "label": "console-channel",
                 "typeName": "ConsoleChannelIntegration",
+                "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                 "properties": [
                   {
                     "name": "channelName",
@@ -45264,6 +45527,7 @@
               {
                 "label": "managed-rule-group",
                 "typeName": "ManagedRuleGroup",
+                "shortDescription": "<p> Check requests against rules maintained by AWS or a vendor.</p>",
                 "properties": [
                   {
                     "name": "vendorName",
@@ -45363,6 +45627,7 @@
               {
                 "label": "custom-rule-group",
                 "typeName": "CustomRuleGroup",
+                "shortDescription": "<p> Check requests against a rule group you created in AWS WAF.</p>",
                 "properties": [
                   {
                     "name": "arn",
@@ -45447,6 +45712,7 @@
               {
                 "label": "rate-based-rule",
                 "typeName": "RateBasedStatement",
+                "shortDescription": "<p> Limit the number of requests from one IP address in a 5-minute window.</p>",
                 "properties": [
                   {
                     "name": "limit",
@@ -45629,6 +45895,7 @@
   },
   "WebServiceAlbLoadBalancing": {
     "definitionName": "WebServiceAlbLoadBalancing",
+    "shortDescription": "<p> Expose the service through an Application Load Balancer, for a flat monthly price plus usage.</p>",
     "properties": [
       {
         "name": "properties",
@@ -45698,6 +45965,7 @@
   },
   "WebServiceNlbLoadBalancing": {
     "definitionName": "WebServiceNlbLoadBalancing",
+    "shortDescription": "<p> Expose the service through a Network Load Balancer, for TCP and TLS traffic.</p>",
     "properties": [
       {
         "name": "properties",
@@ -46412,6 +46680,7 @@
                         {
                           "label": "application-load-balancer-custom",
                           "typeName": "ApplicationLoadBalancerCustomTrigger",
+                          "shortDescription": "<p> Triggers an alarm based on any Application Load Balancer CloudWatch metric.</p>",
                           "properties": [
                             {
                               "name": "metric",
@@ -46536,6 +46805,7 @@
                         {
                           "label": "application-load-balancer-error-rate",
                           "typeName": "ApplicationLoadBalancerErrorRateTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdPercent",
@@ -46573,6 +46843,7 @@
                         {
                           "label": "application-load-balancer-unhealthy-targets",
                           "typeName": "ApplicationLoadBalancerUnhealthyTargetsTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdPercent",
@@ -46649,6 +46920,7 @@
                           {
                             "label": "slack",
                             "typeName": "SlackIntegration",
+                            "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                             "properties": [
                               {
                                 "name": "conversationId",
@@ -46679,6 +46951,7 @@
                           {
                             "label": "slack-app",
                             "typeName": "SlackAppIntegration",
+                            "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                             "properties": [
                               {
                                 "name": "channel",
@@ -46697,6 +46970,7 @@
                           {
                             "label": "ms-teams",
                             "typeName": "MsTeamsIntegration",
+                            "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -46715,6 +46989,7 @@
                           {
                             "label": "email",
                             "typeName": "EmailIntegration",
+                            "shortDescription": "<p> Send the notification by email.</p>",
                             "properties": [
                               {
                                 "name": "sender",
@@ -46745,6 +47020,7 @@
                           {
                             "label": "discord",
                             "typeName": "DiscordIntegration",
+                            "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -46763,6 +47039,7 @@
                           {
                             "label": "webhook",
                             "typeName": "WebhookIntegration",
+                            "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                             "properties": [
                               {
                                 "name": "url",
@@ -46802,6 +47079,7 @@
                           {
                             "label": "console-channel",
                             "typeName": "ConsoleChannelIntegration",
+                            "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                             "properties": [
                               {
                                 "name": "channelName",
@@ -46864,6 +47142,7 @@
                         {
                           "label": "http-api-gateway-error-rate",
                           "typeName": "HttpApiGatewayErrorRateTrigger",
+                          "shortDescription": "<p> Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdPercent",
@@ -46901,6 +47180,7 @@
                         {
                           "label": "http-api-gateway-latency",
                           "typeName": "HttpApiGatewayLatencyTrigger",
+                          "shortDescription": "<p> Triggers an alarm when HTTP API Gateway latency exceeds the threshold.</p>",
                           "properties": [
                             {
                               "name": "thresholdMilliseconds",
@@ -46984,6 +47264,7 @@
                           {
                             "label": "slack",
                             "typeName": "SlackIntegration",
+                            "shortDescription": "<p> Notify a Slack channel with the bot token of your own Slack app.</p>",
                             "properties": [
                               {
                                 "name": "conversationId",
@@ -47014,6 +47295,7 @@
                           {
                             "label": "slack-app",
                             "typeName": "SlackAppIntegration",
+                            "shortDescription": "<p> Notify a Slack channel through the Stacktape Slack app. No bot token in your config.</p>",
                             "properties": [
                               {
                                 "name": "channel",
@@ -47032,6 +47314,7 @@
                           {
                             "label": "ms-teams",
                             "typeName": "MsTeamsIntegration",
+                            "shortDescription": "<p> Notify a Microsoft Teams channel through an incoming webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -47050,6 +47333,7 @@
                           {
                             "label": "email",
                             "typeName": "EmailIntegration",
+                            "shortDescription": "<p> Send the notification by email.</p>",
                             "properties": [
                               {
                                 "name": "sender",
@@ -47080,6 +47364,7 @@
                           {
                             "label": "discord",
                             "typeName": "DiscordIntegration",
+                            "shortDescription": "<p> Notify a Discord channel through a webhook.</p>",
                             "properties": [
                               {
                                 "name": "webhookUrl",
@@ -47098,6 +47383,7 @@
                           {
                             "label": "webhook",
                             "typeName": "WebhookIntegration",
+                            "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
                             "properties": [
                               {
                                 "name": "url",
@@ -47137,6 +47423,7 @@
                           {
                             "label": "console-channel",
                             "typeName": "ConsoleChannelIntegration",
+                            "shortDescription": "<p> Notify a channel configured in the Stacktape Console, referenced by its name.</p>",
                             "properties": [
                               {
                                 "name": "channelName",
@@ -47334,11 +47621,13 @@
             {
               "label": "http-api-gateway",
               "typeName": "WebServiceHttpApiGatewayLoadBalancing",
+              "shortDescription": "<p> Expose the service through an HTTP API Gateway, billed per request.</p>",
               "properties": []
             },
             {
               "label": "application-load-balancer",
               "typeName": "WebServiceAlbLoadBalancing",
+              "shortDescription": "<p> Expose the service through an Application Load Balancer, for a flat monthly price plus usage.</p>",
               "properties": [
                 {
                   "name": "healthcheckPath",
@@ -47384,6 +47673,7 @@
             {
               "label": "network-load-balancer",
               "typeName": "WebServiceNlbLoadBalancing",
+              "shortDescription": "<p> Expose the service through a Network Load Balancer, for TCP and TLS traffic.</p>",
               "properties": [
                 {
                   "name": "healthcheckPath",
@@ -47755,6 +48045,7 @@
             {
               "label": "http-endpoint",
               "typeName": "HttpEndpointLogForwarding",
+              "shortDescription": "<p> Forward logs to your own HTTPS endpoint.</p>",
               "properties": [
                 {
                   "name": "endpointUrl",
@@ -47820,6 +48111,7 @@
             {
               "label": "highlight",
               "typeName": "HighlightLogForwarding",
+              "shortDescription": "<p> Forward logs to Highlight.io.</p>",
               "properties": [
                 {
                   "name": "projectId",
@@ -47851,6 +48143,7 @@
             {
               "label": "datadog",
               "typeName": "DatadogLogForwarding",
+              "shortDescription": "<p> Forward logs to Datadog.</p>",
               "properties": [
                 {
                   "name": "apiKey",
@@ -48056,10 +48349,12 @@
           "branches": [
             {
               "label": "aws-iam",
+              "typeName": "WebSocketIamAuthorizer",
               "properties": []
             },
             {
               "label": "lambda",
+              "typeName": "WebSocketLambdaAuthorizer",
               "properties": [
                 {
                   "name": "functionName",
@@ -48112,7 +48407,27 @@
       "requiredCount": 2,
       "optionalCount": 2
     },
-    "typeDeclaration": "// [!code focus-start]\ntype WebSocketApiIntegrationProps = {\n  /** Route key handled by this function, for example `sendMessage`, `$connect`, or `$default`. */\n  routeKey: string;\n  /** Name of the `websocket-api-gateway` resource. */\n  websocketApiGatewayName: string;\n  /** Optional authorization for new connections. */\n  authorizer?: WebSocketApiIntegrationAuthorizer;\n  /** Send the Lambda handler's returned `body` directly back to the client that invoked this route. */\n  returnResponse?: boolean;\n};\n\n/** Union choices used by the properties above. */\ntype WebSocketApiIntegrationAuthorizer =\n  | \"aws-iam\"\n  | \"lambda\";\n// [!code focus-end]"
+    "typeDeclaration": "import type { WebSocketIamAuthorizer, WebSocketLambdaAuthorizer } from 'stacktape';\n\n// [!code focus-start]\ntype WebSocketApiIntegrationProps = {\n  /** Route key handled by this function, for example `sendMessage`, `$connect`, or `$default`. */\n  routeKey: string;\n  /** Name of the `websocket-api-gateway` resource. */\n  websocketApiGatewayName: string;\n  /** Optional authorization for new connections. */\n  authorizer?: WebSocketApiIntegrationAuthorizer;\n  /** Send the Lambda handler's returned `body` directly back to the client that invoked this route. */\n  returnResponse?: boolean;\n};\n\n/** Union choices used by the properties above. */\ntype WebSocketApiIntegrationAuthorizer =\n  | WebSocketIamAuthorizer\n  | WebSocketLambdaAuthorizer;\n// [!code focus-end]"
+  },
+  "WebSocketLambdaAuthorizer": {
+    "definitionName": "WebSocketLambdaAuthorizer",
+    "properties": [
+      {
+        "name": "properties",
+        "required": true,
+        "shortDescription": "",
+        "longDescription": "",
+        "typeInfo": {
+          "kind": "reference",
+          "typeName": "WebSocketLambdaAuthorizerProps"
+        }
+      }
+    ],
+    "stats": {
+      "requiredCount": 1,
+      "optionalCount": 0
+    },
+    "typeDeclaration": "import type { WebSocketLambdaAuthorizerProps } from 'stacktape';\n\n// [!code focus-start]\ntype WebSocketLambdaAuthorizer = {\n  properties: WebSocketLambdaAuthorizerProps;\n};\n// [!code focus-end]"
   },
   "WebSocketLambdaAuthorizerProps": {
     "definitionName": "WebSocketLambdaAuthorizerProps",
@@ -48154,6 +48469,7 @@
   },
   "WebhookIntegration": {
     "definitionName": "WebhookIntegration",
+    "shortDescription": "<p> Send the notification to your own URL as an HTTP POST request.</p>",
     "properties": [
       {
         "name": "properties",

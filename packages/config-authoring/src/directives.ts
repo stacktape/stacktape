@@ -1,4 +1,4 @@
-import { isDirectiveExpression } from './directive-expressions.js';
+import { createCfFormat } from './deferred-cf-format.js';
 
 /**
  * Returns a reference to a resource parameter.
@@ -53,22 +53,10 @@ export const $SsmParam = (paramName: string) => {
  * `$CfFormat('{}-{}', 'foo', 'bar')` results in `foo-bar`.
  * $CfFormat('{}-mydomain.com', 'foo') results in foo-mydomain.com.
  * `$CfFormat('{}.mydomain.com', $Stage())` results in `staging.mydomain.com` if the stage is staging.
+ * `$CfFormat('postgres://{}:{}', database.host, database.port)` uses parameters of a resource in the same config.
  */
-export const $CfFormat = (interpolatedString: string, ...values: unknown[]) => {
-  const params = [
-    JSON.stringify(interpolatedString),
-    ...values.map((value, index) => {
-      const serialized = typeof value === 'string' && isDirectiveExpression(value) ? value : JSON.stringify(value);
-      if (serialized === undefined) {
-        throw new TypeError(
-          `$CfFormat argument ${index + 1} cannot be serialized; provide a defined JSON value or a directive.`
-        );
-      }
-      return serialized;
-    })
-  ];
-  return `$CfFormat(${params.join(',')})`;
-};
+export const $CfFormat = (interpolatedString: string, ...values: unknown[]): string =>
+  createCfFormat(interpolatedString, values);
 
 /**
  * Returns the output of another stack, allowing you to reference resources deployed in another stack. The referenced stack must already be deployed. If you try to delete a stack that is referenced by another stack, you will get an error.

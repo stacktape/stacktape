@@ -20,6 +20,13 @@ conversion. CLI-resolved configuration and command/runtime state stay in the CLI
 `generated/config-schema.json` has the same owner and is exported as `@stacktape/config/config-schema.json`. The CLI
 generator derives it from this model; applications consume the package export rather than copying it.
 
+## Every option has a class
+
+An option is an alternative written as `{ type: '...', properties?: ... }`. Give it its own exported interface with
+JSDoc, and add its one-line class to `packages/config-authoring/src/type-properties.ts`; `pnpm generate` derives the
+rest and fails with the exact line when the class is missing. A property that names a resource or script of the same
+config belongs in `packages/config-authoring/src/reference-targets.ts`.
+
 ## JSDoc is product content
 
 JSDoc under `src` becomes schema descriptions, editor hovers, documentation and published npm declarations. Treat it as

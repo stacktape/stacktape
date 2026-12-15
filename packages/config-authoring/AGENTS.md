@@ -9,7 +9,7 @@ Console editor needs the same classes and converter. Applications import this pa
 application. The authored plain-object model remains separately owned by dependency-free `@stacktape/config`.
 
 The root export is the customer-facing authoring runtime. Tooling and metadata use explicit subpath exports. Do not add
-a wildcard export or a re-export-only compatibility layer under `apps/cli`.
+a wildcard export to `package.json` or a re-export-only compatibility layer under `apps/cli`.
 
 The root also exposes `@stacktape/cloudformation`'s lower-case, plain-object intrinsic helpers and
 `cfnResource`/`cfnResourceUnchecked`. Re-export that canonical implementation; do not recreate CloudFormation classes,
@@ -26,6 +26,17 @@ store their registered name or compilation state on the instance. Pass the objec
 resource-reference properties; compilation resolves that identity through the returned `resources` object. Every class
 representing an entry in `StacktapeConfig.resources` belongs in `RESOURCES_CONVERTIBLE_TO_CLASSES` and must extend
 `BaseResource`; do not model a top-level resource as a generic type-properties class.
+
+Every other option of the model, an alternative written as `{ type: '...', properties?: ... }`, has one line in
+`type-properties.ts`: `export class SqsIntegration extends optionClass<Events.SqsIntegration>()('sqs') {}`. The compiler
+ties the name, the `type` and the authored interface together; the root export, the published declarations, their JSDoc
+and the converter's map follow from that line. `pnpm generate` and `generate:check` walk the model from
+`StacktapeConfig` and fail for an option without a class. An object with its own fields next to `type` gets none,
+because the plain object already says everything. Properties that name a resource or script live in
+`reference-targets.ts`, and the same check asks about a new one.
+
+The converter (`converter.ts`, `typescript-source.ts`) decides only from the generated map. Do not add lists of types or
+property names to it.
 
 The project name and region are declared in the settings object, the first argument of
 `defineConfig({ projectName, region }, fn)`. The CLI reads them statically, as string literals, before it chooses

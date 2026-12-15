@@ -66,8 +66,8 @@ TLS certificate expiry is tracked automatically on every `https://` check and sh
 check's Console page; expiry alerts are planned.
 
 Choices:
-- `status-code` (`StatusCodeAssertion`). Properties: `accepted: Array<number>`.
-- `body-contains` (`BodyContainsAssertion`). Properties: `value: string`.
+- `status-code` (`StatusCodeAssertion`) — Require the response to have one of the listed status codes.. Properties: `accepted: Array<number>`.
+- `body-contains` (`BodyContainsAssertion`) — Require the response body to contain a text.. Properties: `value: string`.
 
 ## Property: `enabled`
 
@@ -136,9 +136,9 @@ MS Teams, Discord or a webhook, create the channel in the Console and reference 
 State changes always appear in the Console's monitoring history, even with no channels configured.
 
 Choices:
-- `slack-app` (`SlackAppIntegration`). Properties: `channel: string`.
-- `email` (`EmailIntegration`). Properties: `sender: string`, `recipient: string`.
-- `console-channel` (`ConsoleChannelIntegration`). Properties: `channelName: string`.
+- `slack-app` (`SlackAppIntegration`) — Notify a Slack channel through the Stacktape Slack app. No bot token in your config.. Properties: `channel: string`.
+- `email` (`EmailIntegration`) — Send the notification by email.. Properties: `sender: string`, `recipient: string`.
+- `console-channel` (`ConsoleChannelIntegration`) — Notify a channel configured in the Stacktape Console, referenced by its name.. Properties: `channelName: string`.
 
 ## Property: `regions`
 

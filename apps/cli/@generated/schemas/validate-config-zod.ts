@@ -141,21 +141,21 @@ const __stacktapeSharedZod52 = z.object({
     "listenerPort": __stacktapeSharedZod27.describe("#### Listener port on the load balancer. Only needed if using custom listeners.").optional(),
     "originDomainName": __stacktapeSharedZod42 }).strict()
 }).strict()
-
+.describe("#### Serve the matching requests from an Application Load Balancer.")
 const __stacktapeSharedZod53 = z.literal("http-api-gateway")
 const __stacktapeSharedZod54 = z.object({
   "type": __stacktapeSharedZod53,
   "properties": z.object({
     "httpApiGatewayName": __stacktapeSharedZod0.describe("#### Name of the `http-api-gateway` resource to route to.") }).strict()
 }).strict()
-
+.describe("#### Serve the matching requests from an HTTP API Gateway.")
 const __stacktapeSharedZod55 = z.literal("function")
 const __stacktapeSharedZod56 = z.object({
   "type": __stacktapeSharedZod55,
   "properties": z.object({
     "functionName": __stacktapeSharedZod0.describe("#### Name of the `function` resource to route to. The function must have `url.enabled: true`.") }).strict()
 }).strict()
-
+.describe("#### Serve the matching requests from a Lambda function with an enabled function URL.")
 const __stacktapeSharedZod57 = z.literal("custom-origin")
 const __stacktapeSharedZod58 = __stacktapeSharedZod0.describe("#### Domain name of the external origin (e.g., `api.example.com`).")
 const __stacktapeSharedZod59 = __stacktapeSharedZod41.describe("#### Protocol for connecting to the origin.")
@@ -168,7 +168,7 @@ const __stacktapeSharedZod63 = z.object({
     "bucketName": __stacktapeSharedZod0.describe("#### Name of the `bucket` resource to route to."),
     "disableUrlNormalization": __stacktapeSharedZod62 }).strict()
 }).strict()
-
+.describe("#### Serve the matching requests from an S3 bucket.")
 const __stacktapeSharedZod64 = __stacktapeSharedZod46.describe("#### Override caching behavior for requests matching this route.").optional()
 const __stacktapeSharedZod65 = __stacktapeSharedZod48.describe("#### Override which headers, cookies, and query params are forwarded for this route.").optional()
 const __stacktapeSharedZod66 = z.object({
@@ -188,7 +188,7 @@ const __stacktapeSharedZod68 = z.array(z.object({
         "protocol": __stacktapeSharedZod59,
         "port": __stacktapeSharedZod60 }).strict()
     }).strict()
-    , __stacktapeSharedZod63]).optional().describe("#### Where to send matching requests. Can be a bucket, API Gateway, load balancer, Lambda, or external domain.\n\n---\n\nIf not set, requests go to the default origin (the resource this CDN is attached to).").optional(),
+    .describe("#### Serve the matching requests from any other domain."), __stacktapeSharedZod63]).optional().describe("#### Where to send matching requests. Can be a bucket, API Gateway, load balancer, Lambda, or external domain.\n\n---\n\nIf not set, requests go to the default origin (the resource this CDN is attached to).").optional(),
   "cachingOptions": __stacktapeSharedZod64,
   "forwardingOptions": __stacktapeSharedZod65,
   "edgeFunctions": __stacktapeSharedZod67 }).strict()
@@ -216,45 +216,45 @@ const __stacktapeSharedZod83 = z.object({
   "properties": z.object({
     "channel": __stacktapeSharedZod0.describe("#### The Slack channel to notify, in the workspace connected to your organization through the Stacktape Slack app.\n\n---\n\nWrite the channel name (`#alerts` or `alerts`) or its ID. The name is resolved to the channel ID when you deploy,\nso renaming the channel in Slack later does not break delivery. Public channels are joined by the app\nautomatically; invite the app to a private channel first (`/invite") }).strict()
 }).strict()
-
+.describe("#### Notify a Slack channel through the Stacktape Slack app. No bot token in your config.")
 const __stacktapeSharedZod84 = z.object({
   "type": z.literal("email"),
   "properties": z.object({
     "sender": __stacktapeSharedZod0.describe("#### The email address of the sender."),
     "recipient": __stacktapeSharedZod0.describe("#### The email address of the recipient.") }).strict()
 }).strict()
-
+.describe("#### Send the notification by email.")
 const __stacktapeSharedZod85 = z.record(__stacktapeSharedZod0, __stacktapeSharedZod0).optional()
 const __stacktapeSharedZod86 = z.object({
   "type": z.literal("console-channel"),
   "properties": z.object({
     "channelName": __stacktapeSharedZod0.describe("#### Name of a notification channel configured in the Stacktape Console.\n\n---\n\nChannels are created once per organization in the Console (**Monitoring** → **Channels**) and hold the\ndelivery credentials (Slack tokens, webhook URLs, ...). Referencing a channel by name lets many alarms and\nuptime checks share one destination without repeating credentials in the config.\n\nThe referenced channel must exist in your organization — the deployment fails with a clear error if it\ndoesn't. Delivery happens through the Stacktape Console, so events routed to a console channel always\nappear in the alert history.") }).strict()
 }).strict()
-
+.describe("#### Notify a channel configured in the Stacktape Console, referenced by its name.")
 const __stacktapeSharedZod87 = z.array(z.union([z.object({
     "type": z.literal("slack"),
     "properties": z.object({
       "conversationId": __stacktapeSharedZod0.describe("#### The Slack channel or DM ID to send notifications to.\n\n---\n\nTo find the ID: open the channel, click its name, and look at the bottom of the **About** tab."),
       "accessToken": __stacktapeSharedZod0.describe("#### Bot User OAuth Token for your Slack app. Store as `$Secret()` for security.\n\n---\n\nCreate a Slack app, add the `chat:write` scope, install it to your workspace, then copy the Bot User OAuth Token.") }).strict()
   }).strict()
-  , __stacktapeSharedZod83, z.object({
+  .describe("#### Notify a Slack channel with the bot token of your own Slack app."), __stacktapeSharedZod83, z.object({
     "type": z.literal("ms-teams"),
     "properties": z.object({
       "webhookUrl": __stacktapeSharedZod0.describe("#### Incoming Webhook URL for the MS Teams channel. Store as `$Secret()` for security.\n\n---\n\nCreate an Incoming Webhook connector in your Teams channel settings to get this URL.") }).strict()
   }).strict()
-  , __stacktapeSharedZod84, z.object({
+  .describe("#### Notify a Microsoft Teams channel through an incoming webhook."), __stacktapeSharedZod84, z.object({
     "type": z.literal("discord"),
     "properties": z.object({
       "webhookUrl": __stacktapeSharedZod0.describe("#### Discord Webhook URL for the channel. Store as `$Secret()` for security.\n\n---\n\nCreate a webhook in your Discord channel settings (Edit Channel → Integrations → Webhooks).") }).strict()
   }).strict()
-  , z.object({
+  .describe("#### Notify a Discord channel through a webhook."), z.object({
     "type": z.literal("webhook"),
     "properties": z.object({
       "url": __stacktapeSharedZod0.describe("#### The URL to send webhook POST requests to."),
       "secret": __stacktapeSharedZod1.describe("#### Optional signing secret for HMAC-SHA256 payload verification.\n\n---\n\nIf provided, each request includes an `X-Stacktape-Signature` header.").optional(),
       "headers": __stacktapeSharedZod85.describe("#### Optional custom headers to include in each request.").optional() }).strict()
   }).strict()
-  , __stacktapeSharedZod86]).describe("#### Where to deliver a notification.\n\n---\n\nEither an inline destination with its own credentials (`slack`, `ms-teams`, `discord`, `email`, `webhook`),\na channel of the Slack workspace connected through the Stacktape Slack app (`slack-app`),\nor a reference to a channel configured once in the Stacktape Console (`console-channel`).\n\nFor alarms and synthetic tests, inline destinations are delivered from your AWS account and their credentials are\nnever sent to Stacktape. `slack-app` and `console-channel` are delivered by the Stacktape Console.")).optional()
+  .describe("#### Send the notification to your own URL as an HTTP POST request."), __stacktapeSharedZod86]).describe("#### Where to deliver a notification.\n\n---\n\nEither an inline destination with its own credentials (`slack`, `ms-teams`, `discord`, `email`, `webhook`),\na channel of the Slack workspace connected through the Stacktape Slack app (`slack-app`),\nor a reference to a channel configured once in the Stacktape Console (`console-channel`).\n\nFor alarms and synthetic tests, inline destinations are delivered from your AWS account and their credentials are\nnever sent to Stacktape. `slack-app` and `console-channel` are delivered by the Stacktape Console.")).optional()
 const __stacktapeSharedZod88 = __stacktapeSharedZod87.describe("#### Where to send notifications when the alarm fires and when it recovers.\n\n---\n\nInline channels (`slack`, `ms-teams`, `discord`, `email`, `webhook`) are delivered by the stack's own service\nLambda, from your AWS account. Their tokens, webhook URLs, signing secrets and headers, including values from\n`$Secret` and secure SSM parameters, are read there and never sent to Stacktape. `console-channel` and `slack-app`\nchannels are delivered by the Stacktape Console, which keeps their credentials.").optional()
 const __stacktapeSharedZod89 = __stacktapeSharedZod11.describe("#### Whether alarm state changes should appear in monitoring history.\n\n---\n\nWhen `false`, the alarm's state changes are not reported to the Stacktape Console, so they open no incident and\nappear in no history. Inline notification channels are still delivered from your account. `console-channel` and\n`slack-app` channels are delivered by the Console, so they need this to stay `true`.").default(true)
 const __stacktapeSharedZod90 = __stacktapeSharedZod1.describe("#### Custom alarm description used in notification messages and the AWS console.").optional()
@@ -267,20 +267,20 @@ const __stacktapeSharedZod91 = z.object({
         "statistic": __stacktapeSharedZod79,
         "comparisonOperator": __stacktapeSharedZod81 }).strict()
     }).strict()
-    , z.object({
+    .describe("#### Triggers an alarm based on any Application Load Balancer CloudWatch metric.\n\n---\n\nFor example connection counts, request counts or target response times."), z.object({
       "type": z.literal("application-load-balancer-error-rate"),
       "properties": z.object({
         "thresholdPercent": __stacktapeSharedZod23.describe("#### Fires when 4xx/5xx error rate exceeds this percentage.\n\n---\n\nExample: `5` fires the alarm if more than 5% of requests return errors."),
         "comparisonOperator": __stacktapeSharedZod81 }).strict()
     }).strict()
-    , z.object({
+    .describe("#### Triggers an alarm when the share of 4xx/5xx responses from the load balancer exceeds the threshold."), z.object({
       "type": z.literal("application-load-balancer-unhealthy-targets"),
       "properties": z.object({
         "thresholdPercent": __stacktapeSharedZod23.describe("#### Fires when the percentage of unhealthy targets exceeds this value.\n\n---\n\nIf the load balancer has multiple target groups, the alarm fires if *any* group breaches the threshold."),
         "onlyIncludeTargets": __stacktapeSharedZod5.describe("#### Only monitor health of these target container services. If omitted, monitors all targets.\n\n---\n\nOnly services actually targeted by the load balancer can be listed.").optional(),
         "comparisonOperator": __stacktapeSharedZod80 }).strict()
     }).strict()
-  ]),
+    .describe("#### Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.")]),
   "evaluation": __stacktapeSharedZod82,
   "notificationChannels": __stacktapeSharedZod88,
   "includeInHistory": __stacktapeSharedZod89,
@@ -305,7 +305,7 @@ const __stacktapeSharedZod102 = z.object({
     "retryDuration": __stacktapeSharedZod27.describe("#### Total retry time (seconds) before sending failed logs to a backup S3 bucket.").default(300),
     "accessKey": __stacktapeSharedZod1.describe("#### Auth credential sent in `X-Amz-Firehose-Access-Key` header. Store as `$Secret()` for security.").optional() }).strict()
 }).strict()
-
+.describe("#### Forward logs to your own HTTPS endpoint.")
 const __stacktapeSharedZod103 = z.literal("highlight")
 const __stacktapeSharedZod104 = __stacktapeSharedZod0.describe("#### Your Highlight.io project ID (from the Highlight console).")
 const __stacktapeSharedZod105 = __stacktapeSharedZod1.describe("#### Highlight.io endpoint. Override for self-hosted or regional endpoints.")
@@ -315,14 +315,14 @@ const __stacktapeSharedZod106 = z.object({
     "apiKey": __stacktapeSharedZod0.describe("#### Your Datadog API key. Store as `$Secret()` for security."),
     "endpointUrl": __stacktapeSharedZod1.describe("#### Datadog endpoint. Use the EU URL if your account is in the EU region.").default("https://aws-kinesis-http-intake.logs.datadoghq.com/v1/input") }).strict()
 }).strict()
-
+.describe("#### Forward logs to Datadog.")
 const __stacktapeSharedZod107 = z.union([__stacktapeSharedZod102, z.object({
     "type": __stacktapeSharedZod103,
     "properties": z.object({
       "projectId": __stacktapeSharedZod104,
       "endpointUrl": __stacktapeSharedZod105.default("https://pub.highlight.io/v1/logs/firehose") }).strict()
   }).strict()
-  , __stacktapeSharedZod106]).optional().describe("#### Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint).\n\n---\n\nUses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.").optional()
+  .describe("#### Forward logs to Highlight.io."), __stacktapeSharedZod106]).optional().describe("#### Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint).\n\n---\n\nUses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.").optional()
 const __stacktapeSharedZod108 = z.enum(["infrequent-access","standard"]).optional().describe("#### Choose the lower-ingestion-cost CloudWatch Logs class for logs that you inspect only occasionally.\n\n`infrequent-access` still supports Logs Insights, but it does not support live tail, metric or subscription\nfilters, embedded metrics, or Stacktape log forwarding. A log group's class cannot be changed after it is\ncreated, so use this for new resources or stages.").default("standard")
 const __stacktapeSharedZod109 = __stacktapeSharedZod36.optional()
 const __stacktapeSharedZod110 = z.array(z.object({
@@ -355,14 +355,14 @@ const __stacktapeSharedZod125 = z.array(z.union([z.object({
       "prefix": __stacktapeSharedZod122,
       "tags": __stacktapeSharedZod123 }).strict()
   }).strict()
-  , z.object({
+  .describe("#### Delete objects a number of days after upload."), z.object({
     "type": z.literal("non-current-version-expiration"),
     "properties": z.object({
       "daysAfterVersioned": __stacktapeSharedZod23.describe("#### Delete old versions this many days after they become non-current. Requires `versioning: true`."),
       "prefix": __stacktapeSharedZod122,
       "tags": __stacktapeSharedZod123 }).strict()
   }).strict()
-  , z.object({
+  .describe("#### Delete old object versions a number of days after they become non-current."), z.object({
     "type": z.literal("class-transition"),
     "properties": z.object({
       "daysAfterUpload": __stacktapeSharedZod23.describe("#### Move objects to a cheaper storage class this many days after upload."),
@@ -370,7 +370,7 @@ const __stacktapeSharedZod125 = z.array(z.union([z.object({
       "prefix": __stacktapeSharedZod122,
       "tags": __stacktapeSharedZod123 }).strict()
   }).strict()
-  , z.object({
+  .describe("#### Move objects to a cheaper storage class a number of days after upload."), z.object({
     "type": z.literal("non-current-version-class-transition"),
     "properties": z.object({
       "daysAfterVersioned": __stacktapeSharedZod23.describe("#### Move old versions to a cheaper storage class this many days after becoming non-current."),
@@ -378,14 +378,14 @@ const __stacktapeSharedZod125 = z.array(z.union([z.object({
       "prefix": __stacktapeSharedZod122,
       "tags": __stacktapeSharedZod123 }).strict()
   }).strict()
-  , z.object({
+  .describe("#### Move old object versions to a cheaper storage class after they become non-current."), z.object({
     "type": z.literal("abort-incomplete-multipart-upload"),
     "properties": z.object({
       "daysAfterInitiation": __stacktapeSharedZod23.describe("#### Clean up incomplete multipart uploads after this many days. Prevents storage waste."),
       "prefix": __stacktapeSharedZod122,
       "tags": __stacktapeSharedZod123 }).strict()
   }).strict()
-])).optional()
+  .describe("#### Clean up multipart uploads that were never finished.")])).optional()
 const __stacktapeSharedZod126 = z.enum(["1.0","2.0"]).optional()
 const __stacktapeSharedZod127 = __stacktapeSharedZod10.describe("#### Enable CORS. With no other options, uses permissive defaults (`*` origins, common headers).").default(false)
 const __stacktapeSharedZod128 = __stacktapeSharedZod5.describe("#### Allowed origins (e.g., `https://myapp.com`). Use `*` for any origin.")
@@ -418,14 +418,14 @@ const __stacktapeSharedZod138 = z.object({
         "thresholdPercent": __stacktapeSharedZod23.describe("#### Fires when 4xx/5xx error rate exceeds this percentage."),
         "comparisonOperator": __stacktapeSharedZod81 }).strict()
     }).strict()
-    , z.object({
+    .describe("#### Triggers an alarm when the share of 4xx/5xx responses from the HTTP API Gateway exceeds the threshold."), z.object({
       "type": z.literal("http-api-gateway-latency"),
       "properties": z.object({
         "thresholdMilliseconds": __stacktapeSharedZod23.describe("#### Fires when request-to-response latency exceeds this value (ms).\n\n---\n\nDefault: fires if **average** latency > threshold. Customize with `statistic` and `comparisonOperator`."),
         "comparisonOperator": __stacktapeSharedZod81,
         "statistic": __stacktapeSharedZod79 }).strict()
     }).strict()
-  ]),
+    .describe("#### Triggers an alarm when HTTP API Gateway latency exceeds the threshold.\n\n---\n\nLatency is measured from receiving the request to sending the response.")]),
   "evaluation": __stacktapeSharedZod82,
   "notificationChannels": __stacktapeSharedZod88,
   "includeInHistory": __stacktapeSharedZod89,
@@ -558,13 +558,13 @@ const __stacktapeSharedZod173 = z.object({
             "properties": z.object({
               "authenticationSecretArn": __stacktapeSharedZod0.describe("#### The ARN of a secret containing the Kafka credentials.\n\n---\n\nThe secret must be a JSON object with `username` and `password` keys.\nYou can create secrets using the `stacktape secret set` command.") }).strict()
             .describe("#### Properties of authentication method") }).strict()
-          , z.object({
+          .describe("#### Authenticate to the Kafka cluster with a username and password."), z.object({
             "type": z.literal("MTLS").describe("#### The authentication protocol.\n\n---\n\n`MTLS`: Mutual TLS authentication."),
             "properties": z.object({
               "clientCertificate": __stacktapeSharedZod0.describe("#### The ARN of a secret containing the client certificate.\n\n---\n\nThis secret should contain the certificate chain (X.509 PEM), private key (PKCS#8 PEM), and an optional private key password.\nYou can create secrets using the `stacktape secret set` command."),
               "serverRootCaCertificate": __stacktapeSharedZod1.describe("#### The ARN of a secret containing the server's root CA certificate.\n\n---\n\nYou can create secrets using the `stacktape secret set` command.").optional() }).strict()
             .describe("#### Properties of authentication method") }).strict()
-        ]).describe("#### The authentication method for connecting to the Kafka cluster.\n\n---\n\n- `SASL`: Authenticate using a username and password (PLAIN or SCRAM).\n- `MTLS`: Authenticate using a client-side TLS certificate.") }).strict()
+          .describe("#### Authenticate to the Kafka cluster with a client TLS certificate.")]).describe("#### The authentication method for connecting to the Kafka cluster.\n\n---\n\n- `SASL`: Authenticate using a username and password (PLAIN or SCRAM).\n- `MTLS`: Authenticate using a client-side TLS certificate.") }).strict()
       .describe("#### Connection details for a self-managed Kafka cluster.\n\n---\n\n Use this for Kafka outside Amazon MSK. Authentication secrets stay in AWS Secrets Manager and are granted only to\n the Lambda event-source mapping role.\n If a secret uses a customer-managed KMS key, add `kms:Decrypt` for that key with `iamRoleStatements`; the KMS key\n ARN cannot be inferred safely from a secret ARN."),
       "vpc": z.object({
         "subnetIds": __stacktapeSharedZod4.describe("#### Subnet IDs through which Lambda's poller can reach the brokers. Multi-AZ placement is recommended."),
@@ -673,7 +673,7 @@ const __stacktapeSharedZod191 = z.object({
   "properties": z.object({
     "alarmName": __stacktapeSharedZod0.describe("#### The name of the alarm (defined in the `alarms` section) that will trigger the function.") }).strict()
 }).strict()
-
+.describe("#### Triggers the function when an alarm from the `alarms` section goes off.")
 const __stacktapeSharedZod192 = z.object({
   "type": z.literal("cloudwatch-log"),
   "properties": z.object({
@@ -701,7 +701,7 @@ const __stacktapeSharedZod197 = z.union([z.object({
   }).strict()
   , z.object({
     "type": __stacktapeSharedZod94.describe("#### AWS IAM authorization\n\n---\n\nRequires callers to sign each request with AWS Signature Version 4, using credentials whose IAM policy allows\n`execute-api:Invoke` on the route. API Gateway rejects unsigned requests and requests whose credentials lack that\npermission with `403 Forbidden`. No authorizer resource is created.\n\nUse this for routes that other AWS workloads or internal tools call, rather than browsers.") }).strict()
-]).optional().describe("#### An authorizer to protect this route.\n\n---\n\nCognito and Lambda authorizers reject unauthorized requests with `401 Unauthorized`. With `aws-iam`, callers sign\nrequests with AWS credentials allowed to call `execute-api:Invoke`, and API Gateway rejects the rest with\n`403 Forbidden`.").optional()
+  .describe("#### Allow only requests signed with AWS credentials that may call the route.")]).optional().describe("#### An authorizer to protect this route.\n\n---\n\nCognito and Lambda authorizers reject unauthorized requests with `401 Unauthorized`. With `aws-iam`, callers sign\nrequests with AWS credentials allowed to call `execute-api:Invoke`, and API Gateway rejects the rest with\n`403 Forbidden`.").optional()
 const __stacktapeSharedZod198 = __stacktapeSharedZod126.describe("#### The payload format version for the Lambda integration.\n\n---\n\nFor details on the differences between formats, see the [AWS documentation](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html).")
 const __stacktapeSharedZod199 = z.object({
   "type": __stacktapeSharedZod53,
@@ -759,7 +759,7 @@ const __stacktapeSharedZod213 = z.union([__stacktapeSharedZod102, z.object({
       "projectId": __stacktapeSharedZod104,
       "endpointUrl": __stacktapeSharedZod105 }).strict()
   }).strict()
-  , __stacktapeSharedZod106]).optional().describe("#### Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint).\n\n---\n\nUses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.").optional()
+  .describe("#### Forward logs to Highlight.io."), __stacktapeSharedZod106]).optional().describe("#### Forward logs to an external service (Datadog, Highlight.io, or any HTTP endpoint).\n\n---\n\nUses Kinesis Data Firehose (~$0.03/GB). Failed deliveries go to a backup S3 bucket.").optional()
 const __stacktapeSharedZod214 = z.object({
   "disabled": __stacktapeSharedZod211,
   "retentionDays": __stacktapeSharedZod212,
@@ -772,7 +772,7 @@ const __stacktapeSharedZod215 = z.object({
     "thresholdPercent": __stacktapeSharedZod23.describe("#### Fires when the percentage of failed Lambda invocations exceeds this value."),
     "comparisonOperator": __stacktapeSharedZod80 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when the percentage of failed function invocations exceeds the threshold.")
 const __stacktapeSharedZod216 = z.object({
   "type": z.literal("lambda-duration"),
   "properties": z.object({
@@ -780,7 +780,7 @@ const __stacktapeSharedZod216 = z.object({
     "comparisonOperator": __stacktapeSharedZod81,
     "statistic": __stacktapeSharedZod79 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when function execution time exceeds the threshold (in milliseconds).")
 const __stacktapeSharedZod217 = z.union([__stacktapeSharedZod32, __stacktapeSharedZod10]).optional()
 const __stacktapeSharedZod218 = z.literal("efs").describe("#### The type of the volume mount.")
 const __stacktapeSharedZod219 = __stacktapeSharedZod0.describe("#### Name of the `efs-filesystem` resource defined in your config.")
@@ -1045,7 +1045,7 @@ const __stacktapeSharedZod293 = z.object({
     "comparisonOperator": __stacktapeSharedZod81,
     "statistic": __stacktapeSharedZod79 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when the average time of database write operations exceeds the threshold.")
 const __stacktapeSharedZod294 = z.object({
   "type": z.literal("database-cpu-utilization"),
   "properties": z.object({
@@ -1053,7 +1053,7 @@ const __stacktapeSharedZod294 = z.object({
     "comparisonOperator": __stacktapeSharedZod81,
     "statistic": __stacktapeSharedZod79 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when database CPU utilization exceeds the threshold.")
 const __stacktapeSharedZod295 = z.object({
   "type": z.literal("database-free-storage"),
   "properties": z.object({
@@ -1061,7 +1061,7 @@ const __stacktapeSharedZod295 = z.object({
     "comparisonOperator": __stacktapeSharedZod81,
     "statistic": __stacktapeSharedZod79 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when free database storage falls below the threshold (in MB).")
 const __stacktapeSharedZod296 = z.object({
   "type": z.literal("database-free-memory"),
   "properties": z.object({
@@ -1069,7 +1069,7 @@ const __stacktapeSharedZod296 = z.object({
     "comparisonOperator": __stacktapeSharedZod81,
     "statistic": __stacktapeSharedZod79 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when free database memory falls below the threshold (in MB).")
 const __stacktapeSharedZod297 = z.object({
   "type": z.literal("database-connection-count"),
   "properties": z.object({
@@ -1077,7 +1077,7 @@ const __stacktapeSharedZod297 = z.object({
     "comparisonOperator": __stacktapeSharedZod81,
     "statistic": __stacktapeSharedZod79 }).strict()
 }).strict()
-
+.describe("#### Triggers an alarm when the number of database connections exceeds the threshold.")
 const __stacktapeSharedZod298 = __stacktapeSharedZod5.describe("#### Which log types to export. Depends on engine:\n\n- **PostgreSQL**: `postgresql`\n- **MySQL/MariaDB**: `audit`, `error`, `general`, `slowquery`\n- **Oracle**: `alert`, `audit`, `listener`, `trace`\n- **SQL Server**: `agent`, `error`").optional()
 const __stacktapeSharedZod299 = z.object({
   "log_connections": __stacktapeSharedZod11.describe("#### Log new client connections.").default(false),
@@ -1930,7 +1930,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
                 "comparisonOperator": __stacktapeSharedZod80,
                 "statistic": __stacktapeSharedZod79 }).strict()
             }).strict()
-            , __stacktapeSharedZod293, __stacktapeSharedZod294, __stacktapeSharedZod295, __stacktapeSharedZod296, __stacktapeSharedZod297]),
+            .describe("#### Triggers an alarm when the average time of database read operations exceeds the threshold."), __stacktapeSharedZod293, __stacktapeSharedZod294, __stacktapeSharedZod295, __stacktapeSharedZod296, __stacktapeSharedZod297]),
           "evaluation": __stacktapeSharedZod82,
           "notificationChannels": __stacktapeSharedZod88,
           "includeInHistory": __stacktapeSharedZod89,
@@ -2010,7 +2010,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
                   "comparisonOperator": __stacktapeSharedZod81,
                   "statistic": __stacktapeSharedZod79 }).strict()
               }).strict()
-              , __stacktapeSharedZod293, __stacktapeSharedZod294, __stacktapeSharedZod295, __stacktapeSharedZod296, __stacktapeSharedZod297]),
+              .describe("#### Triggers an alarm when the average time of database read operations exceeds the threshold."), __stacktapeSharedZod293, __stacktapeSharedZod294, __stacktapeSharedZod295, __stacktapeSharedZod296, __stacktapeSharedZod297]),
             "evaluation": __stacktapeSharedZod82,
             "notificationChannels": __stacktapeSharedZod88,
             "includeInHistory": __stacktapeSharedZod89,
@@ -2118,9 +2118,9 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
         "alarms": z.array(z.object({
           "trigger": z.union([__stacktapeSharedZod215, __stacktapeSharedZod216, z.object({
               "type": z.literal("durable-workflow-failed-runs").describe("#### Fires when a run of the workflow fails.\n\n---\n\nEvery durable workflow has this alarm without any configuration. Define it yourself to add notification channels\nor change its evaluation; your definition replaces the built-in one.\n\nIt counts failed runs from Lambda's `DurableExecutionFailed` metric and from a check of the workflow's runs once a\nminute, because AWS doesn't emit the metric for every failed run. It stays in alarm until five minutes pass without\na failed run (`evaluationPeriods` defaults to 5 here), so a burst of failures is one notification. The check counts\na run up to about three minutes after it ends, so `evaluationPeriods` is at least 5 and `period` stays 60.") }).strict()
-            , z.object({
+            .describe("#### Triggers an alarm when a run of the durable workflow fails."), z.object({
               "type": z.literal("durable-workflow-timed-out-runs").describe("#### Fires when a run of the workflow exceeds its `runTimeout`.\n\n---\n\nEvery durable workflow has this alarm without any configuration. Define it yourself to add notification channels\nor change its evaluation; your definition replaces the built-in one.\n\nLike `durable-workflow-failed-runs`, it counts runs from both the `DurableExecutionTimedOut` metric and the check\nonce a minute, and stays in alarm until five minutes pass without a timed-out run. `evaluationPeriods` is at least 5\nand `period` stays 60.") }).strict()
-          ]),
+            .describe("#### Triggers an alarm when a run of the durable workflow exceeds its run timeout.")]),
           "evaluation": __stacktapeSharedZod82,
           "notificationChannels": __stacktapeSharedZod88,
           "includeInHistory": __stacktapeSharedZod89,
@@ -2204,7 +2204,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
                 "protocol": __stacktapeSharedZod59.default("HTTPS"),
                 "port": __stacktapeSharedZod60 }).strict()
             }).strict()
-            , __stacktapeSharedZod63]).optional().describe("#### Where to send matching requests. Can be a bucket, API Gateway, load balancer, Lambda, or external domain.\n\n---\n\nIf not set, requests go to the default origin (the resource this CDN is attached to).").optional(),
+            .describe("#### Serve the matching requests from any other domain."), __stacktapeSharedZod63]).optional().describe("#### Where to send matching requests. Can be a bucket, API Gateway, load balancer, Lambda, or external domain.\n\n---\n\nIf not set, requests go to the default origin (the resource this CDN is attached to).").optional(),
           "cachingOptions": __stacktapeSharedZod64,
           "forwardingOptions": __stacktapeSharedZod65,
           "edgeFunctions": __stacktapeSharedZod67 }).strict()
@@ -2507,9 +2507,9 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
                 "comparisonOperator": __stacktapeSharedZod80,
                 "statistic": __stacktapeSharedZod79 }).strict()
             }).strict()
-            , z.object({
+            .describe("#### Triggers an alarm when the number of messages received from the queue crosses the threshold."), z.object({
               "type": z.literal("sqs-queue-not-empty").describe("#### Fires when the SQS queue has unprocessed messages.\n\n---\n\nThe queue is considered \"not empty\" if any of these are non-zero: visible messages,\nin-flight messages, messages received, or messages sent.") }).strict()
-          ]),
+            .describe("#### Triggers an alarm when the queue is not empty. Useful for dead-letter queues.")]),
           "evaluation": __stacktapeSharedZod82,
           "notificationChannels": __stacktapeSharedZod88,
           "includeInHistory": __stacktapeSharedZod89,
@@ -2671,12 +2671,12 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
             "properties": z.object({
               "scriptPath": __stacktapeSharedZod0.describe("#### Path to the test script, relative to the config file (or the --cwd directory when set).\n\n---\n\nThe script drives a real browser with [Playwright](https://playwright.dev) and runs on the\nAWS-managed Playwright runtime. TypeScript works out of the box — Stacktape bundles the script\nat deploy time (imports of your own helper files are allowed; npm packages are not, except the\nones the runtime provides).\n\nExport a `handler` function; get the browser from the runtime's `synthetics` helper:\n\n```ts\nimport { synthetics } from '@aws/synthetics-playwright';\nimport { expect } from '@playwright/test';\n\nexport const handler = async () => {\n  try {\n    const browser = await synthetics.launch();\n    const page = await synthetics.newPage(browser);\n    await page.goto(process.env.BASE_URL, { timeout: 30000 });\n    await page.screenshot({ path: '/tmp/home.png' });\n    expect(await page.title()).toContain('Example');\n  } finally {\n    await synthetics.close();\n  }\n};\n```\n\nA run fails when the handler throws (including failed `expect` assertions). Screenshots written\nto `/tmp` are stored with the run's results.") }).strict()
           }).strict()
-          , z.object({
+          .describe("#### Run a Playwright script in a real browser."), z.object({
             "type": z.literal("api"),
             "properties": z.object({
               "scriptPath": __stacktapeSharedZod0.describe("#### Path to the test script, relative to the config file (or the --cwd directory when set).\n\n---\n\nThe script makes HTTP calls with per-step timing; no browser starts. TypeScript works out of\nthe box — Stacktape bundles the script at deploy time.\n\nExport a `handler` function; use `executeHttpStep` from the runtime's `synthetics` helper so\neach step gets its own timing and success metrics:\n\n```ts\nconst synthetics = require('Synthetics');\n\nexports.handler = async () => {\n  await synthetics.executeHttpStep('health', {\n    hostname: 'api.example.com',\n    method: 'GET',\n    path: '/health',\n    protocol: 'https:'\n  });\n  await synthetics.executeHttpStep('create-order', {\n    hostname: 'api.example.com',\n    method: 'POST',\n    path: '/orders',\n    protocol: 'https:',\n    headers: { 'Content-Type': 'application/json' }\n  });\n};\n```\n\nA run fails when the handler throws or a step's response is not a success.") }).strict()
           }).strict()
-        ]).describe("#### What the test does: drive a real browser, or call APIs directly.\n\n---\n\nA synthetic test runs your script on a schedule from AWS CloudWatch Synthetics in your own\naccount, and alerts you when a run fails. Use it to continuously verify flows a simple uptime\ncheck cannot: sign-in, checkout, a multi-step API sequence with assertions.\n\n- `browser` — the script drives a real Chromium browser with\n  [Playwright](https://playwright.dev). Screenshots taken during the run are stored with each\n  run's results.\n- `api` — the script makes HTTP calls with per-step timing and assertions; no browser starts,\n  so runs are faster and cheaper."),
+          .describe("#### Run a script that makes HTTP calls, without a browser.")]).describe("#### What the test does: drive a real browser, or call APIs directly.\n\n---\n\nA synthetic test runs your script on a schedule from AWS CloudWatch Synthetics in your own\naccount, and alerts you when a run fails. Use it to continuously verify flows a simple uptime\ncheck cannot: sign-in, checkout, a multi-step API sequence with assertions.\n\n- `browser` — the script drives a real Chromium browser with\n  [Playwright](https://playwright.dev). Screenshots taken during the run are stored with each\n  run's results.\n- `api` — the script makes HTTP calls with per-step timing and assertions; no browser starts,\n  so runs are faster and cheaper."),
         "scheduleRate": __stacktapeSharedZod1.describe("#### How often the test runs.\n\n---\n\nAccepts `rate(n minutes)` (between `rate(1 minute)` and `rate(1 hour)`) or a\n`cron(...)` expression.\n\nCost scales with frequency: CloudWatch Synthetics charges ~$0.0012 per run, so a browser test\nat `rate(5 minutes)` costs about $11/month in run charges plus a few dollars of Lambda and\nstorage — budget roughly $15–20/month. An `api` test runs shorter and lands closer to\n$11–13/month. Slower schedules cost proportionally less."),
         "timeoutSeconds": __stacktapeSharedZod27.describe("#### How long one run may take before it counts as failed, in seconds.\n\n---\n\nBetween 3 and 840 seconds, and never more than the schedule interval.").default(60),
         "memory": __stacktapeSharedZod27.describe("#### Memory available to the test run, in MB.\n\n---\n\nBetween 960 and 3008, in multiples of 64. Browser tests are memory-hungry; raise this if runs\ndie without a script error.").default(1024),
@@ -2721,12 +2721,12 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
             "properties": z.object({
               "accepted": z.array(__stacktapeSharedZod23).describe("#### HTTP status codes counted as successful.\n\n---\n\nThe response status must exactly match one of the listed codes.") }).strict()
           }).strict()
-          , z.object({
+          .describe("#### Require the response to have one of the listed status codes."), z.object({
             "type": z.literal("body-contains"),
             "properties": z.object({
               "value": __stacktapeSharedZod0.max(2000).describe("#### Text that must appear in the response body.\n\n---\n\nMatched against the first 512 KB of the response. Requires the `GET` method.") }).strict()
           }).strict()
-        ]).describe("#### A condition the probe response must meet.")).optional().describe("#### Conditions the response must meet for the probe to count as successful.\n\n---\n\nWhen omitted, any `2xx` or `3xx` status code counts as up. All listed assertions must pass.\n\nTLS certificate expiry is tracked automatically on every `https://` check and shown on the\ncheck's Console page; expiry alerts are planned.").optional(),
+          .describe("#### Require the response body to contain a text.")]).describe("#### A condition the probe response must meet.")).optional().describe("#### Conditions the response must meet for the probe to count as successful.\n\n---\n\nWhen omitted, any `2xx` or `3xx` status code counts as up. All listed assertions must pass.\n\nTLS certificate expiry is tracked automatically on every `https://` check and shown on the\ncheck's Console page; expiry alerts are planned.").optional(),
         "evaluation": z.object({
           "consecutiveFailures": __stacktapeSharedZod27.describe("#### How many consecutive failed evaluations mark the check as down.\n\n---\n\nAllowed range: 1 to 10.").default(2),
           "consecutiveSuccesses": __stacktapeSharedZod27.describe("#### How many consecutive successful evaluations mark a down check as recovered.\n\n---\n\nAllowed range: 1 to 10.").default(2) }).strict()
@@ -2752,7 +2752,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
               "disableMetrics": __stacktapeSharedZod352,
               "sampledRequestsEnabled": __stacktapeSharedZod353 }).strict()
           }).strict()
-          , z.object({
+          .describe("#### Check requests against rules maintained by AWS or a vendor."), z.object({
             "type": z.literal("custom-rule-group"),
             "properties": z.object({
               "arn": __stacktapeSharedZod0.describe("#### ARN of the custom WAF rule group."),
@@ -2762,7 +2762,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
               "disableMetrics": __stacktapeSharedZod352,
               "sampledRequestsEnabled": __stacktapeSharedZod353 }).strict()
           }).strict()
-          , z.object({
+          .describe("#### Check requests against a rule group you created in AWS WAF."), z.object({
             "type": z.literal("rate-based-rule"),
             "properties": z.object({
               "limit": __stacktapeSharedZod23.describe("#### Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`."),
@@ -2777,7 +2777,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
               "disableMetrics": __stacktapeSharedZod352,
               "sampledRequestsEnabled": __stacktapeSharedZod353 }).strict()
           }).strict()
-        ])).optional().describe("#### Firewall rules: managed rule groups (AWS presets), custom rule groups, or rate-based rules.\n\n---\n\nIf omitted, Stacktape uses `AWSManagedRulesCommonRuleSet` + `AWSManagedRulesKnownBadInputsRuleSet` by default.").optional(),
+          .describe("#### Limit the number of requests from one IP address in a 5-minute window.")])).optional().describe("#### Firewall rules: managed rule groups (AWS presets), custom rule groups, or rate-based rules.\n\n---\n\nIf omitted, Stacktape uses `AWSManagedRulesCommonRuleSet` + `AWSManagedRulesKnownBadInputsRuleSet` by default.").optional(),
         "customResponseBodies": z.record(__stacktapeSharedZod0, z.object({
           "contentType": __stacktapeSharedZod0.describe("#### MIME type: `application/json`, `text/plain`, or `text/html`."),
           "content": __stacktapeSharedZod0.describe("#### Response body content.") }).strict()
@@ -2806,14 +2806,14 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
         "customDomains": __stacktapeSharedZod136,
         "loadBalancing": z.union([z.object({
             "type": __stacktapeSharedZod53 }).strict()
-          , z.object({
+          .describe("#### Expose the service through an HTTP API Gateway, billed per request."), z.object({
             "type": __stacktapeSharedZod34,
             "properties": z.object({
               "healthcheckPath": __stacktapeSharedZod262,
               "healthcheckInterval": __stacktapeSharedZod263,
               "healthcheckTimeout": __stacktapeSharedZod264 }).strict()
             .optional().describe("").optional() }).strict()
-          , z.object({
+          .describe("#### Expose the service through an Application Load Balancer, for a flat monthly price plus usage."), z.object({
             "type": __stacktapeSharedZod261,
             "properties": z.object({
               "healthcheckPath": __stacktapeSharedZod1.describe("#### Health check path (only used when `healthCheckProtocol` is `HTTP`).").default("/"),
@@ -2827,7 +2827,7 @@ export const stacktapeConfigSchema: z.ZodType<Record<string, unknown>> = z.objec
                 "containerPort": __stacktapeSharedZod27.describe("#### Port on the container that receives the traffic. Defaults to `port`.").optional() }).strict()
               ) }).strict()
           }).strict()
-        ]).optional().describe("#### How traffic reaches your containers. Affects pricing, features, and protocol support.\n\n---\n\n- **`http-api-gateway`** (default): Pay-per-request (~$1/million requests). Best for most apps.\n  Cheapest at low traffic, but costs grow with volume.\n\n- **`application-load-balancer`**: Flat ~$18/month + usage. Required for gradual deployments\n  (`deployment`), top-level firewalls (`useFirewall`), and WebSocket support.\n  More cost-effective above ~500k requests/day. AWS Free Tier eligible.\n\n- **`network-load-balancer`**: For non-HTTP traffic (TCP/TLS) like MQTT, game servers, or custom protocols.\n  Requires explicit `ports` configuration. Does not support CDN, top-level firewall, or gradual deployments.").optional(),
+          .describe("#### Expose the service through a Network Load Balancer, for TCP and TLS traffic.")]).optional().describe("#### How traffic reaches your containers. Affects pricing, features, and protocol support.\n\n---\n\n- **`http-api-gateway`** (default): Pay-per-request (~$1/million requests). Best for most apps.\n  Cheapest at low traffic, but costs grow with volume.\n\n- **`application-load-balancer`**: Flat ~$18/month + usage. Required for gradual deployments\n  (`deployment`), top-level firewalls (`useFirewall`), and WebSocket support.\n  More cost-effective above ~500k requests/day. AWS Free Tier eligible.\n\n- **`network-load-balancer`**: For non-HTTP traffic (TCP/TLS) like MQTT, game servers, or custom protocols.\n  Requires explicit `ports` configuration. Does not support CDN, top-level firewall, or gradual deployments.").optional(),
         "cdn": __stacktapeSharedZod137.describe("#### Put a CDN (CloudFront) in front of this service for caching and lower latency worldwide.").optional(),
         "alarms": z.array(z.union([__stacktapeSharedZod91, __stacktapeSharedZod138])).optional().describe("#### Alarms for this service (merged with global alarms from the Stacktape Console).").optional(),
         "disabledGlobalAlarms": __stacktapeSharedZod5.describe("#### Global alarm names to exclude from this service.").optional(),

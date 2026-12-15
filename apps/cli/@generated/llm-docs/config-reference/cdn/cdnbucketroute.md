@@ -1,5 +1,7 @@
 # CdnBucketRoute API Reference
 
+Serve the matching requests from an S3 bucket.
+
 Resource type: `cdn`
 
 ## TypeScript definition

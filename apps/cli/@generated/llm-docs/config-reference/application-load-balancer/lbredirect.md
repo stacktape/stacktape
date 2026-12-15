@@ -1,5 +1,7 @@
 # LbRedirect API Reference
 
+Redirect requests that match no integration to another address.
+
 Resource type: `application-load-balancer`
 
 ## TypeScript definition

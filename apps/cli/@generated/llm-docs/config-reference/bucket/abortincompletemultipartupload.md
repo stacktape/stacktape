@@ -1,5 +1,7 @@
 # AbortIncompleteMultipartUpload API Reference
 
+Clean up multipart uploads that were never finished.
+
 Resource type: `bucket`
 
 ## TypeScript definition

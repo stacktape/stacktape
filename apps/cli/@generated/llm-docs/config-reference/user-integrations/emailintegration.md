@@ -1,5 +1,7 @@
 # EmailIntegration API Reference
 
+Send the notification by email.
+
 ## TypeScript definition
 
 ```typescript

@@ -81,6 +81,7 @@ export interface ApplicationLoadBalancerListener {
 }
 
 
+/** #### Redirect requests that match no integration to another address. */
 export interface LbRedirect {
   /**
    * #### The type of the default action.

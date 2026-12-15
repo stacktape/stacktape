@@ -1,5 +1,7 @@
 # StatusCodeAssertion API Reference
 
+Require the response to have one of the listed status codes.
+
 ## TypeScript definition
 
 ```typescript

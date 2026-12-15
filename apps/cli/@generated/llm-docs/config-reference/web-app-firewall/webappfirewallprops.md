@@ -94,9 +94,9 @@ Firewall rules: managed rule groups (AWS presets), custom rule groups, or rate-b
 If omitted, Stacktape uses `AWSManagedRulesCommonRuleSet` + `AWSManagedRulesKnownBadInputsRuleSet` by default.
 
 Choices:
-- `managed-rule-group` (`ManagedRuleGroup`). Properties: `vendorName: string`, `excludedRules?: Array<string>`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
-- `custom-rule-group` (`CustomRuleGroup`). Properties: `arn: string`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
-- `rate-based-rule` (`RateBasedStatement`). Properties: `limit: number`, `aggregateBasedOn?: string: "FORWARDED_IP" | "IP"`, `forwardedIPConfig?: ForwardedIPConfig`, `action?: string: "Allow" | "Block" | "Captcha" | "Challenge" | "Count"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
+- `managed-rule-group` (`ManagedRuleGroup`) — Check requests against rules maintained by AWS or a vendor.. Properties: `vendorName: string`, `excludedRules?: Array<string>`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
+- `custom-rule-group` (`CustomRuleGroup`) — Check requests against a rule group you created in AWS WAF.. Properties: `arn: string`, `overrideAction?: string: "Count" | "None"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
+- `rate-based-rule` (`RateBasedStatement`) — Limit the number of requests from one IP address in a 5-minute window.. Properties: `limit: number`, `aggregateBasedOn?: string: "FORWARDED_IP" | "IP"`, `forwardedIPConfig?: ForwardedIPConfig`, `action?: string: "Allow" | "Block" | "Captcha" | "Challenge" | "Count"`, `priority: number`, `name: string`, `disableMetrics?: boolean`, `sampledRequestsEnabled?: boolean`.
 
 ## Property: `sampledRequestsEnabled`
 

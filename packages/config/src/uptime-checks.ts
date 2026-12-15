@@ -174,6 +174,7 @@ export interface StatusCodeAssertionProps {
 }
 
 
+/** #### Require the response to have one of the listed status codes. */
 export interface StatusCodeAssertion {
   type: 'status-code';
   properties: StatusCodeAssertionProps;
@@ -194,6 +195,7 @@ export interface BodyContainsAssertionProps {
 }
 
 
+/** #### Require the response body to contain a text. */
 export interface BodyContainsAssertion {
   type: 'body-contains';
   properties: BodyContainsAssertionProps;

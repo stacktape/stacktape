@@ -1,5 +1,7 @@
 # ApplicationLoadBalancerUnhealthyTargetsTrigger API Reference
 
+Triggers an alarm when the percentage of unhealthy targets behind the load balancer exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript
