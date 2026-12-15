@@ -49,7 +49,8 @@ Stacktape does not copy CloudTrail events into its own storage. When you open or
 
 | Rows | Kept for | Stored in |
 |---|---|---|
-| Stacktape events & stack operations | 400 days (even after organization deletion) | Stacktape |
+| Stacktape events | 400 days (even after organization deletion) | Stacktape |
+| Stack operations | Until you ask us to delete them; removing a stage that failed to deploy also deletes its failed operations. This page shows the last 400 days | Stacktape |
 | AWS events | 90 days (CloudTrail event history) | Your AWS account |
 
 The coverage line above the table shows which accounts and regions were read, how far back reads are complete (AWS throttles CloudTrail reads on busy accounts; the next pages read further back), and any account errors (access denied, region not enabled, or throttled). For ranges beyond 90 days, older rows are Stacktape events only. Set up a CloudTrail trail to S3 in AWS if you need longer AWS retention.

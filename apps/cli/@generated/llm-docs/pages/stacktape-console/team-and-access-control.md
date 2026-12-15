@@ -29,6 +29,8 @@ A Developer with the project `acme-shop` and the AWS account `dev` can reach mor
 > **Warning:** AWS access covers the entire AWS account. A Developer granted the `production` AWS account can use CLI credentials to reach other projects in `production`. Only assign an AWS account if the person may act across it—separate AWS accounts per stage or agency client give a hard boundary.
 
 
+Roles apply to people who work through Stacktape. [Who can change production](/for-ctos/who-can-change-production) shows which limits also hold for someone with AWS credentials of their own.
+
 A Developer with no AWS accounts can view their projects in the Console, but CLI deploys and AWS-backed Console pages fail with `"Your access does not include the AWS account"`.
 
 ## Inviting members

@@ -2,7 +2,7 @@
 
 The Stacktape CLI is open source under the [MIT license](https://github.com/stacktape/stacktape/blob/main/LICENSE) and deploys to AWS using your local AWS credentials — no Stacktape account and no Stacktape servers required.
 
-When the CLI has no login session (no [`stacktape login`](/cli/login) and no `STACKTAPE_API_KEY`), stack commands run directly against AWS and never call the Stacktape API. Your infrastructure is identical to signed-in mode: the same config produces the same CloudFormation stack, deployment bucket, and AWS resources.
+When the CLI has no login session (no [`stacktape login`](/cli/login) and no `STACKTAPE_API_KEY`), stack commands run directly against AWS and never call the Stacktape API. The same config produces the same resources as a signed-in deploy, except that a signed-in deploy also adds default `*.stacktape-app.com` domains and error tracking.
 
 ## Deploy without an account
 
@@ -78,7 +78,7 @@ npx stacktape connect --profile my-dev-account
 
 ### Go back to working without an account
 
-Run [`npx stacktape logout`](/cli/logout) and remove `STACKTAPE_API_KEY` in CI. Running apps stay untouched (deleting the cross-account IAM role in AWS is a separate step if you also want to disconnect the account from the Console).
+Run [`npx stacktape logout`](/cli/logout) and remove `STACKTAPE_API_KEY` in CI. Running apps stay untouched (deleting the cross-account IAM role in AWS is a separate step if you also want to disconnect the account from the Console). For all the steps, see [Leaving Stacktape](/for-ctos/leaving-stacktape).
 
 If a stage uses a default `*.stacktape-app.com` domain, it keeps serving, but an account-free redeploy is blocked because it would remove that domain. Add a custom domain first, or deploy signed in.
 

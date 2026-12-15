@@ -93,9 +93,9 @@ No sign-up or AWS keys required.
 
   Enforce organization guardrails before deploy, and scan stacks and dependencies on every deploy and nightly.
 
-- **[Your AWS account, no lock-in](/without-an-account/overview)**
+- **[Your AWS account, no lock-in](/for-ctos/overview)**
 
-  Everything runs in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working without a Stacktape account.
+  Your apps run in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working [without a Stacktape account](/without-an-account/overview).
 
 </div>
 

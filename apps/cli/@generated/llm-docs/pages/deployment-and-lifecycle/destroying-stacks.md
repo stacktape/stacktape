@@ -74,7 +74,7 @@ To enforce protection across projects, open **Security → Guardrails** in the C
 
 - **Command restriction**: block `delete` on production stages (or all stages).
 - **Protect stacks from deletion**: require `terminationProtection: true` in every matching config.
-- **Protect databases from deletion**: require `deletionProtection: true` on SQL databases.
+- **Protect databases from deletion**: require `deletionProtection` on relational and Aurora DSQL databases. `true` always passes; `'production'` passes on stages it protects.
 
 ## Handling failed deletions
 

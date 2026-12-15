@@ -18,8 +18,8 @@ Open **Billing** (`/billing`) under **Costs** in the Console sidebar to see your
 | Single sign-on and SCIM | no | yes | yes |
 | Shared Slack channel with the founders | no | yes | yes |
 | Your feature requests come first | no | yes | yes |
-| Single-tenant Console in your AWS account | no | no | yes |
-| Support | — | Shared Slack channel | Up to 24×7 premium |
+| Single-tenant Console in your AWS account | no | no | By agreement |
+| Support | — | Shared Slack channel | Agreed in your contract |
 
 
 ### Free plan
@@ -50,14 +50,14 @@ One rate applies to the whole month's managed AWS spend, billed on the **7th of 
 
 ### Enterprise plan
 
-Runs a single-tenant Console in your own AWS account and region for data residency, with SSO, SCIM, custom pricing, and up to 24×7 premium support. Click **Schedule a meeting** on **Subscription plans** to contact the team.
+Custom pricing, SSO, SCIM, and support agreed in your contract. By agreement, the Console can run in your own AWS account and region; see [Single-tenant Console](/for-ctos/single-tenant-console). Click **Schedule a meeting** on **Subscription plans** to contact the team.
 
 ## Free plan cost limit
 
 A Free organization deploys freely while its current-month (UTC) managed AWS spend is $200 or less.
 
-- **What counts**: only AWS costs of resources inside Stacktape-managed stacks across your organization's connected AWS accounts (the same numbers shown on **AWS spend**). Until AWS delivers cost reports for the month, deploys aren't limited.
-- **One-time 7-day grace period**: the first time you pass $200, Stacktape emails Owners and Admins and deploys keep working for 7 days. In any later month, deploys pause immediately upon passing $200.
+- **What counts**: only AWS costs of resources inside Stacktape-managed stacks across your organization's connected AWS accounts (the same numbers shown on **AWS spend**). AWS credits are not subtracted: the limit and the Flexible fee are calculated from your AWS usage before credits. Until AWS delivers cost reports for the month, deploys aren't limited.
+- **One-time grace period**: the first time you pass $200, Stacktape emails Owners and Admins and deploys keep working for 7 days or until the end of the month (UTC), whichever comes first. In any later month, deploys pause immediately upon passing $200.
 - **What pauses**: new deploys (`stacktape deploy`, code-only deploys, Git/Console/runner deploys) and starting `stacktape dev`. In-progress deploys finish normally.
 - **What keeps working**: all running infrastructure, deleting stages, rollbacks, scripts, and the rest of the Console.
 - **How it lifts**: upgrading to Flexible lifts the pause immediately; otherwise deploys resume on the 1st of the next month (UTC).
@@ -85,11 +85,11 @@ Free organizations see their monthly spend meter in the Console sidebar, plus a 
 
 ### What counts as "managed AWS spend"?
 
-Only AWS charges for resources inside Stacktape-managed stacks across your organization's connected AWS accounts. Resources outside Stacktape stacks are never counted.
+Only AWS charges for resources inside Stacktape-managed stacks across your organization's connected AWS accounts, before AWS credits. Resources outside Stacktape stacks are never counted.
 
 ### What happens if we exceed the Free plan's $200/month limit?
 
-The first time, deploys continue for a 7-day grace period and Owners/Admins are notified. After that (and immediately in later months), new deploys and `stacktape dev` pause until you upgrade to Flexible or the next UTC month starts—running apps, rollbacks, and deletes keep working.
+The first time, deploys continue for 7 days or until the end of the month (UTC), whichever comes first, and Owners and Admins are notified. After that (and immediately in later months), new deploys and `stacktape dev` pause until you upgrade to Flexible or the next UTC month starts—running apps, rollbacks, and deletes keep working.
 
 ### Can we downgrade from Flexible to Free?
 

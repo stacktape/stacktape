@@ -213,7 +213,7 @@ export default defineConfig(() => {
 
 v4 also accepts `new ConsoleChannelIntegration({ channelName: 'production-alerts' })`, which sends to an [alert channel](/observability/alert-channels) set up in the Console, so the token stays out of the configuration.
 
-In v4, inline channels such as `slack` are delivered by the stack's own service Lambda from your AWS account, when the alarm fires and when it recovers. Their tokens and webhook URLs are no longer sent to the Stacktape Console. A stack still deployed with v3 keeps sending them with each alarm event until you redeploy it with v4; the Console delivers those notifications but does not store the channel settings.
+In v4, inline channels such as `slack` are delivered by the stack's own service Lambda from your AWS account, when the alarm fires and when it recovers. Their tokens and webhook URLs are no longer sent to the Stacktape Console. A stack still deployed with v3 keeps sending them with each alarm event until you redeploy it with v4; the Console delivers those notifications but does not store the channel settings. Alert settings that the Console received before v4 can still contain the tokens and webhook URLs you entered then, so replace them.
 
 ### NAT
 

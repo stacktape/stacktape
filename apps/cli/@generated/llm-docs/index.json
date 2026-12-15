@@ -16489,6 +16489,233 @@
       ]
     },
     {
+      "id": "page:/for-ctos/aws-permissions",
+      "title": "AWS permissions",
+      "route": "/for-ctos/aws-permissions",
+      "sourcePath": "apps/docs/content/for-ctos/aws-permissions.mdx",
+      "outputPath": "pages/for-ctos/aws-permissions.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "aws-permissions"
+      ],
+      "chunks": [
+        "page:/for-ctos/aws-permissions#aws-permissions",
+        "page:/for-ctos/aws-permissions#what-the-connection-stack-creates",
+        "page:/for-ctos/aws-permissions#what-stacktape-uses-the-role-for",
+        "page:/for-ctos/aws-permissions#connection-modes",
+        "page:/for-ctos/aws-permissions#how-long-access-lasts",
+        "page:/for-ctos/aws-permissions#restricting-permissions",
+        "page:/for-ctos/aws-permissions#revoking-access",
+        "page:/for-ctos/aws-permissions#cut-off-access-immediately",
+        "page:/for-ctos/aws-permissions#connection-states",
+        "page:/for-ctos/aws-permissions#auditing-stacktape-activity",
+        "page:/for-ctos/aws-permissions#faq",
+        "page:/for-ctos/aws-permissions#why-does-stacktape-need-administratoraccess",
+        "page:/for-ctos/aws-permissions#do-my-deployed-apps-get-deleted-if-i-revoke-access",
+        "page:/for-ctos/aws-permissions#can-stacktape-access-other-aws-accounts-i-own",
+        "page:/for-ctos/aws-permissions#what-permissions-do-i-need-to-connect-an-account",
+        "page:/for-ctos/aws-permissions#related-features"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/if-stacktape-is-down",
+      "title": "If Stacktape is down",
+      "route": "/for-ctos/if-stacktape-is-down",
+      "sourcePath": "apps/docs/content/for-ctos/if-stacktape-is-down.mdx",
+      "outputPath": "pages/for-ctos/if-stacktape-is-down.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "if-stacktape-is-down"
+      ],
+      "chunks": [
+        "page:/for-ctos/if-stacktape-is-down#if-stacktape-is-down",
+        "page:/for-ctos/if-stacktape-is-down#what-keeps-working-and-what-stops",
+        "page:/for-ctos/if-stacktape-is-down#deploy-while-the-console-is-down",
+        "page:/for-ctos/if-stacktape-is-down#prepare-once",
+        "page:/for-ctos/if-stacktape-is-down#uptime"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/leaving-stacktape",
+      "title": "Leaving Stacktape",
+      "route": "/for-ctos/leaving-stacktape",
+      "sourcePath": "apps/docs/content/for-ctos/leaving-stacktape.mdx",
+      "outputPath": "pages/for-ctos/leaving-stacktape.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "leaving-stacktape"
+      ],
+      "chunks": [
+        "page:/for-ctos/leaving-stacktape#leaving-stacktape",
+        "page:/for-ctos/leaving-stacktape#keep-the-cli-leave-the-console",
+        "page:/for-ctos/leaving-stacktape#leave-stacktape-completely",
+        "page:/for-ctos/leaving-stacktape#what-is-specific-to-stacktape",
+        "page:/for-ctos/leaving-stacktape#export-your-data",
+        "page:/for-ctos/leaving-stacktape#delete-your-data",
+        "page:/for-ctos/leaving-stacktape#what-is-open-source"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/overview",
+      "title": "Stacktape for CTOs",
+      "route": "/for-ctos/overview",
+      "sourcePath": "apps/docs/content/for-ctos/overview.mdx",
+      "outputPath": "pages/for-ctos/overview.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "overview"
+      ],
+      "chunks": [
+        "page:/for-ctos/overview#stacktape-for-ctos",
+        "page:/for-ctos/overview#the-short-answers",
+        "page:/for-ctos/overview#three-ways-to-run-it",
+        "page:/for-ctos/overview#when-stacktape-is-the-wrong-choice"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/security-questionnaire",
+      "title": "Security questionnaire",
+      "route": "/for-ctos/security-questionnaire",
+      "sourcePath": "apps/docs/content/for-ctos/security-questionnaire.mdx",
+      "outputPath": "pages/for-ctos/security-questionnaire.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "security-questionnaire"
+      ],
+      "chunks": [
+        "page:/for-ctos/security-questionnaire#security-questionnaire",
+        "page:/for-ctos/security-questionnaire#company-and-assurance",
+        "page:/for-ctos/security-questionnaire#data-handling-and-location",
+        "page:/for-ctos/security-questionnaire#access-to-your-aws-account",
+        "page:/for-ctos/security-questionnaire#authentication-and-access-control",
+        "page:/for-ctos/security-questionnaire#encryption",
+        "page:/for-ctos/security-questionnaire#secrets",
+        "page:/for-ctos/security-questionnaire#tenant-isolation",
+        "page:/for-ctos/security-questionnaire#logging-and-audit",
+        "page:/for-ctos/security-questionnaire#backups-retention-and-deletion",
+        "page:/for-ctos/security-questionnaire#development-and-releases",
+        "page:/for-ctos/security-questionnaire#vulnerability-management",
+        "page:/for-ctos/security-questionnaire#operations-availability-and-incident-response",
+        "page:/for-ctos/security-questionnaire#people-and-internal-access",
+        "page:/for-ctos/security-questionnaire#report-a-vulnerability"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/shared-responsibility",
+      "title": "Who is responsible for what",
+      "route": "/for-ctos/shared-responsibility",
+      "sourcePath": "apps/docs/content/for-ctos/shared-responsibility.mdx",
+      "outputPath": "pages/for-ctos/shared-responsibility.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "shared-responsibility"
+      ],
+      "chunks": [
+        "page:/for-ctos/shared-responsibility#who-is-responsible-for-what",
+        "page:/for-ctos/shared-responsibility#division-of-responsibility",
+        "page:/for-ctos/shared-responsibility#defaults-to-change-before-production"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/single-tenant-console",
+      "title": "Single-tenant Console",
+      "route": "/for-ctos/single-tenant-console",
+      "sourcePath": "apps/docs/content/for-ctos/single-tenant-console.mdx",
+      "outputPath": "pages/for-ctos/single-tenant-console.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "single-tenant-console"
+      ],
+      "chunks": [
+        "page:/for-ctos/single-tenant-console#single-tenant-console",
+        "page:/for-ctos/single-tenant-console#what-it-changes",
+        "page:/for-ctos/single-tenant-console#how-we-run-it-with-you",
+        "page:/for-ctos/single-tenant-console#what-to-agree-on-before-you-sign",
+        "page:/for-ctos/single-tenant-console#what-it-doesn-t-settle",
+        "page:/for-ctos/single-tenant-console#how-to-start"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/soc-2-and-compliance",
+      "title": "SOC 2 and compliance",
+      "route": "/for-ctos/soc-2-and-compliance",
+      "sourcePath": "apps/docs/content/for-ctos/soc-2-and-compliance.mdx",
+      "outputPath": "pages/for-ctos/soc-2-and-compliance.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "soc-2-and-compliance"
+      ],
+      "chunks": [
+        "page:/for-ctos/soc-2-and-compliance#soc-2-and-compliance",
+        "page:/for-ctos/soc-2-and-compliance#what-your-auditor-will-ask-about-us",
+        "page:/for-ctos/soc-2-and-compliance#what-to-put-in-your-vendor-review",
+        "page:/for-ctos/soc-2-and-compliance#evidence-you-can-collect-from-stacktape",
+        "page:/for-ctos/soc-2-and-compliance#gdpr",
+        "page:/for-ctos/soc-2-and-compliance#hipaa"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/what-leaves-your-aws-account",
+      "title": "What leaves your AWS account",
+      "route": "/for-ctos/what-leaves-your-aws-account",
+      "sourcePath": "apps/docs/content/for-ctos/what-leaves-your-aws-account.mdx",
+      "outputPath": "pages/for-ctos/what-leaves-your-aws-account.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "what-leaves-your-aws-account"
+      ],
+      "chunks": [
+        "page:/for-ctos/what-leaves-your-aws-account#what-stays-in-your-aws-account-and-what-leaves-it",
+        "page:/for-ctos/what-leaves-your-aws-account#stays-in-your-aws-account",
+        "page:/for-ctos/what-leaves-your-aws-account#stored-by-the-console",
+        "page:/for-ctos/what-leaves-your-aws-account#masking",
+        "page:/for-ctos/what-leaves-your-aws-account#where-it-is-stored",
+        "page:/for-ctos/what-leaves-your-aws-account#who-else-receives-data",
+        "page:/for-ctos/what-leaves-your-aws-account#ai-providers",
+        "page:/for-ctos/what-leaves-your-aws-account#the-cli",
+        "page:/for-ctos/what-leaves-your-aws-account#deletion"
+      ]
+    },
+    {
+      "id": "page:/for-ctos/who-can-change-production",
+      "title": "Who can change production",
+      "route": "/for-ctos/who-can-change-production",
+      "sourcePath": "apps/docs/content/for-ctos/who-can-change-production.mdx",
+      "outputPath": "pages/for-ctos/who-can-change-production.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "for-ctos",
+        "who-can-change-production"
+      ],
+      "chunks": [
+        "page:/for-ctos/who-can-change-production#who-can-change-production",
+        "page:/for-ctos/who-can-change-production#where-each-control-is-enforced",
+        "page:/for-ctos/who-can-change-production#a-setup-for-production",
+        "page:/for-ctos/who-can-change-production#when-someone-leaves-your-team",
+        "page:/for-ctos/who-can-change-production#what-you-can-see-afterwards",
+        "page:/for-ctos/who-can-change-production#undoing-a-deploy"
+      ]
+    },
+    {
       "id": "page:/getting-started/ci-cd",
       "title": "Deploy from Git and CI",
       "route": "/getting-started/ci-cd",
@@ -20579,35 +20806,6 @@
         "page:/stacktape-console/audit-log#export",
         "page:/stacktape-console/audit-log#troubleshooting",
         "page:/stacktape-console/audit-log#related-features"
-      ]
-    },
-    {
-      "id": "page:/stacktape-console/aws-permissions",
-      "title": "AWS Permissions Needed",
-      "route": "/stacktape-console/aws-permissions",
-      "sourcePath": "apps/docs/content/stacktape-console/aws-permissions.mdx",
-      "outputPath": "pages/stacktape-console/aws-permissions.md",
-      "docKind": "docs-page",
-      "definitionNames": [],
-      "tags": [
-        "stacktape-console",
-        "aws-permissions"
-      ],
-      "chunks": [
-        "page:/stacktape-console/aws-permissions#aws-permissions-needed",
-        "page:/stacktape-console/aws-permissions#what-the-connection-stack-creates",
-        "page:/stacktape-console/aws-permissions#what-stacktape-uses-the-role-for",
-        "page:/stacktape-console/aws-permissions#connection-modes",
-        "page:/stacktape-console/aws-permissions#restricting-permissions",
-        "page:/stacktape-console/aws-permissions#revoking-access",
-        "page:/stacktape-console/aws-permissions#connection-states",
-        "page:/stacktape-console/aws-permissions#auditing-stacktape-activity",
-        "page:/stacktape-console/aws-permissions#faq",
-        "page:/stacktape-console/aws-permissions#why-does-stacktape-need-administratoraccess",
-        "page:/stacktape-console/aws-permissions#do-my-deployed-apps-get-deleted-if-i-revoke-access",
-        "page:/stacktape-console/aws-permissions#can-stacktape-access-other-aws-accounts-i-own",
-        "page:/stacktape-console/aws-permissions#what-permissions-do-i-need-to-connect-an-account",
-        "page:/stacktape-console/aws-permissions#related-features"
       ]
     },
     {

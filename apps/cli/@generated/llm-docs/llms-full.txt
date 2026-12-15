@@ -5230,7 +5230,7 @@ stacktape init --headless --coding-agent none --infrastructure-type low-cost
 
 ### Does my code leave my machine?
 
-Stacktape never receives your source code or generated configuration; prices are calculated locally. If you pick Claude Code or Codex, that agent sends files it reads to its own model provider under your account; **Stacktape, without AI** sends no code anywhere. Anonymous outcome telemetry can be disabled with `STP_DISABLE_TELEMETRY=1`.
+Stacktape never receives your source code or generated configuration; prices are calculated locally. If you pick Claude Code or Codex, that agent sends files it reads to its own model provider under your account; **Stacktape, without AI** sends no code anywhere. Outcome telemetry is linked to your account when you are signed in; turn it off with `STP_DISABLE_TELEMETRY=1`.
 
 ### What about my .env files?
 
@@ -14798,7 +14798,7 @@ To enforce protection across projects, open **Security → Guardrails** in the C
 
 - **Command restriction**: block `delete` on production stages (or all stages).
 - **Protect stacks from deletion**: require `terminationProtection: true` in every matching config.
-- **Protect databases from deletion**: require `deletionProtection: true` on SQL databases.
+- **Protect databases from deletion**: require `deletionProtection` on relational and Aurora DSQL databases. `true` always passes; `'production'` passes on stages it protects.
 
 ## Handling failed deletions
 
@@ -15969,7 +15969,7 @@ export default defineConfig(() => {
 
 v4 also accepts `new ConsoleChannelIntegration({ channelName: 'production-alerts' })`, which sends to an [alert channel](/observability/alert-channels) set up in the Console, so the token stays out of the configuration.
 
-In v4, inline channels such as `slack` are delivered by the stack's own service Lambda from your AWS account, when the alarm fires and when it recovers. Their tokens and webhook URLs are no longer sent to the Stacktape Console. A stack still deployed with v3 keeps sending them with each alarm event until you redeploy it with v4; the Console delivers those notifications but does not store the channel settings.
+In v4, inline channels such as `slack` are delivered by the stack's own service Lambda from your AWS account, when the alarm fires and when it recovers. Their tokens and webhook URLs are no longer sent to the Stacktape Console. A stack still deployed with v3 keeps sending them with each alarm event until you redeploy it with v4; the Console delivers those notifications but does not store the channel settings. Alert settings that the Console received before v4 can still contain the tokens and webhook URLs you entered then, so replace them.
 
 ### NAT
 
@@ -16954,6 +16954,645 @@ If you used a `4.0.0-preview` release, these changed since then:
 
 ---
 
+# AWS permissions
+
+Source: `apps/docs/content/for-ctos/aws-permissions.mdx`
+Route: `/for-ctos/aws-permissions`
+
+Connecting an AWS account creates one CloudFormation stack in `eu-west-1` (`stacktape-<connectionId>`) with an `AdministratorAccess` IAM role by default and a private S3 bucket for daily cost reports. You can delete it at any time; Stacktape uses temporary STS credentials, never static keys ([setup guide](/stacktape-console/connecting-your-aws-account)).
+
+Everything the Console does in your account uses temporary credentials:
+
+
+> Picture: What happens when you restart a service from the Console. 1: you click Restart. 2: Stacktape asks AWS STS for the role stacktape-connectionId with your connection's external ID. 3: AWS returns temporary credentials. 4: Stacktape restarts the api service with them. 5: CloudTrail in your account records the call with your Stacktape user ID.
+
+
+## What the connection stack creates
+
+Although the CloudFormation stack lives in `eu-west-1`, IAM roles are global, so your projects can deploy to any supported AWS region. Connecting an account is free, and the IAM role has no AWS charge.
+
+- **IAM role (`stacktape-<connectionId>`)**: trusts only Stacktape's AWS account (`977946299200`) when `sts:ExternalId` matches your unique connection ID (an identifier, not a password), and allows `sts:SetSourceIdentity` matching `stp-*` for named CloudTrail auditing.
+- **Cost report bucket (`stacktape-cur-<connectionId>`)**: private S3 bucket (all public access blocked, 30-day expiration lifecycle) where AWS delivers daily Cost and Usage Reports (`.csv.gz`), with a bucket policy for AWS billing and Stacktape.
+- **Inline policy (`StacktapeReporting`)**: grants access to the cost report bucket, CloudFormation stack listing/describe calls, Cost and Usage Report definition management (`stacktape-report-<connectionId>*`), `ec2:DescribeRegions`, and Cost Explorer cost allocation tags.
+- **Connection custom resource (`StacktapeHandleConnection`)**: notifies Stacktape on stack create, update, and delete.
+
+## What Stacktape uses the role for
+
+- **Deploy and manage stacks**: create, update, roll back, and delete CloudFormation stacks for your resources.
+- **Read operational data**: fetch CloudWatch logs and metrics for the Console and CLI, and read CloudTrail management events live for the [Audit log](/stacktape-console/audit-log).
+- **Read cost reports**: read daily Cost and Usage Reports from `stacktape-cur-<connectionId>` for per-project and per-resource costs.
+
+## Connection modes
+
+- **`PRIVILEGED` (Can deploy)**: attaches AWS's `AdministratorAccess` managed policy plus `StacktapeReporting`. Every connection started from the Console uses `PRIVILEGED` automatically.
+- **`BASIC` (Read-only)**: attaches `ReadOnlyAccess` plus `StacktapeReporting`. Stacktape reads logs, metrics, and costs, but can't deploy. Owners and Admins can upgrade a read-only account anytime via **Allow deploys** on **AWS accounts** (`/aws-accounts`, under **Configuration**).
+
+## How long access lasts
+
+Sessions in your browser last 15 minutes and are limited by a session policy to the task you requested. Deploys through the Console or a signed-in CLI get the role for one hour at a time, renewed while they run.
+
+## Restricting permissions
+
+If your organization needs tighter limits than `AdministratorAccess`:
+
+- **AWS Service Control Policies (SCPs)**: in an AWS Organizations member account, attach SCPs to restrict regions, deny specific deletions, or block services.
+- **Separate AWS accounts per stage**: connect a stricter production account and a looser dev account, then restrict Developers and Viewers per account on [Members](/stacktape-console/team-and-access-control).
+
+
+> **Warning:** If an SCP blocks an action a stack resource requires, deploys fail with `AccessDenied`. Test SCP changes in a non-production account first.
+
+
+## Revoking access
+
+1. **In the Console (recommended)**: Owners and Admins open **AWS accounts** (`/aws-accounts`) under **Configuration** and click **Disconnect account** in the row menu. Stacktape attempts to empty the cost report bucket and deletes `stacktape-<connectionId>` in `eu-west-1`. (Blocked while Git deployments target the account or a build runner is active/retiring.)
+2. **In AWS CloudFormation**: delete `stacktape-<connectionId>` in `eu-west-1` and verify completion (empty `stacktape-cur-<connectionId>` first if it contains reports, because [CloudFormation can't delete a nonempty bucket](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html)).
+
+### Cut off access immediately
+
+In an emergency, do this in AWS before you delete the stack:
+
+1. Remove Stacktape's account from the role's trust policy, so no new session can start.
+2. Choose [**Revoke active sessions**](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html) on the role to end the open ones.
+3. Remove the statement for Stacktape's account from the policy of the `stacktape-cur-<connectionId>` bucket.
+
+IAM changes can take a moment to apply. When you delete the stack later, remove the `AWSRevokeOlderSessions` policy from the role first, because IAM can't delete a role that still has an added policy.
+
+Your deployed application stacks keep running untouched in AWS.
+
+## Connection states
+
+| Status in Console (API) | Meaning |
+| --- | --- |
+| **Connected** (`ACTIVE`) | Role is reachable; shows **Can deploy** (`PRIVILEGED`) or **Read-only** (`BASIC`). |
+| **Connecting**, **Setup not finished**, or **Could not connect** (`PENDING`) | AWS hasn't confirmed the stack yet. Check **Status** and click **Finish setup** if shown. |
+| **No access** (`BLOCKED`) | Stacktape can't assume the role. Check the role/trust policy in AWS, or click **Disconnect** and reconnect if the role was deleted. |
+
+## Auditing Stacktape activity
+
+Filter CloudTrail management events for `stacktape-<connectionId>` or open the Console's [Audit log](/stacktape-console/audit-log). Console actions started by a person set `SourceIdentity` (`stp-<userId>`) on current connection templates; CLI sessions record the user in the role session name; background jobs carry no user identity. A few people at Stacktape who run the service can technically use the role; their changes show up in your CloudTrail, though not always with a person's name, and a second person's approval isn't required yet. CloudTrail keeps management events for 90 days; reads of S3 objects appear only if you turn on data events.
+
+## FAQ
+
+### Why does Stacktape need `AdministratorAccess`?
+
+A Stacktape config can provision any mix of AWS services (Lambda, ECS, RDS, S3, CloudFront, VPC, IAM, EventBridge, and custom CloudFormation/CDK). A narrow static policy breaks as soon as you add a new resource type; use AWS Organizations SCPs if you need hard guardrails.
+
+### Do my deployed apps get deleted if I revoke access?
+
+No. Disconnecting removes only Stacktape's `stacktape-<connectionId>` stack; your application stacks keep running in AWS and remain manageable directly in CloudFormation.
+
+### Can Stacktape access other AWS accounts I own?
+
+Not by default. The IAM role exists only in the AWS account where you create the connection stack. If another of your accounts trusts that whole account, the role can use that trust too.
+
+### What permissions do I need to connect an account?
+
+In Stacktape, you need **Owner** or **Admin** (`org:manage-aws-accounts`). In AWS, your signed-in identity needs permission to create the CloudFormation stack, IAM role, and S3 bucket in `eu-west-1`.
+
+## Related features
+
+- [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)
+- [Team and access control](/stacktape-console/team-and-access-control)
+- [Audit log](/stacktape-console/audit-log)
+- [Managing costs](/managing-costs/overview)
+- [Guardrails](/guardrails/overview)
+
+---
+
+# If Stacktape is down
+
+Source: `apps/docs/content/for-ctos/if-stacktape-is-down.mdx`
+Route: `/for-ctos/if-stacktape-is-down`
+
+Your apps keep serving traffic if the Console is down. What stops is deploying through the Console or with an API key, and the features the Console runs.
+
+## What keeps working and what stops
+
+| Part | While the Console is down | If Stacktape closed for good |
+| --- | --- | --- |
+| Apps, databases, queues, schedules | Keep running | Keep running |
+| Secrets, your own domains and certificates | Keep working | Keep working |
+| Alarms with an `email`, `slack`, `ms-teams`, `discord`, or `webhook` channel in your config | Keep arriving | Keep arriving |
+| `*.stacktape-app.com` addresses | Keep working | Stop, so give production its own domain |
+| Deploy, roll back, or delete with an API key | Fails until the Console is back | Use the CLI without an account |
+| Git deployments and pull request previews | Don't start; check for missed pushes afterwards | Stop; deploy from your own CI |
+| Uptime checks, error tracking, incidents, `slack-app` and `console-channel` alerts | Results and alerts from the outage can be lost | Stop |
+| Build runners in your account | A running one can stay on until the Console is back | Terminate it in EC2 |
+| The CLI | Works without an account | Source and npm package are public (MIT); stacks with MongoDB Atlas, Upstash, or ECS blue/green also need our public extension packages |
+
+## Deploy while the Console is down
+
+Run `npx stacktape logout` and unset `STACKTAPE_API_KEY`, then deploy from your machine or your own CI. Use the same project, stage, region, and AWS account as the existing stack, because a different one creates a new stack:
+
+```bash
+npx stacktape deploy --project my-app --stage production --region eu-west-1 --profile my-prod-account
+```
+
+This fallback works when three conditions hold:
+
+- You have AWS credentials that don't come from the Console.
+- The deployed stack uses your own [custom domains](/resources/networking/custom-domains). An API, CDN, or load balancer without one gets a `*.stacktape-app.com` address when you deploy signed in, and the CLI then refuses to deploy the stack without an account. Changing the config during the outage is too late.
+- The config has no Console-only features, such as uptime checks, explicit error tracking, or `slack-app` and `console-channel` alarms. Remove them for that deploy.
+
+That deploy skips guardrails and removes error tracking from the stage until the next signed-in deploy.
+
+## Prepare once
+
+- Give every public API, CDN, and load balancer in production your own domain, and deploy that change.
+- Keep a break-glass IAM role in AWS that your team can use without the Console.
+- Run the fallback deploy once on a staging stage so you know it works.
+
+## Uptime
+
+There is no uptime guarantee on the standard plans, and the Console depends on a database in one availability zone. Check current status at [status.stacktape.com](https://status.stacktape.com). Your deployed apps run in your own AWS account and don't depend on the Console.
+
+---
+
+# Leaving Stacktape
+
+Source: `apps/docs/content/for-ctos/leaving-stacktape.mdx`
+Route: `/for-ctos/leaving-stacktape`
+
+Nothing has to be migrated on the day you leave. Your stacks are plain CloudFormation stacks in your AWS account and stay there untouched.
+
+## Keep the CLI, leave the Console
+
+1. While signed in, replace every `*.stacktape-app.com` address with your own domain, deploy, and check that traffic arrives there.
+2. Remove Console-only features from your config. CLI validation names each one.
+3. Run `npx stacktape logout`, remove `STACKTAPE_API_KEY` from CI, and give CI its own AWS role.
+4. Deploy every stage once with your own AWS credentials, so its helper functions stop reporting to the Console.
+5. Download the cost reports you want to keep from the `stacktape-cur-<connectionId>` bucket.
+6. Turn off Git deployments and build runners, then disconnect your AWS account. This deletes our role and the cost report bucket.
+
+The open-source CLI has no fee at any AWS spend. See [Use the CLI without an account](/without-an-account/overview).
+
+## Leave Stacktape completely
+
+Disconnect your AWS account; your stacks stay in AWS untouched. You can manage them directly in CloudFormation, or move resources to Terraform or AWS CDK in steps: set `DeletionPolicy: Retain` on a resource and update the stack, remove the resource from the stack in a second update, then import it into the new tool. Not every resource type can be imported. We haven't published a tested guide for moving to another tool, so plan it like any move between infrastructure tools. Download the deployed template from CloudFormation rather than relying on local `synth` output.
+
+## What is specific to Stacktape
+
+| Part | What it does | What replaces it |
+| --- | --- | --- |
+| Helper Lambda (`stacktapeServiceLambda`) | Does what CloudFormation can't, such as generated secrets and release commands; needed when updating or deleting the stack | Keep it until the stack is gone; its source is MIT |
+| `STP_*` environment variables | Hold connection details injected by `connectTo` | Set the same names in your new tool, or update app code |
+| Generated resource names and logical IDs | Identify Stacktape-created resources inside the CloudFormation template | Keep existing physical names when importing, or replace per resource |
+| `stacktape.ts`/`stacktape.yml`, dev mode, and packaging | Define resources, local dev workflow, and code bundling | Your new tool's configuration, build scripts, and local setup |
+
+## Export your data
+
+Export the audit log as CSV or JSON (up to 50,000 rows at a time) and export metrics charts as CSV. There is no full export of an organization's Console data. Application logs, secrets, and templates are already in your AWS account. So are the cost reports of the last 30 days, until you disconnect.
+
+## Delete your data
+
+Disconnecting an account or deleting the organization doesn't erase its history. Ask us to [delete it](/for-ctos/what-leaves-your-aws-account#deletion).
+
+## What is open source
+
+The Console API and UI are proprietary, while the CLI, helper Lambda functions, packages, docs, init wizard, and VS Code extension are open source under the MIT license.
+
+---
+
+# Stacktape for CTOs
+
+Source: `apps/docs/content/for-ctos/overview.mdx`
+Route: `/for-ctos/overview`
+
+Your apps run in your AWS account as plain CloudFormation stacks. Stacktape deploys and watches them, and they keep running if Stacktape goes down or you stop using it.
+
+## The short answers
+
+| Question | Answer | More |
+| --- | --- | --- |
+| Where do our apps and data run? | In your AWS account. Databases, files, full logs, secrets, and builds stay there. | [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account) |
+| What does Stacktape store? | Deploy history, AWS cost reports, uptime results, security findings, incidents, and masked errors. It doesn't store your application data, full logs, or secrets. | [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account) |
+| What can it do in our AWS account? | The Console role has `AdministratorAccess` because a config can contain any AWS service. You can limit it with SCPs and delete it anytime. | [AWS permissions](/for-ctos/aws-permissions) |
+| Are you SOC 2 certified? | No. No ISO 27001 either. SOC 2 doesn't require every vendor to have a report, but expect to include us in your vendor review. | [SOC 2 and compliance](/for-ctos/soc-2-and-compliance) |
+| Can we run the Console ourselves? | By agreement on Enterprise. No customer runs one yet. | [Single-tenant Console](/for-ctos/single-tenant-console) |
+| What if Stacktape is down? | Apps keep running. Deploys through the Console or with an API key fail until it returns. With some preparation, you can deploy with your own AWS credentials. | [If Stacktape is down](/for-ctos/if-stacktape-is-down) |
+| How do we leave? | Keep your CloudFormation stacks; keep deploying with the MIT CLI without an account, or stop using Stacktape too. | [Leaving Stacktape](/for-ctos/leaving-stacktape) |
+| Who can change production? | Roles and guardrails stop mistakes through Stacktape. Hard limits live in AWS (separate accounts, SCPs, termination protection) and your CI approvals. | [Who can change production](/for-ctos/who-can-change-production) |
+| What does it cost as we grow? | 19–29% of managed AWS spend (before AWS credits), no per-person fee. $4,000/month adds $1,040; $20,000 adds $4,200. The account-free CLI has no fee. | [Billing and subscription](/stacktape-console/billing-and-subscription) |
+
+## Three ways to run it
+
+
+| | CLI without an account | Console (Free, Flexible) | Single-tenant Console (Enterprise) |
+| --- | --- | --- | --- |
+| Where the Console runs | None | Our AWS account in Ireland (`eu-west-1`) | Your AWS account |
+| AWS access we hold | None | An IAM role you create and can delete | None by default, by agreement |
+| Operational data we hold | CLI usage statistics you can turn off | Deploys, costs, errors, incidents | None by default, by agreement |
+| Who updates it | You | We do | You choose when, by agreement |
+| Availability | Now | Now | By agreement |
+
+## When Stacktape is the wrong choice
+
+- You deploy to other clouds or your own servers; Stacktape only deploys to AWS.
+- Your policy accepts only vendors with a SOC 2 or ISO 27001 report.
+- Your policy forbids a vendor role with administrator access, and you don't want to use the CLI alone.
+- You have a platform team that wants to own Terraform or Kubernetes.
+- You need a contractual uptime guarantee for the deployment tool on a standard plan.
+
+For a vendor review, the [Security questionnaire](/for-ctos/security-questionnaire) has an answer to most questions.
+
+---
+
+# Security questionnaire
+
+Source: `apps/docs/content/for-ctos/security-questionnaire.mdx`
+Route: `/for-ctos/security-questionnaire`
+
+These are our answers to the questions a vendor security review usually asks, checked on 15 December 2026. Every answer has an ID you can cite. Missing a question? Email [support@stacktape.com](mailto:support@stacktape.com).
+
+`Yes`, `No`, and `Partly` describe the Console unless a row mentions the CLI without an account. `By agreement` marks what the [Single-tenant Console](/for-ctos/single-tenant-console) changes. For the full data inventory see [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account); for default AWS resource settings see [Who is responsible for what](/for-ctos/shared-responsibility).
+
+## Company and assurance
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| ORG1 | Does Stacktape hold SOC 2, ISO 27001, or another certification? | No | No certification or attestation of any kind. |
+| ORG2 | Has a third party run a penetration test or security assessment? | No | No third-party penetration test or security assessment has been run. |
+| ORG3 | Do the terms and privacy policy reflect current practice? | Yes | Stacktape s.r.o. (Slovakia, Slovak law). Both were updated 11 December 2026; the policy already describes CLI telemetry shipping in the next CLI release. |
+| ORG4 | Can Stacktape sign a DPA with standard contractual clauses? | Yes | Processor terms and customer audit rights are in our [Terms of Use](https://stacktape.com/terms-of-use). Email support@stacktape.com for a signed DPA and the transfer safeguards that apply. |
+| ORG5 | Is customer content used to train AI models? | No | Our terms state that we do not use your content to train AI models. |
+
+## Data handling and location
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| DATA1 | Is Console data stored in one named region? | Partly | The Console and its database run in AWS Ireland (`eu-west-1`). Product analytics runs in the EU; some other recipients are in the US or UK. |
+| DATA2 | Does application data stay in your AWS account? | Partly | Databases, files, and full logs are stored only there. Masked errors, alarm events, uptime results, cost report copies, and Git events leave it. CLI without an account: Yes. |
+| DATA3 | Is sensitive text removed before error data leaves your account? | Partly | Known secret formats, email usernames, IP addresses, and card numbers are masked in your account and again on arrival. Names, phone numbers, and unknown formats can get through. |
+| DATA4 | Does source code stay in your AWS account? | Partly | Builds run on runners in your account, and single Git files are read on demand. Git webhook payloads (30 days) and AI-proposed fixes without a pull request are stored. |
+| DATA5 | Can the CLI run without sending telemetry, and is it anonymous? | Partly | Set `STP_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` (also off in CI without an account). Signed-in telemetry links to your user and organization; the version check has no off switch. |
+| DATA6 | Is data kept from AI providers unless you connect one? | Yes | AI features call a provider only with a key or sign-in you connect. Investigate and Fix runs can send unmasked source code and command output. |
+| DATA7 | Can the Console run single-tenant in your AWS account? | By agreement | Offered on Enterprise, set up with you by agreement. See [Single-tenant Console](/for-ctos/single-tenant-console). |
+| DATA8 | Is a sub-processor list published with advance notice? | Yes | Published in our [Privacy Policy](https://stacktape.com/privacy-policy) and on [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account). We email Owners 30 days before adding one; sign-ups don't go to sales tools. |
+| DATA9 | Is customer data kept out of Stacktape's internal chat? | No | Failed deploys send our team a Slack message with your organization, project, region, the email of the person who deployed, and a shortened masked error excerpt. Command arguments aren't sent. |
+| DATA10 | Is product analytics limited? | Partly | PostHog runs in the EU with session recording and autocapture off. Signed-in Console users are identified by name and email. |
+
+## Access to your AWS account
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| AWS1 | Does Stacktape avoid long-lived AWS keys? | Yes | A CloudFormation stack creates an IAM role, and the Console assumes it with temporary STS credentials. CLI without an account uses your own AWS credentials. |
+| AWS2 | Does the connection role have least privilege? | No | Deploy connections attach `AdministratorAccess`. A read-only mode (`ReadOnlyAccess`) exists, but it cannot deploy and connections started in the Console request deploy access. |
+| AWS3 | Is the role's trust limited to one named Stacktape role? | No | The role trusts Stacktape's AWS account (`977946299200`) with a per-connection external ID, which is an identifier rather than a password. |
+| AWS4 | Are AWS sessions short-lived and narrowed to the task? | Partly | Browser sessions last 15 minutes with a task-scoped session policy. Signed-in deploys get the full role for one hour, renewed while they run. |
+| AWS5 | Is Stacktape staff use of the role approved and logged separately? | No | Staff who run the service can technically use the role without second-person approval. Their changes show up in your CloudTrail, though not always with a name. |
+| AWS6 | Can you see in CloudTrail who acted and revoke access anytime? | Partly | Current templates record Console users via `SourceIdentity` and CLI users in session names; background jobs name nobody. Revoke anytime by [disconnecting or deleting the stack](/for-ctos/aws-permissions#revoking-access). |
+| AWS7 | Are deploy runners and non-role access limited? | Partly | The runner's own IAM role is narrow; deploys use a 12-hour token. Stacktape can also read and write the private cost-report bucket, which expires files after 30 days. |
+
+## Authentication and access control
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| AUTH1 | Does the Console support SSO (SAML, OIDC), SCIM, and enforcement? | Yes | On Flexible and Enterprise. Owners are exempt from enforcement, SCIM groups don't set roles, and existing API keys keep working. |
+| AUTH2 | Is multi-factor authentication available and enforceable? | Partly | Authenticator apps with backup codes and passkeys are on every plan. Required MFA counts Google or GitHub sign-in as a second step, and existing API keys keep working. |
+| AUTH3 | Are passwords protected against guessing and known breaches? | Partly | Checked against Have I Been Pwned and hashed with scrypt. New passwords need at least 12 characters, and easy guesses are refused. |
+| AUTH4 | Is access role-based? | Yes | Four fixed roles: Owner, Admin, Developer, and Viewer. Developers and Viewers can be scoped to chosen projects and AWS accounts. No custom roles. |
+| AUTH5 | Are browser sessions time-limited and revocable? | Partly | Sessions last 30 days and extend with use, with no fresh sign-in for sensitive actions. Users can end any session from Account settings. |
+| AUTH6 | Are API keys hashed, scoped, and time-limited? | Partly | New keys use a keyed hash, support optional scopes, and expire within 365 days. Replace older keys, which can be unhashed and without an expiry date. |
+
+## Encryption
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| ENC1 | Do all public endpoints require modern TLS? | Yes | The Console, API, and website accept TLS 1.2 and 1.3 and refuse TLS 1.0 and 1.1. |
+| ENC2 | Is Console data encrypted at rest, and can you use your own keys? | Partly | The database, file storage, object storage, and secret stores use AWS-managed keys. Customer-managed KMS keys aren't supported for Console data. |
+
+## Secrets
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| SEC1 | Do application secrets stay in your AWS account? | Partly | `$Secret` values are stored only in your Secrets Manager. The Console can read workload configuration, which contains secrets you pass as environment variables. It doesn't store them. |
+| SEC2 | Are secret values kept out of deployed workload configuration? | Partly | Values in Lambda or container `environment` variables resolve into the function or task definition. Container `secrets` keep a reference only. |
+| SEC3 | Are connected integration credentials kept in a secret store? | Partly | Git, Slack app, and AI credentials live in Secrets Manager. Teams, Discord, custom webhook, and older Slack channel tokens live in our encrypted database; replace pre-v4 tokens. |
+| SEC4 | Does Stacktape rotate application secrets automatically? | No | Stacktape does not configure automatic secret rotation. |
+
+## Tenant isolation
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| TEN1 | Is each customer's data separated from other customers? | Partly | Customers of the Console share one database without row-level security. The application enforces organization access on requests for customer data. Enterprise: by agreement. |
+| TEN2 | Is tenant isolation tested? | Partly | Two-tenant tests covering every API surface are on the release checklist, not enforced in CI on every commit. |
+| TEN3 | Is access to each customer's AWS account isolated? | Partly | Each request uses only your organization's connection and external ID. Application checks enforce this rather than separate IAM identities per customer. |
+
+## Logging and audit
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| LOG1 | Is there an audit log of user and admin actions? | Yes | On every plan, kept 400 days, with changes and selected refused attempts. Readable by Owners and Admins. |
+| LOG2 | Are sign-ins and IP addresses in the audit log? | Partly | CLI sign-ins are recorded, browser sign-ins are not. Stacktape's events carry no IP address or user agent. |
+| LOG3 | Can the audit log export to a SIEM? | Partly | Export as CSV or JSON, up to 50,000 rows at a time. CloudTrail events are exported separately from AWS. There is no public API or stream. |
+| LOG4 | Can you see AWS API activity in your account? | Yes | The Console reads CloudTrail management events live for up to 90 days, in the regions you select, without copying them. |
+
+## Backups, retention and deletion
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| BCK1 | Is the Console database backed up and protected from deletion? | Partly | Automated daily backups with 1-day retention, no copy in another region or account, and deletion protection is not turned on. |
+| BCK2 | Is there a retention period for every kind of stored data? | Partly | Audit log 400 days, uptime and server logs 90, Git events 30, invoices 10 years. Deploy history, errors, incidents, cost reports, and findings stay until you ask. |
+| BCK3 | Can users delete an account or organization data directly? | Partly | An Owner can delete an organization after removing its members and AWS accounts, which ends access and revokes keys. Email support@stacktape.com to erase accounts and history, within 30 days. |
+
+## Development and releases
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| DEV1 | Must every change be reviewed and pass CI before merge? | No | Neither pull request reviews nor passing CI checks are required before merging. |
+| DEV2 | Are main branches protected? | Partly | Force-push and deletion are blocked on the public repository's `main` branch. Protection doesn't cover every repository yet. |
+| DEV3 | Does Stacktape run automated code scanning? | No | We don't run static security analysis yet. A secret scan runs on commits and in CI. |
+| DEV4 | Do releases publish without long-lived tokens and a second approver? | Partly | npm, PyPI, and AWS publish via GitHub OIDC, but no second person is required to approve releases or Console deploys. |
+| DEV5 | Can you verify what you install? | Partly | npm releases carry SLSA provenance and installers check a SHA-256 checksum. PyPI packages have no attestations, binaries aren't code-signed, and there is no CLI SBOM. |
+| DEV6 | Is production separated from development in AWS? | No | Production and development run as separate stages in the same AWS account. |
+
+## Vulnerability management
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| VUL1 | Is there a private way to report vulnerabilities? | Yes | Use [GitHub private advisories](https://github.com/stacktape/stacktape/security/advisories/new) or email support@stacktape.com. There is no `security.txt`. |
+| VUL2 | Are there response times, legal safe harbor, or a bug bounty? | No | None are published. Our terms require written permission before testing. |
+| VUL3 | Are Stacktape's own dependencies and images scanned? | Partly | Container images are scanned on push, without a regular review of the results. Automated dependency alerts aren't turned on yet. |
+| VUL4 | Are customers' deployments scanned? | Yes | By default, connected accounts get up to 11 configuration checks per deploy and package checks against OSV.dev after the deploy and nightly. Findings don't block deploys. |
+
+## Operations, availability and incident response
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| OPS1 | Is the Console highly available, with RPO and RTO targets? | No | It depends on a database in one availability zone, with no defined RPO or RTO. Your deployed apps run in your AWS account and keep running if the Console is down. |
+| OPS2 | Is there an uptime SLA? | No | There is no service level agreement unless we signed one with you. |
+| OPS3 | Is there a public status page? | Yes | Available at [status.stacktape.com](https://status.stacktape.com); it shows overall status without component history. |
+| OPS4 | Is the Console monitored, and how are breaches reported? | Partly | Five public addresses are checked every minute, alerting our team after three failing minutes, with no on-call rota. Our terms commit to notice of a personal data breach without undue delay. |
+
+## People and internal access
+
+| ID | Question | Answer | Details |
+| --- | --- | --- | --- |
+| PPL1 | How is staff access to production controlled? | Partly | Limited to the few people at Stacktape who need it, via AWS single sign-on, without second-person approval yet. |
+
+## Report a vulnerability
+
+Report security issues privately through [GitHub private advisories](https://github.com/stacktape/stacktape/security/advisories/new) or by emailing [support@stacktape.com](mailto:support@stacktape.com). Ask for written permission before testing, because our [Terms of Use](https://stacktape.com/terms-of-use) require it.
+
+---
+
+# Who is responsible for what
+
+Source: `apps/docs/content/for-ctos/shared-responsibility.mdx`
+Route: `/for-ctos/shared-responsibility`
+
+AWS runs the underlying cloud services, Stacktape generates CloudFormation and operates the Console, and your team owns your code, configuration, access, and AWS account. Some defaults favor a fast start, so check them before production.
+
+## Division of responsibility
+
+| Area | AWS | Stacktape | You |
+| --- | --- | --- | --- |
+| Physical hosts and managed services | Runs hardware and managed services | — | Choose services and regions |
+| The Console and its data | Hosts underlying infrastructure | Runs the Console and its database | Manage members, roles, and API keys |
+| Generated CloudFormation | Executes templates | Generates templates from your config | Review diffs and pin CLI versions |
+| Runtime and OS patches | Patches Lambda, Fargate, and RDS | — | Patch your container base images and packages |
+| Application code and dependencies | — | Scans deployed packages nightly (Console) | Write code and patch vulnerable packages |
+| Who has access | Enforces IAM and SCPs | Enforces Console roles and guardrails | Assign roles, review keys, and set SCPs |
+| Secrets | Stores encrypted values in Secrets Manager | Wires references; Console edits from browser | Supply values and rotate credentials |
+| Backups | Runs snapshots and backup plans | Configures what your config specifies | Choose retention and test restores |
+| Incident response | Handles AWS service incidents | Handles Console incidents | Handle your application incidents |
+| AWS bill | Bills your AWS account directly | Shows cost reports and estimates | Pay AWS and set budgets |
+
+## Defaults to change before production
+
+These apply when your config doesn't set the value. `stacktape init` already writes safer ones where it can: private database access, seven days of backups, and deletion protection for production.
+
+| Default | Change it with |
+| --- | --- |
+| SQL databases accept connections from the internet, with a password | `accessibility.accessibilityMode: 'vpc'`; add `forceDisablePublicIp: true` to remove the public IP |
+| SQL database backups are kept for one day | `automatedBackupRetentionDays` (up to `35`) |
+| Deleting a stage deletes its SQL database | `deletionProtection: 'production'` |
+| Containers run in public subnets and accept traffic only from their load balancer, gateway, or connected services | `usePrivateSubnetsWithNAT: true`, with `stackConfig.nat` |
+| Buckets are private unless you make them public, but S3 Block Public Access is off | Keep S3 Block Public Access on for the whole AWS account if you have no public buckets |
+| Point-in-time recovery for DynamoDB and backups for EFS and Redis are off | `enablePointInTimeRecovery: true` (DynamoDB), `backupEnabled: true` (EFS), `automatedBackupRetentionDays` (Redis) |
+| Stacktape doesn't turn on GuardDuty, Security Hub, or a CloudTrail trail | Turn them on for your AWS account |
+
+You can require private databases, deletion protection, and recoverable data stores on production stages with [security and data protection guardrails](/guardrails/security-and-data-protection). For the full production checklist, see [Going to production](/getting-started/going-to-production).
+
+---
+
+# Single-tenant Console
+
+Source: `apps/docs/content/for-ctos/single-tenant-console.mdx`
+Route: `/for-ctos/single-tenant-console`
+
+On Enterprise, we offer to set up the whole Console in your AWS account, for your organization alone. It is done by agreement and starts with engineering work on both sides. No customer runs one yet, so this page describes the planned design and what we agree on first.
+
+
+## What it changes
+
+The Console, its database, and its secrets will live in your own AWS account and region. The IAM role that deploys your stacks will trust your AWS account instead of ours, and the shared Console and its database are not involved. Because you hold the access and choose what runs, this can make your [SOC 2 vendor review](/for-ctos/soc-2-and-compliance) simpler.
+
+## How we run it with you
+
+| Topic | Our starting point |
+| --- | --- |
+| Access | Our team has no standing access. For hands-on help, you grant an expiring role logged in your CloudTrail. |
+| Updates | We publish versions with release notes and migration steps. You decide when to install them; we can't push code into your account. |
+| Data | Nothing is sent to us by default: no usage statistics, no error reports, and no license check that stops the Console. The acceptance test confirms it. |
+| Outside services | Off until you turn them on: AI providers, Slack, Git hosting, and vulnerability lookups at OSV.dev. |
+| Support | You send a description or a redacted example first. Hours and response times are set in your contract. |
+| Backups and recovery | The database is in your account, so you set retention and test restores using procedures we supply. |
+| Security fixes | We notify your named contact within the notice period set in your contract. |
+
+## What to agree on before you sign
+
+- The AWS region where the Console runs.
+- Who installs updates and how quickly security fixes go in.
+- Who can access the installation.
+- Which integrations can send data out of your account.
+- Your own domain names, because shared `stacktape-app.com` addresses aren't part of a single-tenant setup.
+- How you verify all of these limits in an acceptance test.
+- What happens at the end of the contract.
+
+## What it doesn't settle
+
+Running the Console yourself means you own its backups, updates, and monitoring. Whether we count as a software supplier or a service provider is still for you and your auditor to settle. Some features may still use AWS services outside your region, such as uptime checks running from several regions.
+
+## How to start
+
+Schedule a meeting from **Subscription plans** in the Console, or email [support@stacktape.com](mailto:support@stacktape.com).
+
+---
+
+# SOC 2 and compliance
+
+Source: `apps/docs/content/for-ctos/soc-2-and-compliance.mdx`
+Route: `/for-ctos/soc-2-and-compliance`
+
+Stacktape has no SOC 2 report, no ISO 27001 certificate, and no third-party penetration test. That doesn't rule out your own SOC 2 audit: the standard asks you to assess and monitor your vendors, not to use only vendors with a report.
+
+The requirement is CC9.2 in the AICPA criteria. Your vendor policy and your auditor decide what evidence is enough, so agree on it with your auditor before you rely on us.
+
+## What your auditor will ask about us
+
+
+| How you run Stacktape | What is in scope |
+| --- | --- |
+| CLI without an account | An open-source tool your team runs, like Terraform. Scope covers how you choose, update, and review it. |
+| The Console | A vendor with privileged AWS access and operational data. Put us in your vendor review and decide with your auditor which controls you rely on. |
+| Single-tenant Console (by agreement) | Meant to make us a software supplier: you run it, hold access, and choose updates, while we hold no standing access. |
+
+## What to put in your vendor review
+
+Include these documents in your assessment:
+
+- [AWS permissions](/for-ctos/aws-permissions)
+- [What stays in your AWS account and what leaves it](/for-ctos/what-leaves-your-aws-account), including sub-processors
+- [Security questionnaire](/for-ctos/security-questionnaire)
+- [Terms of Use](https://stacktape.com/terms-of-use), [Privacy Policy](https://stacktape.com/privacy-policy), and a signed DPA on request
+
+Document the limits you set yourself alongside them: a separate production AWS account, SCPs, your own CloudTrail trail, and deployment approvals in CI.
+
+If your policy requires a SOC 2 or ISO 27001 report from every vendor with access to production, the Console does not meet that today. Running the [CLI without an account](/without-an-account/overview) with your own AWS credentials avoids giving Stacktape access to your AWS account.
+
+## Evidence you can collect from Stacktape
+
+| What auditors look at | What you can show | Still yours to do |
+| --- | --- | --- |
+| Access (CC6) | SSO and SCIM (Flexible, Enterprise), four roles, project and AWS account limits, required two-step verification | Review members and API keys regularly; SCIM groups don't set roles |
+| Change management (CC8) | Deploy history linked to commits, guardrails, preview of changes | Enforce approvals in your Git provider or CI |
+| Monitoring (CC7) | Alarms, incidents, error tracking, and uptime checks | Decide who responds and keep a record |
+| Vulnerabilities (CC7) | Configuration checks on each deploy and nightly package checks, both on by default | Fix and track issues; findings don't block a deploy |
+| Audit trail | 400 days of events on every plan, CSV or JSON export, live CloudTrail for 90 days | Set up your own CloudTrail trail for longer; browser sign-ins aren't in the audit log |
+| Recovery (A1) | Config settings for backups, point-in-time recovery, and deletion protection | Turn them on and test a restore |
+
+## GDPR
+
+Stacktape s.r.o. is a Slovak company. Our [Terms of Use](https://stacktape.com/terms-of-use) include data processing terms for the personal data we process for you: breach notice without undue delay, and your right to audit at reasonable notice and at your cost. Transfers outside the EEA rely on an adequacy decision or standard contractual clauses. For a signed DPA, email [support@stacktape.com](mailto:support@stacktape.com).
+
+## HIPAA
+
+We don't offer a BAA today. Your databases and files stay in your own AWS account, where you need a BAA with AWS and services that are eligible under it. The role you create for the Console has administrator access to that account, so ask your compliance advisor whether you also need a BAA with us. If you do, use the [CLI without an account](/without-an-account/overview) for that workload, which gives Stacktape no access to your AWS account. With the Console, keep health data out of logs and error messages.
+
+---
+
+# What stays in your AWS account and what leaves it
+
+Source: `apps/docs/content/for-ctos/what-leaves-your-aws-account.mdx`
+Route: `/for-ctos/what-leaves-your-aws-account`
+
+Your application data, full logs, secrets, builds, and traces are stored in your AWS account. The Console stores operational records: deploys, cost reports, uptime results, security findings, incidents, and masked errors.
+
+
+## Stays in your AWS account
+
+| Data | Where it lives |
+| --- | --- |
+| Application data, databases, and files | Your AWS account. The Console never copies them. |
+| Full logs | CloudWatch in your account. The Console shows them in your browser and does not store them. |
+| Secrets (`$Secret`) | AWS Secrets Manager in your account. The Console reads and writes them from your browser. |
+| Builds, container images, and deploy artifacts | Builds run on runners in your account. Images stay in your ECR and bundles in your S3. |
+| Traces | X-Ray Transaction Search (`aws/spans` in CloudWatch) in your account. The Console reads them live. |
+| Synthetic test screenshots and artifacts | Your deployment S3 bucket and CloudWatch Logs. The Console reads them from your browser with short-lived credentials. |
+
+The Console can read more than it stores. To investigate an incident or find savings, it reads log excerpts and the configuration of your functions and containers. That configuration includes environment variables, so a secret passed as one is readable there. In containers, use [`secrets`](/configuration/secrets) to pass only a reference.
+
+## Stored by the Console
+
+| What | Detail | Kept for |
+| --- | --- | --- |
+| Deploy history | Who ran which command, its options, stack, stage, region, AWS account ID and access key ID (never the secret key), commit, and error text | Until you ask us to delete it, or delete a stage that never deployed |
+| AWS Cost and Usage Reports | Copies of the reports, the cost figures made from them, and the resource sizes behind savings suggestions | Until you ask |
+| Errors | Message, stack trace, and one masked log line (newest 100 samples per error) | Until you ask |
+| Incidents and alarm events | Incident records and alarm states; for AI features also the masked evidence, the answers, and proposed fixes | Until you ask |
+| Uptime checks | The URL, settings, and who gets notified; results and response times | Results: 90 days |
+| Security findings | Configuration and vulnerability findings; package list is read into memory and not stored | Until you ask |
+| Git events | Commit messages, author names, and emails | 30 days |
+| Audit log | Organization, access, and settings changes | 400 days |
+| People | Name, email, sign-in details, sessions with IP address and browser | Until the account is deleted |
+| Connected services | Credentials for Git, Slack, AI providers, and alert channels, encrypted at rest | Until you disconnect them |
+| Billing | Billing contact and invoices; card data stays with Paddle | 10 years |
+
+## Masking
+
+Known secret formats, email usernames, IP addresses, and card numbers are masked in your account before an error leaves it, and again on arrival. Names, phone numbers, and secrets in an unknown format can still get through, so keep them out of error messages and logs.
+
+## Where it is stored
+
+The Console and its database run in AWS in Ireland (`eu-west-1`). Stored data is encrypted, and public connections use TLS 1.2 or later. All customers share one database, and the application checks that a request for an organization's data comes from a member of it. For an isolated Console, see [Single-tenant Console](/for-ctos/single-tenant-console) (by agreement).
+
+## Who else receives data
+
+| Company | What for | Where |
+| --- | --- | --- |
+| Amazon Web Services | Hosting and email | Ireland |
+| PostHog | Product analytics and error tracking | EU (Germany) |
+| Slack | Notifications to our team, such as a failed deploy with your organization, project, the user's email, and a masked error excerpt | US |
+| Paddle | Billing | UK |
+| Google and GitHub | Sign-in | US |
+| Algolia | Docs search | US/EU |
+| Cal.com | Booking a call | US |
+
+Git providers, chat tools, email recipients, and webhooks that you connect receive what you send there, such as alerts and pull request comments.
+
+OSV.dev receives package names and versions for vulnerability checks, and Have I Been Pwned receives the first five characters of a password hash. Neither gets a name or email. We email your Owners 30 days before adding a new sub-processor. See our [Privacy Policy](https://stacktape.com/privacy-policy).
+
+## AI providers
+
+AI features run only with a key or sign-in you connect. Briefings send masked evidence. Investigate and Fix runs can send your source code and command output unmasked. See [Incident AI](/observability/incident-ai#what-leaves-your-aws-account). We don't train AI models on your content.
+
+## The CLI
+
+The CLI sends usage statistics to PostHog in the EU and, when you are signed in, masked error and crash reports. It never sends your config, source code, environment values, or credentials. Turn it off with `STP_DISABLE_TELEMETRY=1`. See [CLI telemetry](/without-an-account/overview#telemetry).
+
+## Deletion
+
+Email [support@stacktape.com](mailto:support@stacktape.com) to delete an account or stored data. We delete it within 30 days, except what the law requires us to keep (invoices for 10 years). See [Account settings](/stacktape-console/account-settings).
+
+---
+
+# Who can change production
+
+Source: `apps/docs/content/for-ctos/who-can-change-production.mdx`
+Route: `/for-ctos/who-can-change-production`
+
+Roles and guardrails stop mistakes by people who work through Stacktape. A hard limit has to be set in AWS, because anyone with AWS credentials of their own can go around any deployment tool.
+
+
+## Where each control is enforced
+
+| Control | Enforced by | Limits |
+| --- | --- | --- |
+| Review before merge | Your Git provider's branch protection | Covers only deploys from Git |
+| Approval before production | Your CI provider | Git deployments from the Console have no approval step |
+| Who can deploy where | The Console, before it gives out AWS credentials | Credentials cover the whole AWS account, not one project |
+| Guardrails (18 rules) | The CLI, before it updates the stack, on laptops, in CI, and in Console deploys | Need a signed-in CLI or API key; direct AWS changes aren't checked |
+| Deleting production | The Console and the CLI: Owners and Admins only | The CLI recognizes production by the stage name alone |
+| Termination protection | CloudFormation | Blocks deleting the stack, not updating it; an administrator can turn it off |
+| SCPs and separate AWS accounts | AWS Organizations | Only your management account can change them |
+
+For `stacktape delete`, name your production stage `production`, `prod`, `prd`, or `live`, or use one of those as part of the name, such as `eu-prod`. The CLI then lets only Owners and Admins delete it. A production stage with another name, such as `main`, can be deleted from the CLI by a Developer, so turn on termination protection too.
+
+## A setup for production
+
+- Put production in a separate AWS account.
+- Limit access to that AWS account to Owners, Admins, and CI in [Team and access control](/stacktape-console/team-and-access-control).
+- Deploy production only from your own [CI/CD pipeline](/ci-cd-and-gitops/overview) after a protected branch and an approval step.
+- Set `deploymentConfig.terminationProtection: true` in the config. If you turn it on only in AWS, the next deploy turns it off again.
+- Turn on database deletion protection and [guardrails](/guardrails/overview).
+- Attach AWS Organizations SCPs for actions nobody should run.
+- Pin the CLI version in `package.json`.
+
+## When someone leaves your team
+
+Remove them under [Members](/stacktape-console/team-and-access-control), revoke any organization [API keys](/stacktape-console/api-keys) they had access to, and remove the AWS access you gave them yourself. With SCIM, your identity provider removes the member for you, but not those keys or AWS credentials.
+
+## What you can see afterwards
+
+The Console keeps deploy history and a 400-day [audit log](/stacktape-console/audit-log), and reads AWS CloudTrail live for the last 90 days, with the person behind most Console actions. Before deploying, run `stacktape diff` to [preview changes](/deployment-and-lifecycle/previewing-changes).
+
+## Undoing a deploy
+
+By default Stacktape keeps 25 previous versions, and you can [roll back](/deployment-and-lifecycle/rollbacks) to one without rebuilding. Rolling back restores code and configuration, not database migrations, so keep schema changes compatible with the previous release.
+
+---
+
 # Deploy from Git and CI
 
 Source: `apps/docs/content/getting-started/ci-cd.mdx`
@@ -17523,7 +18162,7 @@ When you need an AWS setting Stacktape doesn't expose directly, use `overrides`,
 
 ## What stays in AWS vs. what the Console stores
 
-For AWS-hosted workloads, application data, full logs, secrets, and build artifacts stay in your AWS account. The Console stores deploy history, cost summaries, uptime results, security findings, and masked error excerpts.
+Application data, full logs, secrets, and builds stay in your AWS account, and the Console stores operational data such as deploy history, copies of your AWS cost reports, incidents, and masked errors: see [what leaves your AWS account](/for-ctos/what-leaves-your-aws-account).
 
 ## What costs money and who bills it
 
@@ -17894,17 +18533,17 @@ No. **Stage restriction** requires exact stage names, so it blocks dynamic branc
 Source: `apps/docs/content/guardrails/overview.mdx`
 Route: `/guardrails/overview`
 
-Guardrails are organization-wide rules you configure in the [Stacktape Console](/stacktape-console/console-overview) under **Security → Guardrails**. The CLI checks every active rule before modifying AWS resources, including deploys triggered from the Console. (Guardrails require a Stacktape account; see [using Stacktape without an account](/without-an-account/overview).)
+Guardrails are organization-wide rules you configure in the [Stacktape Console](/stacktape-console/console-overview) under **Security → Guardrails**. The CLI checks every active rule before modifying AWS resources, including deploys triggered from the Console. A CLI without a login or an API key doesn't load guardrails; see [using Stacktape without an account](/without-an-account/overview).
 
 
 ## Guardrails vs alarms and security scanning
 
 | | Guardrails | [Security scanning](/stacktape-console/security-scanning) | [Alarms](/observability/alarms) |
 |---|---|---|---|
-| **When** | Before AWS changes | After each deploy | At runtime |
+| **When** | Before AWS changes | Configuration during each deploy, packages after it | At runtime |
 | **Action** | Blocks the deploy | Reports findings without blocking | Sends an alert |
 | **Scope** | Organization (every stage or production stages) | Organization / stage | Per resource, per stack |
-| **Managed in** | Console (**Security → Guardrails**) | Console (**Security → Overview**) | Stacktape config or Console |
+| **Managed in** | Console (**Security → Guardrails**) | Console (**Security → Overview**) | Stacktape config |
 
 To turn a recurring security finding into a blocking rule, open the finding under **Security → Overview** and choose **Turn on guardrail** from its menu (Owners and Admins).
 
@@ -17977,7 +18616,7 @@ Yes. Every guardrail except **Stage restriction** can be set to **Production sta
 
 ### Do guardrails block changes made directly in the AWS Console?
 
-No. Guardrails run in the Stacktape CLI (including Console-triggered deploys). To also block stack deletion from the AWS Console or AWS API, turn on **Protect stacks from deletion** so stacks deploy with CloudFormation `terminationProtection: true`.
+No. Guardrails run in the Stacktape CLI (including Console-triggered deploys). To also block stack deletion from the AWS Console or AWS API, turn on **Protect stacks from deletion** so stacks deploy with CloudFormation `terminationProtection: true`. For limits that AWS itself enforces, see [Who can change production](/for-ctos/who-can-change-production).
 
 ---
 
@@ -18387,9 +19026,9 @@ No sign-up or AWS keys required.
 
   Enforce organization guardrails before deploy, and scan stacks and dependencies on every deploy and nightly.
 
-- **[Your AWS account, no lock-in](/without-an-account/overview)**
+- **[Your AWS account, no lock-in](/for-ctos/overview)**
 
-  Everything runs in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working without a Stacktape account.
+  Your apps run in your AWS account, AWS bills you directly (credits apply), and the MIT-licensed CLI keeps working [without a Stacktape account](/without-an-account/overview).
 
 </div>
 
@@ -47660,7 +48299,7 @@ You can enable multiple sign-in methods at once. Every method except a password 
 ### Change your password
 
 1. In the **Password** row, click **Change password**.
-2. Enter your **Current password** and your **New password** twice (8–128 characters; checked against Have I Been Pwned using a partial hash, never the password itself).
+2. Enter your **Current password** and your **New password** twice (12–128 characters; checked against Have I Been Pwned using a partial hash, never the password itself).
 3. Click **Change password**.
 
 This browser stays signed in and every other browser is signed out. CLI logins (`stacktape login`) and API keys keep working; end them on [API keys](/stacktape-console/api-keys).
@@ -47912,7 +48551,8 @@ Stacktape does not copy CloudTrail events into its own storage. When you open or
 
 | Rows | Kept for | Stored in |
 |---|---|---|
-| Stacktape events & stack operations | 400 days (even after organization deletion) | Stacktape |
+| Stacktape events | 400 days (even after organization deletion) | Stacktape |
+| Stack operations | Until you ask us to delete them; removing a stage that failed to deploy also deletes its failed operations. This page shows the last 400 days | Stacktape |
 | AWS events | 90 days (CloudTrail event history) | Your AWS account |
 
 The coverage line above the table shows which accounts and regions were read, how far back reads are complete (AWS throttles CloudTrail reads on busy accounts; the next pages read further back), and any account errors (access denied, region not enabled, or throttled). For ranges beyond 90 days, older rows are Stacktape events only. Set up a CloudTrail trail to S3 in AWS if you need longer AWS retention.
@@ -47956,97 +48596,6 @@ Click **Export** and choose **CSV file** or **JSON file** (available when **Sour
 
 ---
 
-# AWS Permissions Needed
-
-Source: `apps/docs/content/stacktape-console/aws-permissions.mdx`
-Route: `/stacktape-console/aws-permissions`
-
-Connecting an AWS account deploys one CloudFormation stack in `eu-west-1` (`stacktape-<connectionId>`) that creates a cross-account IAM role and a private S3 bucket for daily AWS cost reports. Stacktape assumes that role with short-lived STS credentials—never static access keys. For setup steps, see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-
-Everything the Console does in your account starts with a new set of temporary credentials:
-
-
-> Picture: What happens when you restart a service from the Console. 1: you click Restart. 2: Stacktape asks AWS STS for the role stacktape-connectionId with your connection's external ID. 3: AWS returns temporary credentials. 4: Stacktape restarts the api service with them. 5: CloudTrail in your account records the call with your Stacktape user ID.
-
-
-## What the connection stack creates
-
-Although the CloudFormation stack lives in `eu-west-1`, IAM roles are global, so your projects can deploy to any supported AWS region. Connecting an account is free, and the IAM role has no AWS charge.
-
-- **IAM role (`stacktape-<connectionId>`)**: trusts only Stacktape's AWS account (`977946299200`) when `sts:ExternalId` matches your unique connection ID (preventing confused-deputy attacks), and allows `sts:SetSourceIdentity` matching `stp-*` for named CloudTrail auditing.
-- **Cost report bucket (`stacktape-cur-<connectionId>`)**: private S3 bucket (all public access blocked, 30-day expiration lifecycle) where AWS delivers daily Cost and Usage Reports (`.csv.gz`), with a bucket policy for AWS billing and Stacktape.
-- **Inline policy (`StacktapeReporting`)**: grants access to the cost report bucket, CloudFormation stack listing/describe calls, Cost and Usage Report definition management (`stacktape-report-<connectionId>*`), `ec2:DescribeRegions`, and Cost Explorer cost allocation tags.
-- **Connection custom resource (`StacktapeHandleConnection`)**: notifies Stacktape on stack create, update, and delete.
-
-## What Stacktape uses the role for
-
-- **Deploy and manage stacks**: create, update, roll back, and delete CloudFormation stacks for your resources.
-- **Read operational data**: fetch CloudWatch logs and metrics for the Console and CLI, and read CloudTrail management events live for the [Audit log](/stacktape-console/audit-log).
-- **Read cost reports**: read daily Cost and Usage Reports from `stacktape-cur-<connectionId>` for per-project and per-resource costs.
-
-## Connection modes
-
-- **`PRIVILEGED` (Can deploy)**: attaches AWS's `AdministratorAccess` managed policy plus `StacktapeReporting`. Every connection started from the Console uses `PRIVILEGED` automatically.
-- **`BASIC` (Read-only)**: attaches `ReadOnlyAccess` plus `StacktapeReporting`. Stacktape reads logs, metrics, and costs, but can't deploy. Owners and Admins can upgrade a read-only account anytime via **Allow deploys** on **AWS accounts** (`/aws-accounts`, under **Configuration**).
-
-## Restricting permissions
-
-If your organization needs tighter limits than `AdministratorAccess`:
-
-- **AWS Service Control Policies (SCPs)**: in an AWS Organizations member account, attach SCPs to restrict regions, deny specific deletions, or block services.
-- **Separate AWS accounts per stage**: connect a stricter production account and a looser dev account, then restrict Developers and Viewers per account on [Members](/stacktape-console/team-and-access-control).
-
-
-> **Warning:** If an SCP blocks an action a stack resource requires, deploys fail with `AccessDenied`. Test SCP changes in a non-production account first.
-
-
-## Revoking access
-
-1. **In the Console (recommended)**: Owners and Admins open **AWS accounts** (`/aws-accounts`) under **Configuration** and click **Disconnect account** in the row menu. Stacktape attempts to empty the cost report bucket and deletes `stacktape-<connectionId>` in `eu-west-1`. (Blocked while Git deployments target the account or a build runner is active/retiring.)
-2. **In AWS CloudFormation**: delete `stacktape-<connectionId>` in `eu-west-1` and verify completion (empty `stacktape-cur-<connectionId>` first if it contains reports, because [CloudFormation can't delete a nonempty bucket](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html)).
-
-Your deployed application stacks keep running untouched in AWS.
-
-## Connection states
-
-| Status in Console (API) | Meaning |
-|---|---|
-| **Connected** (`ACTIVE`) | Role is reachable; shows **Can deploy** (`PRIVILEGED`) or **Read-only** (`BASIC`). |
-| **Connecting**, **Setup not finished**, or **Could not connect** (`PENDING`) | AWS hasn't confirmed the stack yet. Check **Status** and click **Finish setup** if shown. |
-| **No access** (`BLOCKED`) | Stacktape can't assume the role. Check the role/trust policy in AWS, or click **Disconnect** and reconnect if the role was deleted. |
-
-## Auditing Stacktape activity
-
-Filter CloudTrail management events for `stacktape-<connectionId>` or open the Console's [Audit log](/stacktape-console/audit-log). Console actions started by a person set `SourceIdentity` (`stp-<userId>`) on current connection templates; CLI sessions record the user in the role session name; background jobs carry no user identity.
-
-## FAQ
-
-### Why does Stacktape need `AdministratorAccess`?
-
-A Stacktape config can provision any mix of AWS services (Lambda, ECS, RDS, S3, CloudFront, VPC, IAM, EventBridge, and custom CloudFormation/CDK). A narrow static policy breaks as soon as you add a new resource type; use AWS Organizations SCPs if you need hard guardrails.
-
-### Do my deployed apps get deleted if I revoke access?
-
-No. Disconnecting removes only Stacktape's `stacktape-<connectionId>` stack; your application stacks keep running in AWS and remain manageable directly in CloudFormation.
-
-### Can Stacktape access other AWS accounts I own?
-
-No. The IAM role exists only in the AWS account where you create the connection stack.
-
-### What permissions do I need to connect an account?
-
-In Stacktape, you need **Owner** or **Admin** (`org:manage-aws-accounts`). In AWS, your signed-in identity needs permission to create the CloudFormation stack, IAM role, and S3 bucket in `eu-west-1`.
-
-## Related features
-
-- [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)
-- [Team and access control](/stacktape-console/team-and-access-control)
-- [Audit log](/stacktape-console/audit-log)
-- [Managing costs](/managing-costs/overview)
-- [Guardrails](/guardrails/overview)
-
----
-
 # Billing and Subscription
 
 Source: `apps/docs/content/stacktape-console/billing-and-subscription.mdx`
@@ -48070,8 +48619,8 @@ Open **Billing** (`/billing`) under **Costs** in the Console sidebar to see your
 | Single sign-on and SCIM | no | yes | yes |
 | Shared Slack channel with the founders | no | yes | yes |
 | Your feature requests come first | no | yes | yes |
-| Single-tenant Console in your AWS account | no | no | yes |
-| Support | — | Shared Slack channel | Up to 24×7 premium |
+| Single-tenant Console in your AWS account | no | no | By agreement |
+| Support | — | Shared Slack channel | Agreed in your contract |
 
 
 ### Free plan
@@ -48102,14 +48651,14 @@ One rate applies to the whole month's managed AWS spend, billed on the **7th of 
 
 ### Enterprise plan
 
-Runs a single-tenant Console in your own AWS account and region for data residency, with SSO, SCIM, custom pricing, and up to 24×7 premium support. Click **Schedule a meeting** on **Subscription plans** to contact the team.
+Custom pricing, SSO, SCIM, and support agreed in your contract. By agreement, the Console can run in your own AWS account and region; see [Single-tenant Console](/for-ctos/single-tenant-console). Click **Schedule a meeting** on **Subscription plans** to contact the team.
 
 ## Free plan cost limit
 
 A Free organization deploys freely while its current-month (UTC) managed AWS spend is $200 or less.
 
-- **What counts**: only AWS costs of resources inside Stacktape-managed stacks across your organization's connected AWS accounts (the same numbers shown on **AWS spend**). Until AWS delivers cost reports for the month, deploys aren't limited.
-- **One-time 7-day grace period**: the first time you pass $200, Stacktape emails Owners and Admins and deploys keep working for 7 days. In any later month, deploys pause immediately upon passing $200.
+- **What counts**: only AWS costs of resources inside Stacktape-managed stacks across your organization's connected AWS accounts (the same numbers shown on **AWS spend**). AWS credits are not subtracted: the limit and the Flexible fee are calculated from your AWS usage before credits. Until AWS delivers cost reports for the month, deploys aren't limited.
+- **One-time grace period**: the first time you pass $200, Stacktape emails Owners and Admins and deploys keep working for 7 days or until the end of the month (UTC), whichever comes first. In any later month, deploys pause immediately upon passing $200.
 - **What pauses**: new deploys (`stacktape deploy`, code-only deploys, Git/Console/runner deploys) and starting `stacktape dev`. In-progress deploys finish normally.
 - **What keeps working**: all running infrastructure, deleting stages, rollbacks, scripts, and the rest of the Console.
 - **How it lifts**: upgrading to Flexible lifts the pause immediately; otherwise deploys resume on the 1st of the next month (UTC).
@@ -48137,11 +48686,11 @@ Free organizations see their monthly spend meter in the Console sidebar, plus a 
 
 ### What counts as "managed AWS spend"?
 
-Only AWS charges for resources inside Stacktape-managed stacks across your organization's connected AWS accounts. Resources outside Stacktape stacks are never counted.
+Only AWS charges for resources inside Stacktape-managed stacks across your organization's connected AWS accounts, before AWS credits. Resources outside Stacktape stacks are never counted.
 
 ### What happens if we exceed the Free plan's $200/month limit?
 
-The first time, deploys continue for a 7-day grace period and Owners/Admins are notified. After that (and immediately in later months), new deploys and `stacktape dev` pause until you upgrade to Flexible or the next UTC month starts—running apps, rollbacks, and deletes keep working.
+The first time, deploys continue for 7 days or until the end of the month (UTC), whichever comes first, and Owners and Admins are notified. After that (and immediately in later months), new deploys and `stacktape dev` pause until you upgrade to Flexible or the next UTC month starts—running apps, rollbacks, and deletes keep working.
 
 ### Can we downgrade from Flexible to Free?
 
@@ -48167,7 +48716,7 @@ Route: `/stacktape-console/connecting-your-aws-account`
 
 Stacktape deploys into your own AWS account through a cross-account IAM role created by one CloudFormation stack in `eu-west-1`. Stacktape assumes temporary STS credentials automatically—no static AWS access keys to store or rotate—and your projects can deploy to any supported AWS region.
 
-Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/stacktape-console/aws-permissions). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
+Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/for-ctos/aws-permissions). For the data the Console stores, see [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
 
 ## Connect from the Console
 
@@ -48247,7 +48796,7 @@ Disconnecting is blocked while Git deployments target the account or a build run
 
 ## Related features
 
-- [AWS permissions](/stacktape-console/aws-permissions)
+- [AWS permissions](/for-ctos/aws-permissions)
 - [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages)
 - [GitOps with Console](/ci-cd-and-gitops/gitops-with-console)
 - [Quickstart](/getting-started/quickstart)
@@ -48370,7 +48919,7 @@ Channels are the destinations where alerts are delivered, such as a Slack channe
 | Metrics | Observability → Metrics | [`stacktape metrics`](/cli/metrics) | None |
 | Alarms | Alerting → Alarms | [`stacktape alarm list`](/cli/alarms) | `alarms` on resources in config |
 | Error tracking | Observability → Error tracking | [`stacktape error list`](/cli/errors-list) | None — on by default for signed-in deploys |
-| Costs | Costs → AWS spend | [`stacktape cost`](/cli/cost) (AWS-backed estimate) | Connected AWS account; CUR reports arrive daily |
+| Costs | Costs → AWS spend | [`stacktape cost`](/cli/cost) (AWS-backed estimate) | Connected AWS account; CUR reports arrive daily. The CLI command needs only a sign-in and local AWS credentials |
 | Secrets | Configuration → Secrets | [`stacktape secret set`](/cli/secret-set) | Connected AWS account + AWS region |
 
 ## Permission-gated navigation
@@ -48432,7 +48981,7 @@ Some sidebar items are permission-gated. If you don't see an item (for example, 
 
 ### Do I need the Console to use Stacktape?
 
-No. [API keys](/stacktape-console/api-keys) let you authenticate with Stacktape from the CLI or CI/CD pipelines, and `stacktape deploy` does the deploying. The Console adds member access, cost visibility, incidents, error tracking, security findings, budgets and guardrails on top. Most teams use both: the CLI (directly or through GitOps) for deploying, and the Console for visibility and operational control.
+No. The CLI deploys with your own AWS credentials and needs no Stacktape account; see [Use the CLI without an account](/without-an-account/overview). The Console adds member access, cost visibility, incidents, error tracking, security findings, budgets and guardrails on top. Most teams use both: the CLI (directly or through GitOps) for deploying, and the Console for visibility and operational control.
 
 ### Does Stacktape deploy into my own AWS account?
 
@@ -48842,6 +49391,8 @@ A Developer with the project `acme-shop` and the AWS account `dev` can reach mor
 
 > **Warning:** AWS access covers the entire AWS account. A Developer granted the `production` AWS account can use CLI credentials to reach other projects in `production`. Only assign an AWS account if the person may act across it—separate AWS accounts per stage or agency client give a hard boundary.
 
+
+Roles apply to people who work through Stacktape. [Who can change production](/for-ctos/who-can-change-production) shows which limits also hold for someone with AWS credentials of their own.
 
 A Developer with no AWS accounts can view their projects in the Console, but CLI deploys and AWS-backed Console pages fail with `"Your access does not include the AWS account"`.
 
@@ -50120,7 +50671,7 @@ Route: `/without-an-account/overview`
 
 The Stacktape CLI is open source under the [MIT license](https://github.com/stacktape/stacktape/blob/main/LICENSE) and deploys to AWS using your local AWS credentials — no Stacktape account and no Stacktape servers required.
 
-When the CLI has no login session (no [`stacktape login`](/cli/login) and no `STACKTAPE_API_KEY`), stack commands run directly against AWS and never call the Stacktape API. Your infrastructure is identical to signed-in mode: the same config produces the same CloudFormation stack, deployment bucket, and AWS resources.
+When the CLI has no login session (no [`stacktape login`](/cli/login) and no `STACKTAPE_API_KEY`), stack commands run directly against AWS and never call the Stacktape API. The same config produces the same resources as a signed-in deploy, except that a signed-in deploy also adds default `*.stacktape-app.com` domains and error tracking.
 
 ## Deploy without an account
 
@@ -50196,7 +50747,7 @@ npx stacktape connect --profile my-dev-account
 
 ### Go back to working without an account
 
-Run [`npx stacktape logout`](/cli/logout) and remove `STACKTAPE_API_KEY` in CI. Running apps stay untouched (deleting the cross-account IAM role in AWS is a separate step if you also want to disconnect the account from the Console).
+Run [`npx stacktape logout`](/cli/logout) and remove `STACKTAPE_API_KEY` in CI. Running apps stay untouched (deleting the cross-account IAM role in AWS is a separate step if you also want to disconnect the account from the Console). For all the steps, see [Leaving Stacktape](/for-ctos/leaving-stacktape).
 
 If a stage uses a default `*.stacktape-app.com` domain, it keeps serving, but an account-free redeploy is blocked because it would remove that domain. Add a custom domain first, or deploy signed in.
 

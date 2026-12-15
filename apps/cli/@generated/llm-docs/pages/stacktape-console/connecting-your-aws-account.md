@@ -2,7 +2,7 @@
 
 Stacktape deploys into your own AWS account through a cross-account IAM role created by one CloudFormation stack in `eu-west-1`. Stacktape assumes temporary STS credentials automatically—no static AWS access keys to store or rotate—and your projects can deploy to any supported AWS region.
 
-Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/stacktape-console/aws-permissions). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
+Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/for-ctos/aws-permissions). For the data the Console stores, see [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
 
 ## Connect from the Console
 
@@ -82,7 +82,7 @@ Disconnecting is blocked while Git deployments target the account or a build run
 
 ## Related features
 
-- [AWS permissions](/stacktape-console/aws-permissions)
+- [AWS permissions](/for-ctos/aws-permissions)
 - [Organizations, projects, and stages](/stacktape-console/organizations-projects-and-stages)
 - [GitOps with Console](/ci-cd-and-gitops/gitops-with-console)
 - [Quickstart](/getting-started/quickstart)

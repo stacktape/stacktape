@@ -128,6 +128,16 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Release commands](/deployment-and-lifecycle/release-commands) - source: apps/docs/content/deployment-and-lifecycle/release-commands.mdx
 - [Rollbacks](/deployment-and-lifecycle/rollbacks) - source: apps/docs/content/deployment-and-lifecycle/rollbacks.mdx
 - [Upgrading from v3](/deployment-and-lifecycle/upgrading-from-v3) - source: apps/docs/content/deployment-and-lifecycle/upgrading-from-v3.mdx
+- [AWS permissions](/for-ctos/aws-permissions) - source: apps/docs/content/for-ctos/aws-permissions.mdx
+- [If Stacktape is down](/for-ctos/if-stacktape-is-down) - source: apps/docs/content/for-ctos/if-stacktape-is-down.mdx
+- [Leaving Stacktape](/for-ctos/leaving-stacktape) - source: apps/docs/content/for-ctos/leaving-stacktape.mdx
+- [Stacktape for CTOs](/for-ctos/overview) - source: apps/docs/content/for-ctos/overview.mdx
+- [Security questionnaire](/for-ctos/security-questionnaire) - source: apps/docs/content/for-ctos/security-questionnaire.mdx
+- [Who is responsible for what](/for-ctos/shared-responsibility) - source: apps/docs/content/for-ctos/shared-responsibility.mdx
+- [Single-tenant Console](/for-ctos/single-tenant-console) - source: apps/docs/content/for-ctos/single-tenant-console.mdx
+- [SOC 2 and compliance](/for-ctos/soc-2-and-compliance) - source: apps/docs/content/for-ctos/soc-2-and-compliance.mdx
+- [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account) - source: apps/docs/content/for-ctos/what-leaves-your-aws-account.mdx
+- [Who can change production](/for-ctos/who-can-change-production) - source: apps/docs/content/for-ctos/who-can-change-production.mdx
 - [Deploy from Git and CI](/getting-started/ci-cd) - source: apps/docs/content/getting-started/ci-cd.mdx
 - [Use your coding agent](/getting-started/coding-agent) - source: apps/docs/content/getting-started/coding-agent.mdx
 - [Configure your stack](/getting-started/configure-your-stack) - source: apps/docs/content/getting-started/configure-your-stack.mdx
@@ -245,7 +255,6 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [Account Settings](/stacktape-console/account-settings) - source: apps/docs/content/stacktape-console/account-settings.mdx
 - [API Keys](/stacktape-console/api-keys) - source: apps/docs/content/stacktape-console/api-keys.mdx
 - [Audit Log](/stacktape-console/audit-log) - source: apps/docs/content/stacktape-console/audit-log.mdx
-- [AWS Permissions Needed](/stacktape-console/aws-permissions) - source: apps/docs/content/stacktape-console/aws-permissions.mdx
 - [Billing and Subscription](/stacktape-console/billing-and-subscription) - source: apps/docs/content/stacktape-console/billing-and-subscription.mdx
 - [Connecting Your AWS Account](/stacktape-console/connecting-your-aws-account) - source: apps/docs/content/stacktape-console/connecting-your-aws-account.mdx
 - [Console Overview](/stacktape-console/console-overview) - source: apps/docs/content/stacktape-console/console-overview.mdx

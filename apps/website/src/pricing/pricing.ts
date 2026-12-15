@@ -128,7 +128,7 @@ export const LIMIT = {
     },
     {
       title: '7 days of grace',
-      line: 'Deploys keep working for 7 days the first time your organization passes the Free limit.',
+      line: 'Deploys keep working for up to 7 days, within the same month, the first time your organization passes the Free limit.',
       deploys: true,
       days: 7
     },
