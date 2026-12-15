@@ -10,6 +10,7 @@
     "./api-key-scopes": "./src/api-key-scopes.ts",
     "./aws-identity": "./src/aws-identity.ts",
     "./billing": "./src/billing.ts",
+    "./cost-findings": "./src/cost-findings.ts",
     "./failure-explanations": "./src/failure-explanations.ts",
     "./guardrails": "./src/guardrails.ts",
     "./permissions": "./src/permissions.ts",

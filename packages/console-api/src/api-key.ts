@@ -1,5 +1,6 @@
 import type { StageType } from './stages.js';
 import { z } from 'zod';
+import type { StageSavingsParams, StageSavingsResponse } from './cost-findings.js';
 import type { GuardrailDefinition } from './guardrails.js';
 import type { RecordSecurityReportParams, RecordSecurityReportResponse, SecurityScanningLevel } from './security.js';
 import { sourceMapManifestSchema } from './source-maps.js';
@@ -1024,6 +1025,10 @@ export type ApiKeyTrpcClient = {
   };
   canDeploy: {
     query: () => Promise<CanDeployResponse>;
+  };
+  /** The savings rules of `stacktape cost` on one stage. Stores nothing; a mutation because the input can be large. */
+  stageSavings: {
+    mutate: (args: StageSavingsParams) => Promise<StageSavingsResponse>;
   };
   organizationFeePlan: {
     query: (args: OrganizationFeePlanParams) => Promise<OrganizationFeePlanResponse>;

@@ -56,6 +56,7 @@ test('the package publishes only the reviewed external contracts', () => {
     'api-key.ts',
     'aws-identity.ts',
     'billing.ts',
+    'cost-findings.ts',
     'failure-explanations.ts',
     'guardrails.ts',
     'permissions.ts',

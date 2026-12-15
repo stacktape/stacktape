@@ -1,5 +1,5 @@
 import type { ConfigValue } from './findings';
-import type { ConfigEditProbe } from './rules/rule';
+import type { ConfigEditProbe } from './rules-contract';
 
 type Path = Array<PropertyKey>;
 type Issue = { code: string; path: Path; keys?: string[]; errors?: Issue[][] };

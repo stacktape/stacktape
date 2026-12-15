@@ -914,7 +914,9 @@ Shows stack name, status, last update time, creation time, and estimated spend. 
   cost: {
     description: `Finds ways to lower the AWS cost of your deployed stages, with the config change for each.
 
-Reads every Stacktape stack in the region, or one stage with \`--stage\`, with your own AWS credentials (\`--profile\`, \`AWS_PROFILE\` or the environment), never an account connected in the Console. It only reads. Without a sign-in it sends nothing to Stacktape; signed in, it reads your organization's stage types and, for a fee estimate, sends your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes. Findings, configs and resource names stay on your machine. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and uses the same list prices as \`stacktape deploy\`.
+Reads every Stacktape stack in the region, or one stage with \`--stage\`, with your own AWS credentials (\`--profile\`, \`AWS_PROFILE\` or the environment), never an account connected in the Console. It only reads. It reads 14 days of CloudWatch metrics, which AWS bills at $0.01 per 1,000 metrics, and uses the same list prices as \`stacktape deploy\`.
+
+It needs a free Stacktape account, signed in with \`stacktape login\` or, in CI, \`STACKTAPE_API_KEY\`. You do not have to connect an AWS account. The rules that find the savings run on Stacktape's servers: the CLI sends them the names, IDs, sizes and hourly metrics of the stage's resources, and prices. It never sends environment values, secrets, tags or your config, and Stacktape does not store what it sends.
 
 For each stage it shows the monthly estimate of the deployed config, then the changes with an amount, then what is worth a look without one. A change carries an amount only when the evidence was checked against every limit that matters; when any price is missing, the total and the fee are not shown. Changes allowed only outside production (Spot, removing a database standby) are offered only for stages that are positively non-production: \`stackConfig.stageType\`, the type chosen in the Console, or a stage name like \`dev\` or \`pr-12\`. A name like \`main\`, or a stage type that could not be read, counts as production.
 
@@ -1598,5 +1600,6 @@ export const consoleOnlyCommands: Partial<Record<StacktapeCommand, string>> = {
   'info:whoami': 'it shows your Stacktape Console user and organization',
   'info:operations': 'the deploy history is kept in the Stacktape Console',
   'info:stack': 'it reads the stack record kept in the Stacktape Console',
-  'alarms:export': 'it exports alarms defined in the Stacktape Console'
+  'alarms:export': 'it exports alarms defined in the Stacktape Console',
+  cost: 'the rules that find savings on your deployed stages run there. A free account is enough, and you do not have to connect an AWS account'
 };

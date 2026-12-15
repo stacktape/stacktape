@@ -9,7 +9,7 @@ seoDescription: 'Find ways to lower the AWS cost of deployed stages: the monthly
 
 The `cost` command reads your deployed stages and lists ways to lower their AWS cost. A finding carries a dollar amount and a config change only when the command could check that the change is safe and saves what it says. Everything else is listed as worth a look, without an amount.
 
-The command only reads. It sends only the AWS reads the scan needs, from a fixed list; anything else, a write or another read, is refused before it is sent. Without a sign-in it sends nothing to Stacktape. Signed in, it reads your organization's stage types from the Console and, when the scan's total counts every charge, sends three things to get your fee estimate: your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes. Findings, configs and resource names stay on your machine. The CLI's anonymous usage telemetry, unless you turned it off, records that the command ran, as for any command.
+The command only reads. It sends only the AWS reads the scan needs, from a fixed list; anything else, a write or another read, is refused before it is sent. The scan runs on your machine with your own AWS credentials. The rules that turn it into findings run on Stacktape's servers, so the command needs a [free Stacktape account](#sign-in) and sends them [what the rules read](#what-it-sends-to-stacktape).
 
 ## Usage
 
@@ -25,11 +25,15 @@ stacktape cost --region eu-west-1 --stage dev --project my-app
 
 <CliCommandsApiReference command="cost" />
 
-## Credentials
+## Sign in
 
-The command uses your own AWS credentials: the profile from `--profile` or `AWS_PROFILE`, or credentials in the environment. It does not take `--aws-account` and never uses an AWS account connected in the Stacktape Console, so it needs no Stacktape account.
+Sign in with [`stacktape login`](/cli/login). In CI, set `STACKTAPE_API_KEY`. A free account is enough, any role in the organization can run the command, and you do not have to connect an AWS account. Without a sign-in, the command stops before it reads anything in AWS.
 
-When you are signed in, it also reads the stage types chosen in the Console. If that read fails, every stage counts as production.
+When the Stacktape API cannot be reached, or does not support the check of your CLI version, the command fails and says that your stages were not checked. It never reports that there is nothing to change when the rules did not run.
+
+## AWS credentials
+
+The command uses your own AWS credentials: the profile from `--profile` or `AWS_PROFILE`, or credentials in the environment. It does not take `--aws-account` and never uses an AWS account connected in the Stacktape Console.
 
 ## What it reads, and what that costs
 
@@ -39,7 +43,23 @@ AWS bills metric reads at $0.01 per 1,000 metrics. A stage with a dozen resource
 
 Prices are the same AWS list prices `stacktape deploy` uses: the copy bundled with the CLI, read from AWS before each release. The output shows their date.
 
-Only sizes, counts, dates and identifiers leave the AWS calls. Environment variables, secrets and tags are never copied into the output or logs. The deployed config is read only to estimate the stage and find its stage type, and nothing from it is printed.
+Environment variables, secrets and tags are never copied into the output or logs. The deployed config is read on your machine, to estimate the stage, find its stage type and see what its resources connect to.
+
+## What it sends to Stacktape
+
+For each stage, the command sends what the rules read:
+
+- **The stage**: the AWS account ID and region, the names of the stack, project and stage, the stack's ID, its deployment version, when it was created and last changed, whether it is a production or a preview stage, and how it sleeps.
+- **Services, databases and functions**: their names, types and AWS identifiers, CPU, memory, instance types and architecture, how many run and how they scale, the database engine, storage, standby and deletion protection, the smaller database classes AWS offers, and since when each has its current size.
+- **NAT gateways and instances, bastions, load balancers and HTTP APIs**: their names or IDs, types and creation dates.
+- **Log groups**: their names, retention and stored size. Never a log line.
+- **Connections**: which resources connect to which (`connectTo`), what sleep keeps running (`keepAwake`), which resources work without a request, and which entry points the scan could not read.
+- **Metrics**: 14 days of hourly values, such as CPU, memory, connections and requests.
+- **Prices**: the AWS list prices the rules need, and the stage's cost line by line.
+
+It never sends environment values, secrets, tag values, the text of your config or the responses of the AWS API. The API refuses any field that is not on this list. Stacktape answers with the findings and stores nothing of what was sent.
+
+The command also reads your organization's stage types and connected AWS accounts from the Console. When the scan's total counts every charge, it sends your organization's ID, the scanned AWS account's ID and the total monthly saving of the priced changes to get your fee estimate. The CLI's [usage telemetry](/getting-started/deploy-your-first-stage#what-does-the-cli-send-to-stacktape), unless you turned it off, records that the command ran, as for any command.
 
 ## What the output shows
 
@@ -57,7 +77,7 @@ All amounts are AWS list prices for the scanned stacks in one region. They do no
 
 ### The Stacktape fee
 
-When you are signed in, your role can see billing and the scanned AWS account is connected to your organization, the fee line is an estimate on your plan. The Console applies the same fee rules monthly billing uses to the managed AWS spend reported for last month, and to that spend lowered by the priced saving. It is an estimate, not a charge: billing charges later and may charge another amount. Custom terms and waivers are included; an Enterprise plan gets no amount. When the scanned account is not connected to your organization, its savings do not change your fee, and the command shows the what-if and says so.
+When your role can see billing and the scanned AWS account is connected to your organization, the fee line is an estimate on your plan. The Console applies the same fee rules monthly billing uses to the managed AWS spend reported for last month, and to that spend lowered by the priced saving. It is an estimate, not a charge: billing charges later and may charge another amount. Custom terms and waivers are included; an Enterprise plan gets no amount. When the scanned account is not connected to your organization, its savings do not change your fee, and the command shows the what-if and says so.
 
 Otherwise, or when the Console has no reported month yet, the fee line is a what-if: "if these stacks were all the AWS spend Stacktape manages for you". It uses the published fee: the Free plan has no fee up to $200 of managed AWS spend a month, and above that Flexible charges one rate on the whole month's spend. A lower bill can fall into a band with a higher rate, so the command computes the fee on both sides.
 
@@ -71,7 +91,7 @@ It then shows two results:
 Some changes are offered only on a stage that is **positively non-production**. The command decides the type in this order:
 
 1. `stackConfig.stageType` in the deployed config.
-2. The type chosen for the stage in the Stacktape Console, when you are signed in.
+2. The type chosen for the stage in the Stacktape Console, when the scanned AWS account is connected to your organization.
 3. The stage name, when it contains only non-production words such as `dev`, `staging`, `test` or `pr-12`.
 
 A name that says nothing, such as `main` or `acme`, counts as production. So does a stage whose deployed config or Console type could not be read. The output names what decided the type of each stage, and a change offered because of the name says so: set `stageType` if the name is wrong.
