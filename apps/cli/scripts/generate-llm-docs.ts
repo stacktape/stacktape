@@ -832,11 +832,24 @@ const transformComponents = (body: string): string => {
   return result;
 };
 
+/**
+ * A terminal session as plain text. The page's marks (`[[mark]]`, `[[hide: …]]`, `[[green: …]]`, read by the docs'
+ * `terminal-session.ts`) only place and colour lines, so the text a reader can unfold is all here.
+ */
+const plainTerminalBlock = (block: string): string =>
+  block.startsWith('```terminal')
+    ? block
+        .replace(/^```terminal.*$/m, '```text')
+        .replace(/^\[\[(?:hide: .*|\/hide)\]\]\n/gm, '')
+        .replaceAll('[[mark]]', '')
+        .replace(/\[\[[a-z]+: (.*?)\]\]/g, '$1')
+    : block;
+
 const cleanMdxForLlms = async (body: string): Promise<string> => {
   const fencedCodeBlocks: string[] = [];
   const protectedBody = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (block) => {
     const token = `@@LLM_DOCS_FENCED_CODE_${fencedCodeBlocks.length}@@`;
-    fencedCodeBlocks.push(block);
+    fencedCodeBlocks.push(plainTerminalBlock(block));
     return token;
   });
   // Standalone MDX comments are author notes, including instructions for illustrations.

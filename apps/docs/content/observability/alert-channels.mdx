@@ -20,6 +20,8 @@ If you need alarm credentials to stay strictly inside your AWS account instead o
 3. Under **Alerts to send**, adjust the defaults (incidents, failed deploys on all stages, successful deploys on production, and new critical/high security findings; you can also enable **Pull request previews** or **Weekly savings report**), or select **Choose specific events and scope** to define a custom rule.
 4. Click **Add channel and send a test**. Stacktape sends a test message and opens the channel's page with the result.
 
+<NewChannelPicture />
+
 After saving, the Console hides webhook URLs, bot tokens, and signing secrets. Leave those fields blank when editing to keep the current values.
 
 ## Channel types
@@ -40,6 +42,8 @@ Under the **Slack** tab in **New channel**, click **Connect Slack** to link your
 The app requests only permissions to post/edit messages, upload alarm graph images, list channels, and read member names/emails to match Slack users to Console accounts. It never reads message history. Public channels join automatically; for private channels, run `/invite @Stacktape` first.
 
 Each alert type arrives as a single live-updating card:
+
+<SlackCardPicture />
 
 - **Incidents:** updates as status changes, with later events in its thread and a 3-hour CloudWatch metric graph when triggered by an alarm. Shows the live release and commit with a diff link.
   - **Acknowledge** works for anyone in the workspace.

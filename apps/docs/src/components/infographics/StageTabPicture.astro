@@ -1,6 +1,5 @@
 ---
 import type { StacktapeConfig } from '@stacktape/config';
-import ConsoleTabs from './ConsoleTabs.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Isometric from './kit/Isometric.astro';
@@ -73,8 +72,7 @@ const labels = {
 ---
 
 <Figure label={labels[tab]}>
-  <ConsoleWindow crumbs={crumbs} title={title}>
-    <ConsoleTabs tabs={TAB_NAMES[tab]} active={active} />
+  <ConsoleWindow crumbs={crumbs} title={title} tabs={TAB_NAMES[tab]} tab={active}>
     <p class="restab__head" hidden={!isAws}><span>Name</span><span>Status</span></p>
     <p class="restab__head" hidden={tab !== 'outputs'}><span>Reference in your config, output and value</span></p>
     <div hidden={!isAws}><Rows rows={opened} /></div>

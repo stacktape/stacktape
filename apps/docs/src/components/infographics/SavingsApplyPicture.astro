@@ -1,0 +1,118 @@
+---
+import Code from './kit/Code.astro';
+import Button from './kit/console/Button.astro';
+import Dialog from './kit/console/Dialog.astro';
+import { Facts } from './kit/console/Facts';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Console's How to apply dialog of the first suggestion in `SavingsPicture`: what the change saves, the edit in
+ * the config for that one stage, and the deploy that applies it. Words and steps are the dialog's own
+ * (`SavingsPage/HowToApplyDialog`); the code stops after the changed value.
+ */
+const facts = [{ label: 'Estimated saving', value: '$186/month' }, { label: 'Stage', value: 'Production' }];
+const config = [
+  'return {',
+  '  resources: {',
+  '    mainDb: {',
+  '      properties: {',
+  '        engine: {',
+  '          properties: {',
+  '            // other stages: keep the value your config gives them now',
+  { text: "            instanceSize:", kind: 'on' as const },
+  { text: "              stage === 'production'", kind: 'on' as const },
+  { text: "                ? 'db.r6g.large'", kind: 'on' as const },
+  { text: "                : 'db.r6g.xlarge'", kind: 'on' as const }
+];
+---
+
+<Figure
+  label="The Console's How to apply dialog for Set instanceSize to db.r6g.large on mainDb, in acme-shop / production, with an estimated saving of $186 a month. Step 1, Change the config, shows instanceSize set to db.r6g.large for the production stage and the other stages unchanged. Step 2, Deploy production, gives the command stacktape deploy --stage production --region eu-west-1."
+>
+  <ConsoleWindow crumbs={['Savings']} open>
+    <PageHead title="Savings" />
+    <Panel />
+    <Dialog slot="dialog" title="Set instanceSize to db.r6g.large on mainDb" note="acme-shop / production · mainDb">
+      <Facts facts={facts} />
+      <div class="apply__step">
+        <i class="brand-round">1</i>
+        <p><b>Change the config</b></p>
+        <div class="cs-panel">
+          <div class="apply__tabs"><Segments items={['TypeScript', 'YAML']} active="TypeScript" /></div>
+          <Code lines={config} />
+        </div>
+      </div>
+      <div class="apply__step">
+        <i class="brand-round">2</i>
+        <p><b>Deploy production</b></p>
+        <p>Run it from the folder of the acme-shop project. The next scan closes the finding.</p>
+        <p class="cs-panel apply__command">
+          <i>$</i> <b>stacktape</b> deploy <i>--stage</i> production <i>--region</i> eu-west-1
+        </p>
+      </div>
+      <Button slot="footer" text="Close" />
+    </Dialog>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+/* The two steps hang on one line, their numbers in round wells. */
+.apply__step {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding-inline-start: 2.25rem;
+}
+
+.apply__step > i {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 8%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  color: var(--cs-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.apply__step:not(:last-child)::before {
+  position: absolute;
+  inset: 1.875rem auto -0.625rem 0.75rem;
+  inline-size: 1px;
+  background: rgb(255 255 255 / 14%);
+  content: '';
+}
+
+.apply__step > p {
+  line-height: 1.5rem;
+}
+
+.apply__tabs {
+  padding: 0.375rem;
+  border-block-end: 1px solid var(--cs-rule);
+}
+
+.apply__command {
+  padding: 0.5rem 0.75rem;
+  color: var(--cs-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.apply__command b {
+  color: var(--cs-line);
+}
+
+.apply__command i {
+  color: var(--cs-muted);
+}
+</style>

@@ -37,8 +37,8 @@ const title = 'Budget "Production" is forecast to reach 100%';
       />
     </ConsoleWindow>
     <Arrow label="Alert" note="to its channels" />
-    <Message where="costs" time="Dec 14">
-      <p class="budget__title">📈 <b>{title}</b></p>
+    <Message where="costs" time="Dec 14" buttons={['Show drivers', 'Snooze until month end']}>
+      <p>📈 <b>{title}</b></p>
       <dl class="budget__fields">
         <div>
           <dt>Forecast</dt>
@@ -57,7 +57,6 @@ const title = 'Budget "Production" is forecast to reach 100%';
           <dd>acme-shop / production</dd>
         </div>
       </dl>
-      <p class="budget__actions"><span>Show drivers</span><span>Snooze until month end</span></p>
     </Message>
   </Flow>
 </Figure>
@@ -88,11 +87,6 @@ const title = 'Budget "Production" is forecast to reach 100%';
   font-weight: 500;
 }
 
-.budget__title b {
-  color: var(--ig-text);
-  font-weight: 600;
-}
-
 .budget__fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -102,25 +96,11 @@ const title = 'Budget "Production" is forecast to reach 100%';
 }
 
 .budget__fields dt {
-  color: var(--ig-text);
-  font-weight: 600;
+  color: #f1f2f2;
+  font-weight: 700;
 }
 
 .budget__fields dd {
   margin: 0;
-}
-
-.budget__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.budget__actions span {
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-  font-weight: 500;
 }
 </style>

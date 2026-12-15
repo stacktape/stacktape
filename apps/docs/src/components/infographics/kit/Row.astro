@@ -1,6 +1,6 @@
 ---
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import Status from './Status.astro';
+import { Status } from './console/Status';
 import type { Row } from './types';
 
 /* One row of `<Rows>`: see there. */
@@ -10,7 +10,7 @@ const { name, mono = false, detail, icon, value, status, on = false, quiet = fal
 ---
 
 <div class:list={['ig-row', on && 'ig-row--on', quiet && 'ig-row--quiet', icon && 'ig-row--icon']}>
-  {icon ? <span class="ig-row__icon"><ResourceIcon resourceType={icon} size={14} /></span> : null}
+  {icon ? <span class="ig-row__icon"><ResourceIcon resourceType={icon} size={20} /></span> : null}
   <p class="ig-row__name">
     <b class:list={[mono && 'ig-row__mono']}>{name}</b>
     {detail ? <span>{detail}</span> : null}
@@ -41,8 +41,6 @@ const { name, mono = false, detail, icon, value, status, on = false, quiet = fal
   place-items: center;
   inline-size: 1.5rem;
   block-size: 1.5rem;
-  border: 1px solid var(--ig-sheet-line);
-  filter: grayscale(1) brightness(1.6);
 }
 
 .ig-row__name {
@@ -53,7 +51,7 @@ const { name, mono = false, detail, icon, value, status, on = false, quiet = fal
 
 .ig-row__name b {
   color: var(--ig-text);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .ig-row__name .ig-row__mono {
@@ -86,5 +84,14 @@ const { name, mono = false, detail, icon, value, status, on = false, quiet = fal
 
 .ig-row--quiet :is(.ig-row__name b, .ig-row__value) {
   color: var(--ig-quiet);
+}
+
+/* On a phone the value stands over the state, so the name keeps its room. */
+@container ig (max-width: 34rem) {
+  .ig-row__end {
+    flex-direction: column;
+    align-items: end;
+    gap: 0;
+  }
 }
 </style>

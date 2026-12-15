@@ -1,5 +1,4 @@
 ---
-import ConsoleTabs from './ConsoleTabs.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
@@ -26,8 +25,11 @@ const labels = {
 ---
 
 <Figure label={labels[section]}>
-  <ConsoleWindow crumbs={['Runners', 'acme-shop']}>
-    <ConsoleTabs tabs={['Overview', 'Metrics', 'Settings', 'Terminal']} active="Settings" />
+  <ConsoleWindow
+    crumbs={['Runners', 'acme-shop']}
+    tabs={['Overview', 'Metrics', 'Settings', 'Terminal']}
+    tab="Settings"
+  >
     <div class="runset">
       <section class:list={['runset__section', !machine && 'runset__section--back']}>
         <h3>Machine</h3>

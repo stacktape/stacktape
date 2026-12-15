@@ -1,5 +1,5 @@
 ---
-import ConsoleTabs from './ConsoleTabs.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
@@ -18,15 +18,13 @@ type Props = {
 };
 
 const { project = 'acme-shop', stage = 'dev' } = Astro.props;
-const tabs = ['Overview', 'Activity', 'Costs', 'Configuration', 'Diagram', 'Settings'];
 const url = 'https://a1b2c3d4e5.execute-api.eu-west-1.amazonaws.com';
 ---
 
 <Figure
   label={`The Console's Overview of the ${stage} stage after its first deploy: ${stage} is live, with a curl command to try the api endpoint and a link to api's logs. The resources list shows the api web service serving and the mainDb database available.`}
 >
-  <ConsoleWindow crumbs={[project, stage, 'Overview']}>
-    <ConsoleTabs tabs={tabs} active="Overview" />
+  <ConsoleWindow crumbs={[project, stage]} tabs={PAGE_TABS.stage} tab="Overview">
     <div class="stage-live__page">
       <Sheet tone="on">
         <div class="stage-live__card">

@@ -14,7 +14,7 @@ import type { Row } from './kit/types';
 type Props = { provider: 'mongodb-atlas' | 'upstash' };
 
 const { provider } = Astro.props;
-const account = 'acme-production';
+const account = 'acme-prod';
 
 const connected = (name: string): Row => ({
   name,
@@ -35,7 +35,6 @@ const rows =
     ? [connected(atlas), notConnected(upstash, 'an Upstash database')]
     : [notConnected(atlas, 'an Atlas cluster'), connected(upstash)];
 const name = provider === 'mongodb-atlas' ? atlas : upstash;
-const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets', 'Parameters', 'Third-party providers', 'AI settings'];
 ---
 
 <Figure
@@ -43,7 +42,6 @@ const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets',
 >
   <ConsoleWindow
     crumbs={['Third-party providers']}
-    nav={nav}
     active="Third-party providers"
     title="Third-party providers"
   >
@@ -57,7 +55,7 @@ const nav = ['AWS accounts', 'Git connections', 'Runners', 'Domains', 'Secrets',
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0 0.75rem 0.75rem;
+  margin: 0.75rem;
   color: var(--ig-quiet);
   font-size: 0.75rem;
 }

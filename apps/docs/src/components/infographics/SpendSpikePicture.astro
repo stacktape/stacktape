@@ -1,11 +1,12 @@
 ---
 import Arrow from './kit/Arrow.astro';
+import Button from './kit/console/Button.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Flow from './kit/Flow.astro';
 import LineChart from './kit/LineChart.astro';
 import Sheet from './kit/Sheet.astro';
-import Status from './kit/Status.astro';
+import { Status } from './kit/console/Status';
 
 /*
  * Spend protection on a queue consumer that started to loop: its Lambda run time jumps from about $0.40 to $9.80 an
@@ -35,7 +36,7 @@ const values = [0.4, 0.38, 0.42, 0.4, 0.39, 0.41, 0.4, 0.43, 0.4, 3.1, 7.6, 9.2,
           <b>Pause the trigger of processJobs?</b> Its queue or stream stops calling it. Messages wait, and none are
           lost while the queue or stream keeps them.
         </p>
-        <p class="spike__buttons"><span>Keep running</span><span>Pause trigger</span></p>
+        <div class="spike__buttons"><Button text="Keep running" small /><Button text="Pause trigger" small /></div>
       </div>
     </ConsoleWindow>
   </Flow>
@@ -46,7 +47,7 @@ const values = [0.4, 0.38, 0.42, 0.4, 0.39, 0.41, 0.4, 0.43, 0.4, 3.1, 7.6, 9.2,
   display: grid;
   justify-items: start;
   gap: 0.375rem;
-  padding: 0.25rem 0.75rem 0.875rem;
+  padding: 0.75rem;
   color: var(--ig-quiet);
   font-size: 0.75rem;
 }
@@ -70,13 +71,5 @@ const values = [0.4, 0.38, 0.42, 0.4, 0.39, 0.41, 0.4, 0.43, 0.4, 3.1, 7.6, 9.2,
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-block-start: 0.25rem;
-}
-
-.spike__buttons span {
-  padding: 0.25rem 0.625rem;
-  border: 1px solid var(--ig-sheet-line);
-  background: rgb(255 255 255 / 4%);
-  color: var(--ig-text);
-  font-weight: 500;
 }
 </style>

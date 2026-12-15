@@ -4,8 +4,10 @@ import type { Row as RowData } from './types';
 
 /*
  * Rows: the list inside a sheet that most pictures need, a stack's resources, a project's stages, a deployment's
- * steps, a report's findings. A row is its icon (the Console's resource icon, in grey), its name with a detail under
+ * steps, a report's findings. A row is its icon (the resource's AWS icon, in the Console's colours), its name with a detail under
  * it, and on the right a value and a status. Hairlines part the rows, as in the Console's tables.
+ *
+ * It is the short list for any sheet. A Console page with several columns uses `console/Table.astro` instead.
  *
  * `on` is the row the picture is about: its value turns teal. `quiet` rows step back (what the stack also holds).
  * `head` names the two columns when the values need it. `flush` drops the rows' side padding, for rows inside

@@ -24,11 +24,101 @@ stacktape deploy --stage production --region eu-west-1 --config ./infra/stacktap
 4. **Deploy:** Creates or updates the CloudFormation stack. When only code changed, Stacktape updates the changed functions and container services directly instead (see [Fast deployments](#fast-deployments)). Due [release commands](/deployment-and-lifecycle/release-commands), such as database migrations, run before dependent workloads get the new code; a failed command stops the deploy.
 5. **Post-deploy:** Syncs hosting buckets, invalidates CDN caches, and prints resource URLs.
 
+In the terminal, a deploy that changes infrastructure looks like this:
+
+```text
+$ stacktape deploy --stage production --region eu-west-1
+stacktape deploy
+acme-shop / production  · eu-west-1
+
+── Initialize ──────────────────────────────────────────────────────────
+✓ Loading user data — Signed in as Dana Okafor (acme) · 424ms
+✓ Loading AWS credentials — AWS credentials loaded for account acme-prod (111122223333) · 611ms
+✓ Loading configuration · 311ms
+✓ Fetching stack data · 901ms
+✓ Loading metadata from AWS — AWS metadata loaded · 751ms
+i Error tracking: on (production stage).
+
+── Build & Package ─────────────────────────────────────────────────────
+  ✓ worker — Lambda bundle · 1.8 MB (412 KB zipped) · 640ms
+  ✓ api — Container image · 82.1 MB · 2.8s
+✓ Packaging workloads — Packaged 2 workloads · 2.8s
+i Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:
+    Fixed: at least $53/mo
+      db $31/mo (up to $54/mo at its configured maximum)
+      api $21/mo (up to $64/mo at its configured maximum)
+    Change from the deployed version v000012: +$13/mo fixed
+      db $18/mo → $31/mo, at the configured maximum $41/mo → $54/mo
+    Billed per use:
+      Log data ingested into CloudWatch: $0.57 per GB (api)
+      Log data stored in CloudWatch: $0.03 per GB-month (api)
+      HTTP API requests: $1.11 per 1M requests (api)
+      S3 storage: $0.023 per GB-month (uploads)
+    Billed by others (not priced; see their pricing):
+      mongo: MongoDB Atlas, cluster tier M10
+    Not priced:
+      api: Cloud Map service discovery (a private namespace and one registration per running task)
+      db: backup storage beyond the size of the database
+i Infrastructure changes: 4 resources to update (plan 01b11a735dfe)
+
+── Upload ──────────────────────────────────────────────────────────────
+  ✓ worker — Artifact uploaded · 381ms
+  ✓ api — Container image uploaded · 1.9s
+✓ Uploading deployment artifacts — Deployment artifacts uploaded · 1.9s
+
+── Deploy ──────────────────────────────────────────────────────────────
+  · 1/4 resource complete — DbInstance
+  · 2/4 resources complete — ApiTaskDefinition
+  · 3/4 resources complete — ApiService
+  · 4/4 resources complete — ApiLogGroup
+✓ CloudFormation update — 4/4 resources · 4 updated · 6m 12s
+
+── Finalize ────────────────────────────────────────────────────────────
+✓ Deleting obsolete artifacts — Obsolete artifacts deleted · 401ms
+
+✓ DEPLOYMENT SUCCESSFUL
+  api: https://api.acme-shop.example
+```
+
 After a successful deploy, Stacktape prints a stack summary and the Console URL for the deployed stage.
 
 ## Fast deployments
 
 When only function or container code changed, `stacktape deploy` updates those workloads directly instead of running a CloudFormation update. Function updates take seconds; container services run a normal rolling deployment. Stacktape chooses automatically and prints the reason whenever it falls back to CloudFormation. Fast deployments print no [cost estimate](/managing-costs/cost-estimates) because infrastructure did not change, though `--agent` output still includes `price`.
+
+Here only the code of `worker` changed. The `api` image is reused, and one function is updated in seconds:
+
+```text
+$ stacktape deploy --stage production --region eu-west-1
+stacktape deploy
+acme-shop / production  · eu-west-1
+
+── Initialize ──────────────────────────────────────────────────────────
+✓ Loading user data — Signed in as Dana Okafor (acme) · 421ms
+✓ Loading AWS credentials — AWS credentials loaded for account acme-prod (111122223333) · 612ms
+✓ Loading configuration · 311ms
+✓ Fetching stack data · 900ms
+✓ Loading metadata from AWS — AWS metadata loaded · 750ms
+i Error tracking: on (production stage).
+
+── Build & Package ─────────────────────────────────────────────────────
+  ✓ api — Unchanged (reused from previous deploy) · 0ms
+  ✓ worker — Lambda bundle · 1.8 MB (412 KB zipped) · 641ms
+✓ Packaging workloads — Packaged 2 workloads · 1 built · 1 unchanged · 641ms
+
+── Upload ──────────────────────────────────────────────────────────────
+  ✓ worker — Artifact uploaded · 381ms
+✓ Uploading deployment artifacts — Deployment artifacts uploaded · 381ms
+
+── Deploy ──────────────────────────────────────────────────────────────
+✓ Updating code directly — Updated 1 workload · 2.6s
+
+── Finalize ────────────────────────────────────────────────────────────
+✓ Deleting obsolete artifacts — Obsolete artifacts deleted · 400ms
+
+✓ DEPLOYMENT SUCCESSFUL
+  api: https://api.acme-shop.example
+```
 
 Shared function code is packaged into a Lambda layer. Editing shared code counts as a code change: Stacktape publishes the new layer version and updates every function that uses it alongside its handler code. When both a handler and shared code change, Stacktape attaches the new layer first if the old handler can still run with it (for example, adding a new export), or temporarily keeps both generations available when compatibility cannot be proved. A failed code update can leave the old handler on the new layer; deploying again finishes the update.
 

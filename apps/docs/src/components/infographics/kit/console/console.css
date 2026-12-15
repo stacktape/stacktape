@@ -1,0 +1,1224 @@
+/*
+ * The Console in pictures. Every value here is the Console's own (`ui/src/styles/surfaces.ts`, `tokens.ts` and
+ * `tape.ts` in the Console repository), at its real size: 13 px text in Montserrat, 35 px controls, 34 px navigation
+ * rows. Change them when the Console changes, not to make a picture look different.
+ *
+ * Parts are named `cs-…`. `ConsoleWindow` lays itself out by its own width (the container `cs`).
+ */
+:root {
+  --cs-chrome: rgb(16 21 21);
+  --cs-page: #141919;
+  --cs-panel: linear-gradient(180deg, rgb(33 39 39), rgb(29 35 35));
+  --cs-panel-shadow: 0 2px 6px rgb(0 0 0 / 35%), inset 0 1px 0 rgb(255 255 255 / 9%);
+  --cs-control: linear-gradient(180deg, rgb(52 60 60), rgb(44 51 51));
+  --cs-primary: linear-gradient(180deg, rgb(28 138 133), rgb(20 112 109));
+  --cs-field: rgb(20 26 26);
+  --cs-field-line: rgb(47 52 52);
+  --cs-rule: rgb(255 255 255 / 6.5%);
+  --cs-text: rgb(255 255 255 / 87%);
+  --cs-strong: rgb(255 255 255 / 95%);
+  --cs-muted: rgb(172 172 172);
+  --cs-subtle: rgb(152 152 152);
+  --cs-ok: rgb(24 153 144);
+  --cs-busy: rgb(161 93 201);
+  --cs-warn: #ed8b00;
+  --cs-error: #eb6161;
+  --cs-line: rgb(54 190 190);
+  --cs-teeth-right:
+    calc(100% - 3.4px) 0, 100% 10%, calc(100% - 3.4px) 20%, 100% 30%, calc(100% - 3.4px) 40%, 100% 50%,
+    calc(100% - 3.4px) 60%, 100% 70%, calc(100% - 3.4px) 80%, 100% 90%, calc(100% - 3.4px) 100%;
+}
+
+.cs-frame,
+.cs-panel,
+.cs-dialog {
+  color: var(--cs-muted);
+  font-family: var(--brand-font-heading);
+  font-size: 0.8125rem;
+  font-weight: 450;
+  line-height: 1.45;
+}
+
+:is(.cs-frame, .cs-panel, .cs-dialog) :is(p, dl, dd) {
+  margin: 0;
+}
+
+:is(.cs-frame, .cs-panel, .cs-dialog, .cs-status) i {
+  font-style: normal;
+}
+
+:is(.cs-frame, .cs-panel, .cs-dialog) b {
+  color: var(--cs-strong);
+  font-weight: 600;
+}
+
+:is(.cs-frame, .cs-panel, .cs-dialog) u {
+  text-decoration: underline dotted rgb(255 255 255 / 50%);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+:is(.cs-frame, .cs-panel, .cs-dialog) svg {
+  flex: none;
+}
+
+.cs-strong {
+  color: var(--cs-strong);
+  font-weight: 600;
+}
+
+.cs-mono {
+  font-family: var(--brand-font-mono);
+}
+
+.cs-tone--on {
+  color: var(--cs-line);
+  font-weight: 600;
+}
+
+.cs-tone--warn {
+  color: var(--cs-warn);
+}
+
+.cs-tone--error {
+  color: var(--cs-error);
+}
+
+.cs-caret {
+  flex: none;
+  inline-size: 0.4375rem;
+  block-size: 0.4375rem;
+  margin: -0.25rem 0.125rem 0 0.25rem;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+
+/* ---- The window: header, navigation, page ---- */
+
+.cs-frame {
+  container: cs / inline-size;
+  min-inline-size: 0;
+  filter: drop-shadow(0 18px 22px rgb(0 0 0 / 35%));
+}
+
+.cs-window {
+  position: relative;
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100%;
+  background: var(--cs-chrome);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
+}
+
+.cs-window--bare {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cs-top {
+  display: flex;
+  grid-area: 1 / 1 / 2 / -1;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 3.125rem;
+  padding-inline: 1rem;
+}
+
+.cs-top__logo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  inline-size: calc(11rem - 0.75rem);
+}
+
+.cs-top__wordmark {
+  inline-size: 6.5rem !important;
+  block-size: auto;
+  margin: 0;
+}
+
+.cs-top__mark {
+  inline-size: 1.25rem !important;
+  block-size: 1.25rem;
+  margin: 0;
+}
+
+.cs-top__mark,
+.cs-window--bare .cs-top__wordmark {
+  display: none;
+}
+
+.cs-window--bare .cs-top__mark {
+  display: block;
+}
+
+.cs-window--bare .cs-top__logo {
+  inline-size: auto;
+}
+
+.cs-top__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  white-space: nowrap;
+  color: var(--cs-strong);
+  font-weight: 500;
+}
+
+.cs-top__org {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* Where there is no room the breadcrumbs in the middle are cut; the page you are on stays whole for longest. */
+.cs-top__crumbs span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-top__crumbs .cs-top__org {
+  flex: none;
+}
+
+.cs-top__crumbs > :nth-child(2):not(.cs-top__here) {
+  flex-shrink: 100;
+}
+
+.cs-top__crumbs span + span::before {
+  margin-inline-end: 0.625rem;
+  content: '/';
+  color: var(--cs-subtle);
+  font-weight: 400;
+}
+
+.cs-top__crumbs span:nth-child(n + 3) {
+  color: var(--cs-muted);
+}
+
+.cs-top__find {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 100 11rem;
+  min-inline-size: 8rem;
+  min-block-size: 2.1875rem;
+  margin-inline-start: auto !important;
+  padding-inline: 0.625rem 0.5rem;
+  border: 1px solid var(--cs-field-line);
+  color: var(--cs-subtle);
+}
+
+.cs-top__find kbd {
+  margin-inline-start: auto;
+  padding: 0 0.3125rem;
+  border: 1px solid var(--cs-field-line);
+  background: none;
+  color: var(--cs-muted);
+  font: 500 0.75rem / 1.2rem var(--brand-font-heading);
+}
+
+.cs-top__me {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 9%);
+  color: var(--cs-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cs-rail {
+  position: relative;
+  grid-area: 2 / 1;
+  min-block-size: calc(var(--cs-rows) * 2.125rem + 2.25rem);
+  overflow: hidden;
+  mask-image: linear-gradient(#000 calc(100% - 3rem), transparent);
+}
+
+.cs-rail--section {
+  min-block-size: calc(var(--cs-rows) * 2.125rem + 4.75rem);
+}
+
+/* The navigation is longer than most pages here: the window shows as much of it as the page is tall. */
+.cs-rail__in {
+  position: absolute;
+  inset: 0;
+  padding: 0.5rem 0.375rem;
+}
+
+.cs-rail__item,
+.cs-rail__head {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.cs-rail__item {
+  position: relative;
+  isolation: isolate;
+  gap: 0.625rem;
+  block-size: 2.125rem;
+  padding-inline: 0.5625rem;
+  color: var(--cs-muted);
+}
+
+.cs-rail__item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-rail__item--on {
+  color: var(--cs-strong);
+  font-weight: 500;
+}
+
+.cs-rail__item--on::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  background: var(--cs-control);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%);
+  clip-path: polygon(0 0, var(--cs-teeth-right), 0 100%);
+}
+
+.cs-rail__section {
+  padding-block-start: 0.4375rem;
+}
+
+.cs-rail__head {
+  gap: 0.75rem;
+  block-size: 1.875rem;
+  padding-inline: 0.625rem;
+  color: var(--cs-subtle);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* The page is a sheet a step lighter than the header and the navigation, with a light edge where they meet. */
+.cs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-inline-size: 0;
+  padding: 1.125rem 1.25rem 1.375rem;
+  background: var(--cs-page);
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 7.5%),
+    inset -1px -1px 0 rgb(255 255 255 / 6%);
+}
+
+.cs-window > .cs-page {
+  grid-area: 2 / 2;
+}
+
+.cs-window--bare > .cs-page {
+  grid-area: 2 / 1;
+}
+
+/* A dialog over the page: the window dims under it and grows to the dialog's height. */
+.cs-over {
+  z-index: 1;
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  place-items: center;
+  padding: 2.25rem 1.5rem;
+  background: rgb(10 14 14 / 72%);
+}
+
+.cs-over > .cs-dialog {
+  inline-size: min(35rem, 100%);
+}
+
+.cs-window:has(.cs-over) > :is(.cs-top, .cs-rail, .cs-page) {
+  filter: blur(3px);
+}
+
+/* Torn off at the bottom: the page goes on. The teeth are the tape's. */
+.cs-frame--cut .cs-window {
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 5px) no-repeat,
+    conic-gradient(from -45deg at bottom, transparent, #000 1deg 89deg, transparent 90deg) bottom / 10px 5.5px repeat-x;
+}
+
+.cs-frame--cut .cs-page {
+  padding-block-end: 0;
+}
+
+.cs-frame--cut .cs-page > .cs-panel:last-child {
+  box-shadow: none;
+}
+
+/* ---- Page head, panel ---- */
+
+.cs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.cs-head__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--cs-muted);
+}
+
+.cs-head__title b {
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.cs-head__note {
+  color: var(--cs-subtle);
+}
+
+.cs-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.cs-panel {
+  min-inline-size: 0;
+  background: var(--cs-panel);
+  box-shadow: var(--cs-panel-shadow);
+}
+
+.cs-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-block-size: 3.1875rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-block-end: 1px solid var(--cs-rule);
+}
+
+.cs-panel__head p span {
+  color: var(--cs-muted);
+}
+
+.cs-panel__head b + span {
+  margin-inline-start: 0.625rem;
+}
+
+.cs-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cs-panel__body--padded {
+  padding: 0.875rem 1rem 1rem;
+}
+
+/* ---- States ---- */
+
+.cs-dot {
+  display: inline-block;
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--cs-muted);
+}
+
+.cs-dot--ok {
+  background: var(--cs-ok);
+}
+
+.cs-dot--busy {
+  background: var(--cs-busy);
+}
+
+.cs-dot--warn {
+  background: var(--cs-warn);
+}
+
+.cs-dot--error {
+  background: var(--cs-error);
+}
+
+.cs-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--cs-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cs-status--off {
+  color: var(--cs-muted);
+}
+
+.cs-status--busy {
+  color: rgb(200 160 228);
+}
+
+.cs-status--warn {
+  color: var(--cs-warn);
+  font-weight: 600;
+}
+
+.cs-status--error {
+  color: var(--cs-error);
+  font-weight: 600;
+}
+
+/* ---- Buttons, fields, checkboxes ---- */
+
+.cs-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-block-size: 2.1875rem;
+  padding-inline: 0.875rem;
+  background: var(--cs-control);
+  box-shadow: var(--cs-panel-shadow);
+  color: var(--cs-strong);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cs-button--primary {
+  background: var(--cs-primary);
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 16%);
+  color: #fff;
+}
+
+.cs-button--danger {
+  background: linear-gradient(180deg, #b9413f, #9f3533);
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 16%);
+  color: #fff;
+}
+
+.cs-button--plain {
+  padding-inline: 0.5rem;
+  background: none;
+  box-shadow: none;
+}
+
+.cs-button--small {
+  min-block-size: 1.875rem;
+  padding-inline: 0.75rem;
+}
+
+.cs-field {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.cs-field__label {
+  display: flex;
+  gap: 0.375rem;
+  color: var(--cs-subtle);
+  font-size: 0.75rem;
+}
+
+.cs-field__label b {
+  font-size: 0.8125rem;
+}
+
+.cs-field__box {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 2.1875rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--cs-field-line);
+  background: var(--cs-field);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 30%);
+  color: var(--cs-muted);
+}
+
+.cs-field__box--on {
+  border-color: var(--cs-line);
+}
+
+.cs-field__text {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--cs-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-field__text--empty {
+  color: #8e8e8e;
+}
+
+.cs-field__text :is(b, small) {
+  display: block;
+  line-height: 1.3;
+}
+
+.cs-field__text small {
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+.cs-check {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  color: var(--cs-text);
+}
+
+.cs-check small {
+  display: block;
+  color: var(--cs-subtle);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.cs-check__box {
+  position: relative;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 1px solid var(--cs-field-line);
+  background: var(--cs-field);
+}
+
+.cs-check__box--on {
+  border-color: rgb(54 190 190 / 70%);
+  background: var(--cs-primary);
+}
+
+.cs-check__box--on::after {
+  position: absolute;
+  inset: 1px 5px 4px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  content: '';
+  rotate: 40deg;
+}
+
+.cs-panel .cs-check {
+  padding: 0.4375rem 0.75rem;
+}
+
+.cs-panel .cs-check + .cs-check {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.cs-check > .cs-field__box {
+  inline-size: 9.5rem;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.cs-check--off > .cs-field__box {
+  opacity: 0.5;
+}
+
+@container cs (max-width: 34rem) {
+  .cs-panel .cs-check {
+    padding-inline: 0.5rem;
+  }
+
+  .cs-check > .cs-field__box {
+    inline-size: 7.25rem;
+  }
+}
+
+/* ---- Tabs ---- */
+
+.cs-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding: 3px;
+  background: rgb(0 0 0 / 25%);
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 45%),
+    inset 0 0 0 1px rgb(255 255 255 / 3%);
+}
+
+.cs-segments__tab {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-block-size: 1.8125rem;
+  padding-inline: 0.875rem;
+  color: var(--cs-text);
+  white-space: nowrap;
+}
+
+.cs-segments__tab small {
+  color: var(--cs-muted);
+  font-size: inherit;
+}
+
+.cs-segments__tab small.cs-tone--error {
+  color: var(--cs-error);
+}
+
+.cs-segments__tab small.cs-tone--warn {
+  color: var(--cs-warn);
+}
+
+.cs-segments__tab--on {
+  color: var(--cs-strong);
+  font-weight: 500;
+}
+
+.cs-segments__tab--on::before {
+  --left: 3.4px 100%, 0 87.5%, 3.4px 75%, 0 62.5%, 3.4px 50%, 0 37.5%, 3.4px 25%, 0 12.5%, 3.4px 0;
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  background: var(--cs-control);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%);
+  clip-path: polygon(var(--cs-teeth-right), var(--left));
+}
+
+.cs-segments__tab--on:first-child::before {
+  --left: 0 100%, 0 0;
+}
+
+.cs-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  border-block-end: 1px solid rgb(255 255 255 / 10%);
+}
+
+/* More tabs than fit run out at the right edge, as they scroll out of sight in the Console. */
+.cs-tabs__list {
+  display: flex;
+  flex: 1;
+  gap: 1rem;
+  align-self: flex-end;
+  min-inline-size: min(100%, 14rem);
+  margin-block-end: -1px;
+  overflow: hidden;
+  mask-image: linear-gradient(to left, transparent, #000 1rem);
+}
+
+.cs-tabs__list > span {
+  padding-block: 0.5rem 0.625rem;
+  border-block-end: 2px solid transparent;
+  color: var(--cs-text);
+  white-space: nowrap;
+}
+
+.cs-tabs__list small {
+  margin-inline-start: 0.5rem;
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+.cs-tabs__list > .cs-tabs__on {
+  border-color: var(--cs-strong);
+  color: var(--cs-strong);
+  font-weight: 500;
+}
+
+.cs-tabs > .cs-button {
+  margin-block-end: 0.375rem;
+}
+
+/* ---- A project's head ---- */
+
+.cs-stagebar {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.cs-stagebar__top,
+.cs-stagebar__stages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.cs-stagebar__top > b {
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.cs-stagebar__top > svg {
+  color: var(--cs-text);
+}
+
+.cs-stagebar__repo {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-inline-start: auto !important;
+  color: var(--cs-text);
+}
+
+.cs-stagebar__where {
+  margin-inline-start: auto !important;
+  color: var(--cs-subtle);
+}
+
+/* ---- Table ---- */
+
+.cs-table__row {
+  display: grid;
+  grid-template-columns: var(--cs-cols);
+  align-items: center;
+  column-gap: 1rem;
+  min-block-size: 2.5rem;
+  padding: 0.375rem 1rem;
+}
+
+.cs-table__row + .cs-table__row {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.cs-table__row--head {
+  min-block-size: 2.1875rem;
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.cs-table__row--on {
+  background: linear-gradient(90deg, rgb(54 190 190 / 13%), rgb(54 190 190 / 3%));
+  box-shadow: inset 2px 0 0 var(--cs-line);
+}
+
+.cs-table__row--quiet {
+  opacity: 0.62;
+}
+
+.cs-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.cs-cell--end {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.cs-cell__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1.375rem;
+  color: var(--cs-text);
+}
+
+.cs-cell__text {
+  min-inline-size: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cs-cell__text > p:not([class]) {
+  color: var(--cs-text);
+}
+
+/* One line each, cut as the Console cuts them, so every row keeps its height. */
+.cs-cell__text > p:not(:only-child, .cs-cell--wrap, .cs-cell__detail--wrap) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-cell__detail {
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+.cs-unit {
+  color: var(--cs-muted);
+  font-weight: 450;
+}
+
+.cs-after {
+  margin-inline-start: 0.4375rem;
+  color: var(--cs-muted);
+  font-weight: 450;
+}
+
+.cs-table__open {
+  color: var(--cs-muted);
+}
+
+/* ---- Metrics, facts ---- */
+
+.cs-metrics {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.cs-metrics > * {
+  flex: 1 1 auto;
+  border-inline-start: 1px solid var(--cs-rule);
+}
+
+.cs-metrics > :first-child {
+  border-inline-start: 0;
+}
+
+.cs-metric {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+}
+
+.cs-metric p > * {
+  display: block;
+  white-space: nowrap;
+}
+
+.cs-metric b {
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-metric svg {
+  flex: 1 1 4rem;
+  min-inline-size: 3.5rem;
+  max-inline-size: 8rem;
+  inline-size: 4rem;
+  block-size: 2.375rem;
+  color: var(--cs-line);
+}
+
+.cs-metric--error svg {
+  color: var(--cs-error);
+}
+
+.cs-metric__deploy {
+  fill: none;
+  stroke: rgb(255 255 255 / 45%);
+  stroke-dasharray: 3 3;
+}
+
+.cs-facts {
+  display: grid;
+}
+
+.cs-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 1rem;
+  min-block-size: 2.25rem;
+  padding: 0.3125rem 1rem;
+}
+
+.cs-facts > div + div {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.cs-facts dt {
+  color: var(--cs-muted);
+}
+
+.cs-facts dd {
+  color: var(--cs-text);
+  overflow-wrap: anywhere;
+}
+
+/* In a dialog the facts stand close together, without lines. */
+.cs-dialog .cs-facts > div {
+  grid-template-columns: 7.75rem minmax(0, 1fr);
+  min-block-size: 1.5rem;
+  padding: 0;
+  border: 0;
+}
+
+/* ---- Dialog ---- */
+
+.cs-dialog {
+  min-inline-size: 0;
+  background: rgb(31 37 37);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 8%),
+    0 22px 52px rgb(0 0 0 / 50%),
+    inset 0 1px 0 rgb(255 255 255 / 9%);
+}
+
+.cs-dialog__title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.125rem 1.25rem 0;
+  color: var(--cs-text);
+}
+
+.cs-dialog__title b {
+  font-size: 1.0625rem;
+}
+
+.cs-dialog__title small {
+  display: block;
+  color: var(--cs-muted);
+  font-size: 0.8125rem;
+}
+
+.cs-dialog__body {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.cs-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.625rem;
+  padding: 0.75rem 1.25rem;
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+/* ---- Log lines ---- */
+
+.cs-logs {
+  padding-block-end: 0.375rem;
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  font-variant-ligatures: none;
+}
+
+.cs-log {
+  display: grid;
+  grid-template-columns: 0.875rem 5.5rem 2.375rem 3.75rem minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.75rem;
+  padding: 0.25rem 1rem 0.25rem 0.75rem;
+  color: var(--cs-muted);
+  font-weight: 400;
+}
+
+.cs-log i {
+  align-self: center;
+  block-size: 0.8125rem;
+}
+
+.cs-log--head {
+  padding-block: 0.5rem;
+  border-block-end: 1px solid var(--cs-rule);
+  font-family: var(--brand-font-heading);
+  font-weight: 500;
+}
+
+/* One line each, cut at the edge as the viewer does; only the lines to read, errors and warnings, show in full. */
+.cs-log__text {
+  overflow: hidden;
+  color: var(--cs-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.cs-log--error, .cs-log--warn) .cs-log__text {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.cs-log--platform .cs-log__text {
+  color: var(--cs-muted);
+}
+
+.cs-log--info {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.cs-log--head + .cs-log--info {
+  border-block-start: 0;
+}
+
+.cs-log--warn {
+  background: rgb(237 139 0 / 8%);
+}
+
+.cs-log--warn .cs-log__level {
+  color: var(--cs-warn);
+}
+
+.cs-log--error {
+  background: rgb(235 97 97 / 12%);
+}
+
+.cs-log--error .cs-log__level {
+  color: var(--cs-error);
+}
+
+/* When the lines were written: one bar a slice of the window, errors and warnings stacked on top. */
+.cs-timeline {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.cs-timeline__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 2.125rem;
+}
+
+.cs-timeline__bars > i {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+}
+
+.cs-timeline__bars b {
+  flex: 1;
+  background: rgb(152 152 152);
+}
+
+.cs-timeline__bars b.cs-timeline__error {
+  background: var(--cs-error);
+}
+
+.cs-timeline__bars b.cs-timeline__warn {
+  background: var(--cs-warn);
+}
+
+.cs-timeline__axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+/* ---- Less room ---- */
+
+/* A window in a column beside something else: no navigation, no search, the logo's mark instead of its words. */
+@container cs (max-width: 40rem) {
+  .cs-window {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cs-window > .cs-page {
+    grid-area: 2 / 1;
+  }
+
+  .cs-over {
+    padding: 1rem 0.5rem;
+  }
+
+  .cs-rail,
+  .cs-top__wordmark,
+  .cs-top__find {
+    display: none;
+  }
+
+  .cs-top__mark {
+    display: block;
+  }
+
+  /* Two breadcrumbs and more take the organization's place. */
+  .cs-top__crumbs:has(> :nth-child(3)) > .cs-top__org,
+  .cs-top__crumbs:has(> :nth-child(3)) > :nth-child(2)::before {
+    display: none;
+  }
+
+  .cs-top__logo {
+    inline-size: auto;
+  }
+
+  .cs-top__me {
+    margin-inline-start: auto;
+  }
+}
+
+@container cs (max-width: 34rem) {
+  .cs-segments__tab {
+    padding-inline: 0.625rem;
+  }
+
+  /* An open tab that is far along is scrolled into sight. */
+  .cs-tabs__list:has(> .cs-tabs__on:nth-child(n + 5)) > :nth-child(-n + 3),
+  .cs-tabs__list:has(> .cs-tabs__on:nth-child(n + 8)) > :nth-child(-n + 6) {
+    display: none;
+  }
+
+  .cs-top {
+    min-block-size: 2.75rem;
+    padding-inline: 0.75rem;
+  }
+
+  .cs-page {
+    gap: 0.75rem;
+    padding: 0.875rem 0.75rem 1rem;
+  }
+
+  .cs-panel__head {
+    padding-inline-start: 0.75rem;
+  }
+
+  .cs-panel__body--padded {
+    padding: 0.75rem;
+  }
+
+  .cs-metrics > * {
+    border-inline-start: 0;
+  }
+
+  .cs-metric {
+    padding-inline: 0.75rem;
+  }
+
+  .cs-table__row {
+    grid-template-columns: var(--cs-cols-phone);
+    column-gap: 0.75rem;
+    padding-inline: 0.75rem;
+  }
+
+  .cs-cell--wide,
+  .cs-table__open {
+    display: none;
+  }
+
+  .cs-log {
+    grid-template-columns: 5.75rem minmax(0, 1fr);
+    padding-inline: 0.75rem;
+  }
+
+  .cs-log--head,
+  .cs-log > i,
+  .cs-log__level,
+  .cs-log__request {
+    display: none;
+  }
+}

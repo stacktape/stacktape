@@ -41,7 +41,7 @@ const stack = (stage: string) => `${project}-${stage}`;
           />
         </Sheet>
       </Place>
-      <Place name="AWS account" note="acme-production, picked with --aws-account">
+      <Place name="AWS account" note="acme-prod, picked with --aws-account">
         <Sheet tone="on">
           <Rows rows={[{ name: stack('production'), mono: true, detail: 'Stage production' }]} />
         </Sheet>

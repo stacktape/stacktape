@@ -1,5 +1,6 @@
 ---
 import Code from './kit/Code.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
@@ -22,7 +23,7 @@ const fields = [
 <Figure
   label="The Items tab of ordersTable in the Console: Read from Table, userId u_17, createdAt at least 2026-12-01, then Find. Three orders match; the first is open as JSON with an Edit button. Add item adds a new one."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', 'ordersTable', 'Items']}>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'ordersTable']} tabs={PAGE_TABS.table} tab="Items">
     <div class="items__bar">
       {fields.map((field) => <p class="items__field"><span>{field.label}</span><b>{field.value}</b></p>)}
       <p class="items__buttons"><span class="items__plain">Find</span><span class="items__button">Add item</span></p>

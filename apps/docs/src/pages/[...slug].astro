@@ -79,6 +79,7 @@ import McpConfirmPicture from '@/components/infographics/McpConfirmPicture.astro
 import McpToolsPicture from '@/components/infographics/McpToolsPicture.astro';
 import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
 import MultiRegionPicture from '@/components/infographics/MultiRegionPicture.astro';
+import NewChannelPicture from '@/components/infographics/NewChannelPicture.astro';
 import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
 import OrgHierarchyPicture from '@/components/infographics/OrgHierarchyPicture.astro';
 import PackagingFlowPicture from '@/components/infographics/PackagingFlowPicture.astro';
@@ -94,7 +95,9 @@ import RunnerPicture from '@/components/infographics/RunnerPicture.astro';
 import RunnerSettingsPicture from '@/components/infographics/RunnerSettingsPicture.astro';
 import S3LifecyclePicture from '@/components/infographics/S3LifecyclePicture.astro';
 import S3TriggerLoopPicture from '@/components/infographics/S3TriggerLoopPicture.astro';
+import SavingsApplyPicture from '@/components/infographics/SavingsApplyPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
+import SlackCardPicture from '@/components/infographics/SlackCardPicture.astro';
 import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
 import SendEventPicture from '@/components/infographics/SendEventPicture.astro';
 import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
@@ -131,6 +134,7 @@ import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPictu
 import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
 import WorkflowReplayPicture from '@/components/infographics/WorkflowReplayPicture.astro';
 import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
+import Terminal from '@/components/infographics/kit/Terminal.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
 import IntroHero from '@/components/mdx-islands/IntroHero.astro';
@@ -190,6 +194,7 @@ const seo: DocsSeo = {
 // Static React components plus the `.astro` island wrappers for the interactive ones.
 const components = {
   ...reactMdxComponents,
+  Terminal,
   AccessScopePicture,
   AgentCoreGatewayPicture,
   AgentCoreRuntimePicture,
@@ -271,6 +276,7 @@ const components = {
   McpToolsPicture,
   MetricsPicture,
   MultiRegionPicture,
+  NewChannelPicture,
   NoAccountPicture,
   OrgHierarchyPicture,
   PackagingFlowPicture,
@@ -286,7 +292,9 @@ const components = {
   RunnerSettingsPicture,
   S3LifecyclePicture,
   S3TriggerLoopPicture,
+  SavingsApplyPicture,
   SavingsPicture,
+  SlackCardPicture,
   SecurityScanPicture,
   SendEventPicture,
   SentAlertsPicture,

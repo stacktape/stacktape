@@ -1,7 +1,11 @@
 ---
+import Button from './kit/console/Button.astro';
+import Dialog from './kit/console/Dialog.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Sheet from './kit/Sheet.astro';
 import Terminal from './kit/Terminal.astro';
 
 /*
@@ -35,59 +39,19 @@ const setups = {
 };
 
 const setup = setups[resource];
-const tabs = ['From your app', 'From your laptop', 'Run one query'].map((text) => ({
-  text,
-  css: text === setup.tab ? 'connect__tab connect__tab--on' : 'connect__tab'
-}));
+const tabs = ['From your app', 'From your laptop', 'Run one query'];
 ---
 
 <Figure
   label={`The Console's Connect dialog for ${setup.name}, with the tabs From your app, From your laptop and Run one query. ${setup.tab} is open: ${setup.text} ${setup.command}`}
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', setup.name]}>
-    <div class="connect__backdrop">
-      <Sheet title={`Connect to ${setup.name}`} tone="on" pad>
-        <p class="connect__tabs">
-          {tabs.map((tab) => <span class={tab.css}>{tab.text}</span>)}
-        </p>
-        <p class="connect__text">{setup.text}</p>
-        <Terminal command={setup.command} />
-      </Sheet>
-    </div>
+  <ConsoleWindow crumbs={['acme-shop', 'production', setup.name]} open>
+    <PageHead title={setup.name} help={false}><Button text="Connect" /></PageHead>
+    <Panel />
+    <Dialog slot="dialog" title={`Connect to ${setup.name}`}>
+      <Segments items={tabs} active={setup.tab} />
+      <p>{setup.text}</p>
+      <Terminal command={setup.command} />
+    </Dialog>
   </ConsoleWindow>
 </Figure>
-
-<style>
-/* The dialog over the resource's page: the page steps back behind it. */
-.connect__backdrop {
-  padding: 1rem;
-  background: rgb(0 0 0 / 22%);
-}
-
-.connect__tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-self: start;
-  margin: 0 0 0.375rem;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-inset);
-}
-
-.connect__tab {
-  padding: 0.25rem 0.625rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.connect__tab--on {
-  background: rgb(255 255 255 / 8%);
-  box-shadow: inset 0 -2px 0 var(--ig-teal);
-  color: var(--ig-text);
-}
-
-.connect__text {
-  margin: 0 0 0.25rem;
-  color: var(--ig-soft);
-}
-</style>

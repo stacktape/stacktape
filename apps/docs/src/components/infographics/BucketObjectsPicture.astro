@@ -1,4 +1,6 @@
 ---
+import Button from './kit/console/Button.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
@@ -12,25 +14,18 @@ import Figure from './kit/Figure.astro';
  * slash, sizes as `formatBytes` writes them, times as `formatRelativeTime` (`utils/dates.ts`) does, and the row's
  * actions.
  */
-const tabs = ['Overview', 'Objects', 'Metrics', 'Settings', 'Outputs', 'AWS'].map((text) => ({
-  text,
-  css: text === 'Objects' ? 'objects__tab objects__tab--on' : 'objects__tab'
-}));
 ---
 
 <Figure
   label="The Objects tab of the bucket uploads in the Stacktape Console, in the folder avatars: a search over file names, New folder and Upload buttons, and the files with their size and when they changed. The actions of maria.png are open: Download, Copy 15-minute link and Delete."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', 'uploads']}>
-    <p class="objects__tabs">
-      {tabs.map((tab) => <span class={tab.css}>{tab.text}</span>)}
-    </p>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'uploads']} tabs={PAGE_TABS.bucket} tab="Objects">
     <div class="objects__bar">
       <p class="objects__crumbs"><span>uploads</span><span>avatars</span></p>
       <p class="objects__search">Search file names in this folder</p>
       <p class="objects__buttons">
-        <span class="objects__button">New folder</span>
-        <span class="objects__button objects__button--primary">Upload</span>
+        <Button text="New folder" small />
+        <Button text="Upload" kind="primary" small />
       </p>
     </div>
     <div class="objects__table">
@@ -69,27 +64,6 @@ const tabs = ['Overview', 'Objects', 'Metrics', 'Settings', 'Outputs', 'AWS'].ma
 </Figure>
 
 <style>
-.objects__tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1rem;
-  margin: 0;
-  padding: 0 0.75rem;
-  border-block-end: 1px solid var(--ig-hair);
-}
-
-.objects__tab {
-  padding: 0.5rem 0 0.4375rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.objects__tab--on {
-  box-shadow: inset 0 -2px 0 var(--ig-teal);
-  color: var(--ig-text);
-  font-weight: 600;
-}
-
 .objects__bar {
   display: flex;
   flex-wrap: wrap;
@@ -118,7 +92,7 @@ const tabs = ['Overview', 'Objects', 'Metrics', 'Settings', 'Outputs', 'AWS'].ma
 }
 
 .objects__search {
-  flex: 0 1 15rem;
+  flex: 1 1 9rem;
   margin: 0;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--ig-sheet-line);
@@ -134,21 +108,6 @@ const tabs = ['Overview', 'Objects', 'Metrics', 'Settings', 'Outputs', 'AWS'].ma
   display: flex;
   gap: 0.5rem;
   margin: 0;
-}
-
-.objects__button {
-  padding: 0.25rem 0.625rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.objects__button--primary {
-  border-color: var(--ig-teal);
-  background: var(--ig-teal);
-  color: #062424;
 }
 
 .objects__table {
