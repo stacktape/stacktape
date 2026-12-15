@@ -22,7 +22,11 @@ const REQUIRED_DECLARATIONS = ['index.d.ts', 'types.d.ts', 'cloudformation.d.ts'
 const consumerFixtureFor = (packageDir: string) => {
   const entry = (name: string) => join(packageDir, name).split('\\').join('/');
   return `
-import { Alarm, ApplicationLoadBalancerUnhealthyTargetsTrigger, DurableWorkflowFailedRunsTrigger, HttpApiGateway, HttpApiIntegration, IamAuthorizer, Redis, SlackAppIntegration, ValkeyServerlessEngine, WebSocketLambdaAuthorizer, LambdaErrorRateTrigger, LambdaFunction, LambdaS3FilesMount, LocalScript, StateMachine, WebService, WebServiceAlbLoadBalancing, Bucket, Convex, IotIntegration, cfnResource, cfnResourceUnchecked, defineConfig, getAtt, ref, sub, $CfFormat, $Secret } from '${entry('index')}';
+import { Alarm, ApplicationLoadBalancerUnhealthyTargetsTrigger, DurableWorkflowFailedRunsTrigger, HostingBucket, MultiContainerWorkload, SyntheticBrowserTest, SyntheticTest, HttpApiGateway, HttpApiIntegration, IamAuthorizer, Redis, SlackAppIntegration, ValkeyServerlessEngine, WebSocketLambdaAuthorizer, LambdaErrorRateTrigger, LambdaFunction, LambdaS3FilesMount, LocalScript, StateMachine, WebService, WebServiceAlbLoadBalancing, Bucket, Convex, IotIntegration, cfnResource, cfnResourceUnchecked, defineConfig, getAtt, ref, sub, $CfFormat, $Secret } from '${entry('index')}';
+// @ts-expect-error the YAML directive has no TypeScript form; callbacks read isProd
+import { $IsProd } from '${entry('index')}';
+// @ts-expect-error the YAML directive has no TypeScript form; callbacks read isProd
+import { $IfProd } from '${entry('index')}';
 import type { CloudFormationTemplate, FinalTransform } from '${entry('index')}';
 import type { StacktapeConfig, StacktapeBudgetControlPlain, IotIntegrationProps } from '${entry('types')}';
 // @ts-expect-error v4 TypeScript configs no longer expose the legacy named getConfig function type
@@ -111,6 +115,20 @@ const balancedSite = new WebService({
   ],
   environment: { CACHE: $CfFormat('redis://{}:{}', cache.host, cache.port) }
 });
+// Variables are an object or a list wherever the model has them.
+const loginTest = new SyntheticTest({ test: new SyntheticBrowserTest({ scriptPath: 'login.ts' }), environment: { BASE_URL: gateway.url } });
+const workload = new MultiContainerWorkload({
+  resources: { cpu: 1, memory: 1024 },
+  containers: [
+    { name: 'web', packaging: { type: 'prebuilt-image', properties: { image: 'nginx' } }, environment: { PORT: 80 } },
+    { name: 'sidecar', packaging: { type: 'prebuilt-image', properties: { image: 'nginx' } }, environment: [{ name: 'PORT', value: 81 }] }
+  ]
+});
+const pages = new HostingBucket({ uploadDirectoryPath: 'dist', injectEnvironment: { API_URL: gateway.url } });
+const listedVariables = new LambdaFunction({
+  packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/listed.ts' } },
+  environment: [{ name: 'API_URL', value: gateway.url }]
+});
 const socketAuthorizer = new WebSocketLambdaAuthorizer({ functionName: api });
 const failedRuns = new Alarm({ trigger: new DurableWorkflowFailedRunsTrigger() });
 // @ts-expect-error references in option classes accept only the resources that fit
@@ -128,13 +146,16 @@ const rawBucketFromSubpath = cfnResourceFromSubpath('AWS::S3::Bucket', { BucketN
 const waitConditionHandle = cfnResource('AWS::CloudFormation::WaitConditionHandle', {});
 const thirdPartyResource = cfnResourceUnchecked('Example::Service::Resource', { TargetArn: bucketArn });
 
-export const config = defineConfig({ projectName: 'consumer-fixture', region: 'eu-west-1' }, ({ projectName }) => ({
-  resources: { api, site, uploads, backend, gateway, namedConnection, workflow, cache, balancedSite },
+export const config = defineConfig({ projectName: 'consumer-fixture', region: 'eu-west-1' }, ({ projectName, isProd }) => ({
+  resources: {
+    api, site, uploads, backend, gateway, namedConnection, workflow, cache, balancedSite, loginTest, workload, pages, listedVariables,
+    plain: { type: 'function', properties: { packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/plain.ts' } }, environment: { STAGE: 'dev' } } }
+  },
   scripts: { seed },
   hooks: { afterDeploy: [{ scriptName: seed }, { scriptName: 'seed' }] },
   stackConfig: { sleep: { keepAwake: [site, 'api'] } },
   // A declared project name reaches the callback as a string.
-  variables: { project: projectName satisfies string, alarmThreshold, secret: $Secret('db-password'), iot: iotTrigger.type, iotSql, minimalIot: minimalIotTrigger.type, mountPath, route: route.type },
+  variables: { project: projectName satisfies string, isProd: isProd satisfies boolean, alarmThreshold, secret: $Secret('db-password'), iot: iotTrigger.type, iotSql, minimalIot: minimalIotTrigger.type, mountPath, route: route.type },
   finalTransform
 }));
 export const compiledConfig = config({

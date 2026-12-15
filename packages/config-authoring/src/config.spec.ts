@@ -522,10 +522,46 @@ describe('TypeScript authoring compilation', () => {
       'is not registered in the returned `resources` object'
     );
   });
+
+  test('variables written as a list resolve references like variables written as an object', () => {
+    const api = new HttpApiGateway({});
+    const handler = new LambdaFunction({
+      packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/index.ts' } },
+      environment: [
+        { name: 'API_URL', value: api.url },
+        { name: 'RETRIES', value: 2 }
+      ]
+    });
+    const { config } = compileAuthoringConfig({ resources: { api, handler } });
+    expect(config.resources.handler).toMatchObject({
+      properties: {
+        environment: [
+          { name: 'API_URL', value: "$ResourceParam('api','url')" },
+          { name: 'RETRIES', value: 2 }
+        ]
+      }
+    });
+  });
 });
 
 describe('defineConfig project settings', () => {
   const params = { stage: 'dev', region: '', cliArgs: {}, command: 'deploy', awsProfile: 'default' };
+
+  test.each([
+    ['production', true],
+    ['prod-eu', true],
+    ['pre-prod', false],
+    ['main', false]
+  ])('`isProd` follows the name of stage %s, not the returned stage type', (stage, expected) => {
+    const seen: boolean[] = [];
+    const callback = ({ isProd }: { isProd: boolean }) => {
+      seen.push(isProd);
+      return { stackConfig: { stageType: isProd ? 'non-production' : 'production' }, resources: {} } as const;
+    };
+    defineConfig(callback)({ ...params, stage });
+    defineConfig({ projectName: 'shop' }, callback)({ ...params, stage });
+    expect(seen).toEqual([expected, expected]);
+  });
 
   test('passes declared settings to the callback and keeps them in the serializable config', () => {
     const defined = defineConfig({ projectName: 'shop', region: 'eu-west-1' }, ({ projectName, region }) => ({

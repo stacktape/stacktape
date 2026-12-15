@@ -1,4 +1,5 @@
 import { isDeferredCfFormat, resolveDeferredCfFormat } from './deferred-cf-format.js';
+import { isProductionStageName } from '@stacktape/console-api/stages';
 import { getEmbeddedDirectives } from './directive-expressions.js';
 import { REFERENCE_TARGETS } from './reference-targets.js';
 import { CHILD_RESOURCES } from './child-resources.js';
@@ -309,8 +310,12 @@ type ResourcePropertiesOf<Type extends StacktapeResourceType> =
     ? NonNullable<Properties>
     : Record<string, never>;
 
-type AuthoringEnvironment = Record<string, string | number | boolean>;
-type AuthoringSecrets = Record<string, string>;
+/** `{ NAME: value }`, accepted wherever the model lists variables as `{ name, value }`. Compiling makes it the list. */
+type AuthoringVariables<Key> = Key extends 'environment' | 'injectEnvironment'
+  ? Record<string, string | number | boolean>
+  : Key extends 'secrets'
+    ? Record<string, string>
+    : never;
 
 type ReferencePropertyKey = keyof typeof REFERENCE_TARGETS;
 
@@ -334,6 +339,10 @@ type IsDirectResourceReference<
     : true
   : false;
 
+/**
+ * The authored model as TypeScript configs may write it, at any depth: resource objects where the model takes a name,
+ * and variables as an object instead of a list.
+ */
 export type WithAuthoringNamedResourceReferences<
   Value,
   ResourceType extends StacktapeResourceType | undefined = undefined
@@ -349,40 +358,9 @@ export type WithAuthoringNamedResourceReferences<
               : Value[Key] extends string[] | undefined
                 ? Array<string | ReferencedObject<Key & ReferencePropertyKey>> | Extract<Value[Key], undefined>
                 : WithAuthoringNamedResourceReferences<Value[Key], ResourceType>
-            : WithAuthoringNamedResourceReferences<Value[Key], ResourceType>;
+            : WithAuthoringNamedResourceReferences<Value[Key], ResourceType> | AuthoringVariables<Key>;
         }
       : Value;
-
-type WithAuthoringEnvironment<Value> = Value extends object
-  ? Omit<Value, 'environment' | 'secrets'> &
-      ('environment' extends keyof Value ? { environment?: AuthoringEnvironment } : Record<never, never>) &
-      ('secrets' extends keyof Value ? { secrets?: AuthoringSecrets } : Record<never, never>)
-  : Value;
-
-type WithAuthoringArrayEnvironment<
-  Properties,
-  Key extends PropertyKey,
-  Required extends boolean = false
-> = Key extends keyof Properties
-  ? Omit<Properties, Key> &
-      (Required extends true
-        ? {
-            [CurrentKey in Key]: NonNullable<Properties[CurrentKey]> extends Array<infer Item>
-              ? Array<WithAuthoringEnvironment<Item>>
-              : Properties[CurrentKey];
-          }
-        : {
-            [CurrentKey in Key]?: NonNullable<Properties[CurrentKey]> extends Array<infer Item>
-              ? Array<WithAuthoringEnvironment<Item>>
-              : Properties[CurrentKey];
-          })
-  : Properties;
-
-type WithAuthoringObjectEnvironment<Properties, Key extends PropertyKey> = Key extends keyof Properties
-  ? Omit<Properties, Key> & {
-      [CurrentKey in Key]: WithAuthoringEnvironment<NonNullable<Properties[CurrentKey]>>;
-    }
-  : Properties;
 
 type ResourceMetadata = (typeof RESOURCES_CONVERTIBLE_TO_CLASSES)[number];
 
@@ -416,13 +394,10 @@ type HasAuthoringConnectTo<Properties, Type extends StacktapeResourceType | 'scr
 export type WithAuthoringResourceReferences<
   Properties,
   ResourceType extends StacktapeResourceType | 'script' = 'script'
-> = Omit<Properties, 'connectTo' | 'environment' | 'injectEnvironment' | 'secrets'> &
+> = Omit<Properties, 'connectTo'> &
   (HasAuthoringConnectTo<Properties, ResourceType> extends true
     ? { connectTo?: Array<string | AuthoringResourceReference<ResourceType>> }
-    : Record<never, never>) &
-  ('environment' extends keyof Properties ? { environment?: AuthoringEnvironment } : Record<never, never>) &
-  ('secrets' extends keyof Properties ? { secrets?: AuthoringSecrets } : Record<never, never>) &
-  ('injectEnvironment' extends keyof Properties ? { injectEnvironment?: AuthoringEnvironment } : Record<never, never>);
+    : Record<never, never>);
 
 type ResourcesWithoutCloudFormationCustomization =
   | 'convex'
@@ -435,16 +410,9 @@ type ResourcesWithoutCloudFormationCustomization =
   | 'upstash-redis'
   | 'aws-cdk-construct';
 
-export type AuthoringResourceProps<Type extends StacktapeResourceType> = WithAuthoringObjectEnvironment<
-  WithAuthoringArrayEnvironment<
-    WithAuthoringArrayEnvironment<
-      WithAuthoringResourceReferences<WithAuthoringNamedResourceReferences<ResourcePropertiesOf<Type>, Type>, Type>,
-      'containers',
-      true
-    >,
-    'sideContainers'
-  >,
-  'container'
+export type AuthoringResourceProps<Type extends StacktapeResourceType> = WithAuthoringResourceReferences<
+  WithAuthoringNamedResourceReferences<ResourcePropertiesOf<Type>, Type>,
+  Type
 > &
   (Type extends ResourcesWithoutCloudFormationCustomization ? Record<never, never> : AuthoringResourceCustomization);
 
@@ -457,8 +425,11 @@ export type AuthoringStacktapeConfig = Omit<
   'resources' | 'scripts' | 'projectName' | 'region' | 'hooks' | 'stackConfig'
 > &
   WithAuthoringNamedResourceReferences<Pick<StacktapeConfig, 'hooks' | 'stackConfig'>> & {
-    resources: Record<string, BaseResource | StacktapeResourceDefinition>;
-    scripts?: Record<string, BaseTypeProperties | NonNullable<StacktapeConfig['scripts']>[string]>;
+    resources: Record<string, BaseResource | WithAuthoringNamedResourceReferences<StacktapeResourceDefinition>>;
+    scripts?: Record<
+      string,
+      BaseTypeProperties | WithAuthoringNamedResourceReferences<NonNullable<StacktapeConfig['scripts']>[string]>
+    >;
     finalTransform?: FinalTransform;
   };
 
@@ -488,7 +459,10 @@ export type ConfigSettings = {
 // Symbol.for() keeps the settings readable when the config imports an installed copy of the `stacktape` package.
 const configSettingsSymbol = Symbol.for('stacktape:configSettings');
 
-export type DefinedStacktapeConfig = (params: GetConfigParams) => CompiledStacktapeConfig;
+/** What a command passes to a defined config, which works out `isProd` itself. */
+export type ConfigRunParams = Omit<GetConfigParams, 'isProd'>;
+
+export type DefinedStacktapeConfig = (params: ConfigRunParams) => CompiledStacktapeConfig;
 
 export type GetConfigParams = {
   /**
@@ -500,6 +474,12 @@ export type GetConfigParams = {
    * Stage ("environment") used for this operation
    */
   stage: string;
+  /**
+   * Whether the stage is production, judged by its name: `prod`, `production`, `prd` and `live` are, also as a part of
+   * a name such as `prod-eu`. A name that also says something else, such as `pre-prod` or `prod-test`, is not.
+   * A `stackConfig.stageType` you return does not change it, because this function runs first.
+   */
+  isProd: boolean;
   /**
    * AWS region used for this operation
    * The list of available regions is available at https://www.aws-services.info/regions.html
@@ -592,7 +572,7 @@ export function defineConfig(
       throw new TypeError(`Pass the project settings object first and the config function second: ${SETTINGS_FORM}.`);
     }
     return (params) => {
-      const config = settingsOrFn(params);
+      const config = settingsOrFn({ ...params, isProd: isProductionStageName(params.stage ?? '') });
       rejectReturnedSettings(config);
       return compileAuthoringConfig(config);
     };
@@ -601,9 +581,10 @@ export function defineConfig(
   if (typeof configFn !== 'function') {
     throw new TypeError(`The second argument of defineConfig must be the config function: ${SETTINGS_FORM}.`);
   }
-  const defined = (params: GetConfigParams): CompiledStacktapeConfig => {
+  const defined = (params: ConfigRunParams): CompiledStacktapeConfig => {
     const config = configFn({
       ...params,
+      isProd: isProductionStageName(params.stage ?? ''),
       projectName: params.projectName || settings.projectName,
       region: params.region || settings.region
     } as GetConfigParamsWithSettings);
@@ -713,11 +694,11 @@ export const transformConfigWithResources = (config: AuthoringStacktapeConfig): 
   compileAuthoringConfig(config).config;
 
 /**
- * Transforms environment object to array format
+ * Transforms environment object to array format. A list is already in that format, but its values may be references.
  */
 const transformEnvironment = (env: any, names: ReferenceNames): any => {
   if (!env || typeof env !== 'object' || Array.isArray(env)) {
-    return env;
+    return transformValue(env, names);
   }
 
   // Convert { KEY: value } to [{ name: 'KEY', value }]
@@ -730,7 +711,7 @@ const transformEnvironment = (env: any, names: ReferenceNames): any => {
 /** Transforms a concise secret map to the runtime container shape. */
 const transformSecrets = (secrets: any, names: ReferenceNames): any => {
   if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) {
-    return secrets;
+    return transformValue(secrets, names);
   }
 
   return Object.entries(secrets).map(([name, valueFrom]) => ({

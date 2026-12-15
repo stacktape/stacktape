@@ -48,7 +48,7 @@ import { assertCommandPermissions, assertScopedProjectAccess } from './permissio
 import type { StackContext } from '@domain-services/stack-context';
 import type { ConfigResolverContext } from '@domain-services/config-manager/config-resolver';
 import type { ConfigManagerInitContext } from '@domain-services/config-manager/context';
-import type { GetConfigParams } from '@stacktape/config-authoring/tooling';
+import type { ConfigRunParams } from '@stacktape/config-authoring/tooling';
 import type { StacktapeCliArgs } from '../../config/cli/types';
 import type { GlobalConfigResponse } from '@stacktape-api/api-key-protected';
 import { getConfigPath } from '@utils/file-loaders';
@@ -78,7 +78,7 @@ export const getConfigResolverContext = (stackContext?: StackContext): ConfigRes
   const args = globalStateManager.args;
   const user = globalStateManager.userData;
   const target = globalStateManager.invocationTarget;
-  const authoringParams: GetConfigParams = {
+  const authoringParams: ConfigRunParams = {
     projectName: stackContext?.projectName || globalStateManager.targetStack?.projectName || args.projectName,
     stage: stackContext?.stage || globalStateManager.targetStack?.stage || args.stage,
     region: stackContext?.region || globalStateManager.region,

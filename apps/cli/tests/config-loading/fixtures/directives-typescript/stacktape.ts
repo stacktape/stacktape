@@ -15,7 +15,7 @@ import {
 
 const stages: Record<string, { memory: number }> = { production: { memory: 1024 }, staging: { memory: 512 } };
 
-export default defineConfig({ projectName: 'directive-project' }, ({ stage, region }) => {
+export default defineConfig({ projectName: 'directive-project' }, ({ stage, region, isProd }) => {
   const gateway = new HttpApiGateway({});
   const records = new DynamoDbTable({ primaryKey: { partitionKey: { name: 'id', type: 'string' } } });
   const site = new HostingBucket({ uploadDirectoryPath: './src' });
@@ -32,6 +32,7 @@ export default defineConfig({ projectName: 'directive-project' }, ({ stage, regi
 
       STAGE: stage,
       REGION: region,
+      IS_PRODUCTION: isProd,
       GREETING: `hello platform-team from ${stage}`,
       TABLE_NAME: $ResourceParam('records', 'name'),
       TABLE_ARN: $CfResourceParam('RecordsGlobalTable', 'Arn'),

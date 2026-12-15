@@ -13,14 +13,21 @@ export type MonacoYamlModelSettings = {
   onDiagnostics?: ((diagnostics: YamlConfigDiagnostic[]) => void) | undefined;
 };
 
+/** Whether the whole value is one directive, whose arguments may be directives too, with an optional property path. */
 const isDirective = (value: string) => {
-  const trimmed = value.trim();
-  const directive = /^\$[a-z_]\w*\s*\((?:[^()]+|\$[a-z_]\w*\s*\([^()]*\))?\)/i.exec(trimmed);
-  if (!directive) {
+  const trimmed = value.trim().replace(/^(['"])([^]*)\1$/, '$2');
+  const start = /^\$[a-z_]\w*\s*\(/i.exec(trimmed);
+  if (!start) {
     return false;
   }
-  const remainder = trimmed.slice(directive[0].length);
-  return remainder === '' || /^\.[a-z_][\w.]*$/i.test(remainder);
+  let depth = 1;
+  let end = start[0].length;
+  for (const [token] of trimmed.slice(end).matchAll(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^]/g)) {
+    end += token.length;
+    if (token === '(') depth++;
+    if (token === ')' && --depth === 0) break;
+  }
+  return depth === 0 && /^(?:\.[a-z_][\w.]*)?$/i.test(trimmed.slice(end));
 };
 
 const markerText = (model: editor.ITextModel, marker: editor.IMarker) =>

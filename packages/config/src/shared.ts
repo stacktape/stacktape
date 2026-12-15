@@ -835,6 +835,9 @@ export interface StackConfig {
    * `prod-test`, `staging-live`) do not. Set it explicitly when your naming does not follow those
    * conventions.
    *
+   * In YAML, a type written here also decides `$IsProd()` and `$IfProd()`. In TypeScript, `isProd` goes by the stage
+   * name only, because the config function runs before this value is known.
+   *
    * > This is a per-stage classification: with a TypeScript config, branch on the `stage` argument
    * > to return different values for different stages.
    */
