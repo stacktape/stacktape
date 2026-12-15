@@ -76,7 +76,7 @@
   "more.local.title": "Run containers and databases locally",
   "more.local.body": "`stacktape dev` runs containers and database emulators in Docker, and Lambda functions in AWS. Ravion's CLI uploads your working tree and deploys it to AWS.",
   "more.errors.title": "Error tracking without an SDK",
-  "more.errors.body": "The Stacktape Console collects errors from your containers and Lambda functions and groups them. You add nothing to your code.",
+  "more.errors.body": "The Stacktape Console collects and groups errors from Lambda functions and from containers bundled from JavaScript or TypeScript. You add nothing to your code.",
   "more.agents.title": "An MCP server that runs commands",
   "more.agents.body": "Stacktape's MCP server (preview) lets an agent inspect your project and run CLI commands you approve. Ravion's MCP server only reads docs. Flightcontrol and Ravion both have agent skills.",
   "app.title": "The same app on all three",
