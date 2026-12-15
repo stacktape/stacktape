@@ -1,0 +1,23 @@
+---
+import { getCollection } from 'astro:content';
+import { PreviousNext, type PagerTarget } from '@/components/Mdx/PreviousNext';
+import type { NavPage } from '@/components/Navigation/SidebarNavigation/navigation-data';
+import { entryToUrlSlug, slugToUrl } from '@/utils/route-slugs';
+
+/** The links under a page to the ones before and after it, in the sidebar's order. */
+type Props = { previous?: NavPage; next?: NavPage };
+
+const { previous, next } = Astro.props;
+const entries = await getCollection('docs');
+
+/** A resource's page lists that resource's parameters: the same tag says whose icon the link to it shows. */
+const resourceOf = (url: string) =>
+  entries
+    .find(({ id }) => slugToUrl(entryToUrlSlug(id)) === url)
+    ?.body?.match(/<ReferenceableParams\s+resource="([^"]+)"/)?.[1];
+
+const target = (page: NavPage | undefined): PagerTarget | undefined =>
+  page && { url: page.url, title: page.title, section: page.trail.at(-1), icon: page.icon, resourceType: resourceOf(page.url) };
+---
+
+<PreviousNext left={target(previous)} right={target(next)} />

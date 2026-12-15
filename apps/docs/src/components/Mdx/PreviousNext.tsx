@@ -1,26 +1,55 @@
-import clsx from 'clsx';
-import { Link } from './Link';
+import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { LuArrowLeft, LuArrowRight } from 'react-icons/lu';
+import type { SidebarIcon } from '@/site-config';
 
-type Target = { url?: string; title?: string };
+export type PagerTarget = {
+  url: string;
+  title: string;
+  /** Where the page is in the sidebar ("Databases"). */
+  section?: string;
+  /** What the page is about: the resource it documents, or its section's icon. */
+  resourceType?: string;
+  icon?: SidebarIcon | null;
+};
 
-const NO_TARGET: Target = {};
-
-function PagerLink({ target, direction }: { target: Target; direction: 'previous' | 'next' }) {
-  if (!target.url) return null;
+function Sign({ resourceType, icon: Icon }: PagerTarget) {
+  if (!resourceType && !Icon) return null;
   return (
-    <Link href={target.url} className={clsx('docs-pager__link', direction === 'next' && 'docs-pager__link--next')}>
-      <span className="docs-pager__label">{direction === 'next' ? 'Next →' : '← Previous'}</span>
-      <span className="docs-pager__title">{target.title}</span>
-    </Link>
+    <span aria-hidden className="docs-pager__sign">
+      {resourceType ? <ResourceIcon resourceType={resourceType} size={26} /> : Icon && <Icon size={20} />}
+    </span>
   );
 }
 
-/** The links to the previous and next page of a guide. A missing side leaves its half empty. */
-export function PreviousNext({ left = NO_TARGET, right = NO_TARGET }: { left?: Target; right?: Target }) {
+function PagerLink({ target, direction }: { target: PagerTarget; direction: 'previous' | 'next' }) {
+  const isNext = direction === 'next';
+  const Arrow = isNext ? LuArrowRight : LuArrowLeft;
   return (
-    <nav className="docs-pager" aria-label="Guide pages">
-      <PagerLink target={left} direction="previous" />
-      <PagerLink target={right} direction="next" />
+    <a
+      className={`docs-pager__link docs-pager__link--${direction}`}
+      href={target.url.endsWith('/') ? target.url : `${target.url}/`}
+      rel={isNext ? 'next' : 'prev'}
+    >
+      <Arrow aria-hidden className="docs-pager__arrow" size={18} />
+      <Sign {...target} />
+      <span className="docs-pager__text">
+        <span className="docs-pager__label">
+          {isNext ? 'Next' : 'Previous'}
+          {target.section && <span className="docs-pager__section">{target.section}</span>}
+        </span>
+        <span className="docs-pager__title">{target.title}</span>
+      </span>
+    </a>
+  );
+}
+
+/** The pages before and after this one, two pieces of one torn strip. A missing side leaves its half empty. */
+export function PreviousNext({ left, right }: { left?: PagerTarget; right?: PagerTarget }) {
+  if (!left && !right) return null;
+  return (
+    <nav className="docs-pager" aria-label="Previous and next page">
+      {left && <PagerLink target={left} direction="previous" />}
+      {right && <PagerLink target={right} direction="next" />}
     </nav>
   );
 }

@@ -132,6 +132,10 @@
       "types": "./dist/switch/Switch.d.ts",
       "default": "./dist/switch/Switch.js"
     },
+    "./steps": {
+      "types": "./dist/steps/Steps.d.ts",
+      "default": "./dist/steps/Steps.js"
+    },
     "./tabs": {
       "types": "./dist/tabs/Tabs.d.ts",
       "default": "./dist/tabs/Tabs.js"

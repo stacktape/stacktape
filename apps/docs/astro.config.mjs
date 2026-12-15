@@ -14,6 +14,7 @@ import { getGitLastModified } from './src/utils/git-dates.ts';
 import { rehypeDocsLinks } from './src/utils/rehype-docs-links.ts';
 import { rehypeHeadingAnchors } from './src/utils/rehype-heading-anchors.ts';
 import { rehypeInlineCode } from './src/utils/rehype-inline-code.ts';
+import { rehypeLists } from './src/utils/rehype-lists.ts';
 import { remarkCodeToComponent } from './src/utils/remark-code-to-component.ts';
 import { remarkDocsTransforms } from './src/utils/remark-docs-transforms.ts';
 import { remarkFixJsxTemplateIndent } from './src/utils/remark-fix-jsx-template-indent.ts';
@@ -68,7 +69,7 @@ export default defineConfig({
         remarkDocsTransforms,
         remarkCodeToComponent
       ],
-      rehypePlugins: [rehypeDocsLinks, rehypeHeadingAnchors, rehypeInlineCode]
+      rehypePlugins: [rehypeLists, rehypeDocsLinks, rehypeHeadingAnchors, rehypeInlineCode]
     })
   },
   integrations: [

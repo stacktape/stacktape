@@ -787,6 +787,13 @@ const transformComponents = (body: string): string => {
     return `\n\n> Screenshot: ${[alt, caption].filter(Boolean).join(' Caption: ') || 'console screenshot'}\n\n`;
   });
 
+  // Steps written by hand read as the numbered list the rest of the corpus has.
+  result = result.replace(/<Steps>([\s\S]*?)<\/Steps>/g, (_, children: string) =>
+    [...children.matchAll(/<Step\s+title="([^"]+)">([\s\S]*?)<\/Step>/g)]
+      .map(([, title, content], index) => `${index + 1}. **${title}:** ${content.trim().replace(/\n(?=.)/g, '\n   ')}`)
+      .join('\n')
+  );
+
   result = result.replace(/<Tabs>([\s\S]*?)<\/Tabs>/g, (_, children) =>
     children.replace(/<Tab\s+label="([^"]+)">/g, '\n\n### Tab: $1\n\n').replace(/<\/Tab>/g, '\n\n')
   );

@@ -11,8 +11,9 @@ import { MobileHamburgerNavigation } from '@/components/Navigation/MobileHamburg
 import { TableOfContents } from '@/components/TableOfContents/TableOfContents';
 import CompactTableOfContents from '@/components/TableOfContents/CompactTableOfContents.astro';
 import PageHead from '@/components/PageHead.astro';
+import Pager from '@/components/Pager.astro';
 import PostHogAnalytics from '@/components/PostHogAnalytics.astro';
-import { getNavigationTrail, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
+import { getNavigationPages, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
 import bodyFont from '@stacktape/design-tokens/brand/fonts/geist-latin.woff2?url';
 import headingFont from '@stacktape/design-tokens/brand/fonts/montserrat-latin.woff2?url';
 import monoFont from '@stacktape/design-tokens/brand/fonts/geist-mono-latin.woff2?url';
@@ -33,7 +34,11 @@ const persistSuffix = version === 'v4' ? '' : `-${version}`;
 const isHome = currentPath === '/';
 // The page's section, named as the sidebar names it, above the title. The Introduction has no such title: its hero's
 // headline is the page's one level-1 heading.
-const sectionTrail = getNavigationTrail(getNavigationTree(allDocPages, version), currentPath);
+const navigationPages = getNavigationPages(getNavigationTree(allDocPages, version));
+const pageIndex = navigationPages.findIndex(({ url }) => url === (currentPath.replace(/\/$/, '') || '/'));
+const sectionTrail = navigationPages[pageIndex]?.trail ?? [];
+// The archive's guides carry their own links to the next page.
+const hasPager = version === 'v4' && pageIndex >= 0;
 // The table of contents lists h2 and deeper. A page without one, such as the Introduction, leaves that column empty, so
 // its text is as wide, and starts where it starts, on every other page.
 const hasToc = !isHome && tableOfContents.some((item) => (item.level || 1) > 1);
@@ -203,6 +208,7 @@ const siteJsonLd = isHome ? [
           {!isHome && <PageHead trail={sectionTrail} title={title} />}
           {compactTocItems.length >= 3 && <CompactTableOfContents items={compactTocItems} />}
           <article class="mdx-content stp-ui-text-links"><slot /></article>
+          {hasPager && <Pager previous={navigationPages[pageIndex - 1]} next={navigationPages[pageIndex + 1]} />}
           <Footer />
         </main>
         {hasToc && <TableOfContents client:idle tableOfContents={tableOfContents} />}

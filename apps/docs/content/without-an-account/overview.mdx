@@ -132,5 +132,3 @@ No. `npx stacktape connect` creates a separate cross-account IAM role stack in `
 ### Does the CLI contact Stacktape when I'm not signed in?
 
 It never calls the Stacktape API, and deploys do not depend on Stacktape servers. Unless disabled, it can still send the anonymous telemetry above, check for newer CLI versions and service notices, and download Stacktape's public CloudFormation resource types from a public S3 bucket when a stack uses them.
-
-<PreviousNext right={{ title: 'AWS credentials', url: '/without-an-account/aws-credentials' }} />
