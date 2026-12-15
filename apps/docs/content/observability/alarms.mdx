@@ -11,7 +11,21 @@ Stacktape alarms watch CloudWatch metrics on deployed resources. Define `alarms`
 
 By default (`includeInHistory: true`), alarm state changes on an awake stage appear in the Console under **Alerting → Alarms** and open or join an [incident](/observability/incidents), which [notification rules](/observability/notifications) route to your [alert channels](/observability/alert-channels). You can also attach `notificationChannels` directly to an alarm.
 
-<AlarmRoutesPicture />
+<Architecture
+  label="The two ways an alarm reaches your team. The alarm on api sends every state change to the Stacktape Console, where it opens or joins an incident, and notification rules send the incident to your channels. An alarm with notificationChannels also sends straight from your AWS account to the channel, with a credential that never leaves the account."
+  title="Two ways to your team"
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'api', in: 'aws', type: 'function', name: 'api', mono: true, detail: 'Errors above 5%' },
+    { id: 'console', type: 'computer', name: 'Stacktape', detail: 'Opens an incident', on: true },
+    { id: 'team', type: 'user', name: 'Your channels', detail: 'Slack, Teams, email' }
+  ]}
+  links={[
+    { from: 'api', to: 'console', label: 'By default' },
+    { from: 'console', to: 'team', label: 'Rules' },
+    { from: 'api', to: 'team', label: 'Direct', tone: 'quiet', dashed: true }
+  ]}
+/>
 
 ## When to use alarms
 
@@ -299,7 +313,43 @@ Use `evaluation` to filter out brief spikes:
 | `evaluationPeriods` | `1` | Number of recent periods to check (`5` default and minimum for durable workflow run alarms). |
 | `breachedPeriods` | `1` (workflow run alarms), otherwise omitted | How many periods must breach the threshold (cannot exceed `evaluationPeriods`). |
 
-For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute.
+For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute:
+
+<LineChart
+  label="An example of an error rate over 14 minutes against a 5% threshold, with 60-second periods and 2 breached out of 3. One bad minute at 9% does not fire the alarm. Later the rate stays above 5% for four minutes: the alarm fires at the end of the second bad minute and returns to OK when only one of the last three is bad."
+  title="One bad minute does not page you"
+  meta="Example: 2 of the last 3 minutes"
+  unit="%"
+  max={15}
+  height={200}
+  x={{
+    to: 14,
+    title: 'Minutes',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 2, label: '2' },
+      { at: 4, label: '4' },
+      { at: 6, label: '6' },
+      { at: 8, label: '8' },
+      { at: 10, label: '10' },
+      { at: 12, label: '12' },
+      { at: 14, label: '14' }
+    ]
+  }}
+  limit={{ value: 5, label: 'Threshold' }}
+  marks={[
+    { at: 9, label: 'Fires', tone: 'bad' },
+    { at: 13, label: 'OK', tone: 'teal' }
+  ]}
+  series={[
+    {
+      name: 'Error rate',
+      text: '1%',
+      step: true,
+      points: [[0, 1], [1, 1], [2, 2], [3, 1], [4, 1], [5, 9], [6, 1], [7, 8], [8, 11], [9, 12], [10, 10], [11, 3], [12, 1], [13, 1], [14, 1]]
+    }
+  ]}
+/>
 
 ## Notification targets
 

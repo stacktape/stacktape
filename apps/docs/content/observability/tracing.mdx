@@ -115,6 +115,30 @@ export default defineConfig(() => {
 
 ## What gets instrumented
 
+A function sends its traces to X-Ray itself. A container sends them through a collector that Stacktape adds to its task:
+
+<Architecture
+  label="Where traces go. The api function has OpenTelemetry built in and sends its spans to X-Ray over UDP. The app in the worker service sends them to a collector in the same task, on localhost:4318, and the collector sends them to X-Ray. X-Ray stores them in the aws/spans log group in your AWS account, and the Stacktape Console reads them from there."
+  title="Traces stay in your account"
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'task', in: 'aws', kind: 'place', name: 'One task' }
+  ]}
+  nodes={[
+    { id: 'app', in: 'task', type: 'worker-service', name: 'worker', mono: true, detail: 'Your app' },
+    { id: 'collector', in: 'task', type: 'worker-service', name: 'Collector', detail: 'Added by Stacktape' },
+    { id: 'api', in: 'aws', type: 'function', name: 'api', mono: true, detail: 'Built in' },
+    { id: 'xray', in: 'aws', type: 'api', name: 'X-Ray', detail: 'aws/spans', on: true },
+    { id: 'console', type: 'computer', name: 'Console', detail: 'Traces' }
+  ]}
+  links={[
+    { from: 'app', to: 'collector', label: ':4318' },
+    { from: 'collector', to: 'xray' },
+    { from: 'api', to: 'xray', label: 'UDP' },
+    { from: 'xray', to: 'console', label: 'Read', tone: 'quiet' }
+  ]}
+/>
+
 | Workload | Instrumentation | Notes |
 |---|---|---|
 | Node.js 18, 20, 22, 24, 26 (`js-bundle`) | Bundled OpenTelemetry wrapper | Instruments HTTP and `fetch` for ESM and CommonJS; sends spans to X-Ray over UDP. Not added to prebuilt artifacts. |

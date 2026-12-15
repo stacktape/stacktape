@@ -1,63 +1,69 @@
 ---
-import Arrow from './kit/Arrow.astro';
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Place from './kit/Place.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
-import type { Row } from './kit/types';
 
 /*
- * Where the Audit log's rows come from (`stacktape-console/audit-log.mdx`): Stacktape events and stack operations are
- * stored by Stacktape for 400 days; AWS events are CloudTrail management events, read live from each connected account
- * through its connection role when the page opens (90 days of event history) and never copied. Action words from
- * `api/src/audit/audit-words.ts` and the AWS call wording tested in `AuditLogPage/audit-log-format.test.ts`; outcomes
- * from `audit-log-format.ts`.
+ * The Console's Organization → Audit log page: who did what, to what, and whether it worked, with changes made in
+ * Stacktape and changes CloudTrail recorded in the connected AWS accounts in one list. Columns and filters from
+ * `AuditLogPage/AuditLogPage.tsx`, the action words from `api/src/audit/audit-words.ts`, who and outcome from
+ * `audit-log-format.ts`. The people and the resources are an example.
  */
-const stored: Row[] = [{ name: 'Stacktape events, stack operations', detail: 'Members, keys, secrets, deploys' }];
-const cloudTrail: Row[] = [{ name: 'CloudTrail event history', detail: 'Management events, last 90 days' }];
-const table: Row[] = [
-  { name: 'Invited a member', detail: 'maria@acme.com · Stacktape', status: { tone: 'ok', text: 'Succeeded' } },
-  { name: 'Applied a change to a stack', detail: 'ana@acme.com through Stacktape (deploy)', status: { tone: 'ok', text: 'Succeeded' } },
-  { name: 'Changed a secret', detail: 'ana@acme.com · Stacktape', status: { tone: 'ok', text: 'Succeeded' } },
-  { name: 'Put bucket tagging', detail: 'ci-role, directly in AWS', status: { tone: 'ok', text: 'Succeeded' } }
-];
+const columns = [
+  { label: 'Time', width: '4rem', wide: true },
+  { label: 'Actor', width: 'minmax(0, 1.1fr)' },
+  { label: 'Action', width: 'minmax(0, 1.2fr)' },
+  { label: 'Target', width: '7.25rem', wide: true },
+  { label: 'Outcome', width: '6rem', wide: true }
+] as const;
+const done = { status: { tone: 'ok', text: 'Succeeded' } } as const;
+const rows = [
+  [
+    '4m ago',
+    { text: 'Ana Novak', strong: true, detail: 'from the CLI' },
+    { text: 'Deploy', wrap: true, detail: 'Show the delivery date in the cart' },
+    { text: 'acme-shop', detail: 'production' },
+    done
+  ],
+  [
+    '31m ago',
+    { text: 'Dana Okafor', strong: true },
+    { text: 'Changed a secret', wrap: true },
+    { text: 'stripe-key', detail: 'Secret' },
+    done
+  ],
+  {
+    on: true,
+    cells: [
+      '2h ago',
+      { text: 'tom', strong: true, detail: 'Directly in AWS' },
+      { text: 'Changed the access policy of a bucket', wrap: true },
+      { text: 'acme-uploads', detail: 'S3 bucket' },
+      done
+    ]
+  },
+  [
+    '1d ago',
+    { text: 'Dana Okafor', strong: true },
+    { text: 'Invited a member', wrap: true },
+    { text: 'maria@acme.dev', detail: 'Member' },
+    done
+  ]
+] as const;
 ---
 
 <Figure
-  label="Two sources feed the Audit log. Stacktape stores its own events and stack operations for 400 days. AWS events stay in CloudTrail in your AWS account, 90 days of history, and Stacktape reads them live when you open the page without copying them. The Audit log shows both in one table, such as an invited member, a stack change, a changed secret and a change made directly in AWS."
+  label="The Console's Audit log lists who did what in one table, with changes made in Stacktape and changes made in your AWS accounts together: a production deploy Ana started from the CLI, a secret Dana changed in the Console, a bucket policy the IAM user tom changed directly in AWS, and an invited member. Each row has the target and the outcome."
 >
-  <Flow>
-    <div class="audit__sources">
-      <Place name="Stacktape" note="kept 400 days">
-        <Sheet>
-          <Rows rows={stored} />
-        </Sheet>
-      </Place>
-      <Place name="Your AWS account" note="never copied">
-        <Sheet tone="on">
-          <Rows rows={cloudTrail} />
-        </Sheet>
-      </Place>
-    </div>
-    <Arrow label="One table" note="AWS rows read live when the page opens" />
-    <ConsoleWindow crumbs={['Audit log']} class="audit__page">
-      <Rows rows={table} />
-    </ConsoleWindow>
-  </Flow>
+  <ConsoleWindow crumbs={['Audit log']} open>
+    <PageHead title="Audit log" note="Last 7 days"><Button text="Export" /></PageHead>
+    <Segments items={['All changes', 'Stacktape', 'AWS changes']} active="All changes" />
+    <Panel>
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
+  </ConsoleWindow>
 </Figure>
-
-<style>
-.audit__sources {
-  display: flex;
-  flex: 0.85 1 0;
-  flex-direction: column;
-  gap: 0.625rem;
-  min-inline-size: 0;
-}
-
-:global(.audit__page) {
-  flex: 1.25 1 0;
-}
-</style>

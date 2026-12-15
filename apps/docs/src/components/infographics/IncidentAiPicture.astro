@@ -1,67 +1,33 @@
 ---
-import Figure from './kit/Figure.astro';
-import Grid from './kit/Grid.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
-import Step from './kit/Step.astro';
+import Sequence from './kit/Sequence.astro';
 
 /*
- * The three kinds of AI help on an incident, from the incident's "AI assessment" tab: the automatic briefing with its
- * "Suggested next step" (`IncidentsPage/IncidentAssessmentPanel.tsx`), "Investigate with AI", which ends in
- * "Investigation finished" and "View report", and "Fix with AI", which ends in "Draft fix ready", a draft pull
- * request and "View fix" (`IncidentAgentRuns.tsx`). Both runs work on the project's runner in the reader's AWS
- * account; a fix pushes a `stacktape/fix-…` branch and deploys nothing
- * (`apps/docs/content/observability/incident-ai.mdx`). The incident is the one of `IncidentPicture.astro`.
+ * How "Fix with AI" runs, and who holds which key when (`api/src/services/incident-fix.ts` in the Console, and "How a
+ * fix runs" on the page): the runner checks out the live release's commit, the agent works in that checkout with no
+ * AWS or Git credentials of its own, and only after it has exited does Stacktape give the runner a token for the one
+ * repository. The runner pushes the branch; Stacktape opens the pull request.
  */
 ---
 
-<Figure
-  label="Three kinds of AI help on an incident. The automatic briefing summarizes it and suggests a next step. Investigate with AI runs a coding agent on your runner in your AWS account, with your code and read-only AWS access, and reports its findings. Fix with AI does the same, then pushes a branch and opens a draft pull request. Nothing is merged or deployed."
->
-  <Grid columns={3}>
-    <Step number={1} title="Automatic briefing">
-      <Sheet title="AI assessment" meta="for every incident" pad>
-        <p class="ai__lead">5xx errors on api since 13:47: orders without a customer fail in charge.ts.</p>
-        <p class="ai__label">Suggested next step</p>
-        <p>Check the orders that reach chargeOrder without a customer.</p>
-      </Sheet>
-    </Step>
-    <Step number={2} title="Investigate with AI">
-      <Sheet title="Investigation finished" meta="View report">
-        <Rows
-          rows={[
-            { name: 'Runs on your runner', detail: 'In your AWS account' },
-            { name: 'Reads, changes nothing', detail: 'Your code and read-only AWS' }
-          ]}
-        />
-      </Sheet>
-    </Step>
-    <Step number={3} title="Fix with AI" on>
-      <Sheet title="Draft fix ready" meta="View fix" tone="on">
-        <Rows
-          rows={[
-            { name: 'Pull request #418', detail: 'Branch stacktape/fix-…, tests run', on: true },
-            { name: 'Deploys nothing', detail: 'You review and merge' }
-          ]}
-        />
-      </Sheet>
-    </Step>
-  </Grid>
-</Figure>
-
-<style>
-.ai__lead {
-  margin: 0;
-  color: var(--ig-text);
-}
-
-.ai__label {
-  margin: 0.25rem 0 0;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.ai__label + p {
-  margin: 0;
-}
-</style>
+<Sequence
+  label="How Fix with AI runs. 1: Stacktape starts the run on your runner. 2: the runner checks out the commit that is live. 3: it starts the agent. 4: the agent reads AWS state through Stacktape, read-only and with secrets masked. 5: it edits the code and runs the tests. Once the agent has exited, 6: Stacktape gives the runner a token for this one repository. 7: the runner pushes the branch stacktape/fix. 8: Stacktape opens a draft pull request. Nothing is merged or deployed."
+  title="The agent never holds a Git token"
+  actors={[
+    { id: 'stacktape', name: 'Stacktape', type: 'computer' },
+    { id: 'runner', name: 'Runner', type: 'worker-service', detail: 'In your AWS account' },
+    { id: 'agent', name: 'Agent', type: 'agentcore-runtime', detail: 'On the runner' },
+    { id: 'github', name: 'GitHub', type: 'code', detail: 'Your repository' }
+  ]}
+  messages={[
+    { from: 'stacktape', to: 'runner', text: 'Starts the run' },
+    { from: 'github', to: 'runner', text: 'The commit that is live', tone: 'reply' },
+    { from: 'runner', to: 'agent', text: 'Starts the agent' },
+    { from: 'agent', to: 'stacktape', text: 'Asks about AWS', detail: 'Read-only, secrets masked' },
+    { from: 'agent', to: 'agent', text: 'Edits code, runs tests' },
+    { pause: 'The agent has exited' },
+    { from: 'stacktape', to: 'runner', text: 'A token for this repository', detail: 'Read once, then deleted', tone: 'on' },
+    { from: 'runner', to: 'github', text: 'Pushes stacktape/fix-…' },
+    { from: 'stacktape', to: 'github', text: 'Opens a draft pull request' }
+  ]}
+  note="Nothing is merged or deployed. An investigation ends after step 5 and discards its edits."
+/>

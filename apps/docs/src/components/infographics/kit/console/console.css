@@ -192,6 +192,12 @@
   max-inline-size: 60%;
 }
 
+/* The organization and one page: the page has the rest of the line. */
+.cs-top__crumbs > .cs-top__here:nth-child(2) {
+  flex-shrink: 1;
+  max-inline-size: none;
+}
+
 .cs-top__crumbs span + span::before {
   margin-inline-end: 0.625rem;
   content: '/';
@@ -851,7 +857,7 @@
   overflow-wrap: anywhere;
 }
 
-.cs-cell__text > p:not([class]) {
+.cs-cell__text > p:is(:not([class]), [class='cs-cell--wrap']) {
   color: var(--cs-text);
 }
 
@@ -865,6 +871,17 @@
 .cs-cell__detail {
   color: var(--cs-muted);
   font-size: 0.75rem;
+}
+
+/* Their dots say the state, so the names stay plain. */
+.cs-cell__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.875rem;
+}
+
+.cs-cell__states .cs-status {
+  color: var(--cs-text);
 }
 
 /* A part of the whole: a thin bar and the percentage, as in the Console's cost tables. */
@@ -961,6 +978,39 @@
 
 .cs-setting > .cs-field__box {
   min-inline-size: 9.5rem;
+}
+
+/* ---- Where it stands: the first panel of a detail page ---- */
+
+.cs-answer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  padding: 0.75rem 1rem;
+}
+
+.cs-answer + .cs-answer {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.cs-answer b {
+  margin-inline-end: 0.25rem;
+  color: var(--cs-strong);
+}
+
+.cs-answer .cs-tone--error {
+  color: var(--cs-error);
+}
+
+.cs-answer small {
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+.cs-answer__action {
+  color: var(--cs-text);
+  font-weight: 500;
 }
 
 /* ---- Metrics, facts ---- */
@@ -1347,6 +1397,11 @@
   .cs-cell--wide,
   .cs-table__open {
     display: none;
+  }
+
+  .cs-answer > :is(small, .cs-answer__action) {
+    grid-column: 2;
+    padding-block-start: 0.25rem;
   }
 
   .cs-logs .cs-log {

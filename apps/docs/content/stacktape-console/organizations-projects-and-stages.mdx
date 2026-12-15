@@ -13,7 +13,27 @@ The Stacktape Console organizes your infrastructure into three levels:
 2. **Project**: one application, usually mapped 1:1 to a Git repository.
 3. **Stage**: one deployed instance of a project (`production`, `staging`, `dev`, or PR previews), backed by its own CloudFormation stack.
 
-<OrgHierarchyPicture />
+A stage can go to any AWS account of the organization, so production can have its own:
+
+<Architecture
+  label="The project acme-shop has three stages. staging and the pull request preview pr-142 are in the AWS account dev, and production is in the AWS account production. Every stage is its own CloudFormation stack."
+  title="One project, three stages, two AWS accounts"
+  zones={[
+    { id: 'dev', kind: 'account', name: 'dev' },
+    { id: 'production', kind: 'account', name: 'production' }
+  ]}
+  nodes={[
+    { id: 'shop', type: 'code', name: 'acme-shop', mono: true, detail: 'Project' },
+    { id: 'preview', in: 'dev', type: 'web-service', name: 'pr-142', mono: true, detail: 'Its own stack' },
+    { id: 'staging', in: 'dev', type: 'web-service', name: 'staging', mono: true, detail: 'Its own stack' },
+    { id: 'live', in: 'production', type: 'web-service', name: 'production', mono: true, detail: 'Its own stack', on: true }
+  ]}
+  links={[
+    { from: 'shop', to: 'preview', label: 'Pull request' },
+    { from: 'shop', to: 'staging', label: 'Push to main' },
+    { from: 'shop', to: 'live', label: 'Manual deploy' }
+  ]}
+/>
 
 Switching organizations changes the projects, AWS accounts, costs, alarms, API keys, and members you see; your personal [Account settings](/stacktape-console/account-settings) follow you across organizations.
 

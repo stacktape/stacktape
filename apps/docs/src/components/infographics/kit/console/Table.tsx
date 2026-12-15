@@ -36,6 +36,8 @@ type Cell =
       /** Any other icon, from `react-icons`. */
       glyph?: IconType;
       status?: StatusData;
+      /** Several states side by side: a project's stages. */
+      states?: readonly StatusData[];
       strong?: boolean;
       mono?: boolean;
       tone?: 'warn' | 'error' | 'on';
@@ -80,6 +82,7 @@ const CellContent = ({ cell }: { cell: Cell }) => {
     icon,
     glyph: Glyph,
     status,
+    states,
     strong,
     mono,
     tone,
@@ -102,6 +105,13 @@ const CellContent = ({ cell }: { cell: Cell }) => {
           <p>
             <Status {...status} />
             {afterText}
+          </p>
+        )}
+        {states && (
+          <p className="cs-cell__states">
+            {states.map((state) => (
+              <Status {...state} key={state.text} />
+            ))}
           </p>
         )}
         {share !== undefined && <Share part={share} />}

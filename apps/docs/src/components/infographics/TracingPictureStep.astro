@@ -1,0 +1,98 @@
+---
+/* One step of `TracingPicture`: its name, and a bar that starts and ends at its share of the request's `total` time. */
+type Props = {
+  name: string;
+  detail?: string;
+  from: number;
+  took: number;
+  total: number;
+  inner?: boolean;
+  slow?: boolean;
+};
+
+const { name, detail, from, took, total, inner, slow } = Astro.props;
+const part = (time: number) => `${((time / total) * 100).toFixed(1)}%`;
+const bar = `inset-inline-start: ${part(from)}; inline-size: ${part(took)}`;
+const css = ['trace__step', inner && 'trace__step--inner', slow && 'trace__step--slow'];
+---
+
+<p class:list={css}>
+  <span><b>{name}</b>{detail && <small>{detail}</small>}</span>
+  <i><em style={bar} /></i>
+  <span class="trace__took">{took} ms</span>
+</p>
+
+<style>
+.trace__step {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr) 3.25rem;
+  align-items: center;
+  column-gap: 0.875rem;
+  min-block-size: 2.125rem;
+  padding: 0.25rem 1rem;
+}
+
+.trace__step small {
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+.trace__step b {
+  display: block;
+  color: var(--cs-text);
+  font-weight: 450;
+}
+
+.trace__step > i {
+  position: relative;
+  align-self: stretch;
+  background: linear-gradient(var(--cs-rule), var(--cs-rule)) center / 1px 100% no-repeat;
+}
+
+.trace__step em {
+  position: absolute;
+  inset-block-start: calc(50% - 7px);
+  block-size: 14px;
+  min-inline-size: 2px;
+  background: rgb(24 153 144 / 55%);
+}
+
+.trace__step--inner > span:first-child {
+  padding-inline-start: 0.875rem;
+}
+
+.trace__took {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The step the Console selects first: the longest one. */
+.trace__step--slow {
+  background: rgb(255 255 255 / 6%);
+}
+
+.trace__step--slow b {
+  font-weight: 600;
+}
+
+.trace__step--slow em {
+  background: var(--cs-line);
+}
+
+.trace__step--slow .trace__took {
+  color: var(--cs-text);
+}
+
+@container ig (max-width: 34rem) {
+  .trace__step {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-block-start: 1px solid var(--cs-rule);
+  }
+
+  .trace__step > i {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    min-block-size: 1.125rem;
+  }
+}
+</style>

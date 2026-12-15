@@ -13,8 +13,14 @@ export const PRICES = {
   postgresT4gMicroHour: 0.017,
   postgresT4gSmallHour: 0.035,
   postgresGp3GbMonth: 0.127,
-  auroraAcuHour: 0.14
+  auroraAcuHour: 0.14,
+  logsIngestedGb: 0.57,
+  logsStoredGbMonth: 0.03,
+  /** From `packages/config/src/synthetic-tests.ts`. The first `SYNTHETICS_FREE_RUNS` of a month are free. */
+  syntheticsRun: 0.0012
 };
+
+export const SYNTHETICS_FREE_RUNS = 100;
 
 /** One Fargate task that runs all month, with its public address. */
 export const fargateTaskMonth = ({ cpu, memoryGb }: { cpu: number; memoryGb: number }) =>

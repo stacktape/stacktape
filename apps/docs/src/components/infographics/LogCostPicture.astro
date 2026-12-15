@@ -1,0 +1,31 @@
+---
+import type { Bar } from './kit/charts/Bars';
+import Bars from './kit/Bars.astro';
+import { dollars, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * What a month's 100 GB of logs costs: writing them to CloudWatch once, and keeping them for `retentionDays`. The
+ * storage counts every GB for as long as it is kept, at its full size; AWS bills the smaller compressed size, so the
+ * orange part is the most it can be. 90 days is the default (`LambdaFunctionLogging` in `packages/config`).
+ */
+const GB = 100;
+const ingested = GB * PRICES.logsIngestedGb;
+const stored = (days: number) => (GB * PRICES.logsStoredGbMonth * days) / 30;
+const bar = (label: string, days: number, detail?: string): Bar => ({
+  label,
+  detail,
+  parts: [ingested, stored(days)],
+  text: dollars(ingested + stored(days))
+});
+---
+
+<Bars
+  label={`A month's 100 GB of logs costs ${dollars(ingested)} to write to CloudWatch. Keeping them adds at most ${dollars(stored(30))} for 30 days, ${dollars(stored(90))} for the default 90 days and ${dollars(stored(365))} for a year.`}
+  title="Writing logs costs more than keeping them"
+  meta="100 GB of logs"
+  unit="$"
+  series={['Writing them to CloudWatch', 'Keeping them']}
+  bars={[bar('7 days', 7), bar('30 days', 30), bar('90 days', 90, 'The default'), bar('1 year', 365)]}
+  axis={false}
+  source={`Keeping is counted at the full size; AWS bills the compressed size, which is smaller. ${PRICE_SOURCE}`}
+/>

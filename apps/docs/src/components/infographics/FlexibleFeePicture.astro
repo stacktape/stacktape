@@ -1,45 +1,44 @@
 ---
-import Arrow from './kit/Arrow.astro';
-import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
-import type { Row } from './kit/types';
+import { FEE_BANDS, flexibleFeeUsd } from '@stacktape/console-api/billing';
+import LineChart from './kit/LineChart.astro';
 
 /*
- * How the Flexible fee is worked out (`stacktape-console/billing-and-subscription.mdx`, the rates of the pricing decided
- * on 5 Dec 2026): the month's managed AWS spend, summed over the stacks Stacktape manages in the organization's connected
- * accounts, picks one rate, and that rate applies to the whole month. $3,000 falls in "Over $2,000 – $3,000", so 27%:
- * $810, charged on the 7th of the next month (UTC). Resources outside Stacktape-managed stacks are not counted.
+ * The Flexible fee over the month's managed AWS spend, from the table the billing charges by (`FEE_BANDS`). One rate
+ * applies to the whole month, so the line drops a little where the next, lower rate begins. The grey line is what the
+ * first rate would cost all the way, for comparison.
  */
-const spend: Row[] = [
-  { name: 'acme-shop · production', mono: true, value: '$2,100' },
-  { name: 'acme-shop · staging', mono: true, value: '$600' },
-  { name: 'marketing-site · production', mono: true, value: '$300' },
-  { name: 'Not in a Stacktape stack', detail: 'Never counted', value: '$450', quiet: true }
+type Point = [number, number];
+
+const end = 30_000;
+const firstRate = FEE_BANDS[0]!.percentage;
+const lastRate = FEE_BANDS.at(-1)!.percentage;
+const fee = FEE_BANDS.flatMap(({ upToUsd, percentage }, index): Point[] => {
+  const from = index ? FEE_BANDS[index - 1]!.upToUsd : 0;
+  const to = Math.min(upToUsd, end);
+  return [
+    [from, (from * percentage) / 100],
+    [to, (to * percentage) / 100]
+  ];
+});
+const money = (value: number) => `$${value.toLocaleString('en-US')}`;
+const flat = (end * firstRate) / 100;
+const ticks = [0, 5000, 10_000, 15_000, 20_000, 25_000, 30_000].map((at) => ({ at, label: money(at) }));
+const flatLine: Point[] = [
+  [0, 0],
+  [end, flat]
 ];
-const fee: Row[] = [
-  { name: 'Rate for $3,000', detail: 'One rate on the whole month', value: '27%' },
-  { name: 'Flexible fee for March', detail: 'Charged on April 7', value: '$810', on: true }
-];
+const label = `The Flexible fee by managed AWS spend. ${money(1000)} of spend costs ${money(flexibleFeeUsd(1000))} (${firstRate}%), ${money(10_000)} costs ${money(flexibleFeeUsd(10_000))} (23%) and ${money(end)} costs ${money(flexibleFeeUsd(end))} (${lastRate}%). At ${firstRate}% all the way, ${money(end)} would cost ${money(flat)}.`;
 ---
 
-<Figure
-  label="In March the stacks Stacktape manages cost $3,000 in AWS: $2,100, $600 and $300. A further $450 of resources outside Stacktape stacks is not counted. $3,000 falls in the 27% band, and 27% applies to the whole $3,000, so the Flexible fee for March is $810, charged on April 7."
->
-  <Flow>
-    <Sheet title="Managed AWS spend" meta="March · $3,000" class="fee__spend">
-      <Rows rows={spend} />
-    </Sheet>
-    <Arrow label="× 27%" note="the band of the month’s total" />
-    <Sheet title="Flexible" meta="Billed by Stacktape" tone="on">
-      <Rows rows={fee} />
-    </Sheet>
-  </Flow>
-</Figure>
-
-<style>
-:global(.fee__spend) {
-  flex: 1.2 1 0;
-}
-</style>
+<LineChart
+  label={label}
+  title="The rate falls as your AWS spend grows"
+  meta="Flexible fee a month"
+  unit="$"
+  x={{ to: end, title: 'Managed AWS spend a month', ticks }}
+  series={[
+    { name: `If it stayed at ${firstRate}%`, points: flatLine, text: money(flat), color: 'grey', dashed: true },
+    { name: 'Flexible fee', points: fee, text: money(flexibleFeeUsd(end)) }
+  ]}
+  note="The line steps down where a lower rate begins, because that rate applies to the whole month."
+/>

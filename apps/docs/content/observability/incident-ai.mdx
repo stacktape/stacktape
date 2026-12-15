@@ -22,8 +22,6 @@ Stacktape applies AI to [incidents](/observability/incidents) in three ways, all
 | Output | Briefing on incident page and Slack card | Findings report and step log | Findings report, step log, and draft PR |
 | Changes | None | None outside the runner | Pushes `stacktape/fix-<run>`, opens one PR, deploys nothing |
 
-<IncidentAiPicture />
-
 ## Automatic briefing
 
 An Owner or Admin connects an Anthropic, OpenAI, or xAI API key from **Connect AI key** on any incident's **AI assessment** tab (or from **Configuration -> AI settings**). Once connected, Stacktape generates a briefing when an incident opens and updates it when a new signal joins, severity escalates, or the incident reopens. Briefings usually arrive within two minutes; alerts and pages never wait for them.
@@ -116,6 +114,10 @@ Click **Fix with AI** to run the same workflow, plus apply code changes, run rel
 If any requirement is missing (for example, GitLab/Bitbucket repos or missing App permissions), Stacktape shows **Fix with AI** as unavailable with the reason, or refuses the request before starting or charging anything.
 
 ### How a fix runs
+
+Stacktape gives the runner a Git token only after the agent has exited:
+
+<IncidentAiPicture />
 
 1. The runner checks out the live release's recorded commit. The agent investigates, edits files, and runs tests.
 2. After the agent exits, the runner collects all Git-tracked and untracked non-ignored changes (including binary files, up to 20 MB; nested Git directories are refused).

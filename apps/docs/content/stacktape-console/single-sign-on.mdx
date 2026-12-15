@@ -17,6 +17,23 @@ Open **Single sign-on** under **Organization settings** (`/organization-settings
 
 Members click **Sign in with SSO** on the Stacktape sign-in page and enter their work email (or launch Stacktape from their IdP tile, such as Okta). First SSO sign-in links to an existing account with that email or creates one and adds them to the organization with the [Role for new members](#4-access).
 
+<Sequence
+  label="The first SSO sign-in of a new member. 1: Maria enters maria@acme.com on the Stacktape sign-in page. 2: acme.com is a verified domain, so Stacktape sends Maria to your identity provider. 3: Maria signs in there. 4: the provider confirms who signed in. 5: Stacktape adds Maria to the organization as a Viewer, the default role for new members."
+  title="The first sign-in adds the member"
+  actors={[
+    { id: 'maria', name: 'Maria', type: 'user', detail: 'maria@acme.com' },
+    { id: 'stacktape', name: 'Stacktape', type: 'computer' },
+    { id: 'idp', name: 'Identity provider', type: 'user-auth-pool', detail: 'Okta, Entra ID, Google' }
+  ]}
+  messages={[
+    { from: 'maria', to: 'stacktape', text: 'Work email', detail: 'acme.com is verified' },
+    { from: 'stacktape', to: 'idp', text: 'Sends Maria to sign in' },
+    { from: 'maria', to: 'idp', text: 'Signs in' },
+    { from: 'idp', to: 'stacktape', text: 'Confirms who it is', tone: 'reply' },
+    { from: 'stacktape', to: 'stacktape', text: 'Adds Maria as a Viewer', detail: 'Your role for new members', tone: 'on' }
+  ]}
+/>
+
 SSO sign-in counts as two-step verification and works with [`stacktape login`](/cli/login) in the CLI.
 
 <Warning>Anyone in a verified domain whom your IdP allows into the Stacktape app automatically joins your organization—removing them only on **Members** lets them rejoin on next SSO sign-in. Remove them in your identity provider too (or use SCIM).</Warning>

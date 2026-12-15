@@ -1,26 +1,49 @@
 ---
+import { BiPlus } from 'react-icons/bi';
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Rows from './kit/Rows.astro';
-import type { Row } from './kit/types';
 
 /*
- * The Console's AWS accounts page (`/aws-accounts`) after connecting: the list's heading counts the accounts and holds
- * Connect an AWS account; each row says its status and what Stacktape may do there (`AwsAccountsPage.tsx`,
- * `accountStatusOf`: Connected with Can deploy or Read-only, Setup not finished when AWS hasn't confirmed it yet, and the
- * row's own step: Allow deploys, Finish setup).
+ * The Console's AWS accounts page (`/aws-accounts`) after connecting. Each row says its status, what Stacktape may do
+ * there and the step that is left (`AwsAccountsPage.tsx`, `accountStatusOf`: Connected with Can deploy or Read-only,
+ * Setup not finished when AWS hasn't confirmed it yet). The account IDs are AWS's documentation ones.
  */
-const accounts: Row[] = [
-  { name: 'production', detail: 'Can deploy', value: '3 projects', status: { tone: 'ok', text: 'Connected' } },
-  { name: 'client-acme', detail: 'Read-only', value: 'Allow deploys', status: { tone: 'ok', text: 'Connected' } },
-  { name: 'dev', detail: 'AWS hasn’t confirmed it yet', value: 'Finish setup', status: { tone: 'warn', text: 'Setup not finished' } }
-];
+const columns = [
+  { label: 'Account', width: 'minmax(0, 1fr)' },
+  { label: 'Status', width: 'minmax(0, 1.5fr)' },
+  { label: 'Projects', width: '5.5rem', wide: true },
+  { label: '', width: '6.5rem', wide: true, align: 'end' }
+] as const;
+const connected = { tone: 'ok', text: 'Connected' } as const;
+const rows = [
+  [{ text: 'production', strong: true, detail: '111122223333' }, { status: connected, detail: 'Can deploy' }, '3 projects', ''],
+  [
+    { text: 'client-acme', strong: true, detail: '444455556666' },
+    { status: connected, detail: 'Read-only' },
+    '1 project',
+    { text: 'Allow deploys', link: true }
+  ],
+  [
+    { text: 'dev', strong: true },
+    { status: { tone: 'warn', text: 'Setup not finished' }, wrap: true, detail: 'AWS hasn’t confirmed it yet' },
+    '',
+    { text: 'Finish setup', link: true }
+  ]
+] as const;
 ---
 
 <Figure
   label="The AWS accounts page lists three accounts. production is Connected and can deploy. client-acme is Connected read-only, with Allow deploys next to it. dev shows Setup not finished, because AWS hasn't confirmed the stack yet, with Finish setup next to it. Connect an AWS account sits above the list."
 >
-  <ConsoleWindow crumbs={['AWS accounts']} title="3 accounts" meta="+ Connect an AWS account">
-    <Rows rows={accounts} />
+  <ConsoleWindow crumbs={['AWS accounts']} open>
+    <PageHead title="AWS accounts" />
+    <Panel note="3 accounts">
+      <Button slot="actions" text="Connect an AWS account" kind="primary" icon={BiPlus} />
+      <Table columns={columns} rows={rows} />
+    </Panel>
   </ConsoleWindow>
 </Figure>

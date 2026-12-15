@@ -1,156 +1,66 @@
 ---
-import Arrow from './kit/Arrow.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { StatusRows } from './kit/console/StatusRows';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Place from './kit/Place.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import TracingPictureStep from './TracingPictureStep.astro';
 
 /*
- * Where traces go: a Node.js function gets OpenTelemetry bundled into its code, a container service gets a collector
- * sidecar (256 MB hard memory cap), and both send spans through X-Ray Transaction Search to the account's `aws/spans`
- * log group (`packages/config/src/tracing.ts`, `apps/cli/src/domain/config-manager/utils/container-tracing.ts`). The
- * Console reads them there and draws one request as a waterfall: the trace page is titled with the root span and its
- * section "Where the time went" (`TracesPage/TraceDetailPage.tsx`).
- *
- * The waterfall is drawn here (the kit's `Tracks` has no room for span names): a span's bar starts and ends at its
- * share of the request's 412 ms.
+ * One request's trace in the Console (`ui/src/pages/TracesPage/TraceDetailPage.tsx`): the entry span as the title, the
+ * row that says where the time went, as `describeLongestStep` words it, and the steps on one time scale. A bar starts
+ * and ends at its share of the request; the names are what `stepTitle` makes of the spans.
  */
+const TOTAL = 412;
+const steps = [
+  { name: 'POST /orders', from: 0, took: TOTAL },
+  { name: 'PostgreSQL SELECT orders', from: 16, took: 41, inner: true },
+  { name: 'POST api.stripe.com', detail: '/v1/payment_intents', from: 70, took: 309, inner: true, slow: true },
+  { name: 'PostgreSQL INSERT payments', from: 384, took: 20, inner: true }
+];
+const slowest = `POST api.stripe.com took the longest: 309 ms, ${Math.round((309 / TOTAL) * 100)}% of ${TOTAL} ms.`;
+const answers = [
+  { tone: 'ok', title: 'Where the time went', text: slowest, action: 'Logs for this request' }
+] as const;
 ---
 
 <Figure
-  label="The api function, with OpenTelemetry bundled in, and the worker container, with a collector sidecar, send spans through X-Ray Transaction Search to the aws/spans log group in your AWS account. The Console reads them from there and shows one request, POST /orders taking 412 ms, as a waterfall: most of the time went to the call to api.stripe.com."
+  label="One request in the Console's Traces: POST /orders on api in acme-shop production, 412 ms in 4 steps on one time scale. The page says where the time went: the call to api.stripe.com took the longest, 309 ms, 75% of the request. A SELECT took 41 ms and an INSERT 20 ms."
 >
-  <Place name="Your AWS account">
-    <Flow>
-      <Sheet>
-        <Rows
-          rows={[
-            { name: 'api', mono: true, icon: 'function', detail: 'OpenTelemetry bundled into the function' },
-            { name: 'worker', mono: true, icon: 'web-service', detail: 'Collector sidecar in the task' }
-          ]}
-        />
-      </Sheet>
-      <Arrow label="spans" note="X-Ray Transaction Search" />
-      <Sheet title="aws/spans" mono meta="CloudWatch log group" pad>
-        <p class="trace__note">Spans stay in your account. The Console reads them from here.</p>
-      </Sheet>
-    </Flow>
-  </Place>
-  <ConsoleWindow crumbs={['Traces', 'Trace']} title="POST /orders" meta="acme-shop / production · 412 ms">
-    <p class="trace__head">Where the time went</p>
-    <ol class="trace__spans">
-      <li>
-        <span class="trace__name">POST /orders</span>
-        <span class="trace__lane"><i style="left: 0%; width: 100%"></i></span>
-        <span class="trace__time">412 ms</span>
-      </li>
-      <li>
-        <span class="trace__name">SELECT orders</span>
-        <span class="trace__lane"><i style="left: 4%; width: 10%"></i></span>
-        <span class="trace__time">41 ms</span>
-      </li>
-      <li class="trace__slow">
-        <span class="trace__name">POST api.stripe.com</span>
-        <span class="trace__lane"><i style="left: 17%; width: 75%"></i></span>
-        <span class="trace__time">309 ms</span>
-      </li>
-      <li>
-        <span class="trace__name">INSERT payments</span>
-        <span class="trace__lane"><i style="left: 93%; width: 5%"></i></span>
-        <span class="trace__time">20 ms</span>
-      </li>
-    </ol>
+  <ConsoleWindow crumbs={['Traces']} open>
+    <PageHead title="POST /orders" help={false} note="api · acme-shop / production" />
+    <Panel><StatusRows rows={answers} /></Panel>
+    <Panel title="4 steps" note="412 ms total · started 14:05:07">
+      <p class="trace__scale"><span></span><i><small>0</small><small>206 ms</small><small>412 ms</small></i></p>
+      {steps.map((step) => <TracingPictureStep {...step} total={TOTAL} />)}
+    </Panel>
   </ConsoleWindow>
 </Figure>
 
 <style>
-.trace__note {
-  margin: 0;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.trace__head {
-  margin: 0;
-  padding: 0.625rem 0.75rem 0.375rem;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.trace__spans {
+/* The columns are those of `TracingPictureStep`. */
+.trace__scale {
   display: grid;
-  row-gap: 0.25rem;
-  margin: 0;
-  padding: 0 0.75rem 0.75rem;
-  list-style: none;
+  grid-template-columns: 12.5rem minmax(0, 1fr) 3.25rem;
+  column-gap: 0.875rem;
+  padding: 0.25rem 1rem;
+  border-block-end: 1px solid var(--cs-rule);
 }
 
-.trace__spans li {
-  display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr) 3.5rem;
-  align-items: center;
-  column-gap: 0.75rem;
-  margin: 0;
+.trace__scale i {
+  display: flex;
+  justify-content: space-between;
+  font-style: normal;
 }
 
-.trace__spans li::before,
-.trace__spans li::marker {
-  content: none;
-}
-
-.trace__name {
-  overflow: hidden;
-  color: var(--ig-soft);
-  font-family: var(--brand-font-mono);
+.trace__scale small {
+  color: var(--cs-muted);
   font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.trace__lane {
-  position: relative;
-  block-size: 0.875rem;
-  background: rgb(255 255 255 / 4.5%);
-}
-
-.trace__lane i {
-  position: absolute;
-  inset-block: 0;
-  min-inline-size: 2px;
-  background: rgb(255 255 255 / 30%);
-}
-
-.trace__time {
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-.trace__slow .trace__name {
-  color: var(--ig-text);
-}
-
-.trace__slow .trace__lane i {
-  background: var(--ig-teal);
-}
-
-.trace__slow .trace__time {
-  color: var(--ig-teal);
-  font-weight: 600;
-}
-
-/* A phone: the span's name goes over its bar, so the bar keeps its width. */
 @container ig (max-width: 34rem) {
-  .trace__spans li {
-    grid-template-columns: minmax(0, 1fr) 3.5rem;
-    row-gap: 0.125rem;
-  }
-
-  .trace__name {
-    grid-column: 1 / -1;
+  .trace__scale {
+    display: none;
   }
 }
 </style>
