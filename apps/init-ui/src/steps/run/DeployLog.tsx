@@ -2,6 +2,7 @@ import { Tabs } from '@stacktape/ui-react/tabs';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiCopy, BiDownArrowAlt, BiError, BiSearch, BiX } from 'react-icons/bi';
 import { clock, spokenDuration, type DeployModel, type DeployPhase, type LogEntry } from '../../deploy-model';
+import { NO_BROWSER_OFFERS } from '../../components/Field';
 import { awsTypeName } from './aws-types';
 import { StatusMark } from './DeploySteps';
 import { useNow } from './use-now';
@@ -149,6 +150,7 @@ export function DeployLog({
         <label className="r-log-search">
           <BiSearch aria-hidden size={15} />
           <input
+            {...NO_BROWSER_OFFERS}
             aria-label="Search deploy log"
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search log"

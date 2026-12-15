@@ -1,9 +1,9 @@
 import { Button } from '@stacktape/ui-react/button';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { useState } from 'react';
 import { BiLinkExternal } from 'react-icons/bi';
+import { Field } from '../../components/Field';
 import { RegionFlag, regionOptions } from '../../components/RegionPicker';
 import { groupedAccount } from '../../components/TargetFacts';
 import type { AwsSsoRequest, WizardState } from '../../session';
@@ -85,9 +85,9 @@ function StartForm({
       }}
     >
       <div className="w-keys">
-        <TextField
-          autoComplete="url"
+        <Field
           disabled={isLocked || isStarting || waiting !== undefined}
+          inputMode="url"
           label="SSO start URL"
           onChange={(event) => {
             setStartUrl(event.target.value);
@@ -97,7 +97,6 @@ function StartForm({
           placeholder="https://acme.awsapps.com/start"
           reserveMessageSpace={false}
           rootClassName={urlProblem === undefined ? '' : 'is-wrong'}
-          spellCheck={false}
           value={startUrl}
           {...(urlProblem === undefined
             ? { message: "Your company's AWS IAM Identity Center start URL. You only enter this once." }

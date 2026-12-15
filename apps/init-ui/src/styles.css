@@ -2083,6 +2083,26 @@
     height: var(--w-expand-gap, 0px);
   }
 
+  /*
+   * A secret or password in a plain text field (see Field): dots, as a password field draws them, without the password
+   * field that makes browsers offer to save it. Chrome, Safari and Firefox 114+ draw the dots; an older browser shows
+   * nothing of the value rather than the value itself.
+   */
+  .w-concealed {
+    -webkit-text-security: disc;
+  }
+
+  @supports not (-webkit-text-security: disc) {
+    .w-concealed {
+      color: transparent;
+      caret-color: var(--w-text);
+    }
+
+    .w-concealed::placeholder {
+      color: var(--w-subtle);
+    }
+  }
+
   /* The disclosure chevron: it points at what opens, and turns down once that is open. */
   .w-chevron {
     flex: none;

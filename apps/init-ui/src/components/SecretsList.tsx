@@ -1,6 +1,5 @@
 import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiHide, BiShow } from 'react-icons/bi';
 import {
@@ -17,6 +16,7 @@ import {
 } from '../secrets-model';
 import { FIELD } from '../steps/deploy/deploy-readiness';
 import { Expand } from './Expand';
+import { Field } from './Field';
 
 /** Rows that already have their value fold under one line from this many. */
 const FOLD_FROM = 4;
@@ -336,9 +336,8 @@ function SecretRow({
         </div>
       ) : (
         <div className="w-secret-form">
-          <TextField
+          <Field
             aria-label={`Value for ${entry.variable}`}
-            autoComplete="off"
             disabled={isLocked}
             id={FIELD.secret(entry.name)}
             onChange={(event) => onDraft({ value: event.target.value, origin: 'typed' })}
@@ -353,7 +352,6 @@ function SecretRow({
                   : 'Secret value'
             }
             reserveMessageSpace={false}
-            spellCheck={false}
             trailing={
               isEmpty ? undefined : isShown ? (
                 draft?.origin === 'random' ? (
@@ -370,7 +368,7 @@ function SecretRow({
                 </button>
               )
             }
-            type={isShown || isRevealed ? 'text' : 'password'}
+            isConcealed={!isShown && !isRevealed}
             value={value}
             {...(problem !== undefined
               ? { message: problem, messageTone: 'error' as const }

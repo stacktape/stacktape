@@ -9,12 +9,12 @@ import { RadioGroup } from '@stacktape/ui-react/radio-group';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Switch } from '@stacktape/ui-react/switch';
 import { Tabs } from '@stacktape/ui-react/tabs';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
+import { Field } from '../components/Field';
 import { InfoTip } from '../components/InfoTip';
 import type { CostLine, WizardState } from '../session';
 import {
@@ -250,7 +250,7 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
         save();
       }}
     >
-      <TextField
+      <Field
         aria-invalid={invalid}
         aria-label={setting.label}
         disabled={disabled}
@@ -258,7 +258,6 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
         onChange={(event) => setDraft(event.target.value)}
         placeholder="app.example.com"
         reserveMessageSpace={false}
-        spellCheck={false}
         value={draft}
       />
       <p className="rv-domain-note" data-tone={invalid ? 'error' : undefined} role={invalid ? 'alert' : undefined}>

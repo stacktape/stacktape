@@ -1,10 +1,10 @@
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { useState, type ReactNode } from 'react';
 import { FaAws } from 'react-icons/fa';
 import type { WizardAwsProfile, WizardState } from '../session';
 import { cleanStage, FIELD } from '../steps/deploy/deploy-readiness';
 import { Expand } from './Expand';
+import { Field } from './Field';
 import { InfoTip } from './InfoTip';
 import { RegionPicker } from './RegionPicker';
 import { groupedAccount } from './TargetFacts';
@@ -305,7 +305,7 @@ export function DeployTarget({
               </InfoTip>
             </span>
             <div className="w-target-control">
-              <TextField
+              <Field
                 aria-label="Stage"
                 disabled={isLocked}
                 id={FIELD.stage}
@@ -316,7 +316,6 @@ export function DeployTarget({
                 }}
                 reserveMessageSpace={false}
                 rootClassName={`w-target-stage${stageProblem === undefined ? '' : ' is-wrong'}`}
-                spellCheck={false}
                 value={stage}
                 {...(stageProblem !== undefined
                   ? { message: stageProblem, messageTone: 'error' as const }

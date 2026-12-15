@@ -4978,6 +4978,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/workspace/file-tree.spec.ts',
       'apps/init-ui/src/workspace/scan-activity.spec.ts',
       'apps/init-ui/src/components/AnimatedPrice.spec.tsx',
+      'apps/init-ui/src/components/Field.spec.tsx',
       'apps/init-ui/src/components/RegionPicker.spec.ts',
       'apps/init-ui/src/editor/config-blocks.spec.ts',
       'apps/init-ui/src/editor/config-problems.spec.ts',

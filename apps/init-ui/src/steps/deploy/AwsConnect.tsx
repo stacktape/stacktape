@@ -1,11 +1,11 @@
 import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { Button } from '@stacktape/ui-react/button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { ChoiceCard } from '../../components/ChoiceCard';
 import { Expand } from '../../components/Expand';
+import { Field } from '../../components/Field';
 import { FailureExplanationText } from '../../components/FailureExplanation';
 import type { AwsSignInAction, AwsSsoRequest, WizardState } from '../../session';
 import { awsProblemOf, keyProblems, keyRefusal, keysProfile, profileKind, type AwsProblem } from './aws-login';
@@ -488,8 +488,7 @@ function CodeForm({
         onSignIn({ code: code.trim() });
       }}
     >
-      <TextField
-        autoComplete="off"
+      <Field
         disabled={isLocked}
         label="Paste the code the AWS page shows"
         onChange={(event) => {
@@ -499,7 +498,6 @@ function CodeForm({
         }}
         reserveMessageSpace={false}
         rootClassName={shown === undefined ? '' : 'is-wrong'}
-        spellCheck={false}
         value={code}
         {...(shown === undefined ? {} : { message: shown, messageTone: 'error' as const })}
       />
@@ -572,8 +570,7 @@ function KeysForm({
       }}
     >
       <div className="w-keys">
-        <TextField
-          autoComplete="off"
+        <Field
           disabled={isLocked || isSaving}
           label="Access key ID"
           onChange={(event) => {
@@ -584,12 +581,10 @@ function KeysForm({
           placeholder="AKIA…"
           reserveMessageSpace={false}
           rootClassName={keyIdProblem === undefined ? '' : 'is-wrong'}
-          spellCheck={false}
           value={keyId}
           {...(keyIdProblem === undefined ? {} : { message: keyIdProblem, messageTone: 'error' as const })}
         />
-        <TextField
-          autoComplete="off"
+        <Field
           disabled={isLocked || isSaving}
           label="Secret access key"
           onChange={(event) => {
@@ -599,8 +594,7 @@ function KeysForm({
           }}
           reserveMessageSpace={false}
           rootClassName={secretProblem === undefined ? '' : 'is-wrong'}
-          spellCheck={false}
-          type="password"
+          isConcealed
           value={secret}
           {...(secretProblem === undefined ? {} : { message: secretProblem, messageTone: 'error' as const })}
         />

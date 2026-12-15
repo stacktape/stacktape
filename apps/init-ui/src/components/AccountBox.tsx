@@ -1,6 +1,5 @@
 import { Button } from '@stacktape/ui-react/button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { BiCheck } from 'react-icons/bi';
@@ -15,6 +14,7 @@ import {
 } from '../session';
 import { organizationLabel } from '../sign-in';
 import { useMediaQuery } from '../workspace/use-media-query';
+import { Field } from './Field';
 import { InfoTip } from './InfoTip';
 import { CLI_UNREACHABLE, SignInPanel, startSignInInNewTab } from './SignInPanel';
 import './account-box.css';
@@ -290,7 +290,7 @@ const alertOf = (text: string | undefined): ReactNode =>
     </p>
   );
 
-/** The message of a field, as `TextField` takes it. */
+/** The message of a field, as `Field` takes it. */
 const messageOf = (message: string | undefined) =>
   message === undefined ? {} : { message, messageTone: 'error' as const };
 
@@ -402,7 +402,7 @@ function EmailForm({
   };
 
   const emailProps = {
-    autoComplete: 'email',
+    inputMode: 'email',
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
       onEmail(event.target.value);
       setWasEdited(true);
@@ -410,12 +410,10 @@ function EmailForm({
     },
     readOnly: isBusy,
     reserveMessageSpace: false,
-    spellCheck: false,
-    type: 'email',
     value: email
   } as const;
   const passwordProps = {
-    autoComplete: hasAccount ? 'current-password' : 'new-password',
+    isConcealed: true,
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
       setPassword(event.target.value);
       setWasEdited(true);
@@ -423,7 +421,6 @@ function EmailForm({
     },
     readOnly: isBusy,
     reserveMessageSpace: false,
-    type: 'password',
     value: password
   } as const;
   const button = (
@@ -470,8 +467,8 @@ function EmailForm({
   if (layout === 'modal') {
     return (
       <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
-        <TextField label="Email" {...emailProps} {...messageOf(emailProblem)} />
-        <TextField
+        <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
+        <Field
           label="Password"
           {...passwordProps}
           {...(passwordProblem === undefined && !hasAccount
@@ -509,12 +506,10 @@ function EmailForm({
       <form className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
         <div className="w-account-field">
           {asksFor === 'email' ? (
-            <TextField aria-label="Email" placeholder="Email" ref={field} {...emailProps} {...described} />
+            <Field aria-label="Email" placeholder="Email" ref={field} {...emailProps} {...described} />
           ) : (
             <>
-              {/* For password managers: whose password it is. */}
-              <input autoComplete="username" hidden readOnly type="email" value={email} />
-              <TextField
+              <Field
                 aria-label={passwordLabel}
                 placeholder={passwordLabel}
                 ref={field}
@@ -544,8 +539,8 @@ function EmailForm({
   return (
     <form className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
       <div className="w-account-fields">
-        <TextField label="Email" {...emailProps} {...messageOf(emailProblem)} />
-        <TextField label="Password" {...passwordProps} {...messageOf(passwordProblem)} />
+        <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
+        <Field label="Password" {...passwordProps} {...messageOf(passwordProblem)} />
         {button}
       </div>
       {alertOf(problem ?? otherProblem)}
@@ -635,8 +630,7 @@ function CodeForm({
   const isFieldProblem = refusal !== undefined && (refusal.code === 'wrong-code' || NEEDS_NEW_CODE.has(refusal.code));
   const isModal = layout === 'modal';
   const codeField = (
-    <TextField
-      autoComplete="one-time-code"
+    <Field
       id={labelId}
       inputMode="numeric"
       {...(isModal ? { label: '6-digit code' } : {})}

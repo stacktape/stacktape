@@ -3,6 +3,7 @@ import type {
   ActionMeta,
   ClearIndicatorProps,
   ControlProps,
+  InputProps,
   MenuProps,
   MultiValueGenericProps,
   SingleValueProps,
@@ -165,6 +166,24 @@ function SelectControl<Value>(controlProps: ControlProps<SelectOption<Value>, bo
  * phone's screen). While the list is filtered, the title says by what: the field that holds the typed text sits under
  * the sheet's dimmed page. Where the list drops under its field, the field itself shows the typed text.
  */
+/**
+ * The text typed to filter the list. React-select already turns off the browser's autocomplete and spelling; this tells
+ * password managers too that it is not a login field, so none puts its icon or a saved login on it.
+ */
+function SelectInput<Value>(inputProps: InputProps<SelectOption<Value>, boolean>) {
+  return (
+    <components.Input
+      {...inputProps}
+      {...({
+        'data-1p-ignore': true,
+        'data-lpignore': 'true',
+        'data-bwignore': true,
+        'data-form-type': 'other'
+      } as object)}
+    />
+  );
+}
+
 function SelectMenu<Value>(menuProps: MenuProps<SelectOption<Value>, boolean>) {
   const { label } = useContext(SelectPresentationContext);
   const query = menuProps.selectProps.inputValue;
@@ -299,6 +318,7 @@ export function Select<Value>({
     () => ({
       ClearIndicator: SelectClearIndicator<Value>,
       Control: SelectControl<Value>,
+      Input: SelectInput<Value>,
       Menu: SelectMenu<Value>,
       MultiValueLabel: SelectMultiValueLabel<Value>,
       Option: SelectOptionComponent<Value>,

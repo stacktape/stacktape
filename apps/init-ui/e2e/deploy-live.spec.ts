@@ -207,3 +207,134 @@ test('Deploy: Secrets is open from the first frame the page shows, with no anima
     `closing heights ${heights.join(', ')}`
   ).toBe(true);
 });
+
+/**
+ * Notes, from the first moment of every load, any password field the page ever has, however briefly: a browser offers
+ * to save what was typed into one.
+ */
+const watchForPasswordFields = (page: Page) =>
+  page.addInitScript(() => {
+    const record = window as unknown as { passwordFields?: string[] };
+    record.passwordFields = [];
+    const look = () => {
+      for (const field of document.querySelectorAll('input[type="password"]')) {
+        record.passwordFields!.push(field.outerHTML.slice(0, 160));
+      }
+    };
+    new MutationObserver(look).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['type']
+    });
+  });
+
+/** No password field so far, and every field on the page asks browsers and password managers for nothing. */
+const expectNoBrowserOffers = async (page: Page, where: string) => {
+  const found = await page.evaluate(() => {
+    const record = window as unknown as { passwordFields?: string[] };
+    const fields = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].filter(
+      (field) =>
+        !(field instanceof HTMLInputElement && ['radio', 'checkbox', 'hidden'].includes(field.type)) &&
+        // The editor's own input: Monaco sets autocomplete, autocorrect and spellcheck off itself.
+        field.closest('.monaco-editor') === null &&
+        // A short list's select: read-only, nothing can be typed into it.
+        !(field.getAttribute('aria-readonly') === 'true' && field.getAttribute('inputmode') === 'none')
+    );
+    return {
+      passwords: record.passwordFields ?? [],
+      loud: fields
+        .filter(
+          (field) =>
+            field.getAttribute('autocomplete') !== 'off' ||
+            field.getAttribute('spellcheck') !== 'false' ||
+            field.getAttribute('autocorrect') !== 'off' ||
+            !['off', 'none'].includes(field.getAttribute('autocapitalize') ?? '') ||
+            !field.hasAttribute('data-1p-ignore') ||
+            field.getAttribute('data-lpignore') !== 'true' ||
+            !field.hasAttribute('data-bwignore') ||
+            field.getAttribute('data-form-type') !== 'other'
+        )
+        .map((field) => field.getAttribute('aria-label') ?? field.id ?? field.outerHTML.slice(0, 80)),
+      count: fields.length
+    };
+  });
+  expect(found.passwords, `password fields ${where}`).toEqual([]);
+  expect(found.loud, `fields that browsers may offer to fill or save ${where}`).toEqual([]);
+  return found.count;
+};
+
+test('no field in the wizard is a password field or invites the browser to save or fill it, from AWS keys to the account to Live', async ({
+  page,
+  startWizard
+}) => {
+  test.setTimeout(90_000);
+  await watchForPasswordFields(page);
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', aws: 'no-credentials' });
+  await page.goto(wizard.url);
+  await page.getByRole('button', { name: 'Analyze my project' }).click();
+  await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: / on AWS$/ })).toBeVisible({ timeout: 15_000 });
+  await expectNoBrowserOffers(page, 'on Review');
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+
+  // The company sign-in's address, typed and left.
+  await page.locator('label.stp-ui-radio', { hasText: /Through my company/ }).click();
+  await page.getByRole('textbox', { name: 'SSO start URL' }).fill('acme.awsapps.com');
+  await expectNoBrowserOffers(page, 'with the company sign-in open');
+  // An access key: its secret shows as dots, in a text field.
+  await page.locator('label.stp-ui-radio', { hasText: /With an access key/ }).click();
+  await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
+  const secretKey = page.getByRole('textbox', { name: 'Secret access key' });
+  await secretKey.fill('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
+  await expect(secretKey).toHaveAttribute('type', 'text');
+  expect(await secretKey.evaluate((field) => getComputedStyle(field).getPropertyValue('-webkit-text-security'))).toBe(
+    'disc'
+  );
+  await expectNoBrowserOffers(page, 'with an access key typed');
+  await page.getByRole('button', { name: 'Use this key' }).click();
+  await expect(page.locator('#deploy-aws')).toHaveClass(/\bis-ready\b/, { timeout: 15_000 });
+
+  // The stage, and every secret, typed.
+  await page.getByRole('textbox', { name: 'Stage' }).fill('dev');
+  const secret = page.getByRole('textbox', { name: 'Value for STRIPE_SECRET_KEY', exact: true });
+  await secret.fill('sk_test_51NxExampleExample');
+  await expect(secret).toHaveAttribute('type', 'text');
+  expect(await secret.evaluate((field) => getComputedStyle(field).getPropertyValue('-webkit-text-security'))).toBe(
+    'disc'
+  );
+  // Shown on request, it is the same field, without the dots.
+  await page.getByRole('button', { name: 'Show STRIPE_SECRET_KEY' }).click();
+  expect(await secret.evaluate((field) => getComputedStyle(field).getPropertyValue('-webkit-text-security'))).toBe(
+    'none'
+  );
+  await page.getByRole('button', { name: 'Hide STRIPE_SECRET_KEY' }).click();
+  expect(await expectNoBrowserOffers(page, 'with the secrets typed')).toBeGreaterThan(2);
+
+  // A Stacktape account: its email, its password and the emailed code.
+  await page
+    .getByRole('button', { name: /^Deploy to / })
+    .filter({ visible: true })
+    .first()
+    .click();
+  const modal = page.locator('.w-account-modal');
+  await modal.getByLabel('Email', { exact: true }).fill('ada@example.com');
+  const password = modal.getByLabel('Password');
+  await password.fill('a long enough password');
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(modal.getByLabel('Email', { exact: true })).toHaveAttribute('inputmode', 'email');
+  await expectNoBrowserOffers(page, 'with the account form filled');
+  await password.press('Enter');
+  const code = modal.getByLabel('6-digit code');
+  await expect(code).toBeVisible();
+  await expect(code).toHaveAttribute('inputmode', 'numeric');
+  await expectNoBrowserOffers(page, 'at the emailed code');
+  await code.fill('424242');
+  await code.press('Enter');
+
+  await expect(page.getByRole('heading', { name: 'Your app is live' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'View steps and log' }).click();
+  await page.getByRole('tab', { name: /^Log/ }).click();
+  await page.getByRole('searchbox', { name: 'Search deploy log' }).fill('stack');
+  await expectNoBrowserOffers(page, 'on Live with the log searched');
+});
