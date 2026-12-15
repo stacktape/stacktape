@@ -7,7 +7,7 @@
  * had to scroll as it opened.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { WizardScenario } from '../fixtures';
@@ -88,7 +88,26 @@ flow('every pair as it opens', SIGNED_OUT, async (context) => {
   /* oxlint-enable no-await-in-loop */
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `fit-${size}.json`), JSON.stringify(fit, null, 2));
+  if (!isPhone) await contactSheets(page, 1707);
 });
+
+/** One image per layout: its six pairs at the given width, two rows of three, each named. */
+const contactSheets = async (page: Page, width: number) => {
+  await page.setViewportSize({ width: 2620, height: 960 });
+  /* oxlint-disable no-await-in-loop -- one sheet after another */
+  for (const layout of LAYOUTS) {
+    const cells = FEATURES.map((features) => {
+      const name = `${layout}-${features}-${width}`;
+      const data = readFileSync(join(folder, `${name}.png`)).toString('base64');
+      return `<figure><figcaption>${layout.toUpperCase()} + ${features}</figcaption><img src="data:image/png;base64,${data}"></figure>`;
+    }).join('');
+    await page.setContent(
+      `<style>body{margin:0;padding:16px;background:#0b0e0e;color:#ddd;font:600 16px system-ui;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}figure{margin:0}figcaption{margin:0 0 6px}img{width:100%;display:block;border:1px solid #333}</style>${cells}`
+    );
+    await page.screenshot({ path: join(folder, `sheet-${layout}.png`), fullPage: true });
+  }
+  /* oxlint-enable no-await-in-loop */
+};
 
 for (const layout of LAYOUTS) {
   flow(`layout ${layout.toUpperCase()} through the form`, SIGNED_OUT, async (context) => {

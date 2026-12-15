@@ -109,4 +109,22 @@
       grid-row: 3;
     }
   }
+
+  /* A phone: the title first, then what the account gives (in words), then the form. */
+  @media (max-width: 560px) {
+    .w-account-modal.is-b .stp-ui-dialog__header {
+      grid-row: 1;
+    }
+
+    .w-modal-b-panel {
+      grid-row: 2;
+      margin: 0 calc(-1 * var(--stp-dialog-padding, 28px)) 22px;
+      padding: 20px var(--stp-dialog-padding, 28px);
+      border-top: 1px solid var(--w-line);
+    }
+
+    .w-account-modal.is-b .w-account-modal-body {
+      grid-template-rows: auto auto 1fr;
+    }
+  }
 }

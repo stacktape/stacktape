@@ -142,6 +142,15 @@
   @media (max-width: 760px) {
     .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal:has(> .stp-ui-text-field + .stp-ui-text-field) {
       display: flex;
+      align-items: stretch;
+    }
+
+    .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > :is(.w-account-ways, .w-link) {
+      margin-top: 0;
+    }
+
+    .w-account-modal:is(.is-a, .is-c) .w-account-step.is-modal > .w-link {
+      align-self: flex-start;
     }
 
     .w-modal-versions {
