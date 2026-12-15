@@ -80,6 +80,13 @@ const { lead, last } = even || !opener ? { lead: opener ?? '', last: '' } : last
     color: var(--brand-text);
   }
 
+  /* A phone: tape that opens the headline can have words under it, and its shadow must not fall on them. */
+  @container (max-width: 40rem) {
+    .cmp-head :global(.cmp-head__claim--first) {
+      margin-block-end: 0.25em;
+    }
+  }
+
   /* The narrowest phones: a long taped phrase takes two lines, as the page's headline does. */
   @container (max-width: 21.75rem) {
     .cmp-head :global(.cmp-head__claim) {
