@@ -5,7 +5,13 @@ import { tuiManager } from '@application-services/tui-manager';
 import { selectAwsCredentialProfile } from '@application-services/global-state-manager/credential-source';
 import { detectLocalAwsSelectors } from '@application-services/global-state-manager/local-aws-account';
 import { resolveRegionValue } from '@application-services/global-state-manager/invocation-target';
-import { describeRegionChoice, regionForNewConfig, runInit, type MachineRegionSource } from 'src/init/run-init';
+import {
+  describeRegionChoice,
+  isUnattended,
+  regionForNewConfig,
+  runInit,
+  type MachineRegionSource
+} from 'src/init/run-init';
 import { openBrowser } from '../_utils/browser';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { requiredSecrets } from '@stacktape/config-inference/compose/required-secrets';
@@ -75,7 +81,12 @@ export const commandInit = async () => {
 
   const outcome = await runInit({
     repositoryRoot,
-    ...(headless ? { presentation: 'terminal' as const } : {}),
+    // `--noBrowser` asks for the address, so it needs no display here: the browser may be on another computer.
+    ...(headless
+      ? { presentation: 'terminal' as const }
+      : args.noBrowser === true && !isUnattended()
+        ? { presentation: 'browser' as const }
+        : {}),
     ...(args.codingAgent === undefined ? {} : { codingAgent: args.codingAgent }),
     ...(args.configFormat === undefined ? {} : { configFormat: args.configFormat }),
     ...(args.infrastructureType === undefined ? {} : { mode: args.infrastructureType }),

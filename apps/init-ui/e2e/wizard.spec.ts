@@ -1354,6 +1354,21 @@ test('a stack that changed after the page looked is not deployed to, and a phone
   await expect(page.getByRole('button', { name: 'Update dev' })).toBeEnabled();
 });
 
+test('a check that fails after the click says so, not that the stack changed', async ({ page, startWizard }) => {
+  const wizard = await startWizard({
+    project: 'saas-starter',
+    target: 'fails-later',
+    existingSecrets: ['stripe_secret_key', 'auth_secret']
+  });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await deployButton(page).click();
+  await expect(page.locator('body')).toContainText("Couldn't check if this stack already exists in AWS.");
+  await expect(page.locator('body')).not.toContainText('the stack changed');
+});
+
 test('a deploy the CLI does not answer says so beside the button, and can be pressed again', async ({
   page,
   startWizard

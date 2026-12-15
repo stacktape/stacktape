@@ -538,6 +538,10 @@ export function DeployStep({
       setPhase('idle');
     })();
   }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy, connectsAwsAccount]);
+  // A check that failed after the click says nothing about the stack; the page shows why it failed.
+  useEffect(() => {
+    if (stackChanged && target?.status === 'unverified') setStackChanged(false);
+  }, [stackChanged, target?.status]);
   // A file that could not be written again never gets its check; the click is let go, and the page says why.
   useEffect(() => {
     if (queued === undefined) return;

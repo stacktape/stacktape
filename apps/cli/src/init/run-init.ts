@@ -245,11 +245,15 @@ export const agentOptions = (
 /** Said in both presentations, so naming the agent is never left implying that it read the code. */
 const AGENT_SKIPPED_NOTE = "The file scan found everything. Your coding agent didn't run, so no tokens were used.";
 
+/** Every CI system sets one of these, and none of them has anyone looking at a screen. */
+export const isUnattended = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.CI !== undefined || env.GITHUB_ACTIONS !== undefined || env.BUILDKITE !== undefined;
+
 /** Whether opening a browser is plausible. Honest rather than clever: if in doubt, use the terminal. */
 export const canOpenBrowser = (env: NodeJS.ProcessEnv = process.env): boolean => {
   // Asking for the terminal is `--headless`; this function only answers whether a browser is even
-  // possible here. Every CI system sets one of these, and none of them has anyone looking at a screen.
-  if (env.CI !== undefined || env.GITHUB_ACTIONS !== undefined || env.BUILDKITE !== undefined) return false;
+  // possible here.
+  if (isUnattended(env)) return false;
   // A Linux box with no display server cannot open anything. macOS and Windows always can.
   if (process.platform === 'linux' && env.DISPLAY === undefined && env.WAYLAND_DISPLAY === undefined) return false;
   return true;

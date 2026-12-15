@@ -18,7 +18,7 @@ export type WizardScenario = {
   account?: 'signed-in' | 'signed-in-connected' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced. */
   price?: boolean;
-  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';
+  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears' | 'fails-later';
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
   deploy?: 'succeed' | 'fail' | 'held';

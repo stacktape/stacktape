@@ -61,9 +61,9 @@ export type WizardFixtureScenario = {
   price?: boolean;
   /**
    * `unverified` fails the check; `held` answers once `target` arrives on stdin; `appears` is absent on the first
-   * check and there from the second, as when someone else deploys meanwhile.
+   * check and there from the second, as when someone else deploys meanwhile; `fails-later` passes only the first check.
    */
-  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';
+  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears' | 'fails-later';
   /** Why a `blocked` stack is. Defaults to a failed first deploy (`unsafe-status`, `ROLLBACK_COMPLETE`). */
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
@@ -937,7 +937,7 @@ const main = async (
       await sleep(250);
       targetChecks += 1;
       if (scenario.target === 'held') await waitFor('target');
-      if (scenario.target === 'unverified') return undefined;
+      if (scenario.target === 'unverified' || (scenario.target === 'fails-later' && targetChecks > 1)) return undefined;
       const identity = {
         schemaVersion: INIT_TARGET_SCHEMA_VERSION,
         accountId:
