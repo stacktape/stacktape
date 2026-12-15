@@ -9,7 +9,7 @@ The Stacktape Console organizes your infrastructure into three levels:
 
 Switching organizations changes the projects, AWS accounts, costs, alarms, API keys, and members you see; your personal [Account settings](/stacktape-console/account-settings) follow you across organizations.
 
-Stages keep separate application resources unless you share them explicitly (non-production stages in the same account and region usually share a VPC; see [Are stages fully isolated from each other?](/configuration/stages-and-environments#are-stages-fully-isolated-from-each-other)). Most projects share one `stacktape.ts` across all stages and vary sizing by stage name.
+Stages keep separate application resources unless you share them explicitly (non-production stages in the same account and region usually share a VPC; see [Are stages fully isolated from each other?](/configuration/stages-and-environments#are-stages-fully-isolated-from-each-other)). Most projects share one `stacktape.ts` across all stages and use `isProd` for production sizing.
 
 ## Creating projects and stages
 
