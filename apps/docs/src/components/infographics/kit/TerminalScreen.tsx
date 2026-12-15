@@ -33,7 +33,7 @@ const Lines = ({ lines }: { lines: Line[] }) =>
  * What a terminal shows: the session's lines, with the folded stretches closed. On a page (`live`) it ends in the next
  * prompt with its cursor, and takes focus so that wide tables scroll with the keyboard. See `Terminal.astro`.
  */
-export const TerminalScreen = ({ blocks, live }: Pick<Session, 'blocks'> & { live: boolean }) => (
+export const TerminalScreen = ({ blocks, commands, live }: Session & { live: boolean }) => (
   <div className="term__screen" {...(live && { tabIndex: 0, role: 'group', 'aria-label': 'Terminal' })}>
     {blocks.map(({ label, lines }, index) =>
       label ? (
@@ -49,7 +49,7 @@ export const TerminalScreen = ({ blocks, live }: Pick<Session, 'blocks'> & { liv
         <Lines lines={lines} key={index} />
       )
     )}
-    {live && (
+    {live && commands.length > 0 && (
       <p className="term__line term__next" aria-hidden="true">
         <i className="term__prompt">$</i> <i className="term__cursor" />
       </p>

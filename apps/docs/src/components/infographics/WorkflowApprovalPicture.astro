@@ -1,4 +1,5 @@
 ---
+import Button from './kit/console/Button.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
@@ -20,16 +21,13 @@ import Rows from './kit/Rows.astro';
 <Figure
   label="The run's page in the Stacktape Console: Waiting for approval at manager-approval for 2 h, with Approve and Reject buttons. A Developer, Admin or Owner can approve or reject it; without an answer within 7 days the step fails. Steps load-user and send-welcome succeeded before it."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', 'onboarding', 'Runs']} title="signup-u_1842">
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'onboarding']} title="signup-u_1842">
     <div class="approval__state">
       <p class="approval__sentence">
         <span class="approval__dot brand-round" aria-hidden="true"></span>
         <span>Waiting for approval at <code>manager-approval</code> for 2 h</span>
       </p>
-      <p class="approval__buttons">
-        <span class="approval__button approval__button--primary">Approve</span>
-        <span class="approval__button">Reject</span>
-      </p>
+      <div class="approval__buttons"><Button text="Approve" kind="primary" small /><Button text="Reject" small /></div>
       <p class="approval__next">
         A Developer, Admin or Owner can approve or reject it. Without an answer by Mon, Dec 21, 09:14, the step fails.
       </p>
@@ -53,7 +51,7 @@ import Rows from './kit/Rows.astro';
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 0.5rem 1rem;
-  padding: 0.25rem 0.75rem 0.75rem;
+  padding: 0.75rem;
 }
 
 .approval__sentence {
@@ -89,20 +87,6 @@ import Rows from './kit/Rows.astro';
   display: flex;
   gap: 0.5rem;
   margin: 0;
-}
-
-.approval__button {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.approval__button--primary {
-  border-color: var(--ig-teal);
-  background: var(--ig-teal);
-  color: #062424;
 }
 
 .approval__next {

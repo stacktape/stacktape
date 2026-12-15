@@ -1,4 +1,5 @@
 ---
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Terminal from './kit/Terminal.astro';
@@ -16,7 +17,7 @@ import Terminal from './kit/Terminal.astro';
 <Figure
   label="The Shell tab of the api web service on the staging stage, connected to task 3f9c2a1b, started 2 hours ago, in its service-container container, with a Disconnect button. The shell runs ls /app inside the running container."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'staging', 'api', 'Shell']}>
+  <ConsoleWindow crumbs={['acme-shop', 'staging', 'api']} tabs={PAGE_TABS.container} tab="Shell">
     <p class="shell__bar">
       <span><i>Task</i>3f9c2a1b · started 2 hours ago</span>
       <span><i>Container</i>service-container</span>

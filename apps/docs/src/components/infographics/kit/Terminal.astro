@@ -2,7 +2,7 @@
 import { LuTerminal } from 'react-icons/lu';
 import TerminalCopy from './TerminalCopy';
 import { TerminalScreen } from './TerminalScreen';
-import { readSession, type Line } from './terminal-session';
+import { readSession } from './terminal-session';
 import type { TerminalLine } from './types';
 
 /*
@@ -42,19 +42,16 @@ const onPage = codeBase64 !== undefined;
 const source = codeBase64 ? Buffer.from(codeBase64, 'base64').toString('utf-8') : text;
 const session = readSession(source ?? `$ ${command}`);
 
-/* A picture's own lines: each has its tone and an optional value at the line's end. */
+/* A picture's own lines, read like any output, then in the tone the picture gives them, with an optional value after. */
 const toneCss = { default: undefined, ok: undefined, run: undefined, quiet: 'term-gray', on: 'term-bold', error: 'term-red' };
 const glyphs = { ok: { text: '✓ ', css: 'term-green' }, run: { text: '⠹ ', css: 'term-cyan' } };
-const pictureLines = lines.map(({ text: content, end, tone: lineTone = 'default' }) => {
+const pictureLines = lines.flatMap(({ text: content, end, tone: lineTone = 'default' }) => {
   const glyph = lineTone === 'ok' || lineTone === 'run' ? [glyphs[lineTone]] : [];
-  const line: Line = {
-    kind: 'output',
-    spans: [...glyph, { text: content, css: toneCss[lineTone] }, ...(end ? [{ text: `  ${end}`, css: 'term-gray' }] : [])],
-    hang: 2,
-    table: false,
-    mark: false
-  };
-  return line;
+  const value = end ? [{ text: `  ${end}`, css: 'term-gray' }] : [];
+  return (readSession(content).blocks[0]?.lines ?? []).map(({ kind, spans, hang, table, mark }) => {
+    const toned = spans.map(({ text: part, css: own }) => ({ text: part, css: toneCss[lineTone] ?? own }));
+    return { kind, hang: hang || 2, table, mark, spans: [...glyph, ...toned, ...value] };
+  });
 });
 if (pictureLines.length) session.blocks.push({ lines: pictureLines });
 
@@ -69,7 +66,7 @@ const css = ['term', onPage ? 'docs-code term--page' : 'term--picture', tone ===
     {meta ? <span class="term__meta">{meta}</span> : null}
     {copied ? <span class="term__copy"><TerminalCopy label={copyLabel} /></span> : null}
   </div>
-  <TerminalScreen blocks={session.blocks} live={onPage} />
+  <TerminalScreen {...session} live={onPage} />
 </div>
 
 <style is:global>
@@ -239,6 +236,14 @@ const css = ['term', onPage ? 'docs-code term--page' : 'term--picture', tone ===
 .term-gray,
 .term-flag {
   color: var(--term-gray);
+}
+
+/* A command breaks between its words, and inside one only when it is longer than the line. */
+.term-flag,
+.term-word {
+  display: inline-block;
+  max-inline-size: 100%;
+  text-indent: 0;
 }
 
 /* A typed command looks the same here, in the docs' command boxes and in the Console. */

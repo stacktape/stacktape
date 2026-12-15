@@ -1,5 +1,6 @@
 ---
-import ConsoleTabs from './ConsoleTabs.astro';
+import Button from './kit/console/Button.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
@@ -12,21 +13,17 @@ import Rows from './kit/Rows.astro';
  * resource-tabs.ts`), the filter ("Show", "All users"), the search placeholder and the Invite user button
  * (`ui/src/pages/ProjectsPage/StageDetails/Users/UserPoolUsersView.tsx`), the user statuses and their tones
  * (`Users/users.ts`, `components/Misc/Status.tsx`: "Invited" is pending, drawn neutral).
- *
- * The kit has no form controls: the toolbar is drawn here.
  */
-const tabs = ['Overview', 'Users', 'Metrics', 'Settings', 'Outputs', 'AWS'];
 ---
 
 <Figure
   label="The Users tab of the user auth pool auth in the Stacktape Console: a Show filter set to All users, a search box to find users by the start of an email, the Invite user button, and the list of users with their status: Can sign in, Invited, Not verified."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', 'auth']}>
-    <ConsoleTabs tabs={tabs} active="Users" />
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'auth']} tabs={PAGE_TABS.userPool} tab="Users">
     <div class="users__bar">
       <span class="users__field"><span>Show</span> All users</span>
       <span class="users__field users__field--search">Find by the start of an email</span>
-      <span class="users__button">Invite user</span>
+      <Button text="Invite user" kind="primary" small />
     </div>
     <Rows
       head={['Email', 'Status']}
@@ -66,15 +63,5 @@ const tabs = ['Overview', 'Users', 'Metrics', 'Settings', 'Outputs', 'AWS'];
 .users__field--search {
   flex: 1 1 12rem;
   color: var(--ig-faint);
-}
-
-.users__button {
-  margin-inline-start: auto;
-  padding: 0.25rem 0.625rem;
-  background: var(--ig-teal);
-  color: #062424;
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
 }
 </style>

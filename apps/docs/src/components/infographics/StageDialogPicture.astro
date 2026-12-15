@@ -1,13 +1,17 @@
 ---
 import Code from './kit/Code.astro';
+import Button from './kit/console/Button.astro';
+import Dialog from './kit/console/Dialog.astro';
+import Field from './kit/console/Field.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
 
 /*
- * The Console's dialogs that change a whole stage, as they open over the stage's page. The kit has no dialog, so this
- * picture draws one: its question, what it says, and its buttons, with the confirming one in the Console's colour
- * (teal, red for a delete).
+ * The Console's dialogs that change a whole stage, as they open over the stage's page: the question, what it
+ * says, and its buttons, with the confirming one teal, or red for a delete.
  *
  * `deploy`: the stage's Deploy dialog (`ProjectOverview/DeployStageMenu.tsx`). `rollback`: Roll back to this, in the
  * stage's Activity (`StageDetails/RollbackDialog.tsx`); the new version it creates is from
@@ -18,7 +22,6 @@ type Props = { dialog: 'deploy' | 'rollback' | 'delete' };
 
 const { dialog } = Astro.props;
 const stage = dialog === 'delete' ? 'dev' : 'production';
-const where = { deploy: 'Overview', rollback: 'Activity', delete: 'Settings' }[dialog];
 const heading = { deploy: `Deploy to ${stage}?`, rollback: `Roll back ${stage}?`, delete: `Delete stage ${stage}?` }[dialog];
 const confirm = { deploy: 'Deploy', rollback: 'Roll back', delete: 'Delete stage' }[dialog];
 const labels = {
@@ -32,19 +35,18 @@ const labels = {
 ---
 
 <Figure label={labels[dialog]}>
-  <ConsoleWindow crumbs={['acme-shop', stage, where]} class="dialog__backdrop">
-    <div class="dialog">
-      <p class="dialog__heading">
-        <b>{heading}</b>
-        <span hidden={dialog !== 'deploy'}>acme-shop · from main</span>
-      </p>
+  <ConsoleWindow crumbs={['acme-shop', stage]} open>
+    <PageHead title="acme-shop" help={false} />
+    <Panel />
+    <Dialog slot="dialog" title={heading} note={dialog === 'deploy' ? 'acme-shop · from main' : undefined}>
       <div class="dialog__body" hidden={dialog !== 'deploy'}>
         <p class="dialog__fact"><span>Runs now</span><b>Add gift cards</b> <code>a1b2c3d</code></p>
         <p class="dialog__choice dialog__choice--on">
-          <i></i><b>Deploy latest commit</b><span>Fix VAT rounding <code>e4f5a6b</code></span>
+          <i class="brand-round"></i><b>Deploy latest commit</b><span>Fix VAT rounding <code>e4f5a6b</code></span>
         </p>
         <p class="dialog__choice">
-          <i></i><b>Redeploy last attempted commit</b><span>Add gift cards <code>a1b2c3d</code></span>
+          <i class="brand-round"></i><b>Redeploy last attempted commit</b><span>Add gift cards <code
+            >a1b2c3d</code></span>
         </p>
         <p class="dialog__note">
           <b>If it fails:</b> Rolls back automatically so production keeps running its current version.
@@ -84,13 +86,13 @@ const labels = {
         <p class="dialog__section">Not deleted</p>
         <p class="dialog__quiet">The secret it reads: db-password</p>
         <p class="dialog__quiet">The history of dev in Activity</p>
-        <p class="dialog__type"><span>Type <b>dev</b> to confirm</span><code>dev</code></p>
+        <Field label="Type dev to confirm" value="dev" on />
       </div>
-      <p class="dialog__buttons">
-        <span>Cancel</span>
-        <span class:list={['dialog__confirm', dialog === 'delete' && 'dialog__confirm--delete']}>{confirm}</span>
-      </p>
-    </div>
+      <Fragment slot="footer">
+        <Button text="Cancel" />
+        <Button text={confirm} kind={dialog === 'delete' ? 'danger' : 'primary'} />
+      </Fragment>
+    </Dialog>
   </ConsoleWindow>
   <p class="dialog__after" hidden={dialog !== 'rollback'}>
     The rollback deploys v000003’s stored template and artifacts as a new version, <b>v000006</b>. Nothing is rebuilt.
@@ -98,56 +100,17 @@ const labels = {
 </Figure>
 
 <style>
-/* The stage's page behind the dialog, dimmed: only the dialog is read. */
-:global(.dialog__backdrop) {
-  background: color-mix(in srgb, var(--ig-inset), transparent 30%);
-}
-
-.dialog {
-  display: grid;
-  gap: 0.75rem;
-  inline-size: min(100% - 1.5rem, 30rem);
-  margin: 1rem auto;
-  padding: 1rem;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-sheet);
-  box-shadow: var(--ig-shadow), 0 24px 48px -16px rgb(0 0 0 / 60%);
-}
-
-.dialog p {
-  margin: 0;
-}
-
-.dialog__heading {
-  display: grid;
-  gap: 0.125rem;
-}
-
-.dialog__heading b {
-  color: var(--ig-text);
-  font-family: var(--brand-font-heading);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.dialog__heading span,
 .dialog__quiet {
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
+  color: var(--cs-muted);
 }
 
 .dialog__body {
   display: grid;
-  gap: 0.5rem;
-  color: var(--ig-soft);
+  gap: 0.75rem;
+  color: var(--cs-text);
 }
 
-.dialog b {
-  color: var(--ig-text);
-  font-weight: 600;
-}
-
-.dialog code {
+.dialog__body code {
   padding: 0;
   border: 0;
   background: none;
@@ -209,44 +172,6 @@ const labels = {
   border-block-start: 1px solid var(--ig-hair);
   color: var(--ig-text);
   font-weight: 600;
-}
-
-.dialog__type {
-  display: grid;
-  gap: 0.375rem;
-  font-size: 0.75rem;
-}
-
-.dialog__type code {
-  padding: 0.3125rem 0.5rem;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-inset);
-  color: var(--ig-text);
-}
-
-.dialog__buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.dialog__buttons span {
-  padding: 0.3125rem 0.75rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.dialog__buttons .dialog__confirm {
-  border-color: var(--ig-teal);
-  background: var(--ig-teal);
-  color: var(--ig-inset);
-}
-
-.dialog__buttons .dialog__confirm--delete {
-  border-color: var(--ig-red);
-  background: var(--ig-red);
 }
 
 .dialog__after {

@@ -32,6 +32,11 @@ const rows = lines.map((line) => (typeof line === 'string' ? { text: line } : li
   line-height: 1.65;
 }
 
+/* The docs keep inline code on one line; these lines wrap. */
+.ig-code .ig-code__line > span {
+  white-space: inherit;
+}
+
 .ig-code__comment {
   color: #7d9a75;
 }

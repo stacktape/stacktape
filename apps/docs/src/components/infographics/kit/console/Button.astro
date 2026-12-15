@@ -2,10 +2,10 @@
 import type { IconType } from 'react-icons';
 import './console.css';
 
-/* A Console button. `primary` is the teal one: one per picture, the thing to press. `plain` has no surface. */
+/* A Console button. `primary` is the teal one: one per picture, the thing to press. `danger` is the red one that deletes. `plain` has no surface. */
 type Props = {
   text: string;
-  kind?: 'primary' | 'secondary' | 'plain';
+  kind?: 'primary' | 'secondary' | 'danger' | 'plain';
   icon?: IconType;
   /** The small size of buttons inside a row. */
   small?: boolean;

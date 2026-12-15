@@ -21,8 +21,10 @@ const config = [
   '        engine: {',
   '          properties: {',
   '            // other stages: keep the value your config gives them now',
-  { text: "            instanceSize: stage === 'production' ? 'db.r6g.large' : 'db.r6g.xlarge'", kind: 'on' as const },
-  '            // ...'
+  { text: "            instanceSize:", kind: 'on' as const },
+  { text: "              stage === 'production'", kind: 'on' as const },
+  { text: "                ? 'db.r6g.large'", kind: 'on' as const },
+  { text: "                : 'db.r6g.xlarge'", kind: 'on' as const }
 ];
 ---
 

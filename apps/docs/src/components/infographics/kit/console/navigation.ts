@@ -92,12 +92,28 @@ export const NAV_SECTIONS: NavSection[] = [
   }
 ];
 
-/** The page a window is on: the first of `names` the navigation knows. A project or a stage belongs to Projects. */
-export const findPage = (names: string[]): { section?: string; label: string } => {
-  for (const name of names) {
+/**
+ * The navigation's page of a window: the deepest of its breadcrumbs the navigation knows. Breadcrumbs that start with a
+ * project are a page of that project, so `acme-shop / production / Settings` is Projects and not Security's Settings.
+ */
+export const findPage = (crumbs: string[]): { section?: string; label: string } => {
+  const starts = [...NAV_TOP, ...NAV_SECTIONS, ...NAV_SECTIONS.flatMap(({ items }) => items)];
+  if (!starts.some(({ label }) => label === crumbs[0])) return { label: 'Projects' };
+  for (const name of crumbs.toReversed()) {
     if (NAV_TOP.some(({ label }) => label === name)) return { label: name };
     const section = NAV_SECTIONS.find(({ items }) => items.some(({ label }) => label === name));
     if (section) return { section: section.label, label: name };
   }
   return { label: 'Projects' };
+};
+
+/** The tabs of a stage's page and of each kind of resource's page, in the Console's order. */
+export const PAGE_TABS = {
+  stage: ['Overview', 'Activity', 'Costs', 'Configuration', 'Diagram', 'Settings'],
+  function: ['Overview', 'Invoke', 'Logs', 'Metrics', 'Environment', 'Settings', 'Outputs', 'AWS'],
+  container: ['Overview', 'Tasks', 'Logs', 'Metrics', 'Environment', 'Shell', 'Settings', 'Outputs', 'AWS'],
+  bucket: ['Overview', 'Objects', 'Metrics', 'Settings', 'Outputs', 'AWS'],
+  table: ['Overview', 'Items', 'Metrics', 'Settings', 'Outputs', 'AWS'],
+  userPool: ['Overview', 'Users', 'Metrics', 'Settings', 'Outputs', 'AWS'],
+  database: ['Overview', 'Backups', 'Queries', 'Logs', 'Metrics', 'Settings', 'Outputs', 'AWS']
 };

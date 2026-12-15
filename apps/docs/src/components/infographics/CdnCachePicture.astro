@@ -1,5 +1,4 @@
 ---
-import ConsoleTabs from './ConsoleTabs.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Rows from './kit/Rows.astro';
@@ -40,8 +39,7 @@ const clears: Row[] = [
 <Figure
   label={`The CDN tab of the ${type} resource ${name} in the Stacktape Console. The Serving panel says the CDN is up to date, lists the custom domain and the CloudFront address, and has a Clear cache button. Recent cache clears lists one clear of two paths in progress and one of everything that finished.`}
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', name]}>
-    <ConsoleTabs tabs={tabsByType[type]} active="CDN" />
+  <ConsoleWindow crumbs={['acme-shop', 'production', name]} tabs={tabsByType[type]} tab="CDN">
     <div class="cdn__page">
       <Sheet title="Serving" meta="Clear cache" class="cdn__serving">
         <p class="cdn__state">

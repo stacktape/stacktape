@@ -85,4 +85,13 @@ const { name, mono = false, detail, icon, value, status, on = false, quiet = fal
 .ig-row--quiet :is(.ig-row__name b, .ig-row__value) {
   color: var(--ig-quiet);
 }
+
+/* On a phone the value stands over the state, so the name keeps its room. */
+@container ig (max-width: 34rem) {
+  .ig-row__end {
+    flex-direction: column;
+    align-items: end;
+    gap: 0;
+  }
+}
 </style>

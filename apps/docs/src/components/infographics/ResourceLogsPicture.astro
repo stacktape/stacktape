@@ -1,5 +1,5 @@
 ---
-import ConsoleTabs from './ConsoleTabs.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
@@ -26,8 +26,13 @@ const events = [
 <Figure
   label={`The Logs tab of the api web service in the ${stage} stage of the Stacktape Console: History and Live tail, a search field and the last hour, over api's CloudWatch log events, one of them an error.`}
 >
-  <ConsoleWindow crumbs={[project, stage, 'api']}>
-    <ConsoleTabs tabs={['Overview', 'Tasks', 'Logs', 'Metrics', 'Environment']} active="Logs" />
+  <ConsoleWindow
+    crumbs={[project, stage, 'api']}
+    tabs={['Overview', 'Tasks', 'Logs', 'Metrics', 'Environment']}
+    tab="Logs"
+    tabs={PAGE_TABS.container}
+    tab="Logs"
+  >
     <div class="resource-logs__bar">
       <p class="resource-logs__modes"><b>History</b><span>Live tail</span></p>
       <p class="resource-logs__search">Search logs, e.g. "exact phrase"</p>

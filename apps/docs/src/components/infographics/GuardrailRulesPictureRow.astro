@@ -1,4 +1,6 @@
 ---
+import Button from './kit/console/Button.astro';
+
 /*
  * One rule of the Console's Guardrails page, as `GuardrailRulesPicture` draws it: the rule's title and what it checks, the
  * line naming the stacks it would stop (amber when the rule is on), the value it is set to with its stages, and the
@@ -56,10 +58,10 @@ const scopes = ['Production stages', 'Every stage'].map((text) => ({
       <span class="guard-row__choices">{scopes.map((choice) => <span class={choice.css}>{choice.text}</span>)}</span>
     </p>
     <p class="guard-row__impact guard-row__impact--wide" hidden={!editor?.impact}>{editor?.impact}</p>
-    <p class="guard-row__buttons">
-      <span>Cancel</span>
-      <span class="guard-row__primary">{editor?.button}</span>
-    </p>
+    <div class="guard-row__buttons">
+      <Button text="Cancel" small />
+      <Button text={editor?.button ?? ''} kind="primary" small />
+    </div>
   </div>
 </div>
 
@@ -177,20 +179,6 @@ const scopes = ['Production stages', 'Every stage'].map((text) => ({
   justify-content: flex-end;
   gap: 0.5rem;
   margin: 0.25rem 0 0;
-}
-
-.guard-row__buttons span {
-  padding: 0.3125rem 0.75rem;
-  border: 1px solid var(--ig-sheet-line);
-  color: var(--ig-soft);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.guard-row__buttons .guard-row__primary {
-  border-color: var(--ig-teal);
-  background: var(--ig-teal);
-  color: var(--ig-inset);
 }
 
 /* A phone: the value goes under the words, the switch stays on the right, the editor's labels over their fields. */

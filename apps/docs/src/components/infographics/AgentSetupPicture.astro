@@ -1,5 +1,6 @@
 ---
 import Arrow from './kit/Arrow.astro';
+import Button from './kit/console/Button.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Flow from './kit/Flow.astro';
@@ -24,7 +25,7 @@ import Sheet from './kit/Sheet.astro';
     <ConsoleWindow crumbs={['New project']} title="Let your coding agent do it" class="agent-setup__console">
       <div class="agent-setup__card">
         <p class="agent-setup__prompt">Set up this app with Stacktape and deploy it to my AWS account. …</p>
-        <p class="agent-setup__button">Copy prompt</p>
+        <Button text="Copy prompt" kind="primary" />
       </div>
     </ConsoleWindow>
     <Arrow label="Paste" note="in your app's folder" />
@@ -49,8 +50,9 @@ import Sheet from './kit/Sheet.astro';
 
 .agent-setup__card {
   display: grid;
-  gap: 0.625rem;
-  padding: 0 0.75rem 0.875rem;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: 0.75rem;
 }
 
 .agent-setup__card p {
@@ -63,14 +65,5 @@ import Sheet from './kit/Sheet.astro';
   background: var(--ig-inset);
   color: var(--ig-text);
   line-height: 1.45;
-}
-
-.agent-setup__button {
-  justify-self: start;
-  padding: 0.375rem 0.75rem;
-  background: var(--ig-teal);
-  color: #061010;
-  font-size: 0.75rem;
-  font-weight: 600;
 }
 </style>

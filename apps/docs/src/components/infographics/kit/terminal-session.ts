@@ -132,7 +132,7 @@ const commandSpans = (command: string): Span[] =>
     const isProgram = words.slice(0, index).every((before) => !before.trim() || /^\w+=/.test(before));
     if (/^\w+=/.test(word) && isProgram) return { text: word, css: 'term-env' };
     if (word.trim() && isProgram) return { text: word, css: 'term-program' };
-    return { text: word, css: /^--?\w/.test(word) ? 'term-flag' : undefined };
+    return { text: word, css: word.trim() ? (/^--?\w/.test(word) ? 'term-flag' : 'term-word') : undefined };
   });
 
 const plain = (spans: Span[]) => spans.map(({ text }) => text).join('');

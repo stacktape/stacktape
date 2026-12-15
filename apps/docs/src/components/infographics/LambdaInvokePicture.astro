@@ -1,5 +1,6 @@
 ---
 import Code from './kit/Code.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 import Grid from './kit/Grid.astro';
@@ -16,7 +17,7 @@ import Sheet from './kit/Sheet.astro';
 <Figure
   label="The Invoke tab of the function orders in the Console: a test GET request to /orders/42 on the left, and on the right the response with status 200, took 84 ms, billed 85 ms, memory 92 of 1024 MB and a cold start of 212 ms."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', 'orders', 'Invoke']}>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'orders']} tabs={PAGE_TABS.function} tab="Invoke">
     <Grid class="invoke__panels">
       <Sheet title="Test request" meta="Send request">
         <Code lines={['GET /orders/42']} />

@@ -15,7 +15,7 @@ import Figure from './kit/Figure.astro';
  */
 const columns = [
   { label: 'Suggested change', width: 'minmax(0, 1fr)' },
-  { label: 'Where', width: '9.75rem', wide: true },
+  { label: 'Where', width: '10.5rem', wide: true },
   { label: 'Estimated saving', width: '6.75rem', phoneWidth: '5.5rem', align: 'end' }
 ] as const;
 const rows = [
@@ -28,7 +28,7 @@ const rows = [
     ]
   },
   [
-    { text: 'Staging runs all day, but nobody used it between 20:00 and 07:00 on any of the last 14 days', strong: true, wrap: true, detail: 'Set sleep.awakeHours' },
+    { text: 'Staging runs all day, but nobody used it between 20:00 and 07:00 on any of the last 14 days', strong: true, wrap: true, detail: 'Set stackConfig.sleep' },
     { text: 'acme-shop / staging', detail: 'Whole stage' },
     { text: '$142', unit: '/month', strong: true }
   ],
@@ -38,7 +38,7 @@ const rows = [
     { text: '$61', unit: '/month', strong: true }
   ],
   [
-    { text: 'The NAT gateway moved 3 GB in 14 days', strong: true, wrap: true, detail: 'Set vpc.nat to ec2' },
+    { text: 'The NAT gateway moved 3 GB in 14 days', strong: true, wrap: true, detail: 'Set stackConfig.nat to ec2' },
     { text: 'acme-shop / production', detail: 'Whole stage' },
     { text: '$30', unit: '/month', strong: true }
   ]

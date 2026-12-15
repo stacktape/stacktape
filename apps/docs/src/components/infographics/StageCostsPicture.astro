@@ -1,5 +1,6 @@
 ---
 import Bars from './kit/Bars.astro';
+import { PAGE_TABS } from './kit/console/navigation';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
 
@@ -16,7 +17,7 @@ import Figure from './kit/Figure.astro';
 <Figure
   label="The Costs tab of the acme-shop production stage: $842.60 so far in December, $2,009.28 at that pace. The relational database mainDb is 59% of it, the api web service 25%, other AWS costs 15% and the web hosting bucket 1%."
 >
-  <ConsoleWindow crumbs={['acme-shop', 'production', 'Costs']}>
+  <ConsoleWindow crumbs={['acme-shop', 'production']} tabs={PAGE_TABS.stage} tab="Costs">
     <p class="stage-costs__total">
       <span>December so far</span>
       <b>$842.60</b>
