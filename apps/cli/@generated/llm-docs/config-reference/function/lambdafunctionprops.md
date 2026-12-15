@@ -391,7 +391,7 @@ Additional tags for this function (on top of stack-level tags). Max 50.
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `20`
 
 Max execution time in seconds. Function is killed if it exceeds this.
 

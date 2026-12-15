@@ -28759,7 +28759,7 @@
         "required": false,
         "shortDescription": "<p> Max execution time in seconds. Function is killed if it exceeds this.</p>",
         "longDescription": "<p>Maximum: 1,800 seconds (30 minutes). For longer tasks, use a <code>durable-workflow</code>, a <code>batch-job</code> or a <code>worker-service</code>.</p>",
-        "defaultValue": "10",
+        "defaultValue": "20",
         "typeInfo": {
           "kind": "primitive",
           "types": [
