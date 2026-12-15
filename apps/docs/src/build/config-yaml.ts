@@ -31,6 +31,27 @@ const loadExample = (code: string): unknown => {
   return module.exports.default;
 };
 
+/** The command's options differ between two deploys of the same stage, so no YAML value stands for one. */
+const cliArgs = new Proxy(
+  {},
+  {
+    get: (_, option) => {
+      throw new Error(`it reads the command's option \`${String(option)}\``);
+    }
+  }
+);
+
+/** Every text in the example. Whatever it compares the stage or the region with is one of them. */
+const textsOf = (code: string): string[] => {
+  const texts = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isStringLiteral(node) && !ts.isImportDeclaration(node.parent)) texts.add(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile('stacktape.ts', code, ts.ScriptTarget.ESNext, true));
+  return [...texts].filter((text) => /^[\w-]+$/.test(text));
+};
+
 const isObject = (value: unknown): value is Config =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -97,7 +118,7 @@ export const configExampleToYaml = (code: string): string => {
       projectName: 'my-app',
       command: 'deploy',
       awsProfile: 'default',
-      cliArgs: {}
+      cliArgs
     } as unknown as Parameters<typeof config>[0]);
     if (Object.keys(compiled.transforms).length || compiled.finalTransform) {
       throw new Error('it changes the generated CloudFormation with a function');
@@ -107,15 +128,20 @@ export const configExampleToYaml = (code: string): string => {
   const production = run({ stage: STAGE, region: REGION, isProd: true });
   const otherwise = run({ stage: STAGE, region: REGION, isProd: false });
 
-  // A config that reads the stage itself (`stage === 'staging'`) does something the placeholders did not show.
-  for (const stage of ['production', 'staging', 'dev', 'pr-1']) {
+  // A config that decides by the stage or the region (`stage === 'main'`) does something the placeholders did not show.
+  const texts = textsOf(code);
+  const probe = (stage: string, region: string) => {
     const isProd = stage === 'production';
     const expected = JSON.stringify(isProd ? production : otherwise)
       .replaceAll(STAGE, stage)
-      .replaceAll(REGION, 'eu-west-1');
-    if (JSON.stringify(run({ stage, region: 'eu-west-1', isProd })) !== expected) {
-      throw new Error('it decides by the name of the stage (for production or not, use `isProd`)');
-    }
+      .replaceAll(REGION, region);
+    return JSON.stringify(run({ stage, region, isProd })) === expected;
+  };
+  if (!['production', 'staging', 'dev', 'pr-1', ...texts].every((stage) => probe(stage, 'eu-west-1'))) {
+    throw new Error('it decides by the name of the stage (for production or not, use `isProd`)');
+  }
+  if (!['us-east-1', ...texts].every((region) => probe('dev', region))) {
+    throw new Error('it decides by the region');
   }
   return convertAuthoringConfigToYaml(merge(production, otherwise, '') as Config);
 };
