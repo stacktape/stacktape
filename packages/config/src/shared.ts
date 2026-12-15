@@ -124,14 +124,18 @@ export interface DevModeConfig {
 
 export interface DomainConfiguration {
   /**
-   * #### Your domain name (e.g., `mydomain.com` or `api.mydomain.com`).
+   * #### Your domain name (e.g., `mydomain.com` or `api.mydomain.com`), or a name under `stacktape-app.com`.
    *
    * ---
    *
-   * Don't include the protocol (`https://`). The domain must have a Route53 hosted zone
+   * Don't include the protocol (`https://`). Your own domain must have a Route53 hosted zone
    * in your AWS account, with your registrar's nameservers pointing to it.
    *
    * Stacktape automatically creates a DNS record and provisions a free TLS certificate.
+   *
+   * A name such as `myshop.stacktape-app.com` replaces the resource's automatic Stacktape address and needs no
+   * domain of your own. It needs the Stacktape Console, belongs to whichever stack claims it first, and can't share
+   * the list with your own domains.
    */
   domainName: string;
   /**

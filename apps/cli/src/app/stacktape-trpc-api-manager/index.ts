@@ -1,6 +1,7 @@
 import { tuiManager } from '@application-services/tui-manager';
 import { ApiKeyProtectedClient, type ApiKeyRequestExecutor } from '@stacktape-api/api-key-protected';
 import { API_KEY_SCOPE_REFUSAL_REASON } from '@stacktape/console-api/api-key-scopes';
+import { STACKTAPE_APP_NAME_REFUSAL_REASON } from '@stacktape/console-api/api-key';
 import { TRPCClientError } from '@trpc/client';
 import { CliError } from '@utils/errors';
 import { timeAsync } from '@utils/timings';
@@ -18,6 +19,24 @@ export const translateStacktapeApiError = ({ error, hasApiKey }: { error: unknow
   const errorMessage = error instanceof Error && error.message ? error.message : 'Unknown error';
   const normalizedMessage = errorMessage.toLowerCase();
 
+  // A name chosen in `customDomains` that the Console refuses is a configuration problem, explained by the Console.
+  if (errorReason === STACKTAPE_APP_NAME_REFUSAL_REASON) {
+    const problem: unknown = error instanceof TRPCClientError ? error.data?.problem : undefined;
+    return new CliError({
+      category: 'CONFIG_VALIDATION',
+      code: 'STACKTAPE_APP_NAME_REFUSED',
+      message: errorMessage,
+      hints:
+        problem === 'TAKEN_IN_ORGANIZATION'
+          ? [
+              'If you deploy this configuration to more than one stage, give each stage its own name, such as `myshop-<stage>.stacktape-app.com`.'
+            ]
+          : problem === 'TAKEN' || problem === 'RESERVED' || problem === 'BLOCKED'
+            ? ['Change the name in customDomains and deploy again.']
+            : [],
+      cause: error
+    });
+  }
   if (errorCode === 'UNAUTHORIZED' && normalizedMessage.includes('revoked')) {
     return new CliError({
       category: 'API_KEY',

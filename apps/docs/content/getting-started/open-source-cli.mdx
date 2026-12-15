@@ -42,7 +42,7 @@ The stack goes to the AWS account those credentials belong to. Resources get AWS
 | Synthetic tests | Works | CloudWatch Synthetics runs them in your AWS account |
 | Uptime checks | Needs the Console | Uptime probes run in your AWS account. The Console shows the results. |
 | Error tracking, incidents and incident AI | Needs the Console | Stacktape stores and groups the events |
-| Default `*.stacktape-app.com` domains, including the one a load balancer, a CDN in front of a load balancer, or a Convex backend without its own domain needs for HTTPS | Needs the Console | Stacktape owns that domain |
+| Default `*.stacktape-app.com` domains, including the one a load balancer, a CDN in front of a load balancer, or a Convex backend without its own domain needs for HTTPS, and [names you choose under it](/resources/networking/custom-domains#addresses-under-stacktape-appcom) | Needs the Console | Stacktape owns that domain |
 | PR preview deploys from your own CI | Works | The CI job deploys and deletes stages with your AWS credentials |
 | Console Git deployments and Stacktape-managed runners | Needs the Console | The Console receives the Git events and runs the jobs |
 | Organization-wide guardrails, security reports and the audit log | Needs the Console | They apply to, and are shared by, the whole organization |
