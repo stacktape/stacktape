@@ -54,17 +54,19 @@ export function Tabs({ children, labels: serverLabels = NO_LABELS }: { children?
   return (
     <div className="stp-doc-tabs-group">
       {labels.length > 0 && (
-        <SharedTabs
-          appearance="underline"
-          ariaLabel="Documentation section"
-          className="stp-doc-tabs"
-          id={tabsId}
-          onValueChange={setActiveIndex}
-          size="small"
-          tabs={labels.map((label, index) => ({ label, value: index, panelId: `${tabsId}-panel-${index}` }))}
-          value={activeIndex}
-          width="fill"
-        />
+        <div className="stp-doc-tabs">
+          <SharedTabs
+            appearance="segmented"
+            ariaLabel="Documentation section"
+            className="brand-tabs"
+            id={tabsId}
+            onValueChange={setActiveIndex}
+            size="small"
+            tabs={labels.map((label, index) => ({ label, value: index, panelId: `${tabsId}-panel-${index}` }))}
+            value={activeIndex}
+            width="fit"
+          />
+        </div>
       )}
       <div ref={ref} className="stp-doc-tabs-panels">
         {children}

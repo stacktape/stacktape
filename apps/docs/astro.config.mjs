@@ -14,6 +14,7 @@ import { getGitLastModified } from './src/utils/git-dates.ts';
 import { rehypeDocsLinks } from './src/utils/rehype-docs-links.ts';
 import { rehypeHeadingAnchors } from './src/utils/rehype-heading-anchors.ts';
 import { rehypeInlineCode } from './src/utils/rehype-inline-code.ts';
+import { rehypeLists } from './src/utils/rehype-lists.ts';
 import { remarkCodeToComponent } from './src/utils/remark-code-to-component.ts';
 import { remarkDocsTransforms } from './src/utils/remark-docs-transforms.ts';
 import { remarkFixJsxTemplateIndent } from './src/utils/remark-fix-jsx-template-indent.ts';
@@ -68,7 +69,7 @@ export default defineConfig({
         remarkDocsTransforms,
         remarkCodeToComponent
       ],
-      rehypePlugins: [rehypeDocsLinks, rehypeHeadingAnchors, rehypeInlineCode]
+      rehypePlugins: [rehypeLists, rehypeDocsLinks, rehypeHeadingAnchors, rehypeInlineCode]
     })
   },
   integrations: [
@@ -91,8 +92,9 @@ export default defineConfig({
     ssr: {
       // The infographics draw the Console's resource icons, which come from `aws-react-icons`. Its ESM index imports
       // files without extensions, which Node cannot load from an external package: Vite bundles it, pre-bundled
-      // through `@stacktape/ui-react` because pnpm links it only there. The website does the same.
-      noExternal: ['aws-react-icons'],
+      // through `@stacktape/ui-react` because pnpm links it only there. The website does the same. Loaded by Node,
+      // `morphicons/react` (the copy icon) would bring that package's own React, a second copy.
+      noExternal: ['aws-react-icons', 'morphicons'],
       optimizeDeps: { include: ['@stacktape/ui-react > aws-react-icons'] }
     },
     resolve: {

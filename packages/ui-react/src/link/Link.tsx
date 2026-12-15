@@ -1,17 +1,24 @@
 import type { ComponentPropsWithRef } from 'react';
 
-export type LinkTone = 'accent' | 'muted' | 'primary';
+/**
+ * `text` is the link of running text, in the Console and the docs: the text's own colour over a dotted line, solid under
+ * the pointer. Text rendered from Markdown gets the same look from `stp-ui-text-links` on its container, for every link
+ * in it without a class of its own.
+ */
+export type LinkTone = 'accent' | 'muted' | 'primary' | 'text';
 
 export const linkClassName = ({
   tone = 'accent',
-  underline = 'hover',
+  underline = tone === 'text' ? undefined : 'hover',
   className
 }: {
   tone?: LinkTone;
   underline?: 'always' | 'hover' | 'never';
   className?: string;
 } = {}) =>
-  ['stp-ui-link', `stp-ui-link--${tone}`, `stp-ui-link--underline-${underline}`, className].filter(Boolean).join(' ');
+  ['stp-ui-link', `stp-ui-link--${tone}`, underline && `stp-ui-link--underline-${underline}`, className]
+    .filter(Boolean)
+    .join(' ');
 
 export type LinkProps = ComponentPropsWithRef<'a'> & {
   tone?: LinkTone;

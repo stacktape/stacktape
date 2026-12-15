@@ -11,8 +11,9 @@ import { MobileHamburgerNavigation } from '@/components/Navigation/MobileHamburg
 import { TableOfContents } from '@/components/TableOfContents/TableOfContents';
 import CompactTableOfContents from '@/components/TableOfContents/CompactTableOfContents.astro';
 import PageHead from '@/components/PageHead.astro';
+import Pager from '@/components/Pager.astro';
 import PostHogAnalytics from '@/components/PostHogAnalytics.astro';
-import { getNavigationTrail, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
+import { getNavigationPages, getNavigationTree } from '@/components/Navigation/SidebarNavigation/navigation-data';
 import bodyFont from '@stacktape/design-tokens/brand/fonts/geist-latin.woff2?url';
 import headingFont from '@stacktape/design-tokens/brand/fonts/montserrat-latin.woff2?url';
 import monoFont from '@stacktape/design-tokens/brand/fonts/geist-mono-latin.woff2?url';
@@ -33,9 +34,13 @@ const persistSuffix = version === 'v4' ? '' : `-${version}`;
 const isHome = currentPath === '/';
 // The page's section, named as the sidebar names it, above the title. The Introduction has no such title: its hero's
 // headline is the page's one level-1 heading.
-const sectionTrail = getNavigationTrail(getNavigationTree(allDocPages, version), currentPath);
-// The table of contents lists h2 and deeper. A page without one (a gallery or an index) lends that column to its content.
-// The Introduction is a front page: its hero, claims and picture use the whole width.
+const navigationPages = getNavigationPages(getNavigationTree(allDocPages, version));
+const pageIndex = navigationPages.findIndex(({ url }) => url === (currentPath.replace(/\/$/, '') || '/'));
+const sectionTrail = navigationPages[pageIndex]?.trail ?? [];
+// The archive's guides carry their own links to the next page.
+const hasPager = version === 'v4' && pageIndex >= 0;
+// The table of contents lists h2 and deeper. A page without one, such as the Introduction, leaves that column empty, so
+// its text is as wide, and starts where it starts, on every other page.
 const hasToc = !isHome && tableOfContents.some((item) => (item.level || 1) > 1);
 // Narrower than the table of contents column, a long page lists its headings in a folded line under its title.
 const compactTocItems = hasToc ? tableOfContents.filter((item) => (item.level || 1) > 1) : [];
@@ -179,7 +184,7 @@ const siteJsonLd = isHome ? [
   <body>
     <Header client:load transition:persist="docs-header" />
 
-    <div class:list={["page-wrapper", !hasToc && "page-wrapper--wide"]}>
+    <div class="page-wrapper">
       <MobileHamburgerNavigation
         client:load
         transition:persist={`docs-mobile-nav${persistSuffix}`}
@@ -195,13 +200,15 @@ const siteJsonLd = isHome ? [
         version={version}
         showOnSm={false}
       />
-      <!-- The content sheet: a step lighter than the frame (header and sidebar), as in the Console. -->
+      <!-- The content sheet: a step lighter than the frame (header and sidebar), as in the Console. It runs to the window's
+           right edge; the frame runs to its left one. -->
       <div class="docs-sheet">
         <main id="main-content">
           <slot name="before-title" />
           {!isHome && <PageHead trail={sectionTrail} title={title} />}
           {compactTocItems.length >= 3 && <CompactTableOfContents items={compactTocItems} />}
-          <article class="mdx-content"><slot /></article>
+          <article class="mdx-content stp-ui-text-links"><slot /></article>
+          {hasPager && <Pager previous={navigationPages[pageIndex - 1]} next={navigationPages[pageIndex + 1]} />}
           <Footer />
         </main>
         {hasToc && <TableOfContents client:idle tableOfContents={tableOfContents} />}

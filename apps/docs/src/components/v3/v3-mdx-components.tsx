@@ -24,7 +24,7 @@ type CliArg = {
 };
 
 const descriptionClassName =
-  'text-[13px] leading-[1.7] [&_p]:my-[6px] [&_ul]:my-[6px] [&_ul]:pl-5 [&_li]:my-[3px] [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:font-mono [&_code]:text-[12.5px] [&_a]:text-[rgb(54_190_190)]';
+  'text-[13px] leading-[1.7] [&_p]:my-[6px] [&_ul]:my-[6px] [&_ul]:pl-5 [&_li]:my-[3px] [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:font-mono [&_code]:text-[12.5px]';
 
 const jargonEntries = jargon as Record<string, { longName?: string; description: string }>;
 const stripTags = (html: string) => html.replace(/<[^>]*>/g, '');

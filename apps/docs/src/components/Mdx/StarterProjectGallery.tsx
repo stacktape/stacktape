@@ -170,7 +170,7 @@ export function StarterProjectGallery() {
   }, [query, activeCategory]);
 
   return (
-    <div className="stp-wide mt-[24px]">
+    <div className="mt-[24px]">
       <div className="flex flex-col gap-[14px] mb-[22px]">
         <label className="stp-input-box flex items-center gap-[10px] px-[14px] h-[44px]">
           <LuSearch size={18} color={colors.quiet} className="shrink-0" />
@@ -213,10 +213,7 @@ export function StarterProjectGallery() {
       </p>
 
       {filtered.length > 0 ? (
-        <GridList
-          minItemWidth="320px"
-          className="gap-[14px] max-[870px]:![grid-template-columns:1fr_1fr] max-[650px]:block max-[650px]:w-full max-[650px]:[&>div]:mb-[14px]"
-        >
+        <GridList minItemWidth="320px" className="gap-[14px] max-[870px]:![grid-template-columns:minmax(0,1fr)]">
           {filtered.map((project) => (
             <StarterCard key={project.starterProjectId} project={project} />
           ))}

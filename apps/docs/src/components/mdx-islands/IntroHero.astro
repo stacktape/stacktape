@@ -19,7 +19,7 @@ type Props = {
 const { title, labels, lead, answer } = Astro.props;
 ---
 
-<section class="intro-hero stp-wide" aria-labelledby="intro-title">
+<section class="intro-hero" aria-labelledby="intro-title">
   <h1 id="intro-title" class="intro-hero__title">
     <span class="intro-hero__words">{title}</span>
     <span class="intro-hero__labels">
@@ -110,9 +110,8 @@ const { title, labels, lead, answer } = Astro.props;
   z-index: -1;
   grid-area: 1 / 1 / 4 / 2;
   content: '';
-  border: 1px solid var(--docs-sheet-border);
-  background: var(--docs-sheet);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+  background: var(--docs-panel);
+  box-shadow: var(--docs-panel-shadow);
 }
 
 /* Each in the one column: auto-placement would move them beside the surface rather than onto it. */
@@ -123,17 +122,20 @@ const { title, labels, lead, answer } = Astro.props;
 .intro-hero__start > :global(p:first-child) {
   grid-row: 1;
   margin: 0;
-  padding: 1.125rem var(--start-pad) 0.875rem;
+  padding: 1.125rem var(--start-pad) 0.625rem;
   color: var(--docs-soft);
   font-size: 0.9375rem;
   line-height: 1.55;
 }
 
 /* The command. Its tabs make it a component in the browser; its island wrapper takes no box, so the command is the
- * grid's item. */
+ * grid's item. The card is the panel its tabs and its well are set in. */
 .intro-hero__start :global(.docs-code) {
   grid-area: 2 / 1;
   margin: 0 var(--start-pad);
+  padding: 0;
+  background: none;
+  box-shadow: none;
 }
 
 .intro-hero__start > :global(p:not(:first-child)) {
@@ -141,8 +143,8 @@ const { title, labels, lead, answer } = Astro.props;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin: 1rem 1px 1px;
-  padding: 0.8125rem calc(var(--start-pad) - 1px);
+  margin: 1.25rem 0 0;
+  padding: 0.875rem var(--start-pad);
   border-block-start: 1px solid var(--docs-line);
   color: var(--docs-soft);
   font-size: var(--brand-type-sm);
@@ -178,22 +180,12 @@ const { title, labels, lead, answer } = Astro.props;
   padding: 0;
 }
 
-.intro-hero__start > :global(ul a) {
-  color: var(--docs-soft);
-  text-decoration-color: rgb(255 255 255 / 22%);
-}
-
-.intro-hero__start > :global(ul a:hover) {
-  color: var(--brand-text);
-  text-decoration-color: currentcolor;
-}
-
-@container (min-width: 52rem) {
+@container (min-width: 44rem) {
   .intro-hero__start > :global(ul) {
     grid-row: 3;
     align-self: center;
     justify-self: end;
-    margin-block-start: 1rem;
+    margin-block-start: 1.25rem;
     padding: 0 var(--start-pad);
   }
 }
@@ -215,15 +207,6 @@ const { title, labels, lead, answer } = Astro.props;
   .intro-hero__start {
     --start-pad: 1rem;
     margin-block-start: 1.5rem;
-  }
-
-  /* The command spans the card on a phone. */
-  .intro-hero__start :global(.docs-code) {
-    margin-inline: 1px;
-  }
-
-  .intro-hero__start :global(.stp-ui-command-line) {
-    border-inline: 0;
   }
 }
 </style>

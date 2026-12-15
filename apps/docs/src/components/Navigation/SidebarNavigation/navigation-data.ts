@@ -270,23 +270,15 @@ export const computeExpandedState = ({
   return expanded;
 };
 
-/**
- * The sidebar labels above the page at `pathname`, from its group down to its parent: `['Resources', 'Compute']` for
- * the Lambda function page. The page title area shows them as the page's section. Empty for a page outside the tree.
- */
-export const getNavigationTrail = (groups: NavGroup[], pathname: string): string[] => {
-  const target = pathname.split('?')[0].replace(/\/$/, '') || '/';
-  const find = (items: NavItem[], trail: string[]): string[] | null => {
-    for (const item of items) {
-      if (item.url === target) return trail;
-      const found = find(item.children, [...trail, item.title]);
-      if (found) return found;
-    }
-    return null;
-  };
-  for (const group of groups) {
-    const found = find(group.children, group.title ? [group.title] : []);
-    if (found) return found;
-  }
-  return [];
-};
+/** A page as the sidebar places it: the labels above it, from its group down, and the icon nearest to it. */
+export type NavPage = { url: string; title: string; trail: string[]; icon: SidebarIcon | null };
+
+const pagesOf = (items: NavItem[], trail: string[], icon: SidebarIcon | null): NavPage[] =>
+  items.flatMap((item) => [
+    ...(item.url === null ? [] : [{ url: item.url, title: item.title, trail, icon }]),
+    ...pagesOf(item.children, [...trail, item.title], item.icon ?? icon)
+  ]);
+
+/** Every page in the order the sidebar lists them: `['Resources', 'Compute']` leads to the Lambda function page. */
+export const getNavigationPages = (groups: NavGroup[]): NavPage[] =>
+  groups.flatMap((group) => pagesOf(group.children, group.title ? [group.title] : [], group.icon));

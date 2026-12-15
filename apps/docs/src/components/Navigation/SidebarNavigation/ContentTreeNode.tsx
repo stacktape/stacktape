@@ -11,7 +11,9 @@ import type { NavItem } from './navigation-data';
 // of subsection rows, matching the top-level group header style.
 const ROW_OUTER_MARGIN_X = 8;
 const CHEVRON_SIZE = 14;
-const DEPTH_STEP = 12;
+const DEPTH_STEP = 15;
+// A page inside a branch with an icon (Resources / Compute) starts where the branch's own label starts.
+const NESTED_TEXT_INSET = 17;
 
 // Static row styling lives in the `.stp-nav-row` (+ `.is-active`) class in global.css. Only the
 // per-depth left margin (dynamic) is applied inline.
@@ -40,7 +42,10 @@ function ContentTreeNodeInner({ item, depth }: { item: NavItem; depth: number })
   // items nest deeper — visually reinforces hierarchy and avoids a wall of full-width pills.
   const rowMarginLeft = ROW_OUTER_MARGIN_X + depth * DEPTH_STEP;
   const rowClassName = clsx('stp-nav-row', showActive && 'is-active');
-  const rowStyle = { margin: `1px ${ROW_OUTER_MARGIN_X}px 1px ${rowMarginLeft}px` };
+  const rowStyle = {
+    margin: `1px ${ROW_OUTER_MARGIN_X}px 1px ${rowMarginLeft}px`,
+    ...(depth > 1 && { paddingLeft: NESTED_TEXT_INSET })
+  };
 
   const labelClassName = isSubgroup ? labelSubgroup : labelLeaf;
 

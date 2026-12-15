@@ -34,6 +34,10 @@
       "types": "./dist/copy-button/CopyButton.d.ts",
       "default": "./dist/copy-button/CopyButton.js"
     },
+    "./copy-button/feedback": {
+      "types": "./dist/copy-button/copy-feedback.d.ts",
+      "default": "./dist/copy-button/copy-feedback.js"
+    },
     "./dialog": {
       "types": "./dist/dialog/Dialog.d.ts",
       "default": "./dist/dialog/Dialog.js"
@@ -128,6 +132,10 @@
       "types": "./dist/switch/Switch.d.ts",
       "default": "./dist/switch/Switch.js"
     },
+    "./steps": {
+      "types": "./dist/steps/Steps.d.ts",
+      "default": "./dist/steps/Steps.js"
+    },
     "./tabs": {
       "types": "./dist/tabs/Tabs.d.ts",
       "default": "./dist/tabs/Tabs.js"
@@ -162,6 +170,7 @@
     "aws-react-icons": "^3.3.0",
     "monaco-types": "^0.1.0",
     "monaco-yaml": "5.5.1",
+    "morphicons": "2.0.0",
     "react-icons": "^5.7.0",
     "react-select": "^5.10.2",
     "thinking-orbs": "0.2.0",

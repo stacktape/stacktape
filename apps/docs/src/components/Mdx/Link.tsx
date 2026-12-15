@@ -1,12 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { linkClassName } from '@stacktape/ui-react/link';
-import clsx from 'clsx';
 import { ensureTrailingSlash, isExternalHref } from '@/utils/seo';
 
 // Plain anchor used for any explicit <Link> in components. Internal navigation smoothness and
-// prefetch come globally from Astro's <ClientRouter />, so no router is needed here. Base styling is
-// the `.stp-mdx-link` class; callers may pass an extra `className`/`style` (the sidebar passes its
-// row class plus a per-depth margin).
+// prefetch come globally from Astro's <ClientRouter />, so no router is needed here. It is a link in running text
+// unless the caller passes a `className`: the sidebar's rows and the pager are links with a look of their own.
 export function Link({
   children,
   href,
@@ -18,7 +16,7 @@ export function Link({
   className?: string;
   style?: CSSProperties;
 }) {
-  const cls = linkClassName({ className: clsx('stp-doc-link', className) });
+  const cls = className ?? linkClassName({ tone: 'text' });
 
   return isExternalHref(href) ? (
     <a className={cls} style={style} href={href} target="_blank" rel="noopener noreferrer">

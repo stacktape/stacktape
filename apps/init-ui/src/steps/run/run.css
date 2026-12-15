@@ -132,7 +132,7 @@
 
   .r-repair li {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-columns: 26px minmax(0, 1fr);
     gap: 12px;
   }
 
@@ -249,71 +249,9 @@
     height: min(620px, 72vh);
   }
 
-  /* ── Marks ───────────────────────────────────────────────────────────────────────────────── */
-
-  .r-mark {
-    display: grid;
-    flex: none;
-    place-items: center;
-    border-radius: 50%;
-  }
-
-  .r-mark.is-normal {
-    width: 22px;
-    height: 22px;
-    background: var(--w-panel);
-    box-shadow: inset 0 0 0 1px var(--w-line-strong);
-  }
-
-  .r-mark.is-normal.is-done {
-    background: color-mix(in srgb, var(--w-ok) 16%, var(--w-panel));
-    box-shadow: none;
-    color: var(--w-ok);
-  }
-
-  .r-mark.is-normal.is-failed {
-    background: color-mix(in srgb, var(--w-error) 18%, var(--w-panel));
-    box-shadow: none;
-    color: var(--w-error);
-  }
-
-  .r-mark.is-normal.is-running {
-    background: color-mix(in srgb, var(--w-brand) 16%, var(--w-panel));
-    box-shadow: inset 0 0 0 1px var(--w-brand-line);
-  }
-
-  .r-mark.is-normal .stp-ui-spinner {
-    width: 14px;
-    height: 14px;
-  }
-
-  .r-mark.is-small {
-    width: 16px;
-    height: 16px;
-  }
-
-  .r-mark.is-small.is-done {
-    color: var(--w-ok);
-  }
-
-  .r-mark.is-small.is-removed {
+  /* A resource taken away: its check says it is done, not that it is there. */
+  .stp-ui-step-mark.is-removed {
     color: var(--w-faint);
-  }
-
-  .r-mark.is-small.is-failed {
-    color: var(--w-error);
-  }
-
-  .r-mark.is-small .stp-ui-spinner {
-    width: 14px;
-    height: 14px;
-  }
-
-  .r-mark-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--w-line-strong);
   }
 
   .r-time {
@@ -337,36 +275,24 @@
 
   /* ── Phases: a timeline, one line each, the open one with what it did ───────────────────── */
 
+  /* The shared steps (`@stacktape/ui-react/steps`). A phase's line is a button as wide as the panel, so the marks sit
+   * on its padding and the line between them starts there. */
   .r-phases {
-    margin: 0;
+    --stp-step-inset: 20px;
+    --stp-step-head-top: 9px;
+    --stp-step-line-gap: 3px;
     padding: 8px 0 14px;
-    list-style: none;
   }
 
   .r-phase {
-    position: relative;
-  }
-
-  /* The line between the marks: done stretches are tinted, what is ahead is plain. */
-  .r-phase:not(:last-child)::before {
-    position: absolute;
-    top: 30px;
-    bottom: -10px;
-    left: 30px;
-    width: 2px;
-    border-radius: 1px;
-    background: var(--w-line);
-    content: '';
-  }
-
-  .r-phase.is-done:not(:last-child)::before {
-    background: color-mix(in srgb, var(--w-ok) 38%, transparent);
+    display: block;
+    padding: 0;
   }
 
   .r-phase-head {
     position: relative;
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) auto auto 18px;
+    grid-template-columns: var(--stp-step-mark-width) minmax(0, 1fr) auto auto 18px;
     gap: 0 12px;
     align-items: center;
     width: 100%;
@@ -404,13 +330,13 @@
     white-space: nowrap;
   }
 
-  .r-phase.is-running .r-phase-label,
-  .r-phase.is-failed .r-phase-label {
+  .r-phase[data-state='running'] .r-phase-label,
+  .r-phase[data-state='failed'] .r-phase-label {
     color: var(--w-text-strong);
     font-weight: 600;
   }
 
-  .r-phase.is-pending .r-phase-label {
+  .r-phase[data-state='waiting'] .r-phase-label {
     color: var(--w-faint);
   }
 
@@ -422,14 +348,14 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .r-phase.is-running .r-phase-meta,
-  .r-phase.is-running > .r-phase-head .r-time {
+  .r-phase[data-state='running'] .r-phase-meta,
+  .r-phase[data-state='running'] > .r-phase-head .r-time {
     color: var(--w-text);
   }
 
   .r-phase-body {
     position: relative;
-    padding: 2px 20px 12px 54px;
+    padding: 2px 20px 12px 58px;
   }
 
   .r-empty {
@@ -702,7 +628,7 @@
       padding: 4px 12px;
     }
 
-    .r-res .r-mark {
+    .r-res .stp-ui-step-mark {
       grid-area: mark;
       align-self: start;
       margin-top: 2px;
@@ -1473,16 +1399,16 @@
       min-height: 44px;
     }
 
+    .r-phases {
+      --stp-step-inset: 14px;
+    }
+
     .r-phase-head {
       padding-inline: 14px;
     }
 
     .r-phase-label {
       white-space: normal;
-    }
-
-    .r-phase:not(:last-child)::before {
-      left: 24px;
     }
 
     /* The body takes the full width here, so the rail would run through it: an open phase ends its rail. */

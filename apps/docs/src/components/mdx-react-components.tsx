@@ -4,7 +4,6 @@ import { FlowDiagram, ProjectStructure } from '@/components/Mdx/DecisionTree';
 import { FeatureComparisonTable } from '@/components/Mdx/FeatureComparisonTable';
 import { ErrorCallout, Info, Tip, Warning } from '@/components/Mdx/Highlighter';
 import { MdxImage } from '@/components/Mdx/Image';
-import { PreviousNext } from '@/components/Mdx/PreviousNext';
 import { ReferenceableParams } from '@/components/Mdx/ReferenceableParams';
 import { Table } from '@/components/Mdx/Table';
 import { Tab } from '@/components/Mdx/Tabs';
@@ -24,7 +23,6 @@ import { Tab } from '@/components/Mdx/Tabs';
 const reactMdxComponents = {
   table: Table,
   img: MdxImage,
-  PreviousNext,
   ReferenceableParams,
   CliCommandsApiReference,
   ConsoleScreenshot,
