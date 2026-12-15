@@ -41,14 +41,19 @@ Save a default stage and region with [`stacktape defaults set`](/cli/defaults-co
 
 `diff` runs the same validation, packaging, and template generation as [`deploy`](/deployment-and-lifecycle/deploying-stacks), asks CloudFormation for a property-level change set, strips internal deployment-version churn, and stops without executing it.
 
-<FlowDiagram
-  steps={[
-    { title: 'Validate & prepare', description: 'Parse config, check guardrails, prepare any missing secrets and SSM parameters' },
-    { title: 'Package workloads', description: 'Bundle Lambda code and build container images (reuses cached builds)' },
-    { title: 'Resolve & generate', description: 'Resolve resources and produce the new CloudFormation template' },
-    { title: 'Upload & validate', description: 'Upload a temporary template to S3 and validate it with CloudFormation' },
-    { title: 'Create change set', description: 'Ask CloudFormation to compare old vs new template with property-level detail' },
-    { title: 'Display results', description: 'Normalize out internal churn and print meaningful resource changes' }
+<Sequence
+  label="1: the CLI validates the config and packages the code. 2: it uploads a temporary template to the stack's deployment bucket. 3: it asks CloudFormation for a change set. 4: CloudFormation answers with what would change. 5: the CLI deletes the template. The change set is never executed, so the stack stays as it is."
+  actors={[
+    { id: 'cli', name: 'stacktape diff', type: 'computer', mono: true },
+    { id: 'bucket', name: 'Deployment bucket', type: 'bucket' },
+    { id: 'cf', name: 'CloudFormation', type: 'code' }
+  ]}
+  messages={[
+    { from: 'cli', to: 'cli', text: 'Validates and packages', detail: 'As a deploy does' },
+    { from: 'cli', to: 'bucket', text: 'A temporary template' },
+    { from: 'cli', to: 'cf', text: 'Asks for a change set' },
+    { from: 'cf', to: 'cli', text: 'What would change', detail: 'The stack stays as it is', tone: 'on' },
+    { from: 'cli', to: 'bucket', text: 'Deletes the template' }
   ]}
 />
 

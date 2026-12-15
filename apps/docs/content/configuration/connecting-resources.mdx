@@ -759,13 +759,13 @@ export default defineConfig(() => {
 
 ### Shared network for non-production stages
 
-<SharedNetworkPicture />
-
 Non-production stages in an AWS account and region share one VPC (`stacktape-network`) instead of creating a VPC per stage. First deploys skip VPC setup, teams with many preview stages stay under AWS's default limit of 5 VPCs per region, and stages needing `stackConfig.nat` share one `t4g.nano` NAT (`stacktape-network-nat`, about $7.70/month total; `nat.instanceSize` does not apply on the shared NAT).
+
+<SharedNetworkPicture />
 
 The first stage to need each shared stack creates it during build (~1 minute for the network, ~3 minutes for the NAT). Every deploy prints where the stage runs and why:
 
-```text
+```terminal
 Network: shared non-production network `stacktape-network` (the stage name `pr-42` marks a non-production stage).
 Network: own VPC (the stage name `acme` does not say whether it is production). Set `stackConfig.stageType` or `stackConfig.vpc.shared` to choose.
 ```

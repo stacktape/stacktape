@@ -62,7 +62,27 @@ See the [`deploy` CLI reference](/cli/deploy) for all flags.
 
 Every deploy automatically picks either a **full deployment** through CloudFormation or a **fast deployment** that updates changed code directly. Both create a versioned release you can roll back to when workloads or infrastructure change.
 
-<CodeDeployPicture />
+<Architecture
+  label="Two ways from stacktape deploy to your stack. A full deploy sends a template to CloudFormation, which updates the api web service, the worker function and the mainDb database. A fast deploy skips CloudFormation and updates only the code of api and worker."
+  zones={[
+    { id: 'stack', kind: 'place', name: 'acme-shop-production' }
+  ]}
+  nodes={[
+    { id: 'cli', type: 'computer', name: 'stacktape deploy', mono: true },
+    { id: 'cf', type: 'code', name: 'CloudFormation', detail: 'Any change' },
+    { id: 'db', in: 'stack', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'api', in: 'stack', type: 'web-service', name: 'api', mono: true },
+    { id: 'worker', in: 'stack', type: 'function', name: 'worker', mono: true }
+  ]}
+  links={[
+    { from: 'cli', to: 'cf', label: 'Full', tone: 'quiet' },
+    { from: 'cf', to: 'db', tone: 'quiet' },
+    { from: 'cf', to: 'api', tone: 'quiet' },
+    { from: 'cf', to: 'worker', tone: 'quiet' },
+    { from: 'cli', to: 'api', label: 'Fast: code only' },
+    { from: 'cli', to: 'worker' }
+  ]}
+/>
 
 <FeatureComparisonTable
   columns={['Full deploy', 'Fast deploy']}

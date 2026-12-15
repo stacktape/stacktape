@@ -1,67 +1,33 @@
 ---
-import Arrow from './kit/Arrow.astro';
-import Code from './kit/Code.astro';
-import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import Bars from './kit/Bars.astro';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
 
 /*
- * One config, several stages: `stacktape.ts` reads the stage it deploys and sizes the database by it (the example of
- * "Stages and environments"), and each stage is its own copy of the app with its own size and cost. The preview stage
- * of a pull request sleeps when nobody uses it, so it costs least.
- *
- * The amounts are estimates from us-east-1 list prices for a web service (1 vCPU, 2 GB) and Postgres: a Multi-AZ
- * db.t4g.medium and two tasks in production, a db.t4g.micro and one task elsewhere, the preview awake about 8% of the
- * month.
+ * What each stage costs a month with the `tiers` of "Multi-tier environments" in `configuration/stages-and-environments`:
+ * the web service `app` (0.5 vCPU, 1 GB) at its `minInstances`, and the Postgres database with the 20 GB Stacktape gives
+ * it by default. A Multi-AZ database bills a second instance and a second copy of the storage.
  */
+const stage = (label: string, detail: string, tasks: number, instanceHour: number, zones: number) => {
+  const parts = [
+    fargateTaskMonth({ cpu: 0.5, memoryGb: 1 }) * tasks,
+    instanceHour * HOURS_A_MONTH * zones,
+    PRICES.postgresGp3GbMonth * 20 * zones
+  ];
+  return { label, mono: true, detail, parts, text: dollars(parts.reduce((sum, part) => sum + part, 0)) };
+};
+const bars = [
+  stage('dev', '1 task, db.t4g.micro', 1, PRICES.postgresT4gMicroHour, 1),
+  stage('staging', '1 task, db.t4g.small', 1, PRICES.postgresT4gSmallHour, 1),
+  stage('production', '2 tasks, db.t4g.medium, two zones', 2, PRICES.postgresT4gMediumHour, 2)
+];
 ---
 
-<Figure
-  label="One stacktape.ts deploys every stage. It reads the stage's name: production gets a db.t4g.medium Multi-AZ database and costs about $178 a month; staging and dev get a db.t4g.micro and cost about $52 each; the preview stage pr-142 sleeps when unused and costs about $9."
->
-  <Flow>
-    <Sheet title="stacktape.ts" mono class="stages__config">
-      <Code
-        lines={[
-          'defineConfig(({ stage }) => {',
-          '  const isProduction =',
-          "    stage === 'production';",
-          '  …',
-          '  primaryInstance: {',
-          { text: '    instanceSize: isProduction', kind: 'on' },
-          { text: "      ? 'db.t4g.medium'", kind: 'on' },
-          { text: "      : 'db.t4g.micro',", kind: 'on' },
-          { text: '    multiAz: isProduction', kind: 'on' },
-          '  }',
-          '  …',
-          '});'
-        ]}
-      />
-    </Sheet>
-    <Arrow label={'--stage <name>'} mono note="one deploy per stage" />
-    <Sheet title="acme-shop" meta="4 stages">
-      <Rows
-        head={['Stage', 'Estimated a month']}
-        rows={[
-          { name: 'production', mono: true, detail: 'db.t4g.medium, Multi-AZ · 2 tasks', value: '$178', on: true },
-          { name: 'staging', mono: true, detail: 'db.t4g.micro · 1 task', value: '$52' },
-          { name: 'dev', mono: true, detail: 'db.t4g.micro · 1 task', value: '$52' },
-          {
-            name: 'pr-142',
-            mono: true,
-            detail: 'Preview of a pull request',
-            value: '$9',
-            status: { tone: 'off', text: 'Asleep' }
-          }
-        ]}
-      />
-    </Sheet>
-  </Flow>
-</Figure>
-
-<style>
-:global(.stages__config) {
-  flex: 1.15 1 0;
-}
-</style>
+<Bars
+  label={`What each stage of this config costs a month with nobody using it: dev ${bars[0]!.text}, staging ${bars[1]!.text}, production ${bars[2]!.text}. Most of the difference is production's database, which runs in two zones.`}
+  title="What each stage costs"
+  meta="Estimate a month, at the least it runs"
+  unit="$"
+  series={['Containers', 'Database', 'Database storage']}
+  bars={bars}
+  source={`The web service at minInstances and a 20 GB database. ${PRICE_SOURCE}`}
+/>

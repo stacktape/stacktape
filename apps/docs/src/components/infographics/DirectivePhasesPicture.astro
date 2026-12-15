@@ -1,75 +1,30 @@
 ---
-import Code from './kit/Code.astro';
-import Figure from './kit/Figure.astro';
-import Grid from './kit/Grid.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
+import Sequence from './kit/Sequence.astro';
 
 /*
- * When directives resolve. Local directives (`$Stage`, `$File`, …) resolve in the CLI while it reads the config, and
- * their values are written into the CloudFormation template. Runtime directives (`$Secret`, `$ResourceParam`, …) become
- * references in the template that CloudFormation resolves in AWS during the deploy (Secrets Manager dynamic
- * references, `Fn::GetAtt`), so the secret never sits in the template and the URL can be one AWS assigns in that deploy.
- * A local directive cannot take a runtime one as an argument: `$CfFormat` composes runtime values.
- *
- * From `apps/docs/content/configuration/directives.mdx` ("Local vs runtime directives") and
- * `deployment-and-lifecycle/deploy-time-parameters.mdx` (the resolution phases).
+ * When a directive gets its value, on one deploy: `$Stage()` and `$File()` while the CLI reads the config, so the template
+ * holds the value; `$Secret()` and `$ResourceParam()` in CloudFormation, so the template holds only a reference. From
+ * `configuration/directives.mdx`, `configuration/secrets.mdx` ("How $Secret() resolution works") and `built-in-directives.ts`.
  */
 ---
 
-<Figure
-  label="A stacktape.ts uses four directives. The CLI resolves $Stage() and $File('config.json').mode while it reads the config and writes production and strict into the CloudFormation template. $Secret('db-password') and $ResourceParam('api', 'url') stay references in the template, which CloudFormation resolves in AWS during the deploy: the secret from Secrets Manager, the URL from the API that the same deploy creates."
->
-  <Sheet title="stacktape.ts" mono>
-    <Code
-      lines={[
-        'environment: {',
-        { text: '  STAGE: $Stage(),', kind: 'on' },
-        { text: "  MODE: $File('config.json').mode,", kind: 'on' },
-        "  DB_PASSWORD: $Secret('db-password'),",
-        "  API_URL: $ResourceParam('api', 'url')",
-        '}'
-      ]}
-    />
-  </Sheet>
-  <Grid>
-    <Sheet title="Local: the CLI resolves them" meta="while it reads the config">
-      <Rows
-        rows={[
-          { name: '$Stage()', mono: true, detail: 'Written into the template', value: 'production' },
-          { name: "$File('config.json').mode", mono: true, detail: 'Written into the template', value: 'strict' }
-        ]}
-      />
-    </Sheet>
-    <Sheet title="Runtime: CloudFormation resolves them" meta="in AWS, during the deploy" tone="on">
-      <Rows
-        rows={[
-          { name: "$Secret('db-password')", mono: true, detail: 'Read from Secrets Manager, never in the template', on: true },
-          { name: "$ResourceParam('api', 'url')", mono: true, detail: 'The URL AWS assigns in this deploy', on: true }
-        ]}
-      />
-    </Sheet>
-  </Grid>
-  <p class="phases__note">
-    A local directive can't take a runtime one as an argument: <code>$Format()</code> fails, <code
-    >$CfFormat()</code>{' '}
-    works.
-  </p>
-</Figure>
-
-<style>
-.phases__note {
-  margin: 0;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-
-.phases__note code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ig-soft);
-  font-family: var(--brand-font-mono);
-  font-size: 0.75rem;
-}
-</style>
+<Sequence
+  label="1: the CLI resolves $Stage() on your machine and writes its value into the template. 2: it sends CloudFormation the template, in which $Secret() and $ResourceParam() are only references. 3: CloudFormation reads the secret from Secrets Manager. 4: it creates the database mainDb. 5: it learns mainDb's address. 6: it starts api with every value filled in."
+  title="One deploy, two moments"
+  actors={[
+    { id: 'cli', name: 'CLI', type: 'computer' },
+    { id: 'cf', name: 'AWS', type: 'code' },
+    { id: 'db', name: 'mainDb', type: 'relational-database', mono: true },
+    { id: 'api', name: 'api', type: 'web-service', mono: true }
+  ]}
+  messages={[
+    { pause: 'Local directives' },
+    { from: 'cli', to: 'cli', text: '$Stage()', mono: true, detail: 'The template gets its value' },
+    { from: 'cli', to: 'cf', text: 'Template', detail: 'The other two are references' },
+    { pause: 'Runtime directives' },
+    { from: 'cf', to: 'cf', text: '$Secret()', mono: true, detail: 'Read from Secrets Manager', tone: 'on' },
+    { from: 'cf', to: 'db', text: 'Creates it' },
+    { from: 'db', to: 'cf', text: '$ResourceParam()', mono: true, detail: 'Its host, known only now', tone: 'reply' },
+    { from: 'cf', to: 'api', text: 'Starts it with every value' }
+  ]}
+/>

@@ -12,7 +12,56 @@ AWS CodeDeploy shifts traffic gradually between releases for [Lambda functions](
 - **Lambda functions**: CodeDeploy automatically rolls back to 100% on the previous version if the deploy fails (including a failed `beforeAllowTrafficFunction`), a configured rollback alarm fires, or the deploy is stopped.
 - **Container workloads**: CodeDeploy automatic rollback is disabled; use `beforeAllowTrafficFunction` to block a broken release before traffic shifts, and roll back afterward from the stage's **Activity** tab (**Roll back to this**) or with [`stacktape rollback`](/cli/rollback).
 
-<TrafficShiftPicture />
+A canary strategy waits once and then moves everything. A linear one moves a little every minute:
+
+<LineChart
+  label="The share of traffic on the new version over ten minutes. Canary10Percent5Minutes sends 10% at once and the rest after 5 minutes. Linear10PercentEvery1Minute adds 10% every minute, until all traffic is on the new version after 9 minutes."
+  title="Traffic on the new version"
+  unit="%"
+  max={100}
+  series={[
+    {
+      name: 'Canary',
+      text: '10%, then all',
+      step: true,
+      points: [
+        [0, 10],
+        [5, 100],
+        [12, 100]
+      ]
+    },
+    {
+      name: 'Linear',
+      text: '+10% a minute',
+      step: true,
+      color: 'grey',
+      points: [
+        [0, 10],
+        [1, 20],
+        [2, 30],
+        [3, 40],
+        [4, 50],
+        [5, 60],
+        [6, 70],
+        [7, 80],
+        [8, 90],
+        [9, 100],
+        [12, 100]
+      ]
+    }
+  ]}
+  x={{
+    to: 12,
+    title: 'Minutes since the deploy',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 5, label: '5' },
+      { at: 9, label: '9' },
+      { at: 12, label: '12' }
+    ]
+  }}
+  source="Canary10Percent5Minutes and Linear10PercentEvery1Minute."
+/>
 
 Use gradual deployments for production APIs where runtime-only bugs (memory leaks, connection-pool exhaustion, upstream regressions) slip past staging. Skip them in early dev where fast deploys matter more. [Worker services](/resources/compute/worker-service), [private services](/resources/compute/private-service), HTTP API Gateway containers, and Network Load Balancer containers don't support gradual deployments.
 
@@ -111,6 +160,23 @@ export default defineConfig(() => {
 // [!code focus-end]`
     }
   ]}
+/>
+
+<Sequence
+  label="1: CodeDeploy invokes smokeTest while all requests still go to the old version of api. 2: smokeTest reports that it passed. 3: CodeDeploy sends 10% of requests to the new version. Ten minutes later, 4: it sends all of them. If smokeTest fails, no request reaches the new version."
+  actors={[
+    { id: 'deploy', name: 'CodeDeploy', type: 'code' },
+    { id: 'test', name: 'smokeTest', type: 'function', mono: true },
+    { id: 'api', name: 'api', type: 'function', mono: true, detail: 'Old and new version' }
+  ]}
+  messages={[
+    { from: 'deploy', to: 'test', text: 'beforeAllowTrafficFunction', mono: true, detail: 'All requests go to the old version', tone: 'on' },
+    { from: 'test', to: 'deploy', text: 'Passed', tone: 'reply' },
+    { from: 'deploy', to: 'api', text: '10% to the new version' },
+    { pause: '10 minutes later' },
+    { from: 'deploy', to: 'api', text: 'All requests to the new version' }
+  ]}
+  note="If smokeTest fails, CodeDeploy rolls back and no request reaches the new version."
 />
 
 ## Container workload strategies

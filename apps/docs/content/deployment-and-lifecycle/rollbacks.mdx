@@ -70,6 +70,38 @@ Every deploy that changes the stack (including fast deployments) records a numbe
    - **[Release commands](/deployment-and-lifecycle/release-commands):** rollback neither runs nor reverses database migrations.
 3. **Updates the stack and bucket syncs:** patches the deployment version, updates the CloudFormation stack, and restores synced S3 bucket files from the target version's manifest.
 
+A rollback moves the code and the configuration back, but the database schema stays where the last migration left it:
+
+<Timeline
+  label="An example: v000003 runs until v000004 deploys with a migration, then v000005. Rolling back creates v000006, which runs the code and configuration of v000003. The database schema changes once, at v000004, and stays changed after the rollback."
+  title="An example rollback"
+  scale={12}
+  rows={[
+    {
+      label: 'Code and config',
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 3, text: 'v000003' },
+        { from: 3.04, to: 6, text: 'v000004', tone: 'off' },
+        { from: 6.04, to: 9, text: 'v000005', tone: 'off' },
+        { from: 9, to: 12, text: 'v000006' }
+      ]
+    },
+    {
+      label: 'Database schema',
+      type: 'relational-database',
+      spans: [
+        { from: 0, to: 3, text: 'Old schema', tone: 'off' },
+        { from: 3.04, to: 12, text: 'New schema', tone: 'off' }
+      ]
+    }
+  ]}
+  marks={[
+    { at: 9, label: 'Rollback' }
+  ]}
+  note="v000006 runs the code of v000003 against the new schema."
+/>
+
 ### Artifact retention
 
 By default, Stacktape keeps **25 previous versions** (plus the current release) in S3 and ECR. Once older artifacts are cleaned up, you can't roll back to them. Adjust the retention window with `deploymentConfig.previousVersionsToKeep`:

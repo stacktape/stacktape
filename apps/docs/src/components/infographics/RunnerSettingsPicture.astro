@@ -6,27 +6,17 @@ import Figure from './kit/Figure.astro';
 
 /*
  * A runner's Settings tab in the Console: Machine (instance size, when idle, build cache limit), GitHub Actions (the
- * switch that runs jobs on this runner and the workflow label) and Setup commands. `section` says which one the page
- * is about; the other steps back.
+ * switch that runs jobs on this runner and the workflow label) and Setup commands. Machine is what the page is about; the
+ * others step back.
  *
  * Every word is the Console's (`pages/RunnersPage/RunnersPage.tsx`: `SettingsTab`, `RUNNER_TABS`, the instance and
  * idle options).
  */
-type Props = {
-  section: 'machine' | 'github';
-};
-
-const { section } = Astro.props;
-const machine = section === 'machine';
-const labels = {
-  machine:
-    "The Console's Settings tab of acme-shop's runner. Under Machine: Instance size Automatic; When idle, Stop after 15 minutes idle; Build cache limit 200 GiB. Below are the GitHub Actions and Setup commands sections.",
-  github:
-    "The Console's Settings tab of acme-shop's runner. In the GitHub Actions section, Run jobs on this runner is on: jobs with the label below run here. The workflow label is runs-on: [self-hosted, stacktape]."
-};
 ---
 
-<Figure label={labels[section]}>
+<Figure
+  label="The Console's Settings tab of acme-shop's runner. Under Machine: Instance size Automatic; When idle, Stop after 15 minutes idle; Build cache limit 200 GiB. Below are the GitHub Actions section, with Run jobs on this runner and the workflow label runs-on: [self-hosted, stacktape], and the Setup commands section."
+>
   <ConsoleWindow
     crumbs={['Runners', 'acme-shop']}
     tabs={['Overview', 'Metrics', 'Settings', 'Terminal']}
@@ -34,7 +24,7 @@ const labels = {
     open
     cut
   >
-    <Panel title="Machine" class={machine ? undefined : 'runset__back'}>
+    <Panel title="Machine">
       <p class="cs-intro">Applies to every runner of acme-shop, in each AWS account and region it deploys to.</p>
       <Setting
         label="Instance size"
@@ -53,7 +43,7 @@ const labels = {
         <p class="cs-field__box"><span class="cs-field__text">200</span>GiB</p>
       </Setting>
     </Panel>
-    <Panel title="GitHub Actions" class={machine ? 'runset__back' : undefined}>
+    <Panel title="GitHub Actions" class="runset__back">
       <p class="cs-intro">
         Runs jobs of the connected private repository. Public repositories, forks and <code
         >pull_request_target</code>{' '}

@@ -68,7 +68,23 @@ export default defineConfig(() => {
 
 Stacktape runs the command in a one-off ECS task using the image you are about to deploy, with the service's environment variables, secrets, IAM role, and VPC access, so it reaches a private database with no bastion. The deploy waits for the task and streams its logs. If the command fails, the deploy stops and your running containers keep serving the old code.
 
-<ReleaseCommandPicture />
+<Sequence
+  label="1: the CLI starts a one-off task with the new image. 2: the task runs the migration against the database, while api keeps serving with the old code. 3: the task exits with code 0. 4: only then api gets the new code. If the command fails, the deploy stops and api keeps the old code."
+  actors={[
+    { id: 'deploy', name: 'stacktape deploy', type: 'computer', mono: true },
+    { id: 'task', name: 'One-off task', type: 'batch-job', detail: 'New image' },
+    { id: 'db', name: 'database', type: 'relational-database', mono: true },
+    { id: 'api', name: 'api', type: 'web-service', mono: true }
+  ]}
+  messages={[
+    { from: 'deploy', to: 'task', text: 'Starts it', detail: 'In your VPC' },
+    { from: 'task', to: 'db', text: 'Runs the migration', tone: 'on' },
+    { from: 'api', to: 'db', text: 'Still the old code', detail: 'Reads the new schema' },
+    { from: 'task', to: 'deploy', text: 'Exit code 0', tone: 'reply' },
+    { from: 'deploy', to: 'api', text: 'Rolls out the new code' }
+  ]}
+  note="Any other exit code stops the deploy here, and api keeps the old code."
+/>
 
 ## What your commands must allow
 

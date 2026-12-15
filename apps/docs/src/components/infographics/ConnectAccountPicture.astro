@@ -1,63 +1,65 @@
 ---
-import Arrow from './kit/Arrow.astro';
 import Button from './kit/console/Button.astro';
+import Dialog from './kit/console/Dialog.astro';
 import Field from './kit/console/Field.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
 import ConsoleWindow from './kit/ConsoleWindow.astro';
 import Figure from './kit/Figure.astro';
-import Flow from './kit/Flow.astro';
-import { Status } from './kit/console/Status';
 
 /*
- * The Quickstart's first step in the Console: on the AWS accounts page, "Connect an AWS account" asks for an account
- * name and opens AWS CloudFormation; after "Create stack" there, the same panel says the account is connected. Labels,
- * the placeholder `acme-aws`, the CLI hint and the connected text are the Console's (`ui/src/pages/AwsAccountsPage/
- * ConnectAwsAccount.tsx`); the connection stack is created in eu-west-1 (`CONNECTION_STACK_REGION` there).
- *
- * The kit has no form field or button: the field and the primary button are drawn here.
+ * The dialog "Connect an AWS account" over the Console's AWS accounts page, in the Console's words
+ * (`ui/src/pages/AwsAccountsPage/ConnectAwsAccount.tsx`, `AwsAccountsPage.tsx`). The connection stack is created in
+ * eu-west-1 (`CONNECTION_STACK_REGION` there).
  */
 ---
 
 <Figure
-  label="On the Console's AWS accounts page, Connect an AWS account asks for an account name, such as acme-aws, which the CLI uses as --aws-account acme-aws, and opens AWS CloudFormation. After you choose Create stack there, the panel shows acme-aws is connected: your projects can deploy to this account now, in any region."
+  label="The Connect an AWS account dialog on the Console's AWS accounts page. Account name is acme-aws, which the CLI uses as --aws-account acme-aws. Under How to connect: create the role in AWS, then come back here. The button at the bottom is Open AWS CloudFormation."
 >
-  <Flow>
-    <ConsoleWindow crumbs={['AWS accounts']} title="Connect an AWS account">
-      <div class="connect-account__form">
+  <ConsoleWindow crumbs={['AWS accounts']} open>
+    <PageHead title="AWS accounts" />
+    <Panel />
+    <Dialog slot="dialog" title="Connect an AWS account">
+      <div class="connect-account">
+        <p>
+          Stacktape deploys your projects into your own AWS account, through a role with administrator access that you
+          approve.
+        </p>
         <Field label="Account name" value="acme-aws" on />
-        <p class="connect-account__hint">You use it in the CLI: <code>--aws-account acme-aws</code></p>
+        <p class="connect-account__hint">
+          Pick one your team recognizes. You use it in the CLI: <code>--aws-account acme-aws</code>
+        </p>
+        <p class="connect-account__section">How to connect</p>
+        <div class="connect-account__step">
+          <i>1</i>
+          <p><b>Create the role in AWS</b></p>
+          <p>AWS CloudFormation opens in a new tab. Choose Create stack there.</p>
+        </div>
+        <div class="connect-account__step">
+          <i>2</i>
+          <p><b>Come back here</b></p>
+          <p>This dialog shows Connected when it’s done.</p>
+        </div>
+      </div>
+      <Fragment slot="footer">
+        <Button text="Cancel" />
         <Button text="Open AWS CloudFormation" kind="primary" />
-      </div>
-    </ConsoleWindow>
-    <Arrow label="Create stack" note="in AWS CloudFormation, eu-west-1" />
-    <ConsoleWindow crumbs={['AWS accounts']} title="acme-aws is connected">
-      <div class="connect-account__done">
-        <p><Status tone="ok" text="Connected" /></p>
-        <p>Your projects can deploy to this account now, in any region.</p>
-      </div>
-    </ConsoleWindow>
-  </Flow>
+      </Fragment>
+    </Dialog>
+  </ConsoleWindow>
 </Figure>
 
 <style>
-.connect-account__form,
-.connect-account__done {
+.connect-account {
   display: grid;
-  justify-items: start;
   gap: 0.75rem;
-  padding: 0.875rem;
-}
-
-.connect-account__form p,
-.connect-account__done p {
-  margin: 0;
-}
-
-.connect-account__form :global(.cs-field) {
-  inline-size: 100%;
+  color: var(--cs-text);
 }
 
 .connect-account__hint {
-  color: var(--ig-quiet);
+  margin-block-start: -0.25rem;
+  color: var(--cs-muted);
   font-size: 0.75rem;
 }
 
@@ -65,14 +67,33 @@ import { Status } from './kit/console/Status';
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ig-soft);
+  color: var(--cs-text);
   font-family: var(--brand-font-mono);
   font-size: 0.75rem;
   white-space: nowrap;
 }
 
-.connect-account__done {
-  gap: 0.5rem;
-  color: var(--ig-soft);
+.connect-account__section {
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--cs-rule);
+  color: var(--cs-strong);
+  font-weight: 600;
+}
+
+.connect-account__step {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  column-gap: 0.625rem;
+}
+
+.connect-account__step i {
+  grid-row: span 2;
+  color: var(--cs-muted);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.connect-account__step p + p {
+  color: var(--cs-muted);
 }
 </style>

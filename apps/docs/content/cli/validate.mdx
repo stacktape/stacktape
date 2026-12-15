@@ -94,7 +94,7 @@ export default defineConfig(() => {
 
 Example output for a non-production stage:
 
-```text
+```terminal
 Security posture: 1 low (stage `dev` is non-production by its name).
   [LOW] mainDatabase: Database reachable from the internet (HIGH in production)
 Also fix before production (not reported for this stage):
@@ -108,7 +108,7 @@ With `--agent`, the result's `security` object includes `stage` (`name`, `purpos
 
 A `$Secret` that does not exist yet in the region is reported as a warning, not a failure. `validate` uses a placeholder reference so the rest of the config is still checked.
 
-```text
+```terminal
 [!] Secret my-app-cache does not exist in eu-west-1 yet. It holds a generated database password: stacktape dev creates it when it starts, and stacktape deploy creates it before it deploys (in a terminal it asks first). To create it yourself, run stacktape secret set my-app-cache with a JSON value that has a `password` key.
 ```
 

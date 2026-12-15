@@ -1,25 +1,34 @@
 ---
 import Bars from './kit/Bars.astro';
+import { dollars, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
 
 /*
- * What each `stackConfig.nat` mode costs a month with 500 GB of traffic, from the table under this picture: about $7 for
- * an instance, $32 for a gateway, per zone, and $0.045 per GB through a gateway. Two zones are the default for both
- * `ha-ec2` and `gateway`. These are AWS's list prices in us-east-1 for 720 hours: a t4g.nano at $0.0042 an hour with its
- * public address at $0.005, and a NAT gateway at $0.045 an hour without its address.
+ * What each `stackConfig.nat` mode costs a month with 500 GB of traffic. Two zones are the default for both `ha-ec2` and
+ * `gateway`. Every NAT has one public address, and an instance a `t4g.nano` with no charge for traffic.
  */
 const gigabytes = 500;
+const instance = (PRICES.natInstanceNanoHour + PRICES.publicIpHour) * HOURS_A_MONTH;
+const gateway = (PRICES.natGatewayHour + PRICES.publicIpHour) * HOURS_A_MONTH;
+const bar = (label: string, detail: string, parts: number[]) => ({
+  label,
+  mono: true,
+  detail,
+  parts,
+  text: dollars(parts.reduce((sum, part) => sum + part, 0))
+});
+const bars = [
+  bar('ec2', 'One zone', [instance, 0]),
+  bar('ha-ec2', 'Two zones', [2 * instance, 0]),
+  bar('gateway', 'Two zones', [2 * gateway, gigabytes * PRICES.natGatewayGb])
+];
 ---
 
 <Bars
-  label="What a NAT costs a month with 500 GB of traffic: about $7 for ec2 in one zone, $14 for ha-ec2 in two zones, and $87 for gateway in two zones, of which $23 is for the traffic."
+  label={`What a NAT costs a month with ${gigabytes} GB of traffic: ${bars[0]!.text} for ec2 in one zone, ${bars[1]!.text} for ha-ec2 in two zones, and ${bars[2]!.text} for gateway in two zones, of which ${dollars(gigabytes * PRICES.natGatewayGb)} is for the traffic.`}
   title="What the NAT costs a month"
   meta={`With ${gigabytes} GB of traffic`}
   unit="$"
   series={['The NAT itself', 'Traffic through it']}
-  bars={[
-    { label: 'ec2', mono: true, detail: 'One zone', parts: [7, 0], text: '~$7' },
-    { label: 'ha-ec2', mono: true, detail: 'Two zones', parts: [14, 0], text: '~$14' },
-    { label: 'gateway', mono: true, detail: 'Two zones', parts: [64, gigabytes * 0.045], text: '~$87' }
-  ]}
-  source="AWS list prices in us-east-1. Each gateway also has a public address, about $4 a month."
+  bars={bars}
+  source={`With one public address per zone. ${PRICE_SOURCE}`}
 />

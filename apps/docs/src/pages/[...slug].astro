@@ -4,7 +4,6 @@ import { getCollection, render } from 'astro:content';
 import AccessScopePicture from '@/components/infographics/AccessScopePicture.astro';
 import AgentCoreGatewayPicture from '@/components/infographics/AgentCoreGatewayPicture.astro';
 import AgentCoreRuntimePicture from '@/components/infographics/AgentCoreRuntimePicture.astro';
-import AgentSetupPicture from '@/components/infographics/AgentSetupPicture.astro';
 import AlarmRoutesPicture from '@/components/infographics/AlarmRoutesPicture.astro';
 import AlarmsListPicture from '@/components/infographics/AlarmsListPicture.astro';
 import AlarmTriggerPicture from '@/components/infographics/AlarmTriggerPicture.astro';
@@ -19,12 +18,10 @@ import AwsSpendPicture from '@/components/infographics/AwsSpendPicture.astro';
 import BastionTunnelPicture from '@/components/infographics/BastionTunnelPicture.astro';
 import BatchJobRunPicture from '@/components/infographics/BatchJobRunPicture.astro';
 import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.astro';
-import BranchStagesPicture from '@/components/infographics/BranchStagesPicture.astro';
 import BucketObjectsPicture from '@/components/infographics/BucketObjectsPicture.astro';
 import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
 import CdnCachePicture from '@/components/infographics/CdnCachePicture.astro';
 import ChannelRulesPicture from '@/components/infographics/ChannelRulesPicture.astro';
-import CodeDeployPicture from '@/components/infographics/CodeDeployPicture.astro';
 import CodeSwapPicture from '@/components/infographics/CodeSwapPicture.astro';
 import CodeSwapSpeedPicture from '@/components/infographics/CodeSwapSpeedPicture.astro';
 import ComputeChoicePicture from '@/components/infographics/ComputeChoicePicture.astro';
@@ -37,14 +34,11 @@ import ContainerShellPicture from '@/components/infographics/ContainerShellPictu
 import ConvexStackPicture from '@/components/infographics/ConvexStackPicture.astro';
 import CostControlsPicture from '@/components/infographics/CostControlsPicture.astro';
 import CronFieldsPicture from '@/components/infographics/CronFieldsPicture.astro';
-import CustomCiPicture from '@/components/infographics/CustomCiPicture.astro';
 import CustomResourcePicture from '@/components/infographics/CustomResourcePicture.astro';
 import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
 import DatabaseFailoverPicture from '@/components/infographics/DatabaseFailoverPicture.astro';
 import DatabaseResizePicture from '@/components/infographics/DatabaseResizePicture.astro';
-import DeployLifecyclePicture from '@/components/infographics/DeployLifecyclePicture.astro';
 import DeploymentScriptPicture from '@/components/infographics/DeploymentScriptPicture.astro';
-import DeployPathsPicture from '@/components/infographics/DeployPathsPicture.astro';
 import DevAgentPicture from '@/components/infographics/DevAgentPicture.astro';
 import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
 import DiffPicture from '@/components/infographics/DiffPicture.astro';
@@ -59,14 +53,12 @@ import DynamoKeysPicture from '@/components/infographics/DynamoKeysPicture.astro
 import EdgeHooksPicture from '@/components/infographics/EdgeHooksPicture.astro';
 import EfsSharedPicture from '@/components/infographics/EfsSharedPicture.astro';
 import ErrorPipelinePicture from '@/components/infographics/ErrorPipelinePicture.astro';
-import EscapeHatchesPicture from '@/components/infographics/EscapeHatchesPicture.astro';
 import FastDeploySpeedPicture from '@/components/infographics/FastDeploySpeedPicture.astro';
 import FlexibleFeePicture from '@/components/infographics/FlexibleFeePicture.astro';
 import GatewayRoutesPicture from '@/components/infographics/GatewayRoutesPicture.astro';
 import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
 import GuardrailCheckPicture from '@/components/infographics/GuardrailCheckPicture.astro';
 import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
-import GuardrailsPicture from '@/components/infographics/GuardrailsPicture.astro';
 import HostingBucketPicture from '@/components/infographics/HostingBucketPicture.astro';
 import HttpRoutingPicture from '@/components/infographics/HttpRoutingPicture.astro';
 import IncidentAiPicture from '@/components/infographics/IncidentAiPicture.astro';
@@ -86,27 +78,25 @@ import LogsPicture from '@/components/infographics/LogsPicture.astro';
 import McpConfirmPicture from '@/components/infographics/McpConfirmPicture.astro';
 import McpToolsPicture from '@/components/infographics/McpToolsPicture.astro';
 import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
-import MultiRegionPicture from '@/components/infographics/MultiRegionPicture.astro';
 import NatCostPicture from '@/components/infographics/NatCostPicture.astro';
 import NewChannelPicture from '@/components/infographics/NewChannelPicture.astro';
 import NoAccountPicture from '@/components/infographics/NoAccountPicture.astro';
 import OrgHierarchyPicture from '@/components/infographics/OrgHierarchyPicture.astro';
 import PackagingFlowPicture from '@/components/infographics/PackagingFlowPicture.astro';
 import PackagingMapPicture from '@/components/infographics/PackagingMapPicture.astro';
-import PreviewsPicture from '@/components/infographics/PreviewsPicture.astro';
 import PrivateServiceRoutingPicture from '@/components/infographics/PrivateServiceRoutingPicture.astro';
 import ProvidersConsolePicture from '@/components/infographics/ProvidersConsolePicture.astro';
 import PublicUrlModesPicture from '@/components/infographics/PublicUrlModesPicture.astro';
 import RdsEnginesPicture from '@/components/infographics/RdsEnginesPicture.astro';
-import ReleaseCommandPicture from '@/components/infographics/ReleaseCommandPicture.astro';
 import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
-import RunnerPicture from '@/components/infographics/RunnerPicture.astro';
+import RunnerCostPicture from '@/components/infographics/RunnerCostPicture.astro';
 import RunnerSettingsPicture from '@/components/infographics/RunnerSettingsPicture.astro';
 import S3LifecyclePicture from '@/components/infographics/S3LifecyclePicture.astro';
 import S3TriggerLoopPicture from '@/components/infographics/S3TriggerLoopPicture.astro';
 import SavingsApplyPicture from '@/components/infographics/SavingsApplyPicture.astro';
 import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
 import SlackCardPicture from '@/components/infographics/SlackCardPicture.astro';
+import SecretsPicture from '@/components/infographics/SecretsPicture.astro';
 import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
 import SendEventPicture from '@/components/infographics/SendEventPicture.astro';
 import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
@@ -131,12 +121,12 @@ import StageStacksPicture from '@/components/infographics/StageStacksPicture.ast
 import StagesPicture from '@/components/infographics/StagesPicture.astro';
 import StageTabPicture from '@/components/infographics/StageTabPicture.astro';
 import StateMachinePicture from '@/components/infographics/StateMachinePicture.astro';
+import SwapMemoryPicture from '@/components/infographics/SwapMemoryPicture.astro';
 import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
 import TaskContainersPicture from '@/components/infographics/TaskContainersPicture.astro';
 import TemplateMergePicture from '@/components/infographics/TemplateMergePicture.astro';
 import TopicFanOutPicture from '@/components/infographics/TopicFanOutPicture.astro';
 import TracingPicture from '@/components/infographics/TracingPicture.astro';
-import TrafficShiftPicture from '@/components/infographics/TrafficShiftPicture.astro';
 import TriggerDeliveryPicture from '@/components/infographics/TriggerDeliveryPicture.astro';
 import UptimeRegionsPicture from '@/components/infographics/UptimeRegionsPicture.astro';
 import VpcPicture from '@/components/infographics/VpcPicture.astro';
@@ -146,6 +136,11 @@ import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPictu
 import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
 import WorkflowReplayPicture from '@/components/infographics/WorkflowReplayPicture.astro';
 import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
+import Architecture from '@/components/infographics/kit/Architecture.astro';
+import Decision from '@/components/infographics/kit/Decision.astro';
+import LineChart from '@/components/infographics/kit/LineChart.astro';
+import Sequence from '@/components/infographics/kit/Sequence.astro';
+import Timeline from '@/components/infographics/kit/Timeline.astro';
 import Terminal from '@/components/infographics/kit/Terminal.astro';
 import ApiReference from '@/components/mdx-islands/ApiReference.astro';
 import CodeBlock from '@/components/mdx-islands/CodeBlock.astro';
@@ -206,11 +201,15 @@ const seo: DocsSeo = {
 // Static React components plus the `.astro` island wrappers for the interactive ones.
 const components = {
   ...reactMdxComponents,
+  Architecture,
+  Decision,
+  LineChart,
+  Sequence,
+  Timeline,
   Terminal,
   AccessScopePicture,
   AgentCoreGatewayPicture,
   AgentCoreRuntimePicture,
-  AgentSetupPicture,
   AlarmRoutesPicture,
   AlarmsListPicture,
   AlarmTriggerPicture,
@@ -226,13 +225,11 @@ const components = {
   BastionTunnelPicture,
   BatchJobRunPicture,
   BillingHoursPicture,
-  BranchStagesPicture,
   BucketObjectsPicture,
   BudgetAlertPicture,
   CdnCachePicture,
   ChannelRulesPicture,
   CodeBlock,
-  CodeDeployPicture,
   CodeSwapPicture,
   CodeSwapSpeedPicture,
   ComputeChoicePicture,
@@ -245,14 +242,11 @@ const components = {
   ConvexStackPicture,
   CostControlsPicture,
   CronFieldsPicture,
-  CustomCiPicture,
   CustomResourcePicture,
   DatabaseBackupsPicture,
   DatabaseFailoverPicture,
   DatabaseResizePicture,
-  DeployLifecyclePicture,
   DeploymentScriptPicture,
-  DeployPathsPicture,
   DevAgentPicture,
   DevBoxTunnelPicture,
   DiffPicture,
@@ -267,14 +261,12 @@ const components = {
   EdgeHooksPicture,
   EfsSharedPicture,
   ErrorPipelinePicture,
-  EscapeHatchesPicture,
   FastDeploySpeedPicture,
   FlexibleFeePicture,
   GatewayRoutesPicture,
   GitDeployPicture,
   GuardrailCheckPicture,
   GuardrailRulesPicture,
-  GuardrailsPicture,
   HostingBucketPicture,
   HttpRoutingPicture,
   IncidentAiPicture,
@@ -295,26 +287,24 @@ const components = {
   McpConfirmPicture,
   McpToolsPicture,
   MetricsPicture,
-  MultiRegionPicture,
   NatCostPicture,
   NewChannelPicture,
   NoAccountPicture,
   OrgHierarchyPicture,
   PackagingFlowPicture,
   PackagingMapPicture,
-  PreviewsPicture,
   PrivateServiceRoutingPicture,
   ProvidersConsolePicture,
   PublicUrlModesPicture,
   RdsEnginesPicture,
-  ReleaseCommandPicture,
   ResourceLogsPicture,
-  RunnerPicture,
+  RunnerCostPicture,
   RunnerSettingsPicture,
   S3LifecyclePicture,
   S3TriggerLoopPicture,
   SavingsApplyPicture,
   SavingsPicture,
+  SecretsPicture,
   SlackCardPicture,
   SecurityScanPicture,
   SendEventPicture,
@@ -342,13 +332,13 @@ const components = {
   StageTabPicture,
   StarterProjectGallery,
   StateMachinePicture,
+  SwapMemoryPicture,
   SyntheticRunsPicture,
   Tabs,
   TaskContainersPicture,
   TemplateMergePicture,
   TopicFanOutPicture,
   TracingPicture,
-  TrafficShiftPicture,
   TriggerDeliveryPicture,
   UptimeRegionsPicture,
   VpcPicture,
