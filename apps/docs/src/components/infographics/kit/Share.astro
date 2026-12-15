@@ -1,0 +1,20 @@
+---
+import './charts/chart.css';
+import './charts/share.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import { Share, type ShareProps } from './charts/Share';
+import Framed from './Framed.astro';
+
+/*
+ * What a whole is made of: a bill by resource, an image by layer. One thick bar cut into its parts, and each part named
+ * with its amount and its share. Up to four parts, largest first; put the small ones together as "Other" with `rest`.
+ * When the parts are the same for several wholes, use `<Bars series>` instead.
+ */
+type Props = ShareProps & FrameProps;
+
+const { parts, unit, total, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Share parts={parts} unit={unit} total={total} note={note} />
+</Framed>

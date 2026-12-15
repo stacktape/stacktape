@@ -1,0 +1,28 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * What an SQS trigger puts between an API and the work it hands over (`resources/triggers/sqs-events.mdx`): the API sends
+ * a message and answers, Lambda polls the queue and invokes the function with up to `batchSize` messages (10 by default),
+ * in as many instances as `maximumConcurrency` allows, and a message that keeps failing goes to the dead-letter queue of
+ * the queue's `redrivePolicy`.
+ */
+---
+
+<Architecture
+  label="The web service api sends a message to the queue orders and answers its caller. Lambda polls the queue and invokes the function orderProcessor with batches of up to 10 messages, in at most 5 instances with maximumConcurrency: 5. The function writes to mainDb. A message that keeps failing moves to the queue failedOrders."
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'api', in: 'aws', type: 'web-service', name: 'api', mono: true, detail: 'Answers right away' },
+    { id: 'queue', in: 'aws', type: 'sqs-queue', name: 'orderQueue', mono: true, detail: 'Keeps what waits', on: true },
+    { id: 'fn', in: 'aws', type: 'function', name: 'orderProcessor', mono: true, detail: 'At most 5 at once' },
+    { id: 'db', in: 'aws', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Never overloaded' },
+    { id: 'failed', in: 'aws', type: 'sqs-queue', name: 'failedOrders', mono: true, detail: 'Dead-letter queue' }
+  ]}
+  links={[
+    { from: 'api', to: 'queue', label: 'Message' },
+    { from: 'queue', to: 'fn', label: 'Up to 10' },
+    { from: 'fn', to: 'db' },
+    { from: 'queue', to: 'failed', label: 'After 3 tries', tone: 'bad', dashed: true }
+  ]}
+/>

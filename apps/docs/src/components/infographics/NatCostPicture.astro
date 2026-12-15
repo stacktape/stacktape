@@ -1,0 +1,23 @@
+---
+import Bars from './kit/Bars.astro';
+
+/*
+ * What each `stackConfig.nat` mode costs a month with 500 GB of traffic, from the table under this picture: about $7 for
+ * an instance, $32 for a gateway, per zone, and $0.045 per GB through a gateway. Two zones are the default for both
+ * `ha-ec2` and `gateway`.
+ */
+const gigabytes = 500;
+---
+
+<Bars
+  label="What a NAT costs a month with 500 GB of traffic: about $7 for ec2 in one zone, $14 for ha-ec2 in two zones, and $87 for gateway in two zones, of which $23 is for the traffic."
+  title="What the NAT costs a month"
+  meta={`With ${gigabytes} GB of traffic`}
+  unit="$"
+  series={['The NAT itself', 'Traffic through it']}
+  bars={[
+    { label: 'ec2', mono: true, detail: 'One zone', parts: [7, 0], text: '~$7' },
+    { label: 'ha-ec2', mono: true, detail: 'Two zones', parts: [14, 0], text: '~$14' },
+    { label: 'gateway', mono: true, detail: 'Two zones', parts: [64, gigabytes * 0.045], text: '~$87' }
+  ]}
+/>

@@ -1,8 +1,8 @@
 ---
 import Figure from './kit/Figure.astro';
 import Sheet from './kit/Sheet.astro';
-import Tracks from './kit/Tracks.astro';
-import type { Track } from './kit/types';
+import Timeline from './kit/Timeline.astro';
+import type { TimelineRow } from './kit/charts/Timeline';
 
 /*
  * Runs keep the code they started on. Every deploy publishes a new Lambda version of the workflow and moves its
@@ -13,10 +13,10 @@ import type { Track } from './kit/types';
  * Over eight days: the alias serves version 1 until the second deploy on day 3, then version 2. Run A starts on day 0
  * and waits a week, so it finishes on version 1; run B starts after the deploy, on version 2.
  */
-const tracks: Track[] = [
-  { label: 'Alias', spans: [{ from: 0, to: 3, text: 'version 1' }, { from: 3.08, to: 8, text: 'version 2' }] },
+const tracks: TimelineRow[] = [
+  { label: 'Alias', spans: [{ from: 0, to: 3, text: 'version 1', tone: 'off' }, { from: 3.04, to: 8, text: 'version 2', tone: 'off' }] },
   { label: 'Run A', spans: [{ from: 0.4, to: 7.6, text: 'version 1, the whole run' }] },
-  { label: 'Run B', spans: [{ from: 3.5, to: 7.9, text: 'version 2' }] }
+  { label: 'Run B', spans: [{ from: 3.5, to: 7.9, text: 'version 2', tone: 'off' }] }
 ];
 ---
 
@@ -24,10 +24,10 @@ const tracks: Track[] = [
   label="The first deploy points the workflow's stp-live alias at version 1, and run A starts on it. On day 3 a second deploy moves the alias to version 2, and run B starts on version 2. Run A, still waiting, finishes on version 1's code and environment variables."
 >
   <Sheet title="onboarding" mono meta="The stp-live alias moves on each deploy">
-    <Tracks
-      tracks={tracks}
+    <Timeline
+      rows={tracks}
       scale={8}
-      marks={[
+      ticks={[
         { at: 0, label: 'Deploy 1' },
         { at: 3, label: 'Deploy 2' },
         { at: 8, label: 'Day 8' }

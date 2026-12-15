@@ -4,7 +4,7 @@
  * Its bar names it: `title` on the left (mono when it is a file, a command or a resource name), `meta` on the right in
  * a quieter tone. The body has no padding of its own: rows, code and charts bring theirs; `pad` gives plain text some.
  *
- * `tone="on"` outlines the sheet in teal: the one sheet the picture is about. `tone="quiet"` steps it back.
+ * `tone="on"` lights the sheet's upper edge in teal: the one sheet the picture is about. `tone="quiet"` steps it back.
  */
 type Props = {
   title?: string;
@@ -34,18 +34,21 @@ const { title, meta, mono = false, tone = 'default', pad = false, class: classNa
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
-  border: 1px solid var(--ig-sheet-line);
-  background: var(--ig-sheet);
+  background: var(--ig-panel);
   box-shadow: var(--ig-shadow);
 }
 
 .ig-sheet--on {
-  border-color: var(--ig-teal-line);
+  background: radial-gradient(80% 8rem at 25% 0, rgb(54 190 190 / 15%), transparent), var(--ig-panel);
+  box-shadow:
+    inset 0 2px 0 var(--ig-teal),
+    inset 0 0 0 1px rgb(54 190 190 / 22%),
+    var(--ig-shadow);
 }
 
 .ig-sheet--quiet {
-  background: transparent;
-  box-shadow: none;
+  background: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
 }
 
 .ig-sheet__bar {

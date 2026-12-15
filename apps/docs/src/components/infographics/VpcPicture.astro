@@ -1,0 +1,38 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * Where a production stage's resources stand in its VPC, and the two ways out of it. Containers and databases are in the
+ * public subnets; a database with `accessibilityMode: 'scoping-workloads-in-vpc'` admits only the workloads that list it
+ * in `connectTo`. A function with `joinDefaultVpc: true` is in the private subnets and reaches the internet through the
+ * NAT of `stackConfig.nat`. From `background-resources/vpc.ts` and `functions/index.ts` in
+ * `apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers`.
+ */
+---
+
+<Architecture
+  label="A stage's VPC in your AWS account. In the public subnets, the web service api gets requests through an HTTP API and connects to the Postgres database mainDb on port 5432, which admits only workloads that list it in connectTo. In the private subnets, the Lambda function billing with joinDefaultVpc: true connects to mainDb too and reaches the internet through the NAT, from one fixed IP address."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'vpc', in: 'aws', kind: 'vpc', name: 'VPC' },
+    { id: 'public', in: 'vpc', kind: 'public', name: 'Public subnets' },
+    { id: 'private', in: 'vpc', kind: 'private', name: 'Private subnets' }
+  ]}
+  nodes={[
+    { id: 'visitors', type: 'user', name: 'Visitors' },
+    { id: 'gateway', in: 'aws', type: 'http-api-gateway', name: 'HTTP API' },
+    { id: 'api', in: 'public', type: 'web-service', name: 'api', mono: true, detail: 'Web service' },
+    { id: 'db', in: 'public', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Port 5432, only\nfor connectTo', on: true },
+    { id: 'nat', in: 'public', type: 'nat-gateway', name: 'NAT', detail: 'One fixed IP' },
+    { id: 'billing', in: 'private', type: 'function', name: 'billing', mono: true, detail: 'joinDefaultVpc' },
+    { id: 'internet', type: 'internet', name: 'Internet' }
+  ]}
+  links={[
+    { from: 'visitors', to: 'gateway' },
+    { from: 'gateway', to: 'api' },
+    { from: 'api', to: 'db' },
+    { from: 'billing', to: 'db' },
+    { from: 'billing', to: 'nat' },
+    { from: 'nat', to: 'internet' }
+  ]}
+/>

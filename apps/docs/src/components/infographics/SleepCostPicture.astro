@@ -1,0 +1,38 @@
+---
+import Bars from './kit/Bars.astro';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+import { AWAKE_HOURS, IDLE_HOURS } from './sleep-week';
+
+/*
+ * What a small staging stage costs a month, always on and asleep by each of the two rules: one web service task (1 vCPU,
+ * 2 GB, its public address) and a db.t4g.micro Postgres with 20 GB. Sleeping stops the task and the database instance;
+ * the database's storage keeps billing ("What keeps billing" on the page). The weeks are the two pictures above it.
+ */
+const month = (hoursAWeek: number) => {
+  const share = hoursAWeek / 168;
+  return [
+    fargateTaskMonth({ cpu: 1, memoryGb: 2 }) * share,
+    PRICES.postgresT4gMicroHour * HOURS_A_MONTH * share,
+    PRICES.postgresGp3GbMonth * 20
+  ];
+};
+const bar = (label: string, detail: string, hours: number) => {
+  const parts = month(hours);
+  return { label, detail, parts, text: dollars(parts.reduce((sum, part) => sum + part, 0)) };
+};
+const bars = [
+  bar('Always on', '168 hours a week', 168),
+  bar('awakeHours', `${Math.round(AWAKE_HOURS)} hours a week`, AWAKE_HOURS),
+  bar('whenIdle', `${IDLE_HOURS} hours a week`, IDLE_HOURS)
+];
+---
+
+<Bars
+  label={`What a small staging stage costs a month: ${bars[0]!.text} always on, ${bars[1]!.text} with awakeHours from 08:00 to 19:00 on weekdays, ${bars[2]!.text} when it sleeps while nobody uses it, in the example week. The database's storage keeps billing.`}
+  title="What a small staging stage costs"
+  meta="Estimate a month"
+  unit="$"
+  series={['Containers', 'Database', 'Database storage']}
+  bars={bars}
+  source={`One web service task (1 vCPU, 2 GB) and a db.t4g.micro Postgres with 20 GB. ${PRICE_SOURCE}`}
+/>

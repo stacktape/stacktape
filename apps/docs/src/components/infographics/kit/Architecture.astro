@@ -1,0 +1,53 @@
+---
+import { Drawing } from './architecture/Drawing';
+import { layoutArchitecture, layoutForPhone } from './architecture/layout';
+import type { Link, Node, Zone } from './architecture/types';
+import './architecture/drawing.css';
+import Figure from './Figure.astro';
+import { drawingId } from './id';
+
+/*
+ * An architecture diagram: resources as the objects the Console and the init wizard draw, the zones they stand in (your
+ * AWS account, a VPC, its subnets) and the links between them, with light moving along the links the picture is about.
+ *
+ * Describe it, don't draw it: list the `zones` (nested with `in`), the `nodes` and the `links`. The build places
+ * everything along the traffic, routes the links around it and fills the width. It also draws a second copy that runs
+ * down, for a phone. A drawing that does not fit fails the build and says by how much: use shorter names, or
+ * `direction="down"`.
+ *
+ * With a `label` it is a whole picture and goes straight into MDX; without one it is a part inside a `<Figure>`.
+ */
+type Props = {
+  nodes: Node[];
+  links: Link[];
+  zones?: Zone[];
+  direction?: 'right' | 'down';
+  /** The room between resources one above the other. */
+  spread?: number;
+  /** What the picture shows, for screen readers. Makes it a whole picture with its own frame. */
+  label?: string;
+  title?: string;
+  caption?: string;
+  /** The width it may take, in CSS pixels, when it shares a figure with other parts. */
+  room?: number;
+};
+
+const { nodes, links, zones = [], direction = 'right', spread = 22, label, title, caption, room = 742 } = Astro.props;
+const input = { nodes, zones, links, spread };
+const wide = await layoutArchitecture({ ...input, direction, shape: 'stand', room });
+const phone = await layoutForPhone({ nodes, zones, links });
+const id = drawingId('ar', input);
+const shared = { nodes, zones };
+---
+
+{label ? (
+    <Figure label={label} title={title} caption={caption}>
+      <Drawing {...shared} id={`${id}-w`} layout={wide} shape="stand" className="ar--wide" />
+      <Drawing {...shared} id={`${id}-p`} layout={phone} shape={phone.shape} className="ar--phone" />
+    </Figure>
+  ) : (
+    <Fragment>
+      <Drawing {...shared} id={`${id}-w`} layout={wide} shape="stand" className="ar--wide" />
+      <Drawing {...shared} id={`${id}-p`} layout={phone} shape={phone.shape} className="ar--phone" />
+    </Fragment>
+  )}

@@ -1,74 +1,31 @@
 ---
-import Code from './kit/Code.astro';
-import Figure from './kit/Figure.astro';
-import Grid from './kit/Grid.astro';
-import Place from './kit/Place.astro';
-import Rows from './kit/Rows.astro';
-import Sheet from './kit/Sheet.astro';
-import Step from './kit/Step.astro';
+import Sequence from './kit/Sequence.astro';
 
 /*
- * An in-place code swap inside one running Fargate task: the task checks its memory, the supervisor (which owns the
- * HTTP port) starts the new process and checks it answers, sends new requests to it, and lets the old process finish
- * its requests for up to 65 seconds before it exits. A failed check reverts the task and the deploy falls back to an
- * image deploy.
+ * An in-place code swap inside one running Fargate task: the supervisor (which owns the HTTP port) checks the memory,
+ * starts the new process and checks it answers, sends new requests to it, and lets the old process finish its requests
+ * for up to 65 seconds before it exits. A failed check keeps the old process, and the deploy uses a new image instead.
  *
  * Every number is from `apps/docs/content/deployment-and-lifecycle/code-swap.mdx` ("Memory and request failures",
  * "Completion and fallback").
  */
 ---
 
-<Figure
-  label="Inside one running task of the web service api. 1: the task checks that 2 × 1.25 × its memory peak + 64 MiB fits in 0.9 of the memory limit. 2: the supervisor, which owns the HTTP port, starts the new process and checks that it answers, or passes the load balancer's health check. 3: new requests go to the new process. 4: the old process finishes its requests, for up to 65 seconds, and exits. If any step fails, the deploy uses an image deploy instead."
->
-  <Place name="One running task of api" note="Fargate, the task stays">
-    <Grid>
-      <Step number={1} title="The memory check passes">
-        <Sheet>
-          <Code lines={['2 × 1.25 × peak + 64 MiB', '  ≤ 0.9 × memory limit']} />
-        </Sheet>
-      </Step>
-      <Step number={2} title="The new process starts and answers">
-        <Sheet>
-          <Rows
-            rows={[
-              { name: 'Supervisor', detail: 'Owns the HTTP port' },
-              { name: 'New process', detail: 'Any full HTTP response, or the ALB health check' }
-            ]}
-          />
-        </Sheet>
-      </Step>
-      <Step number={3} title="New requests go to the new process" on>
-        <Sheet tone="on">
-          <Rows
-            rows={[
-              { name: 'New process', detail: 'Gets every new request', value: 'new code', on: true },
-              { name: 'Old process', detail: 'Finishes what it started', quiet: true }
-            ]}
-          />
-        </Sheet>
-      </Step>
-      <Step number={4} title="The old process drains and exits">
-        <Sheet>
-          <Rows
-            rows={[
-              { name: 'Open HTTP requests', detail: 'Up to 65 seconds, then SIGTERM' },
-              { name: 'WebSocket and SSE', detail: 'Stay on the old code until they close or hit 65 s' }
-            ]}
-          />
-        </Sheet>
-      </Step>
-    </Grid>
-  </Place>
-  <p class="swap__fallback">
-    If a step fails, the task goes back to the old process and the deploy uses an image deploy instead.
-  </p>
-</Figure>
-
-<style>
-.swap__fallback {
-  margin: 0;
-  color: var(--ig-quiet);
-  font-size: 0.75rem;
-}
-</style>
+<Sequence
+  label="Inside one running task of the web service api. 1: the supervisor checks that the task has memory for two processes. 2: it starts the new process. 3: the new process answers. 4: every new request goes to the new process. 5: the old process finishes its open requests, for up to 65 seconds. 6: it exits. If a step fails, the old process keeps running and the deploy uses a new image instead."
+  title="Inside one running task"
+  actors={[
+    { id: 'old', name: 'Old process', type: 'code', detail: 'Your code before' },
+    { id: 'supervisor', name: 'Supervisor', type: 'web-service', detail: 'Owns the HTTP port' },
+    { id: 'new', name: 'New process', type: 'code', detail: 'Your code after' }
+  ]}
+  messages={[
+    { from: 'supervisor', to: 'supervisor', text: 'Is there memory for both?' },
+    { from: 'supervisor', to: 'new', text: 'Starts it' },
+    { from: 'new', to: 'supervisor', text: 'Answers', detail: 'Any response, or your health check', tone: 'reply' },
+    { from: 'supervisor', to: 'new', text: 'Every new request', tone: 'on' },
+    { from: 'old', to: 'old', text: 'Finishes open requests', detail: 'Up to 65 seconds' },
+    { from: 'supervisor', to: 'old', text: 'SIGTERM', mono: true }
+  ]}
+  note="If a step fails, the old process keeps serving and the deploy uses a new image instead."
+/>

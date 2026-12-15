@@ -1,0 +1,19 @@
+---
+import Scale from './kit/Scale.astro';
+
+/*
+ * How many instances the example beside this picture runs (`reservedConcurrency: 25`, `provisionedConcurrency: 3`):
+ * Lambda runs one instance per request in flight, three stay ready, and it never runs more than 25.
+ */
+---
+
+<Scale
+  label="Instances of the function checkout with provisionedConcurrency 3 and reservedConcurrency 25. With no requests, 3 stay warm. With 8 requests at once, 8 run. With 200 at once, 25 run and the rest are throttled."
+  type="function"
+  unit="instance"
+  steps={[
+    { load: 'No requests', copies: 3, detail: 'Kept warm, billed all the time' },
+    { load: '8 at once', copies: 8, detail: 'One for each request' },
+    { load: '200 at once', copies: 25, detail: 'The rest are throttled', on: true }
+  ]}
+/>

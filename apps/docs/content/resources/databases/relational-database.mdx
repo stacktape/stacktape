@@ -207,6 +207,10 @@ export default defineConfig(() => {
   ]}
 />
 
+One ACU (about 2 GB of memory) costs the same as a `db.t4g.small` instance with 2 GB when it works about 6 hours a day:
+
+<AuroraCostPicture />
+
 Key scaling behavior:
 
 - **Dev and staging (`minCapacity: 0`, default)**: pauses about 5 minutes after the last connection closes. Compute stops billing (storage still bills), and the next connection waits ~15 seconds to resume.
@@ -310,6 +314,10 @@ Avoid `[]{}(),;?*=!@` in usernames and passwords because many drivers and ORMs m
 - **Standard RDS**: set `multiAz: true` on `primaryInstance` for automatic failover across two AZs (roughly doubles instance cost). Add `readReplicas` on `postgres`, `mysql`, `mariadb`, `oracle-ee`, and `sqlserver-ee`; each replica has its own endpoint and bills separately.
 - **Aurora**: replicates storage across 3 AZs by default. Additional entries in `instances` act as read replicas and failover targets.
 - **Aurora Serverless v2**: replicates storage across 3 AZs. Set `serverlessReadersCount` (default `0`) to add readers sharing the cluster's capacity range; each reader's [promotion tier](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-administration.html) controls whether it scales with the writer or independently.
+
+With `multiAz: true`, every write also goes to a standby in a second zone, which takes over under the same endpoint:
+
+<DatabaseFailoverPicture />
 
 <CodeBlock
   intellisense

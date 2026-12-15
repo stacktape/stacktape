@@ -47,7 +47,8 @@ export const drawIsometric = (
       createElement(IsometricDiagram, {
         config,
         ariaLabel: label,
-        animateConnectors: false,
+        // Light moves along the links; `Figure` stops it for readers who ask for less motion.
+        animateConnectors: true,
         hint: '',
         framePadding: 10,
         layerChoices: infrastructure ? ['infrastructure'] : [],

@@ -58,6 +58,10 @@
       "types": "./dist/isometric-diagram/IsometricDiagram.d.ts",
       "default": "./dist/isometric-diagram/IsometricDiagram.js"
     },
+    "./isometric-diagram/resource-solid": {
+      "types": "./dist/isometric-diagram/ResourceSolid.d.ts",
+      "default": "./dist/isometric-diagram/ResourceSolid.js"
+    },
     "./isometric-diagram.css": "./src/isometric-diagram/isometric-diagram.css",
     "./isometric-diagram/fixtures": {
       "types": "./dist/isometric-diagram/fixtures.d.ts",
@@ -106,6 +110,10 @@
     "./resource-icon/catalog": {
       "types": "./dist/resource-icon/catalog.d.ts",
       "default": "./dist/resource-icon/catalog.js"
+    },
+    "./resource-icon/aws-zone-icon": {
+      "types": "./dist/resource-icon/AwsZoneIcon.d.ts",
+      "default": "./dist/resource-icon/AwsZoneIcon.js"
     },
     "./section-loader": {
       "types": "./dist/section-loader/SectionLoader.d.ts",

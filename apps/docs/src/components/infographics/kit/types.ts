@@ -30,12 +30,3 @@ export type Row = {
 
 /** One line of a file: `add` and `del` for a diff, `on` for the line the picture is about. */
 export type DiffLine = { text: string; kind?: 'add' | 'del' | 'on' | 'same' };
-
-/** One bar of a bar chart: `value` sizes it, `text` is what it says. */
-export type Bar = { label: string; value: number; text: string; detail?: string; on?: boolean };
-
-/** One row of a timeline chart: spans of the row's scale that are on. */
-export type Track = {
-  label: string;
-  spans: Array<{ from: number; to: number; text?: string; tone?: 'on' | 'event' }>;
-};

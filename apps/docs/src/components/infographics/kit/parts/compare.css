@@ -1,0 +1,164 @@
+.compare {
+  display: grid;
+  gap: 0.875rem;
+  min-inline-size: 0;
+}
+
+/* The options share their rows, so the same fact stands at the same height in each. */
+.compare__options {
+  display: grid;
+  grid-template-columns: repeat(var(--compare), minmax(0, 1fr));
+  grid-template-rows: auto repeat(var(--facts), auto);
+  column-gap: 0.75rem;
+}
+
+.compare__option {
+  display: grid;
+  position: relative;
+  grid-row: span calc(var(--facts) + 1);
+  grid-template-rows: subgrid;
+  padding: 0.75rem 0.875rem 0.5rem;
+  background: var(--ig-panel);
+  box-shadow: var(--ig-shadow);
+  line-height: 1.35;
+}
+
+.compare__option--on {
+  background: radial-gradient(90% 9rem at 20% 0, rgb(54 190 190 / 20%), transparent), var(--ig-panel);
+  box-shadow:
+    inset 0 2px 0 var(--ig-teal),
+    inset 0 0 0 1px rgb(54 190 190 / 22%),
+    var(--ig-shadow);
+}
+
+.compare__head {
+  position: relative;
+  padding-block-end: 0.75rem;
+}
+
+.compare__head svg {
+  display: block;
+  margin-inline-start: -0.375rem;
+}
+
+.compare__head .tape {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-end: -0.25rem;
+  font-size: 0.75rem;
+}
+
+.compare p {
+  margin: 0;
+}
+
+.compare__name {
+  margin-block-start: 0.375rem !important;
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.compare__mono {
+  font-family: var(--brand-font-mono);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.compare__text {
+  margin-block-start: 0.125rem !important;
+  color: var(--ig-soft);
+  font-size: 0.8125rem;
+}
+
+.compare__fact {
+  display: grid;
+  align-content: start;
+  padding-block: 0.4375rem;
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.compare__fact span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.compare__fact b {
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.compare__mark {
+  inline-size: 1rem;
+  block-size: 1.125rem;
+  fill: none;
+  stroke: var(--ig-faint);
+  stroke-width: 1.75;
+}
+
+.compare__mark--yes {
+  stroke: var(--ig-teal);
+  stroke-width: 2;
+}
+
+/* A phone: one option under the other, its facts in two columns. */
+@container ig (max-width: 34rem) {
+  .compare__options {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: 0.625rem;
+  }
+
+  .compare__option {
+    grid-row: auto;
+    grid-template-rows: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
+  }
+
+  .compare__head {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.75rem;
+    align-items: center;
+  }
+
+  .compare__head svg {
+    grid-row: span 2;
+    inline-size: 4rem;
+    block-size: auto;
+  }
+
+  .compare__head .tape {
+    position: relative;
+    inset: auto;
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .compare__head:has(.tape) svg {
+    grid-row: span 3;
+  }
+
+  .compare__name {
+    align-self: end;
+  }
+
+  .compare__text {
+    align-self: start;
+  }
+}
+
+/* The words of a tick or a dash, for screen readers. */
+.compare__said {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

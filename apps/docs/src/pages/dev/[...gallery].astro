@@ -115,6 +115,18 @@ import WorkerShutdownPicture from '@/components/infographics/WorkerShutdownPictu
 import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
 import WorkflowReplayPicture from '@/components/infographics/WorkflowReplayPicture.astro';
 import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
+import ComputeChoicePicture from '@/components/infographics/ComputeChoicePicture.astro';
+import LambdaCostPicture from '@/components/infographics/LambdaCostPicture.astro';
+import LambdaConcurrencyPicture from '@/components/infographics/LambdaConcurrencyPicture.astro';
+import AuroraCostPicture from '@/components/infographics/AuroraCostPicture.astro';
+import DatabaseFailoverPicture from '@/components/infographics/DatabaseFailoverPicture.astro';
+import VpcPicture from '@/components/infographics/VpcPicture.astro';
+import NatCostPicture from '@/components/infographics/NatCostPicture.astro';
+import CodeSwapSpeedPicture from '@/components/infographics/CodeSwapSpeedPicture.astro';
+import FastDeploySpeedPicture from '@/components/infographics/FastDeploySpeedPicture.astro';
+import SleepCostPicture from '@/components/infographics/SleepCostPicture.astro';
+import SqsEventsPicture from '@/components/infographics/SqsEventsPicture.astro';
+import KitParts from './_KitParts.astro';
 import Callout from '@/components/infographics/kit/Callout.astro';
 import Figure from '@/components/infographics/kit/Figure.astro';
 import Isometric from '@/components/infographics/kit/Isometric.astro';
@@ -175,6 +187,8 @@ const sections = [
   ['dynamo-keys', 'DynamoDB keys'],
   ['dynamo-items', 'DynamoDB Items tab'],
   ['rds-engines', 'Database engines'],
+  ['aurora-cost', 'Aurora cost'],
+  ['database-failover', 'Standby database'],
   ['database-resize', 'Database resize'],
   ['database-backups', 'Database backups'],
   ['dsql-auth', 'Aurora DSQL sign-in'],
@@ -182,6 +196,9 @@ const sections = [
   ['batch-job-run', 'Batch job run'],
   ['convex-stack', 'Convex resource'],
   ['lambda-triggers', 'Lambda triggers'],
+  ['compute-choice', 'Which compute resource'],
+  ['lambda-cost', 'A function or a container'],
+  ['lambda-concurrency', 'Function instances'],
   ['lambda-invoke', 'Lambda Invoke tab'],
   ['task-containers', 'Multi-container task'],
   ['private-service-routing', 'Private service routing'],
@@ -224,6 +241,7 @@ const sections = [
   ['budget-alert', 'Budget alert'],
   ['spend-spike', 'Spend protection'],
   ['sleep-day', 'A sleeping stage day'],
+  ['sleep-cost', 'Sleeping stage cost'],
   ['sleeping-stages', 'Sleeping stages tab'],
   ['billing-hours', 'Billed hours'],
   ['public-url-modes', 'Public URL modes'],
@@ -249,12 +267,16 @@ const sections = [
   ['release-command', 'A release command'],
   ['connect-to', 'What connectTo adds'],
   ['shared-network', 'The shared network'],
+  ['vpc', 'VPC and subnets'],
+  ['nat-cost', 'NAT cost'],
   ['escape-hatches', 'Escape hatches'],
   ['stage-tabs', 'Stage and resource tabs'],
   ['traffic-shift', 'Traffic shifting'],
   ['multi-region', 'Two regions'],
   ['stage-dialogs', 'Stage dialogs'],
   ['code-swap', 'Code swap'],
+  ['code-swap-speed', 'Code swap speed'],
+  ['fast-deploy-speed', 'Function deploy speed'],
   ['diff', 'stacktape diff'],
   ['deploy-paths', 'Three ways to deploy'],
   ['custom-ci', 'Custom CI'],
@@ -270,6 +292,7 @@ const sections = [
   ['sns-fan-out', 'SNS topic fan-out'],
   ['event-bus-fan-out', 'Event bus fan-out'],
   ['sqs-retry', 'SQS retries and dead-letter queue'],
+  ['sqs-events', 'SQS queue and worker'],
   ['kinesis-shards', 'Kinesis shards and consumers'],
   ['kafka-network', 'Kafka cluster networking'],
   ['shared-email-identity', 'Shared email identity'],
@@ -445,6 +468,14 @@ const stackConfig = {
   <p>{before}</p>
   <RdsEnginesPicture />
   <p>{after}</p>
+  <h2 id="aurora-cost">Aurora cost</h2>
+  <p>{before}</p>
+  <AuroraCostPicture />
+  <p>{after}</p>
+  <h2 id="database-failover">Standby database</h2>
+  <p>{before}</p>
+  <DatabaseFailoverPicture />
+  <p>{after}</p>
   <h2 id="database-resize">Database resize</h2>
   <p>{before}</p>
   <DatabaseResizePicture />
@@ -471,6 +502,18 @@ const stackConfig = {
   <h2 id="lambda-triggers">Lambda triggers</h2>
   <p>{before}</p>
   <LambdaTriggersPicture />
+  <p>{after}</p>
+  <h2 id="compute-choice">Which compute resource</h2>
+  <p>{before}</p>
+  <ComputeChoicePicture />
+  <p>{after}</p>
+  <h2 id="lambda-cost">A function or a container</h2>
+  <p>{before}</p>
+  <LambdaCostPicture />
+  <p>{after}</p>
+  <h2 id="lambda-concurrency">Function instances</h2>
+  <p>{before}</p>
+  <LambdaConcurrencyPicture />
   <p>{after}</p>
   <h2 id="lambda-invoke">Lambda Invoke tab</h2>
   <p>{before}</p>
@@ -635,6 +678,10 @@ const stackConfig = {
   <p>{before}</p>
   <SleepDayPicture />
   <p>{after}</p>
+  <h2 id="sleep-cost">Sleeping stage cost</h2>
+  <p>{before}</p>
+  <SleepCostPicture />
+  <p>{after}</p>
   <h2 id="sleeping-stages">Sleeping stages tab</h2>
   <p>{before}</p>
   <SleepingStagesPicture />
@@ -724,6 +771,14 @@ const stackConfig = {
   <p>{before}</p>
   <SharedNetworkPicture />
   <p>{after}</p>
+  <h2 id="vpc">VPC and subnets</h2>
+  <p>{before}</p>
+  <VpcPicture />
+  <p>{after}</p>
+  <h2 id="nat-cost">NAT cost</h2>
+  <p>{before}</p>
+  <NatCostPicture />
+  <p>{after}</p>
   <h2 id="escape-hatches">Escape hatches</h2>
   <p>{before}</p>
   <EscapeHatchesPicture />
@@ -751,6 +806,14 @@ const stackConfig = {
   <h2 id="code-swap">Code swap</h2>
   <p>{before}</p>
   <CodeSwapPicture />
+  <p>{after}</p>
+  <h2 id="code-swap-speed">Code swap speed</h2>
+  <p>{before}</p>
+  <CodeSwapSpeedPicture />
+  <p>{after}</p>
+  <h2 id="fast-deploy-speed">Function deploy speed</h2>
+  <p>{before}</p>
+  <FastDeploySpeedPicture />
   <p>{after}</p>
   <h2 id="diff">stacktape diff</h2>
   <p>{before}</p>
@@ -811,6 +874,10 @@ const stackConfig = {
   <h2 id="sqs-retry">SQS retries and dead-letter queue</h2>
   <p>{before}</p>
   <SqsRetryPicture />
+  <p>{after}</p>
+  <h2 id="sqs-events">SQS queue and worker</h2>
+  <p>{before}</p>
+  <SqsEventsPicture />
   <p>{after}</p>
   <h2 id="kinesis-shards">Kinesis shards and consumers</h2>
   <p>{before}</p>
@@ -912,6 +979,7 @@ const stackConfig = {
       <Callout text="The one point" tone="teal" />
     </p>
   </Figure>
+  <KitParts />
 </DocsLayout>
 
 <style>

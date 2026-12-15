@@ -1,0 +1,18 @@
+---
+import Bars from './kit/Bars.astro';
+import { BENCHMARK_SOURCE, manyFunctionsDeploy, oneFunctionDeploy } from './deploy-benchmarks';
+
+/* The same code change to 1 and to 25 Lambda functions: the public deploy benchmarks, every tool they measured. */
+---
+
+<Bars
+  label="Seconds from starting a deploy until changed Lambda functions answer, median of 10 runs. One function: Stacktape 10.7, AWS CDK hotswap 13.2, SST 15.4, Serverless Framework 21.8, AWS CDK 22.2. 25 functions: Stacktape 14.5, SST 35, AWS CDK hotswap 36.9, Serverless Framework 56.7, AWS CDK 71.8."
+  title="A code change to Lambda functions"
+  meta="Seconds until the new code answers"
+  unit="s"
+  groups={[
+    { name: '1 function', bars: oneFunctionDeploy },
+    { name: '25 functions', detail: 'the code of each one changed', bars: manyFunctionsDeploy }
+  ]}
+  source={BENCHMARK_SOURCE}
+/>
