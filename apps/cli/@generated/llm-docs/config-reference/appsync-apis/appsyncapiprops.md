@@ -3,7 +3,7 @@
 ## TypeScript definition
 
 ```typescript
-import type { AppSyncApiLogging, DomainConfiguration } from 'stacktape';
+import type { AppSyncApiKeyAuthentication, AppSyncApiLogging, AppSyncIamAuthentication, AppSyncUserAuthPoolAuthentication, DomainConfiguration } from 'stacktape';
 
 type AppSyncApiProps = {
   /** Authentication required by every GraphQL request. */
@@ -32,9 +32,9 @@ Set to `0` only if you intentionally want no resolver-count limit. */
 
 /** Union choices used by the properties above. */
 type AppSyncApiAuthentication =
-  | "aws-iam"
-  | "user-auth-pool"
-  | "api-key";
+  | AppSyncIamAuthentication
+  | AppSyncUserAuthPoolAuthentication
+  | AppSyncApiKeyAuthentication;
 ```
 
 ## Property: `authentication`
@@ -48,9 +48,9 @@ Choose IAM for service-to-service APIs, a Stacktape user auth pool for applicati
 for deliberately public and short-lived access. AppSync APIs have one authentication mode in this version.
 
 Choices:
-- `aws-iam`
-- `user-auth-pool`. Properties: `userAuthPoolName: string`.
-- `api-key`. Properties: `expiresAt: string`.
+- `aws-iam` (`AppSyncIamAuthentication`)
+- `user-auth-pool` (`AppSyncUserAuthPoolAuthentication`). Properties: `userAuthPoolName: string`.
+- `api-key` (`AppSyncApiKeyAuthentication`). Properties: `expiresAt: string`.
 
 ## Property: `customDomain`
 

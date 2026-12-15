@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as authoringExports from './index.js';
 import {
+  $CfFormat,
+  $Secret,
   Alarm,
   Bucket,
   cfnResource,
@@ -15,19 +17,22 @@ import {
   LambdaErrorRateTrigger,
   LambdaS3FilesMount,
   LocalScript,
+  PrebuiltImagePackaging,
+  RdsEnginePostgres,
   RelationalDatabase,
   StateMachine,
+  ValkeyServerlessEngine,
   WebService
 } from './index.js';
 import { getAtt, ref, sub } from './index.js';
 import { compileAuthoringConfig, getConfigSettings } from './config.js';
 import {
   getResourceByType,
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
   RESOURCES_CONVERTIBLE_TO_CLASSES,
   type ResourceClassName,
   type ResourceDefinition
 } from './class-config.js';
+import { CONFIG_CLASSES } from '../generated/config-classes.js';
 import * as resourceClasses from './resources.js';
 import * as typePropertyClasses from './type-properties.js';
 import { AuroraServerlessV2EnginePostgresql } from './type-properties.js';
@@ -311,9 +316,7 @@ describe('TypeScript authoring compilation', () => {
       engine: { type: 'postgres', properties: { version: '16.6', primaryInstance: { instanceSize: 'db.t4g.micro' } } }
     });
 
-    expect(() => `${database.connectionString}`).toThrow(
-      'Pass it directly as a configuration value instead of interpolating it'
-    );
+    expect(() => `${database.connectionString}`).toThrow('put it into a longer string with `$CfFormat(');
   });
 
   test('does not retain a resource name between independent compilations', () => {
@@ -349,7 +352,6 @@ describe('TypeScript authoring compilation', () => {
       'edge-lambda-function'
     ]) {
       expect(getResourceByType(resourceType)).toBeDefined();
-      expect(MISC_TYPES_CONVERTIBLE_TO_CLASSES.some(({ typeValue }) => typeValue === resourceType)).toBe(false);
     }
   });
 
@@ -460,14 +462,65 @@ describe('TypeScript authoring compilation', () => {
     expect(targetsFor('DeploymentScript')).toEqual([...vpcComputeTargets, 'PrivateService']);
   });
 
-  test('exports every configured helper constructor at runtime', () => {
-    const expectedClassNames = MISC_TYPES_CONVERTIBLE_TO_CLASSES.map(({ className }) => className).toSorted();
-    const exportedConstructors: Record<string, unknown> = { ...authoringExports };
+  test('every option class compiles to the `type` the configuration model gives it', () => {
+    for (const [className, OptionClass] of Object.entries(typePropertyClasses)) {
+      const option = new (OptionClass as new (properties?: object) => { type: string })({ marker: true });
+      const { config } = compileAuthoringConfig({ resources: {}, variables: { option } });
 
-    expect(Object.keys(typePropertyClasses).toSorted()).toEqual(expectedClassNames);
-    for (const className of expectedClassNames) {
-      expect(exportedConstructors[className]).toBeFunction();
+      expect((authoringExports as Record<string, unknown>)[className]).toBe(OptionClass);
+      expect(OptionClass.name).toBe(className);
+      expect(config.variables?.option).toEqual({
+        type: CONFIG_CLASSES[className]?.type ?? 'iot',
+        properties: { marker: true }
+      });
     }
+    // Nothing for an option without properties, so it stays as short as the YAML.
+    const { config } = compileAuthoringConfig({ resources: {}, variables: { option: new ValkeyServerlessEngine() } });
+    expect(config.variables?.option).toEqual({ type: 'valkey-serverless' });
+  });
+
+  test('resolves a script used by a hook to its key in `scripts`', () => {
+    const migrate = new LocalScript({ executeCommand: 'npm run migrate' });
+    const config = { resources: {}, hooks: { afterDeploy: [{ scriptName: migrate }, { scriptName: 'seed' }] } };
+
+    expect(compileAuthoringConfig({ ...config, scripts: { migrateDatabase: migrate } }).config.hooks).toEqual({
+      afterDeploy: [{ scriptName: 'migrateDatabase' }, { scriptName: 'seed' }]
+    });
+    expect(() => compileAuthoringConfig(config)).toThrow(
+      'A Stacktape script is referenced as `scriptName` but is not registered in the returned `scripts` object.'
+    );
+  });
+
+  test('resolves lists of referenced resources', () => {
+    const api = new WebService({
+      packaging: new PrebuiltImagePackaging({ image: 'nginx' }),
+      resources: { cpu: 1, memory: 1024 }
+    });
+    const { config } = compileAuthoringConfig({
+      resources: { api },
+      stackConfig: { sleep: { keepAwake: [api, 'other'] } }
+    });
+    expect(config.stackConfig).toEqual({ sleep: { keepAwake: ['api', 'other'] } });
+  });
+
+  test('resolves resource parameters inside $CfFormat', () => {
+    const database = new RelationalDatabase({
+      engine: new RdsEnginePostgres({ version: '17', primaryInstance: { instanceSize: 'db.t4g.micro' } }),
+      credentials: { masterUserPassword: 'secret' }
+    });
+    const url = $CfFormat('postgres://{}:{}/{}', database.host, database.port, $Secret('database.name'));
+    const { config } = compileAuthoringConfig({
+      resources: { mainDatabase: database },
+      variables: { url, nested: $CfFormat('{}?ssl=true', url) }
+    });
+
+    const expectedUrl =
+      "$CfFormat(\"postgres://{}:{}/{}\",$ResourceParam('mainDatabase','host'),$ResourceParam('mainDatabase','port'),$Secret('database.name'))";
+    expect(config.variables).toEqual({ url: expectedUrl, nested: `$CfFormat("{}?ssl=true",${expectedUrl})` });
+    expect(() => `${url}`).toThrow('cannot be converted to a string while the config is being authored');
+    expect(() => compileAuthoringConfig({ resources: {}, variables: { url } })).toThrow(
+      'is not registered in the returned `resources` object'
+    );
   });
 });
 

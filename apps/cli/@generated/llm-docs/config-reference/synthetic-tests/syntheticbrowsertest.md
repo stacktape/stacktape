@@ -1,5 +1,7 @@
 # SyntheticBrowserTest API Reference
 
+Run a Playwright script in a real browser.
+
 ## TypeScript definition
 
 ```typescript

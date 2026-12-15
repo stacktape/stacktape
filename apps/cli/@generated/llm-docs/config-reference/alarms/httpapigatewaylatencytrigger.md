@@ -1,5 +1,7 @@
 # HttpApiGatewayLatencyTrigger API Reference
 
+Triggers an alarm when HTTP API Gateway latency exceeds the threshold.
+
 ## TypeScript definition
 
 ```typescript

@@ -1,5 +1,7 @@
 # NonCurrentVersionClassTransition API Reference
 
+Move old object versions to a cheaper storage class after they become non-current.
+
 Resource type: `bucket`
 
 ## TypeScript definition

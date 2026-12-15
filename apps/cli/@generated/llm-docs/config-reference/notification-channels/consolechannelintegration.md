@@ -1,5 +1,7 @@
 # ConsoleChannelIntegration API Reference
 
+Notify a channel configured in the Stacktape Console, referenced by its name.
+
 ## TypeScript definition
 
 ```typescript

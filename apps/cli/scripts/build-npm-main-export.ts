@@ -17,7 +17,6 @@ import { outputFile } from 'fs-extra';
 import * as ts from 'typescript';
 import {
   getResourcesWithAugmentedProps,
-  MISC_TYPES_CONVERTIBLE_TO_CLASSES,
   RESOURCES_CONVERTIBLE_TO_CLASSES,
   type ResourceDefinition
 } from '@stacktape/config-authoring/resource-metadata';
@@ -32,9 +31,11 @@ import { generateOverrideTypes, generateTransformsTypes } from './code-generatio
 import { generateResourceClassDeclarations } from './code-generation/generate-resource-classes';
 import {
   generateTypePropertiesClassDeclarations,
-  getTypePropertiesImports,
-  TYPE_PROPERTY_PROPS_TO_PLAIN_PROPERTIES
+  getScriptPropsTypes,
+  getTypePropertiesExports
 } from './code-generation/generate-type-properties';
+import { getConfigOptions } from './code-generation/config-options';
+import { REFERENCE_TARGETS } from '@stacktape/config-authoring/reference-targets';
 import { getJsonSchemaGenerator, getTsTypeDef } from './code-generation/utils';
 import { verifyNpmDeclarations } from './verify-npm-declarations';
 
@@ -61,207 +62,6 @@ export const NPM_SOURCE_FILES = [
   'directives.ts',
   'resource-metadata.ts'
 ].map((file) => join(CONFIG_AUTHORING_PACKAGE_SRC_PATH, file));
-
-/**
- * Types that don't exist at all and need placeholder definitions
- * These are typically types that aren't referenced from StacktapeConfig root
- */
-// Types with no declaration at all. `IotIntegrationProps` used to be here; it is generated from its own
-// symbol now, so the published alias carries the authored shape instead of a placeholder.
-const MISSING_TYPES_PLACEHOLDERS: string[] = [];
-
-/**
- * Generates type aliases for Props types that don't exist in plain.d.ts
- * Also generates placeholder types for types that don't exist at all
- */
-function generatePropsTypeAliases(): string {
-  // Aliases that extract 'properties' from discriminated unions
-  const propertiesAliases = Object.entries(TYPE_PROPERTY_PROPS_TO_PLAIN_PROPERTIES)
-    .map(([aliasName, path]) => `export type ${aliasName} = import('./plain').${path};`)
-    .join('\n');
-
-  const placeholders = MISSING_TYPES_PLACEHOLDERS.map(
-    (typeName) => `export type ${typeName} = Record<string, unknown>;`
-  ).join('\n');
-
-  return `// Props type aliases extracting 'properties' from discriminated unions\n${propertiesAliases}\n\n// Placeholder types for missing types\n${placeholders}`;
-}
-
-/**
- * Plain types that need to be bundled into plain.d.ts
- * These are the YAML-equivalent types without class augmentation
- */
-const _PLAIN_TYPES_TO_GENERATE = [
-  'StacktapeConfig',
-  'StacktapeResourceDefinition',
-  // Resource types
-  'LambdaFunction',
-  'WebService',
-  'PrivateService',
-  'WorkerService',
-  'MultiContainerWorkload',
-  'ContainerWorkload',
-  'BatchJob',
-  'RelationalDatabase',
-  'Bucket',
-  'HostingBucket',
-  'DynamoDbTable',
-  'EventBus',
-  'HttpApiGateway',
-  'WebSocketApiGateway',
-  'ApplicationLoadBalancer',
-  'NetworkLoadBalancer',
-  'Redis',
-  'MongoDbAtlasCluster',
-  'StateMachine',
-  'UserAuthPool',
-  'UpstashRedis',
-  'SqsQueue',
-  'SnsTopic',
-  'KinesisStream',
-  'WebAppFirewall',
-  'OpenSearchDomain',
-  'EfsFilesystem',
-  'NextjsWeb',
-  'Bastion',
-  'EdgeLambdaFunction',
-  // Script types
-  'LocalScript',
-  'BastionScript',
-  'LocalScriptWithBastionTunneling',
-  // Props types (for resources)
-  'WebServiceProps',
-  'PrivateServiceProps',
-  'WorkerServiceProps',
-  'ContainerWorkloadProps',
-  'LambdaFunctionProps',
-  'BatchJobProps',
-  'StateMachineProps',
-  'NextjsWebProps',
-  'LocalScriptProps',
-  'BastionScriptProps',
-  'LocalScriptWithBastionTunnelingProps',
-  'RelationalDatabaseProps',
-  'BucketProps',
-  'HostingBucketProps',
-  'DynamoDbTableProps',
-  'EventBusProps',
-  'HttpApiGatewayProps',
-  'WebSocketApiGatewayProps',
-  'ApplicationLoadBalancerProps',
-  'NetworkLoadBalancerProps',
-  'RedisProps',
-  'MongoDbAtlasClusterProps',
-  'UserAuthPoolProps',
-  'UpstashRedisProps',
-  'SqsQueueProps',
-  'SnsTopicProps',
-  'KinesisStreamProps',
-  'WebAppFirewallProps',
-  'OpenSearchDomainProps',
-  'EfsFilesystemProps',
-  'BastionProps',
-  'EdgeLambdaFunctionProps',
-  // Engine types
-  'RdsEngineProperties',
-  'AuroraEngineProperties',
-  'AuroraServerlessV2EngineProperties',
-  // Packaging types
-  'JsBundleLambdaPackagingProps',
-  'BuildpackLambdaPackagingProps',
-  'PythonBuildpackConfig',
-  'JavaBuildpackConfig',
-  'DotnetBuildpackConfig',
-  'CustomArtifactLambdaPackagingProps',
-  'JsBundleCwImagePackagingProps',
-  'BuildpackCwImagePackagingProps',
-  'DockerfileCwImagePackagingProps',
-  'PrebuiltImageCwPackagingProps',
-  // Event integration types
-  'HttpApiIntegrationProps',
-  'S3IntegrationProps',
-  'ScheduleIntegrationProps',
-  'SnsIntegrationProps',
-  'SqsIntegrationProps',
-  'KinesisIntegrationProps',
-  'DynamoDbIntegrationProps',
-  'CloudwatchLogIntegrationProps',
-  'ApplicationLoadBalancerIntegrationProps',
-  'EventBusIntegrationProps',
-  'KafkaTopicIntegrationProps',
-  'AlarmIntegrationProps',
-  'IotIntegrationProps',
-  // CDN types
-  'CdnLoadBalancerOrigin',
-  'CdnHttpApiGatewayOrigin',
-  'CdnLambdaFunctionOrigin',
-  'CdnCustomOrigin',
-  'CdnBucketOrigin',
-  // WAF types
-  'ManagedRuleGroupProps',
-  'CustomRuleGroupProps',
-  'RateBasedStatementProps',
-  // Container workload integration types
-  'SqsQueueEventBusIntegrationProps',
-  'ContainerWorkloadHttpApiIntegrationProps',
-  'ContainerWorkloadLoadBalancerIntegrationProps',
-  'ContainerWorkloadNetworkLoadBalancerIntegrationProps',
-  'ContainerWorkloadInternalIntegrationProps',
-  'ContainerWorkloadServiceConnectIntegrationProps',
-  'ContainerWorkloadContainer',
-  'BatchJobContainer',
-  // Log forwarding types
-  'HttpEndpointLogForwardingProps',
-  'HighlightLogForwardingProps',
-  'DatadogLogForwardingProps',
-  // Lifecycle rules
-  'ExpirationProps',
-  'NonCurrentVersionExpirationProps',
-  // Volume mount types
-  'ContainerEfsMountProps',
-  'LambdaEfsMountProps',
-  'LambdaS3FilesMountProps',
-  // Authorizer types
-  'CognitoAuthorizerProperties',
-  'LambdaAuthorizerProperties',
-  // Alarm trigger types
-  'ApplicationLoadBalancerCustomTriggerProps',
-  'ApplicationLoadBalancerErrorRateTriggerProps',
-  'ApplicationLoadBalancerUnhealthyTargetsTriggerProps',
-  'HttpApiGatewayErrorRateTriggerProps',
-  'HttpApiGatewayLatencyTriggerProps',
-  'RelationalDatabaseReadLatencyTriggerProps',
-  'RelationalDatabaseWriteLatencyTriggerProps',
-  'RelationalDatabaseCPUUtilizationTriggerProps',
-  'RelationalDatabaseFreeStorageTriggerProps',
-  'RelationalDatabaseFreeMemoryTriggerProps',
-  'RelationalDatabaseConnectionCountTriggerProps',
-  'SqsQueueReceivedMessagesCountTriggerProps',
-  'SqsQueueNotEmptyTrigger',
-  'LambdaErrorRateTriggerProps',
-  'LambdaDurationTriggerProps',
-  // Custom resource types
-  'CustomResourceDefinitionProps',
-  'CustomResourceInstanceProps',
-  'DeploymentScriptProps',
-  // Alarm types
-  'NotificationChannel',
-  'ConsoleChannelIntegrationProps',
-  // Uptime check types
-  'UptimeCheckProps',
-  'UptimeCheckAssertion',
-  'UptimeCheckEvaluation',
-  'UptimeCheckNotificationChannel',
-  'StatusCodeAssertionProps',
-  'BodyContainsAssertionProps',
-  // IAM types
-  'StpIamRoleStatement',
-  // Config section types
-  'Hooks',
-  'DeploymentConfig',
-  'StackConfig',
-  'BudgetControl'
-];
 
 /**
  * Extracts essential declarations from compiled config.d.ts
@@ -348,12 +148,10 @@ export declare class BaseTypeOnly<Type extends string = string> {
 /**
  * Defines a CloudWatch alarm that monitors a metric and triggers notifications when thresholds are breached.
  */
-type AuthoringAlarmTrigger =
-  | import('./plain').ApplicationLoadBalancerAlarmTrigger
-  | import('./plain').HttpApiGatewayAlarmTrigger
-  | import('./plain').LambdaAlarmTrigger
-  | import('./plain').RelationalDatabaseAlarmTrigger
-  | import('./plain').SqsQueueAlarmTrigger;
+type AlarmTrigger =
+  ${getConfigOptions()
+    .alarmObjects.map((alarm) => `| import('./plain').${alarm}['trigger']`)
+    .join('\n  ')};
 type PublishedAlarmProps<Trigger extends AuthoringAlarmTrigger> = {
   trigger: WithAuthoringNamedResourceReferences<Trigger>;
   evaluation?: import('./plain').AlarmEvaluation;
@@ -361,7 +159,7 @@ type PublishedAlarmProps<Trigger extends AuthoringAlarmTrigger> = {
   includeInHistory?: boolean;
   description?: string;
 };
-export declare class Alarm<Trigger extends AuthoringAlarmTrigger = AuthoringAlarmTrigger> {
+export declare class Alarm<Trigger extends AuthoringAlarmTrigger = AlarmTrigger> {
   readonly trigger: PublishedAlarmProps<Trigger>['trigger'];
   readonly evaluation?: NonNullable<PublishedAlarmProps<Trigger>['evaluation']>;
   readonly notificationChannels?: NonNullable<PublishedAlarmProps<Trigger>['notificationChannels']>;
@@ -532,6 +330,15 @@ function generateResourceConnectionMetadataDeclaration(): string {
   return `declare const RESOURCES_CONVERTIBLE_TO_CLASSES: readonly [\n  ${entries.join(',\n  ')}\n];`;
 }
 
+/** The flattened bundle strips the import of this table, which the types of resource references read. */
+const generateReferenceTargetsDeclaration = (): string => {
+  const entries = Object.entries(REFERENCE_TARGETS).map(([property, targets]) => {
+    const type = typeof targets === 'string' ? JSON.stringify(targets) : `readonly ${JSON.stringify(targets)}`;
+    return `  readonly ${property}: ${type};`;
+  });
+  return `declare const REFERENCE_TARGETS: {\n${entries.join('\n')}\n};`;
+};
+
 /**
  * The npm entry sources compiled with the CLI project's real compiler options.
  *
@@ -677,11 +484,11 @@ function stripFocusMarkersFromDts(content: string): string {
  * Authored types the package publishes that are not reachable from `StacktapeConfig`.
  *
  * `plain.d.ts` is generated from the configuration root, so an unreferenced type never appears in it, and the
- * `stacktape/types` aliases that point at it (`StacktapeBudgetControl`, `IotIntegrationProps`) resolve to
+ * `stacktape/types` names that point at it (`StacktapeBudgetControl`, `IotIntegrationProps`) resolve to
  * nothing. They are generated from their own symbol instead of being declared as placeholders, so the published
  * names keep their real authored shape and documentation.
  */
-const UNREACHABLE_PUBLISHED_TYPES = ['BudgetControl', 'IotIntegrationProps'];
+const UNREACHABLE_PUBLISHED_TYPES = ['BudgetControl', 'IotIntegration'];
 
 async function generatePlainTypes(jsonSchemaGenerator: JsonSchemaGenerator): Promise<string> {
   logInfo('Generating plain types...');
@@ -740,12 +547,12 @@ export type StacktapeResources = { [resourceName: string]: ${classTypeRefs} | im
  * Scripts section type (accepts class instances).
  * Use this with defineConfig for enhanced type-safe configs.
  */
-export type StacktapeScripts = { [scriptName: string]: import('./types').LocalScript | import('./types').BastionScript | import('./types').LocalScriptWithBastionTunneling | import('./plain').LocalScript | import('./plain').BastionScript | import('./plain').LocalScriptWithBastionTunneling };
+export type StacktapeScripts = NonNullable<import('./types').StacktapeConfig['scripts']>;
 
 /**
  * Hooks section type.
  */
-export type StacktapeHooks = import('./plain').Hooks;
+export type StacktapeHooks = NonNullable<import('./types').StacktapeConfig['hooks']>;
 
 /**
  * Deployment config section type.
@@ -755,7 +562,7 @@ export type StacktapeDeploymentConfig = import('./plain').DeploymentConfig;
 /**
  * Stack config section type.
  */
-export type StacktapeStackConfig = import('./plain').StackConfig;
+export type StacktapeStackConfig = NonNullable<import('./types').StacktapeConfig['stackConfig']>;
 
 /**
  * Cloudformation resources section type.
@@ -908,18 +715,7 @@ export async function generateTypeDeclarations({
   // Generate imports
   const plainPropsImports = generatePlainPropsImports();
   const resourcesWithAugmented = getResourcesWithAugmentedProps();
-  const propsWithAugmentation = [
-    ...resourcesWithAugmented.map((r) => r.propsType),
-    'LocalScriptProps',
-    'BastionScriptProps',
-    'LocalScriptWithBastionTunnelingProps'
-  ];
-  const rawTypePropertiesImports = getTypePropertiesImports(propsWithAugmentation);
-  // Filter out types that have aliases or placeholders (will be generated as type aliases instead)
-  const typePropertiesImports = rawTypePropertiesImports.filter(
-    (typeName) =>
-      !(typeName in TYPE_PROPERTY_PROPS_TO_PLAIN_PROPERTIES) && !MISSING_TYPES_PLACEHOLDERS.includes(typeName)
-  );
+  const propsWithAugmentation = [...resourcesWithAugmented.map((r) => r.propsType), ...getScriptPropsTypes()];
 
   // Generate Sdk* type imports for augmented props (import from ./plain with Sdk prefix)
   const sdkTypeImports = propsWithAugmentation.map((prop) => `${prop} as Sdk${prop}`).join(',\n  ');
@@ -936,12 +732,14 @@ export async function generateTypeDeclarations({
 
   // Get all class names for re-export
   const resourceClassNames = RESOURCES_CONVERTIBLE_TO_CLASSES.map((r) => r.className) as string[];
-  const typePropertiesClassNames = MISC_TYPES_CONVERTIBLE_TO_CLASSES.map((t) => t.className) as string[];
+  const typePropertiesClassNames = getConfigOptions().classes.map((definition) => definition.className);
   const utilityClassNames = ['Alarm'];
   const allClassNames = [...resourceClassNames, ...typePropertiesClassNames, ...utilityClassNames];
 
   // Generate plain.d.ts - plain types
   const plainDts = await generatePlainTypes(jsonSchemaGenerator);
+  const plainTypeNames = new Set([...plainDts.matchAll(/^export (?:interface|type) (\w+)/gm)].map(([, name]) => name));
+  const typePropertiesExports = getTypePropertiesExports(plainTypeNames);
 
   // Generate cloudformation.d.ts - CloudFormation resource types (separate file due to size)
   const cloudformationDts = `/* eslint-disable */
@@ -999,17 +797,17 @@ import type {
 
 export type {
   ${plainPropsImports},
-  ${typePropertiesImports.join(',\n  ')},
+  ${typePropertiesExports.reexportedNames.join(',\n  ')},
   NotificationChannel,
   StpIamRoleStatement
 } from './plain';
 
 // ==========================================
 // PROPS TYPE ALIASES
-// These map expected *Props type names to actual generated types
+// Names of properties that ./plain declares only inside their option
 // ==========================================
 
-${generatePropsTypeAliases()}
+${typePropertiesExports.aliases}
 
 // ==========================================
 // ADDITIONAL TYPE DEFINITIONS
@@ -1026,6 +824,8 @@ export type StacktapeArgs = Record<string, string | number | boolean>;
 // ==========================================
 
 ${generateResourceConnectionMetadataDeclaration()}
+
+${generateReferenceTargetsDeclaration()}
 
 ${configCleaned}
 

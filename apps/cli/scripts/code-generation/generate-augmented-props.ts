@@ -5,12 +5,9 @@ import {
   getResourcesWithOverrides,
   RESOURCES_CONVERTIBLE_TO_CLASSES
 } from '@stacktape/config-authoring/resource-metadata';
+import { getConfigOptions } from './config-options';
+import { getScriptPropsTypes } from './generate-type-properties';
 import { formatJSDoc, getSDKPropertyInfo } from './jsdoc-extractor';
-
-/**
- * Script props types that need augmented connectTo/environment
- */
-const SCRIPT_PROPS_TYPES = ['LocalScriptProps', 'BastionScriptProps', 'LocalScriptWithBastionTunnelingProps'] as const;
 
 /**
  * All connectable resource types (for scripts that can connect to anything)
@@ -330,7 +327,7 @@ export function generateAugmentedPropsTypes(): string {
   }
 
   // Generate augmented props for scripts
-  for (const scriptPropsType of SCRIPT_PROPS_TYPES) {
+  for (const scriptPropsType of getScriptPropsTypes()) {
     const augmentedType = generateAugmentedPropsType(
       scriptPropsType,
       `Sdk${scriptPropsType}`,
@@ -346,7 +343,7 @@ export function generateAugmentedPropsTypes(): string {
   result.push('// WithOverrides types for resources without connectTo augmentation');
   result.push('');
 
-  const augmentedPropsNames = [...resourcesWithAugmented.map((r) => r.propsType), ...SCRIPT_PROPS_TYPES];
+  const augmentedPropsNames = [...resourcesWithAugmented.map((r) => r.propsType), ...getScriptPropsTypes()];
 
   const resourcesWithOverrides = getResourcesWithOverrides();
   for (const resource of resourcesWithOverrides) {
@@ -369,7 +366,7 @@ export function generateAugmentedPropsTypes(): string {
  * Returns a string for the import statement
  */
 export function generatePlainPropsImports(): string {
-  const propsWithAugmentation = [...getResourcesWithAugmentedProps().map((r) => r.propsType), ...SCRIPT_PROPS_TYPES];
+  const propsWithAugmentation = [...getResourcesWithAugmentedProps().map((r) => r.propsType), ...getScriptPropsTypes()];
 
   const allResources = RESOURCES_CONVERTIBLE_TO_CLASSES;
   const propsWithoutAugmentation = allResources
@@ -386,6 +383,7 @@ export function generatePlainPropsImports(): string {
  * Accepts both class instances and plain objects matching the interface types
  */
 export function generateStacktapeConfigType(): string {
+  const { scriptClasses } = getConfigOptions();
   const resourceClassNames = RESOURCES_CONVERTIBLE_TO_CLASSES.map((r) => r.className);
 
   return `// Re-export StacktapeConfig with properly typed resources
@@ -393,7 +391,7 @@ export function generateStacktapeConfigType(): string {
 import type { StacktapeResourceDefinition } from './plain';
 import type { AnyCloudFormationResource } from './cloudformation';
 
-export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources' | 'cloudformationResources' | 'scripts'> & {
+export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources' | 'cloudformationResources' | 'scripts' | 'hooks' | 'stackConfig'> & WithAuthoringNamedResourceReferences<Pick<import('./plain').StacktapeConfig, 'hooks' | 'stackConfig'>> & {
   resources: { [resourceName: string]: ${resourceClassNames.join(' | ')} | StacktapeResourceDefinition };
   /**
    * #### Scripts that can be executed using the \`stacktape script:run\` command.
@@ -402,7 +400,7 @@ export type StacktapeConfig = Omit<import('./plain').StacktapeConfig, 'resources
    *
    * Scripts can be either shell commands or files written in JavaScript, TypeScript, or Python.
    */
-  scripts?: { [scriptName: string]: LocalScript | BastionScript | LocalScriptWithBastionTunneling | import('./plain').LocalScript | import('./plain').BastionScript | import('./plain').LocalScriptWithBastionTunneling };
+  scripts?: { [scriptName: string]: ${scriptClasses.join(' | ')} | NonNullable<import('./plain').StacktapeConfig['scripts']>[string] };
   /**
    * #### Raw CloudFormation resources that will be deployed in this stack.
    *

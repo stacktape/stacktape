@@ -1,5 +1,7 @@
 # SyntheticApiTest API Reference
 
+Run a script that makes HTTP calls, without a browser.
+
 ## TypeScript definition
 
 ```typescript

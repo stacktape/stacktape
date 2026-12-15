@@ -1,5 +1,7 @@
 # KafkaMTLSAuth API Reference
 
+Authenticate to the Kafka cluster with a client TLS certificate.
+
 ## TypeScript definition
 
 ```typescript

@@ -1531,6 +1531,27 @@
       ]
     },
     {
+      "id": "config-reference:AppSyncApiKeyAuthentication",
+      "title": "AppSyncApiKeyAuthentication API Reference",
+      "route": "/config-reference/appsync-apis",
+      "sourcePath": "packages/config/src/appsync-apis.ts",
+      "outputPath": "config-reference/appsync-apis/appsyncapikeyauthentication.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "AppSyncApiKeyAuthentication"
+      ],
+      "tags": [
+        "config-reference",
+        "AppSyncApiKeyAuthentication",
+        "properties"
+      ],
+      "chunks": [
+        "config-reference:AppSyncApiKeyAuthentication#appsyncapikeyauthentication-api-reference",
+        "config-reference:AppSyncApiKeyAuthentication#typescript-definition",
+        "config-reference:AppSyncApiKeyAuthentication#property-properties"
+      ]
+    },
+    {
       "id": "config-reference:AppSyncApiKeyAuthenticationProps",
       "title": "AppSyncApiKeyAuthenticationProps API Reference",
       "route": "/config-reference/appsync-apis",
@@ -1615,6 +1636,27 @@
         "config-reference:AppSyncApiProps#property-resolvercountlimit",
         "config-reference:AppSyncApiProps#property-schemafilepath",
         "config-reference:AppSyncApiProps#property-xrayenabled"
+      ]
+    },
+    {
+      "id": "config-reference:AppSyncUserAuthPoolAuthentication",
+      "title": "AppSyncUserAuthPoolAuthentication API Reference",
+      "route": "/config-reference/appsync-apis",
+      "sourcePath": "packages/config/src/appsync-apis.ts",
+      "outputPath": "config-reference/appsync-apis/appsyncuserauthpoolauthentication.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "AppSyncUserAuthPoolAuthentication"
+      ],
+      "tags": [
+        "config-reference",
+        "AppSyncUserAuthPoolAuthentication",
+        "properties"
+      ],
+      "chunks": [
+        "config-reference:AppSyncUserAuthPoolAuthentication#appsyncuserauthpoolauthentication-api-reference",
+        "config-reference:AppSyncUserAuthPoolAuthentication#typescript-definition",
+        "config-reference:AppSyncUserAuthPoolAuthentication#property-properties"
       ]
     },
     {
@@ -6468,6 +6510,27 @@
         "config-reference:WebSocketApiIntegrationProps#property-websocketapigatewayname",
         "config-reference:WebSocketApiIntegrationProps#property-authorizer",
         "config-reference:WebSocketApiIntegrationProps#property-returnresponse"
+      ]
+    },
+    {
+      "id": "config-reference:WebSocketLambdaAuthorizer",
+      "title": "WebSocketLambdaAuthorizer API Reference",
+      "route": "/config-reference/events",
+      "sourcePath": "packages/config/src/events.ts",
+      "outputPath": "config-reference/events/websocketlambdaauthorizer.md",
+      "docKind": "config-reference",
+      "definitionNames": [
+        "WebSocketLambdaAuthorizer"
+      ],
+      "tags": [
+        "config-reference",
+        "WebSocketLambdaAuthorizer",
+        "properties"
+      ],
+      "chunks": [
+        "config-reference:WebSocketLambdaAuthorizer#websocketlambdaauthorizer-api-reference",
+        "config-reference:WebSocketLambdaAuthorizer#typescript-definition",
+        "config-reference:WebSocketLambdaAuthorizer#property-properties"
       ]
     },
     {

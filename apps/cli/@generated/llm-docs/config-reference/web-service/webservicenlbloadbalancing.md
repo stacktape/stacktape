@@ -1,5 +1,7 @@
 # WebServiceNlbLoadBalancing API Reference
 
+Expose the service through a Network Load Balancer, for TCP and TLS traffic.
+
 Resource type: `web-service`
 
 ## TypeScript definition

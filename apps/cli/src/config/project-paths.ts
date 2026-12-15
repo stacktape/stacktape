@@ -67,6 +67,7 @@ export const CONFIG_AUTHORING_PACKAGE_SRC_PATH = join(
 /** CLI-owned resolved resource model consumed by synthesis and configuration-reference generation. */
 export const RESOLVED_CONFIG_TYPES_PATH = join(CLI_PACKAGE_ROOT, 'src', 'domain', 'config-manager', 'resolved-types');
 
+export const CONFIG_CLASSES_PATH = join(CONFIG_AUTHORING_PACKAGE_SRC_PATH, '..', 'generated', 'config-classes.ts');
 export const CONFIG_SCHEMA_PATH = join(CONFIG_PACKAGE_PATH, 'generated', 'config-schema.json');
 
 export const INSTALL_SCRIPTS_PATH = join(CLI_PACKAGE_ROOT, 'scripts', 'install-scripts');

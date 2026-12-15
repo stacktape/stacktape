@@ -1,5 +1,7 @@
 # LambdaDurationTrigger API Reference
 
+Triggers an alarm when function execution time exceeds the threshold (in milliseconds).
+
 ## TypeScript definition
 
 ```typescript

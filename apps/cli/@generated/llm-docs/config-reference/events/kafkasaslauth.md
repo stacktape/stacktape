@@ -1,5 +1,7 @@
 # KafkaSASLAuth API Reference
 
+Authenticate to the Kafka cluster with a username and password.
+
 ## TypeScript definition
 
 ```typescript

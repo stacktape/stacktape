@@ -1,5 +1,7 @@
 # RateBasedStatement API Reference
 
+Limit the number of requests from one IP address in a 5-minute window.
+
 Resource type: `web-app-firewall`
 
 ## TypeScript definition

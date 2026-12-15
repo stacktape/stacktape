@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { MISC_TYPES_CONVERTIBLE_TO_CLASSES } from '@stacktape/config-authoring/resource-metadata';
-import { generateTypePropertiesClassDeclarations } from './generate-type-properties';
+import { getConfigOptions } from './config-options';
+import { generateTypePropertiesClassDeclarations, getScriptPropsTypes } from './generate-type-properties';
 
 /**
  * The `type`/`properties` classes the npm package publishes.
@@ -26,7 +26,7 @@ describe('type-properties classes take their authored props', () => {
     const iot = classBlockFor('IotIntegration');
 
     expect(iot).toContain(
-      "constructor(properties: WithAuthoringNamedResourceReferences<import('./plain').IotIntegrationProps>)"
+      "constructor(properties: WithAuthoringNamedResourceReferences<import('./plain').IotIntegration['properties']>)"
     );
     expect(iot).toContain("readonly type: 'iot'");
     expect(iot).not.toContain('Record<string, unknown>');
@@ -38,24 +38,30 @@ describe('type-properties classes take their authored props', () => {
     expect(classDeclarations).not.toContain('Record<string, unknown>');
   });
 
-  test('every non type-only class resolves its properties through the published plain declarations', () => {
-    // Some props types are mapped (`HttpApiIntegrationProps` is published as `HttpApiIntegration['properties']`),
-    // so the name is not always literal — but the constructor must always point into `./plain`, never at a
-    // locally invented shape.
-    const scriptProps = ['LocalScript', 'BastionScript', 'LocalScriptWithBastionTunneling'];
-
-    for (const definition of MISC_TYPES_CONVERTIBLE_TO_CLASSES) {
-      const { className } = definition;
-      const typeOnly = 'typeOnly' in definition && definition.typeOnly;
-      if (typeOnly || scriptProps.includes(className)) continue;
-      const block = classBlockFor(className);
-      expect(block, `${className} should construct from ./plain`).toContain(
-        "constructor(properties: WithAuthoringNamedResourceReferences<import('./plain')"
+  test('every class with properties takes them from the published plain declarations', () => {
+    // Scripts are the exception: the package declares their props itself, so `connectTo` accepts resources.
+    expect(getScriptPropsTypes()).toEqual([
+      'LocalScriptProps',
+      'BastionScriptProps',
+      'LocalScriptWithBastionTunnelingProps'
+    ]);
+    for (const { className, interfaceName, propsType, propertiesOptional } of getConfigOptions().classes) {
+      if (!propsType || getScriptPropsTypes().includes(propsType)) continue;
+      const properties = `import('./plain').${interfaceName}['properties']`;
+      expect(classBlockFor(className), `${className} should construct from ./plain`).toContain(
+        propertiesOptional
+          ? `constructor(properties?: WithAuthoringNamedResourceReferences<NonNullable<${properties}>>)`
+          : `constructor(properties: WithAuthoringNamedResourceReferences<${properties}>)`
       );
     }
   });
 
-  test('discriminated unions resolve to their properties and volume mounts take their inner props', () => {
+  test('every class carries the documentation of its option', () => {
+    expect(classBlockFor('SlackIntegration')).toContain('#### Notify a Slack channel with the bot token');
+    expect(classDeclarations).not.toContain('* Create a ');
+  });
+
+  test('a class takes the properties of its option, or nothing when the option has none', () => {
     expect(classBlockFor('HttpApiIntegration')).toContain(
       "extends BaseTypeProperties<'http-api-gateway', WithAuthoringNamedResourceReferences<import('./plain').HttpApiIntegration['properties']>>"
     );
