@@ -463,6 +463,9 @@ export function DeployStep({
     });
   }
   const isOpen = (id: SectionId) => openChoice[id] ?? needed[id] ?? false;
+  // Whether Secrets opens waits for the project's `.env` and the secrets in AWS, which arrive a moment after the page.
+  // The page waits for them too, briefly, so its first paint shows Secrets as it stays instead of opening it.
+  const isHolding = useBriefHold(canSaveSecrets && plan.entries.length > 0 && secretsState !== 'waiting' && !isSettled);
   const toggle = (id: SectionId) => setOpenChoice((current) => ({ ...current, [id]: !isOpen(id) }));
   const goTo = (todo: Todo) => {
     setAsked((current) => new Set([...current, todo.section]));
@@ -759,7 +762,7 @@ export function DeployStep({
   const isShownAws = awsProblem !== undefined && (!isSwitching || state.awsKeys !== undefined);
 
   return (
-    <div className="w-enter w-deploy">
+    <div className="w-enter w-deploy" data-holding={isHolding ? '' : undefined}>
       <header className="w-hero">
         <h1 className="w-title">
           {awsProblem === 'missing' ? 'Sign in to AWS to deploy' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
@@ -1132,6 +1135,27 @@ const focusField = (todo: Todo) => {
     control?.focus({ preventScroll: true });
   }, 60);
 };
+
+/** How long a page waits, at most, for what decides how it first shows. */
+const HOLD_MS = 400;
+
+/**
+ * True while `isWaiting` and the page has been up for less than `HOLD_MS`. Once false it stays false: a page that has
+ * shown is never hidden again.
+ */
+function useBriefHold(isWaiting: boolean): boolean {
+  const [isOver, setOver] = useState(false);
+  const isHolding = isWaiting && !isOver;
+  useEffect(() => {
+    if (!isHolding) {
+      setOver(true);
+      return;
+    }
+    const timer = setTimeout(() => setOver(true), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [isHolding]);
+  return isHolding;
+}
 
 /**
  * The last value given for the same key, while the value is away: a file being written again, a check running again.

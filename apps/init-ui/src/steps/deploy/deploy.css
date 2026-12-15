@@ -8,6 +8,12 @@
 @layer components {
   /* ── Layout ──────────────────────────────────────────────────────────────────────────────── */
 
+  /* Laid out but not shown while the page waits for what decides how Secrets first shows; it rises in once that is in. */
+  .w-deploy[data-holding] {
+    visibility: hidden;
+    animation: none;
+  }
+
   .w-deploy-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

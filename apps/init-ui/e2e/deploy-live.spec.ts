@@ -128,3 +128,82 @@ test('Deploy: every part that opens moves nothing above it', async ({ page, star
     await expectOpensInPlace(page, toggle);
   }
 });
+
+/**
+ * Notes, on every load of the page, the Secrets section's height in each frame of the Deploy page's first 600 ms on
+ * screen. A new Deploy page (a reload, or coming back from Review) starts a new record.
+ */
+const recordSecretsOnArrival = (page: Page) =>
+  page.addInitScript(() => {
+    const record = window as unknown as { secretsHeights?: number[]; secretsOpen?: boolean };
+    let shown: Element | null = null;
+    let shownAt = 0;
+    const frame = () => {
+      const deploy = document.querySelector('.w-deploy');
+      if (deploy !== shown) {
+        shown = deploy;
+        shownAt = 0;
+        record.secretsHeights = [];
+      }
+      if (deploy !== null && getComputedStyle(deploy).visibility === 'visible') {
+        const now = performance.now();
+        if (shownAt === 0) shownAt = now;
+        const section = document.getElementById('deploy-secrets');
+        if (now - shownAt <= 600 && section !== null) {
+          record.secretsHeights!.push(Math.round(section.getBoundingClientRect().height));
+          record.secretsOpen = section.classList.contains('is-open');
+        }
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+
+const expectSecretsStill = async (page: Page, when: string) => {
+  await page.locator('#deploy-secrets').waitFor();
+  await page.waitForTimeout(900);
+  const { heights, isOpen } = await page.evaluate(() => {
+    const record = window as unknown as { secretsHeights?: number[]; secretsOpen?: boolean };
+    return { heights: record.secretsHeights ?? [], isOpen: record.secretsOpen };
+  });
+  expect(heights.length, `frames recorded ${when}`).toBeGreaterThan(10);
+  expect(isOpen, `Secrets is open ${when}`).toBe(true);
+  expect(new Set(heights).size, `Secrets' height in the first 600 ms ${when}: ${heights.join(', ')}`).toBe(1);
+};
+
+test('Deploy: Secrets is open from the first frame the page shows, with no animation, also after a reload and on coming back', async ({
+  page,
+  startWizard
+}) => {
+  test.setTimeout(60_000);
+  await recordSecretsOnArrival(page);
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await toDeploy(page);
+  await expectSecretsStill(page, 'from Review');
+
+  await page.reload();
+  await expectSecretsStill(page, 'after a reload');
+
+  await page
+    .getByRole('navigation', { name: 'Wizard steps' })
+    .getByRole('button', { name: /^Review/ })
+    .click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await expectSecretsStill(page, 'on coming back from Review');
+
+  // A change the person makes still moves: "Close" folds it over a few frames.
+  const content = page.locator('#deploy-secrets-content');
+  await page.getByRole('button', { name: 'Close secrets' }).click();
+  const heights: number[] = [];
+  for (let frame = 0; frame < 6; frame += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- sampled while it closes
+    heights.push((await content.boundingBox())?.height ?? 0);
+    // oxlint-disable-next-line no-await-in-loop
+    await page.waitForTimeout(30);
+  }
+  expect(
+    heights.some((height) => height > 0 && height < heights[0]!),
+    `closing heights ${heights.join(', ')}`
+  ).toBe(true);
+});

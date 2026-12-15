@@ -2066,6 +2066,12 @@
     transition: opacity 180ms var(--w-ease);
   }
 
+  /* Open or closed without moving, while a screen is first shown (see Expand). */
+  .w-expand[data-still],
+  .w-expand[data-still] > .w-expand-inner {
+    transition: none;
+  }
+
   /* In a column spaced by gap (--w-expand-gap), the gap before it moves inside, so a closed part leaves no space. */
   .w-expand:not(:first-child) {
     margin-top: calc(-1 * var(--w-expand-gap, 0px));
