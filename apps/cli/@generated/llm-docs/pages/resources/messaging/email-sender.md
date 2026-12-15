@@ -52,7 +52,6 @@ Open **Projects → `<project>` → `<stage>` → `<resource>`** in the Stacktap
 - **Suppression check**: use **Is an address blocked?** to **Check** whether a recipient address is on the account-wide SES suppression list (from a bounce or spam complaint) and click **Unblock** to remove it.
 - **Metrics**: open the **Metrics** tab to view SES sending activity.
 
-
 ## Shared identity lifecycle
 
 Managed SES identities belong to the AWS account and region, not to a single Stacktape project or stage. Stacktape creates one deterministic, termination-protected shared CloudFormation stack per canonical identity (`example.com` is shared across every project and stage in that account and region; `billing@example.com` is a separate identity).

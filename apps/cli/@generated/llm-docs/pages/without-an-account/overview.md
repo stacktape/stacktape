@@ -29,7 +29,7 @@ Resources get AWS service URLs or the [custom domains](/resources/networking/cus
 | Shared deploy history, AWS spend dashboards, budgets, team RBAC / SSO | Needs Console | Stored by Stacktape and shared across your organization |
 | `console-channel` and `slack-app` alarm channels, deploy notifications | Needs Console | Delivered by the Console |
 | Uptime checks, error tracking, incidents, incident AI | Needs Console | Console collects and groups results |
-| Default `*.stacktape-app.com` domains | Needs Console | Stacktape owns that domain |
+| Default `*.stacktape-app.com` domains, and [names you choose under it](/resources/networking/custom-domains#addresses-under-stacktape-appcom) | Needs Console | Stacktape owns that domain |
 | Console Git deployments and `--runner ec2` | Needs Console | Console receives Git events and triggers runners |
 | Organization guardrails, security reports, audit log | Needs Console | Enforced and stored at the organization level |
 

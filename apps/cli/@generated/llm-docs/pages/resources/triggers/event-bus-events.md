@@ -2,7 +2,6 @@
 
 `EventBusIntegration` creates an Amazon EventBridge rule that routes matching JSON events to a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), [batch job](/resources/compute/batch-job), or [SQS queue](/resources/messaging/sqs-queue).
 
-
 ## When to use
 
 - **Decoupled domain events:** publish events like `OrderPlaced` or `PaymentFailed` once and let consumers subscribe by pattern.

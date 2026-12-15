@@ -54,7 +54,6 @@ Stacktape creates the EventBridge rule and grants it permission to invoke `daily
 
 `scheduleRate` accepts AWS EventBridge **rate** or **cron** expressions, validated before deploy.
 
-
 ### Rate expressions
 
 `rate(value unit)` runs on a fixed interval when exact wall-clock time doesn't matter. `unit` is `minute`, `minutes`, `hour`, `hours`, `day`, or `days` (use the singular unit for `1`).
@@ -86,6 +85,7 @@ cron(minutes hours day-of-month month day-of-week year)
 | Year | 1970–2199 | `, - * /` |
 
 Set either day-of-month or day-of-week to `?`—AWS rejects `*` in both day fields, and rejects 5-field Unix expressions missing the year field.
+
 
 | Expression | Fires |
 |---|---|

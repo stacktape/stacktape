@@ -4,7 +4,6 @@ A Stacktape `WebAppFirewall` creates an AWS WAFv2 web ACL to filter HTTP/HTTPS t
 
 [AWS WAF pay-as-you-go pricing](https://aws.amazon.com/waf/pricing/) through January 2027 starts at $5/month per web ACL, $1/month per rule or rule group, and $0.60 per million requests inspected. Premium protections cost extra.
 
-
 ## When to use
 
 - **Public [ALBs](/resources/networking/application-load-balancer) and [web services](/resources/compute/web-service):** block SQL injection, XSS, and flooding with a `regional` firewall (or a `cdn` firewall behind CloudFront).

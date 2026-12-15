@@ -34,22 +34,3 @@ disabled, nothing is evaluated, recorded or uploaded for this stack.
 Limits security scanning to the listed stages.
 
 When omitted or empty, every stage is scanned. Stage names are matched exactly.
-
-### Example 1 (yaml)
-
-```yaml
-deploymentConfig:
-  securityScanning:
-    stages: [production, staging]
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```

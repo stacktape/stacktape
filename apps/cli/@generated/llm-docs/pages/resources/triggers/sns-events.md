@@ -2,7 +2,6 @@
 
 An SNS event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when a message is published to an [SNS topic](/resources/messaging/sns-topic). Every matching subscriber gets its own copy of the message.
 
-
 ## When to use
 
 - **Fan-out to multiple consumers**: one order event triggers billing, inventory, and email functions independently without competing for messages.

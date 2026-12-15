@@ -32,23 +32,7 @@ type WorkerServiceProps = {
 
 Values must be exact `$SsmParam(...)` or `$Secret(...)` directives. Prefer a SecureString SSM parameter for
 secrets that do not need automatic rotation; use Secrets Manager when rotation or its other lifecycle features
-are useful.
-
-**Example (TypeScript):**
-import { $Secret, $SsmParam, JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    secrets: [
-      { name: 'DATABASE_PASSWORD', valueFrom: $SsmParam('/my-app/production/database-password') },
-      { name: 'ROTATING_API_KEY', valueFrom: $Secret('rotating-api-key') }
-    ]
-  });
-
-  return { resources: { api } };
-}); */
+are useful. */
   secrets?: Array<SecretEnvironmentVar>;
   /** Helper containers that run alongside the main container. */
   sideContainers?: Array<ServiceHelperContainer>;
@@ -91,37 +75,6 @@ Choices:
 - `dockerfile` (`DockerfileCwImagePackaging`) — Builds a container image from your own Dockerfile.. Properties: `entryPoint?: Array<string>`, `dockerfilePath?: string`, `buildContextPath: string`, `buildArgs?: Array<DockerBuildArg>`, `command?: Array<string>`.
 - `buildpack` (`BuildpackCwImagePackaging`) — Builds a container image from a project directory without a Dockerfile.. Properties: `sourceDirectoryPath?: string`, `startCommand?: string`, `buildCommand?: string`, `installCommand?: string`, `packages?: unknown`, `aptPackages?: Array<string>`, `buildEnvironment?: Array<EnvironmentVar>`, `railpackConfig?: unknown`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return { resources: { api } };
-});
-```
-
 ## Property: `resources`
 
 - Required: yes
@@ -133,38 +86,6 @@ Two compute engines:
 
 **Fargate** (default): Serverless — just specify `cpu` and `memory`.
 **EC2**: Specify `instanceTypes` for more control and potentially lower cost.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 1
-        memory: 2048
-        architecture: arm64
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 1, memory: 2048, architecture: 'arm64' }
-  });
-
-  return { resources: { api } };
-});
-```
 
 ## Property: `connectTo`
 
@@ -213,60 +134,6 @@ Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
 
 **`EmailSender`** — scoped SES sending permission → `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      connectTo:
-        - mainDb
-        - uploads
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-  uploads:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, RelationalDatabase, Bucket, RdsEnginePostgres, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const uploads = new Bucket({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 },
-    connectTo: [mainDb, uploads]
-  });
-
-  return { resources: { api, mainDb, uploads } };
-});
-```
-
 ## Property: `enableRemoteSessions`
 
 - Required: no
@@ -278,39 +145,6 @@ Allow SSH-like access to running containers for debugging.
 Enables `stacktape container shell` to open an interactive shell inside the container.
 Adds a small SSM agent that uses minimal CPU/memory.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      enableRemoteSessions: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    enableRemoteSessions: true
-  });
-
-  return { resources: { api } };
-});
-```
-
 ## Property: `environment`
 
 - Required: no
@@ -320,64 +154,6 @@ Environment variables injected into the container at runtime.
 
 Use for configuration like API keys, feature flags, or secrets.
 Variables from `connectTo` (e.g., `STP_MY_DATABASE_CONNECTION_STRING`) are added automatically.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      environment:
-        - name: LOG_LEVEL
-          value: info
-        - name: DATABASE_URL
-          value: $ResourceParam('mainDb', 'connectionString')
-      connectTo:
-        - mainDb
-  mainDb:
-    type: relational-database
-    properties:
-      credentials:
-        masterUserPassword: $Secret('db-password')
-      engine:
-        type: postgres
-        properties:
-          version: '16'
-          primaryInstance:
-            instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, RelationalDatabase, RdsEnginePostgres, $ResourceParam, $Secret, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const mainDb = new RelationalDatabase({
-    credentials: { masterUserPassword: $Secret('db-password') },
-    engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
-  });
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    environment: {
-      LOG_LEVEL: 'info',
-      DATABASE_URL: $ResourceParam('mainDb', 'connectionString')
-    },
-    connectTo: [mainDb]
-  });
-
-  return { resources: { api, mainDb } };
-});
-```
 
 ## Property: `iamRoleStatements`
 
@@ -389,51 +165,6 @@ Raw IAM policy statements for permissions not covered by `connectTo`.
 Added as a separate policy alongside auto-generated permissions. Use this for
 accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  processor:
-    type: batch-job
-    properties:
-      container:
-        packaging:
-          type: js-bundle
-          properties:
-            entryfilePath: src/job.ts
-      resources:
-        cpu: 1
-        memory: 2048
-      iamRoleStatements:
-        - Effect: Allow
-          Action:
-            - textract:AnalyzeDocument
-          Resource:
-            - '*'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { BatchJob, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const processor = new BatchJob({
-    container: { packaging: new JsBundleImagePackaging({ entryfilePath: 'src/job.ts' }) },
-    resources: { cpu: 1, memory: 2048 },
-    iamRoleStatements: [
-      {
-        Effect: 'Allow',
-        Action: ['textract:AnalyzeDocument'],
-        Resource: ['*']
-      }
-    ]
-  });
-
-  return { resources: { processor } };
-});
-```
-
 ## Property: `internalHealthCheck`
 
 - Required: no
@@ -442,48 +173,6 @@ export default defineConfig(() => {
 Health check that auto-replaces unhealthy containers.
 
 If a container fails the health check, it's terminated and replaced automatically.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      internalHealthCheck:
-        healthCheckCommand:
-          - CMD-SHELL
-          - curl -f http://localhost:3000/health || exit 1
-        intervalSeconds: 30
-        retries: 3
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    internalHealthCheck: {
-      healthCheckCommand: ['CMD-SHELL', 'curl -f http://localhost:3000/health || exit 1'],
-      intervalSeconds: 30,
-      retries: 3
-    }
-  });
-
-  return { resources: { api } };
-});
-```
 
 ## Property: `logging`
 
@@ -494,40 +183,6 @@ Logging configuration.
 
 Container output (`stdout`/`stderr`) is automatically sent to CloudWatch and retained for 90 days.
 View logs with `stacktape logs` or in the Stacktape Console.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      logging:
-        retentionDays: 30
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    logging: { retentionDays: 30 }
-  });
-
-  return { resources: { api } };
-});
-```
 
 ## Property: `releaseCommand`
 
@@ -548,21 +203,6 @@ Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
 - `option-2`
 
-### Example 1 (yaml)
-
-```yaml
-releaseCommand: npx prisma migrate deploy
-```
-
-### Example 2 (typescript)
-
-```typescript
-releaseCommand: {
-  command: 'npx prisma migrate deploy',
-  runWhenChanged: ['prisma/migrations']
-}
-```
-
 ## Property: `scaling`
 
 - Required: no
@@ -571,47 +211,6 @@ releaseCommand: {
 Auto-scaling: add/remove container instances based on demand.
 
 Traffic is automatically distributed across all running containers.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      scaling:
-        minInstances: 2
-        maxInstances: 10
-        scalingPolicy:
-          keepAvgCpuUtilizationUnder: 70
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 },
-    scaling: {
-      minInstances: 2,
-      maxInstances: 10,
-      scalingPolicy: { keepAvgCpuUtilizationUnder: 70 }
-    }
-  });
-
-  return { resources: { api } };
-});
-```
 
 ## Property: `secrets`
 
@@ -623,22 +222,6 @@ Sensitive environment variables fetched by the container runtime.
 Values must be exact `$SsmParam(...)` or `$Secret(...)` directives. Prefer a SecureString SSM parameter for
 secrets that do not need automatic rotation; use Secrets Manager when rotation or its other lifecycle features
 are useful.
-
-**Example (TypeScript):**
-import { $Secret, $SsmParam, JsBundleImagePackaging, WebService, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    secrets: [
-      { name: 'DATABASE_PASSWORD', valueFrom: $SsmParam('/my-app/production/database-password') },
-      { name: 'ROTATING_API_KEY', valueFrom: $Secret('rotating-api-key') }
-    ]
-  });
-
-  return { resources: { api } };
-});
 
 ## Property: `sideContainers`
 
@@ -665,39 +248,6 @@ A full deploy waits until the old containers have stopped, so an app that ignore
 up to this much slower. Exit once in-flight work is done. A hot-swap deploy lets old containers stop in the
 background. Services with a gradual `deployment` (blue/green) default to 2 seconds.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      stopTimeout: 60
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    stopTimeout: 60
-  });
-
-  return { resources: { api } };
-});
-```
-
 ## Property: `tracing`
 
 - Required: no
@@ -720,42 +270,6 @@ Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
 - `option-2`
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      tracing:
-        samplingRate: 0.5
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/server.ts' } },
-    resources: { cpu: 0.5, memory: 1024 },
-    tracing: { samplingRate: 0.5 }
-  });
-  return { stackConfig: { tracing: { enabled: true } }, resources: { api } };
-});
-```
-
 ## Property: `usePrivateSubnetsWithNAT`
 
 - Required: no
@@ -770,41 +284,6 @@ NAT with one static Elastic IP per availability zone (useful when a third party 
 Requires `stackConfig.nat` (`ec2`, `ha-ec2` or `gateway`); the cost depends on that choice, and `gateway` adds a
 per-GB processing fee on top. Workloads that only talk to AWS services and other stack resources do not need it.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  nat: ha-ec2
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      usePrivateSubnetsWithNAT: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    usePrivateSubnetsWithNAT: true
-  });
-
-  return { stackConfig: { nat: 'ha-ec2' }, resources: { api } };
-});
-```
-
 ## Property: `volumeMounts`
 
 - Required: no
@@ -814,46 +293,3 @@ Persistent EFS volumes shared across containers and restarts.
 
 Data stored in EFS volumes persists even when containers are replaced.
 Multiple containers can mount the same volume. All data is encrypted in transit.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.5
-        memory: 1024
-      volumeMounts:
-        - type: efs
-          properties:
-            efsFilesystemName: sharedData
-            mountPath: /data
-  sharedData:
-    type: efs-filesystem
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, EfsFilesystem, ContainerEfsMount, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const sharedData = new EfsFilesystem({});
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.5, memory: 1024 },
-    volumeMounts: [
-      new ContainerEfsMount({ efsFilesystemName: 'sharedData', mountPath: '/data' })
-    ]
-  });
-
-  return { resources: { api, sharedData } };
-});
-```

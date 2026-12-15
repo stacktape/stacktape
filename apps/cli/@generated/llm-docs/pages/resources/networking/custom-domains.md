@@ -30,6 +30,35 @@ Each entry uses `DomainConfiguration`: `domainName` (required), `customCertifica
 
 An API Gateway custom domain can't mix HTTP and WebSocket mappings. Use separate hostnames (such as `api.example.com` and `realtime.example.com`); Stacktape rejects duplicate attachment before deploy.
 
+## Addresses under stacktape-app.com
+
+A resource without its own domain gets an address under `stacktape-app.com`, such as `web-myshop-production.stacktape-app.com`. When another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that had these addresses before keep their longer ones, which end with a hash.
+
+To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. You don't need a domain, a hosted zone or a certificate:
+
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, HttpApiGateway } from 'stacktape';
+export default defineConfig(({ stage }) => {
+  const myApi = new HttpApiGateway({
+    customDomains: [{ domainName: `myshop-${stage}.stacktape-app.com` }]
+  });
+
+  return {
+    resources: { myApi }
+  };
+});
+```
+
+
+- A name belongs to one stack, first come, first served. The deploy stops if someone else has it, and names your own stack when that stack is in your organization. A config deployed to several stages needs a name per stage, as in the example.
+- A name is 3 to 40 lowercase letters, digits and hyphens, with nothing before it such as `api.`. Names of well-known brands and of infrastructure, such as `www` or `login`, are refused.
+- Use one per resource and one per CDN. It can't share a `customDomains` list with your own domains, and it doesn't take `customCertificateArn` or `disableDnsRecordCreation`.
+- It works on web services, load balancers, HTTP APIs, CDNs, hosting buckets and the web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
+- When you remove the name or delete the stack, your organization can take it back for 30 days. After that, anyone can.
+
 ## Prerequisites
 
 For Stacktape-managed DNS, point your domain's nameservers at a Route 53 hosted zone in your AWS account. One hosted zone for `example.com` covers all subdomains (`api.example.com`, `app.example.com`).

@@ -22,8 +22,6 @@ export type ApiUnionBranch = {
   properties: ApiProperty[];
 };
 
-type ApiPropertyExample = { lang: string; code: string };
-
 export type ApiProperty = {
   name: string;
   required: boolean;
@@ -33,10 +31,6 @@ export type ApiProperty = {
   typeInfo: ApiTypeInfo;
   /** Set when the property came from a parent type via `allOf`/`extends`. */
   inheritedFrom?: string;
-  /** Working YAML + TypeScript examples (with `[!code focus-*]` markers) for this property. */
-  examples?: ApiPropertyExample[];
-  /** The docs build replaces examples with a reference to their pre-highlighted tabs. */
-  exampleIndex?: number;
 };
 
 type ApiDefinition = {

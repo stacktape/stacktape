@@ -2,7 +2,6 @@
 
 An S3 event trigger invokes a [Lambda function](/resources/compute/lambda-function), [batch job](/resources/compute/batch-job), or [durable workflow](/resources/compute/durable-workflow) when objects are created, deleted, or restored in an [S3 bucket](/resources/storage/s3-bucket). Add `S3Integration` to `events` to react to file changes without polling.
 
-
 ## When to use
 
 - **Image and media processing**: resize, crop, or transcode uploads.

@@ -2,7 +2,6 @@
 
 A `cloudwatch-log` trigger attaches a CloudWatch Logs subscription filter that invokes a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), or [batch job](/resources/compute/batch-job) when matching records arrive in a log group.
 
-
 ## When to use
 
 - **Error extraction and alerting:** scan log lines for error patterns and send structured alerts to Slack, PagerDuty, or an [SNS topic](/resources/messaging/sns-topic).

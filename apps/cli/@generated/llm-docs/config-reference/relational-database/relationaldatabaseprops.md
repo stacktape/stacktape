@@ -47,47 +47,6 @@ Master user credentials (username and password).
 Included in the auto-generated connection string. Store the password in a Stacktape secret
 to avoid exposing it in your config file.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserName: db_master_user
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: {
-    masterUserName: 'db_master_user',
-    masterUserPassword: $Secret('mainDatabase', 'password')
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.micro' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `engine`
 
 - Required: yes
@@ -106,44 +65,6 @@ Choices:
 - `AuroraServerlessV2Engine` (`AuroraServerlessV2Engine`) — Aurora Serverless v2: recommended for most new projects.. Properties: `dbName?: string`, `minCapacity?: number`, `maxCapacity?: number`, `serverlessReadersCount?: number`, `version: string`, `disableAutoMinorVersionUpgrade?: boolean`.
 - `RdsEngine` (`RdsEngine`) — Standard RDS: single-instance database with predictable pricing.. Properties: `dbName?: string`, `port?: number`, `storage?: RdsEngineStorage`, `primaryInstance: RdsEnginePrimaryInstance`, `readReplicas?: Array<RdsEngineReadReplica>`, `version: string`, `disableAutoMinorVersionUpgrade?: boolean`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    engine:
-      type: aurora-postgresql-serverless-v2
-      properties:
-        version: '16'
-        minCapacity: 0.5
-        maxCapacity: 8
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  engine: {
-    type: 'aurora-postgresql-serverless-v2',
-    properties: {
-      version: '16',
-      minCapacity: 0.5,
-      maxCapacity: 8
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `accessibility`
 
 - Required: no
@@ -155,113 +76,12 @@ Default is `internet` — anyone with credentials can connect (fine for developm
 For production, use `scoping-workloads-in-vpc` to restrict access to only resources
 that list this database in their `connectTo`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    accessibility:
-      accessibilityMode: scoping-workloads-in-vpc
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.micro' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `alarms`
 
 - Required: no
 - Type: `Array<RelationalDatabaseAlarm>`
 
 Alarms for this database (merged with global alarms from the Stacktape Console).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    alarms:
-      - trigger:
-          type: database-cpu-utilization
-          properties:
-            thresholdPercent: 85
-        notificationChannels:
-          - type: email
-            properties:
-              sender: alerts@example.com
-              recipient: ops@example.com
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  alarms: [
-    {
-      trigger: {
-        type: 'database-cpu-utilization',
-        properties: { thresholdPercent: 85 }
-      },
-      notificationChannels: [
-        {
-          type: 'email',
-          properties: { sender: 'alerts@example.com', recipient: 'ops@example.com' }
-        }
-      ]
-    }
-  ],
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
 
 ## Property: `automatedBackupRetentionDays`
 
@@ -270,45 +90,6 @@ return { resources: { mainDatabase } };
 - Default: `1`
 
 Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    automatedBackupRetentionDays: 7
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  automatedBackupRetentionDays: 7,
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
 
 ## Property: `deletionProtection`
 
@@ -329,45 +110,6 @@ from a database that is already protected: that takes `stackConfig.stageType` or
 `stacktape delete` refuses to start while a database is protected. It names the database and the command that
 turns the protection off.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    deletionProtection: true
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  deletionProtection: true,
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `dev`
 
 - Required: no
@@ -375,92 +117,12 @@ return { resources: { mainDatabase } };
 
 Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    dev:
-      remote: true
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  dev: { remote: true },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.micro' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `disabledGlobalAlarms`
 
 - Required: no
 - Type: `Array<string>`
 
 Global alarm names to exclude from this database.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    disabledGlobalAlarms:
-      - db-cpu-high
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  disabledGlobalAlarms: ['db-cpu-high'],
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
 
 ## Property: `logging`
 
@@ -472,51 +134,6 @@ Database logging (connections, slow queries, errors).
 Logs are sent to CloudWatch and retained for 90 days by default.
 Available log types vary by engine.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    logging:
-      retentionDays: 30
-      logTypes:
-        - postgresql
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  logging: {
-    retentionDays: 30,
-    logTypes: ['postgresql']
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `preferredMaintenanceWindow`
 
 - Required: no
@@ -526,42 +143,3 @@ When maintenance (patching, upgrades) happens. Format: `Sun:02:00-Sun:04:00` (UT
 
 The database may be briefly unavailable during this window.
 Use multi-AZ or Aurora to minimize downtime.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    preferredMaintenanceWindow: Sun:02:00-Sun:04:00
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  preferredMaintenanceWindow: 'Sun:02:00-Sun:04:00',
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```

@@ -46,6 +46,9 @@ Run the command only when these files or directories changed.
 Paths are relative to the project root and must exist. A deploy that changes none of them skips the command and can
 stay on the fast path. Without this option, the command runs on each deploy that changes the image.
 
+If your release command runs `npx prisma migrate deploy` and watches `prisma/migrations`, adding a migration
+runs it. An edit to an application route leaves that directory unchanged and skips the command.
+
 ## Property: `timeout`
 
 - Required: no

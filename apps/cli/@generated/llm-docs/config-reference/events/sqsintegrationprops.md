@@ -64,6 +64,9 @@ return to the queue. Turn it on only when the handler returns that shape: a hand
 as having processed every message. For batch jobs, the trigger Lambda finishes once the state machine starts.
 A later job failure cannot return individual messages to the queue.
 
+If only the message with ID `job-2` fails in a standard queue, return
+`{ "batchItemFailures": [{ "itemIdentifier": "job-2" }] }`. The other messages in the batch are acknowledged.
+
 ## Property: `sqsQueueArn`
 
 - Required: no

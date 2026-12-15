@@ -31,45 +31,6 @@ processed. No instances, scales to 100 Gbps; the choice for high sustained throu
 
 The shorthand `nat: ha-ec2` is the same as `nat: { type: ha-ec2 }`.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  nat:
-    type: ha-ec2
-resources:
-  worker:
-    type: worker-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/worker.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      usePrivateSubnetsWithNAT: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WorkerService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const worker = new WorkerService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    usePrivateSubnetsWithNAT: true
-  });
-
-  return {
-    stackConfig: { nat: { type: 'ha-ec2' } },
-    resources: { worker }
-  };
-});
-```
-
 ## Property: `availabilityZones`
 
 - Required: no
@@ -84,46 +45,6 @@ How many availability zones get their own NAT (`ha-ec2` and `gateway` only).
 Each NAT gets a static Elastic IP that persists across deployments —
 useful for IP whitelisting with external services.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  nat:
-    type: gateway
-    availabilityZones: 3
-resources:
-  worker:
-    type: worker-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/worker.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      usePrivateSubnetsWithNAT: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WorkerService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const worker = new WorkerService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    usePrivateSubnetsWithNAT: true
-  });
-
-  return {
-    stackConfig: { nat: { type: 'gateway', availabilityZones: 3 } },
-    resources: { worker }
-  };
-});
-```
-
 ## Property: `instanceSize`
 
 - Required: no
@@ -135,43 +56,3 @@ EC2 instance size of the NAT instances (`ec2` and `ha-ec2` only).
 Must be an arm64 (Graviton) size, for example `t4g.nano`, `t4g.micro`, `t4g.small` or `c7gn.medium`.
 `t4g.nano` bursts to 5 Gbps and is enough for most applications; pick a larger size for sustained
 high throughput.
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  nat:
-    type: ha-ec2
-    instanceSize: t4g.small
-resources:
-  worker:
-    type: worker-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/worker.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-      usePrivateSubnetsWithNAT: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WorkerService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const worker = new WorkerService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/worker.ts' }),
-    resources: { cpu: 0.25, memory: 512 },
-    usePrivateSubnetsWithNAT: true
-  });
-
-  return {
-    stackConfig: { nat: { type: 'ha-ec2', instanceSize: 't4g.small' } },
-    resources: { worker }
-  };
-});
-```

@@ -41,38 +41,6 @@ OpenTelemetry SDK — spans it emits reach the collector without further configu
 `OTEL_RESOURCE_ATTRIBUTES` environment variables are managed by Stacktape; other OpenTelemetry
 variables (like `OTEL_SERVICE_NAME`) can be overridden per resource.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-  });
-  return {
-    stackConfig: { tracing: { enabled: true } },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `samplingRate`
 
 - Required: no
@@ -85,36 +53,3 @@ Fraction of requests to trace, between 0 and 1.
 always captured. Lower it as traffic grows to control span-storage cost (~$0.35/GB). Sampling
 is parent-based: once a request is sampled, every service it touches records its part of the
 trace, so distributed traces stay complete.
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-    samplingRate: 0.2
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-  });
-  return {
-    stackConfig: { tracing: { enabled: true, samplingRate: 0.2 } },
-    resources: { api }
-  };
-});
-```

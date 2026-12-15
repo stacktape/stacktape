@@ -1,9 +1,12 @@
 @import '@stacktape/design-tokens/brand/fonts.css';
 @import '@stacktape/design-tokens/brand/controls.css';
 
-/* The room between the window's edge and the page's frame, on every page. */
+/*
+ * The room between the window's edge and the page's frame, on every page. It grows with the window, so a laptop
+ * (about 1280 to 1536 px wide) gets 3.5 to 4rem on each side instead of a frame that runs almost edge to edge.
+ */
 :root {
-  --site-gutter: var(--brand-space-5);
+  --site-gutter: clamp(1.5rem, 4.5vw, 4rem);
 }
 
 .site-frame {

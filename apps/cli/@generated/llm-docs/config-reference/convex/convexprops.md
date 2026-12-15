@@ -50,57 +50,6 @@ against the freshly-deployed backend.
 
 Example: `appDirectory: './convex'`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      backend:
-        resources:
-          cpu: 1
-          memory: 2048
-      database:
-        engine:
-          type: postgres
-          properties:
-            version: '16'
-            primaryInstance:
-              instanceSize: db.t4g.small
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    backend: {
-      resources: {
-        cpu: 1,
-        memory: 2048
-      }
-    },
-    database: {
-      engine: {
-        type: 'postgres',
-        properties: {
-          version: '16',
-          primaryInstance: {
-            instanceSize: 'db.t4g.small'
-          }
-        }
-      }
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `alarms`
 
 - Required: no
@@ -113,100 +62,12 @@ Choices:
 - `ApplicationLoadBalancerAlarm` (`ApplicationLoadBalancerAlarm`). Properties: `trigger: application-load-balancer-custom | application-load-balancer-error-rate | application-load-balancer-unhealthy-targets`, `evaluation?: AlarmEvaluation`, `notificationChannels?: Array<slack | slack-app | ms-teams | email | discord | webhook | console-channel>`, `includeInHistory?: boolean`, `description?: string`.
 - `RelationalDatabaseAlarm` (`RelationalDatabaseAlarm`). Properties: `trigger: database-read-latency | database-write-latency | database-cpu-utilization | database-free-storage | database-free-memory | database-connection-count`, `evaluation?: AlarmEvaluation`, `notificationChannels?: Array<slack | slack-app | ms-teams | email | discord | webhook | console-channel>`, `includeInHistory?: boolean`, `description?: string`.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      alarms:
-        - trigger:
-            type: database-cpu-utilization
-            properties:
-              thresholdPercent: 85
-        - trigger:
-            type: application-load-balancer-unhealthy-targets
-            properties:
-              thresholdPercent: 50
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    alarms: [
-      {
-        trigger: {
-          type: 'database-cpu-utilization',
-          properties: {
-            thresholdPercent: 85
-          }
-        }
-      },
-      {
-        trigger: {
-          type: 'application-load-balancer-unhealthy-targets',
-          properties: {
-            thresholdPercent: 50
-          }
-        }
-      }
-    ]
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `backend`
 
 - Required: no
 - Type: `ConvexBackendConfig`
 
 Configuration for the Convex backend container (the Rust server process).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      backend:
-        resources:
-          cpu: 2
-          memory: 4096
-        logging:
-          retentionDays: 30
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    backend: {
-      resources: {
-        cpu: 2,
-        memory: 4096
-      },
-      logging: {
-        retentionDays: 30
-      }
-    }
-  });
-  return { resources: { backend } };
-});
-```
 
 ## Property: `customDomains`
 
@@ -232,52 +93,6 @@ If `customDomains` is omitted entirely, the ALB's default DNS is used with port-
 (3210 cloud, 3211 site, 6791 dashboard). Fine for dev/staging; **not recommended for
 production** — the ALB DNS is unstable across stack recreations, and clients hard-code the URL.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      dashboard:
-        enabled: true
-      customDomains:
-        cloud:
-          domainName: api.myapp.com
-        site:
-          domainName: webhooks.myapp.com
-        dashboard:
-          domainName: convex-admin.myapp.com
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    dashboard: {
-      enabled: true
-    },
-    customDomains: {
-      cloud: {
-        domainName: 'api.myapp.com'
-      },
-      site: {
-        domainName: 'webhooks.myapp.com'
-      },
-      dashboard: {
-        domainName: 'convex-admin.myapp.com'
-      }
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `dashboard`
 
 - Required: no
@@ -288,44 +103,6 @@ Configuration for the Convex admin dashboard.
 Enabled by default. The dashboard is a stateless Next.js app that talks to the backend's
 REST API using the admin key (which you paste on first login). To opt out, set
 `dashboard.enabled: false`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      dashboard:
-        enabled: true
-        allowedIpRanges:
-          - 203.0.113.0/24
-        resources:
-          cpu: 0.25
-          memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    dashboard: {
-      enabled: true,
-      allowedIpRanges: ['203.0.113.0/24'],
-      resources: {
-        cpu: 0.25,
-        memory: 512
-      }
-    }
-  });
-  return { resources: { backend } };
-});
-```
 
 ## Property: `database`
 
@@ -341,48 +118,6 @@ multi-AZ for HA, or increase storage retention.
 
 You cannot bring an existing external database — Convex assumes it owns its Postgres entirely.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      database:
-        engine:
-          type: aurora-postgresql-serverless-v2
-          properties:
-            version: '16'
-            minCapacity: 0.5
-            maxCapacity: 4
-        automatedBackupRetentionDays: 7
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    database: {
-      engine: {
-        type: 'aurora-postgresql-serverless-v2',
-        properties: {
-          version: '16',
-          minCapacity: 0.5,
-          maxCapacity: 4
-        }
-      },
-      automatedBackupRetentionDays: 7
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `deletionProtection`
 
 - Required: no
@@ -395,31 +130,6 @@ When `true`, Stacktape sets `deletionProtection` on the underlying RDS instance 
 policies on the buckets. You must set this to `false` and redeploy before you can delete the stack.
 
 Recommended for production stages.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      deletionProtection: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    deletionProtection: true
-  });
-  return { resources: { backend } };
-});
-```
 
 ## Property: `dev`
 
@@ -435,33 +145,6 @@ export default defineConfig(() => {
 
 Global alarm names to exclude from this deployment.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      disabledGlobalAlarms:
-        - high-db-connections
-        - alb-5xx-rate
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    disabledGlobalAlarms: ['high-db-connections', 'alb-5xx-rate']
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `functionsDeployment`
 
 - Required: no
@@ -476,38 +159,6 @@ project directory containing `appDirectory`, with `CONVEX_SELF_HOSTED_URL` and
 Set `enabled: false` if your CI/CD pipeline deploys functions separately, or set `command`
 when your project uses a custom package-manager command.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      functionsDeployment:
-        enabled: true
-        command: pnpm convex deploy --codegen disable
-        workingDirectory: ./
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    functionsDeployment: {
-      enabled: true,
-      command: 'pnpm convex deploy --codegen disable',
-      workingDirectory: './'
-    }
-  });
-  return { resources: { backend } };
-});
-```
-
 ## Property: `storage`
 
 - Required: no
@@ -519,33 +170,3 @@ Shared configuration applied to all five Convex S3 buckets (`modules`, `files`, 
 Each Convex deployment requires five separate buckets internally. By default they are all
 private, encrypted at rest, with versioning disabled. Use this property to override defaults
 across all five at once (e.g., enable versioning for prod).
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  backend:
-    type: convex
-    properties:
-      appDirectory: ./convex
-      storage:
-        encryption: true
-        versioning: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Convex, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const backend = new Convex({
-    appDirectory: './convex',
-    storage: {
-      encryption: true,
-      versioning: true
-    }
-  });
-  return { resources: { backend } };
-});
-```

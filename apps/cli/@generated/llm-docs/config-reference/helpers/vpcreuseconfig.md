@@ -22,49 +22,6 @@ Project name of the stack whose VPC you want to share.
 
 Must be used together with `stage`. Cannot be combined with `vpcId`.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  vpc:
-    reuseVpc:
-      projectName: shared-infra
-      stage: production
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: {
-      vpc: {
-        reuseVpc: { projectName: 'shared-infra', stage: 'production' }
-      }
-    },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `stage`
 
 - Required: no
@@ -86,47 +43,3 @@ with `projectName`/`stage`.
 
 The VPC must use a private CIDR range (10.x, 172.16-31.x, or 192.168.x)
 and have at least 3 public subnets (subnets with a route to an Internet Gateway).
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  vpc:
-    reuseVpc:
-      vpcId: vpc-1234567890abcdef0
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: {
-      vpc: {
-        reuseVpc: {
-          vpcId: 'vpc-1234567890abcdef0'
-        }
-      }
-    },
-    resources: { api }
-  };
-});
-```

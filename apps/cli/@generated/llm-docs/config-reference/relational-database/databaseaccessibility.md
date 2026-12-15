@@ -31,48 +31,6 @@ Controls who can connect to your database.
 `whitelistedIps` adds access in every mode. Direct internet access also requires a public IP.
 The `require-vpc-databases` guardrail requires `vpc` or `scoping-workloads-in-vpc`, including for Aurora Serverless v2.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    accessibility:
-      accessibilityMode: vpc
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  accessibility: {
-    accessibilityMode: 'vpc'
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
-
 ## Property: `forceDisablePublicIp`
 
 - Required: no
@@ -81,50 +39,6 @@ return { resources: { mainDatabase } };
 Remove the database's public IP entirely (VPC-only access).
 
 For Aurora, this can only be set at creation time and cannot be changed later.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    accessibility:
-      accessibilityMode: vpc
-      forceDisablePublicIp: true
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  accessibility: {
-    accessibilityMode: 'vpc',
-    forceDisablePublicIp: true
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```
 
 ## Property: `whitelistedIps`
 
@@ -136,49 +50,3 @@ IP addresses or CIDR ranges allowed to connect (e.g., `203.0.113.50/32`).
 In `vpc`/`scoping-workloads-in-vpc`: adds external IPs on top of VPC access (e.g., your office).
 In `whitelisted-ips-only`: only these IPs can connect.
 No effect in `internet` mode.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-mainDatabase:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: $Secret('mainDatabase', 'password')
-    accessibility:
-      accessibilityMode: whitelisted-ips-only
-      whitelistedIps:
-        - 203.0.113.50/32
-        - 198.51.100.0/24
-    engine:
-      type: postgres
-      properties:
-        version: '16'
-        primaryInstance:
-          instanceSize: db.t4g.medium
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-const mainDatabase = new RelationalDatabase({
-  credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
-  accessibility: {
-    accessibilityMode: 'whitelisted-ips-only',
-    whitelistedIps: ['203.0.113.50/32', '198.51.100.0/24']
-  },
-  engine: {
-    type: 'postgres',
-    properties: {
-      version: '16',
-      primaryInstance: { instanceSize: 'db.t4g.medium' }
-    }
-  }
-});
-return { resources: { mainDatabase } };
-});
-```

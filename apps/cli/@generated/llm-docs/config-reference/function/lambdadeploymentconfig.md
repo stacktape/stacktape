@@ -26,37 +26,6 @@ How traffic shifts from the old version to the new one.
 **Linear**: Shift 10% of traffic at regular intervals.
 **AllAtOnce**: Instant switch (no gradual rollout).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  paymentApi:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/payment.ts
-      deployment:
-        strategy: Linear10PercentEvery2Minutes
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const paymentApi = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/payment.ts' } },
-    deployment: {
-      strategy: 'Linear10PercentEvery2Minutes'
-    }
-  });
-  return { resources: { paymentApi } };
-});
-```
-
 ## Property: `afterTrafficShiftFunction`
 
 - Required: no
@@ -66,49 +35,6 @@ Function to run after all traffic has shifted (e.g., post-deploy validation).
 
 Must signal success/failure to CodeDeploy.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  paymentApi:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/payment.ts
-      deployment:
-        strategy: Canary10Percent5Minutes
-        afterTrafficShiftFunction: postTrafficCheck
-  postTrafficCheck:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/post-traffic.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const paymentApi = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/payment.ts' } },
-    deployment: {
-      strategy: 'Canary10Percent5Minutes',
-      afterTrafficShiftFunction: 'postTrafficCheck'
-    }
-  });
-  const postTrafficCheck = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/post-traffic.ts' } }
-  });
-  return { resources: { paymentApi, postTrafficCheck } };
-});
-```
-
 ## Property: `beforeAllowTrafficFunction`
 
 - Required: no
@@ -117,46 +43,3 @@ export default defineConfig(() => {
 Function to run before traffic shifting begins (e.g., smoke tests).
 
 Must signal success/failure to CodeDeploy. If it fails, the deployment rolls back.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  paymentApi:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/payment.ts
-      deployment:
-        strategy: Canary10Percent5Minutes
-        beforeAllowTrafficFunction: preTrafficCheck
-  preTrafficCheck:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/pre-traffic.ts
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const paymentApi = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/payment.ts' } },
-    deployment: {
-      strategy: 'Canary10Percent5Minutes',
-      beforeAllowTrafficFunction: 'preTrafficCheck'
-    }
-  });
-  const preTrafficCheck = new LambdaFunction({
-    packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/pre-traffic.ts' } }
-  });
-  return { resources: { paymentApi, preTrafficCheck } };
-});
-```

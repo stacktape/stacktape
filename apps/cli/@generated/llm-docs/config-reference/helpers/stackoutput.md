@@ -36,53 +36,6 @@ Value to output. Typically a directive like `$ResourceParam('myApi', 'url')`.
 
 Human-readable description shown alongside the output.
 
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  outputs:
-    - name: ApiUrl
-      value: $ResourceParam('api', 'url')
-      description: Public HTTPS endpoint of the API service
-resources:
-  api:
-    type: web-service
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/server.ts
-      resources:
-        cpu: 0.25
-        memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { WebService, $ResourceParam, defineConfig, JsBundleImagePackaging } from 'stacktape';
-
-export default defineConfig(() => {
-  const api = new WebService({
-    packaging: new JsBundleImagePackaging({ entryfilePath: 'src/server.ts' }),
-    resources: { cpu: 0.25, memory: 512 }
-  });
-
-  return {
-    stackConfig: {
-      outputs: [
-        {
-          name: 'ApiUrl',
-          value: $ResourceParam('api', 'url'),
-          description: 'Public HTTPS endpoint of the API service'
-        }
-      ]
-    },
-    resources: { api }
-  };
-});
-```
-
 ## Property: `export`
 
 - Required: no
@@ -92,40 +45,3 @@ export default defineConfig(() => {
 Make this output available to other CloudFormation stacks.
 
 Exported outputs can be referenced from other stacks using `$CfStackOutput()`.
-
-### Example 1 (yaml)
-
-```yaml
-stackConfig:
-  outputs:
-    - name: SharedBucketName
-      value: $ResourceParam('assets', 'name')
-      export: true
-resources:
-  assets:
-    type: bucket
-    properties: {}
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Bucket, $ResourceParam, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const assets = new Bucket({});
-
-  return {
-    stackConfig: {
-      outputs: [
-        {
-          name: 'SharedBucketName',
-          value: $ResourceParam('assets', 'name'),
-          export: true
-        }
-      ]
-    },
-    resources: { assets }
-  };
-});
-```

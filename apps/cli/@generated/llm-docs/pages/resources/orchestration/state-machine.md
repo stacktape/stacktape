@@ -253,7 +253,6 @@ Open the state machine in your stage and click **Start execution** to run it wit
 - Expand each step to inspect its input, output, retries, and error cause.
 - Click **Stop** on a running execution, **Resume from `<step>`** to redrive a failed run without repeating earlier steps, or **Start with this input** to re-run from the beginning.
 
-
 ### From application code
 
 Add the state machine to a workload's [`connectTo`](/configuration/connecting-resources) list to inject `STP_<NAME>_ARN` and `STP_<NAME>_NAME` and grant start, list, and describe permissions for Standard workflows (add `states:StopExecution` separately if your code stops executions).

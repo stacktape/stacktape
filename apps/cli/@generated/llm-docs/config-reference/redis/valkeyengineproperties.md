@@ -46,40 +46,6 @@ Suffix `g` = ARM/Graviton (better price-performance).
 
 This size applies to every node (primary + replicas). You can change it later without data loss.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.t4g.micro
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.t4g.micro'
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
-
 ## Property: `enableAutomaticFailover`
 
 - Required: no
@@ -90,44 +56,6 @@ Auto-promote a replica to primary if the primary node fails.
 Requires `numReplicaNodes >= 1`. Always enabled for sharded clusters.
 
 Deploy replicas first, then enable failover in a separate deployment.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.t4g.small
-          numReplicaNodes: 1
-          enableAutomaticFailover: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.t4g.small',
-        numReplicaNodes: 1,
-        enableAutomaticFailover: true
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
 
 ## Property: `enableSharding`
 
@@ -141,93 +69,12 @@ Each shard has its own primary + replicas. Clients must support cluster mode.
 **Must be set at creation time** — can't be added later.
 Requires `numReplicaNodes >= 1`. Replica count can't be changed after creation.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.m7g.large
-          enableSharding: true
-          numShards: 3
-          numReplicaNodes: 1
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.m7g.large',
-        enableSharding: true,
-        numShards: 3,
-        numReplicaNodes: 1
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
-
 ## Property: `logging`
 
 - Required: no
 - Type: `RedisLogging`
 
 Slow query logging. Sent to CloudWatch; view with `stacktape logs`.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.t4g.small
-          logging:
-            format: json
-            retentionDays: 30
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.t4g.small',
-        logging: {
-          format: 'json',
-          retentionDays: 30
-        }
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
 
 ## Property: `numReplicaNodes`
 
@@ -240,44 +87,6 @@ Read replicas per shard. Increases read throughput and availability.
 If the primary fails and `enableAutomaticFailover` is on, a replica takes over.
 Can't be changed after creation for sharded clusters.
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.t4g.small
-          numReplicaNodes: 2
-          enableAutomaticFailover: true
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.t4g.small',
-        numReplicaNodes: 2,
-        enableAutomaticFailover: true
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
-
 ## Property: `numShards`
 
 - Required: no
@@ -286,46 +95,6 @@ export default defineConfig(() => {
 
 Number of shards (only with `enableSharding: true`).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.m7g.large
-          enableSharding: true
-          numShards: 4
-          numReplicaNodes: 1
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.m7g.large',
-        enableSharding: true,
-        numShards: 4,
-        numReplicaNodes: 1
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
-
 ## Property: `port`
 
 - Required: no
@@ -333,42 +102,6 @@ export default defineConfig(() => {
 - Default: `6379`
 
 Port the cache listens on.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.t4g.small
-          port: 6380
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.t4g.small',
-        port: 6380
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```
 
 ## Property: `version`
 
@@ -379,39 +112,3 @@ Valkey version.
 
 New caches use the latest version. Without this property, an existing cache keeps the version it runs.
 Versions can only be upgraded.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
-  cache:
-    type: redis
-    properties:
-      defaultUserPassword: $Secret('cache', 'password')
-      engine:
-        type: valkey
-        properties:
-          instanceSize: cache.t4g.small
-          version: '9.1'
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { Redis, defineConfig, $Secret } from 'stacktape';
-
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('cache', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.t4g.small',
-        version: '9.1'
-      }
-    }
-  });
-
-  return { resources: { cache } };
-});
-```

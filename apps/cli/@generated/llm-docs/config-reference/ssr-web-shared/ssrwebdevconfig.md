@@ -20,35 +20,6 @@ type SsrWebDevConfig = {
 
 Override the default dev server command (e.g., `npm run dev`).
 
-### Example 1 (yaml)
-
-```yaml
-resources:
-  webApp:
-    type: nuxt-web
-    properties:
-      appDirectory: .
-      dev:
-        command: npm run dev
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { NuxtWeb, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
-  const webApp = new NuxtWeb({
-    appDirectory: '.',
-    dev: {
-      command: 'npm run dev'
-    }
-  });
-
-  return { resources: { webApp } };
-});
-```
-
 ## Property: `workingDirectory`
 
 - Required: no

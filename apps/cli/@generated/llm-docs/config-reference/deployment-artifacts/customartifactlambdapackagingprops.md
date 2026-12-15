@@ -26,43 +26,6 @@ invokes `main` from `handlers/process.js`. Java and .NET handlers use Lambda's o
 
 Example: `index.js:default`
 
-### Example 1 (yaml)
-
-```yaml
-resources:
- apiFunction:
-   type: function
-   properties:
-     packaging:
-       type: custom-artifact
-       properties:
-         packagePath: ./dist/lambda.zip
-         handler: index.js:default
-     runtime: nodejs22.x
-     memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
- const apiFunction = new LambdaFunction({
-   packaging: {
-     type: 'custom-artifact',
-     properties: {
-       packagePath: './dist/lambda.zip',
-       handler: 'index.js:default'
-     }
-   },
-   runtime: 'nodejs22.x',
-   memory: 512
- });
- return { resources: { apiFunction } };
-});
-```
-
 ## Property: `packagePath`
 
 - Required: yes
@@ -71,40 +34,3 @@ export default defineConfig(() => {
 The path to a pre-built deployment package.
 
 If the path points to a directory or a non-zip file, Stacktape will automatically zip it for you.
-
-### Example 1 (yaml)
-
-```yaml
-resources:
- apiFunction:
-   type: function
-   properties:
-     packaging:
-       type: custom-artifact
-       properties:
-         packagePath: ./dist/lambda.zip
-         handler: index.js:handler
-     runtime: nodejs22.x
-     memory: 512
-```
-
-### Example 2 (typescript)
-
-```typescript
-import { LambdaFunction, defineConfig } from 'stacktape';
-
-export default defineConfig(() => {
- const apiFunction = new LambdaFunction({
-   packaging: {
-     type: 'custom-artifact',
-     properties: {
-       packagePath: './dist/lambda.zip',
-       handler: 'index.js:handler'
-     }
-   },
-   runtime: 'nodejs22.x',
-   memory: 512
- });
- return { resources: { apiFunction } };
-});
-```

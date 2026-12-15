@@ -70,6 +70,16 @@ import { helperLambdaAwsResourceNames } from '@stacktape/naming/helper-lambda-re
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getJobName, getSimpleServiceDefaultContainerName } from '@stacktape/naming/workload-names';
 import { getStpNameForResource } from '@stacktape/naming/stacktape-resource-names';
+import { getPrefixForUserAppResourceDefaultDomainName } from '@stacktape/naming/domain-names';
+import { isCompositeWebResourceType } from '@utils/composite-web-resources';
+import {
+  type ChosenStacktapeAppDomains,
+  type StacktapeAppAddress,
+  type StacktapeAppDomainPart,
+  isCompositeCdnType,
+  liftChosenStacktapeAppDomains,
+  unusedChosenDomainError
+} from './utils/stacktape-app-domains';
 import { PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
 import { processAllNodesSync, traverseToMaximalExtent } from '@utils/misc';
 import { isAuroraEngine } from 'src/aws/rds-engines';
@@ -196,6 +206,8 @@ export class ConfigManager {
   /** What the Console knows of the stage, for the guardrails that stop production stages only. */
   #consoleStageTypes: Pick<ConfigManagerInitContext, 'consoleStageType' | 'deployedStageType'> = {};
   #consoleConnected = true;
+  /** Names chosen in `customDomains` under stacktape-app.com, lifted out of the configuration's lists. */
+  #chosenStacktapeAppDomains: ChosenStacktapeAppDomains = new Map();
   #previewDefaults: PreviewDefaults | undefined;
   #sleepOffForProduction: SleepOffForProduction | undefined;
   #discoveredConfig: DiscoveredConfig | undefined;
@@ -312,6 +324,11 @@ export class ConfigManager {
       candidate.rawConfig = candidate.configResolver.rawConfig;
       const endValidate = startTiming('config:validate');
       await validateConfigStructure({ config: candidate.config, configPath });
+      if (candidate.config) {
+        const { resources, chosen } = liftChosenStacktapeAppDomains(candidate.config.resources);
+        candidate.config = { ...candidate.config, resources };
+        candidate.#chosenStacktapeAppDomains = chosen;
+      }
       candidate.#sleepOffForProduction = turnOffSleepOnProduction({
         configManager: candidate,
         rawConfig: candidate.rawConfig,
@@ -331,6 +348,8 @@ export class ConfigManager {
       if (!candidate.#consoleConnected) {
         const consoleOnlyFeatures = findConsoleOnlyFeatures(candidate);
         if (consoleOnlyFeatures.length) throw consoleOnlyFeaturesError(consoleOnlyFeatures);
+      } else {
+        candidate.#assertChosenStacktapeAppDomainsUsed();
       }
       endValidate();
     }
@@ -373,6 +392,7 @@ export class ConfigManager {
     this.#securityScanning = candidate.#securityScanning;
     this.#consoleStageTypes = candidate.#consoleStageTypes;
     this.#consoleConnected = candidate.#consoleConnected;
+    this.#chosenStacktapeAppDomains = candidate.#chosenStacktapeAppDomains;
     this.#cliRemoteResourceNames = candidate.#cliRemoteResourceNames;
     this.#previewDefaults = candidate.#previewDefaults;
     this.#sleepOffForProduction = candidate.#sleepOffForProduction;
@@ -412,6 +432,7 @@ export class ConfigManager {
     this.#securityScanning = {};
     this.#consoleStageTypes = {};
     this.#consoleConnected = true;
+    this.#chosenStacktapeAppDomains = new Map();
     this.#previewDefaults = undefined;
     this.#sleepOffForProduction = undefined;
     this.#cliRemoteResourceNames = [];
@@ -3091,40 +3112,139 @@ export class ConfigManager {
       .flat();
   }
 
+  /** The `*.stacktape-app.com` names chosen in `customDomains`, by top-level resource name. */
+  get chosenStacktapeAppDomains(): ChosenStacktapeAppDomains {
+    return this.#chosenStacktapeAppDomains;
+  }
+
+  /**
+   * The prefix a composite web resource's CDN default domain uses instead of the CDN's own name: the parent's name and
+   * the stack name.
+   */
+  cdnDefaultDomainCustomPrefix = ({
+    configParentResourceType,
+    nameChain
+  }: {
+    configParentResourceType?: string;
+    nameChain: string[];
+  }): string | undefined =>
+    isCompositeWebResourceType(configParentResourceType)
+      ? `${this.findImmediateParent({ nameChain }).name.toLowerCase()}-${this.stackContext.stackName}`
+      : undefined;
+
+  /**
+   * Every `*.stacktape-app.com` address the configuration serves, automatic or chosen, keyed by the CLI's default
+   * prefix (the key `domainManager.getDefaultDomainForResource` computes). The resource resolvers use exactly these
+   * addresses; `defaultDomainsAreRequired` and the names asked from the Console are both derived from this list.
+   */
+  get stacktapeAppAddresses(): StacktapeAppAddress[] {
+    const { stackName } = this.stackContext;
+    const resourceTypes = new Map(
+      Object.entries(this.config?.resources ?? {}).map(([name, { type }]) => [name, type as string])
+    );
+    const addresses: StacktapeAppAddress[] = [];
+    const add = ({
+      stpResourceName,
+      nameChain,
+      part,
+      customPrefix,
+      needsCertificate,
+      served = true
+    }: {
+      stpResourceName: string;
+      nameChain: string[];
+      part: StacktapeAppDomainPart;
+      customPrefix?: string;
+      needsCertificate: boolean;
+      served?: boolean;
+    }) => {
+      const resourceName = nameChain[0]!;
+      // A composite web resource and a hosting bucket write their CDN's names in their own `customDomains`.
+      const chosenPart: StacktapeAppDomainPart =
+        part === 'cdn' && isCompositeCdnType(resourceTypes.get(resourceName)) ? 'cdn' : part;
+      addresses.push({
+        prefix:
+          customPrefix ||
+          getPrefixForUserAppResourceDefaultDomainName({ stpResourceName, cdn: part === 'cdn', stackName }),
+        chosen: this.#chosenStacktapeAppDomains.get(resourceName)?.[chosenPart],
+        needsCertificate,
+        served,
+        resourceName,
+        part
+      });
+    };
+    this.allApplicationLoadBalancers.forEach(({ name, nameChain, listeners, customDomains, cdn }) => {
+      // A load balancer without listeners gets an HTTPS one without a certificate of its own.
+      const usesCustomCerts = listeners?.some(({ customCertificateArns }) => customCertificateArns?.length);
+      const hasHttpsListenersWithoutCustomCerts =
+        !listeners ||
+        listeners.some(({ protocol, customCertificateArns }) => protocol === 'HTTPS' && !customCertificateArns?.length);
+      if (!customDomains?.length && (!usesCustomCerts || hasHttpsListenersWithoutCustomCerts)) {
+        add({
+          stpResourceName: name,
+          nameChain,
+          part: 'main',
+          needsCertificate: hasHttpsListenersWithoutCustomCerts,
+          served: !usesCustomCerts
+        });
+      }
+      if (cdn?.enabled && !cdn.customDomains?.length) {
+        add({ stpResourceName: name, nameChain, part: 'cdn', needsCertificate: true });
+      }
+    });
+    this.allNetworkLoadBalancers.forEach(({ name, nameChain, customDomains, listeners }) => {
+      const usesCustomCerts = listeners.some(({ customCertificateArns }) => customCertificateArns?.length);
+      const hasTlsListenersWithoutCustomCerts = listeners.some(
+        ({ protocol, customCertificateArns }) => protocol === 'TLS' && !customCertificateArns?.length
+      );
+      if (!customDomains?.length && (!usesCustomCerts || hasTlsListenersWithoutCustomCerts)) {
+        add({
+          stpResourceName: name,
+          nameChain,
+          part: 'main',
+          needsCertificate: hasTlsListenersWithoutCustomCerts,
+          served: !usesCustomCerts
+        });
+      }
+    });
+    this.allHttpApiGateways.forEach(({ name, nameChain, customDomains, cdn }) => {
+      if (!customDomains?.length) add({ stpResourceName: name, nameChain, part: 'main', needsCertificate: true });
+      if (cdn?.enabled && !cdn.customDomains?.length) {
+        add({ stpResourceName: name, nameChain, part: 'cdn', needsCertificate: true });
+      }
+    });
+    [...this.allBuckets, ...this.functions, ...this.allNextjsLambdaFunctions, ...this.allSsrWebLambdaFunctions].forEach(
+      ({ name, nameChain, cdn, configParentResourceType }) => {
+        if (cdn?.enabled && !cdn.customDomains?.length) {
+          add({
+            stpResourceName: name,
+            nameChain,
+            part: 'cdn',
+            customPrefix: this.cdnDefaultDomainCustomPrefix({ configParentResourceType, nameChain }),
+            needsCertificate: true
+          });
+        }
+      }
+    );
+    return addresses;
+  }
+
+  /** A chosen name that no address uses would be ignored silently. */
+  #assertChosenStacktapeAppDomainsUsed = () => {
+    const used = new Set(
+      this.stacktapeAppAddresses.filter(({ served }) => served).map(({ chosen }) => chosen?.configPath)
+    );
+    for (const parts of this.#chosenStacktapeAppDomains.values()) {
+      for (const [part, domain] of Object.entries(parts) as [StacktapeAppDomainPart, StacktapeAppAddress['chosen']][]) {
+        if (domain && !used.has(domain.configPath)) throw unusedChosenDomainError({ domain, part });
+      }
+    }
+  };
+
   get defaultDomainsAreRequired() {
     // Without the Console nothing gets a default domain: validation rejects what cannot fall back to an AWS URL.
     if (!this.#consoleConnected) return false;
-    return (
-      this.allApplicationLoadBalancers.some(({ listeners, customDomains, cdn }) => {
-        // note: alb with NO specified listeners will automatically get HTTPS listener (without custom cert)
-        const hasHttpsListenersWithoutCustomCerts =
-          !listeners ||
-          listeners.some(
-            ({ protocol, customCertificateArns }) => protocol === 'HTTPS' && !customCertificateArns?.length
-          );
-        const loadBalancerNeedsDefaultDomain = hasHttpsListenersWithoutCustomCerts && !customDomains?.length;
-        const cdnNeedsDefaultDomain = cdn?.enabled && !cdn?.customDomains?.length;
-        return loadBalancerNeedsDefaultDomain || cdnNeedsDefaultDomain;
-      }) ||
-      this.allNetworkLoadBalancers.some(({ customDomains, listeners }) => {
-        const hasTlsListenersWithoutCustomCerts = listeners.some(
-          ({ protocol, customCertificateArns }) => protocol === 'TLS' && !customCertificateArns?.length
-        );
-        const loadBalancerNeedsDefaultDomain = hasTlsListenersWithoutCustomCerts && !customDomains?.length;
-        return loadBalancerNeedsDefaultDomain;
-      }) ||
-      this.allHttpApiGateways.some(({ customDomains, cdn }) => {
-        const httpApiGatewayNeedDefaultDomain = !customDomains?.length;
-        const cdnNeedsDefaultDomain = cdn?.enabled && !cdn?.customDomains?.length;
-        return httpApiGatewayNeedDefaultDomain || cdnNeedsDefaultDomain;
-      }) ||
-      [...this.allBuckets, ...this.functions, ...this.allNextjsLambdaFunctions, ...this.allSsrWebLambdaFunctions].some(
-        ({ cdn }) => {
-          const cdnNeedsDefaultDomain = cdn?.enabled && !cdn?.customDomains?.length;
-          return cdnNeedsDefaultDomain;
-        }
-      )
-    );
+    return this.stacktapeAppAddresses.some(({ needsCertificate }) => needsCertificate);
   }
 
   get allNextjsLambdaFunctions() {

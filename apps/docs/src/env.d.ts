@@ -8,9 +8,6 @@
 declare module 'virtual:stacktape/api-reference-data' {
   import type { ApiReferenceData } from '@/utils/api-reference-dto';
 
-  import type { RenderedTab } from '@/components/Mdx/DocsCodeBlock';
-
-  export const apiReferenceExamples: RenderedTab[][];
   export const apiReferenceDefinitions: ApiReferenceData;
 }
 

@@ -12,11 +12,10 @@
 import { kebabCase } from 'change-case';
 import clsx from 'clsx';
 import { Fragment, type ReactNode } from 'react';
-import { apiReferenceDefinitions, apiReferenceExamples } from 'virtual:stacktape/api-reference-data';
+import { apiReferenceDefinitions } from 'virtual:stacktape/api-reference-data';
 import { colors, fontFamilyMono } from '@/styles/variables';
 import type { ApiProperty, ApiTypeInfo, ApiUnionBranch } from '@/utils/api-reference-dto';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
-import DocsCodeBlock from '../DocsCodeBlock';
 
 export const getDefinition = (name: string) => apiReferenceDefinitions[name] || null;
 
@@ -472,11 +471,6 @@ export function PropertyDescription({ property, compact = false }: { property: A
           style={{ color: tokens.mutedText }}
           dangerouslySetInnerHTML={{ __html: sanitizeHtml(property.longDescription) }}
         />
-      )}
-      {property.exampleIndex !== undefined && !compact && (
-        <div className="mt-[10px]">
-          <DocsCodeBlock key={property.exampleIndex} tabs={apiReferenceExamples[property.exampleIndex]} />
-        </div>
       )}
     </Fragment>
   );

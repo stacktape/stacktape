@@ -19,7 +19,7 @@ import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema, type ProjectFactsInpu
 import { DIRECT_INVOCATION_SOURCE, type ServiceFactInput } from '../facts/service';
 import { composeConfig } from './compose';
 
-// Ajv 6: unknown documentation keywords (`x-stp-focus`, `markdownDescription`) are ignored rather
+// Ajv 6: unknown documentation keywords (`markdownDescription`) are ignored rather
 // than rejected, so no opt-out is needed. `allErrors` makes a failure report every problem at once,
 // which matters when a union rejects across several branches.
 const ajv = new Ajv({ allErrors: true });

@@ -22,53 +22,6 @@ export interface UptimeCheckProps {
    *
    * Must be a publicly reachable `https://` or `http://` URL. Monitoring of VPC-internal endpoints is not
    * supported yet.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   api:
-   *     type: web-service
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/server.ts
-   *       resources:
-   *         cpu: 0.25
-   *         memory: 512
-   *
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       # stp-focus
-   *       url: $ResourceParam('api', 'url')
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, WebService, defineConfig, $ResourceParam } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new WebService({
-   *     packaging: {
-   *       type: 'js-bundle',
-   *       properties: { entryfilePath: 'src/server.ts' }
-   *     },
-   *     resources: { cpu: 0.25, memory: 512 }
-   *   });
-   *
-   *   const apiHealth = new UptimeCheck({
-   *     // stp-focus
-   *     url: $ResourceParam('api', 'url'),
-   *     // stp-end-focus
-   *   });
-   *
-   *   return { resources: { api, apiHealth } };
-   * });
-   * ```
    */
   url: string;
   /**
@@ -78,35 +31,6 @@ export interface UptimeCheckProps {
    *
    * `HEAD` is cheaper for endpoints that support it (no response body is transferred), but `body-contains`
    * assertions require `GET`.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   homepage:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://example.com
-   *       # stp-focus
-   *       method: HEAD
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const homepage = new UptimeCheck({
-   *     url: 'https://example.com',
-   *     // stp-focus
-   *     method: 'HEAD'
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { homepage } };
-   * });
-   * ```
    *
    * @default GET
    */
@@ -118,35 +42,6 @@ export interface UptimeCheckProps {
    *
    * With the default 3 monitoring regions, an interval of `60` means the endpoint is probed 3 times per
    * minute in total (once per region).
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       intervalSeconds: 30
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     intervalSeconds: 30
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    *
    * @default 60
    */
@@ -162,35 +57,6 @@ export interface UptimeCheckProps {
    * checks at once, or 30-second-interval checks sharing the region — a probe that cannot get its
    * full timeout is dropped for that tick instead of being reported as down.
    *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       timeoutSeconds: 5
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     timeoutSeconds: 5
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
-   *
    * @default 10
    */
   timeoutSeconds?: number;
@@ -200,40 +66,6 @@ export interface UptimeCheckProps {
    * ---
    *
    * When disabled, a `3xx` response is evaluated directly against your assertions.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   wwwRedirect:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://example.com
-   *       # stp-focus
-   *       followRedirects: false
-   *       # stp-end-focus
-   *       assertions:
-   *         - type: status-code
-   *           properties:
-   *             accepted: [301]
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const wwwRedirect = new UptimeCheck({
-   *     url: 'https://example.com',
-   *     // stp-focus
-   *     followRedirects: false,
-   *     // stp-end-focus
-   *     assertions: [{ type: 'status-code', properties: { accepted: [301] } }]
-   *   });
-   *   return { resources: { wwwRedirect } };
-   * });
-   * ```
    *
    * @default true
    */
@@ -247,44 +79,6 @@ export interface UptimeCheckProps {
    *
    * TLS certificate expiry is tracked automatically on every `https://` check and shown on the
    * check's Console page; expiry alerts are planned.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       assertions:
-   *         - type: status-code
-   *           properties:
-   *             accepted: [200]
-   *         - type: body-contains
-   *           properties:
-   *             value: '"status":"ok"'
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     assertions: [
-   *       { type: 'status-code', properties: { accepted: [200] } },
-   *       { type: 'body-contains', properties: { value: '"status":"ok"' } }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    */
   assertions?: UptimeCheckAssertion[];
   /**
@@ -294,37 +88,6 @@ export interface UptimeCheckProps {
    *
    * Failures must be confirmed by multiple monitoring regions within the same evaluation window before the
    * check is considered down — a blip in a single region never pages you.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       evaluation:
-   *         consecutiveFailures: 3
-   *         consecutiveSuccesses: 2
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     evaluation: { consecutiveFailures: 3, consecutiveSuccesses: 2 }
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    */
   evaluation?: UptimeCheckEvaluation;
   /**
@@ -337,38 +100,6 @@ export interface UptimeCheckProps {
    * triggering a false alert.
    *
    * When omitted, the check runs from the stack's region plus two distant regions.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       regions:
-   *         - eu-west-1
-   *         - us-east-1
-   *         - ap-southeast-1
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     regions: ['eu-west-1', 'us-east-1', 'ap-southeast-1']
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    */
   regions?: SupportedAWSRegion[];
   /**
@@ -378,35 +109,6 @@ export interface UptimeCheckProps {
    *
    * A paused check keeps its history and incidents but stops probing and alerting. Useful during planned
    * maintenance.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       enabled: false
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     enabled: false
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    *
    * @default true
    */
@@ -421,45 +123,6 @@ export interface UptimeCheckProps {
    * the Slack workspace connected through the Stacktape Slack app (`slack-app`), and `email`. To notify a Slack bot,
    * MS Teams, Discord or a webhook, create the channel in the Console and reference it with `console-channel`.
    * State changes always appear in the Console's monitoring history, even with no channels configured.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * resources:
-   *   apiHealth:
-   *     type: uptime-check
-   *     properties:
-   *       url: https://api.example.com/health
-   *       # stp-focus
-   *       notificationChannels:
-   *         - type: console-channel
-   *           properties:
-   *             channelName: engineering-slack
-   *         - type: email
-   *           properties:
-   *             sender: alerts@example.com
-   *             recipient: oncall@example.com
-   *       # stp-end-focus
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { UptimeCheck, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const apiHealth = new UptimeCheck({
-   *     url: 'https://api.example.com/health',
-   *     // stp-focus
-   *     notificationChannels: [
-   *       { type: 'console-channel', properties: { channelName: 'engineering-slack' } },
-   *       { type: 'email', properties: { sender: 'alerts@example.com', recipient: 'oncall@example.com' } }
-   *     ]
-   *     // stp-end-focus
-   *   });
-   *   return { resources: { apiHealth } };
-   * });
-   * ```
    */
   notificationChannels?: UptimeCheckNotificationChannel[];
 }

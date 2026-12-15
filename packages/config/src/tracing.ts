@@ -26,42 +26,6 @@ export interface TracingOptions {
    * `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` and the `stacktape.*` keys of
    * `OTEL_RESOURCE_ATTRIBUTES` environment variables are managed by Stacktape; other OpenTelemetry
    * variables (like `OTEL_SERVICE_NAME`) can be overridden per resource.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   tracing:
-   *     # stp-focus
-   *     enabled: true
-   *     # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new LambdaFunction({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-   *   });
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { tracing: { enabled: true } },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    */
   enabled?: boolean;
   /**
@@ -73,43 +37,6 @@ export interface TracingOptions {
    * always captured. Lower it as traffic grows to control span-storage cost (~$0.35/GB). Sampling
    * is parent-based: once a request is sampled, every service it touches records its part of the
    * trace, so distributed traces stay complete.
-   *
-   * **Example (YAML):**
-   *
-   * ```yaml
-   * stackConfig:
-   *   tracing:
-   *     enabled: true
-   *     # stp-focus
-   *     samplingRate: 0.2
-   *     # stp-end-focus
-   * resources:
-   *   api:
-   *     type: function
-   *     properties:
-   *       packaging:
-   *         type: js-bundle
-   *         properties:
-   *           entryfilePath: src/api.ts
-   * ```
-   *
-   * **Example (TypeScript):**
-   *
-   * ```ts
-   * import { LambdaFunction, defineConfig } from 'stacktape';
-   *
-   * export default defineConfig(() => {
-   *   const api = new LambdaFunction({
-   *     packaging: { type: 'js-bundle', properties: { entryfilePath: 'src/api.ts' } }
-   *   });
-   *   return {
-   *     // stp-focus
-   *     stackConfig: { tracing: { enabled: true, samplingRate: 0.2 } },
-   *     // stp-end-focus
-   *     resources: { api }
-   *   };
-   * });
-   * ```
    *
    * @default 1
    */

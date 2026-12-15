@@ -6,7 +6,6 @@ Each entry is a typed integration (`HttpApiIntegration`, `ScheduleIntegration`, 
 
 ## Trigger categories
 
-
 ### Synchronous triggers
 
 For HTTP requests, the caller waits for a response from the function or container. For a batch job, the response confirms the job's state machine started; the job runs asynchronously.
@@ -32,6 +31,7 @@ WebSocket routes invoke Lambda on `$connect`, `$disconnect`, and message routes.
 
 **Push** sources invoke your target when an event happens. **Poll** sources use an AWS Lambda event-source mapping that polls the source and invokes your function with batches of records.
 
+
 | Trigger | Type value | Delivery | Dedicated page |
 |---------|-----------|----------|----------------|
 | Schedule (cron/rate) | `schedule` | Push | [Schedule triggers](/resources/triggers/schedule-triggers) |
@@ -50,7 +50,6 @@ Prerequisites to keep in mind: S3 triggers require `s3EventType` (such as `s3:Ob
 ## Container networking integrations
 
 Containers in a [multi-container workload](/resources/compute/multi-container-workload) also accept two networking integrations in `events`. They open container ports for internal traffic instead of firing on events. ([Web services](/resources/compute/web-service) and [private services](/resources/compute/private-service) use `loadBalancing` and `port` instead; [worker services](/resources/compute/worker-service) expose no ports.)
-
 
 | Integration | Type value | Use when |
 |-------------|-----------|----------|

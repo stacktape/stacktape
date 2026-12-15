@@ -4,7 +4,6 @@ A `kafka-topic` trigger configures AWS Lambda to poll a Kafka topic and invoke y
 
 Kafka is expensive for ordinary background jobs. Prefer an [SQS queue](/resources/messaging/sqs-queue) or [Kinesis stream](/resources/messaging/kinesis-stream) unless you specifically need the Kafka protocol.
 
-
 ## Choosing a Kafka source
 
 | Source | Config property | Auth | Networking |

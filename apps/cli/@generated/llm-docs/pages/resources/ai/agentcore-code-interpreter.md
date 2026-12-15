@@ -2,7 +2,6 @@
 
 AgentCore Code Interpreter provisions an AWS-managed sandboxed code execution tool (`AWS::BedrockAgentCore::CodeInterpreterCustom`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useCodeInterpreter`; Stacktape injects `STP_AGENTCORE_CODE_INTERPRETER_ID` automatically. See [AWS's guide to invoking the interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-using-directly.html).
 
-
 ## When to use
 
 - **Use AgentCore Code Interpreter** when an agent runs model-generated or user-submitted code for data analysis, math/simulations, chart generation, or code tutoring.

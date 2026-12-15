@@ -2,7 +2,6 @@
 
 AgentCore Browser provisions a managed, sandboxed browser (`AWS::BedrockAgentCore::BrowserCustom`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useBrowser`; Stacktape injects `STP_AGENTCORE_BROWSER_ID` automatically. Optional S3 session recording saves browser sessions to a bucket.
 
-
 ## When to use
 
 - **Use AgentCore Browser** when an [AgentCore Runtime](/resources/ai/agentcore-runtime) must load rendered web pages (JavaScript-heavy sites, forms, DOM interaction, screenshots).

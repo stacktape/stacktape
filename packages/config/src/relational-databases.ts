@@ -23,51 +23,6 @@ export interface RelationalDatabaseProps {
    *
    * Included in the auto-generated connection string. Store the password in a Stacktape secret
    * to avoid exposing it in your config file.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       # stp-focus
- *       credentials:
- *         masterUserName: db_master_user
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.micro
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     // stp-focus
- *     credentials: {
- *       masterUserName: 'db_master_user',
- *       masterUserPassword: $Secret('mainDatabase', 'password')
- *     },
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.micro' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   credentials: RelationalDatabaseCredentials;
   /**
@@ -80,48 +35,6 @@ export interface RelationalDatabaseProps {
    *   Up to 5x faster than standard MySQL / 3x faster than standard PostgreSQL.
    * - **Aurora Serverless v2** (`aurora-postgresql-serverless-v2`): Auto-scales from 0.5 to 128 ACUs.
    *   **Recommended for most new projects** — pay only for what you use.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       engine:
- *         type: aurora-postgresql-serverless-v2
- *         properties:
- *           version: '16'
- *           minCapacity: 0.5
- *           maxCapacity: 8
- *       # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     engine: {
- *       type: 'aurora-postgresql-serverless-v2',
- *       properties: {
- *         version: '16',
- *         minCapacity: 0.5,
- *         maxCapacity: 8
- *       }
- *     }
- *     // stp-end-focus
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   engine: RdsEngine | AuroraEngine | AuroraServerlessV2Engine;
   /**
@@ -132,56 +45,11 @@ export interface RelationalDatabaseProps {
    * Default is `internet` — anyone with credentials can connect (fine for development).
    * For production, use `scoping-workloads-in-vpc` to restrict access to only resources
    * that list this database in their `connectTo`.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       accessibility:
- *         accessibilityMode: scoping-workloads-in-vpc
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.micro
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' },
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.micro' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   accessibility?: DatabaseAccessibility;
   /**
    * #### Prevent accidental deletion of the database. Must be disabled before deleting.
    *
- *
  * ---
  *
  * - `true`: protected on every stage.
@@ -194,101 +62,12 @@ export interface RelationalDatabaseProps {
  *
  * `stacktape delete` refuses to start while a database is protected. It names the database and the command that
  * turns the protection off.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       deletionProtection: true
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     deletionProtection: true,
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default false
    */
   deletionProtection?: boolean | 'production';
   /**
    * #### Days to keep automated daily backups (0-35). Set to 0 to disable (RDS only).
-   *
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       automatedBackupRetentionDays: 7
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     automatedBackupRetentionDays: 7,
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 1
    */
@@ -300,170 +79,14 @@ export interface RelationalDatabaseProps {
    *
    * The database may be briefly unavailable during this window.
    * Use multi-AZ or Aurora to minimize downtime.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       preferredMaintenanceWindow: Sun:02:00-Sun:04:00
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     preferredMaintenanceWindow: 'Sun:02:00-Sun:04:00',
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   preferredMaintenanceWindow?: string;
   /**
    * #### Alarms for this database (merged with global alarms from the Stacktape Console).
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       alarms:
- *         - trigger:
- *             type: database-cpu-utilization
- *             properties:
- *               thresholdPercent: 85
- *           notificationChannels:
- *             - type: email
- *               properties:
- *                 sender: alerts@example.com
- *                 recipient: ops@example.com
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     alarms: [
- *       {
- *         trigger: {
- *           type: 'database-cpu-utilization',
- *           properties: { thresholdPercent: 85 }
- *         },
- *         notificationChannels: [
- *           {
- *             type: 'email',
- *             properties: { sender: 'alerts@example.com', recipient: 'ops@example.com' }
- *           }
- *         ]
- *       }
- *     ],
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   alarms?: RelationalDatabaseAlarm[];
   /**
    * #### Global alarm names to exclude from this database.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       disabledGlobalAlarms:
- *         - db-cpu-high
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     disabledGlobalAlarms: ['db-cpu-high'],
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   disabledGlobalAlarms?: string[];
   /**
@@ -473,105 +96,10 @@ export interface RelationalDatabaseProps {
    *
    * Logs are sent to CloudWatch and retained for 90 days by default.
    * Available log types vary by engine.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       logging:
- *         retentionDays: 30
- *         logTypes:
- *           - postgresql
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     logging: {
- *       retentionDays: 30,
- *       logTypes: ['postgresql']
- *     },
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   logging?: RelationalDatabaseLogging;
   /**
    * #### Dev mode: runs locally in Docker by default. Set `remote: true` to use the deployed database.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       # stp-focus
- *       dev:
- *         remote: true
- *       # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.micro
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     // stp-focus
- *     dev: { remote: true },
- *     // stp-end-focus
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.micro' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   dev?: DevModeConfig;
 }
@@ -589,97 +117,10 @@ export interface SharedEngineProperties {
  * a release line; Oracle and SQL Server need a full version.
  *
  * A database that is already deployed keeps the version it has when you switch its config to the release line.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           # stp-focus
- *           version: '17'
- *           # stp-end-focus
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         // stp-focus
- *         version: '17',
- *         // stp-end-focus
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   version: string;
   /**
    * #### Skip automatic minor version upgrades (e.g., 16.4 → 16.5).
-   *
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           disableAutoMinorVersionUpgrade: true
- *           # stp-end-focus
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         disableAutoMinorVersionUpgrade: true,
- *         // stp-end-focus
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default false
    */
@@ -750,49 +191,6 @@ export interface RdsEnginePrimaryInstance {
    * - **db.r6g.large** (~$180/mo): Production, 2 vCPU, 16 GB RAM
    *
    * `t` family instances are burstable (fine for low/variable load). Use `r` family for steady workloads.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             # stp-focus
- *             instanceSize: db.r6g.large
- *             # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: {
- *           // stp-focus
- *           instanceSize: 'db.r6g.large'
- *           // stp-end-focus
- *         }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   instanceSize: string;
   /**
@@ -802,51 +200,6 @@ export interface RdsEnginePrimaryInstance {
    *
    * If the primary goes down, traffic fails over to the standby automatically.
    * Also reduces downtime during maintenance. Doubles the instance cost.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- *             # stp-focus
- *             multiAz: true
- *             # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: {
- *           instanceSize: 'db.t4g.medium',
- *           // stp-focus
- *           multiAz: true
- *           // stp-end-focus
- *         }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   multiAz?: boolean;
 }
@@ -860,52 +213,6 @@ export interface RelationalDatabaseCredentials {
    *
    * > **Warning:** Changing this after creation **replaces the database and deletes all data**.
    *
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         # stp-focus
- *         masterUserName: app_admin
- *         # stp-end-focus
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.micro
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: {
- *       // stp-focus
- *       masterUserName: 'app_admin',
- *       // stp-end-focus
- *       masterUserPassword: $Secret('mainDatabase', 'password')
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.micro' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
-   *
    * @default "db_master_user"
    */
   masterUserName?: string;
@@ -915,51 +222,6 @@ export interface RelationalDatabaseCredentials {
    * ---
    *
    * Use `$Secret()` to store it securely instead of hardcoding.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserName: db_master_user
- *         # stp-focus
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *         # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.micro
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: {
- *       masterUserName: 'db_master_user',
- *       // stp-focus
- *       masterUserPassword: $Secret('mainDatabase', 'password')
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.micro' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   masterUserPassword: string;
 }
@@ -979,52 +241,6 @@ export interface DatabaseAccessibility {
    * `whitelistedIps` adds access in every mode. Direct internet access also requires a public IP.
    * The `require-vpc-databases` guardrail requires `vpc` or `scoping-workloads-in-vpc`, including for Aurora Serverless v2.
    *
-   * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       accessibility:
- *         # stp-focus
- *         accessibilityMode: vpc
- *         # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     accessibility: {
- *       // stp-focus
- *       accessibilityMode: 'vpc'
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
-   *
    * @default "internet"
    */
   accessibilityMode: 'internet' | 'vpc' | 'scoping-workloads-in-vpc' | 'whitelisted-ips-only';
@@ -1034,54 +250,6 @@ export interface DatabaseAccessibility {
    * ---
    *
    * > For Aurora, this can only be set at creation time and cannot be changed later.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       accessibility:
- *         accessibilityMode: vpc
- *         # stp-focus
- *         forceDisablePublicIp: true
- *         # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     accessibility: {
- *       accessibilityMode: 'vpc',
- *       // stp-focus
- *       forceDisablePublicIp: true
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   forceDisablePublicIp?: boolean;
   /**
@@ -1092,56 +260,6 @@ export interface DatabaseAccessibility {
    * - In `vpc`/`scoping-workloads-in-vpc`: adds external IPs on top of VPC access (e.g., your office).
    * - In `whitelisted-ips-only`: only these IPs can connect.
    * - No effect in `internet` mode.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       accessibility:
- *         accessibilityMode: whitelisted-ips-only
- *         # stp-focus
- *         whitelistedIps:
- *           - 203.0.113.50/32
- *           - 198.51.100.0/24
- *         # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     accessibility: {
- *       accessibilityMode: 'whitelisted-ips-only',
- *       // stp-focus
- *       whitelistedIps: ['203.0.113.50/32', '198.51.100.0/24']
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   whitelistedIps?: string[];
 }
@@ -1153,202 +271,18 @@ export interface RdsEngineReadReplica extends RdsEnginePrimaryInstance {}
 export interface RdsEngineProperties extends SharedEngineProperties {
   /**
    * #### Name of the database created on initialization. For Oracle, this is the SID. Not applicable to SQL Server.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           dbName: appdb
- *           # stp-end-focus
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         dbName: 'appdb',
- *         // stp-end-focus
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   dbName?: string;
   /**
    * #### Port the database listens on. Defaults: PostgreSQL 5432, MySQL/MariaDB 3306, Oracle 1521, SQL Server 1433.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           port: 5433
- *           # stp-end-focus
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         port: 5433,
- *         // stp-end-focus
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   port?: number;
   /**
    * #### Storage configuration. Auto-scales up when free space is low.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           storage:
- *             initialSize: 50
- *             maxSize: 500
- *           # stp-end-focus
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         storage: { initialSize: 50, maxSize: 500 },
- *         // stp-end-focus
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   storage?: RdsEngineStorage;
   /**
    * #### The primary (writer) instance. Handles all write operations.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           primaryInstance:
- *             instanceSize: db.r6g.large
- *             multiAz: true
- *           # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         primaryInstance: {
- *           instanceSize: 'db.r6g.large',
- *           multiAz: true
- *         }
- *         // stp-end-focus
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   primaryInstance: RdsEnginePrimaryInstance;
   /**
@@ -1357,54 +291,6 @@ export interface RdsEngineProperties extends SharedEngineProperties {
    * ---
    *
    * Each replica gets its own endpoint. Data is replicated asynchronously from the primary.
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.r6g.large
- *           # stp-focus
- *           readReplicas:
- *             - instanceSize: db.r6g.large
- *             - instanceSize: db.t4g.medium
- *           # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.r6g.large' },
- *         // stp-focus
- *         readReplicas: [
- *           { instanceSize: 'db.r6g.large' },
- *           { instanceSize: 'db.t4g.medium' }
- *         ]
- *         // stp-end-focus
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   readReplicas?: RdsEngineReadReplica[];
 }
@@ -1414,112 +300,11 @@ export interface RelationalDatabaseLogging extends LogForwardingBase {
   /**
    * #### Disable CloudWatch logging entirely.
    *
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         # stp-focus
- *         disabled: true
- *         # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       // stp-focus
- *       disabled: true
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
-   *
    * @default false
    */
   disabled?: boolean;
   /**
    * #### How many days to keep logs.
-   *
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         # stp-focus
- *         retentionDays: 180
- *         # stp-end-focus
- *         logTypes:
- *           - postgresql
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       // stp-focus
- *       retentionDays: 180,
- *       // stp-end-focus
- *       logTypes: ['postgresql']
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 90
    */
@@ -1531,116 +316,10 @@ export interface RelationalDatabaseLogging extends LogForwardingBase {
    * - **MySQL/MariaDB**: `audit`, `error`, `general`, `slowquery`
    * - **Oracle**: `alert`, `audit`, `listener`, `trace`
    * - **SQL Server**: `agent`, `error`
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         # stp-focus
- *         logTypes:
- *           - error
- *           - slowquery
- *         # stp-end-focus
- *       engine:
- *         type: mysql
- *         properties:
- *           version: '8.4'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       // stp-focus
- *       logTypes: ['error', 'slowquery']
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'mysql',
- *       properties: {
- *         version: '8.4',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   logTypes?: string[];
   /**
    * #### Fine-grained logging settings (PostgreSQL: slow queries, statements; MySQL: audit events).
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - postgresql
- *         # stp-focus
- *         engineSpecificOptions:
- *           log_min_duration_statement: 1000
- *           log_statement: ddl
- *         # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['postgresql'],
- *       // stp-focus
- *       engineSpecificOptions: {
- *         log_min_duration_statement: 1000,
- *         log_statement: 'ddl'
- *       }
- *       // stp-end-focus
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   engineSpecificOptions?: PostgresLoggingOptions | MysqlLoggingOptions;
 }
@@ -1649,300 +328,30 @@ export interface RelationalDatabaseLogging extends LogForwardingBase {
 export interface PostgresLoggingOptions {
   /**
    * #### Log new client connections.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - postgresql
- *         engineSpecificOptions:
- *           # stp-focus
- *           log_connections: true
- *           # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['postgresql'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         log_connections: true
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default false
    */
   log_connections?: boolean;
   /**
    * #### Log client disconnections.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - postgresql
- *         engineSpecificOptions:
- *           # stp-focus
- *           log_disconnections: true
- *           # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['postgresql'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         log_disconnections: true
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default false
    */
   log_disconnections?: boolean;
   /**
    * #### Log sessions waiting for locks (helps find lock contention issues).
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - postgresql
- *         engineSpecificOptions:
- *           # stp-focus
- *           log_lock_waits: true
- *           # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['postgresql'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         log_lock_waits: true
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default false
    */
   log_lock_waits?: boolean;
   /**
    * #### Log queries slower than this (ms). `-1` = disabled, `0` = log all. Great for finding slow queries.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - postgresql
- *         engineSpecificOptions:
- *           # stp-focus
- *           log_min_duration_statement: 500
- *           # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['postgresql'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         log_min_duration_statement: 500
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 10000
    */
   log_min_duration_statement?: number;
   /**
    * #### Which SQL statements to log: `none`, `ddl` (CREATE/ALTER), `mod` (ddl + INSERT/UPDATE/DELETE), `all`.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - postgresql
- *         engineSpecificOptions:
- *           # stp-focus
- *           log_statement: mod
- *           # stp-end-focus
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['postgresql'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         log_statement: 'mod'
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default "ddl"
    */
@@ -1953,122 +362,12 @@ export interface PostgresLoggingOptions {
 export interface MysqlLoggingOptions {
   /**
    * #### What to record in the audit log: connections, all queries, DDL only, DML only, etc.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - audit
- *         engineSpecificOptions:
- *           # stp-focus
- *           server_audit_events:
- *             - CONNECT
- *             - QUERY_DDL
- *           # stp-end-focus
- *       engine:
- *         type: mysql
- *         properties:
- *           version: '8.4'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['audit'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         server_audit_events: ['CONNECT', 'QUERY_DDL']
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'mysql',
- *       properties: {
- *         version: '8.4',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default ["QUERY_DDL"]
    */
   server_audit_events?: ('CONNECT' | 'QUERY' | 'QUERY_DDL' | 'QUERY_DML' | 'QUERY_DML_NO_SELECT' | 'QUERY_DCL')[];
   /**
    * #### Queries slower than this (seconds) are logged as "slow queries". `-1` to disable.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       logging:
- *         logTypes:
- *           - slowquery
- *         engineSpecificOptions:
- *           # stp-focus
- *           long_query_time: 2
- *           # stp-end-focus
- *       engine:
- *         type: mysql
- *         properties:
- *           version: '8.4'
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     logging: {
- *       logTypes: ['slowquery'],
- *       engineSpecificOptions: {
- *         // stp-focus
- *         long_query_time: 2
- *         // stp-end-focus
- *       }
- *     },
- *     engine: {
- *       type: 'mysql',
- *       properties: {
- *         version: '8.4',
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 10
    */
@@ -2079,112 +378,12 @@ export interface MysqlLoggingOptions {
 export interface RdsEngineStorage {
   /**
    * #### Initial storage in GB. Auto-scales up when free space is low.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           storage:
- *             # stp-focus
- *             initialSize: 100
- *             # stp-end-focus
- *             maxSize: 500
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         storage: {
- *           // stp-focus
- *           initialSize: 100,
- *           // stp-end-focus
- *           maxSize: 500
- *         },
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 20
    */
   initialSize?: number;
   /**
    * #### Max storage in GB. The database won't auto-scale beyond this.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: postgres
- *         properties:
- *           version: '16'
- *           storage:
- *             initialSize: 100
- *             # stp-focus
- *             maxSize: 1000
- *             # stp-end-focus
- *           primaryInstance:
- *             instanceSize: db.t4g.medium
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'postgres',
- *       properties: {
- *         version: '16',
- *         storage: {
- *           initialSize: 100,
- *           // stp-focus
- *           maxSize: 1000
- *           // stp-end-focus
- *         },
- *         primaryInstance: { instanceSize: 'db.t4g.medium' }
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 200
    */
@@ -2195,52 +394,6 @@ export interface RdsEngineStorage {
 export interface AuroraServerlessV2EngineProperties extends SharedEngineProperties {
   /**
    * #### Name of the initial database.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql-serverless-v2
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           dbName: appdb
- *           # stp-end-focus
- *           minCapacity: 0.5
- *           maxCapacity: 8
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql-serverless-v2',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         dbName: 'appdb',
- *         // stp-end-focus
- *         minCapacity: 0.5,
- *         maxCapacity: 8
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default "defdb"
    */
@@ -2254,99 +407,11 @@ export interface AuroraServerlessV2EngineProperties extends SharedEngineProperti
    * first connection after a pause waits about 15 seconds for it to resume. Set 0.5 or more to keep it running. The
    * database scales up instantly under load.
    *
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql-serverless-v2
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           minCapacity: 0.5
- *           # stp-end-focus
- *           maxCapacity: 8
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql-serverless-v2',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         minCapacity: 0.5,
- *         // stp-end-focus
- *         maxCapacity: 8
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
-   *
    * @default 0
    */
   minCapacity?: number;
   /**
    * #### Maximum ACUs (0.5-128 in 0.5 increments). Caps your scaling and cost.
-   *
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql-serverless-v2
- *         properties:
- *           version: '16'
- *           minCapacity: 0.5
- *           # stp-focus
- *           maxCapacity: 16
- *           # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql-serverless-v2',
- *       properties: {
- *         version: '16',
- *         minCapacity: 0.5,
- *         // stp-focus
- *         maxCapacity: 16
- *         // stp-end-focus
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default 10
    */
@@ -2359,51 +424,6 @@ export interface AuroraServerlessV2EngineProperties extends SharedEngineProperti
    * Aurora Serverless v2 always has one writer instance. This value adds additional readers
    * (`0` means writer only, `2` means writer + 2 readers).
    *
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql-serverless-v2
- *         properties:
- *           version: '16'
- *           minCapacity: 0.5
- *           maxCapacity: 16
- *           # stp-focus
- *           serverlessReadersCount: 2
- *           # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql-serverless-v2',
- *       properties: {
- *         version: '16',
- *         minCapacity: 0.5,
- *         maxCapacity: 16,
- *         // stp-focus
- *         serverlessReadersCount: 2
- *         // stp-end-focus
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
-   *
    * @default 0
    */
   serverlessReadersCount?: number;
@@ -2413,102 +433,12 @@ export interface AuroraServerlessV2EngineProperties extends SharedEngineProperti
 export interface AuroraEngineProperties extends SharedEngineProperties {
   /**
    * #### Name of the initial database.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           dbName: appdb
- *           # stp-end-focus
- *           instances:
- *             - instanceSize: db.r6g.large
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         dbName: 'appdb',
- *         // stp-end-focus
- *         instances: [{ instanceSize: 'db.r6g.large' }]
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    *
    * @default "defdb"
    */
   dbName?: string;
   /**
    * #### Port. Defaults: aurora-mysql 3306, aurora-postgresql 5432.
- *
- * ---
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           port: 5433
- *           # stp-end-focus
- *           instances:
- *             - instanceSize: db.r6g.large
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         port: 5433,
- *         // stp-end-focus
- *         instances: [{ instanceSize: 'db.r6g.large' }]
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   port?: number;
   /**
@@ -2518,51 +448,6 @@ export interface AuroraEngineProperties extends SharedEngineProperties {
    *
    * Reads are load-balanced across all instances. If the primary fails,
    * a replica is automatically promoted (usually within 30 seconds).
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql
- *         properties:
- *           version: '16'
- *           # stp-focus
- *           instances:
- *             - instanceSize: db.r6g.large
- *             - instanceSize: db.r6g.large
- *           # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql',
- *       properties: {
- *         version: '16',
- *         // stp-focus
- *         instances: [
- *           { instanceSize: 'db.r6g.large' },
- *           { instanceSize: 'db.r6g.large' }
- *         ]
- *         // stp-end-focus
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   instances: AuroraEngineInstance[];
 }
@@ -2575,49 +460,6 @@ export interface AuroraEngineInstance {
    * ---
    *
    * `t` family = burstable (dev/low-traffic). `r` family = memory-optimized (production).
- *
- * **Example (YAML):**
- *
- * ```yaml
- * resources:
- *   mainDatabase:
- *     type: relational-database
- *     properties:
- *       credentials:
- *         masterUserPassword: $Secret('mainDatabase', 'password')
- *       engine:
- *         type: aurora-postgresql
- *         properties:
- *           version: '16'
- *           instances:
- *             # stp-focus
- *             - instanceSize: db.r6g.large
- *             # stp-end-focus
- * ```
- *
- * **Example (TypeScript):**
- *
- * ```ts
- * import { RelationalDatabase, defineConfig, $Secret } from 'stacktape';
- *
- * export default defineConfig(() => {
- *   const mainDatabase = new RelationalDatabase({
- *     credentials: { masterUserPassword: $Secret('mainDatabase', 'password') },
- *     engine: {
- *       type: 'aurora-postgresql',
- *       properties: {
- *         version: '16',
- *         instances: [
- *           // stp-focus
- *           { instanceSize: 'db.r6g.large' }
- *           // stp-end-focus
- *         ]
- *       }
- *     }
- *   });
- *   return { resources: { mainDatabase } };
- * });
- * ```
    */
   instanceSize: string;
 }

@@ -2,8 +2,8 @@
 
 Creates an Amazon Kinesis Data Stream for ordered, replayable, real-time data ingestion. Producers write records continuously and consumers read them in order per partition key.
 
-On-demand Standard bills per stream-hour plus GB written and read; provisioned streams bill per shard-hour plus 25 KB PUT payload units. Retention beyond 24 hours and enhanced fan-out add extra [AWS charges](https://aws.amazon.com/kinesis/data-streams/pricing/).
 
+On-demand Standard bills per stream-hour plus GB written and read; provisioned streams bill per shard-hour plus 25 KB PUT payload units. Retention beyond 24 hours and enhanced fan-out add extra [AWS charges](https://aws.amazon.com/kinesis/data-streams/pricing/).
 
 ## When to use
 

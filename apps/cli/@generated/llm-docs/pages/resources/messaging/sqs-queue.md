@@ -4,7 +4,6 @@ Creates an Amazon SQS message queue. Producers enqueue work and consumers pull i
 
 SQS bills per request with no monthly minimum (first 1 million requests/month are in the AWS Free Tier). Each 64 KB chunk counts as one request, standard queues cost less than FIFO, and long polling cuts billable empty polls.
 
-
 ## When to use
 
 - **Background jobs**: accept an API request, enqueue work, and return immediately while a [Lambda function](/resources/compute/lambda-function) or worker finishes the job.

@@ -2,7 +2,6 @@
 
 AgentCore Memory provisions a managed persistent memory store (`AWS::BedrockAgentCore::Memory`) on AWS Bedrock AgentCore. Attach it to an [AgentCore Runtime](/resources/ai/agentcore-runtime) with `useMemory` to inject `STP_AGENTCORE_MEMORY_ID` automatically so your agent can store and recall context across sessions.
 
-
 ## When to use
 
 - **Use AgentCore Memory** when an agent needs cross-session conversation history, customer preferences, or AgentCore memory strategies without designing a database schema.

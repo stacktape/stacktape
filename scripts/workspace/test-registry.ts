@@ -1837,6 +1837,18 @@ export const lanes: readonly Lane[] = [
     selections: ['release-installation']
   },
   {
+    id: 'release-upgrade',
+    command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:release-upgrade'],
+    level: 'process',
+    tier: 'change',
+    tests: ['apps/cli/scripts/verify-release-artifact.ts', 'apps/cli/scripts/verify-global-upgrade.ts'],
+    requires: ['network'],
+    release: 'every-candidate',
+    proves:
+      '`stacktape upgrade` run through PATH upgrades global npm, bun and pnpm installations of the release package to the published release, refuses success while an older installation comes first on PATH, and only prints the command for a project dependency.',
+    selections: ['release-installation']
+  },
+  {
     id: 'release-installation-2',
     command: ['pnpm', '--filter', '@stacktape/cli', 'run', 'test:release-security'],
     level: 'focused',
@@ -2236,6 +2248,7 @@ export const lanes: readonly Lane[] = [
     tier: 'change',
     tests: [
       'apps/console/api/scripts/console-access-database.test.ts',
+      'apps/console/api/scripts/stacktape-app-names-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
@@ -3360,6 +3373,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/tests/config-loading/directives.spec.ts',
       'apps/cli/tests/data-safety/change-plan-compatibility.spec.ts',
       'apps/cli/tests/synthesis-families/families.spec.ts',
+      'apps/cli/tests/synthesis-families/stacktape-app-names.spec.ts',
       'apps/console/api/infrastructure/console-connection/connection-template.test.ts',
       'apps/console/api/infrastructure/deployment-parameters.test.ts',
       'apps/console/api/infrastructure/ec2-runner-image/ami-publication.test.ts',
@@ -3371,6 +3385,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/scripts/cli-console-database.test.ts',
       'apps/console/api/scripts/cli-console-network.test.ts',
       'apps/console/api/scripts/console-access-database.test.ts',
+      'apps/console/api/scripts/stacktape-app-names-database.test.ts',
       'apps/console/api/scripts/console-aws-connection-database.test.ts',
       'apps/console/ui/scripts/console-s3-ministack.test.ts',
       'apps/console/api/scripts/console-secrets-database.test.ts',
@@ -3703,6 +3718,7 @@ export const lanes: readonly Lane[] = [
       'packages/naming/src/shared-stacks.test.ts',
       'packages/naming/src/stack-contracts.test.ts',
       'packages/naming/src/stack-identity.test.ts',
+      'packages/naming/src/stacktape-app-names.test.ts',
       'packages/naming/src/user-pool-domain-prefix.test.ts',
       'packages/naming/src/workload-names.test.ts',
       'packages/packaging/src/artifact/archive-entries.test.ts',
@@ -4785,6 +4801,7 @@ export const slices: readonly Slice[] = [
       'packages/naming/src/shared-stacks.test.ts',
       'packages/naming/src/stack-contracts.test.ts',
       'packages/naming/src/stack-identity.test.ts',
+      'packages/naming/src/stacktape-app-names.test.ts',
       'packages/naming/src/user-pool-domain-prefix.test.ts',
       'packages/naming/src/workload-names.test.ts'
     ],
@@ -5062,6 +5079,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/tests/characterization/synthesis-contract.spec.ts',
       'apps/cli/tests/characterization/template-finalization-idempotence.spec.ts',
       'apps/cli/tests/synthesis-families/families.spec.ts',
+      'apps/cli/tests/synthesis-families/stacktape-app-names.spec.ts',
       'apps/cli/tests/synthesis-families/compute-events.spec.ts',
       'apps/cli/tests/synthesis-families/durable-workflows.spec.ts',
       'apps/cli/src/commands/_utils/durable-workflow-guard.spec.ts',
@@ -5257,6 +5275,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/cloudformation-stack-manager/progress-plan.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/deployment-mode.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/auto-rollback.spec.ts',
+      'apps/cli/src/domain/cloudformation-stack-manager/mask-change-set-secrets.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replace-in-failed-stack.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replacements.spec.ts',
       'apps/cli/src/aws/cloudformation.spec.ts',
@@ -6110,7 +6129,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/release/verify-published-release.spec.ts',
       'apps/cli/src/utils/bin-executable.spec.ts',
       'apps/cli/src/commands/upgrade/upgrade.spec.ts',
-      'apps/cli/scripts/verify-release-artifact.ts'
+      'apps/cli/scripts/verify-release-artifact.ts',
+      'apps/cli/scripts/verify-global-upgrade.ts'
     ],
     lanes: [
       'release-rules',
@@ -6118,6 +6138,7 @@ export const slices: readonly Slice[] = [
       'windows-installer',
       'native-candidate',
       'release-installation',
+      'release-upgrade',
       'release-installation-2',
       'cli-test-characterization-npm',
       'cli-test-npm-declarations'
@@ -6347,6 +6368,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/console/api/scripts/console-access-database.test.ts',
+      'apps/console/api/scripts/stacktape-app-names-database.test.ts',
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
@@ -7686,6 +7708,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/app/tui-manager/launcher/__tests__/data.test.ts',
       'apps/cli/src/app/tui-manager/progress/__tests__/sink.test.ts',
       'apps/cli/src/app/tui-manager/progress/__tests__/stream-presenter.test.ts',
+      'apps/cli/src/app/tui-manager/progress/__tests__/exit-summary.test.ts',
       'apps/cli/src/app/tui-manager/progress/views/__tests__/dashboard.test.tsx',
       'apps/cli/src/app/tui-manager/prompt/__tests__/sink.test.ts',
       'apps/cli/src/commands/_utils/__tests__/debug-formatters.test.ts',

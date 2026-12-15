@@ -2,7 +2,6 @@
 
 A `dynamo-db-stream` trigger invokes a [Lambda function](/resources/compute/lambda-function), [durable workflow](/resources/compute/durable-workflow), or [batch job](/resources/compute/batch-job) in batches whenever items are inserted, updated, or deleted in a [DynamoDB table](/resources/databases/dynamodb). Stacktape creates the event-source mapping and grants read permissions on the stream (plus publish permissions for `onFailure` when configured).
 
-
 ## When to use
 
 - **Audit trails:** record inserts, updates, and deletes with before/after item images.
