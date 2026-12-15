@@ -136,24 +136,27 @@ Fires when more than 5% of invocations fail:
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
+    // [!code focus-start]
     alarms: [
       {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: {
-            thresholdPercent: 5
-          }
-        }
+        trigger: new LambdaErrorRateTrigger({
+          thresholdPercent: 5
+        })
       }
     ]
+    // [!code focus-end]
   });
 
   return {
@@ -161,8 +164,7 @@ export default defineConfig(() => {
       api
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -177,24 +179,28 @@ Combines a sustained CPU alarm (2 of 3 five-minute periods above 80%) with an im
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+      code: `import {
+  defineConfig,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  RelationalDatabaseCPUUtilizationTrigger,
+  RelationalDatabaseFreeStorageTrigger,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: '$Secret(db-password)'
+      masterUserPassword: $Secret('db-password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: { instanceSize: 'db.t4g.micro' }
     }),
+    // [!code focus-start]
     alarms: [
       {
-        trigger: {
-          type: 'database-cpu-utilization',
-          properties: { thresholdPercent: 80 }
-        },
+        trigger: new RelationalDatabaseCPUUtilizationTrigger({ thresholdPercent: 80 }),
         evaluation: {
           period: 300,
           evaluationPeriods: 3,
@@ -202,12 +208,10 @@ export default defineConfig(() => {
         }
       },
       {
-        trigger: {
-          type: 'database-free-storage',
-          properties: { thresholdMB: 1000 }
-        }
+        trigger: new RelationalDatabaseFreeStorageTrigger({ thresholdMB: 1000 })
       }
     ]
+    // [!code focus-end]
   });
 
   return {
@@ -215,8 +219,7 @@ export default defineConfig(() => {
       mainDb
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -231,20 +234,25 @@ Adds an error-rate alarm with an inline Slack target and a P95 duration alarm:
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  LambdaDurationTrigger,
+  SlackIntegration,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
+    // [!code focus-start]
     alarms: [
       {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: { thresholdPercent: 5 }
-        },
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
         description: 'API error rate exceeds 5%',
         evaluation: {
           period: 60,
@@ -252,26 +260,21 @@ export default defineConfig(() => {
           breachedPeriods: 2
         },
         notificationChannels: [
-          {
-            type: 'slack',
-            properties: {
-              conversationId: 'C01234ABCDE',
-              accessToken: '$Secret(slack-bot-token)'
-            }
-          }
+          new SlackIntegration({
+            conversationId: 'C01234ABCDE',
+            accessToken: $Secret('slack-bot-token')
+          })
         ]
       },
       {
-        trigger: {
-          type: 'lambda-duration',
-          properties: {
-            thresholdMilliseconds: 5000,
-            statistic: 'p95'
-          }
-        },
+        trigger: new LambdaDurationTrigger({
+          thresholdMilliseconds: 5000,
+          statistic: 'p95'
+        }),
         description: 'P95 duration exceeds 5s'
       }
     ]
+    // [!code focus-end]
   });
 
   return {
@@ -279,8 +282,7 @@ export default defineConfig(() => {
       api
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -305,12 +307,44 @@ You can route alarm notifications through the Console or send them directly from
 
 - **Console channels (`console-channel`, `slack-app`):** reuse named Console [alert channels](/observability/alert-channels) without duplicating secrets (requires `includeInHistory: true`). Because reported alarms also open or join an [incident](/observability/incidents), avoid listing a destination in both `notificationChannels` and incident [notification rules](/observability/notifications) to prevent duplicate alerts.
 
-<CodeBlock configExample="fragment" tabs={[
-  { label: 'YAML', lang: 'yaml', code: `notificationChannels:
-  - type: console-channel
-    properties:
-      channelName: production-alerts` }
-]} />
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  ConsoleChannelIntegration
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
+    alarms: [
+      {
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
+        // [!code focus-start]
+        notificationChannels: [
+          new ConsoleChannelIntegration({ channelName: 'production-alerts' })
+        ]
+        // [!code focus-end]
+      }
+    ]
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 - **Inline targets (`slack`, `ms-teams`, `discord`, `email`, `webhook`):** sent by the stack's service Lambda directly from your AWS account on fire and recovery (a new alarm's initial `OK` sends nothing; failed targets retry individually). `$Secret` and SSM values are read at send time and never leave your AWS account. Email sends via Amazon SES from `sender`; webhooks carry the EventBridge event ID as `id` for deduplication. Muting an incident in the Console doesn't silence inline targets.
 - **History (`includeInHistory`):** defaults to `true`. Set `false` on noisy dev alarms to keep them out of Console history and incidents (inline targets still fire; deploys reject combining `includeInHistory: false` with `console-channel` or `slack-app`).

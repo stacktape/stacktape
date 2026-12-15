@@ -15,14 +15,36 @@ Spend protection doesn't cap your AWS bill: it watches only the resources listed
 
 ## Turn it on
 
-```yaml
-stackConfig:
-  spendProtection:
-    alarm:
-      timesNormal: 5
-      minimumUsdPerHour: 1
-    stop: ask
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    // [!code focus-start]
+    stackConfig: {
+      spendProtection: {
+        alarm: { timesNormal: 5, minimumUsdPerHour: 1 },
+        stop: 'ask'
+      }
+    },
+    // [!code focus-end]
+    resources: {
+      api
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 - `alarm.timesNormal` (default `5`): multiplier above the resource's normal rate required to alert.
 - `alarm.minimumUsdPerHour` (default `1`): minimum hourly USD rate before alerting.

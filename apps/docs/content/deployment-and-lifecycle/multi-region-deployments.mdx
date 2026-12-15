@@ -43,6 +43,7 @@ Reuse the same `stacktape.ts` in every region. If you set a default `region` in 
 Destructure `region` in `defineConfig(({ region, stage }) => ...)` when instance sizes, scaling, or domains need to differ per region (in YAML, use [`$Region()`](/deployment-and-lifecycle/deploy-time-parameters)).
 
 <CodeBlock
+  typescriptOnly
   intellisense
   tabs={[
     {
@@ -50,17 +51,18 @@ Destructure `region` in `defineConfig(({ region, stage }) => ...)` when instance
       lang: 'typescript',
       code: `import { defineConfig, WebService, DockerfilePackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(({ region }) => {
   const api = new WebService({
     packaging: new DockerfilePackaging({
       buildContextPath: '.',
       dockerfilePath: './Dockerfile'
     }),
+    // [!code focus-start]
     resources: {
       cpu: 1,
       memory: region === 'us-east-1' ? 4096 : 2048
     }
+    // [!code focus-end]
   });
 
   return {
@@ -68,8 +70,7 @@ export default defineConfig(({ region }) => {
       api
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />

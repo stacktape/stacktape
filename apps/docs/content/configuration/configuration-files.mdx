@@ -53,7 +53,7 @@ Export a default `defineConfig(...)` call that instantiates resource classes and
 } from 'stacktape';
 
 // [!code focus-start]
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const api = new HttpApiGateway({
     cors: { enabled: true }
   });
@@ -93,6 +93,7 @@ export default defineConfig(({ stage }) => {
 | Property      | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
 | `stage`       | `string`   | Current stage name (e.g. `dev`, `production`)                |
+| `isProd`      | `boolean`  | Whether the stage name counts as production |
 | `region`      | `string`   | AWS region for this deployment (e.g. `eu-west-1`)            |
 | `projectName` | `string`   | Project name from `--project`, the settings object, or machine defaults |
 | `command`     | `string`   | CLI command being run (`deploy`, `delete`, `dev`, etc.)  |
@@ -117,6 +118,7 @@ For this command, `cliArgs` is `{ stage: 'dev', region: 'eu-west-1', configPath:
 `$CliArgs('seed')` resolves to `'demo'`:
 
 <CodeBlock
+  typescriptOnly
   intellisense
   tabs={[
     {
@@ -159,23 +161,16 @@ Declare the project name and region in the first argument of `defineConfig`. Com
       code: `import { defineConfig, Bucket } from 'stacktape';
 
 // [!code focus-start]
-export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, ({ stage }) => ({
+export default defineConfig({ projectName: 'my-app', region: 'eu-west-1' }, () => {
   // [!code focus-end]
-  resources: {
-    uploads: new Bucket({})
-  }
-}));
-`
-    },
-    {
-      label: 'YAML',
-      lang: 'yaml',
-      code: `projectName: my-app
-region: eu-west-1
-resources:
-  uploads:
-    type: bucket
-`
+  const uploads = new Bucket({});
+
+  return {
+    resources: {
+      uploads
+    }
+  };
+});`
     }
   ]}
 />
@@ -186,7 +181,7 @@ Stacktape reads `projectName` and `region` before running your callback, so both
 
 ### Conditional logic and loops
 
-Inside `defineConfig`, you have full TypeScript: branch on `stage` to size production differently from development, or build similar resources in a loop.
+Inside `defineConfig`, you have full TypeScript: branch on `isProd` to size production differently from development, or build similar resources in a loop.
 
 <CodeBlock
   intellisense
@@ -204,7 +199,7 @@ Inside `defineConfig`, you have full TypeScript: branch on `stage` to size produ
 } from 'stacktape';
 
 // [!code focus-start]
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
@@ -404,7 +399,7 @@ This example wires a Lambda function to a PostgreSQL database with `connectTo`. 
 } from 'stacktape';
 
 // [!code focus-start]
-export default defineConfig(({ stage }) => {
+export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
       version: '16',
@@ -511,7 +506,7 @@ Yes. Keep the same resource names and properties, remove or rename `stacktape.ym
 
 ### How do I pass per-stage values without duplicating config?
 
-In TypeScript, branch on `stage` inside `defineConfig(({ stage }) => ...)` (for example, `stage === 'production' ? 'db.t4g.medium' : 'db.t4g.micro'`). In YAML, combine `variables` with `$Stage()` and `$Format()`.
+In TypeScript, use `isProd` from the `defineConfig` callback, for example `isProd ? 'db.t4g.medium' : 'db.t4g.micro'`. In YAML, use `$IfProd('db.t4g.medium', 'db.t4g.micro')`. Use `stage` or `$Stage()` for the stage name.
 
 ### How do I keep secrets out of my config file?
 

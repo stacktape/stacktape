@@ -27,48 +27,89 @@ Because `aws/spans` mixes spans from all projects in an AWS account, viewing **T
 
 Enable tracing stack-wide in `stackConfig`:
 
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    })
+  });
+
+  return {
+    resources: {
+      api
+    },
+    // [!code focus-start]
+    stackConfig: {
+      tracing: {
+        enabled: true
+      }
+    }
+    // [!code focus-end]
+  };
+});`
+    }
+  ]}
+/>
 
 This instruments supported `function` resources and [container services](#container-services) (nested server functions inside web frameworks like `nextjs-web` are not instrumented yet). Override sampling or opt individual functions out with their own `tracing` property (`false`, `true`, or `{ enabled, samplingRate }`):
 
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-    samplingRate: 0.2
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      # this function records every request regardless of the stack-wide sampling
-      tracing:
-        samplingRate: 1
-  housekeeping:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/housekeeping.ts
-      # opt this function out entirely
-      tracing: false
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    }),
+    // [!code focus-start]
+    // Record every request to api.
+    tracing: {
+      samplingRate: 1
+    }
+    // [!code focus-end]
+  });
+
+  const housekeeping = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/housekeeping.ts'
+    }),
+    // [!code focus-start]
+    // Opt housekeeping out of tracing.
+    tracing: false
+    // [!code focus-end]
+  });
+
+  return {
+    resources: {
+      api,
+      housekeeping
+    },
+    // [!code focus-start]
+    stackConfig: {
+      tracing: {
+        enabled: true,
+        samplingRate: 0.2
+      }
+    }
+    // [!code focus-end]
+  };
+});`
+    }
+  ]}
+/>
 
 `samplingRate` sets the fraction of new traces recorded, from `0` to `1` (default `1`). Lower it as traffic grows to control span storage costs. Requests that already carry a parent trace context follow the parent's sampling decision.
 

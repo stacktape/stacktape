@@ -118,7 +118,7 @@ export default defineConfig(() => {
 [Web services](/resources/compute/web-service) and [multi-container workloads](/resources/compute/multi-container-workload) support five CodeDeploy blue/green strategies.
 
 <Warning>
-Container traffic shifting requires an application load balancer: set `loadBalancing.type: 'application-load-balancer'` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
+Container traffic shifting requires an application load balancer: set `loadBalancing` to `new WebServiceAlbLoadBalancing({})` on a web service (adding the ~$18/month ALB base cost plus LCU usage), or attach an `application-load-balancer` event on a multi-container workload.
 </Warning>
 
 | Strategy | Behavior |
@@ -139,9 +139,13 @@ Note AWS's spelling difference: containers use `Linear10PercentEvery1Minutes` (p
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({
@@ -151,12 +155,12 @@ export default defineConfig(() => {
       PORT: '3000'
     },
     resources: { cpu: 0.25, memory: 512 },
-    loadBalancing: {
-      type: 'application-load-balancer'
-    },
+    // [!code focus-start]
+    loadBalancing: new WebServiceAlbLoadBalancing({}),
     deployment: {
       strategy: 'Canary10Percent5Minutes'
     }
+    // [!code focus-end]
   });
 
   return {
@@ -164,8 +168,7 @@ export default defineConfig(() => {
       api
     }
   };
-});
-// [!code focus-end]`
+});`
     }
   ]}
 />
@@ -185,10 +188,10 @@ When you configure `beforeAllowTrafficFunction` on a web service, Stacktape crea
   WebService,
   LambdaFunction,
   JsBundleLambdaPackaging,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
 } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const validateDeploy = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -205,13 +208,13 @@ export default defineConfig(() => {
       PORT: '3000'
     },
     resources: { cpu: 0.5, memory: 1024 },
-    loadBalancing: {
-      type: 'application-load-balancer'
-    },
+    // [!code focus-start]
+    loadBalancing: new WebServiceAlbLoadBalancing({}),
     deployment: {
       strategy: 'Linear10PercentEvery3Minutes',
       beforeAllowTrafficFunction: validateDeploy
     }
+    // [!code focus-end]
   });
 
   return {
@@ -221,7 +224,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}

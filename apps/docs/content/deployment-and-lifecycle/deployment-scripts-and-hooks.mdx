@@ -55,7 +55,6 @@ This runs a build before packaging (`beforeDeploy`) and database migrations afte
   JsBundleLambdaPackaging
 } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const database = new RelationalDatabase({
     engine: new RdsEnginePostgres({
@@ -74,6 +73,7 @@ export default defineConfig(() => {
     connectTo: [database]
   });
 
+  // [!code focus-start]
   const build = new LocalScript({
     executeCommand: 'npm run build'
   });
@@ -82,20 +82,22 @@ export default defineConfig(() => {
     executeCommand: 'npx prisma migrate deploy',
     connectTo: [database]
   });
+  // [!code focus-end]
 
   return {
+    // [!code focus-start]
     hooks: {
-      beforeDeploy: [{ scriptName: 'build' }],
-      afterDeploy: [{ scriptName: 'migrate' }]
+      beforeDeploy: [{ scriptName: build }],
+      afterDeploy: [{ scriptName: migrate }]
     },
     scripts: { build, migrate },
+    // [!code focus-end]
     resources: {
       database,
       api
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -113,14 +115,8 @@ Set `skipOnCI: true` or `skipOnLocal: true` on a hook entry when a step only mak
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import {
-  defineConfig,
-  LambdaFunction,
-  LocalScript,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+      code: `import { defineConfig, LambdaFunction, LocalScript, JsBundleLambdaPackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -128,6 +124,7 @@ export default defineConfig(() => {
     })
   });
 
+  // [!code focus-start]
   const openBrowser = new LocalScript({
     executeCommand: 'open https://my-app.example.com'
   });
@@ -135,21 +132,23 @@ export default defineConfig(() => {
   const notifySlack = new LocalScript({
     executeScript: './scripts/notify-slack.ts'
   });
+  // [!code focus-end]
 
   return {
+    // [!code focus-start]
     hooks: {
       afterDeploy: [
-        { scriptName: 'openBrowser', skipOnCI: true },
-        { scriptName: 'notifySlack', skipOnLocal: true }
+        { scriptName: openBrowser, skipOnCI: true },
+        { scriptName: notifySlack, skipOnLocal: true }
       ]
     },
     scripts: { openBrowser, notifySlack },
+    // [!code focus-end]
     resources: {
       api
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -558,14 +557,8 @@ Deployment scripts support the same Lambda packaging types as functions: `js-bun
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import {
-  defineConfig,
-  LambdaFunction,
-  LocalScript,
-  JsBundleLambdaPackaging
-} from 'stacktape';
+      code: `import { defineConfig, LambdaFunction, LocalScript, JsBundleLambdaPackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -573,21 +566,24 @@ export default defineConfig(() => {
     })
   });
 
+  // [!code focus-start]
   const build = new LocalScript({
     executeCommands: ['npm run typecheck', 'npm run build']
   });
+  // [!code focus-end]
 
   return {
+    // [!code focus-start]
     hooks: {
-      beforeDeploy: [{ scriptName: 'build' }]
+      beforeDeploy: [{ scriptName: build }]
     },
     scripts: { build },
+    // [!code focus-end]
     resources: {
       api
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -611,7 +607,6 @@ Set `assumeRoleOfResource` so a local script inherits temporary AWS credentials 
   JsBundleLambdaPackaging
 } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const table = new DynamoDbTable({
     primaryKey: { partitionKey: { name: 'pk', type: 'string' } }
@@ -624,23 +619,26 @@ export default defineConfig(() => {
     connectTo: [table]
   });
 
+  // [!code focus-start]
   const seedData = new LocalScript({
     executeScript: './scripts/seed.ts',
     assumeRoleOfResource: api
   });
+  // [!code focus-end]
 
   return {
+    // [!code focus-start]
     hooks: {
-      afterDeploy: [{ scriptName: 'seedData' }]
+      afterDeploy: [{ scriptName: seedData }]
     },
     scripts: { seedData },
+    // [!code focus-end]
     resources: {
       table,
       api
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}

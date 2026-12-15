@@ -158,7 +158,7 @@ export const defaultMemory = 512;
 ### Other TypeScript patterns
 
 - **Object spreading**: define `const sharedEnv = { LOG_LEVEL: 'info', NODE_ENV: 'production' }` and spread it into each resource (`environment: { ...sharedEnv, SERVICE_NAME: 'api' }`).
-- **Conditional resources**: spread resources into the returned object only for matching stages (`{ api, ...(isProduction ? { metricsExporter } : {}) }`). Omitted resources aren't created.
+- **Conditional resources**: spread resources into the returned object only for matching stages (`{ api, ...(isProd ? { metricsExporter } : {}) }`). Omitted resources aren't created.
 - **Dynamic resource generation**: build `resources` with `Array.map()` and `Object.fromEntries()`. Keep generated keys alphanumeric (`/^[a-z0-9]+$/i`), because Stacktape rejects hyphens and underscores.
 
 ## The variables property

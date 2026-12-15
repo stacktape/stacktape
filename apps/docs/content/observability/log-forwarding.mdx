@@ -37,22 +37,26 @@ Store your Datadog API key as a [secret](/configuration/secrets) and reference i
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  DatadogLogForwarding,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
+    // [!code focus-start]
     logging: {
-      logForwarding: {
-        type: 'datadog',
-        properties: {
-          apiKey: '$Secret(datadog-api-key)'
-        }
-      }
+      logForwarding: new DatadogLogForwarding({
+        apiKey: $Secret('datadog-api-key')
+      })
     }
+    // [!code focus-end]
   });
 
   return {
@@ -61,7 +65,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -75,24 +78,28 @@ Override `endpointUrl` for other Datadog regions (such as EU):
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  DatadogLogForwarding,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const app = new WebService({
     packaging: new JsBundleImagePackaging({
       entryfilePath: './src/app.ts'
     }),
     resources: { cpu: 0.25, memory: 512 },
+    // [!code focus-start]
     logging: {
-      logForwarding: {
-        type: 'datadog',
-        properties: {
-          apiKey: '$Secret(datadog-api-key)',
-          endpointUrl: 'https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input'
-        }
-      }
+      logForwarding: new DatadogLogForwarding({
+        apiKey: $Secret('datadog-api-key'),
+        endpointUrl: 'https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input'
+      })
     }
+    // [!code focus-end]
   });
 
   return {
@@ -101,7 +108,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -117,22 +123,25 @@ Pass your Highlight `projectId` (sent in the `x-highlight-project` Firehose attr
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  HighlightLogForwarding
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
+    // [!code focus-start]
     logging: {
-      logForwarding: {
-        type: 'highlight',
-        properties: {
-          projectId: '4d7k2qg0'
-        }
-      }
+      logForwarding: new HighlightLogForwarding({
+        projectId: '4d7k2qg0'
+      })
     }
+    // [!code focus-end]
   });
 
   return {
@@ -141,7 +150,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -155,24 +163,27 @@ Override `endpointUrl` for a self-hosted Highlight instance or regional intake:
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, WorkerService, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  WorkerService,
+  JsBundleImagePackaging,
+  HighlightLogForwarding
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const processor = new WorkerService({
     packaging: new JsBundleImagePackaging({
       entryfilePath: './src/processor.ts'
     }),
     resources: { cpu: 0.5, memory: 1024 },
+    // [!code focus-start]
     logging: {
-      logForwarding: {
-        type: 'highlight',
-        properties: {
-          projectId: '4d7k2qg0',
-          endpointUrl: 'https://highlight.internal.example.com/v1/logs/firehose'
-        }
-      }
+      logForwarding: new HighlightLogForwarding({
+        projectId: '4d7k2qg0',
+        endpointUrl: 'https://highlight.internal.example.com/v1/logs/firehose'
+      })
     }
+    // [!code focus-end]
   });
 
   return {
@@ -181,7 +192,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}
@@ -197,29 +207,33 @@ Use `http-endpoint` for any HTTPS endpoint that accepts AWS Firehose delivery re
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  HttpEndpointLogForwarding,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/handler.ts'
     }),
+    // [!code focus-start]
     logging: {
-      logForwarding: {
-        type: 'http-endpoint',
-        properties: {
-          endpointUrl: 'https://logs.example.com/v1/ingest',
-          accessKey: '$Secret(log-ingest-api-key)',
-          gzipEncodingEnabled: true,
-          retryDuration: 120,
-          parameters: {
-            'x-source': 'stacktape',
-            'x-environment': 'production'
-          }
+      logForwarding: new HttpEndpointLogForwarding({
+        endpointUrl: 'https://logs.example.com/v1/ingest',
+        accessKey: $Secret('log-ingest-api-key'),
+        gzipEncodingEnabled: true,
+        retryDuration: 120,
+        parameters: {
+          'x-source': 'stacktape',
+          'x-environment': 'production'
         }
-      }
+      })
     }
+    // [!code focus-end]
   });
 
   return {
@@ -228,7 +242,6 @@ export default defineConfig(() => {
     }
   };
 });
-// [!code focus-end]
 `
     }
   ]}

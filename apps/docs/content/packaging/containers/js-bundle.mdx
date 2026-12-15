@@ -32,12 +32,13 @@ Applies to [web services](/resources/compute/web-service), [private services](/r
       lang: 'typescript',
       code: `import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new WebService({
+    // [!code focus-start]
     packaging: new JsBundleImagePackaging({
       entryfilePath: './src/server.ts'
     }),
+    // [!code focus-end]
     resources: {
       cpu: 0.25,
       memory: 512
@@ -49,25 +50,7 @@ export default defineConfig(() => {
       api
     }
   };
-});
-// [!code focus-end]`
-    },
-    {
-      label: 'YAML',
-      lang: 'yaml',
-      code: `resources:
-  api:
-    type: web-service
-    properties:
-      # stp-focus
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/server.ts
-      # stp-end-focus
-      resources:
-        cpu: 0.25
-        memory: 512`
+});`
     }
   ]}
 />

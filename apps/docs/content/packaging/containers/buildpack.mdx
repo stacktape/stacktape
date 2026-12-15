@@ -32,12 +32,13 @@ All properties are optional; `sourceDirectoryPath` defaults to the directory con
       lang: 'typescript',
       code: `import { defineConfig, WebService, BuildpackImagePackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new WebService({
+    // [!code focus-start]
     packaging: new BuildpackImagePackaging({
       sourceDirectoryPath: './api'
     }),
+    // [!code focus-end]
     resources: {
       cpu: 0.5,
       memory: 1024
@@ -49,25 +50,7 @@ export default defineConfig(() => {
       api
     }
   };
-});
-// [!code focus-end]`
-    },
-    {
-      label: 'YAML',
-      lang: 'yaml',
-      code: `resources:
-  api:
-    type: web-service
-    properties:
-      # stp-focus
-      packaging:
-        type: buildpack
-        properties:
-          sourceDirectoryPath: ./api
-      # stp-end-focus
-      resources:
-        cpu: 0.5
-        memory: 1024`
+});`
     }
   ]}
 />

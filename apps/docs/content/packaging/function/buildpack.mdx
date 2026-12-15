@@ -27,13 +27,14 @@ seoDescription: 'Build Python, Java, Go, Ruby, .NET, and Rust Lambda functions f
       lang: 'typescript',
       code: `import { defineConfig, LambdaFunction, BuildpackLambdaPackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const processor = new LambdaFunction({
+    // [!code focus-start]
     packaging: new BuildpackLambdaPackaging({
       entryfilePath: './src/process.py'
     }),
     runtime: 'python3.13',
+    // [!code focus-end]
     memory: 512,
     timeout: 60
   });
@@ -43,25 +44,7 @@ export default defineConfig(() => {
       processor
     }
   };
-});
-// [!code focus-end]`
-    },
-    {
-      label: 'YAML',
-      lang: 'yaml',
-      code: `resources:
-  processor:
-    type: function
-    properties:
-      # stp-focus
-      packaging:
-        type: buildpack
-        properties:
-          entryfilePath: ./src/process.py
-      runtime: python3.13
-      # stp-end-focus
-      memory: 512
-      timeout: 60`
+});`
     }
   ]}
 />
@@ -269,14 +252,15 @@ Built with [cargo-lambda](https://www.cargo-lambda.info). Point `entryfilePath` 
       lang: 'typescript',
       code: `import { defineConfig, LambdaFunction, BuildpackLambdaPackaging } from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const resizer = new LambdaFunction({
+    // [!code focus-start]
     packaging: new BuildpackLambdaPackaging({
       entryfilePath: './src/main.rs'
     }),
     runtime: 'provided.al2023',
     architecture: 'arm64',
+    // [!code focus-end]
     memory: 256
   });
 
@@ -285,25 +269,7 @@ export default defineConfig(() => {
       resizer
     }
   };
-});
-// [!code focus-end]`
-    },
-    {
-      label: 'YAML',
-      lang: 'yaml',
-      code: `resources:
-  resizer:
-    type: function
-    properties:
-      # stp-focus
-      packaging:
-        type: buildpack
-        properties:
-          entryfilePath: ./src/main.rs
-      runtime: provided.al2023
-      # stp-end-focus
-      architecture: arm64
-      memory: 256`
+});`
     }
   ]}
 />
