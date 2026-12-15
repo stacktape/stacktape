@@ -6,11 +6,16 @@ describe('Stacktape YAML diagnostics', () => {
   test('ignores values intentionally understood by Stacktape rather than JSON Schema', () => {
     expect(shouldIgnoreYamlDiagnostic('$Secret("database-password")')).toBeTrue();
     expect(shouldIgnoreYamlDiagnostic('$ResourceParam("api", "url").hostname')).toBeTrue();
+    expect(shouldIgnoreYamlDiagnostic('$IsProd()')).toBeTrue();
+    expect(shouldIgnoreYamlDiagnostic("$IfProd($Secret('password (live)'), 'local')")).toBeTrue();
+    expect(shouldIgnoreYamlDiagnostic('"$IfProd(1024, 512)"')).toBeTrue();
   });
 
   test('keeps ordinary schema and syntax errors visible', () => {
     expect(shouldIgnoreYamlDiagnostic('not-a-valid-resource-type')).toBeFalse();
     expect(shouldIgnoreYamlDiagnostic('$not a directive')).toBeFalse();
+    expect(shouldIgnoreYamlDiagnostic("$IfProd($Secret('password'), 'local'")).toBeFalse();
+    expect(shouldIgnoreYamlDiagnostic("$IsProd() || 'local'")).toBeFalse();
   });
 });
 

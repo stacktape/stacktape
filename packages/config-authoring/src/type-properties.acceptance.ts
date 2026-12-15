@@ -13,6 +13,8 @@ import {
   Redis,
   SlackAppIntegration,
   StatusCodeAssertion,
+  SyntheticBrowserTest,
+  SyntheticTest,
   UptimeCheck,
   UserAuthPool,
   ValkeyServerlessEngine,
@@ -30,7 +32,9 @@ import {
   LambdaFunction,
   LambdaErrorRateTrigger,
   LambdaS3FilesMount,
+  HostingBucket,
   LocalScript,
+  MultiContainerWorkload,
   MultiContainerWorkloadNetworkLoadBalancerIntegration,
   NetworkLoadBalancer,
   RdsEnginePostgres,
@@ -213,6 +217,33 @@ const signedRoute = new HttpApiIntegration({
 });
 const check = new UptimeCheck({ url: api.url, assertions: [new StatusCodeAssertion({ accepted: [200] })] });
 
+// Variables are an object or the model's list, in a resource and deeper inside it.
+const browser = new SyntheticBrowserTest({ scriptPath: 'login.ts' });
+const browserTest = new SyntheticTest({ test: browser, environment: { USER: 'a', RETRIES: 2 } });
+const listedVariables = new SyntheticTest({ test: browser, environment: [{ name: 'USER', value: 'a' }] });
+const siteWithVariables = new HostingBucket({ uploadDirectoryPath: 'dist', injectEnvironment: { API_URL: api.url } });
+const workload = new MultiContainerWorkload({
+  resources: { cpu: 1, memory: 1024 },
+  containers: [
+    {
+      name: 'web',
+      packaging: new PrebuiltImagePackaging({ image: 'nginx' }),
+      environment: { PORT: 80 },
+      secrets: { KEY: "$Secret('key')" }
+    },
+    {
+      name: 'sidecar',
+      packaging: new PrebuiltImagePackaging({ image: 'nginx' }),
+      environment: [{ name: 'PORT', value: 81 }]
+    }
+  ]
+});
+const wrongVariable = new SyntheticTest({
+  test: browser,
+  // @ts-expect-error a variable is a string, a number or a boolean
+  environment: { USER: { name: 'a' } }
+});
+
 const wrongFunctionTarget = new WebSocketLambdaAuthorizer({
   // @ts-expect-error references inside new option classes are checked too
   functionName: uploads
@@ -232,7 +263,15 @@ void new IamAuthorizer({});
 const databaseUrl: string = $CfFormat('postgres://{}:{}', database.host, database.port);
 
 const config = defineConfig(() => ({
-  resources: { api, database, dsqlDatabase, filesystem, uploads, worker },
+  resources: {
+    api,
+    database,
+    dsqlDatabase,
+    filesystem,
+    uploads,
+    worker,
+    plain: { type: 'function', properties: { packaging, environment: { STAGE: 'dev' } } }
+  },
   scripts: { seed },
   hooks: { afterDeploy: [{ scriptName: seed }, { scriptName: 'seed' }] },
   stackConfig: { sleep: { keepAwake: [worker, 'database'] } }
@@ -244,6 +283,11 @@ const invalidHooks = defineConfig(() => ({
 }));
 void [
   boundedCache,
+  browserTest,
+  listedVariables,
+  siteWithVariables,
+  workload,
+  wrongVariable,
   bucketWithRules,
   cache,
   check,

@@ -36,6 +36,44 @@ describe('configuration conversion', () => {
     expect(yaml).not.toContain('transforms:');
   });
 
+  test('writes variables as an object wherever the model lists them', () => {
+    const yaml = `
+resources:
+  login:
+    type: synthetic-test
+    properties:
+      test: { type: browser, properties: { scriptPath: tests/login.ts } }
+      environment: [{ name: USER, value: demo }]
+  site:
+    type: hosting-bucket
+    properties:
+      uploadDirectoryPath: dist
+      injectEnvironment: [{ name: API_URL, value: "$ResourceParam('api', 'url')" }]
+  workload:
+    type: multi-container-workload
+    properties:
+      resources: { cpu: 1, memory: 1024 }
+      containers:
+        - name: web
+          packaging: { type: prebuilt-image, properties: { image: nginx } }
+          environment: [{ name: PORT, value: 80 }]
+  api: { type: http-api-gateway }
+`;
+    // The type tests in \`type-properties.acceptance.ts\` hold the same three forms.
+    const typescript = convertYamlToTypescript(yaml);
+    expect(typescript).toContain('environment: {\n      USER: "demo"');
+    expect(typescript).toContain('injectEnvironment: {\n      API_URL: api.url');
+    expect(typescript).toContain('PORT: 80');
+    const { resources } = evaluateGeneratedTypescript(typescript)({} as never).config;
+    expect(resources.login).toMatchObject({ properties: { environment: [{ name: 'USER', value: 'demo' }] } });
+    expect(resources.site).toMatchObject({
+      properties: { injectEnvironment: [{ name: 'API_URL', value: "$ResourceParam('api','url')" }] }
+    });
+    expect(resources.workload).toMatchObject({
+      properties: { containers: [{ environment: [{ name: 'PORT', value: 80 }] }] }
+    });
+  });
+
   test('never evaluates TypeScript source text', () => {
     expect(() => convertAuthoringConfigToYaml('globalThis.compromised = true' as never)).toThrow(
       'Expected an already-loaded Stacktape authoring config, not source text.'

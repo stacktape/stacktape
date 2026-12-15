@@ -1,6 +1,10 @@
 import type { StacktapeConfig } from '@stacktape/config';
 import { DEFAULT_NAT_INSTANCE_SIZE } from '@stacktape/config/nat';
-import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
+import {
+  isDirectiveExpression,
+  isProductionForDirectives,
+  resolveIfProd
+} from '@stacktape/config-authoring/directive-expressions';
 import type { ChangeFinding, CostLine, Finding } from './findings';
 import {
   costRulesInputOf,
@@ -169,25 +173,29 @@ export const findPricedDirectives = (config: StacktapeConfig): string[] => [
 ];
 
 /** Directives whose value the scan knows without running the CLI: the stage, the region and the account. */
-const KNOWN_DIRECTIVES = ['Stage', 'Region', 'AwsAccountId'] as const;
+const KNOWN_DIRECTIVES = ['Stage', 'IsProd', 'Region', 'AwsAccountId'] as const;
 
 /**
- * The config with every value that is exactly `$Stage()`, `$Region()` or `$AwsAccountId()` replaced by what the scan
- * knows, so a size or count set from them is priced instead of left unknown. Other directives stay as written.
+ * The config with every value that is exactly `$Stage()`, `$IsProd()`, `$Region()` or `$AwsAccountId()` replaced by
+ * what the scan knows, and every `$IfProd()` by the argument this stage got, so a size or count set from them is priced
+ * instead of left unknown. Other directives stay as written.
  */
 export const resolveKnownDirectives = (
   config: StacktapeConfig,
   known: { stage: string; region: string; awsAccountId: string }
 ): StacktapeConfig => {
-  const values: Record<(typeof KNOWN_DIRECTIVES)[number], string> = {
+  const isProduction = isProductionForDirectives({ stage: known.stage, config });
+  const values: Record<(typeof KNOWN_DIRECTIVES)[number], string | boolean> = {
     Stage: known.stage,
+    IsProd: isProduction,
     Region: known.region,
     AwsAccountId: known.awsAccountId
   };
   const resolve = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      const name = KNOWN_DIRECTIVES.find((directive) => value === `$${directive}()`);
-      return name ? values[name] : value;
+      const chosen = isDirectiveExpression(value) ? resolveIfProd(value, isProduction) : value;
+      const name = KNOWN_DIRECTIVES.find((directive) => chosen === `$${directive}()`);
+      return name ? values[name] : chosen;
     }
     if (Array.isArray(value)) return value.map(resolve);
     if (isPlainObject(value))

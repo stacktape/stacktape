@@ -4,15 +4,16 @@ import {
   isCompiledStacktapeConfig,
   type CompiledStacktapeConfig,
   type FinalTransform,
-  type GetConfigParams,
+  type ConfigRunParams,
   type ResourceTransform
 } from '@stacktape/config-authoring/tooling';
+import { isProductionForDirectives, resolveIfProd } from '@stacktape/config-authoring/directive-expressions';
 import type { DirectiveParam } from '@utils/directives';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { supportedCodeConfigLanguages } from '@config';
 import { forgetModuleGraph, getFileExtension } from '@utils/fs-utils';
-import { isNonNullObject, processAllNodes, serialize, traverseToMaximalExtent } from '@utils/misc';
+import { isNonNullObject, processAllNodes, processAllNodesSync, serialize, traverseToMaximalExtent } from '@utils/misc';
 import { Stack } from '@utils/collections';
 import {
   getDirectiveName,
@@ -263,7 +264,7 @@ const getDirectiveDependenciesUnresolvedError = (rawDefinitions: string[]) => {
 };
 
 export type ConfigResolverContext = Readonly<{
-  authoringParams: GetConfigParams;
+  authoringParams: ConfigRunParams;
   builtInDirectives: BuiltInDirectiveContext;
   configPath?: string;
   presetConfig?: StacktapeConfig;
@@ -314,6 +315,11 @@ export class ConfigResolver {
   setContext = (context: ConfigResolverContext) => {
     this.#context = Object.freeze({ ...context });
   };
+
+  /** What `$IsProd()` and `$IfProd()` go by. */
+  get isProduction(): boolean {
+    return isProductionForDirectives({ stage: this.context.builtInDirectives.stage ?? '', config: this.rawConfig });
+  }
 
   /** Definitions resolved so far, used to identify external inputs that make a rollback unsafe. */
   get resolvedDirectiveDefinitions(): string[] {
@@ -373,7 +379,7 @@ export class ConfigResolver {
     projectSettings
   }: {
     filePath: string;
-    authoringParams: GetConfigParams;
+    authoringParams: ConfigRunParams;
     projectSettings?: ProjectSettings;
   }): Promise<CompiledStacktapeConfig> => {
     let defaultExport: unknown;
@@ -396,7 +402,7 @@ export class ConfigResolver {
     assertSettingsMatchStaticRead({ filePath, staticSettings: projectSettings, defaultExport });
 
     try {
-      const configFn = defaultExport as (params: GetConfigParams) => unknown;
+      const configFn = defaultExport as (params: ConfigRunParams) => unknown;
       const result = configFn(authoringParams);
       if (!isCompiledStacktapeConfig(result)) {
         assertStacktapePackageCurrent(filePath);
@@ -770,6 +776,14 @@ export class ConfigResolver {
     }
   };
 
+  /**
+   * Puts the chosen argument of every `$IfProd` in its place before anything else looks at the config, so the other
+   * argument is never resolved and a deployment-time directive such as `$Secret` works as an argument. Synchronous,
+   * because `processAllNodes` reorders keys, and their order reaches the template.
+   */
+  #resolveIfProdNodes = (obj: any) =>
+    processAllNodesSync(obj, (node) => (getIsDirective(node) ? resolveIfProd(node, this.isProduction) : node));
+
   #replaceDirectiveNodesWithResults = async (resolution: DirectiveResolution, obj: any) => {
     return processAllNodes(obj, async (node) => {
       if (!getIsDirective(node)) {
@@ -830,13 +844,8 @@ export class ConfigResolver {
       resolveRuntime,
       useLocalResolve: useLocalResolve === true
     };
-    let result = serialize(itemToResolve);
-
-    if (getIsDirective(itemToResolve)) {
-      this.#enqueueDirective(resolution, itemToResolve);
-    } else {
-      await this.#enqueueUnresolvedUsedDirectives(resolution, result);
-    }
+    let result = this.#resolveIfProdNodes(serialize(itemToResolve));
+    await this.#enqueueUnresolvedUsedDirectives(resolution, result);
 
     let shouldScanResolvedResult = false;
     let previouslyRemaining: string | null = null;
@@ -846,7 +855,7 @@ export class ConfigResolver {
       }
       await this.#processDirectives(resolution);
       try {
-        result = await this.#replaceDirectiveNodesWithResults(resolution, result);
+        result = this.#resolveIfProdNodes(await this.#replaceDirectiveNodesWithResults(resolution, result));
       } catch (error) {
         throw new CliError({
           category: 'DIRECTIVE',

@@ -79,6 +79,12 @@ export type GetConfigParams = {
   projectName?: string;
   /** Stage ("environment") used for this operation */
   stage: string;
+  /**
+   * Whether the stage is production, judged by its name: \`prod\`, \`production\`, \`prd\` and \`live\` are, also as a
+   * part of a name such as \`prod-eu\`. A name that also says something else, such as \`pre-prod\` or \`prod-test\`, is not.
+   * A \`stackConfig.stageType\` you return does not change it, because this function runs first.
+   */
+  isProd: boolean;
   /** AWS region used for this operation */
   region: string;
   /** List of arguments passed to the operation */

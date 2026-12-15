@@ -27,6 +27,8 @@ resources:
           value: $Stage()
         - name: REGION
           value: $Region()
+        - name: IS_PRODUCTION
+          value: $IsProd()
         - name: ACCOUNT
           value: $AwsAccountId()
         - name: OWNER
