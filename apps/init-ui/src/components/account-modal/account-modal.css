@@ -173,11 +173,11 @@
   }
 
   /* A large window, like the owner's 2560 × 1305: the dialog grows as a whole, type and drawings with it, so it stands
-     out from the page behind instead of sitting small in the middle. Zoom scales lengths in viewport units too, so the
-     height limit is divided back. */
+     out from the page behind instead of sitting small in the middle. A transform, not `zoom`: under `zoom` Chrome
+     painted the dialog 50 px below where it took clicks. The height limit is divided back by the scale. */
   @media (min-width: 2000px) and (min-height: 1150px) {
     .w-account-modal {
-      zoom: 1.25;
+      transform: scale(1.25);
       --stp-dialog-max-height: calc((100vh - 32px) / 1.25);
     }
 

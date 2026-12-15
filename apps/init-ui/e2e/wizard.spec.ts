@@ -1701,6 +1701,20 @@ test('the switch between the account modal layouts and features changes it at on
   await expect(accountModal(page).getByRole('table')).toBeVisible();
 });
 
+test('in a large window the larger account modal takes a click where it is drawn', async ({ page, startWizard }) => {
+  await page.setViewportSize({ width: 2560, height: 1305 });
+  const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  const box = accountModal(page);
+  await box.getByRole('button', { name: 'Create account and deploy to dev' }).click();
+  await expect(box.getByLabel('Email', { exact: true })).toHaveAccessibleDescription('Enter your email address.');
+});
+
 test('signed in, the Deploy button deploys at once', async ({ page, startWizard }) => {
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-in' });
   await page.goto(wizard.url);

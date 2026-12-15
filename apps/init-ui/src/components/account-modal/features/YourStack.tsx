@@ -144,8 +144,8 @@ function useLeaders(frame: RefObject<HTMLDivElement | null>, pins: Pin[]) {
       scheduled = 0;
       const box = root.getBoundingClientRect();
       if (box.width === 0) return;
-      // Measured boxes come back zoomed (a large window zooms the modal); the lines are drawn inside it, so unzoomed.
-      const zoom = root.currentCSSZoom || 1;
+      // Measured boxes come back scaled (a large window scales the modal up); the lines are drawn inside it, unscaled.
+      const zoom = root.offsetWidth > 0 ? box.width / root.offsetWidth : 1;
       const next = key.split('|').flatMap((entry): Leader[] => {
         const [pinKey, target] = entry.split(':') as [PinKey, string];
         const callout = root.querySelector(`[data-callout="${pinKey}"]`);
