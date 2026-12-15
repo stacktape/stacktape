@@ -4,6 +4,11 @@
  */
 
 @layer components {
+  /* In the narrow column the title takes two lines: split them evenly instead of leaving one word alone. */
+  .w-account-modal .stp-ui-dialog__title {
+    text-wrap: balance;
+  }
+
   .w-modal-fine {
     display: block;
     margin: 0;
@@ -172,16 +177,9 @@
     }
   }
 
-  /* A large window, like the owner's 2560 × 1305: the dialog grows as a whole, type and drawings with it, so it stands
-     out from the page behind instead of sitting small in the middle. A transform, not `zoom`: under `zoom` Chrome
-     painted the dialog 50 px below where it took clicks. The height limit is divided back by the scale. */
+  /* A large window, like the owner's 2560 × 1305: the heights each layout gave up to fit a laptop come back. Type
+     stays the size of the page behind. The selectors outweigh the layouts' own. */
   @media (min-width: 2000px) and (min-height: 1150px) {
-    .w-account-modal {
-      transform: scale(1.25);
-      --stp-dialog-max-height: calc((100vh - 32px) / 1.25);
-    }
-
-    /* The heights each layout gave up to fit a laptop come back. The selectors outweigh the layouts' own. */
     .w-account-modal .w-feat-tiles li > .w-feat-frame {
       --w-feat-frame-h: 196px;
     }

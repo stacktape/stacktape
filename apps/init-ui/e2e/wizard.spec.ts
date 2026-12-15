@@ -1703,7 +1703,7 @@ test('the switch between the account modal layouts and features changes it at on
   await expect(accountModal(page).getByRole('table')).toBeVisible();
 });
 
-test('in a large window the larger account modal takes a click where it is drawn', async ({ page, startWizard }) => {
+test('in a large window the account modal takes a click', async ({ page, startWizard }) => {
   await page.setViewportSize({ width: 2560, height: 1305 });
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out' });
   await page.goto(wizard.url);
