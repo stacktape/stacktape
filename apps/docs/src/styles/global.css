@@ -393,6 +393,10 @@
     line-height: 1.35;
     letter-spacing: -0.02em;
   }
+  /* A subsection that opens its section belongs to the heading above it. */
+  .mdx-content h2 + h3 {
+    margin-block-start: 1.5rem;
+  }
   .mdx-content h4 {
     margin-block: 2rem 0.5rem;
     font-size: 1rem;
@@ -441,17 +445,17 @@
 
   /* Lists, drawn rather than left to the browser's markers. A bullet is a small teal square on the first line's middle;
    * a nested one an outlined square. A number is the brand's tape label in miniature: a mono numeral on a teal-tinted
-   * square, so steps read as steps. Components that lay out a list themselves (the Introduction's links, "Where to go
-   * next") are left alone. */
-  .mdx-content :is(ul, ol):not([class], .intro-hero ul, .next-links ul) {
+   * square, so steps read as steps. Lists laid out some other way (the Introduction's links and its points) are left
+   * alone. */
+  .mdx-content :is(ul, ol):not([class], .intro-hero ul, .stp-points ul) {
     --list-indent: 1.625rem;
     padding-inline-start: var(--list-indent);
     list-style: none;
   }
-  .mdx-content :is(ul, ol):not([class], .intro-hero ul, .next-links ul) > li {
+  .mdx-content :is(ul, ol):not([class], .intro-hero ul, .stp-points ul) > li {
     position: relative;
   }
-  .mdx-content ul:not([class], .intro-hero ul, .next-links ul) > li::before {
+  .mdx-content ul:not([class], .intro-hero ul, .stp-points ul) > li::before {
     position: absolute;
     top: calc(0.85em - 0.1875rem);
     left: calc(-1 * var(--list-indent) + 0.4375rem);
@@ -473,7 +477,8 @@
   }
   .mdx-content ol:not([class]) > li::before {
     position: absolute;
-    top: calc(0.85em - 0.6875rem);
+    /* In rem: the label's own text is smaller than the line it is centred on. */
+    top: calc(0.85rem - 0.6875rem);
     left: calc(-1 * var(--list-indent));
     display: grid;
     place-items: center;
@@ -495,7 +500,7 @@
     content: counter(list-item, lower-alpha) '.';
     font-weight: 500;
   }
-  .mdx-content ol:not([class]) {
+  .mdx-content ol:not([class], .intro-hero ul, .stp-points ul) {
     --list-indent: 2.125rem;
   }
   .mdx-content li + li {
@@ -512,6 +517,30 @@
   }
   .mdx-content li > p:last-child {
     margin-block-end: 0;
+  }
+
+  /* The Introduction's points: two columns as wide as the pictures beside them, each point under a hairline. */
+  .mdx-content .stp-points ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: 0 2.5rem;
+    margin-block: 1.5rem 0;
+    padding: 0;
+    list-style: none;
+  }
+  .mdx-content .stp-points li {
+    margin: 0;
+    padding-block: 1.125rem;
+    border-block-start: 1px solid var(--docs-line);
+  }
+  .mdx-content .stp-points li > p {
+    margin-block: 0 0.25rem;
+  }
+  .mdx-content .stp-points li > p:last-child {
+    margin-block-end: 0;
+    color: var(--docs-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.6;
   }
 
   .mdx-content blockquote {

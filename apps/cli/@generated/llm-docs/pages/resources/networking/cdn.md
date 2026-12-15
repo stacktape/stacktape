@@ -332,12 +332,12 @@ CloudFront viewer certificates must live in ACM `us-east-1`, regardless of your 
 Attach [edge Lambda functions](/resources/compute/edge-function) to CloudFront request/response hooks (top-level or per `routeRewrites` entry). Keep them lightweight (JWT checks, rewrites, security headers) because edge functions replicate globally and deploy slower than origin code.
 
 
-| Hook | Runs when | Typical use |
-|---|---|---|
-| `onRequest` | Before cache lookup | Auth checks, URL rewrites, early `401` responses |
-| `onOriginRequest` | After cache miss, before origin | Rewrite origin path or headers |
-| `onOriginResponse` | After origin responds, before caching | Modify response before caching |
-| `onResponse` | Before returning to client (skipped on 400+ origin error or early `onRequest` response) | Security headers, cookies |
+| Hook | Typical use |
+|---|---|
+| `onRequest` | Auth checks, URL rewrites, early `401` responses |
+| `onOriginRequest` | Rewrite the origin path or headers |
+| `onOriginResponse` | Modify the response before it is cached |
+| `onResponse` | Security headers, cookies (skipped on a 400+ origin error or an early `onRequest` response) |
 
 
 Example (TypeScript):

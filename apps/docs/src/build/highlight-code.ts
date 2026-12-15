@@ -65,56 +65,17 @@ const commonIndentPrefix = (lines: string[]) => {
   return prefix;
 };
 
-const stripQuotedText = (line: string) =>
-  line
-    .replace(/'(?:\\.|[^'\\])*'/g, "''")
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/`(?:\\.|[^`\\])*`/g, '``');
-
-const countChars = (value: string, chars: string) => {
-  let count = 0;
-  for (const char of value) {
-    if (chars.includes(char)) count += 1;
-  }
-  return count;
-};
-
-const formatTypescriptConfigSnippet = (code: string) => {
-  const lines = code.replace(/\r\n/g, '\n').split('\n');
-  const firstContentLine = lines.find((line) => line.trim().length > 0);
-  const baseIndent = firstContentLine ? leadingIndent(firstContentLine) : '';
-  let indentLevel = 0;
-
-  return lines
-    .map((line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return '';
-
-      const codeOnly = stripQuotedText(trimmed).replace(/\/\/.*$/, '');
-      const leadingCloseCount = countChars(codeOnly.match(/^[}\]]+/)?.[0] || '', '}]');
-      const lineIndentLevel = Math.max(0, indentLevel - leadingCloseCount);
-      const formattedLine = `${baseIndent}${'  '.repeat(lineIndentLevel)}${trimmed}`;
-
-      const opens = countChars(codeOnly, '{[');
-      const closes = countChars(codeOnly, '}]');
-      indentLevel = Math.max(0, indentLevel + opens - closes);
-      return formattedLine;
-    })
-    .join('\n');
-};
-
 // Both "# [!code focus-start]" blocks and trailing "// [!code highlight:3]" ranges
 // address source lines. Retain the full program for type resolution, validation and copy.
 const marker = /[ \t]*(?:#|\/\/)\s*\[!code\s+(focus|highlight)(?:-(start|end))?(?::(\d+))?\s*\]/g;
 
-export const prepareCode = (code: string, formatConfig = false) => {
-  const source = formatConfig ? formatTypescriptConfigSnippet(code) : code;
+export const prepareCode = (code: string) => {
   const lines: { text: string; focus: boolean; highlight: boolean }[] = [];
   const active = { focus: false, highlight: false };
   const through = { focus: -1, highlight: -1 };
   let collapsed = false;
 
-  source
+  code
     .replace(/\r\n/g, '\n')
     .split('\n')
     .forEach((input, index) => {

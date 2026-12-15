@@ -1,25 +1,33 @@
 ---
 import type { StacktapeConfig } from '@stacktape/config';
+import Arrow from '@/components/infographics/kit/Arrow.astro';
+import Figure from '@/components/infographics/kit/Figure.astro';
+import Flow from '@/components/infographics/kit/Flow.astro';
 import { drawIsometric } from '@/components/infographics/kit/isometric';
+import Place from '@/components/infographics/kit/Place.astro';
+import Rows from '@/components/infographics/kit/Rows.astro';
+import Sheet from '@/components/infographics/kit/Sheet.astro';
 
 /*
- * How Stacktape works, as one picture: the repository with `stacktape.ts` on the left, `stacktape deploy`, and what lands
- * in the reader's AWS account on the right. The stack is the isometric diagram the init wizard and the Console draw,
+ * How Stacktape works, as one picture: `stacktape.ts` in the repository, `stacktape deploy`, and what lands in the
+ * reader's AWS account. The stack is the isometric diagram the init wizard and the Console draw,
  * rendered here once at build time for the two resources of the Introduction's example (a web service `api` and a
  * Postgres `mainDb` it connects to), with its Infrastructure layer on: the HTTP API, the VPC link and the VPC that
  * Stacktape adds. Only the diagram's SVG is kept, so the page ships no script for it. Every word is real text.
  *
  * `artifacts` adds the deployment bucket and image repository the CLI creates outside the stack, and `console` the
- * optional Console beside the account, outside the request path (Getting Started's "How Stacktape works").
+ * optional Console beside the account, outside the request path. `account` leaves out the repository and the deploy, for
+ * a page that has just shown them (Getting Started's "How Stacktape works").
  */
 type Props = {
   project?: string;
   stage?: string;
+  account?: boolean;
   artifacts?: boolean;
   console?: boolean;
 };
 
-const { project = 'acme-shop', stage = 'production', artifacts = false, console = false } = Astro.props;
+const { project = 'acme-shop', stage = 'production', account = false, artifacts = false, console = false } = Astro.props;
 const stack = `${project}-${stage}`;
 
 // The normalized form of the Introduction's `stacktape.ts`: what the diagram reads.
@@ -52,224 +60,62 @@ const diagram = {
   resourceTitles: { api: 'Web service', mainDb: 'Postgres database' }
 };
 
-// A phone shows the picture at about two thirds of its size, so its copy has larger names.
+// A phone shows the diagram at about half its size, so its copy has larger names.
 const diagrams =
-  drawIsometric(diagram, 1, 'stack-picture__svg stack-picture__svg--wide') +
-  drawIsometric(diagram, 1.7, 'stack-picture__svg stack-picture__svg--phone');
+  drawIsometric(diagram, 1.35, 'stack-picture__svg stack-picture__svg--wide') +
+  drawIsometric(diagram, 2.4, 'stack-picture__svg stack-picture__svg--narrow');
+
+const deploy = account
+  ? `One CloudFormation stack, ${stack}, in your AWS account, with the web service api and the Postgres database mainDb.`
+  : `stacktape deploy reads stacktape.ts in your repository, which declares the web service api and the Postgres database mainDb, and uses your AWS credentials to create one CloudFormation stack, ${stack}, in your AWS account.`;
+const label = `${deploy} Users reach api over HTTPS through an HTTP API and a VPC link, and api connects to mainDb inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs.${artifacts ? ' The S3 deployment bucket and the ECR image repository are outside the stack.' : ''}${console ? ' The optional Stacktape Console shows deploy history, costs and alerts, and is never in the request path.' : ''}`;
 ---
 
-<figure class="stack-picture stp-wide">
-  <div class="stack-picture__flow">
-    <section class="stack-picture__repo" aria-label="Your repository">
-      <p class="stack-picture__where">Your repository</p>
-      <ul class="stack-picture__files">
-        <li>
-          <code>src/server.ts</code>
-          <span>App code</span>
-        </li>
-        <li class="stack-picture__config">
-          <code>stacktape.ts</code>
-          <span>Two resources</span>
-          <dl>
-            <div>
-              <dt><code>api</code></dt>
-              <dd>web service, <code>connectTo: [mainDb]</code></dd>
-            </div>
-            <div>
-              <dt><code>mainDb</code></dt>
-              <dd>Postgres 16</dd>
-            </div>
-          </dl>
-        </li>
-      </ul>
-    </section>
-
-    <div class="stack-picture__deploy">
-      <code>stacktape deploy</code>
-      <span>with your AWS credentials</span>
-      <svg class="stack-picture__arrow stack-picture__arrow--across" viewBox="0 0 64 12" aria-hidden="true">
-        <path d="M0 6h60M54 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"></path>
-      </svg>
-      <svg class="stack-picture__arrow stack-picture__arrow--down" viewBox="0 0 12 40" aria-hidden="true">
-        <path d="M6 0v36M1 30l5 6 5-6" fill="none" stroke="currentColor" stroke-width="1.5"></path>
-      </svg>
-    </div>
-
-    <section class="stack-picture__aws" aria-label="Your AWS account">
-      <p class="stack-picture__where">Your AWS account</p>
-      <div class="stack-picture__stack">
-        <p class="stack-picture__stack-name">
-          <span class="tape tape--label tape--teal">{stack}</span>
-          <span>CloudFormation stack</span>
-        </p>
+<Figure label={label} wide>
+  <Flow class={account ? 'stack-picture--account' : undefined}>
+    <Place name="Your repository" class="stack-picture__repo">
+      <Sheet title="stacktape.ts" mono>
+        <Rows
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Web service' },
+            { name: 'mainDb', mono: true, icon: 'relational-database', detail: 'Postgres 16' }
+          ]}
+        />
+      </Sheet>
+    </Place>
+    <Arrow label="stacktape deploy" mono note="with your AWS credentials" />
+    <Place name="Your AWS account" class="stack-picture__aws">
+      <Sheet title={stack} mono meta="One CloudFormation stack" tone="on">
         <Fragment set:html={diagrams} />
         <p class="stack-picture__also">
           Also in the stack: ECS cluster and service, IAM roles, security groups, CloudWatch logs
         </p>
-      </div>
-      <p class="stack-picture__artifacts" hidden={!artifacts}>
-        <span>Outside the stack:</span> S3 deployment bucket, ECR image repository
+      </Sheet>
+      <p class="stack-picture__beside" hidden={!artifacts}>
+        <b>Outside the stack:</b> S3 deployment bucket, ECR image repository
       </p>
-    </section>
-  </div>
-  <p class="stack-picture__console" hidden={!console}>
-    <strong>Stacktape Console</strong> (optional): deploy history, costs and alerts. It is never in the request path.
+    </Place>
+  </Flow>
+  <p class="stack-picture__beside" hidden={!console}>
+    <b>Stacktape Console</b> (optional): deploy history, costs and alerts. It is never in the request path.
   </p>
-</figure>
+</Figure>
 
 <style>
-.stack-picture {
-  --stack-line: var(--docs-sheet-border);
-  container-type: inline-size;
-  margin-block: 1.75rem 2rem;
-  color: var(--docs-soft);
-  font-size: var(--brand-type-sm);
-  line-height: 1.5;
+:global(.stack-picture__repo) {
+  flex: 0 0 12.5rem;
 }
 
-/* Repository, the deploy between them, the account: one row, the account taking what is left. The two places are as
- * tall as each other, so their names share a line; the deploy sits at their middle. */
-.stack-picture__flow {
-  display: grid;
-  grid-template-columns: minmax(11.5rem, 15rem) 8.25rem minmax(0, 1fr);
-  align-items: stretch;
+:global(.stack-picture__aws) {
+  flex: 1 1 0;
 }
 
-.stack-picture__repo,
-.stack-picture__aws {
-  border: 1px solid var(--stack-line);
-  background: var(--docs-sheet);
-}
-
-.stack-picture__repo {
-  padding: 0.875rem 1rem 1rem;
-}
-
-.stack-picture__aws {
-  padding: 0.875rem;
-}
-
-.stack-picture__where {
-  margin: 0 0 0.75rem;
-  color: var(--brand-text);
-  font-family: var(--font-heading);
-  font-size: var(--brand-type-sm);
-  font-weight: 600;
-}
-
-.stack-picture code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--brand-text);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-}
-
-.stack-picture__files {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.stack-picture__files > li {
-  display: grid;
-  gap: 0.125rem;
-  margin: 0;
-  padding: 0.5rem 0.625rem;
-  border: 1px solid var(--docs-line);
-  background: var(--docs-code);
-}
-
-.stack-picture__files > li::before {
-  content: none;
-}
-
-.stack-picture__files span {
-  color: var(--docs-quiet);
-  font-size: var(--brand-type-xs);
-}
-
-.stack-picture__config dl {
-  display: grid;
-  gap: 0.25rem;
-  margin: 0.375rem 0 0;
-  padding-block-start: 0.5rem;
-  border-block-start: 1px solid var(--docs-line);
-}
-
-.stack-picture__config dl > div {
-  display: grid;
-}
-
-.stack-picture__config dd {
-  margin: 0;
-  color: var(--docs-quiet);
-  font-size: var(--brand-type-xs);
-}
-
-.stack-picture__config dd code {
-  color: var(--docs-soft);
-  font-size: var(--brand-type-xs);
-  white-space: nowrap;
-}
-
-/* The deploy: the command over an arrow pointing at the account. */
-.stack-picture__deploy {
-  display: grid;
-  align-self: center;
-  justify-items: center;
-  gap: 0.25rem;
-  padding-inline: 0.5rem;
-  text-align: center;
-}
-
-.stack-picture__deploy code {
-  font-size: var(--brand-type-xs);
-  white-space: nowrap;
-}
-
-.stack-picture__deploy span {
-  color: var(--docs-quiet);
-  font-size: 0.6875rem;
-  line-height: 1.3;
-}
-
-.stack-picture__arrow {
-  inline-size: 100%;
-  block-size: 0.75rem;
-  color: var(--brand-teal);
-}
-
-.stack-picture__arrow--down {
+/* The account alone: the diagram gets the whole width. */
+:global(.stack-picture--account > :not(.stack-picture__aws)) {
   display: none;
 }
 
-/* The stack: a frame inside the account, named by its tape label, around the diagram. */
-.stack-picture__stack {
-  border: 1px dashed rgb(255 255 255 / 14%);
-  background: #0f1414;
-}
-
-.stack-picture__stack-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.625rem;
-  margin: 0;
-  padding: 0.625rem 0.75rem 0;
-  color: var(--docs-quiet);
-  font-size: var(--brand-type-xs);
-}
-
-.stack-picture__stack-name .tape {
-  font-family: var(--font-mono);
-  font-size: var(--brand-type-xs);
-}
-
-.stack-picture :global(.stack-picture__svg) {
+:global(.stack-picture__svg) {
   display: block;
   inline-size: 100%;
   max-inline-size: 40rem;
@@ -278,94 +124,42 @@ const diagrams =
   overflow: visible;
 }
 
-.stack-picture :global(.stack-picture__svg--phone) {
+:global(.stack-picture__svg--narrow) {
   display: none;
 }
 
-@container (max-width: 30rem) {
-  .stack-picture :global(.stack-picture__svg--wide) {
-    display: none;
-  }
-
-  .stack-picture :global(.stack-picture__svg--phone) {
-    display: block;
-  }
-}
-
 .stack-picture__also,
-.stack-picture__artifacts {
+.stack-picture__beside {
   margin: 0;
-  color: var(--docs-quiet);
-  font-size: var(--brand-type-xs);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
 }
 
 .stack-picture__also {
-  padding: 0 0.75rem 0.625rem;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-block-start: 1px solid var(--ig-hair);
 }
 
-.stack-picture__artifacts {
-  margin-block-start: 0.625rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--docs-line);
-}
-
-.stack-picture__artifacts span {
-  color: var(--docs-soft);
-}
-
-.stack-picture__console {
-  margin: 0.75rem 0 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px dashed var(--stack-line);
-  color: var(--docs-quiet);
-  font-size: var(--brand-type-xs);
-}
-
-.stack-picture__console strong {
-  color: var(--docs-soft);
+.stack-picture__beside b {
+  color: var(--ig-soft);
   font-weight: 600;
 }
 
-/*
- * In a reading column (or on a phone) the three stand in a column, the deploy pointing down, so the account and its
- * diagram get the whole width. The repository's two files stand side by side while there is room.
- */
-@container (max-width: 56rem) {
-  .stack-picture__flow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .stack-picture__deploy {
-    grid-template-columns: auto auto;
-    justify-content: center;
-    justify-items: start;
-    align-items: center;
-    column-gap: 0.75rem;
-    padding: 0.625rem 0;
-    text-align: start;
-  }
-
-  .stack-picture__deploy span {
-    grid-column: 2;
-  }
-
-  .stack-picture__arrow--across {
+@container ig (max-width: 34rem) {
+  :global(.stack-picture__svg--wide) {
     display: none;
   }
 
-  .stack-picture__arrow--down {
+  /* Room on the right for the subnets' label, which runs past the drawing at this text size. */
+  :global(.stack-picture__svg--narrow) {
     display: block;
-    grid-row: 1 / span 2;
-    grid-column: 1;
-    inline-size: 0.75rem;
-    block-size: 2.5rem;
+    inline-size: calc(100% - 1.25rem);
+    margin-inline: 0 auto;
   }
-}
 
-@container (min-width: 30rem) and (max-width: 56rem) {
-  .stack-picture__files {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+  :global(.stack-picture__repo),
+  :global(.stack-picture__aws) {
+    flex: none;
   }
 }
 </style>

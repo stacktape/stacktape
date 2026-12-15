@@ -1,10 +1,10 @@
 # MCP Server Setup
 
+The local Stacktape MCP server gives coding assistants six typed JSON tools for Stacktape docs, project inspection, CLI commands, incidents, dev mode, and Console sign-in.
+
 
 > **Warning:** The Stacktape MCP server is in preview. Tool schemas and behavior may change between releases.
 
-
-The local Stacktape MCP server gives coding assistants six typed JSON tools for Stacktape docs, project inspection, CLI commands, incidents, dev mode, and Console sign-in.
 
 ## Quick start
 

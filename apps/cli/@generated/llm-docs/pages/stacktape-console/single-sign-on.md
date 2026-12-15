@@ -6,7 +6,6 @@ Single sign-on lets your team sign in to Stacktape through Okta, Microsoft Entra
 
 Open **Single sign-on** under **Organization settings** (`/organization-settings#single-sign-on`, from the organization menu at the top, or linked from **Members**).
 
-
 ## How members sign in
 
 Members click **Sign in with SSO** on the Stacktape sign-in page and enter their work email (or launch Stacktape from their IdP tile, such as Okta). First SSO sign-in links to an existing account with that email or creates one and adds them to the organization with the [Role for new members](#4-access).

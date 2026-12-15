@@ -20,7 +20,7 @@ import Sheet from './kit/Sheet.astro';
 <Figure
   label="The api function logs TypeError: Cannot read properties of undefined, with a customer's email in the line. A detector function in your AWS account picks the error out of the log group and masks the email before anything leaves the account. The Console receives only that error, maps it to src/orders/charge.ts line 42 and groups it into one issue, seen 214 times in 24 minutes. Raw logs stay in your AWS account."
 >
-  <Flow align="stretch">
+  <Flow>
     <Place name="Your AWS account" note="raw logs stay here">
       <Sheet title="api" mono meta="CloudWatch log group">
         <Code lines={['ERROR TypeError: Cannot read', '  properties of undefined', '  user=jane@acme.dev']} />

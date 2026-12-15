@@ -54,7 +54,9 @@ const { name, note, tag, class: className } = Astro.props;
   font-weight: 600;
 }
 
+/* The tape is taller than the name beside it: out of the line's height, so sheets in two places start level. */
 .ig-place__tag {
+  margin-block: -0.25rem;
   font-family: var(--brand-font-mono);
   font-size: 0.75rem;
 }

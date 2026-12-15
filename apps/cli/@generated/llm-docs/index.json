@@ -17786,7 +17786,6 @@
       "chunks": [
         "page:/packaging/overview#packaging-overview",
         "page:/packaging/overview#two-packaging-categories",
-        "page:/packaging/overview#feature-comparison",
         "page:/packaging/overview#function-packaging",
         "page:/packaging/overview#container-packaging",
         "page:/packaging/overview#build-caching",
@@ -18436,7 +18435,6 @@
         "page:/resources/compute/private-service#spot-instances",
         "page:/resources/compute/private-service#scaling",
         "page:/resources/compute/private-service#load-balancing",
-        "page:/resources/compute/private-service#feature-comparison",
         "page:/resources/compute/private-service#using-service-connect",
         "page:/resources/compute/private-service#using-an-application-load-balancer",
         "page:/resources/compute/private-service#packaging",

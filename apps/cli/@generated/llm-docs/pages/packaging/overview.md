@@ -8,17 +8,6 @@ Stacktape packaging turns your code into a deployable artifact: a Lambda zip for
 - **Function packaging** produces a Lambda deployment zip. Applies to [Lambda functions](/resources/compute/lambda-function), [edge functions](/resources/compute/edge-function), [durable workflows](/resources/compute/durable-workflow), [deployment scripts](/resources/advanced/deployment-scripts), and [custom resources](/resources/advanced/custom-resources).
 - **Container packaging** builds or references an OCI container image. `js-bundle`, `buildpack`, and `dockerfile` build an image and push it to a managed ECR repository. `prebuilt-image` references an existing image (for AgentCore, use an ECR image the runtime role can pull; ECS workloads can also pull from Docker Hub or other registries). Applies to [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), [multi-container workloads](/resources/compute/multi-container-workload), [batch jobs](/resources/compute/batch-job), and [AgentCore runtimes](/resources/ai/agentcore-runtime).
 
-
-## Feature Comparison
-
-| Feature | Function packaging | Container packaging |
-| --- | --- | --- |
-| Artifact produced | Lambda deployment zip | OCI container image (built or referenced) |
-| Packaging types | js-bundle, buildpack, custom-artifact | js-bundle, buildpack, dockerfile, prebuilt-image |
-| Build from source without extra config | yes | yes |
-| Bring your own build | Pre-built zip, directory, or non-zip file | Dockerfile or prebuilt image |
-
-
 ## Function packaging
 
 | Type | Use when |

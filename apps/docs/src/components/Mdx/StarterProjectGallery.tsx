@@ -60,6 +60,8 @@ const categories: { key: string; label: string; match: (p: Project) => boolean }
   }
 ];
 
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 const matchesQuery = (p: Project, query: string) => {
   if (!query) return true;
   const haystack = [p.name, p.description, p.starterProjectId, p.projectType, ...p.tags, ...p.usedResourceTypes]
@@ -134,7 +136,7 @@ function StarterCard({ project }: { project: Project }) {
       </div>
 
       <p className="text-fc-lighter text-[0.88rem] leading-[1.5] mt-0 mr-0 mb-[12px] ml-0 [display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical] overflow-hidden">
-        {project.description.replace(/\s+/g, ' ').trim()}
+        {capitalized(project.description.replace(/\s+/g, ' ').trim())}
       </p>
 
       <div className="flex flex-wrap gap-[6px] mb-[16px]">
@@ -143,7 +145,7 @@ function StarterCard({ project }: { project: Project }) {
             key={tag}
             className="text-[0.72rem] font-medium text-fc-light py-[2px] px-[8px] [background:var(--docs-well)]"
           >
-            {tag}
+            {capitalized(tag)}
           </span>
         ))}
       </div>

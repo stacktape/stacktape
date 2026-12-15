@@ -40,7 +40,7 @@ const cdn: Row[] = [
 <Figure
   label="stacktape deploy builds the frontend, writes the injectEnvironment values into every HTML file as window.STP_INJECTED_ENV, and uploads the files to an S3 bucket with cache headers: HTML is revalidated, hashed assets are cached for a year. CloudFront serves the bucket at your domain with clean URLs, and can route paths such as /api/* to your API."
 >
-  <Flow align="stretch">
+  <Flow>
     <Place name="Your build" note="uploadDirectoryPath" class="hosting__build">
       <Sheet title="dist/index.html" mono meta="after injectEnvironment">
         <Code lines={html} />

@@ -1,10 +1,10 @@
 # Using Stacktape with AI
 
+Stacktape gives coding agents two ways to work with your AWS infrastructure: a local MCP server (with dev agent mode for local build-test loops) and hosted AI incident runs in the Console.
+
 
 > **Warning:** The Stacktape MCP server is in preview. Tool schemas, safety gates, and integration details may change between releases.
 
-
-Stacktape gives coding agents two ways to work with your AWS infrastructure: a local MCP server (with dev agent mode for local build-test loops) and hosted AI incident runs in the Console.
 
 ## Start here
 
@@ -38,14 +38,14 @@ The assistant looks up syntax offline with `stacktape_docs`, iterates against lo
 The Stacktape MCP server runs locally over stdio using the [Model Context Protocol](https://modelcontextprotocol.io) and reuses your Stacktape CLI login. Every tool returns structured JSON capped at 30,000 characters with argument validation and secret masking.
 
 
-| Tool | Purpose | Typical use |
-|---|---|---|
-| `stacktape_incident` | Fetch an incident's context or list incidents | Start an incident investigation with signals, evidence, release changes, history, and AI assessments |
-| `stacktape_docs` | Search and fetch bundled docs offline | Config syntax, resource types, deployment patterns, troubleshooting |
-| `stacktape_project` | Inspect a local Stacktape project | Discover config files, `package.json` scripts, and CLI defaults |
-| `stacktape_cli` | List, describe, plan, and run CLI commands | Deploy, preview diffs, read logs, query databases, manage secrets |
-| `stacktape_dev` | Control dev mode without a terminal | Start, stop, check status, read logs, rebuild workloads, query or reset local DBs |
-| `stacktape_sign_in` | Sign this machine in to the Console | Browser link and code flow when your local session is missing or expired |
+| Tool | Typical use |
+|---|---|
+| `stacktape_incident` | Investigate an incident from its signals, evidence, release changes, history, and AI assessments |
+| `stacktape_docs` | Look up config syntax, resource types, deployment patterns, and troubleshooting |
+| `stacktape_project` | Find config files, `package.json` scripts, and CLI defaults |
+| `stacktape_cli` | Deploy, preview diffs, read logs, query databases, manage secrets |
+| `stacktape_dev` | Start or stop dev mode, read logs, rebuild workloads, query or reset local databases |
+| `stacktape_sign_in` | Sign in with a browser link and code when your local session is missing or expired |
 
 ### Safety model
 

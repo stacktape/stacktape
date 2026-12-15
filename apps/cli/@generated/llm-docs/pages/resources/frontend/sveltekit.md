@@ -26,13 +26,13 @@ Example (TypeScript):
 ```typescript
 import { defineConfig, SvelteKitWeb } from 'stacktape';
 export default defineConfig(() => {
-const frontend = new SvelteKitWeb({
-appDirectory: './apps/web'
-});
+  const frontend = new SvelteKitWeb({
+    appDirectory: './apps/web'
+  });
 
-return {
-resources: { frontend }
-};
+  return {
+    resources: { frontend }
+  };
 });
 ```
 
@@ -83,7 +83,7 @@ export default defineConfig(() => {
     buildCommand: 'pnpm build'
   });
 
-return { resources: { frontend } };
+  return { resources: { frontend } };
 });
 ```
 
@@ -107,7 +107,7 @@ export default defineConfig(() => {
     customDomains: [{ domainName: 'www.example.com' }]
   });
 
-return { resources: { frontend } };
+  return { resources: { frontend } };
 });
 ```
 
@@ -148,13 +148,13 @@ export default defineConfig(() => {
     credentials: { masterUserPassword: $Secret('database', 'password') }
   });
 
-const frontend = new SvelteKitWeb({
-appDirectory: './apps/web',
-environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
-connectTo: ['mainDatabase']
-});
+  const frontend = new SvelteKitWeb({
+    appDirectory: './apps/web',
+    environment: { INTERNAL_API_BASE_URL: 'https://api.example.com', FEATURE_SEARCH_ENABLED: true },
+    connectTo: ['mainDatabase']
+  });
 
-return { resources: { mainDatabase, frontend } };
+  return { resources: { mainDatabase, frontend } };
 });
 ```
 

@@ -59,7 +59,6 @@ import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.a
 import SharedLayersPicture from '@/components/infographics/SharedLayersPicture.astro';
 import SleepPicture from '@/components/infographics/SleepPicture.astro';
 import SourceMapsPicture from '@/components/infographics/SourceMapsPicture.astro';
-import SsoSetupPicture from '@/components/infographics/SsoSetupPicture.astro';
 import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
 import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
 import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
@@ -69,7 +68,6 @@ import AgentCoreRuntimePicture from '@/components/infographics/AgentCoreRuntimeP
 import AlarmTriggerPicture from '@/components/infographics/AlarmTriggerPicture.astro';
 import AuthPoolFlowPicture from '@/components/infographics/AuthPoolFlowPicture.astro';
 import AuthPoolUsersPicture from '@/components/infographics/AuthPoolUsersPicture.astro';
-import BastionConnectPicture from '@/components/infographics/BastionConnectPicture.astro';
 import BastionTunnelPicture from '@/components/infographics/BastionTunnelPicture.astro';
 import BranchStagesPicture from '@/components/infographics/BranchStagesPicture.astro';
 import BucketObjectsPicture from '@/components/infographics/BucketObjectsPicture.astro';
@@ -508,10 +506,6 @@ const stackConfig = {
   <p>{before}</p>
   <AccessScopePicture />
   <p>{after}</p>
-  <h2 id="sso-setup">Single sign-on setup</h2>
-  <p>{before}</p>
-  <SsoSetupPicture />
-  <p>{after}</p>
   <h2 id="audit-log">Audit log sources</h2>
   <p>{before}</p>
   <AuditLogPicture />
@@ -859,10 +853,6 @@ const stackConfig = {
   <h2 id="bastion-tunnel">Bastion tunnel</h2>
   <p>{before}</p>
   <BastionTunnelPicture />
-  <p>{after}</p>
-  <h2 id="bastion-connect">Connect dialog, from your laptop</h2>
-  <p>{before}</p>
-  <BastionConnectPicture />
   <p>{after}</p>
   <h2 id="auth-pool-flow">User auth pool protecting an API</h2>
   <p>{before}</p>

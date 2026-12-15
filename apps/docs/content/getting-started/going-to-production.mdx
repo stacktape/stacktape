@@ -48,8 +48,9 @@ See [Destroying stacks](/deployment-and-lifecycle/destroying-stacks#termination-
 
 Reference passwords, API keys, and signing tokens with `$Secret(...)` using stage-specific names (such as `db-password-production`), never plaintext in `stacktape.ts`. Stacktape can generate missing database passwords on first deploy; create application secrets beforehand:
 
-- **In the Console:** open **Configuration → Secrets**, pick the production AWS account and region, and click **New secret**.
-- **In the CLI:**
+**In the Console:** open **Configuration → Secrets**, pick the production AWS account and region, and click **New secret**.
+
+**In the CLI:**
 
 ```bash
 npx stacktape secret set stripe-key-production --region eu-west-1
@@ -59,8 +60,9 @@ See [Secrets](/configuration/secrets).
 
 ## 5. Attach custom domains and TLS
 
-- **In the Console:** open **Configuration → Domains**, click **Add domain**, and follow the Route 53 DNS and ACM certificate steps.
-- **In the CLI:**
+**In the Console:** open **Configuration → Domains**, click **Add domain**, and follow the Route 53 DNS and ACM certificate steps.
+
+**In the CLI:**
 
 ```bash
 npx stacktape domain add --region eu-west-1

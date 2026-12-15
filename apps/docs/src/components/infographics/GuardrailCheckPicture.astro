@@ -38,8 +38,8 @@ import Terminal from './kit/Terminal.astro';
       <Sheet title="production" mono meta="a production stage">
         <Rows
           rows={[
-            { name: 'Region', detail: 'eu-west-1 is allowed', value: 'passes' },
-            { name: 'mainDb', mono: true, detail: 'No deletionProtection', value: 'fails', on: true }
+            { name: 'Region', detail: 'eu-west-1 is allowed', status: { tone: 'ok', text: 'Passes' } },
+            { name: 'mainDb', mono: true, detail: 'No deletionProtection', status: { tone: 'error', text: 'Fails' } }
           ]}
         />
       </Sheet>

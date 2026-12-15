@@ -32,7 +32,7 @@ export function remarkDocsTransforms() {
       const children = node.children as AstNode[] | undefined;
       const only = children?.length === 1 ? children[0] : undefined;
       if (only?.type === 'text' && String(only.value).trim() === 'FAQ') {
-        only.value = `${title} FAQ`;
+        only.value = title === 'Overview' ? 'FAQ' : `${title} FAQ`;
       }
     });
   };

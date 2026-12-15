@@ -178,18 +178,7 @@ Choose between `service-connect` (default) and `application-load-balancer`.
 
 <PrivateServiceRoutingPicture />
 
-<FeatureComparisonTable
-  columns={['Service Connect', 'Application Load Balancer']}
-  features={[
-    { name: 'Monthly cost', values: { 'Service Connect': '~$0.50/month', 'Application Load Balancer': '~$18/month base + usage' } },
-    { name: 'Default', values: { 'Service Connect': true, 'Application Load Balancer': false } },
-    { name: 'Reachable from container workloads', values: { 'Service Connect': true, 'Application Load Balancer': true } },
-    { name: 'Stable endpoint for non-container VPC clients', values: { 'Service Connect': false, 'Application Load Balancer': true } },
-    { name: 'Direct container-to-container', values: { 'Service Connect': true, 'Application Load Balancer': false } }
-  ]}
-/>
-
-- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. Note that the security group allows VPC traffic on the service port (dynamic host port range on EC2), so Service Connect does not isolate access by itself.
+- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. It does not isolate access by itself: the security group allows VPC traffic on the service port (dynamic host port range on EC2).
 - **Application Load Balancer:** provisions an internal HTTP ALB reachable from any VPC client, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.
 
 ### Using Service Connect

@@ -146,18 +146,7 @@ Lower `keepAvgCpuUtilizationUnder` (for example, to `70`) to leave burst headroo
 Choose between `service-connect` (default) and `application-load-balancer`.
 
 
-## Feature Comparison
-
-| Feature | Service Connect | Application Load Balancer |
-| --- | --- | --- |
-| Monthly cost | ~$0.50/month | ~$18/month base + usage |
-| Default | yes | no |
-| Reachable from container workloads | yes | yes |
-| Stable endpoint for non-container VPC clients | no | yes |
-| Direct container-to-container | yes | no |
-
-
-- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. Note that the security group allows VPC traffic on the service port (dynamic host port range on EC2), so Service Connect does not isolate access by itself.
+- **Service Connect (default):** direct container-to-container discovery and load balancing for workloads in the same stack. It does not isolate access by itself: the security group allows VPC traffic on the service port (dynamic host port range on EC2).
 - **Application Load Balancer:** provisions an internal HTTP ALB reachable from any VPC client, including Lambda functions with `joinDefaultVpc: true`, [bastion hosts](/resources/security/bastion-host), and EC2 instances.
 
 ### Using Service Connect
