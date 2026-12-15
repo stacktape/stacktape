@@ -30,7 +30,14 @@ An API endpoint starts a run that builds a report and emails it. `connectTo` giv
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, DurableWorkflow, HttpApiGateway, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
+      code: `import {
+  defineConfig,
+  DurableWorkflow,
+  HttpApiGateway,
+  JsBundleLambdaPackaging,
+  LambdaFunction,
+  HttpApiIntegration
+} from 'stacktape';
 
 export default defineConfig(() => {
   const apiGateway = new HttpApiGateway({});
@@ -42,10 +49,11 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts', bundleAwsSdk: true }),
     connectTo: [report],
     events: [
-      {
-        type: 'http-api-gateway',
-        properties: { httpApiGatewayName: apiGateway, method: 'POST', path: '/accounts/{accountId}/report' }
-      }
+      new HttpApiIntegration({
+          httpApiGatewayName: apiGateway,
+          method: 'POST',
+          path: '/accounts/{accountId}/report'
+        })
     ]
   });
   // [!code focus-end]
@@ -107,13 +115,18 @@ A `schedule` event starts a run on a cron or rate expression. If the sync of one
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, DurableWorkflow, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  DurableWorkflow,
+  JsBundleLambdaPackaging,
+  ScheduleIntegration
+} from 'stacktape';
 
 export default defineConfig(() => {
   // [!code focus-start]
   const nightlySync = new DurableWorkflow({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/workflows/nightly-sync.ts' }),
-    events: [{ type: 'schedule', properties: { scheduleRate: 'cron(0 3 * * ? *)' } }]
+    events: [new ScheduleIntegration({ scheduleRate: 'cron(0 3 * * ? *)' })]
   });
   // [!code focus-end]
   return {

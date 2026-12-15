@@ -71,7 +71,7 @@ export default defineConfig(() => {
 
 ## Traffic
 
-A web service supports three load balancing modes via `loadBalancing.type`: `http-api-gateway` (default), `application-load-balancer`, and `network-load-balancer`.
+A web service supports three load balancing modes via `loadBalancing`: `http-api-gateway` (default), `application-load-balancer`, and `network-load-balancer`.
 
 | Mode | Best for | Cost and tradeoff |
 |------|----------|-------------------|
@@ -79,7 +79,7 @@ A web service supports three load balancing modes via `loadBalancing.type`: `htt
 | `application-load-balancer` | WebSockets, gradual deployments, top-level `useFirewall`, and high steady traffic | Starts at about $23/month plus usage. It can cost less than HTTP API Gateway at high request volume |
 | `network-load-balancer` | Raw TCP or TLS protocols such as MQTT, game servers, or custom protocols | Requires explicit `ports`; does not support `cdn`, top-level `useFirewall`, `cors`, or gradual deployments |
 
-Switch to `application-load-balancer` when you need WebSockets, [gradual deployments](/deployment-and-lifecycle/gradual-deployments), or a regional [web application firewall](/resources/security/web-application-firewall) via `useFirewall`. ALB health checks default to path `/`, interval `5` seconds, and timeout `4` seconds; override them in `loadBalancing.properties`. When deploying without the Console, set `customDomains` on ALB mode and on NLB mode with a `TLS` listener, or the deploy stops with `CONFIG_NEEDS_CONSOLE` (default `*.stacktape-app.com` domains require the Console). If you also enable a CDN on an ALB without the Console, set `cdn.customDomains` too.
+Switch to `application-load-balancer` when you need WebSockets, [gradual deployments](/deployment-and-lifecycle/gradual-deployments), or a regional [web application firewall](/resources/security/web-application-firewall) via `useFirewall`. ALB health checks default to path `/`, interval `5` seconds, and timeout `4` seconds. Override them in `WebServiceAlbLoadBalancing`. When deploying without the Console, set `customDomains` on ALB mode and on NLB mode with a `TLS` listener, or the deploy stops with `CONFIG_NEEDS_CONSOLE` (default `*.stacktape-app.com` domains require the Console). If you also enable a CDN on an ALB without the Console, set `cdn.customDomains` too.
 
 <CodeBlock
   intellisense
@@ -87,21 +87,23 @@ Switch to `application-load-balancer` when you need WebSockets, [gradual deploym
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
+} from 'stacktape';
 
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
     resources: { cpu: 0.5, memory: 1024 },
     // [!code focus-start]
-    loadBalancing: {
-      type: 'application-load-balancer',
-      properties: {
-        healthcheckPath: '/health',
-        healthcheckInterval: 10,
-        healthcheckTimeout: 5
-      }
-    }
+    loadBalancing: new WebServiceAlbLoadBalancing({
+      healthcheckPath: '/health',
+      healthcheckInterval: 10,
+      healthcheckTimeout: 5
+    })
     // [!code focus-end]
   });
 
@@ -123,26 +125,28 @@ Use `network-load-balancer` only when the service is not ordinary HTTP. Each `po
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  WebServiceNlbLoadBalancing
+} from 'stacktape';
 
 export default defineConfig(() => {
   const broker = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: './src/broker.ts' }),
     resources: { cpu: 1, memory: 2048 },
     // [!code focus-start]
-    loadBalancing: {
-      type: 'network-load-balancer',
-      properties: {
-        healthCheckProtocol: 'TCP',
-        ports: [
-          {
-            port: 8883,
-            protocol: 'TLS',
-            containerPort: 1883
-          }
-        ]
-      }
-    }
+    loadBalancing: new WebServiceNlbLoadBalancing({
+      healthCheckProtocol: 'TCP',
+      ports: [
+        {
+          port: 8883,
+          protocol: 'TLS',
+          containerPort: 1883
+        }
+      ]
+    })
     // [!code focus-end]
   });
 
@@ -203,7 +207,7 @@ If you manage DNS outside Stacktape, set `disableDnsRecordCreation: true` and pr
 
 Set `cdn: { enabled: true }` to place a CloudFront distribution in front of the service for edge caching and lower latency worldwide. `cdn` works with `http-api-gateway` and `application-load-balancer`, not with `network-load-balancer`. Skip it for dynamic APIs where every response is user-specific and caching adds no benefit.
 
-Firewall attachment depends on which layer you protect: top-level `useFirewall` attaches a regional firewall to an Application Load Balancer (requires `loadBalancing.type: 'application-load-balancer'`), while `cdn.useFirewall` attaches a CDN-scoped `web-app-firewall` to CloudFront. See the [CDN resource](/resources/networking/cdn) for caching rules and edge routing.
+Firewall attachment depends on which layer you protect: top-level `useFirewall` attaches a regional firewall to an Application Load Balancer (requires `loadBalancing: new WebServiceAlbLoadBalancing()`), while `cdn.useFirewall` attaches a CDN-scoped `web-app-firewall` to CloudFront. See the [CDN resource](/resources/networking/cdn) for caching rules and edge routing.
 
 ## Compute resources
 
@@ -385,7 +389,7 @@ A web service supports the same four container packaging types as other Stacktap
 
 ### Port
 
-Stacktape sets the `PORT` environment variable and routes traffic to that port, `3000` by default. If your application listens on a fixed port, such as `app.listen(8080)` or a Spring Boot service on its default `8080`, set `port` to that number instead of changing the code. `stacktape init` sets it when it finds a fixed port in your project. With `network-load-balancer`, Stacktape skips the automatic `PORT` variable. Use `loadBalancing.properties.ports[].containerPort` to set the container port.
+Stacktape sets the `PORT` environment variable and routes traffic to that port, `3000` by default. If your application listens on a fixed port, such as `app.listen(8080)` or a Spring Boot service on its default `8080`, set `port` to that number instead of changing the code. `stacktape init` sets it when it finds a fixed port in your project. With `network-load-balancer`, Stacktape skips the automatic `PORT` variable. Set `containerPort` on each entry in the `ports` array passed to `WebServiceNlbLoadBalancing`.
 
 Changing `port` on a deployed service replaces the resources that route to the old port, so in-flight requests can fail during that update.
 
@@ -437,12 +441,13 @@ Add resources from the same stack to `connectTo` to grant IAM permissions, open 
   RelationalDatabase,
   RdsEnginePostgres,
   Bucket,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  $Secret
 } from 'stacktape';
 
 export default defineConfig(() => {
   const myDatabase = new RelationalDatabase({
-    credentials: { masterUserPassword: "$Secret('db', 'password')" },
+    credentials: { masterUserPassword: $Secret('db', 'password') },
     engine: new RdsEnginePostgres({ version: '16', primaryInstance: { instanceSize: 'db.t4g.micro' } })
   });
 
@@ -469,7 +474,7 @@ export default defineConfig(() => {
   ]}
 />
 
-In this example, `myDatabase` injects `STP_MY_DATABASE_CONNECTION_STRING`, `STP_MY_DATABASE_HOST`, and `STP_MY_DATABASE_PORT`, and `uploadsBucket` injects `STP_UPLOADS_BUCKET_NAME` and `STP_UPLOADS_BUCKET_ARN`. The connection string includes the database password, which anyone who can read the task definition can see. Use [`$ResourceParam()`](/configuration/directives) for parameters that `connectTo` doesn't inject. For additional permissions, add narrowly scoped `iamRoleStatements`. See [connecting resources](/configuration/connecting-resources) for the full variable table.
+In this example, `myDatabase` injects `STP_MY_DATABASE_CONNECTION_STRING`, `STP_MY_DATABASE_HOST`, and `STP_MY_DATABASE_PORT`, and `uploadsBucket` injects `STP_UPLOADS_BUCKET_NAME` and `STP_UPLOADS_BUCKET_ARN`. The connection string includes the database password, which anyone who can read the task definition can see. If `connectTo` doesn't inject a value you need, read the [parameter](/configuration/referenceable-parameters) directly from the resource. For additional permissions, add narrowly scoped `iamRoleStatements`. See [connecting resources](/configuration/connecting-resources) for the full variable table.
 
 Pass non-sensitive runtime values in `environment` (merged with `connectTo` variables). For API keys and other credentials, use [`secrets`](/configuration/secrets#native-secret-injection-for-containers) with `$Secret()` or `$SsmParam()` (for `SecureString` parameters) so ECS fetches them at container start instead of storing them in the task definition.
 
@@ -477,7 +482,7 @@ Pass non-sensitive runtime values in `environment` (merged with `connectTo` vari
 
 Web services have two health-check layers:
 
-- **Load balancer health checks** (`application-load-balancer` and `network-load-balancer`) decide whether the load balancer routes traffic to a task. Configure them under `loadBalancing.properties`. For NLB, `healthCheckProtocol` defaults to `TCP`; `healthcheckPath` applies only when it is `HTTP`, and the port defaults to the traffic port.
+- **Load balancer health checks** (`application-load-balancer` and `network-load-balancer`) decide whether the load balancer routes traffic to a task. Configure them in `WebServiceAlbLoadBalancing` or `WebServiceNlbLoadBalancing`. For NLB, `healthCheckProtocol` defaults to `TCP`; `healthcheckPath` applies only when it is `HTTP`, and the port defaults to the traffic port.
 - **Container health checks (`internalHealthCheck`)** run a command inside the container so ECS replaces tasks whose process is alive but broken (such as a dead database pool or stuck event loop). Defaults are `intervalSeconds: 30`, `timeoutSeconds: 5`, and `retries: 3`, with an optional `startPeriodSeconds` grace period (0–300). Keep the command cheap and local so a slow upstream dependency does not trigger cascading restarts.
 
 The default `http-api-gateway` mode has no load balancer health check. Without `internalHealthCheck`, Stacktape knows a task started and registered, but not whether your app responds. If you configure a check and it fails during rollout, Stacktape rolls back the deployment. A Node.js service on port 3000 can use this check.
@@ -624,7 +629,8 @@ Mount an [EFS filesystem](/resources/storage/efs-filesystem) with `volumeMounts`
   defineConfig,
   WebService,
   EfsFilesystem,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  ContainerEfsMount
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -635,14 +641,11 @@ export default defineConfig(() => {
     resources: { cpu: 0.5, memory: 1024 },
     // [!code focus-start]
     volumeMounts: [
-      {
-        type: 'efs',
-        properties: {
-          efsFilesystemName: uploads,
-          mountPath: '/data/uploads',
-          rootDirectory: '/uploads'
-        }
-      }
+      new ContainerEfsMount({
+        efsFilesystemName: uploads,
+        mountPath: '/data/uploads',
+        rootDirectory: '/uploads'
+      })
     ]
     // [!code focus-end]
   });
@@ -663,7 +666,7 @@ export default defineConfig(() => {
 
 ## Gradual deployments
 
-Use a canary or linear deployment to send a small share of production traffic to the new version before a full rollout. The `deployment` property uses AWS CodeDeploy, which also supports all-at-once cutovers. It requires `loadBalancing.type: 'application-load-balancer'` and can't be combined with Spot capacity.
+Use a canary or linear deployment to send a small share of production traffic to the new version before a full rollout. The `deployment` property uses AWS CodeDeploy, which also supports all-at-once cutovers. It requires `loadBalancing: new WebServiceAlbLoadBalancing()` and can't be combined with Spot capacity.
 
 <CodeBlock
   intellisense
@@ -671,14 +674,19 @@ Use a canary or linear deployment to send a small share of production traffic to
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, WebService, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  WebServiceAlbLoadBalancing
+} from 'stacktape';
 
 export default defineConfig(() => {
   const api = new WebService({
     packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
     resources: { cpu: 0.5, memory: 1024 },
     // [!code focus-start]
-    loadBalancing: { type: 'application-load-balancer' },
+    loadBalancing: new WebServiceAlbLoadBalancing(),
     deployment: { strategy: 'Linear10PercentEvery3Minutes' }
     // [!code focus-end]
   });
@@ -742,7 +750,44 @@ For rarely inspected logs on a new service or stage, `logging: { logClass: 'infr
 
 ## Alarms
 
-Set `alarms` on the service, for example `alarms: [{ trigger: { type: 'http-api-gateway-error-rate', properties: { thresholdPercent: 5 } } }]`. The default HTTP API supports error rate and latency triggers. With `application-load-balancer`, use the Application Load Balancer triggers; a trigger that doesn't match the load balancing fails validation. Legacy organization-wide alarm rules from the Stacktape Console also apply; list the ones to skip by their Console name in `disabledGlobalAlarms`. See [alarms](/observability/alarms).
+The default HTTP API supports error rate and latency triggers. This example sets a 5% error rate threshold on the service.
+
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import {
+  defineConfig,
+  WebService,
+  JsBundleImagePackaging,
+  Alarm,
+  HttpApiGatewayErrorRateTrigger
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new WebService({
+    packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
+    resources: { cpu: 0.5, memory: 1024 },
+    // [!code focus-start]
+    alarms: [
+      new Alarm({ trigger: new HttpApiGatewayErrorRateTrigger({ thresholdPercent: 5 }) })
+    ]
+    // [!code focus-end]
+  });
+
+  return {
+    resources: {
+      api
+    }
+  };
+});`
+    }
+  ]}
+/>
+
+With `application-load-balancer`, use the Application Load Balancer triggers; a trigger that doesn't match the load balancing fails validation. Legacy organization-wide alarm rules from the Stacktape Console also apply; list the ones to skip by their Console name in `disabledGlobalAlarms`. See [alarms](/observability/alarms).
 
 ## Remote sessions
 
@@ -813,7 +858,7 @@ Set [`releaseCommand`](/deployment-and-lifecycle/release-commands), for example 
 
 ### Can I protect a web service with AWS WAF?
 
-Yes, but the attachment path matters. Top-level `useFirewall` attaches a regional firewall directly to the web service's Application Load Balancer and requires `loadBalancing.type: 'application-load-balancer'`; CDN protection is configured separately through `cdn.useFirewall` with a CDN-scoped firewall. See [web application firewall](/resources/security/web-application-firewall).
+Yes, but the attachment path matters. Top-level `useFirewall` attaches a regional firewall directly to the web service's Application Load Balancer and requires `loadBalancing: new WebServiceAlbLoadBalancing()`; CDN protection is configured separately through `cdn.useFirewall` with a CDN-scoped firewall. See [web application firewall](/resources/security/web-application-firewall).
 
 ## API Reference
 

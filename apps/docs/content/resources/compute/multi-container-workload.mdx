@@ -41,7 +41,9 @@ An API server behind an HTTP API Gateway alongside a metrics exporter reachable 
   defineConfig,
   MultiContainerWorkload,
   HttpApiGateway,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  MultiContainerWorkloadHttpApiIntegration,
+  MultiContainerWorkloadInternalIntegration
 } from 'stacktape';
 
 // [!code focus-start]
@@ -56,15 +58,12 @@ export default defineConfig(() => {
           entryfilePath: './src/server.ts'
         }),
         events: [
-          {
-            type: 'http-api-gateway',
-            properties: {
-              httpApiGatewayName: apiGateway,
-              containerPort: 3000,
-              method: '*',
-              path: '/{proxy+}'
-            }
-          }
+          new MultiContainerWorkloadHttpApiIntegration({
+            httpApiGatewayName: apiGateway,
+            containerPort: 3000,
+            method: '*',
+            path: '/{proxy+}'
+          })
         ]
       },
       {
@@ -73,10 +72,7 @@ export default defineConfig(() => {
           entryfilePath: './src/metrics.ts'
         }),
         events: [
-          {
-            type: 'workload-internal',
-            properties: { containerPort: 9090 }
-          }
+          new MultiContainerWorkloadInternalIntegration({ containerPort: 9090 })
         ]
       }
     ],
@@ -121,7 +117,8 @@ Every entry in `containers` has its own packaging, environment variables, health
   MultiContainerWorkload,
   HttpApiGateway,
   JsBundleImagePackaging,
-  DockerfilePackaging
+  DockerfilePackaging,
+  MultiContainerWorkloadHttpApiIntegration
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -148,15 +145,12 @@ export default defineConfig(() => {
           entryfilePath: './src/server.ts'
         }),
         events: [
-          {
-            type: 'http-api-gateway',
-            properties: {
-              httpApiGatewayName: apiGateway,
-              containerPort: 3000,
-              method: '*',
-              path: '/{proxy+}'
-            }
-          }
+          new MultiContainerWorkloadHttpApiIntegration({
+            httpApiGatewayName: apiGateway,
+            containerPort: 3000,
+            method: '*',
+            path: '/{proxy+}'
+          })
         ]
       }
     ],
@@ -202,7 +196,8 @@ Both `method` and `path` are required (`method: '*'` and `path: '/{proxy+}'` act
   defineConfig,
   MultiContainerWorkload,
   HttpApiGateway,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  MultiContainerWorkloadHttpApiIntegration
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -215,15 +210,12 @@ export default defineConfig(() => {
         packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
         // [!code focus-start]
         events: [
-          {
-            type: 'http-api-gateway',
-            properties: {
-              httpApiGatewayName: apiGateway,
-              containerPort: 3000,
-              method: '*',
-              path: '/{proxy+}'
-            }
-          }
+          new MultiContainerWorkloadHttpApiIntegration({
+            httpApiGatewayName: apiGateway,
+            containerPort: 3000,
+            method: '*',
+            path: '/{proxy+}'
+          })
         ]
         // [!code focus-end]
       }
@@ -256,7 +248,8 @@ Use `application-load-balancer` for WebSockets, content-based routing (`paths`, 
   defineConfig,
   MultiContainerWorkload,
   ApplicationLoadBalancer,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  MultiContainerWorkloadLoadBalancerIntegration
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -269,15 +262,12 @@ export default defineConfig(() => {
         packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
         // [!code focus-start]
         events: [
-          {
-            type: 'application-load-balancer',
-            properties: {
-              loadBalancerName: alb,
-              containerPort: 3000,
-              priority: 10,
-              paths: ['/*']
-            }
-          }
+          new MultiContainerWorkloadLoadBalancerIntegration({
+            loadBalancerName: alb,
+            containerPort: 3000,
+            priority: 10,
+            paths: ['/*']
+          })
         ],
         loadBalancerHealthCheck: {
           healthcheckPath: '/health',
@@ -317,7 +307,8 @@ Use `network-load-balancer` for TCP/TLS protocols (MQTT, database proxies, game 
   defineConfig,
   MultiContainerWorkload,
   NetworkLoadBalancer,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  MultiContainerWorkloadNetworkLoadBalancerIntegration
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -332,14 +323,11 @@ export default defineConfig(() => {
         packaging: new JsBundleImagePackaging({ entryfilePath: './src/broker.ts' }),
         // [!code focus-start]
         events: [
-          {
-            type: 'network-load-balancer',
-            properties: {
-              loadBalancerName: nlb,
-              listenerPort: 8883,
-              containerPort: 1883
-            }
-          }
+          new MultiContainerWorkloadNetworkLoadBalancerIntegration({
+            loadBalancerName: nlb,
+            listenerPort: 8883,
+            containerPort: 1883
+          })
         ]
         // [!code focus-end]
       }
@@ -369,7 +357,12 @@ export default defineConfig(() => {
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, MultiContainerWorkload, JsBundleImagePackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  MultiContainerWorkload,
+  JsBundleImagePackaging,
+  MultiContainerWorkloadServiceConnectIntegration
+} from 'stacktape';
 
 export default defineConfig(() => {
   const workload = new MultiContainerWorkload({
@@ -379,14 +372,11 @@ export default defineConfig(() => {
         packaging: new JsBundleImagePackaging({ entryfilePath: './src/api.ts' }),
         // [!code focus-start]
         events: [
-          {
-            type: 'service-connect',
-            properties: {
-              containerPort: 3000,
-              alias: 'internal-api',
-              protocol: 'http'
-            }
-          }
+          new MultiContainerWorkloadServiceConnectIntegration({
+            containerPort: 3000,
+            alias: 'internal-api',
+            protocol: 'http'
+          })
         ]
         // [!code focus-end]
       }
@@ -672,7 +662,8 @@ Mount an [EFS filesystem](/resources/storage/efs-filesystem) when files must sur
   defineConfig,
   MultiContainerWorkload,
   EfsFilesystem,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  ContainerEfsMount
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -685,14 +676,11 @@ export default defineConfig(() => {
         packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
         // [!code focus-start]
         volumeMounts: [
-          {
-            type: 'efs',
-            properties: {
-              efsFilesystemName: uploads,
-              mountPath: '/data/uploads',
-              rootDirectory: '/uploads'
-            }
-          }
+          new ContainerEfsMount({
+            efsFilesystemName: uploads,
+            mountPath: '/data/uploads',
+            rootDirectory: '/uploads'
+          })
         ]
         // [!code focus-end]
       }
@@ -733,7 +721,8 @@ Available strategies: `Canary10Percent5Minutes`, `Canary10Percent15Minutes`, `Li
   defineConfig,
   MultiContainerWorkload,
   ApplicationLoadBalancer,
-  JsBundleImagePackaging
+  JsBundleImagePackaging,
+  MultiContainerWorkloadLoadBalancerIntegration
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -745,15 +734,12 @@ export default defineConfig(() => {
         name: 'server',
         packaging: new JsBundleImagePackaging({ entryfilePath: './src/server.ts' }),
         events: [
-          {
-            type: 'application-load-balancer',
-            properties: {
-              loadBalancerName: alb,
-              containerPort: 3000,
-              priority: 10,
-              paths: ['/*']
-            }
-          }
+          new MultiContainerWorkloadLoadBalancerIntegration({
+            loadBalancerName: alb,
+            containerPort: 3000,
+            priority: 10,
+            paths: ['/*']
+          })
         ]
       }
     ],

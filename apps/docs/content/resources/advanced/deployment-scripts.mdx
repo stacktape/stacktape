@@ -204,7 +204,7 @@ Joining the VPC removes direct outbound internet access (standard AWS Lambda beh
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, DeploymentScript, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import { defineConfig, DeploymentScript, JsBundleLambdaPackaging, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
@@ -213,7 +213,7 @@ export default defineConfig(() => {
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './scripts/seed.ts'
     }),
-    environment: { SEED_COUNT: '100', ADMIN_EMAIL: '$Secret(admin-email)' },
+    environment: { SEED_COUNT: '100', ADMIN_EMAIL: $Secret('admin-email') },
     parameters: {
       tableName: 'seed-jobs',
       region: 'eu-west-1'

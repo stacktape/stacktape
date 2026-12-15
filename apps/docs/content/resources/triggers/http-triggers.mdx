@@ -108,7 +108,7 @@ Optional `authorizer` types on HTTP API Gateway integrations (ALBs have no built
 
 ## ALB integration
 
-An [Application Load Balancer](/resources/networking/application-load-balancer) evaluates rules from lowest numeric `priority` to highest and routes to the first match. Lambda functions use `ApplicationLoadBalancerIntegration`; container workloads use `type: 'application-load-balancer'` with a required `containerPort`.
+An [Application Load Balancer](/resources/networking/application-load-balancer) evaluates rules from lowest numeric `priority` to highest and routes to the first match. Lambda functions use `ApplicationLoadBalancerIntegration`. Multi-container workloads use `MultiContainerWorkloadLoadBalancerIntegration` with a required `containerPort`.
 
 <CodeBlock
   intellisense
