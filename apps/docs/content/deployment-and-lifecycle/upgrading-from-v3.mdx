@@ -326,6 +326,7 @@ Besides the renamed [packaging classes](#packaging) and `RedisCluster`, three th
 - **Resource parameters cannot be turned into strings.** In v3, a parameter inside a template string, such as `${database.connectionString}`, produced a directive string. In v4, converting a parameter reference to a string throws an error while the configuration is evaluated. Pass the reference as the whole value, or use `$CfFormat` to build a string:
 
 <CodeBlock
+  typescriptOnly
   intellisense
   tabs={[
     {
