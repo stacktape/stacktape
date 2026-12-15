@@ -1332,6 +1332,10 @@
     display: none;
   }
 
+  .cs-top__crumbs > .cs-top__here:nth-child(3) {
+    max-inline-size: none;
+  }
+
   .cs-top__logo {
     inline-size: auto;
   }
