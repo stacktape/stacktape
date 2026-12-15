@@ -11,7 +11,28 @@ A Stacktape `UserAuthPool` creates an Amazon Cognito user pool, app client, Host
 
 [Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/) groups direct and social sign-ins together; SAML and OIDC federation have separate monthly active user rates.
 
-<AuthPoolFlowPicture />
+The pool signs people in and issues the tokens; the gateway checks them, so your function runs only for signed-in users:
+
+<Sequence
+  label="The browser signs in to the user pool auth and gets an access token, valid for one hour, and a refresh token, valid for 30 days. It sends the access token with each request. The HTTP API checks it and invokes the function. After an hour the HTTP API answers 401 without running the function, and the browser gets a new access token with the refresh token."
+  actors={[
+    { id: 'browser', name: 'Browser', type: 'computer' },
+    { id: 'auth', name: 'auth', mono: true, type: 'user-auth-pool' },
+    { id: 'gateway', name: 'myApi', mono: true, type: 'http-api-gateway' },
+    { id: 'fn', name: 'getOrders', mono: true, type: 'function' }
+  ]}
+  messages={[
+    { from: 'browser', to: 'auth', text: 'Signs in' },
+    { from: 'auth', to: 'browser', text: 'Tokens', detail: 'Access 1 hour, refresh 30 days', tone: 'reply' },
+    { from: 'browser', to: 'gateway', text: 'GET /orders', detail: 'With the access token' },
+    { from: 'gateway', to: 'fn', text: 'Token is valid', tone: 'on' },
+    { pause: 'An hour later' },
+    { from: 'browser', to: 'gateway', text: 'GET /orders' },
+    { from: 'gateway', to: 'browser', text: '401', detail: 'The function does not run', tone: 'bad' },
+    { from: 'browser', to: 'auth', text: 'Refresh token' },
+    { from: 'auth', to: 'browser', text: 'New access token', tone: 'reply' }
+  ]}
+/>
 
 ## When to use
 

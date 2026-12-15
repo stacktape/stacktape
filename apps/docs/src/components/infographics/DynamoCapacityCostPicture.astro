@@ -1,0 +1,39 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { dollars, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * On-demand against provisioned capacity for a table that takes up to 100 writes of 1 KB a second: provisioned bills
+ * 100 write units every hour, on-demand only the writes that happen. Reads cross at the same share, because AWS prices
+ * both in the same proportion.
+ */
+const peak = 100;
+const provisioned = peak * PRICES.dynamoWriteUnitHour * HOURS_A_MONTH;
+const onDemand = (share: number) => share * peak * 3600 * HOURS_A_MONTH * PRICES.dynamoWrite;
+const crossing = provisioned / onDemand(1);
+const percent = Math.round(crossing * 100);
+---
+
+<LineChart
+  label={`What a table that takes up to ${peak} writes a second costs a month, by how much of that it uses on average. Provisioned capacity costs ${dollars(provisioned)} at any use. On-demand costs ${dollars(onDemand(0.1))} at 10% and ${dollars(onDemand(1))} at 100%. They cost the same at about ${percent}%.`}
+  title={`On-demand costs less until the table is ${percent}% busy`}
+  meta={`Up to ${peak} writes a second, a month`}
+  unit="$"
+  x={{
+    to: 100,
+    title: 'Average use of the provisioned capacity',
+    ticks: [
+      { at: 0, label: '0%' },
+      { at: 25, label: '25%' },
+      { at: 50, label: '50%' },
+      { at: 75, label: '75%' },
+      { at: 100, label: '100%' }
+    ]
+  }}
+  marks={[{ at: crossing * 100, label: `The same at ${percent}%` }]}
+  series={[
+    { name: 'On-demand', points: [[0, 0], [100, onDemand(1)]], text: `${dollars(onDemand(1))} a month` },
+    { name: 'Provisioned', points: [[0, provisioned], [100, provisioned]], text: `${dollars(provisioned)} a month`, color: 'grey' }
+  ]}
+  source={`Writes of 1 KB, ${peak} write units without auto-scaling, storage not included. Reads cross at the same share. ${PRICE_SOURCE}`}
+/>

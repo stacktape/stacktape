@@ -76,7 +76,28 @@ Open **Projects → `<project>` → `<stage>` → `<resource>`** in the Stacktap
 
 Managed SES identities belong to the AWS account and region, not to a single Stacktape project or stage. Stacktape creates one deterministic, termination-protected shared CloudFormation stack per canonical identity (`example.com` is shared across every project and stage in that account and region; `billing@example.com` is a separate identity).
 
-<SharedEmailIdentityPicture />
+<Architecture
+  label="In one AWS account and region, the production and staging stages of acme-shop and the production stage of acme-blog all send through one shared SES identity, example.com. Bounces and complaints from all three go to one feedback topic, which invokes the function processEmailFeedback in acme-shop production."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'shared', in: 'aws', kind: 'place', name: 'Shared stack' }
+  ]}
+  nodes={[
+    { id: 'shop', in: 'aws', type: 'function', name: 'acme-shop', mono: true, detail: 'production' },
+    { id: 'staging', in: 'aws', type: 'function', name: 'acme-shop', mono: true, detail: 'staging' },
+    { id: 'blog', in: 'aws', type: 'web-service', name: 'acme-blog', mono: true, detail: 'production' },
+    { id: 'identity', in: 'shared', type: 'email-sender', name: 'example.com', mono: true, detail: 'SES identity', on: true },
+    { id: 'topic', in: 'shared', type: 'sns-topic', name: 'Feedback topic', detail: 'All stages' },
+    { id: 'handler', in: 'aws', type: 'function', name: 'Your handler', detail: 'In one stage' }
+  ]}
+  links={[
+    { from: 'shop', to: 'identity' },
+    { from: 'staging', to: 'identity' },
+    { from: 'blog', to: 'identity' },
+    { from: 'identity', to: 'topic', label: 'Bounces, complaints' },
+    { from: 'topic', to: 'handler' }
+  ]}
+/>
 
 - **Retained on stack delete**: deleting a project stack does not delete the shared identity stack; the delete output lists retained shared resources. Stacktape does not garbage-collect shared email identities automatically.
 - **Shared configuration set & feedback**: the shared stack owns one default configuration set (suppressing bounces and complaints automatically), one standard SNS feedback topic, and one event destination publishing `BOUNCE` and `COMPLAINT` events to it.

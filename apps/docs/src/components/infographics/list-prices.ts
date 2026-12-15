@@ -1,6 +1,7 @@
 /*
- * The AWS list prices the cost charts count with, in dollars: eu-west-1, from AWS's price files on 1 December 2026, as
- * `packages/cost/src/__fixtures__/snapshot.ts` records them. A month is 30 days, as in the docs' monthly prices.
+ * The AWS list prices the cost charts count with, in dollars: eu-west-1, from AWS's price files in December 2026, as
+ * `packages/cost/src/__fixtures__/snapshot.ts` and the catalog the CLI ships (`@stacktape/pricing/bundled`) record them.
+ * A month is 30 days, as in the docs' monthly prices.
  */
 export const HOURS_A_MONTH = 720;
 
@@ -13,7 +14,16 @@ export const PRICES = {
   postgresT4gMicroHour: 0.017,
   postgresT4gSmallHour: 0.035,
   postgresGp3GbMonth: 0.127,
-  auroraAcuHour: 0.14
+  auroraAcuHour: 0.14,
+  httpApiRequest: 0.00000111,
+  loadBalancerHour: 0.0252,
+  loadBalancerCapacityHour: 0.008,
+  dynamoWrite: 0.000000705,
+  dynamoWriteUnitHour: 0.000735,
+  valkeyServerlessGbHour: 0.094,
+  valkeyT4gMicroHour: 0.0136,
+  valkeyT4gSmallHour: 0.0272,
+  upstashCommand: 0.000002
 };
 
 /** One Fargate task that runs all month, with its public address. */

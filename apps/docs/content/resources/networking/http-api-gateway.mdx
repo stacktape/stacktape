@@ -9,7 +9,22 @@ seoDescription: 'Deploy AWS API Gateway HTTP APIs with Stacktape. Pay-per-reques
 
 Creates an AWS API Gateway V2 (HTTP API) endpoint that routes HTTP requests to [Lambda functions](/resources/compute/lambda-function), [multi-container workloads](/resources/compute/multi-container-workload), and [batch jobs](/resources/compute/batch-job). It includes automatic TLS, JSON access logging, built-in throttling, and pay-per-request pricing (~$1 per million requests, $0 when idle).
 
-<GatewayRoutesPicture kind="http-api" />
+<Architecture
+  label="One HTTP API, myApi, sends each request to the resource whose method and path match. GET /users goes to the function getUsers, anything under /shop/ to the multi-container workload shop, and POST /reports starts the batch job report."
+  nodes={[
+    { id: 'browser', type: 'computer', name: 'Browser' },
+    { id: 'gateway', type: 'http-api-gateway', name: 'myApi', mono: true, detail: 'One URL', on: true },
+    { id: 'users', type: 'function', name: 'getUsers', mono: true, detail: 'Function' },
+    { id: 'shop', type: 'multi-container-workload', name: 'shop', mono: true, detail: 'Containers' },
+    { id: 'report', type: 'batch-job', name: 'report', mono: true, detail: 'Batch job' }
+  ]}
+  links={[
+    { from: 'browser', to: 'gateway', label: 'HTTPS' },
+    { from: 'gateway', to: 'users', label: 'GET /users' },
+    { from: 'gateway', to: 'shop', label: '* /shop/{proxy+}' },
+    { from: 'gateway', to: 'report', label: 'POST /reports' }
+  ]}
+/>
 
 Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com` domain automatically (see [Without an account](/without-an-account/overview) for account-free URLs).
 
@@ -37,6 +52,10 @@ Without `customDomains`, Stacktape serves the gateway on a `*.stacktape-app.com`
     { name: "CDN attachable", values: { "HTTP API Gateway": true, "Application Load Balancer": true } }
   ]}
 />
+
+A load balancer bills every hour, even when nobody calls it, so it takes a lot of traffic before it costs less:
+
+<HttpApiCostPicture />
 
 ## Basic example
 

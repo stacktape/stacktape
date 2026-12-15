@@ -67,8 +67,6 @@ Connect MongoDB Atlas once per AWS account in the Console so every stack in that
 
 Stacktape stores the credentials encrypted in AWS Systems Manager Parameter Store (Owners and Admins can view, update, or disconnect them).
 
-<ProvidersConsolePicture provider="mongodb-atlas" />
-
 To override credentials per config instead, set `publicKey`, `privateKey` (via [`$Secret()`](/configuration/secrets)), and `organizationId` under `providerConfig.mongoDbAtlas`. Never commit Atlas private keys in plain text.
 
 Stacktape creates one Atlas project per stack, and [network access](#networking) applies to every cluster in that project.
@@ -299,6 +297,27 @@ Set `providerConfig.mongoDbAtlas.accessibility` at the stack level; all Atlas cl
 | `whitelisted-ips-only` | Only listed IPs/CIDRs | Known IP allowlist |
 
 `whitelistedIps` adds extra IPs/CIDRs in VPC modes and is ignored in `internet` mode. Lambda functions reaching a VPC-peered cluster must set `joinDefaultVpc: true`.
+
+The cluster runs in Atlas's network, not in your AWS account. In both VPC modes, Stacktape peers that network with the stack's VPC, and Atlas checks who connects:
+
+<Architecture
+  label="In scoping-workloads-in-vpc mode, the web service api in your stack's VPC lists mainDb in connectTo and reaches the Atlas cluster through VPC peering. The worker service reports does not list it and is refused. Your office reaches the cluster over the internet because its IP address is in whitelistedIps."
+  zones={[
+    { id: 'vpc', kind: 'vpc', name: 'Your VPC' },
+    { id: 'atlas', kind: 'place', name: 'Atlas' }
+  ]}
+  nodes={[
+    { id: 'api', in: 'vpc', type: 'web-service', name: 'api', mono: true, detail: 'Has connectTo' },
+    { id: 'reports', in: 'vpc', type: 'worker-service', name: 'reports', mono: true, detail: 'No connectTo' },
+    { id: 'office', type: 'computer', name: 'Your office', detail: 'Listed IP' },
+    { id: 'db', in: 'atlas', type: 'mongo-db-atlas-cluster', name: 'mainDb', mono: true, detail: '3 nodes', on: true }
+  ]}
+  links={[
+    { from: 'api', to: 'db', label: 'VPC peering' },
+    { from: 'reports', to: 'db', label: 'Refused', tone: 'bad', dashed: true },
+    { from: 'office', to: 'db', label: 'Internet' }
+  ]}
+/>
 
 ## Sharding
 
