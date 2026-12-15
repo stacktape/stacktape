@@ -15617,6 +15617,8 @@
         "page:/configuration/configuration-files#splitting-config-across-files",
         "page:/configuration/configuration-files#ide-experience",
         "page:/configuration/configuration-files#yaml-configuration",
+        "page:/configuration/configuration-files#checking-and-autocompletion",
+        "page:/configuration/configuration-files#yaml-language-server-schema-https-schemas-stacktape-dev-com-config-schema-json",
         "page:/configuration/configuration-files#when-yaml-falls-short",
         "page:/configuration/configuration-files#config-file-structure",
         "page:/configuration/configuration-files#config-file-detection",

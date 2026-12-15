@@ -168,7 +168,7 @@ export default defineConfig(() => {
 | Approach | Best for | Tradeoffs |
 | --- | --- | --- |
 | TypeScript `const` | TypeScript configs | Type checking, autocomplete, conditionals, refactoring |
-| `variables` + `$Var()` | YAML configs | Works without TypeScript; no type checking or autocomplete |
+| `variables` + `$Var()` | YAML configs | Works without TypeScript; plain values only, no logic |
 
 ## Custom directives
 

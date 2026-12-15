@@ -4,15 +4,15 @@ A Stacktape configuration file declares the AWS resources your app needs (APIs, 
 
 ## Choosing a format
 
-Use TypeScript (`stacktape.ts`) for most projects: you get type checking, IDE autocompletion, per-stage branching with standard `if`/ternary expressions, loops, and multi-file imports. YAML works for small, static stacks with no branching.
+Both formats are checked as you type, with autocompletion and docs on hover. Use TypeScript (`stacktape.ts`) for most projects: you also get `if` and ternary expressions, loops, and imports. YAML works well for smaller configs that stay the same across stages.
 
 
 ## Feature Comparison
 
 | Feature | TypeScript | YAML |
 | --- | --- | --- |
-| Type checking | yes | no |
-| IDE autocompletion | Full | With VS Code extension |
+| Checked as you type | By the TypeScript compiler | Against the Stacktape schema |
+| Autocompletion and hover docs | Any TypeScript editor | VS Code extension, or any editor with YAML schema support |
 | Conditional logic | Native (if/else, ternary) | Via directives only |
 | Loops / dynamic resources | Native (for, map) | no |
 | Code reuse | Imports, functions, modules | Variables only |
@@ -312,7 +312,20 @@ The `stacktape` package ships its own TypeScript declarations (no `@types` packa
 
 ## YAML configuration
 
-Create `stacktape.yml` (or `stacktape.yaml`) in your project root. Each resource uses a `type` and `properties` block matching the TypeScript class and constructor options. Install the Stacktape VS Code extension for YAML autocompletion, schema validation, and hover docs.
+Create `stacktape.yml` (or `stacktape.yaml`) in your project root. Each resource uses a `type` and `properties` block matching the TypeScript class and constructor options.
+
+### Checking and autocompletion
+
+Your editor checks YAML configs against the Stacktape schema: it underlines unknown properties, wrong types, and missing required values, completes property names, and shows their docs on hover.
+
+- **VS Code:** install the [Stacktape extension](https://marketplace.visualstudio.com/items?itemName=stacktape.vscode-stacktape). It opens `stacktape.yml` files, uses the schema of your installed Stacktape version, and also flags `connectTo` entries and directives that point to a resource or variable that doesn't exist.
+- **Other editors:** any editor with YAML schema support, such as a JetBrains IDE, Neovim, or Zed, can use the published schema. Add it as the first line of the file:
+
+```yaml
+# yaml-language-server: $schema=https://schemas.stacktape-dev.com/config-schema.json
+```
+
+The CLI checks the config again before it does anything. To run that check without deploying, use [`stacktape validate`](/cli/validate).
 
 ### When YAML falls short
 
