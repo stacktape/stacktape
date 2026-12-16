@@ -24,7 +24,7 @@
     "@stacktape/config": "workspace:*",
     "@stacktape/console-api": "workspace:*",
     "@stacktape/naming": "workspace:*",
-    "yaml": "1.10.2"
+    "yaml": "1.10.3"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

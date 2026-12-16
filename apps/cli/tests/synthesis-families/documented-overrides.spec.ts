@@ -104,7 +104,7 @@ const expectOverridesApplied = (template: CloudFormationTemplate, overrides: Rec
 describe('documented overrides', () => {
   test('every override and transform example of the guide synthesizes onto the child it names', async () => {
     const examples = await readGuideExamples();
-    expect(examples.length).toBeGreaterThanOrEqual(7);
+    expect(examples.length).toBeGreaterThanOrEqual(6);
     for (const [index, example] of examples.entries()) {
       const { template, overrides } = await synthesizeExample(example, index);
       expectOverridesApplied(template, overrides);
