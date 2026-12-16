@@ -43,7 +43,7 @@ environment:
 
 ### 4. PostgreSQL database (optional)
 
-A [relational database](https://docs.stacktape.com/resources/relational-databases/) section is included but commented
+A [relational database](https://docs.stacktape.com/resources/databases/relational-database/) section is included but commented
 out. Uncomment it to provision a managed PostgreSQL instance and connect it to the web service using `connectTo`:
 
 ```yml

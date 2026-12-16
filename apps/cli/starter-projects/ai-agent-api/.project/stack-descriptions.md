@@ -1,7 +1,7 @@
 ### 1.1 Agent Function
 
 The AI agent runs in a Lambda function with
-[Lambda URL](https://docs.stacktape.com/compute-resources/lambda-functions/#lambda-url) and response streaming enabled.
+[Lambda URL](https://docs.stacktape.com/resources/compute/lambda-function/#lambda-url) and response streaming enabled.
 This allows token-by-token streaming directly to the browser without buffering.
 
 - **Memory** is set to 1024 MB for AI inference performance.
@@ -38,7 +38,7 @@ resources:
 
 ### 1.2 Conversations Table
 
-A [DynamoDB table](https://docs.stacktape.com/resources/dynamo-db-tables/) stores conversation history so the agent
+A [DynamoDB table](https://docs.stacktape.com/resources/databases/dynamodb/) stores conversation history so the agent
 remembers context across requests.
 
 - **Partition key** (`conversationId`) groups messages by conversation.

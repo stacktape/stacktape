@@ -2255,6 +2255,7 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
       'apps/console/api/scripts/stage-deletion-database.test.ts',
+      'apps/console/api/scripts/hash-legacy-api-keys-database.test.ts',
       'apps/console/api/scripts/console-tenancy-database.test.ts',
       'apps/console/api/scripts/auth-audit-database.test.ts',
       'apps/console/api/scripts/audit-coverage-database.test.ts',
@@ -2328,7 +2329,10 @@ export const lanes: readonly Lane[] = [
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--alerts'],
     level: 'api-db',
     tier: 'change',
-    tests: ['apps/console/api/scripts/alerts-database.test.ts'],
+    tests: [
+      'apps/console/api/scripts/alerts-database.test.ts',
+      'apps/console/api/scripts/remove-stored-alert-credentials-database.test.ts'
+    ],
     requires: ['console', 'docker', 'network'],
     release: 'every-candidate',
     proves:
@@ -6406,6 +6410,7 @@ export const slices: readonly Slice[] = [
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
       'apps/console/api/scripts/stage-deletion-database.test.ts',
+      'apps/console/api/scripts/hash-legacy-api-keys-database.test.ts',
       'apps/console/api/scripts/sign-up-database.test.ts',
       'apps/console/api/src/lambdas/sign-up-user-name.test.ts',
       'apps/console/api/src/services/api-key-security.test.ts',
@@ -7221,6 +7226,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/console/api/scripts/alerts-database.test.ts',
+      'apps/console/api/scripts/remove-stored-alert-credentials-database.test.ts',
       'apps/console/ui/e2e/isolated-alerting.test.ts',
       'apps/console/ui/e2e/isolated-monitoring-pages.test.ts',
       'apps/console/ui/e2e/isolated-traces.test.ts',

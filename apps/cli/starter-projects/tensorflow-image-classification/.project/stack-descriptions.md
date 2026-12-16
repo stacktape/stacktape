@@ -5,7 +5,7 @@ Two S3 buckets handle the data pipeline:
 - **inputBucket** — upload `.zip` archives of images here to kick off classification.
 - **outputBucket** — the batch job writes classified images here, organized into folders by predicted class.
 
-Both use the default [bucket configuration](https://docs.stacktape.com/resources/buckets/).
+Both use the default [bucket configuration](https://docs.stacktape.com/resources/storage/s3-bucket/).
 
 ```yml
 inputBucket:

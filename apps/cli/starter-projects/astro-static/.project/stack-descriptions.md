@@ -3,7 +3,7 @@
 Hosting bucket contains the built Gatsby website:
 
 - The built website is automatically uploaded into the bucket as a part of the deployment process.
-- [CDN](https://docs.stacktape.com/resources/cdns/) is automatically configured in front of the bucket to deliver your
+- [CDN](https://docs.stacktape.com/resources/networking/cdn/) is automatically configured in front of the bucket to deliver your
   website across the world with minimal latency.
 - To ensure that the CDN always serves the newest version of the website, CDN cache is automatically invalidated
   (flushed) after each deployment.

@@ -2,7 +2,7 @@
 
 API Gateway receives requests and invokes our scraper function.
 
-You can specify [more properties](https://docs.stacktape.com/resources/http-api-gateways/) on the gateway, in our case
+You can specify [more properties](https://docs.stacktape.com/resources/networking/http-api-gateway/) on the gateway, in our case
 we are going with the default setup.
 
 ```yml

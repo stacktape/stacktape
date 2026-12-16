@@ -41,7 +41,7 @@ resources:
 The application data is stored in an Atlas MongoDB cluster.
 
 Only the cluster tier needs to be configured in a minimal setup. You can also configure
-[other properties](https://docs.stacktape.com/3rd-party-resources/mongo-db-atlas-clusters/) if desired.
+[other properties](https://docs.stacktape.com/resources/databases/mongodb-atlas/) if desired.
 
 ```yml
 mongoDbCluster:
