@@ -1,0 +1,59 @@
+---
+import Arrow from './kit/Arrow.astro';
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Flow from './kit/Flow.astro';
+import Place from './kit/Place.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * What one `connectTo` list does: for the bucket, an IAM policy on the workload's role (read, write, list, delete); for
+ * a database in `scoping-workloads-in-vpc` mode, a security group rule that admits the workload; and for both, every
+ * referenceable parameter as an `STP_<RESOURCE>_<PARAM>` environment variable.
+ *
+ * From `apps/docs/content/configuration/connecting-resources.mdx` ("What connectTo does", "Environment variable
+ * naming", the bucket and relational database tables).
+ */
+---
+
+<Figure
+  label="The web service api lists connectTo: [mainDb, uploads]. Stacktape adds an IAM policy to api's role that lets it read, write, list and delete in the uploads bucket, a security group rule that lets api reach the mainDb database in the VPC, and environment variables such as STP_MAIN_DB_CONNECTION_STRING and STP_UPLOADS_NAME."
+>
+  <Flow align="stretch">
+    <Sheet title="stacktape.ts" mono class="connect__config">
+      <Code
+        lines={[
+          'const mainDb = new RelationalDatabase(…);',
+          'const uploads = new Bucket();',
+          'const api = new WebService({',
+          '  packaging: …,',
+          { text: '  connectTo: [mainDb, uploads]', kind: 'on' },
+          '});'
+        ]}
+      />
+    </Sheet>
+    <Arrow label="stacktape deploy" mono />
+    <Place name="Your AWS account" note="what Stacktape adds for api">
+      <Sheet>
+        <Rows
+          rows={[
+            { name: 'IAM policy', detail: 'Read, write, list and delete in uploads', icon: 'bucket' },
+            { name: 'Security group rule', detail: 'api may reach mainDb in the VPC', icon: 'relational-database' }
+          ]}
+        />
+      </Sheet>
+      <Sheet title="Environment variables of api" tone="on">
+        <Code
+          lines={['STP_MAIN_DB_CONNECTION_STRING', 'STP_MAIN_DB_HOST', 'STP_MAIN_DB_PORT', 'STP_UPLOADS_NAME', '…']}
+        />
+      </Sheet>
+    </Place>
+  </Flow>
+</Figure>
+
+<style>
+:global(.connect__config) {
+  align-self: center;
+}
+</style>

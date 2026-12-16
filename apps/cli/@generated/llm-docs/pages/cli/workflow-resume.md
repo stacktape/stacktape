@@ -1,8 +1,12 @@
 # workflow resume
 
-The `workflow resume` command continues a paused run. A run pauses only when the workflow's retry strategy asks for it, for example to wait for a fix outside the code, such as a missing parameter.
+`stacktape workflow resume` continues a paused run from the step that paused it. A run pauses only when its retry strategy requests it (for example while waiting for a missing external parameter).
 
-The run continues with the step that paused it, on the code and configuration of the deploy that started it. A fix in your code does not reach a resumed run; use [`workflow rerun`](/cli/workflow-rerun) to start it again on the code deployed now. While a run is paused, its run timeout does not count. A run started on `$LATEST` outside Stacktape is not resumed, because it would continue on whatever code is deployed now. On a production stage the command asks for confirmation; `--yes` confirms it.
+You can also resume a paused run in the Console: open the run under **Observability** → **Workflows** and click **Resume**.
+
+- A resumed run continues on the code and config of the deploy that started it. To run with newer deployed code instead, use [`workflow rerun`](/cli/workflow-rerun).
+- Time spent paused does not count toward the run timeout. Runs started directly on `$LATEST` outside Stacktape cannot be resumed.
+- On a production stage, the command asks for confirmation (`--yes` confirms).
 
 ## Usage
 

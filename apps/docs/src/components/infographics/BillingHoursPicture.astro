@@ -1,0 +1,43 @@
+---
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Sheet from './kit/Sheet.astro';
+import Timeline from './kit/Timeline.astro';
+import type { TimelineRow } from './kit/charts/Timeline';
+
+/*
+ * When compute bills over one weekday, for the four ways to run code that the page compares: a Lambda function only
+ * while requests run, a web service around the clock, a non-production web service with `stackConfig.sleep` only in
+ * its awake hours (with the early wake), and a batch job only while its nightly job runs. A schematic of billing
+ * hours, not measured traffic.
+ *
+ * From `apps/docs/content/managing-costs/optimization-tips.mdx`, `sleeping-stages.mdx` and the compute resource pages.
+ */
+const requests = [8.9, 9.6, 10.3, 11.1, 12.4, 13.2, 14.6, 15.1, 16.4, 17.7, 20.3];
+const day = (spans: TimelineRow['spans']): TimelineRow[] => [{ label: 'Mon', spans }];
+const lambda = day(requests.map((at) => ({ from: at, to: at + 0.12 })));
+const marks = [
+  { at: 0, label: '0:00' },
+  { at: 12, label: '12:00' },
+  { at: 24, label: '24:00' }
+];
+---
+
+<Figure
+  label="Compute billing over one Monday. A Lambda function bills only for the moments requests run. A web service bills all 24 hours. A staging web service with sleep bills only from about 07:50 to 19:05. A batch job bills only while its nightly job runs, here from 02:00 to 03:30."
+>
+  <Grid>
+    <Sheet title="Lambda function" meta="while requests run">
+      <Timeline rows={lambda} scale={24} ticks={marks} />
+    </Sheet>
+    <Sheet title="Web service" meta="every hour">
+      <Timeline rows={day([{ from: 0, to: 24 }])} scale={24} ticks={marks} />
+    </Sheet>
+    <Sheet title="Web service with sleep" meta="awake hours only" tone="on">
+      <Timeline rows={day([{ from: 7.8, to: 19.1 }])} scale={24} ticks={marks} />
+    </Sheet>
+    <Sheet title="Batch job" meta="while the job runs">
+      <Timeline rows={day([{ from: 2, to: 3.5 }])} scale={24} ticks={marks} />
+    </Sheet>
+  </Grid>
+</Figure>

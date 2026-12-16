@@ -23,18 +23,18 @@ type Task = {
 
 /** Union choices used by the properties above. */
 type TaskResource =
-  | "option-1"
-  | "option-2";
+  | object
+  | string;
 ```
 
 ## Property: `Resource`
 
 - Required: yes
-- Type: `option-1 | option-2`
+- Type: `object | string`
 
 Choices:
-- `option-1`
-- `option-2`
+- `object`
+- `string`
 
 ## Property: `Type`
 

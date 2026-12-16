@@ -18,13 +18,21 @@ feature styles with large lazy dependencies may ship a separate stylesheet besid
   meaning under `isometric-diagram` or reproduce the mapping in an application.
 - `command-line` is the one way to show a command to paste into a terminal: a prompt, the program accented, flags muted,
   wrapping between options, and a copy button. `copy-button` holds the copy buttons and the copied/failed feedback it
-  uses. The Console still carries its own `Misc/CommandLine` until it switches to these subpaths.
+  uses. `copy-button/feedback` is the same copied/failed state and changing icon for a copy control an application draws
+  itself. The Console still carries its own `Misc/CommandLine` until it switches to these subpaths.
+- `steps` is the one way to show numbered steps: `Steps` and `Step` for a whole list, `StepMark` for a single numbered
+  mark outside one. A step can be waiting, running, done or failed. The documentation and the init wizard use it; the
+  Console still carries its own `StepNumber` until it switches.
+- `link` with `tone="text"` is a link inside running text: dotted underline, solid on hover. `.stp-ui-text-links` gives
+  every plain `a` inside a container the same look, for text an application does not render link by link.
 - `install-platform` detects the visitor's operating system and CPU architecture so the website and documentation
   preselect the matching installer. It is browser detection only; each application keeps its own install commands.
 - `config-editor` is the editor frame: view navigation, panels, overlays and fullscreen layout. The host supplies the
   panels' content, Monaco behavior and actions.
 - `isometric-diagram` is an independent component that accepts a parsed `StacktapeConfig`. It does not belong to or
-  import ConfigEditor. Keep its entry point lazy in applications.
+  import ConfigEditor. Keep its entry point lazy in applications. `isometric-diagram/resource-solid` draws one resource
+  as the solid of that diagram, and `resource-icon/aws-zone-icon` the icon of a VPC, a subnet or an account; the
+  documentation's static diagrams use both.
 - `monaco-editor` is the small lifecycle-safe base for Monaco models and editor instances. It has no Stacktape language
   services or toolbar.
 - `monaco-yaml` is the Stacktape YAML language setup (schema associations, directive-aware diagnostics and the Monaco

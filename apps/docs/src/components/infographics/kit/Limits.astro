@@ -1,0 +1,19 @@
+---
+import './charts/chart.css';
+import './charts/limits.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import { Limits, type LimitsProps } from './charts/Limits';
+import Framed from './Framed.astro';
+
+/*
+ * The limits a reader plans around, as large numbers: how long, how much, how many. Two to four of them. `set` lights
+ * the gauge up to where the default stands, so the reader sees how much room is left.
+ */
+type Props = LimitsProps & FrameProps;
+
+const { limits, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Limits limits={limits} note={note} />
+</Framed>

@@ -1,7 +1,7 @@
 import { kebabCase } from 'change-case';
 import { Fragment } from 'react';
 import propertyTables from '../../../archive/v3/data/property-tables.json';
-import { tokens } from '@/components/Mdx/api-reference/shared';
+import { RequiredPill, tokens } from '@/components/Mdx/api-reference/shared';
 import { v3Html, type V3PageContext } from './v3-html';
 
 type TypeEntry = { name: string; composite: boolean; exactValue?: string | number; isEnum?: boolean };
@@ -35,7 +35,7 @@ const capitalizeFirstLetter = (html: string) =>
 
 function TypeBadge({ type, href }: { type: TypeEntry; href?: string }) {
   const label = `${type.name}${type.isEnum ? ' ENUM' : ''}${type.exactValue ? ` "${type.exactValue}"` : ''}`;
-  const className = 'inline-block rounded-[4px] px-[6px] py-px font-mono text-[12px] leading-[1.6] break-all';
+  const className = 'inline-block px-[6px] py-px font-mono text-[12px] leading-[1.6] break-all';
   if (href) {
     return (
       <a
@@ -101,7 +101,7 @@ export function V3PropertiesTable({
   return (
     <section
       id={v3TableAnchor(definitionName)}
-      className="mt-[30px] mb-[30px] overflow-hidden rounded-[10px]"
+      className="mt-[30px] mb-[30px] overflow-hidden"
       style={{ background: tokens.surface, boxShadow: tokens.panelShadow }}
     >
       <div
@@ -145,18 +145,7 @@ export function V3PropertiesTable({
                   </code>
                 </span>
               )}
-              {row.required && (
-                <span
-                  className="rounded-[4px] px-[6px] py-px font-semibold uppercase tracking-[0.4px]"
-                  style={{
-                    color: tokens.text,
-                    background: tokens.requiredBg,
-                    border: `1px solid ${tokens.requiredBorder}`
-                  }}
-                >
-                  Required
-                </span>
-              )}
+              {row.required && <RequiredPill />}
               <span
                 aria-hidden="true"
                 className="transition-transform group-open:rotate-180"
@@ -184,7 +173,7 @@ export function V3PropertiesTable({
                 {row.possibleValues.map((value) => (
                   <code
                     key={value}
-                    className="rounded-[4px] px-[5px] py-px font-mono text-[12px]"
+                    className="px-[5px] py-px font-mono text-[12px]"
                     style={{ color: tokens.syntax.string, background: tokens.surfaceSunken }}
                   >
                     {value}
@@ -194,7 +183,7 @@ export function V3PropertiesTable({
             )}
             {row.ld && (
               <div
-                className="mt-[10px] text-[13px] leading-[1.7] [&_p]:my-[6px] [&_ul]:my-[6px] [&_ul]:pl-5 [&_li]:my-[3px] [&_code]:rounded-[3px] [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:font-mono [&_code]:text-[12.5px] [&_pre]:overflow-x-auto [&_pre]:rounded-[6px] [&_pre]:bg-[rgba(0,0,0,0.25)] [&_pre]:p-[10px] [&_pre_code]:bg-transparent [&_a]:text-[rgb(54_190_190)]"
+                className="mt-[10px] text-[13px] leading-[1.7] [&_p]:my-[6px] [&_ul]:my-[6px] [&_ul]:pl-5 [&_li]:my-[3px] [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:font-mono [&_code]:text-[12.5px] [&_pre]:overflow-x-auto [&_pre]: [&_pre]:bg-[rgba(0,0,0,0.25)] [&_pre]:p-[10px] [&_pre_code]:bg-transparent [&_a]:text-[rgb(54_190_190)]"
                 style={{ color: tokens.mutedText }}
                 dangerouslySetInnerHTML={{ __html: v3Html(row.ld, page) }}
               />

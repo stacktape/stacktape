@@ -1,0 +1,30 @@
+---
+import type { TimelineRow } from './kit/charts/Timeline';
+import Timeline from './kit/Timeline.astro';
+import { IDLE_WEEK } from './sleep-week';
+
+/*
+ * An example week of a staging stage that sleeps when unused (`sleep.whenIdle`): it is awake while the team works on it
+ * and for 30 minutes after the last request, asleep the rest of the week, and a request on Saturday wakes it for an hour.
+ */
+const rows: TimelineRow[] = IDLE_WEEK.map(({ day, awake }) => ({
+  label: day,
+  spans: awake.map(([from, to], index) => ({ from, to, text: day === 'Mon' && !index ? 'Awake while in use' : undefined }))
+}));
+rows[5]!.spans[0]!.text = 'A request woke it';
+---
+
+<Timeline
+  label="An example week of the staging stage with sleep when unused: awake on weekdays while the team uses it and for 30 minutes after the last request, asleep the rest of the time, 126 of 168 hours. On Saturday one request wakes it for an hour."
+  title="Asleep 126 of 168 hours in an example week"
+  meta="whenIdle: true"
+  rows={rows}
+  scale={24}
+  ticks={[
+    { at: 0, label: '0:00' },
+    { at: 6, label: '6:00' },
+    { at: 12, label: '12:00' },
+    { at: 18, label: '18:00' },
+    { at: 24, label: '24:00' }
+  ]}
+/>

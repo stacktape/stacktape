@@ -1,0 +1,37 @@
+---
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A project's Git deployments in the Console, with the two rules most projects have. Title, columns and cells are the
+ * page's own (`ui/src/pages/ProjectsPage/GitOps/GitOps.tsx`).
+ */
+type Props = {
+  project?: string;
+};
+
+const { project = 'acme-shop' } = Astro.props;
+---
+
+<Figure
+  label={`The Git deployments of ${project} in the Stacktape Console. A push to main deploys production. A pull request into main deploys pr-<number> previews, with one live now, which are deleted when the pull request closes. Both deploy to the AWS account acme-aws in eu-west-1.`}
+>
+  <ConsoleWindow crumbs={[project, 'Git deployments']} open>
+    <PageHead title="2 Git deployments">
+      <Button text="New Git deployment" kind="primary" />
+    </PageHead>
+    <Panel>
+      <Table
+        columns={[{ label: 'When' }, { label: 'Deploys', width: 'minmax(0, 1.15fr)', phoneWidth: 'minmax(0, 1.4fr)' }, { label: 'Where', wide: true, width: '5.5rem' }, { label: 'Last deploy', wide: true, width: '6.5rem' }]}
+        rows={[
+          ['Push to main', 'production', { text: 'acme-aws', detail: 'eu-west-1' }, { status: { tone: 'ok', text: 'Deployed' } }],
+          ['Pull request into main', { text: 'pr-<number> previews', detail: '1 live · deleted on close' }, { text: 'acme-aws', detail: 'eu-west-1' }, { status: { tone: 'busy', text: 'Deploying' } }]
+        ]}
+      />
+    </Panel>
+  </ConsoleWindow>
+</Figure>

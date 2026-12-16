@@ -8,7 +8,7 @@ import { billFor, dollars, FREE_LIMIT } from './fee';
 
 const DOCS = 'https://docs.stacktape.com';
 const signUp = (placement: MarketingPlacement) => getConsoleUrl({ path: '/sign-up', source: 'website', placement });
-const OPEN_SOURCE_CLI = `${DOCS}/getting-started/open-source-cli`;
+const OPEN_SOURCE_CLI = `${DOCS}/without-an-account/overview`;
 const BOOK_A_CALL = 'https://cal.com/stacktape/30min';
 
 export const HEAD = {
@@ -77,8 +77,8 @@ export const PLANS: Plan[] = [
     note: 'For teams that need data residency',
     lines: [
       'Everything in Flexible',
-      'Single-tenant Console in your AWS account and region',
-      'Up to 24×7 premium support'
+      'Single-tenant Console in your AWS account, by agreement',
+      'Support hours agreed in your contract'
     ],
     action: { label: 'Book a call', href: BOOK_A_CALL }
   }
@@ -128,7 +128,7 @@ export const LIMIT = {
     },
     {
       title: '7 days of grace',
-      line: 'Deploys keep working for 7 days the first time your organization passes the Free limit.',
+      line: 'Deploys keep working for up to 7 days, within the same month, the first time your organization passes the Free limit.',
       deploys: true,
       days: 7
     },

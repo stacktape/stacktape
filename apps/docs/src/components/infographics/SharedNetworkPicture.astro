@@ -1,0 +1,35 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * Where a stage's network is, in one AWS account and region: non-production stages share the VPC `stacktape-network`
+ * (and, when they need NAT, one `t4g.nano` NAT, `stacktape-network-nat`, about $7.70 a month in all), each stage behind
+ * its own security groups; a production stage gets its own VPC.
+ *
+ * From `apps/docs/content/configuration/connecting-resources.mdx` ("Shared network for non-production stages"); the
+ * stage names that decide are listed there.
+ */
+---
+
+<Architecture
+  label="In one AWS account and region, the non-production stages dev, staging and pr-142 share one VPC, stacktape-network, and one NAT, about $7.70 a month in all. Each stage keeps its own security groups, so stages cannot reach each other's databases. The production stage gets its own VPC and its own NAT."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account', note: 'one region' },
+    { id: 'shared', in: 'aws', kind: 'vpc', name: 'stacktape-network', note: 'one VPC for every non-production stage' },
+    { id: 'own', in: 'aws', kind: 'vpc', name: 'VPC of production', note: 'its own' }
+  ]}
+  nodes={[
+    { id: 'dev', in: 'shared', type: 'web-service', name: 'dev', mono: true, detail: 'Own security groups' },
+    { id: 'staging', in: 'shared', type: 'web-service', name: 'staging', mono: true, detail: 'Own security groups' },
+    { id: 'pr', in: 'shared', type: 'web-service', name: 'pr-142', mono: true, detail: 'Own security groups' },
+    { id: 'nat', in: 'shared', type: 'nat-gateway', name: 'One shared NAT', detail: '~$7.70 a month in all', on: true },
+    { id: 'production', in: 'own', type: 'web-service', name: 'production', mono: true, detail: 'Own security groups' },
+    { id: 'ownNat', in: 'own', type: 'nat-gateway', name: 'Its own NAT', detail: 'If it needs one' }
+  ]}
+  links={[
+    { from: 'dev', to: 'nat' },
+    { from: 'staging', to: 'nat' },
+    { from: 'pr', to: 'nat' },
+    { from: 'production', to: 'ownNat', tone: 'quiet' }
+  ]}
+/>

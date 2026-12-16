@@ -4,6 +4,7 @@ import {
   LuBoxes,
   LuBookOpen,
   LuBrainCircuit,
+  LuClipboardCheck,
   LuCloudUpload,
   LuContainer,
   LuCpu,
@@ -23,6 +24,7 @@ import {
   LuServer,
   LuShield,
   LuTerminal,
+  LuUnplug,
   LuWallet,
   LuWorkflow,
   LuWrench,
@@ -57,7 +59,6 @@ type SidebarGroup = {
   path: string;
   title: string;
   icon: SidebarIcon;
-  defaultOpen?: boolean;
   subgroups?: SidebarSubgroup[];
 };
 
@@ -85,17 +86,18 @@ const siteConfig = {
       '/local-development',
       '/using-with-ai',
       '/stacktape-console',
+      '/without-an-account',
+      '/for-ctos',
       '/cli'
     ],
     groups: [
-      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket, defaultOpen: true },
+      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket },
       { order: 2, path: '/configuration', title: 'Configuration', icon: LuFileCog },
       {
         order: 3,
         path: '/resources',
         title: 'Resources',
         icon: LuBoxes,
-        defaultOpen: true,
         subgroups: [
           { path: '/resources/compute', icon: LuCpu },
           { path: '/resources/frontend', icon: LuMonitor },
@@ -128,20 +130,17 @@ const siteConfig = {
       { order: 10, path: '/local-development', title: 'Local Development', icon: LuLaptop },
       { order: 11, path: '/using-with-ai', title: 'Using with AI', icon: LuBot },
       { order: 12, path: '/stacktape-console', title: 'Stacktape Console', icon: LuLayoutDashboard },
-      { order: 13, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
-    ] satisfies SidebarGroup[],
-    /**
-     * Virtual subgroup paths that default to expanded when a user first lands on the docs site.
-     * Top-level groups use `defaultOpen` on their group entry above.
-     */
-    defaultOpenPaths: ['/resources/compute']
+      { order: 13, path: '/without-an-account', title: 'Without a Stacktape account', icon: LuUnplug },
+      { order: 14, path: '/for-ctos', title: 'For CTOs', icon: LuClipboardCheck },
+      { order: 15, path: '/cli', title: 'CLI Reference', icon: LuTerminal }
+    ] satisfies SidebarGroup[]
   },
   /** Sidebar of the frozen v3 archive: v3's own groups, in v3's order. */
   v3Sidebar: {
     basePath: '/v3',
     forcedNavOrder: ['/getting-started', '/cli', '/compute-resources', '/database-resources', '/configuration'],
     groups: [
-      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket, defaultOpen: true },
+      { order: 1, path: '/getting-started', title: 'Getting Started', icon: LuRocket },
       { order: 3, path: '/cli', title: 'CLI', icon: LuTerminal },
       { order: 6, path: '/compute-resources', title: 'Compute resources', icon: LuCpu },
       { order: 7, path: '/database-resources', title: 'Database resources', icon: LuDatabase },

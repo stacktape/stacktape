@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Tabs as SharedTabs } from '@stacktape/ui-react/tabs';
 import { useEffect, useId, useRef, useState } from 'react';
 
+const NO_LABELS: string[] = [];
+
 function getTabPanels(root: HTMLDivElement): HTMLElement[] {
   // Astro preserves slotted children inside an `<astro-slot>` element when the React island hydrates.
   // Direct React consumers do not have that wrapper, so support both shapes without searching into
@@ -23,18 +25,19 @@ export function Tab({ label, children }: { label: string; children?: ReactNode }
   );
 }
 
-export function Tabs({ children }: { children?: ReactNode }) {
+/** `labels` comes from the server (mdx-islands/Tabs.astro), so the tab strip is in the first paint. */
+export function Tabs({ children, labels: serverLabels = NO_LABELS }: { children?: ReactNode; labels?: string[] }) {
   const generatedId = useId();
   const tabsId = `docs-tabs-${generatedId}`;
   const ref = useRef<HTMLDivElement>(null);
-  const [labels, setLabels] = useState<string[]>([]);
+  const [labels, setLabels] = useState<string[]>(serverLabels);
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current || serverLabels.length > 0) return;
     const panels = getTabPanels(ref.current);
     setLabels(panels.map((panel) => panel.dataset.tabLabel || ''));
-  }, []);
+  }, [serverLabels]);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -47,22 +50,27 @@ export function Tabs({ children }: { children?: ReactNode }) {
     });
   }, [activeIndex, labels, tabsId]);
 
+  // One panel with its tabs as the top edge, as a code example with tabs has them.
   return (
-    <div className="mt-[20px] mr-0 mb-[24px] ml-0">
+    <div className="stp-doc-tabs-group">
       {labels.length > 0 && (
-        <SharedTabs
-          appearance="underline"
-          ariaLabel="Documentation section"
-          className="stp-doc-tabs"
-          id={tabsId}
-          onValueChange={setActiveIndex}
-          size="small"
-          tabs={labels.map((label, index) => ({ label, value: index, panelId: `${tabsId}-panel-${index}` }))}
-          value={activeIndex}
-          width="fit"
-        />
+        <div className="stp-doc-tabs">
+          <SharedTabs
+            appearance="segmented"
+            ariaLabel="Documentation section"
+            className="brand-tabs"
+            id={tabsId}
+            onValueChange={setActiveIndex}
+            size="small"
+            tabs={labels.map((label, index) => ({ label, value: index, panelId: `${tabsId}-panel-${index}` }))}
+            value={activeIndex}
+            width="fit"
+          />
+        </div>
       )}
-      <div ref={ref}>{children}</div>
+      <div ref={ref} className="stp-doc-tabs-panels">
+        {children}
+      </div>
     </div>
   );
 }

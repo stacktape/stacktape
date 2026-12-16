@@ -1,0 +1,37 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * One config deployed as three stages: each `(project, stage)` pair is its own CloudFormation stack `{project}-{stage}`
+ * with its own resources, and production goes to another connected AWS account with `--aws-account`. From
+ * `getting-started/how-stacktape-works.mdx` ("Projects, stages, and stacks").
+ */
+---
+
+<Architecture
+  label="One stacktape.ts deploys three stacks. In the AWS account acme-dev: my-app-dev and my-app-pr-42, each with its own web service api and database mainDb. In the AWS account acme-prod: my-app-production, with two copies of api and its own mainDb."
+  zones={[
+    { id: 'dev', kind: 'account', name: 'acme-dev', note: 'AWS account' },
+    { id: 'prod', kind: 'account', name: 'acme-prod', note: 'AWS account' },
+    { id: 's-dev', in: 'dev', kind: 'place', name: 'my-app-dev' },
+    { id: 's-pr', in: 'dev', kind: 'place', name: 'my-app-pr-42' },
+    { id: 's-prod', in: 'prod', kind: 'place', name: 'my-app-production' }
+  ]}
+  nodes={[
+    { id: 'config', type: 'code', name: 'stacktape.ts', mono: true, detail: 'One config' },
+    { id: 'api1', in: 's-dev', type: 'web-service', name: 'api', mono: true },
+    { id: 'db1', in: 's-dev', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'api2', in: 's-pr', type: 'web-service', name: 'api', mono: true },
+    { id: 'db2', in: 's-pr', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'api3', in: 's-prod', type: 'web-service', name: 'api', mono: true, copies: 2, on: true },
+    { id: 'db3', in: 's-prod', type: 'relational-database', name: 'mainDb', mono: true }
+  ]}
+  links={[
+    { from: 'config', to: 'api1', label: '--stage dev' },
+    { from: 'config', to: 'api2', label: '--stage pr-42' },
+    { from: 'config', to: 'api3', label: '--stage production' },
+    { from: 'api1', to: 'db1', tone: 'quiet' },
+    { from: 'api2', to: 'db2', tone: 'quiet' },
+    { from: 'api3', to: 'db3', tone: 'quiet' }
+  ]}
+/>

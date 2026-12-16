@@ -1,34 +1,31 @@
 ---
 title: 'TanStack Start'
-order: 44
+order: 304
 seoTitle: 'Deploy TanStack Start on AWS | Stacktape Docs'
-seoDescription: 'Deploy TanStack Start apps on AWS with Stacktape. SSR on Lambda via Nitro, S3 static assets, CloudFront CDN, custom domains, WAF protection, and VPC database connectivity.'
+seoDescription: 'Deploy TanStack Start apps on AWS with Stacktape: SSR on Lambda via Nitro, S3 static assets, CloudFront CDN, custom domains, and WAF protection.'
 ---
 
 # TanStack Start
 
-A Stacktape TanStack Start resource deploys a TanStack Start SSR app on AWS Lambda via the Nitro aws-lambda preset, stores static assets on S3, and serves everything through CloudFront. Stacktape handles the build output, CDN routing, custom domains, and Lambda infrastructure so you focus on building your TanStack Start application.
+`tanstack-web` builds a TanStack Start app with the Nitro `aws-lambda` preset and deploys AWS Lambda for SSR and server functions, S3 for static assets, and a CloudFront CDN.
+
+<SsrWebPicture framework="tanstack" />
 
 ## When to use
 
-The TanStack Start resource is the right choice when your frontend is a TanStack Start app that needs server rendering. The resource is designed around the TanStack Start build output: point `appDirectory` at the app's directory, and Stacktape wires the SSR function, static asset bucket, and CDN.
-
-Common use cases:
-
-- **Server-rendered TanStack Start apps** — dashboards, portals, and content sites that need SSR through Nitro
-- **TanStack Start in a monorepo** — set `appDirectory` to the TanStack Start workspace rather than the repository root
-- **SSR apps that need CDN, custom domains, or WAF protection** — configure all three on a single resource
+- **Server-rendered TanStack Start apps**: SSR routes and server functions on AWS Lambda.
+- **Monorepos**: point `appDirectory` at the TanStack Start workspace.
 
 ## When NOT to use
 
-- **Pure static websites** — use [static hosting](/resources/frontend/static-hosting) when your app is exported as static files and does not need SSR. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost.
-- **Containerized custom servers** — use a [web service](/resources/compute/web-service) when you want to run a custom Node server or another HTTP process in a container with full control over the runtime.
-- **General backend APIs** — use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service) for standalone APIs that are not part of a TanStack Start app.
-- **Other frameworks** — [Next.js](/resources/frontend/nextjs), [Nuxt](/resources/frontend/nuxt), [Astro](/resources/frontend/astro), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), and [Remix](/resources/frontend/remix) each have a dedicated Stacktape resource tuned for their build output and runtime behavior. Use the matching resource.
+- **Static-only sites**: use [static hosting](/resources/frontend/static-hosting).
+- **Custom long-lived servers**: use a [web service](/resources/compute/web-service).
+- **Standalone backend APIs**: use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service).
+- **Other frameworks**: use [Next.js](/resources/frontend/nextjs), [Nuxt](/resources/frontend/nuxt), [Astro](/resources/frontend/astro), [SvelteKit](/resources/frontend/sveltekit), [SolidStart](/resources/frontend/solidstart), or [Remix](/resources/frontend/remix).
 
 ## Basic example
 
-The smallest useful TanStack Start config points Stacktape at the TanStack Start app's directory. In a single-app repository that directory is usually the repository root (the default `"."`); in a monorepo it is the package or workspace directory.
+`appDirectory` defaults to `.` and should point to the directory containing `package.json` and the Vite config:
 
 <CodeBlock
   intellisense
@@ -45,7 +42,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 // [!code focus-end]`
@@ -53,11 +52,11 @@ export default defineConfig(() => {
   ]}
 />
 
-Stacktape runs `vite build` by default (`vinxi build` for older apps that still have an `app.config.ts`), deploys the server output as a Lambda function, uploads static assets to S3, and routes traffic through CloudFront.
+Stacktape runs `vite build` with `NITRO_PRESET=aws-lambda` by default (`vinxi build` for older apps with an `app.config.*` file).
 
 ## Build and dev
 
-The `buildCommand` property overrides the default `vite build` command. Use it when your TanStack Start app needs a workspace-aware command such as `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when the normal build works from `appDirectory` — fewer custom commands make CI and local behavior easier to reason about.
+Override the default build with `buildCommand` and the default [`stacktape dev`](/cli/dev) command (`vite dev`, or `vinxi dev` for older Vinxi apps) with `dev.command`:
 
 <CodeBlock
   intellisense
@@ -74,20 +73,20 @@ export default defineConfig(() => {
     buildCommand: 'pnpm --filter web build'
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
   ]}
 />
 
-The `dev` property configures the local development server used by [`stacktape dev`](/cli/dev). It defaults to `vite dev`. Override it when your repository needs a different local dev command — it does not affect the deployed build. See the [API Reference](#api-reference) for `dev` configuration options.
-
 ## Server Lambda
 
-The TanStack Start SSR function runs on AWS Lambda. The `serverLambda` property customizes memory, timeout, VPC connectivity, and logging for that function. Most apps work well with the defaults — tune these settings when you observe slow renders, cold start issues, or need VPC connectivity.
-
-The SSR function inherits memory, CPU allocation, timeout behavior, and VPC connectivity from [Lambda functions](/resources/compute/lambda-function); see that page for the underlying constraints and defaults.
+Defaults for `serverLambda`: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention.
 
 <CodeBlock
   intellisense
@@ -110,28 +109,26 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
   ]}
 />
 
-Increase `memory` when SSR is CPU-bound or the app initializes large dependencies — for example, apps that render charts or process large data sets during SSR benefit from `2048` MB or higher. Increasing memory also reduces cold start duration because AWS Lambda allocates CPU proportionally. Keep the default when pages render quickly and memory pressure is low.
-
-The `timeout` of `25` seconds in the example leaves margin below the CDN origin response timeout. Setting the Lambda timeout below this ceiling avoids CDN-layer 504 errors when SSR renders run long — the Lambda returns its own timeout error instead. Raise or lower the value based on your SSR response times; see [Lambda functions](/resources/compute/lambda-function) for the full timeout constraints.
-
-The `serverLambda.logging` sub-property controls CloudWatch log behavior. Lower `retentionDays` to reduce storage costs in development stages, or raise it for production audit requirements. Set `logging.disabled` to `true` to turn off CloudWatch logging entirely — only do this if you forward logs elsewhere.
-
-View logs with [`stacktape logs`](/cli/logs) or in the [Stacktape Console](/stacktape-console/console-overview).
+View SSR logs in the Console on the resource's **Logs** tab (or **Observability → Logs**), or run [`stacktape logs`](/cli/logs). Configure retention, [log forwarding](/observability/log-forwarding), or `disabled: true` under `serverLambda.logging`.
 
 ### VPC connectivity
 
-Set `serverLambda.joinDefaultVpc` to `true` when the SSR function must access VPC-protected resources such as [relational databases](/resources/databases/relational-database) or [Redis caches](/resources/databases/redis). The SSR function loses direct internet access when placed in a VPC, so plan accordingly if server code also calls external APIs. The database connection example in [Connecting resources](#connecting-resources) demonstrates this pattern.
+Set `serverLambda.joinDefaultVpc: true` when connecting to [Redis](/resources/databases/redis) or databases in `vpc` / `scoping-workloads-in-vpc` mode. Joining the VPC removes direct internet access, so enable `stackConfig.nat` if server code also calls external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
 ## Connecting resources
 
-The `connectTo` property gives the TanStack Start SSR function access to other Stacktape resources. Stacktape grants IAM permissions for supported resources, opens security group access for databases and Redis, and injects documented connection details as environment variables following the `STP_[RESOURCE_NAME]_[PARAM]` pattern. For the full list of injected variables by resource type, see [connecting resources](/configuration/connecting-resources).
+Add Stacktape resources to `connectTo` to grant IAM permissions, open security groups where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function (see [connecting resources](/configuration/connecting-resources)). Use `iamRoleStatements` for AWS permissions outside `connectTo`.
 
 <CodeBlock
   intellisense
@@ -139,13 +136,19 @@ The `connectTo` property gives the TanStack Start SSR function access to other S
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, TanStackWeb, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+      code: `import {
+  defineConfig,
+  TanStackWeb,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  $Secret
+} from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const mainDatabase = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('database', 'password')"
+      masterUserPassword: $Secret('database', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -155,26 +158,27 @@ export default defineConfig(() => {
 
   const web = new TanStackWeb({
     appDirectory: './apps/web',
-    connectTo: ['mainDatabase'],
+    connectTo: [mainDatabase],
     serverLambda: {
       joinDefaultVpc: true
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
   ]}
 />
 
-In the example above, a database named `mainDatabase` produces environment variables like `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, and `STP_MAIN_DATABASE_PORT` on the SSR function. The `serverLambda.joinDefaultVpc` setting is required because relational databases are VPC-protected resources. The `instanceSize: 'db.t4g.micro'` value controls the compute and memory capacity of the database instance — it is a tunable value, not a required literal. See [relational databases](/resources/databases/relational-database) for available instance sizes and guidance on choosing one.
-
-Use `iamRoleStatements` for AWS permissions not covered by the `connectTo` model — for example, calling AWS Bedrock or Rekognition from server functions.
-
 ## Environment variables
 
-The `environment` property sets explicit environment variables on the SSR function. Use these for application configuration, feature flags, public service URLs needed by server code, and values from [directives](/configuration/directives) such as `$ResourceParam()` or `$Secret()`.
+Use `environment` for explicit SSR runtime values, [resource parameters](/configuration/referenceable-parameters) such as `mainDatabase.host`, and [`$Secret()`](/configuration/secrets) (create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set)):
 
 <CodeBlock
   intellisense
@@ -182,27 +186,33 @@ The `environment` property sets explicit environment variables on the SSR functi
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, TanStackWeb } from 'stacktape';
+      code: `import { defineConfig, TanStackWeb, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const web = new TanStackWeb({
     appDirectory: './apps/web',
-    environment: { APP_ENV: 'production', API_KEY: "$Secret('api', 'key')" }
+    environment: { APP_ENV: 'production', API_KEY: $Secret('api', 'key') }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
   ]}
 />
 
-Prefer `connectTo` for Stacktape-managed resources because it handles both environment variables and IAM permissions automatically. Use explicit `environment` entries for values that are not resource connections. For sensitive values, use the [`$Secret()` directive](/configuration/secrets) instead of hard-coding credentials in config.
-
 ## CDN and static assets
 
-Stacktape uploads static assets to S3 and serves the entire app through CloudFront. The `fileOptions` property sets custom HTTP headers (such as `Cache-Control`) for uploaded files matching a glob pattern. A separate `cdn` property is available for configuring cache behavior on SSR routes; see the [API Reference](#api-reference) for its options.
+By default, `assets/**` (`_build/**` on older Vinxi apps) gets `Cache-Control: public,max-age=31536000,immutable`, other static files get `public,max-age=0,s-maxage=31536000,must-revalidate`, and SSR routes use `defaultTTL: 0`. Stacktape invalidates CloudFront after every deploy unless `cdn.disableInvalidationAfterDeploy: true`.
+
+To clear cached files manually, open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**).
+
+Use `fileOptions` to add headers to matching static files (Stacktape applies its `Cache-Control` rules last) and `cdn` for SSR caching or security headers:
 
 <CodeBlock
   intellisense
@@ -224,22 +234,23 @@ export default defineConfig(() => {
     ]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
   ]}
 />
 
-The `fileOptions` example sets a one-year immutable cache header on hashed static assets — the right default for fingerprinted build output. Each `fileOptions` entry has an `includePattern` glob and optional `headers` as key-value pairs.
-
-Leave `fileOptions` unset initially — TanStack Start and Stacktape already route static assets and SSR responses correctly. Add custom headers when you need explicit caching for fingerprinted assets. Configure `cdn` when SSR content changes infrequently enough to benefit from deliberate edge caching.
-
 ## Custom domains and firewall
 
-The `customDomains` property attaches branded domain names to the app's CloudFront distribution. When the domain has a Route 53 hosted zone in your AWS account and the registrar's nameservers point to it, Stacktape creates the DNS record and uses the `us-east-1` certificate that `stacktape domain add` requested. Set `customCertificateArn` to use your own ACM certificate when you have specific requirements (such as EV or OV certificates). Set `disableDnsRecordCreation` to `true` if you manage DNS records through an external provider like Cloudflare.
+`customDomains` attaches hostnames to CloudFront (omit `https://`), and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) with `scope: 'cdn'`. CloudFront requires an issued ACM certificate in `us-east-1`.
 
-The `useFirewall` property references a [`web-app-firewall`](/resources/security/web-application-firewall) resource whose `scope` must be `cdn`. This protects the CloudFront distribution path for the TanStack Start app.
+1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
+2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
 <CodeBlock
   intellisense
@@ -258,52 +269,35 @@ export default defineConfig(() => {
   const web = new TanStackWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 // [!code focus-end]`
     }
   ]}
 />
 
-Use `customDomains` for production and shared staging apps where users need a stable branded URL. Skip it for throwaway review or development stages where the default CloudFront URL is sufficient.
+## Request routing and security
 
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
-
-Enable `useFirewall` when the public TanStack Start app needs CDN-level WAF protection — for example, a customer-facing portal exposed to the internet. Skip it for internal prototypes or early development stages where WAF rules add configuration work before there is a clear threat model. Load-balancer-scoped firewalls are a separate attachment path used by [compute resources](/resources/compute/web-service).
+- **Static files**: prerendered pages, `public/`, and `assets/` files serve from S3 via CloudFront (`/about` resolves to `about/index.html` or `about.html`) without invoking Lambda. Where a server route shares a directory with static files, CloudFront checks S3 first and falls back to Lambda. Non-`GET`/`HEAD` requests always hit Lambda, and on paths with custom cache policies only files come from S3.
+- **Origin lock**: CloudFront sends a per-stack secret header that Lambda verifies; direct hits to the function URL return `403`.
+- **Security headers and TLS**: set `cdn.securityHeaders: true` for the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) or `cdn.responseHeadersPolicyId` for a custom policy. Custom domains enforce TLS 1.2+ (`TLSv1.2_2021`).
+- **Runtime and concurrency**: configure `serverLambda.runtime` (default `nodejs24.x`) and `serverLambda.reservedConcurrency`.
 
 ## FAQ
 
-### What does Stacktape create for a TanStack Start app?
-
-A Stacktape TanStack Start resource uses CloudFront CDN to serve the app. Its documented nested resources are an SSR Lambda function (using the Nitro aws-lambda preset) and an S3 bucket for static assets. You configure the TanStack Start resource, and Stacktape manages the underlying infrastructure. See [resources overview](/configuration/resources) for how Stacktape resources map to AWS.
-
-### Where should `appDirectory` point?
-
-Set `appDirectory` to the TanStack Start app's directory. The default is `"."` (the repository root). In a monorepo, point it to the TanStack Start workspace — for example, `./apps/web` or `./packages/frontend`. Stacktape runs `vite build` from this directory unless you override `buildCommand`.
-
-### How do I connect a database to a TanStack Start app?
-
-Use `connectTo` to reference the database resource by name, and also set `serverLambda.joinDefaultVpc` to `true` — without it the SSR Lambda cannot reach VPC-protected resources like relational databases or Redis, and connections time out. `connectTo` injects connection details as environment variables automatically, for example `STP_MY_DB_CONNECTION_STRING` for a resource named `myDb`. Note the SSR function loses direct internet access once it joins the VPC, so plan accordingly if server code also calls external APIs. See [connecting resources](/configuration/connecting-resources) for the full list of injected variables per resource type.
-
-### How much does hosting TanStack Start on Lambda and CloudFront cost?
-
-AWS bills the underlying services separately: Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront data transfer and requests for CDN traffic. Both Lambda and CloudFront include free tiers that cover light workloads. Use [cost dashboards](/managing-costs/dashboards) after deployment to inspect real spend.
-
-### How do Lambda cold starts affect TanStack Start SSR?
-
-The SSR function runs on AWS Lambda, so the first request after a period of inactivity incurs a cold start. Cold start duration depends on bundle size and memory allocation. Increasing `serverLambda.memory` reduces initialization time because AWS Lambda allocates CPU proportionally. CloudFront caching also reduces cold start frequency by serving cached SSR responses from the edge instead of invoking the Lambda. See [Lambda functions](/resources/compute/lambda-function) for more on cold start behavior.
-
 ### How do I prerender pages?
 
-Prerender with Nitro's `prerender` option. TanStack Start's own `prerender` option fails with the AWS Lambda build
-preset that Stacktape sets (`Failed to fetch /`).
+Prerender with Nitro's `prerender` option; TanStack Start's own `prerender` option fails under the AWS Lambda preset (`Failed to fetch /`).
 
-```ts title="vite.config.ts"
+```ts title="vite.config.ts" configExample="fragment"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
@@ -314,24 +308,17 @@ export default defineConfig({
 });
 ```
 
+### How do I connect a database to a TanStack Start app?
+
+Add the [database](/resources/databases/relational-database) to `connectTo` so Stacktape injects `STP_<RESOURCE_NAME>_CONNECTION_STRING` and related variables. For `vpc` / `scoping-workloads-in-vpc` databases or [Redis](/resources/databases/redis), also set `serverLambda.joinDefaultVpc: true` (and `stackConfig.nat` if server code calls external APIs).
+
+### How do Lambda cold starts affect TanStack Start SSR?
+
+The first request after an idle period can hit a cold start whose duration scales with bundle size and memory. Raising `serverLambda.memory` allocates more CPU for initialization, and caching public routes via `cdn.pathCachingOverrides` serves them from CloudFront without invoking Lambda.
+
 ### When should I use static hosting instead of TanStack Start?
 
-Use [static hosting](/resources/frontend/static-hosting) when the site can be fully built into static files at deploy time and does not need runtime server rendering or server functions. Static hosting has fewer moving parts, no Lambda cold starts, and lower cost. Use the TanStack Start resource when server-rendered pages, server functions, or runtime data loading are part of the product.
-
-## Request routing and security
-
-- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
-  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
-  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
-  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
-- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
-  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
-  be configured.
-- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
-  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
-  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
-- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
-  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+Use [static hosting](/resources/frontend/static-hosting) when your site exports static files and needs no SSR or server functions. Track deployed AWS spend under **Costs → AWS spend** (see [cost dashboards](/managing-costs/dashboards)).
 
 ## API Reference
 

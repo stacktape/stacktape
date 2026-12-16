@@ -19,18 +19,6 @@ const walk = async (directory: string): Promise<string[]> => {
   return files.flat().toSorted();
 };
 
-// Astro serializes island strings as [0, string]. Read only code/lang pairs; never evaluate authored JavaScript.
-const codeTabs = (props: unknown): Array<{ lang: string; code: string }> => {
-  if (!props || typeof props !== 'object') return [];
-  if (Array.isArray(props)) return props.flatMap(codeTabs);
-  const record = props as Record<string, unknown>;
-  const code = Array.isArray(record.code) && record.code[0] === 0 ? record.code[1] : undefined;
-  const lang = Array.isArray(record.lang) && record.lang[0] === 0 ? record.lang[1] : undefined;
-  return typeof code === 'string' && typeof lang === 'string'
-    ? [{ lang, code }]
-    : Object.values(record).flatMap(codeTabs);
-};
-
 const samples = new Map<string, { code: string; label: string }>();
 const checkedPages = new Set<string>();
 // Sequential reads keep the built corpus bounded without retaining every page in memory.
@@ -38,33 +26,27 @@ const checkedPages = new Set<string>();
 for (const file of (await walk(output)).filter((path) => path.endsWith('.html'))) {
   const html = await readFile(file, 'utf8');
   let sample = 0;
-  for (const island of html.matchAll(/<astro-island\b[^>]*>/g)) {
-    if (!/component-url="[^"]*DocsCodeBlock\./.test(island[0])) continue;
-    const rawProps = island[0].match(/\bprops="([^"]*)"/)?.[1];
-    assert(rawProps, `${file}: CodeBlock island has no serialized props`);
-    const props = JSON.parse(decode(rawProps)) as Record<string, unknown>;
-    const exampleKind = Array.isArray(props.configExample) ? props.configExample[1] : undefined;
+  // Validate exactly the full source readers copy, including hidden lines and inactive tabs.
+  for (const [panel] of html.matchAll(/<div\b[^>]*\bdata-language="[^"]+"[^>]*>/g)) {
+    const exampleKind = panel.match(/\bdata-config-example="([^"]*)"/)?.[1];
     assert(
       exampleKind === undefined || exampleKind === 'complete' || exampleKind === 'fragment',
       `${file}: invalid configExample metadata`
     );
-    // IntelliSense blocks are authored config examples unless explicitly marked as contextual fragments.
-    // Decide from metadata before reading code: broken imports, exports or factory names must still be compiled.
-    const isCompleteConfig =
-      exampleKind === 'complete' ||
-      (exampleKind !== 'fragment' && Array.isArray(props.intellisense) && props.intellisense[1] === true);
-    if (!isCompleteConfig) continue;
-    for (const { lang, code } of codeTabs(props)) {
-      if (!/^(?:ts|typescript)$/.test(lang)) continue;
-      sample += 1;
-      const page = relative(output, file).replace(/\\/g, '/');
-      checkedPages.add(page);
-      // TypeScript asks its host for files with `/` separators on every host; the virtual samples are keyed the same way.
-      samples.set(join(appRoot, 'scripts', '__config_samples__', `sample${samples.size}.ts`).replace(/\\/g, '/'), {
-        code,
-        label: `${page} complete config ${sample}`
-      });
-    }
+    if (!panel.includes('data-language="typescript"')) continue;
+    if (exampleKind === 'fragment' || (exampleKind !== 'complete' && !panel.includes('data-intellisense="true"')))
+      continue;
+    const raw = panel.match(/\bdata-code="([^"]*)"/)?.[1];
+    assert(raw, `${file}: missing complete config source`);
+    const code = decode(raw);
+    sample += 1;
+    const page = relative(output, file).replace(/\\/g, '/');
+    checkedPages.add(page);
+    // TypeScript asks its host for files with `/` separators on every host; the virtual samples are keyed the same way.
+    samples.set(join(appRoot, 'scripts', '__config_samples__', `sample${samples.size}.ts`).replace(/\\/g, '/'), {
+      code,
+      label: `${page} complete config ${sample}`
+    });
   }
 }
 /* eslint-enable no-await-in-loop */

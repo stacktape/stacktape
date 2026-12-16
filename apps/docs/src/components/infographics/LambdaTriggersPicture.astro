@@ -1,0 +1,31 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * What invokes a Lambda function, what it reaches and where failures go (`content/resources/compute/lambda-function.mdx`):
+ * four of the 14 trigger types of `events`, `connectTo` (permissions and `STP_*` variables, "Connecting to resources")
+ * and `destinations.onFailure`, which only asynchronous invocations use ("Destinations").
+ */
+---
+
+<Architecture
+  label="Triggers in events invoke the function processor: requests to an HTTP API, a schedule, new files in an S3 bucket and messages in an SQS queue, and ten more types. connectTo gives the function access to the database mainDb, and destinations sends failed asynchronous calls to another queue."
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'http', in: 'aws', type: 'http-api-gateway', name: 'HTTP API', detail: 'A request' },
+    { id: 'cron', in: 'aws', type: 'schedule', name: 'Schedule', detail: 'A time or an interval' },
+    { id: 'files', in: 'aws', type: 'bucket', name: 'S3 bucket', detail: 'A new file' },
+    { id: 'queue', in: 'aws', type: 'sqs-queue', name: 'SQS queue', detail: 'A batch of messages' },
+    { id: 'fn', in: 'aws', type: 'function', name: 'processor', mono: true, detail: 'One instance per\nrequest in flight', on: true },
+    { id: 'db', in: 'aws', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Permissions, port\nand STP_* variables' },
+    { id: 'failed', in: 'aws', type: 'sqs-queue', name: 'failedEvents', mono: true, detail: 'Async calls that failed' }
+  ]}
+  links={[
+    { from: 'http', to: 'fn' },
+    { from: 'cron', to: 'fn' },
+    { from: 'files', to: 'fn' },
+    { from: 'queue', to: 'fn' },
+    { from: 'fn', to: 'db', label: 'connectTo' },
+    { from: 'fn', to: 'failed', label: 'onFailure', tone: 'bad', dashed: true }
+  ]}
+/>

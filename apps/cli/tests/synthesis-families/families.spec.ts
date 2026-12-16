@@ -2080,7 +2080,7 @@ describe('Redis family', () => {
     expect(message).toContain('`nixpacks` is a Stacktape v3 packaging type: use `buildpack`');
     expect(message).toContain('Rename it to `notificationChannels`');
     expect(message).toContain('`budgetControl` is a Stacktape v3 property. Delete it');
-    expect(message).toContain('https://docs.stacktape.com/getting-started/upgrading-from-v3/');
+    expect(message).toContain('https://docs.stacktape.com/deployment-and-lifecycle/upgrading-from-v3/');
   });
 
   test('a database that still sets the removed `autoResize` fails validation and points to `database resize`', async () => {

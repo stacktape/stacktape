@@ -11,7 +11,7 @@ will cost and deploys it with your own AWS credentials. You get one config file 
 Stacktape account is needed to deploy.
 
 [Website](https://stacktape.com) · [Docs](https://docs.stacktape.com) ·
-[Upgrading from v3](https://docs.stacktape.com/getting-started/upgrading-from-v3/) ·
+[Upgrading from v3](https://docs.stacktape.com/deployment-and-lifecycle/upgrading-from-v3/) ·
 [GitHub](https://github.com/stacktape/stacktape)
 
 ## Get started
@@ -23,7 +23,8 @@ npx stacktape init
 ```
 
 It opens a wizard in your browser. You review the proposed resources and their estimated monthly AWS cost, then deploy.
-Prefer a native install? See the [installers](https://docs.stacktape.com/getting-started/) for macOS, Linux and Windows.
+Prefer a native install? See the
+[installers](https://docs.stacktape.com/getting-started/quickstart/#run-init-in-your-app) for macOS, Linux and Windows.
 
 To add Stacktape to a project and use its config types:
 
@@ -98,8 +99,8 @@ See [pricing](https://stacktape.com/pricing).
 ## Upgrading from v3
 
 Stacktape 4 makes some breaking changes to the config and the CLI. Follow the
-[upgrade guide](https://docs.stacktape.com/getting-started/upgrading-from-v3/) before upgrading a project, and install
-the same version of the CLI and this package.
+[upgrade guide](https://docs.stacktape.com/deployment-and-lifecycle/upgrading-from-v3/) before upgrading a project, and
+install the same version of the CLI and this package.
 
 ## Help
 

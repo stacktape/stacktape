@@ -1,0 +1,118 @@
+---
+import Figure from './kit/Figure.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * One EventBridge cron expression read field by field: `cron(0 18 ? * MON-FRI *)` fires on weekdays at 18:00 UTC.
+ * Six fields, the sixth the year, all in UTC; one of the two day fields must be `?`.
+ *
+ * Fields, ranges and the `?` rule: "Cron expressions" in `content/resources/triggers/schedule-triggers.mdx`, which
+ * lists this expression as "Weekdays at 6:00 PM UTC" (the cron format of the EventBridge rule Stacktape creates).
+ *
+ * The kit has no part for a row of labelled fields, so the picture lays its six cells out itself: six across, three on
+ * a phone. `?` is the field the picture is about.
+ */
+---
+
+<Figure
+  label="The cron expression cron(0 18 ? * MON-FRI *) read field by field: minute 0, hour 18 UTC, day of month ? (no value, the day of week decides), every month, Monday to Friday, every year. It fires on weekdays at 6:00 PM UTC."
+>
+  <Sheet title="cron(0 18 ? * MON-FRI *)" mono meta="Weekdays at 6:00 PM UTC">
+    <ol class="cron__fields">
+      <li class="cron__field">
+        <code>0</code>
+        <b>Minutes</b>
+        <span>at minute 0</span>
+      </li>
+      <li class="cron__field">
+        <code>18</code>
+        <b>Hours</b>
+        <span>18:00 UTC</span>
+      </li>
+      <li class="cron__field cron__field--on">
+        <code>?</code>
+        <b>Day of month</b>
+        <span>no value: the day of week decides</span>
+      </li>
+      <li class="cron__field">
+        <code>*</code>
+        <b>Month</b>
+        <span>every month</span>
+      </li>
+      <li class="cron__field">
+        <code>MON-FRI</code>
+        <b>Day of week</b>
+        <span>Monday to Friday</span>
+      </li>
+      <li class="cron__field">
+        <code>*</code>
+        <b>Year</b>
+        <span>every year</span>
+      </li>
+    </ol>
+  </Sheet>
+</Figure>
+
+<style>
+.cron__fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem;
+  list-style: none;
+}
+
+.cron__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.625rem 0.5rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-inset);
+  line-height: 1.35;
+}
+
+.cron__field::before,
+.cron__field::marker {
+  content: none;
+}
+
+.cron__field--on {
+  border-color: var(--ig-teal-line);
+  background: var(--ig-teal-ground);
+}
+
+.cron__field code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.cron__field--on code {
+  color: var(--ig-teal);
+}
+
+.cron__field b {
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.cron__field span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+@container ig (max-width: 34rem) {
+  .cron__fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+</style>

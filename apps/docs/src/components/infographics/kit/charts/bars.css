@@ -1,0 +1,208 @@
+.bars {
+  --bars-name: 9.5rem;
+
+  display: grid;
+  gap: 0.875rem;
+  min-inline-size: 0;
+}
+
+/* Inside a sheet, a window or a split the chart brings its own padding. */
+:is(.ig-sheet, .cs-panel__body:not(.cs-panel__body--padded)) .bars {
+  padding: 0.875rem 0.75rem;
+}
+
+.bars__plot {
+  display: grid;
+  position: relative;
+  gap: 1.25rem;
+}
+
+.bars__plot:has(.bars__axis) {
+  padding-block-end: 1.5rem;
+}
+
+.bars__group {
+  display: grid;
+  position: relative;
+  gap: 0.5rem;
+}
+
+.bars__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.625rem;
+  justify-self: start;
+  margin: 0;
+  /* Covers the grid lines that run behind every group. */
+  padding-inline-end: 0.5rem;
+  background: #0f1515;
+}
+
+.bars__name b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.bars__name span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.bars__row {
+  display: grid;
+  grid-template-columns: var(--bars-name) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.875rem;
+}
+
+.bars__label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.bars__label > span {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.bars__label b {
+  color: var(--ig-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.bars__row--on .bars__label b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.bars__label .bars__mono {
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.bars__label small {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.bars__solid {
+  flex: none;
+  margin-block: -0.25rem;
+}
+
+/* Bars end before the track does, so the longest one's value still fits beside it. */
+.bars__track {
+  position: relative;
+  block-size: 1.5rem;
+}
+
+.bars__bar {
+  display: flex;
+  position: absolute;
+  inset-block: 0.1875rem;
+  inset-inline-start: 0;
+  gap: 2px;
+  inline-size: calc((100% - var(--bars-value)) * var(--share));
+}
+
+.bars__part {
+  flex: 1 1 0;
+  min-inline-size: 2px;
+  background: var(--chart-lit), var(--mark, var(--chart-grey));
+  box-shadow:
+    var(--chart-edge),
+    0 2px 5px rgb(0 0 0 / 40%);
+}
+
+.bars__row--on .bars__part {
+  --mark: var(--chart-teal);
+
+  box-shadow:
+    var(--chart-edge),
+    0 2px 5px rgb(0 0 0 / 40%),
+    0 0 22px -2px rgb(54 190 190 / 38%);
+}
+
+.bars__value {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((100% - var(--bars-value)) * var(--share) + 0.625rem);
+  color: var(--ig-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5rem;
+  white-space: nowrap;
+}
+
+.bars__row--on .bars__value {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* The spread of the runs behind a median: a hairline from the fastest to the slowest, with ends. */
+.bars__range {
+  position: absolute;
+  inset-block: 0.5rem;
+  inset-inline-start: calc((100% - var(--bars-value)) * var(--from));
+  box-sizing: border-box;
+  inline-size: calc((100% - var(--bars-value)) * (var(--to) - var(--from)));
+  min-inline-size: 3px;
+  border: solid rgb(255 255 255 / 62%);
+  border-width: 0 1px;
+  background: linear-gradient(rgb(255 255 255 / 62%), rgb(255 255 255 / 62%)) 50% / 100% 1px no-repeat;
+}
+
+.bars__axis {
+  position: absolute;
+  inset-block: -0.25rem 0;
+  inset-inline: calc(var(--bars-name) + 0.875rem) var(--bars-value);
+}
+
+.bars__axis > span {
+  position: absolute;
+  inset-block: 0 1.375rem;
+  inset-inline-start: calc(100% * var(--share));
+  border-inline-start: 1px solid var(--chart-grid);
+}
+
+.bars__axis > span:first-child {
+  border-color: rgb(255 255 255 / 22%);
+}
+
+.bars__axis small {
+  position: absolute;
+  inset-block-start: calc(100% + 0.25rem);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.125rem;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+/* A phone: each label over its bar. The axis would cross the labels, and every bar says its value. */
+@container ig (max-width: 34rem) {
+  .bars__row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.125rem;
+  }
+
+  .bars__axis {
+    display: none;
+  }
+
+  .bars__plot:has(.bars__axis) {
+    padding-block-end: 0;
+  }
+}

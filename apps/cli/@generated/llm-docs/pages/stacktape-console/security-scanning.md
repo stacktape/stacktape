@@ -1,231 +1,141 @@
 # Security scanning
 
-Every deploy checks the stack for risky settings and records which packages it uses. The **Security** section of the
-Stacktape Console then shows, for each deployed stack, what should change, which packages have known vulnerabilities
-and what the internet can reach.
+Every deploy with Stacktape 4+ automatically checks your stack's configuration for risky settings and inventories its packages for known vulnerabilities. Open the **Security** section in the Console sidebar to see what to fix, which packages are vulnerable, and what the internet can reach.
 
-Scanning only reports. It never stops a deploy, even for a critical finding. To block deploys that break a rule, use
-[guardrails](/guardrails/overview). An owner or admin can turn on a finding's matching guardrail from the finding's
-page (see [Blocking deploys with a guardrail](#blocking-deploys-with-a-guardrail)).
+Scanning only reports—it never blocks a deploy, even on a critical finding, and adds no AWS resources to your stack. To block deploys that violate a rule, turn on a [guardrail](/guardrails/overview) directly from a finding or on **Guardrails** (`/guardrails`).
 
-Scanning is on by default. It adds no AWS resources to your stack.
 
 ## What is checked
 
-Each AWS account runs two kinds of checks, both on unless an organization owner or admin turns them off.
+Each connected AWS account runs both checks by default (Owners and Admins can toggle either check per account in **Security** → **Settings**).
 
 ### Configuration checks
 
-While you deploy, the Stacktape CLI evaluates the stack's resolved configuration against the rules below. It adds no
-noticeable time to the deploy.
+Evaluated by the CLI during deploy with no noticeable delay (and locally via `stacktape validate`, which also previews production-only rules):
 
 | Finding | Severity | Notes |
 |---|---|---|
+| Secret stored as a plain environment variable | Critical | Credential-like value in `environment` |
 | Database reachable from the internet | High; low outside production | Guardrail: **Keep SQL and OpenSearch private** |
+| IAM statement allows every action | High | |
 | Production database without deletion protection | Medium | Production only. Guardrail: **Protect databases from deletion** |
 | Production data store without backups | Medium | Production only. Guardrail: **Require recoverable data stores** |
-| Public load balancer without a web application firewall | Medium; low outside production | Guardrail: **Require WAF on application load balancers** |
+| Public load balancer without a WAF | Medium; low outside production | Guardrail: **Require WAF on application load balancers** |
 | Bucket readable or writable by anyone | Medium | |
-| IAM statement allows every action | High | |
-| IAM statement grants a whole service on every resource | Medium | For example `s3:*` on `*` |
+| IAM statement grants a whole service on `*` | Medium | For example `s3:*` on `*` |
 | Production stack without termination protection | Low | Production only. Guardrail: **Protect stacks from deletion** |
 | Production container service runs a single instance | Low | Production only. Guardrail: **Require two container instances** |
 | Queue without a dead-letter queue | Low; info outside production | Guardrail: **Require dead-letter queue** |
-| Secret stored as a plain environment variable | Critical | A value in `environment` that looks like a credential |
 
-### Dependency checks
+### Package (dependency) checks
 
-The CLI also lists the packages the deployment uses: the packages in your lockfiles and the operating-system and
-language packages inside every container image the deploy rebuilt. Images that were not rebuilt keep the packages from
-the previous list. The CLI uses the Trivy scanner for this, which it downloads once (about 50 MB).
+During deploy, the CLI uses Trivy (downloaded once, ~50 MB) to build a CycloneDX package list from your lockfiles and any container images rebuilt during that deploy (unchanged images keep their previous list) and saves it to your stack's deployment S3 bucket.
 
-The list is a CycloneDX file stored in the stack's deployment bucket in your AWS account. After the deploy, the Console
-reads it through your AWS account connection, checks every package against the [OSV.dev](https://osv.dev)
-vulnerability database, and keeps only the vulnerabilities it finds. It checks every stack's latest list again every
-night, so a vulnerability published after your deploy shows up without a new deploy.
+After deploy—and again every night—the Console reads that list via your AWS connection, checks packages against [OSV.dev](https://osv.dev), and stores only matched vulnerabilities. New advisories show up without redeploying. Package checks run only while **Configuration** checks are on.
 
-Dependency checks run only when configuration checks run.
+
+> Picture: How a deploy is checked. 1: stacktape deploy checks the configuration. 2: it sends the findings to Stacktape, without secret values. 3: it saves the package list to the deployment bucket in your AWS account. 4: Stacktape reads the list. 5: it asks OSV.dev about the packages and 6: gets the known vulnerabilities. Every night, 7: it checks the same list again, so new advisories show up without a deploy.
+
 
 ## The Security pages
 
-Open **Overview** in the sidebar's Security group. The other pages are next to it.
+Open **Security** in the Console sidebar:
 
-- **Overview** (the **Security** page) has one row per deployed stack: its **Score**, open **Posture** findings, open
-  **Vulnerabilities** and the **Last scan**. A stack starts at a score of 100 and loses 25 points for each open
-  critical finding, 10 for each high, 3 for each medium and 1 for each low. Ignored findings do not count. A stack that
-  was deployed but never reported shows **Not scanned**, so a quiet row is not mistaken for a clean one. **Settings**
-  opens the security settings.
-- **Posture** lists configuration findings and secrets found in environment variables. Filter by project, stage,
-  severity and status.
-- **Vulnerabilities** lists known vulnerabilities by package, with the versions in use, the workloads that run them and
-  the version that fixes the problem (**Fixed in**), or **No fix yet**.
-- **Exposure** lists what the internet can reach in each stack: public endpoints and whether a web application firewall
-  protects them, how databases can be reached, and buckets that anyone can read or write. Being reachable is not a
-  finding by itself; the Posture page lists what should change.
+- **Overview (`/security`)**: top KPI strip (**Fix now** for critical/high, **Fix when you can** for medium/low, **Stacks scanned**, and average **Security score**). Switch between four views:
+  - **All fixes**: every open configuration finding and vulnerable package, worst first, grouped across stages of a project.
+  - **Configuration**: configuration findings and plain-text secrets.
+  - **Packages**: vulnerable dependencies with affected workloads and the version to upgrade to.
+  - **By stack**: one row per scanned stack with its **Score** (starts at 100; −25 per critical, −10 high, −3 medium, −1 low; ignored excluded), **Configuration**, and **Packages** status (**None open**, **Check pending**, **Check delayed**, **Check failed**, **Off**, or **Not checked**), plus any **deployed stacks not scanned yet** below.
+- **Exposure (`/security/exposure`)**: lists every internet-reachable resource (public endpoints and firewall status, databases, and public buckets) alongside any open findings on each.
+- **Guardrails (`/guardrails`)**: rules checked by the CLI during deploy.
+- **Settings (`/security/settings`)**: per-account **Configuration** and **Packages** switches, stage config snippet, connected security alert channels, and active guardrail count.
 
-Click a finding to open its page. It shows **What was found** and **How to fix it**. A configuration finding also
-explains **Why it matters**, and a vulnerability shows its **Advisory**: the advisory ID with a link to OSV.dev, other
-IDs such as the CVE, the affected and fixed versions, the CVSS rating and references.
+Click any finding to see **Status**, **How to fix it** (with TypeScript/YAML snippet and **Copy for coding agent**), and **About this finding** (resource/package, advisory link to OSV.dev, CVSS rating, and guardrail status).
 
-## When results appear
+## Finding lifecycle and stage types
 
-The CLI prints a one-line summary and the most severe findings in the output of `stacktape deploy` and
-`stacktape validate`. `validate` also lists the findings that only apply to production.
+Configuration findings appear right after deploy; package vulnerabilities appear a few minutes later (failed checks retry automatically).
 
-The Console receives the findings after the deploy succeeds:
+- **Open**: found in the latest deploy or package check.
+- **Resolved**: fixed in a later deploy/check (reopens automatically if the problem returns). For resolved secret findings, click **Mark revoked** once you rotate the credential with its provider.
+- **Ignored**: risk accepted via **Ignore** (optional reason visible to the org) until someone clicks **Reopen**—or until it returns after resolving or its severity rises to High/Critical (for example when a stage becomes production).
 
-- **Configuration findings** appear right after the deploy.
-- **Vulnerabilities** appear a few minutes later, once the Console has checked the package list. Until then the
-  Overview shows **Checking…**. If the check fails, it shows **Check failed**; hover it for the reason. A failed check
-  is retried automatically.
-
-A stack is scanned only when it is deployed with Stacktape 4 or newer. Run `stacktape upgrade`, then deploy.
-
-### How a finding changes over time
-
-| Status | Meaning |
-|---|---|
-| Open | The last deploy (or, for a vulnerability, the last check) found the problem. |
-| Resolved | A later deploy or check no longer found it. It reopens on its own if the problem returns. |
-| Ignored | Someone accepted the risk. It no longer counts as open, also after later deploys, until someone reopens it. |
-
-An ignored finding reopens on its own when it comes back after being resolved, or when its severity rises to high or
-critical, for example because the stage became a production stage. The earlier decision to ignore it does not carry
-over.
-
-## Production and non-production stages
-
-Some rules matter only once real users depend on the stack, so their findings are reported for production stages only.
-Others are reported at a lower severity outside production: a password-protected database that the internet can reach
-is a reasonable default for a dev or preview stage, but a real exposure in production. The table in
-[Configuration checks](#configuration-checks) shows both.
-
-A stage counts as production when:
-
-1. its `stackConfig.stageType` is `production`; otherwise,
-2. it was created as a production stage in the Stacktape Console; otherwise,
-3. its name is `prod`, `production`, `prd` or `live`, also with a number such as `prod2`.
-
-The deploy output says which of these decided, for example ``stage `dev` is non-production by its name``. When a
-non-production deploy skips production-only findings, it says how many there are; `stacktape validate` lists them.
+A stage is treated as **production** if (in order): `stackConfig.stageType` is `production`, it was created as a production stage in the Console, or its name matches `prod`, `production`, `prd`, or `live` (including numbered variants like `prod2`).
 
 ## Choosing what is scanned
 
-### For an AWS account
+### Per AWS account (Console)
 
-Click **Settings** on the Security overview to open **Security settings**. The **AWS accounts** section has two
-switches per connected account:
+Open **Security** → **Settings** (`/security/settings`). Under **What is checked**, Owners and Admins toggle **Configuration** and **Packages** per connected account. Both are on for newly connected accounts. Turning **Packages** off also stops nightly re-checks (re-enabling resumes within an hour without a deploy); existing findings stay visible.
 
-- **Configuration** turns the configuration checks on or off. Off means the account's stacks are not scanned at all.
-- **Dependencies** turns the dependency checks on or off. It can be on only while **Configuration** is on.
+### Per stack or stage (config)
 
-A newly connected account runs both checks. Only organization owners and admins can change the switches. A change
-to the configuration checks applies from each stack's next deploy. Turning **Dependencies** off also stops the
-vulnerability checks of packages already listed, including the nightly re-check, and turning it back on resumes them
-within about an hour, without a deploy. Findings already reported stay visible.
+Limit scanning in `stacktape.ts` or YAML with `deploymentConfig.securityScanning`:
 
-### For a stack or some stages
 
-Use `deploymentConfig.securityScanning` in the stack's configuration:
+Example (TypeScript):
 
-```yaml
-deploymentConfig:
-  securityScanning:
-    enabled: true        # default; false turns scanning off for this stack
-    stages: [production] # omitted or empty means every stage; names must match exactly
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  return {
+    deploymentConfig: {
+      securityScanning: {
+        enabled: true, // Set to false to turn off scanning for this stack.
+        stages: ['production'] // Omit or leave empty for every stage. Names must match exactly.
+      }
+    },
+    resources: {
+      api
+    }
+  };
+});
 ```
 
-```ts
-export default defineConfig(() => ({
-  deploymentConfig: { securityScanning: { stages: ['production'] } },
-  resources: { /* ... */ }
-}));
-```
 
-When scanning is off for a stack or stage, nothing is evaluated, recorded or sent for it.
+**Precedence**: the AWS account's **Configuration** switch in the Console wins first (if off, nothing scans). Next `enabled: false`, then `stages`, then both checks run unless **Packages** is off for the account. The deploy output prints the reason whenever scanning is skipped.
 
-### Which setting wins
+## Fixing findings and enforcing guardrails
 
-The AWS account's setting in the Console wins over the configuration:
-
-1. If the account has **Configuration** off, the stack is not scanned, whatever its configuration says.
-2. Otherwise, `enabled: false` turns scanning off for the stack.
-3. Otherwise, a stage that is missing from `stages` is not scanned.
-4. Otherwise, the stack is scanned. Its dependencies are checked unless the account has **Dependencies** off.
-
-The deploy output names the reason, for example
-``Security scanning: off (turned off for AWS account `Production` in the Stacktape Console).``
-
-## Ignoring and reopening a finding
-
-Open the finding and click **Ignore**. You can add a reason, which everyone in the organization sees on the finding.
-Click **Reopen** on an ignored finding to count it as open again in the lists, the score and the sidebar badge.
-Ignoring and reopening need the `security:manage` permission.
-
-A finding resolves on its own when you fix the problem; you do not need to mark it.
-
-## Fixing a finding
-
-- **Configuration findings:** **How to fix it** lists the steps and the configuration change, in TypeScript or YAML
-  (it starts with the format the stack was last deployed from). Change your configuration and deploy. The finding
-  resolves after the next deploy that no longer has the problem.
-- **Secrets in environment variables:** store the value with `stacktape secret set`, reference it with
-  `$Secret('...')`, and rotate the credential. The old value stays in your Git history and in earlier deployments, and
-  it stays valid until you revoke it. See [Secrets](/configuration/secrets).
-- **Vulnerabilities:** upgrade the package to a version listed under **Fixed in**, in your lockfile or in the container
-  image, and deploy. The vulnerability resolves after the next check that no longer finds it.
+- **Configuration findings**: apply the snippet under **How to fix it** (or click **Copy for coding agent**) and deploy.
+- **Secrets in environment variables**: move the value to [`stacktape secret set`](/configuration/secrets) with `$Secret('...')`, deploy, rotate the leaked credential, and click **Mark revoked** on the resolved finding.
+- **Vulnerabilities**: upgrade to a version under **Fixed in** in your lockfile or container image and deploy.
 
 ### Blocking deploys with a guardrail
 
-When a finding's rule has a matching guardrail, its page has a **Guardrail** section. It lists the stacks that the
-guardrail would block, because they have the same finding open or ignored. An organization owner or admin can click
-**Enforce as guardrail** to turn it on for the whole organization.
+When a finding maps to a guardrail, Owners and Admins can open the finding's action menu and click **Turn on guardrail**, pick the stage scope (**Every stage** or **Production stages**), and confirm after reviewing which stacks would fail. Ignoring a finding does **not** bypass an active guardrail. See [Security and data protection guardrails](/guardrails/security-and-data-protection).
 
-Once the guardrail is on, the next deploy of a stack that breaks the rule is blocked until the problem is fixed.
-Ignoring the finding does not lift the block. Guardrails apply to every stage, including the non-production stages
-where a production-only finding is not reported. See [Security and data protection
-guardrails](/guardrails/security-and-data-protection).
+## Notifications and permissions
 
-## Notifications
-
-To hear about new findings, add a rule with the event **New critical or high security findings** to an
-[alert channel](/observability/alert-channels). A new Slack (Stacktape app) channel has this rule by default. A channel
-receives one message per deploy or nightly check that opens new critical or high findings in a stack. It lists the
-first ten and links to the Console. The **When something is found** section of Security settings lists the channels
-that receive these messages.
-
-## Permissions
+Add an alert rule for **New critical or high security findings** on an [alert channel](/observability/alert-channels) (included by default on new Slack channels). **When a check finds a problem** on **Security settings** lists active channels and guardrails.
 
 | Action | Permission | Roles |
 |---|---|---|
-| See the Security pages | `security:view` | Owner, Admin, Developer, Viewer |
-| Ignore and reopen findings | `security:manage` | Owner, Admin, Developer |
-| Change an AWS account's checks, enforce a finding as a guardrail | `org:manage-guardrails` | Owner, Admin |
+| View Security pages | `security:view` | Owner, Admin, Developer, Viewer |
+| Ignore / reopen findings, mark secrets revoked | `security:manage` | Owner, Admin, Developer |
+| Toggle account checks, turn on guardrails | `org:manage-guardrails` | Owner, Admin |
 
-Members limited to some projects see only the stacks of those projects. See
-[Team and access control](/stacktape-console/team-and-access-control).
+Project-scoped members see only stacks of their assigned projects.
 
 ## What leaves your AWS account
 
-The CLI sends one report per deploy to the Stacktape Console. It contains:
+The CLI sends one report per deploy containing:
 
-- **Each configuration finding:** the rule ID, severity, title, message, fix description, resource name and type, an
-  identifier that keeps the finding stable across deploys, and a few details: the database's accessibility mode, the
-  index and actions of an IAM statement, or, for a secret, the kind of credential it looks like, the variable name and
-  where it is set. **The value of a secret is never sent.**
-- **Each exposure entry:** the resource name and type, how it can be reached, and whether a firewall protects it.
-- **The package list's location:** the bucket, object key, SHA-256 hash, size, format and package count, the scanner
-  name and version, and for each workload its name, how its packages were read, its package count and its image digest.
-- **About the report:** the deployment it belongs to, the rule catalog version and the Stacktape version.
+- **Configuration findings**: rule ID, severity, title, message, fix description, resource name/type, stable finding ID, and rule metadata (database accessibility mode, IAM statement index/actions, or for secrets: credential type, variable name, and location). **Secret values and source code are never sent.**
+- **Exposure entries**: resource name/type, reachability, and firewall status.
+- **Package list pointer**: S3 bucket, object key, SHA-256 hash, size, format, package count, scanner version, and per-workload name, scan method, package count, and image digest.
+- **Report metadata**: deployment ID, rule catalog version, and Stacktape version.
 
-The package list itself stays in your deployment bucket. To check it, the Console reads the file through your AWS
-account connection, keeps it in memory only, and sends each package's identifier (name and version) to OSV.dev. It
-stores only the vulnerabilities it finds: the package, the versions in use, the workloads that run them, and the
-advisory's IDs, summary, affected and fixed versions, rating and references.
+The CycloneDX package list stays in your deployment S3 bucket. To check vulnerabilities, the Console reads it into memory via your AWS connection, sends only package names and versions to OSV.dev, and stores only matched vulnerabilities.
 
 ## Related pages
 
-- [Guardrails overview](/guardrails/overview): rules that block deploys
-- [Stages and environments](/configuration/stages-and-environments): `stackConfig.stageType`
+- [Guardrails overview](/guardrails/overview)
+- [Stages and environments](/configuration/stages-and-environments)
 - [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)
 - [Console overview](/stacktape-console/console-overview)

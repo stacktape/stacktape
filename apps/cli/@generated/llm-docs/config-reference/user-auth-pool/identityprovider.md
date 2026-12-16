@@ -48,11 +48,8 @@ This value should be kept confidential and only configured from secure sources.
 
 Provider type
 
-The kind of external identity provider you want to integrate:
-
-`Facebook`, `Google`, `LoginWithAmazon`, `SignInWithApple`: social identity providers.
-`OIDC`: a generic OpenID Connect provider.
-`SAML`: a SAML 2.0 identity provider (often used for enterprise SSO).
+Stacktape supports `Facebook`, `Google`, `LoginWithAmazon` and `OIDC`.
+The schema accepts `SAML` and `SignInWithApple`, but synthesis fails for both.
 
 ## Property: `attributeMapping`
 

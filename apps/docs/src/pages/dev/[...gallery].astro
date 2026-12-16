@@ -1,0 +1,729 @@
+---
+import AlarmsListPicture from '@/components/infographics/AlarmsListPicture.astro';
+import AlertChannelsPicture from '@/components/infographics/AlertChannelsPicture.astro';
+import AwsSpendPicture from '@/components/infographics/AwsSpendPicture.astro';
+import StageBillPicture from '@/components/infographics/StageBillPicture.astro';
+import TipSavingsPicture from '@/components/infographics/TipSavingsPicture.astro';
+import BillingHoursPicture from '@/components/infographics/BillingHoursPicture.astro';
+import BudgetAlertPicture from '@/components/infographics/BudgetAlertPicture.astro';
+import CdnCachePicture from '@/components/infographics/CdnCachePicture.astro';
+import ConfigExpandPicture from '@/components/infographics/ConfigExpandPicture.astro';
+import ConnectAccountPicture from '@/components/infographics/ConnectAccountPicture.astro';
+import ConnectDialogPicture from '@/components/infographics/ConnectDialogPicture.astro';
+import ContainerShellPicture from '@/components/infographics/ContainerShellPicture.astro';
+import DatabaseBackupsPicture from '@/components/infographics/DatabaseBackupsPicture.astro';
+import DatabaseResizePicture from '@/components/infographics/DatabaseResizePicture.astro';
+import DeployPicture from '@/components/infographics/DeployPicture.astro';
+import DevBoxTunnelPicture from '@/components/infographics/DevBoxTunnelPicture.astro';
+import DomainsConsolePicture from '@/components/infographics/DomainsConsolePicture.astro';
+import DomainSetupPicture from '@/components/infographics/DomainSetupPicture.astro';
+import DynamoItemsPicture from '@/components/infographics/DynamoItemsPicture.astro';
+import DynamoKeysPicture from '@/components/infographics/DynamoKeysPicture.astro';
+import GitDeployPicture from '@/components/infographics/GitDeployPicture.astro';
+import IncidentPagePicture from '@/components/infographics/IncidentPagePicture.astro';
+import ErrorListPicture from '@/components/infographics/ErrorListPicture.astro';
+import ErrorPagePicture from '@/components/infographics/ErrorPagePicture.astro';
+import LogCostPicture from '@/components/infographics/LogCostPicture.astro';
+import SyntheticCostPicture from '@/components/infographics/SyntheticCostPicture.astro';
+import ProjectsPagePicture from '@/components/infographics/ProjectsPagePicture.astro';
+import IncidentAiPicture from '@/components/infographics/IncidentAiPicture.astro';
+import AuditLogPicture from '@/components/infographics/AuditLogPicture.astro';
+import AwsAccountsPicture from '@/components/infographics/AwsAccountsPicture.astro';
+import DockerLayersPicture from '@/components/infographics/DockerLayersPicture.astro';
+import FunctionBuildsPicture from '@/components/infographics/FunctionBuildsPicture.astro';
+import ImageSizePicture from '@/components/infographics/ImageSizePicture.astro';
+import LambdaInvokePicture from '@/components/infographics/LambdaInvokePicture.astro';
+import LambdaTriggersPicture from '@/components/infographics/LambdaTriggersPicture.astro';
+import LocalDevPicture from '@/components/infographics/LocalDevPicture.astro';
+import RdsEnginesPicture from '@/components/infographics/RdsEnginesPicture.astro';
+import ResourceLogsPicture from '@/components/infographics/ResourceLogsPicture.astro';
+import RunnerCostPicture from '@/components/infographics/RunnerCostPicture.astro';
+import SavingsApplyPicture from '@/components/infographics/SavingsApplyPicture.astro';
+import SavingsPicture from '@/components/infographics/SavingsPicture.astro';
+import SecretsPicture from '@/components/infographics/SecretsPicture.astro';
+import SlackCardPicture from '@/components/infographics/SlackCardPicture.astro';
+import NewChannelPicture from '@/components/infographics/NewChannelPicture.astro';
+import SecurityScanPicture from '@/components/infographics/SecurityScanPicture.astro';
+import SleepPicture from '@/components/infographics/SleepPicture.astro';
+import SsrWebPicture from '@/components/infographics/SsrWebPicture.astro';
+import StageLivePicture from '@/components/infographics/StageLivePicture.astro';
+import StagePagePicture from '@/components/infographics/StagePagePicture.astro';
+import StagesPicture from '@/components/infographics/StagesPicture.astro';
+import AlarmTriggerPicture from '@/components/infographics/AlarmTriggerPicture.astro';
+import AuthPoolUsersPicture from '@/components/infographics/AuthPoolUsersPicture.astro';
+import BucketObjectsPicture from '@/components/infographics/BucketObjectsPicture.astro';
+import CodeSwapPicture from '@/components/infographics/CodeSwapPicture.astro';
+import ConnectToPicture from '@/components/infographics/ConnectToPicture.astro';
+import CronFieldsPicture from '@/components/infographics/CronFieldsPicture.astro';
+import DiffPicture from '@/components/infographics/DiffPicture.astro';
+import DirectivePhasesPicture from '@/components/infographics/DirectivePhasesPicture.astro';
+import GuardrailRulesPicture from '@/components/infographics/GuardrailRulesPicture.astro';
+import HttpRoutingPicture from '@/components/infographics/HttpRoutingPicture.astro';
+import RunnerSettingsPicture from '@/components/infographics/RunnerSettingsPicture.astro';
+import S3TriggerLoopPicture from '@/components/infographics/S3TriggerLoopPicture.astro';
+import SendEventPicture from '@/components/infographics/SendEventPicture.astro';
+import SharedNetworkPicture from '@/components/infographics/SharedNetworkPicture.astro';
+import SqsBatchFailuresPicture from '@/components/infographics/SqsBatchFailuresPicture.astro';
+import SqsRetryPicture from '@/components/infographics/SqsRetryPicture.astro';
+import StageDialogPicture from '@/components/infographics/StageDialogPicture.astro';
+import StageStacksPicture from '@/components/infographics/StageStacksPicture.astro';
+import StageTabPicture from '@/components/infographics/StageTabPicture.astro';
+import SwapMemoryPicture from '@/components/infographics/SwapMemoryPicture.astro';
+import WorkflowApprovalPicture from '@/components/infographics/WorkflowApprovalPicture.astro';
+import WorkflowVersionsPicture from '@/components/infographics/WorkflowVersionsPicture.astro';
+import ComputeChoicePicture from '@/components/infographics/ComputeChoicePicture.astro';
+import WebServiceSizePicture from '@/components/infographics/WebServiceSizePicture.astro';
+import WebServiceScalingPicture from '@/components/infographics/WebServiceScalingPicture.astro';
+import ConvexCostPicture from '@/components/infographics/ConvexCostPicture.astro';
+import LambdaCostPicture from '@/components/infographics/LambdaCostPicture.astro';
+import AuroraCostPicture from '@/components/infographics/AuroraCostPicture.astro';
+import DynamoCapacityCostPicture from '@/components/infographics/DynamoCapacityCostPicture.astro';
+import RedisCostPicture from '@/components/infographics/RedisCostPicture.astro';
+import UpstashCostPicture from '@/components/infographics/UpstashCostPicture.astro';
+import HttpApiCostPicture from '@/components/infographics/HttpApiCostPicture.astro';
+import DatabaseFailoverPicture from '@/components/infographics/DatabaseFailoverPicture.astro';
+import VpcPicture from '@/components/infographics/VpcPicture.astro';
+import NatCostPicture from '@/components/infographics/NatCostPicture.astro';
+import CodeSwapSpeedPicture from '@/components/infographics/CodeSwapSpeedPicture.astro';
+import FastDeploySpeedPicture from '@/components/infographics/FastDeploySpeedPicture.astro';
+import SleepCostPicture from '@/components/infographics/SleepCostPicture.astro';
+import SqsEventsPicture from '@/components/infographics/SqsEventsPicture.astro';
+import QueueSpikePicture from '@/components/infographics/QueueSpikePicture.astro';
+import KitParts from './_KitParts.astro';
+import Callout from '@/components/infographics/kit/Callout.astro';
+import Figure from '@/components/infographics/kit/Figure.astro';
+import Isometric from '@/components/infographics/kit/Isometric.astro';
+import LogsPicture from '@/components/infographics/LogsPicture.astro';
+import MetricsPicture from '@/components/infographics/MetricsPicture.astro';
+import SentAlertsPicture from '@/components/infographics/SentAlertsPicture.astro';
+import SleepDayPicture from '@/components/infographics/SleepDayPicture.astro';
+import SleepingStagesPicture from '@/components/infographics/SleepingStagesPicture.astro';
+import SpendSpikePicture from '@/components/infographics/SpendSpikePicture.astro';
+import StageCostsPicture from '@/components/infographics/StageCostsPicture.astro';
+import SyntheticRunsPicture from '@/components/infographics/SyntheticRunsPicture.astro';
+import TracingPicture from '@/components/infographics/TracingPicture.astro';
+import AuditScopePicture from '@/components/infographics/AuditScopePicture.astro';
+import DataFlowPicture from '@/components/infographics/DataFlowPicture.astro';
+import EnforcementPicture from '@/components/infographics/EnforcementPicture.astro';
+import SingleTenantPicture from '@/components/infographics/SingleTenantPicture.astro';
+import ThreeWaysPicture from '@/components/infographics/ThreeWaysPicture.astro';
+import DocsLayout from '@/layouts/DocsLayout.astro';
+import type { ComponentProps } from 'astro/types';
+import type { StacktapeConfig } from '@stacktape/config';
+import { getAllDocPages } from '@/utils/docs-data';
+
+/*
+ * The infographics, one under the other in the real reading column, for building and reviewing them
+ * (`/dev/infographics` under `astro dev`). It exists only in development: a build has no page here, so it never
+ * reaches the sitemap, the route contract or the LLM corpus.
+ */
+export function getStaticPaths() {
+  return import.meta.env.DEV ? [{ params: { gallery: 'infographics' } }] : [];
+}
+
+const allDocPages = await getAllDocPages();
+const sections = [
+  ['deploy', 'Deploy flow'],
+  ['stages', 'Stages'],
+  ['savings', 'Savings'],
+  ['sleep', 'Sleep when unused'],
+  ['local-dev', 'Local development'],
+  ['ssr-web', 'Framework web routing'],
+  ['ssr-web-nextjs', 'Next.js routing'],
+  ['cdn-cache', 'CDN tab and cache clears'],
+  ['edge-hooks', 'Edge function hooks'],
+  ['domain-setup', 'Two ways to connect a domain'],
+  ['domains-console', 'Domains page'],
+  ['connect-dialog', 'Connect dialog'],
+  ['dynamo-keys', 'DynamoDB keys'],
+  ['dynamo-items', 'DynamoDB Items tab'],
+  ['rds-engines', 'Database engines'],
+  ['aurora-cost', 'Aurora cost'],
+  ['dynamo-cost', 'DynamoDB capacity cost'],
+  ['redis-cost', 'Redis node or serverless'],
+  ['upstash-cost', 'Upstash cost'],
+  ['http-api-cost', 'HTTP API or load balancer'],
+  ['database-failover', 'Standby database'],
+  ['database-resize', 'Database resize'],
+  ['database-backups', 'Database backups'],
+  ['lambda-triggers', 'Lambda triggers'],
+  ['compute-choice', 'Which compute resource'],
+  ['web-service-gateway', 'What stands in front of a service'],
+  ['web-service-size', 'What one task costs'],
+  ['web-service-scaling', 'Scaling over a day'],
+  ['convex-cost', 'Convex cost'],
+  ['lambda-cost', 'A function or a container'],
+  ['lambda-invoke', 'Lambda Invoke tab'],
+  ['stage-page', 'A stage in the Console'],
+  ['aws-accounts', 'AWS accounts page'],
+  ['sso-setup', 'Single sign-on setup'],
+  ['audit-log', 'Audit log page'],
+  ['security-scan', 'Security scanning'],
+  ['flexible-fee', 'Flexible fee'],
+  ['docker-layers', 'Docker layer caching'],
+  ['image-size', 'Image size and uploads'],
+  ['function-builds', 'Packaging many functions'],
+  ['obs-alarms-list', 'Alarms page'],
+  ['obs-sent-alerts', 'Sent alerts'],
+  ['obs-alert-channels', 'Alert channels'],
+  ['obs-tracing', 'Tracing'],
+  ['obs-metrics', 'Metrics page'],
+  ['obs-logs', 'Logs page'],
+  ['obs-synthetics', 'Synthetic test runs'],
+  ['stage-bill', 'What a monthly bill is made of'],
+  ['tip-savings', 'What each change saves'],
+  ['obs-incident-page', 'Incident page'],
+  ['obs-error-list', 'Error tracking page'],
+  ['obs-error-page', 'One error'],
+  ['obs-log-cost', 'Log cost by retention'],
+  ['obs-synthetic-cost', 'Synthetic test cost'],
+  ['projects-page', 'Projects page'],
+  ['obs-incident-ai', 'How a fix runs'],
+  ['aws-spend', 'AWS spend'],
+  ['stage-costs', 'Costs of a stage'],
+  ['budget-alert', 'Budget alert'],
+  ['spend-spike', 'Spend protection'],
+  ['sleep-day', 'A sleeping stage day'],
+  ['sleep-cost', 'Sleeping stage cost'],
+  ['sleeping-stages', 'Sleeping stages tab'],
+  ['billing-hours', 'Billed hours'],
+  ['dev-box-tunnel', 'Dev box tunnel'],
+  ['container-shell', 'Container shell'],
+  ['config-expand', 'Config to CloudFormation'],
+  ['connect-account', 'Connect an AWS account (Quickstart)'],
+  ['stage-live', 'A stage after its first deploy'],
+  ['stage-stacks', 'One stack per stage'],
+  ['resource-logs', 'Logs tab'],
+  ['git-deploy', 'Git deployments'],
+  ['guardrails', 'Guardrails'],
+  ['guardrail-rules', 'Guardrails in the Console'],
+  ['directive-phases', 'When directives resolve'],
+  ['connect-to', 'What connectTo adds'],
+  ['shared-network', 'The shared network'],
+  ['vpc', 'VPC and subnets'],
+  ['nat-cost', 'NAT cost'],
+  ['stage-tabs', 'Stage and resource tabs'],
+  ['stage-dialogs', 'Stage dialogs'],
+  ['code-swap', 'Code swap'],
+  ['code-swap-speed', 'Code swap speed'],
+  ['fast-deploy-speed', 'Function deploy speed'],
+  ['diff', 'stacktape diff'],
+  ['runner-settings', 'Runner settings'],
+  ['secrets', 'Secrets page'],
+  ['runner-cost', 'Runner cost'],
+  ['swap-memory', 'Code swap memory'],
+  ['sqs-batch-failures', 'SQS batch failures'],
+  ['s3-trigger-loop', 'S3 trigger loop'],
+  ['cron-fields', 'Cron fields'],
+  ['alarm-trigger', 'Alarm as a trigger'],
+  ['http-routing', 'HTTP routing'],
+  ['sqs-retry', 'SQS retries and dead-letter queue'],
+  ['sqs-events', 'SQS queue and worker'],
+  ['queue-spike', 'A spike in a queue'],
+  ['send-event', 'Send event dialog'],
+  ['bastion-connect', 'Connect dialog, from your laptop'],
+  ['auth-pool-users', 'User auth pool Users tab'],
+  ['workflow-approval', 'Workflow run waiting for approval'],
+  ['workflow-versions', 'Workflow runs keep their version'],
+  ['bucket-objects', 'Bucket Objects tab'],
+  ['kit', 'Kit parts'],
+  ['cto-three-ways', 'Three ways to run it'],
+  ['cto-data-flow', 'What leaves the AWS account'],
+  ['cto-audit-scope', 'Whose controls an auditor looks at'],
+  ['cto-single-tenant', 'Single-tenant Console'],
+  ['cto-enforcement', 'Checks on the way to production']
+];
+const before = 'A paragraph of the page before the picture, as a writer would put it, to judge the spacing around it.';
+const after = 'The text goes on after the picture.';
+
+// Kit parts no picture uses yet, so they are seen (and kept working) too.
+const stackConfig = {
+  resources: {
+    web: { type: 'hosting-bucket', properties: { uploadDirectoryPath: './dist', hostingContentType: 'single-page-app' } },
+    api: {
+      type: 'web-service',
+      properties: {
+        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        resources: { cpu: 1, memory: 2048 },
+        connectTo: ['mainDb', 'jobQueue']
+      }
+    },
+    jobQueue: { type: 'sqs-queue' },
+    mainDb: {
+      type: 'relational-database',
+      properties: {
+        credentials: { masterUserPassword: "$Secret('mainDb', 'password')" },
+        engine: { type: 'postgres', properties: { version: '16', primaryInstance: { instanceSize: 'db.t4g.medium' } } },
+        accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' }
+      }
+    }
+  }
+} as unknown as StacktapeConfig;
+const stackOnPhone = {
+  zones: [{ id: 'vpc', kind: 'vpc', name: 'VPC' }],
+  nodes: [
+    { id: 'web', type: 'hosting-bucket', name: 'web', mono: true, detail: 'Frontend' },
+    { id: 'api', in: 'vpc', type: 'web-service', name: 'api', mono: true, detail: 'Web service' },
+    { id: 'jobQueue', type: 'sqs-queue', name: 'jobQueue', mono: true, detail: 'Queue' },
+    { id: 'mainDb', in: 'vpc', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Postgres database' }
+  ],
+  links: [
+    { from: 'api', to: 'jobQueue' },
+    { from: 'api', to: 'mainDb' }
+  ]
+} satisfies ComponentProps<typeof Isometric>['phone'];
+---
+
+<DocsLayout
+  title="Infographics"
+  seo={{
+    title: 'Infographics',
+    description: 'The docs infographics, for development.',
+    canonical: '/dev/infographics',
+    faqItems: [],
+    breadcrumb: [],
+    noindex: true
+  }}
+  allDocPages={allDocPages}
+  tableOfContents={sections.map(([id, text]) => ({ level: 2, text, href: `#${id}` }))}
+  currentPath="/dev/infographics"
+>
+  <h2 id="deploy">Deploy flow</h2>
+  <p>{before}</p>
+  <DeployPicture />
+  <p>{after}</p>
+  <h2 id="stages">Stages</h2>
+  <p>{before}</p>
+  <StagesPicture />
+  <p>{after}</p>
+  <h2 id="savings">Savings</h2>
+  <p>{before}</p>
+  <SavingsPicture />
+  <SavingsApplyPicture />
+  <p>{after}</p>
+  <h2 id="sleep">Sleep when unused</h2>
+  <p>{before}</p>
+  <SleepPicture />
+  <p>{after}</p>
+  <h2 id="local-dev">Local development</h2>
+  <p>{before}</p>
+  <LocalDevPicture />
+  <p>{after}</p>
+  <h2 id="ssr-web">Framework web routing</h2>
+  <p>{before}</p>
+  <SsrWebPicture framework="sveltekit" />
+  <p>{after}</p>
+  <h2 id="ssr-web-nextjs">Next.js routing</h2>
+  <p>{before}</p>
+  <SsrWebPicture framework="nextjs" />
+  <p>{after}</p>
+  <h2 id="cdn-cache">CDN tab and cache clears</h2>
+  <p>{before}</p>
+  <CdnCachePicture />
+  <p>{after}</p>
+  <h2 id="domain-setup">Two ways to connect a domain</h2>
+  <p>{before}</p>
+  <DomainSetupPicture />
+  <p>{after}</p>
+  <h2 id="domains-console">Domains page</h2>
+  <p>{before}</p>
+  <DomainsConsolePicture />
+  <p>{after}</p>
+  <h2 id="connect-dialog">Connect dialog</h2>
+  <p>{before}</p>
+  <ConnectDialogPicture />
+  <p>{after}</p>
+  <h2 id="dynamo-keys">DynamoDB keys</h2>
+  <p>{before}</p>
+  <DynamoKeysPicture />
+  <p>{after}</p>
+  <h2 id="dynamo-items">DynamoDB Items tab</h2>
+  <p>{before}</p>
+  <DynamoItemsPicture />
+  <p>{after}</p>
+  <h2 id="rds-engines">Database engines</h2>
+  <p>{before}</p>
+  <RdsEnginesPicture />
+  <p>{after}</p>
+  <h2 id="aurora-cost">Aurora cost</h2>
+  <p>{before}</p>
+  <AuroraCostPicture />
+  <p>{after}</p>
+  <h2 id="dynamo-cost">DynamoDB capacity cost</h2>
+  <p>{before}</p>
+  <DynamoCapacityCostPicture />
+  <p>{after}</p>
+  <h2 id="redis-cost">Redis node or serverless</h2>
+  <p>{before}</p>
+  <RedisCostPicture />
+  <p>{after}</p>
+  <h2 id="upstash-cost">Upstash cost</h2>
+  <p>{before}</p>
+  <UpstashCostPicture />
+  <p>{after}</p>
+  <h2 id="http-api-cost">HTTP API or load balancer</h2>
+  <p>{before}</p>
+  <HttpApiCostPicture />
+  <p>{after}</p>
+  <h2 id="database-failover">Standby database</h2>
+  <p>{before}</p>
+  <DatabaseFailoverPicture />
+  <p>{after}</p>
+  <h2 id="database-resize">Database resize</h2>
+  <p>{before}</p>
+  <DatabaseResizePicture />
+  <p>{after}</p>
+  <h2 id="database-backups">Database backups</h2>
+  <p>{before}</p>
+  <DatabaseBackupsPicture />
+  <p>{after}</p>
+  <p>{before}</p>
+  <h2 id="lambda-triggers">Lambda triggers</h2>
+  <p>{before}</p>
+  <LambdaTriggersPicture />
+  <p>{after}</p>
+  <h2 id="compute-choice">Which compute resource</h2>
+  <p>{before}</p>
+  <ComputeChoicePicture />
+  <p>{after}</p>
+  <h2 id="web-service-size">What one task costs</h2>
+  <p>{before}</p>
+  <WebServiceSizePicture />
+  <p>{after}</p>
+  <h2 id="web-service-scaling">Scaling over a day</h2>
+  <p>{before}</p>
+  <WebServiceScalingPicture />
+  <p>{after}</p>
+  <h2 id="convex-cost">Convex cost</h2>
+  <p>{before}</p>
+  <ConvexCostPicture />
+  <p>{after}</p>
+  <h2 id="lambda-cost">A function or a container</h2>
+  <p>{before}</p>
+  <LambdaCostPicture />
+  <p>{after}</p>
+  <h2 id="lambda-invoke">Lambda Invoke tab</h2>
+  <p>{before}</p>
+  <LambdaInvokePicture />
+  <p>{after}</p>
+  <p>{before}</p>
+  <p>{after}</p>
+  <h2 id="stage-page">A stage in the Console</h2>
+  <p>{before}</p>
+  <StagePagePicture />
+  <p>{after}</p>
+  <h2 id="aws-accounts">AWS accounts page</h2>
+  <p>{before}</p>
+  <AwsAccountsPicture />
+  <p>{after}</p>
+  <h2 id="audit-log">Audit log page</h2>
+  <p>{before}</p>
+  <AuditLogPicture />
+  <p>{after}</p>
+  <h2 id="security-scan">Security scanning</h2>
+  <p>{before}</p>
+  <SecurityScanPicture />
+  <p>{after}</p>
+  <h2 id="docker-layers">Docker layer caching</h2>
+  <p>{before}</p>
+  <DockerLayersPicture />
+
+  <h2 id="image-size">Image size and uploads</h2>
+
+  <ImageSizePicture />
+
+  <h2 id="function-builds">Packaging many functions</h2>
+
+  <FunctionBuildsPicture />
+  <p>{after}</p>
+  <p>{before}</p>
+  <p>{after}</p>
+  <p>{before}</p>
+  <p>{after}</p>
+  <h2 id="obs-alarms-list">Alarms page</h2>
+  <p>{before}</p>
+  <AlarmsListPicture />
+  <p>{after}</p>
+  <h2 id="obs-sent-alerts">Sent alerts</h2>
+  <p>{before}</p>
+  <SentAlertsPicture />
+  <p>{after}</p>
+  <h2 id="obs-alert-channels">Alert channels</h2>
+  <p>{before}</p>
+  <AlertChannelsPicture />
+  <NewChannelPicture />
+  <SlackCardPicture />
+  <p>{after}</p>
+  <h2 id="obs-tracing">Tracing</h2>
+  <p>{before}</p>
+  <TracingPicture />
+  <p>{after}</p>
+  <h2 id="obs-metrics">Metrics page</h2>
+  <p>{before}</p>
+  <MetricsPicture />
+  <p>{after}</p>
+  <h2 id="obs-logs">Logs page</h2>
+  <p>{before}</p>
+  <LogsPicture />
+  <p>{after}</p>
+  <h2 id="obs-synthetics">Synthetic test runs</h2>
+  <p>{before}</p>
+  <SyntheticRunsPicture />
+  <p>{after}</p>
+  <h2 id="obs-incident-page">Incident page</h2>
+  <p>{before}</p>
+  <IncidentPagePicture />
+  <p>{after}</p>
+  <h2 id="obs-error-list">Error tracking page</h2>
+  <p>{before}</p>
+  <ErrorListPicture />
+  <p>{after}</p>
+  <h2 id="obs-error-page">One error</h2>
+  <p>{before}</p>
+  <ErrorPagePicture />
+  <p>{after}</p>
+  <h2 id="obs-log-cost">Log cost by retention</h2>
+  <p>{before}</p>
+  <LogCostPicture />
+  <p>{after}</p>
+  <h2 id="obs-synthetic-cost">Synthetic test cost</h2>
+  <p>{before}</p>
+  <SyntheticCostPicture />
+  <p>{after}</p>
+  <h2 id="projects-page">Projects page</h2>
+  <p>{before}</p>
+  <ProjectsPagePicture />
+  <p>{after}</p>
+  <h2 id="obs-incident-ai">How a fix runs</h2>
+  <p>{before}</p>
+  <IncidentAiPicture />
+  <p>{after}</p>
+  <p>{before}</p>
+  <p>{after}</p>
+  <h2 id="stage-bill">What a monthly bill is made of</h2>
+
+  <StageBillPicture />
+
+  <h2 id="tip-savings">What each change saves</h2>
+
+  <TipSavingsPicture />
+
+  <h2 id="aws-spend">AWS spend</h2>
+  <p>{before}</p>
+  <AwsSpendPicture />
+  <p>{after}</p>
+  <h2 id="stage-costs">Costs of a stage</h2>
+  <p>{before}</p>
+  <StageCostsPicture />
+  <p>{after}</p>
+  <h2 id="budget-alert">Budget alert</h2>
+  <p>{before}</p>
+  <BudgetAlertPicture />
+  <p>{after}</p>
+  <h2 id="spend-spike">Spend protection</h2>
+  <p>{before}</p>
+  <SpendSpikePicture />
+  <p>{after}</p>
+  <h2 id="sleep-day">A sleeping stage day</h2>
+  <p>{before}</p>
+  <SleepDayPicture />
+  <p>{after}</p>
+  <h2 id="sleep-cost">Sleeping stage cost</h2>
+  <p>{before}</p>
+  <SleepCostPicture />
+  <p>{after}</p>
+  <h2 id="sleeping-stages">Sleeping stages tab</h2>
+  <p>{before}</p>
+  <SleepingStagesPicture />
+  <p>{after}</p>
+  <h2 id="billing-hours">Billed hours</h2>
+  <p>{before}</p>
+  <BillingHoursPicture />
+  <p>{after}</p>
+  <h2 id="dev-box-tunnel">Dev box tunnel</h2>
+  <p>{before}</p>
+  <DevBoxTunnelPicture />
+  <p>{after}</p>
+  <h2 id="container-shell">Container shell</h2>
+  <p>{before}</p>
+  <ContainerShellPicture />
+  <p>{after}</p>
+  <p>{before}</p>
+  <p>{after}</p>
+  <h2 id="config-expand">Config to CloudFormation</h2>
+  <ConfigExpandPicture />
+  <h2 id="connect-account">Connect an AWS account (Quickstart)</h2>
+  <ConnectAccountPicture />
+  <h2 id="stage-live">A stage after its first deploy</h2>
+  <StageLivePicture />
+  <h2 id="stage-stacks">One stack per stage</h2>
+  <StageStacksPicture />
+  <h2 id="resource-logs">Logs tab</h2>
+  <ResourceLogsPicture />
+  <h2 id="git-deploy">Git deployments</h2>
+  <GitDeployPicture />
+  <h2 id="guardrails">Guardrails</h2>
+  <h2 id="guardrail-rules">Guardrails in the Console</h2>
+  <p>{before}</p>
+  <GuardrailRulesPicture />
+  <p>{after}</p>
+  <h2 id="directive-phases">When directives resolve</h2>
+  <p>{before}</p>
+  <DirectivePhasesPicture />
+  <p>{after}</p>
+  <h2 id="connect-to">What connectTo adds</h2>
+  <p>{before}</p>
+  <ConnectToPicture />
+  <p>{after}</p>
+  <h2 id="shared-network">The shared network</h2>
+  <p>{before}</p>
+  <SharedNetworkPicture />
+  <p>{after}</p>
+  <h2 id="vpc">VPC and subnets</h2>
+  <p>{before}</p>
+  <VpcPicture />
+  <p>{after}</p>
+  <h2 id="nat-cost">NAT cost</h2>
+  <p>{before}</p>
+  <NatCostPicture />
+  <p>{after}</p>
+  <h2 id="stage-tabs">Stage and resource tabs</h2>
+  <p>{before}</p>
+  <StageTabPicture tab="diagram" />
+  <StageTabPicture tab="aws" />
+  <StageTabPicture tab="outputs" />
+  <p>{after}</p>
+  <h2 id="stage-dialogs">Stage dialogs</h2>
+  <p>{before}</p>
+  <StageDialogPicture dialog="deploy" />
+  <StageDialogPicture dialog="rollback" />
+  <StageDialogPicture dialog="delete" />
+  <p>{after}</p>
+  <h2 id="code-swap">Code swap</h2>
+  <p>{before}</p>
+  <CodeSwapPicture />
+  <p>{after}</p>
+  <h2 id="code-swap-speed">Code swap speed</h2>
+  <p>{before}</p>
+  <CodeSwapSpeedPicture />
+  <p>{after}</p>
+  <h2 id="fast-deploy-speed">Function deploy speed</h2>
+  <p>{before}</p>
+  <FastDeploySpeedPicture />
+  <p>{after}</p>
+  <h2 id="diff">stacktape diff</h2>
+  <p>{before}</p>
+  <DiffPicture />
+  <p>{after}</p>
+  <h2 id="runner-settings">Runner settings</h2>
+  <p>{before}</p>
+  <RunnerSettingsPicture />
+  <p>{after}</p>
+  <h2 id="secrets">Secrets page</h2>
+  <p>{before}</p>
+  <SecretsPicture />
+  <h2 id="runner-cost">Runner cost</h2>
+  <RunnerCostPicture />
+  <h2 id="swap-memory">Code swap memory</h2>
+  <SwapMemoryPicture />
+  <h2 id="sqs-batch-failures">SQS batch failures</h2>
+  <p>{before}</p>
+  <SqsBatchFailuresPicture />
+  <p>{after}</p>
+  <h2 id="s3-trigger-loop">S3 trigger loop</h2>
+  <p>{before}</p>
+  <S3TriggerLoopPicture />
+  <p>{after}</p>
+  <h2 id="cron-fields">Cron fields</h2>
+  <p>{before}</p>
+  <CronFieldsPicture />
+  <p>{after}</p>
+  <h2 id="alarm-trigger">Alarm as a trigger</h2>
+  <p>{before}</p>
+  <AlarmTriggerPicture />
+  <p>{after}</p>
+  <h2 id="http-routing">HTTP routing</h2>
+  <p>{before}</p>
+  <HttpRoutingPicture />
+  <p>{after}</p>
+  <h2 id="sqs-retry">SQS retries and dead-letter queue</h2>
+  <p>{before}</p>
+  <SqsRetryPicture />
+  <p>{after}</p>
+  <h2 id="sqs-events">SQS queue and worker</h2>
+  <p>{before}</p>
+  <SqsEventsPicture />
+  <p>{after}</p>
+  <h2 id="queue-spike">A spike in a queue</h2>
+  <p>{before}</p>
+  <QueueSpikePicture />
+  <p>{after}</p>
+  <h2 id="send-event">Send event dialog</h2>
+  <p>{before}</p>
+  <SendEventPicture />
+  <p>{after}</p>
+  <h2 id="workflow-approval">Workflow run waiting for approval</h2>
+  <p>{before}</p>
+  <WorkflowApprovalPicture />
+  <p>{after}</p>
+  <h2 id="workflow-versions">Workflow runs keep their version</h2>
+  <p>{before}</p>
+  <WorkflowVersionsPicture />
+  <p>{after}</p>
+  <h2 id="bucket-objects">Bucket Objects tab</h2>
+  <p>{before}</p>
+  <BucketObjectsPicture />
+  <p>{after}</p>
+  <h2 id="auth-pool-users">User auth pool Users tab</h2>
+  <p>{before}</p>
+  <AuthPoolUsersPicture />
+  <p>{after}</p>
+  <p>{before}</p>
+  <p>{after}</p>
+  <h2 id="cto-three-ways">Three ways to run it</h2>
+  <p>{before}</p>
+  <ThreeWaysPicture />
+  <p>{after}</p>
+  <h2 id="cto-data-flow">What leaves the AWS account</h2>
+  <p>{before}</p>
+  <DataFlowPicture />
+  <p>{after}</p>
+  <h2 id="cto-audit-scope">Whose controls an auditor looks at</h2>
+  <p>{before}</p>
+  <AuditScopePicture />
+  <p>{after}</p>
+  <h2 id="cto-single-tenant">Single-tenant Console</h2>
+  <p>{before}</p>
+  <SingleTenantPicture />
+  <p>{after}</p>
+  <h2 id="cto-enforcement">Checks on the way to production</h2>
+  <p>{before}</p>
+  <EnforcementPicture />
+  <p>{after}</p>
+  <h2 id="kit">Kit parts</h2>
+  <p>The isometric diagram at the stage's whole width, and callouts.</p>
+  <Figure label="The isometric diagram of a web frontend, an api web service, a queue and a Postgres database.">
+    <Isometric
+      config={stackConfig}
+      id="gallery"
+      label="web, api, jobQueue and mainDb"
+      resourceTitles={{ web: 'Frontend', api: 'Web service', jobQueue: 'Queue', mainDb: 'Postgres database' }}
+      phone={stackOnPhone}
+    />
+    <p class="gallery__callouts">
+      <Callout number={1} />
+      <Callout number={2} tone="teal" />
+      <Callout text="Grey label" />
+      <Callout text="The one point" tone="teal" />
+    </p>
+  </Figure>
+  <KitParts />
+</DocsLayout>
+
+<style>
+.gallery__callouts {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+}
+</style>

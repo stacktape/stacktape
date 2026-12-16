@@ -2,12 +2,14 @@
 title: 'delete'
 order: 140
 seoTitle: 'Delete a Stack from AWS | Stacktape CLI Reference'
-seoDescription: 'Remove a deployed Stacktape stack and all its AWS resources with the delete command. Supports beforeDelete lifecycle hooks, termination protection, and confirmation with --yes in CI/CD.'
+seoDescription: 'Permanently delete a deployed Stacktape stack and its AWS resources, with beforeDelete hooks, deletion protection checks, and --yes for CI/CD.'
 ---
 
 # delete
 
-The `stacktape delete` command permanently removes a deployed stack and all its AWS resources. It deletes deployment artifacts recorded for the stack, then deletes the CloudFormation stack, and then the stack's deployment bucket and ECR repository. Stacktape creates these outside the stack for new stacks; in older stacks CloudFormation deletes them with the stack. Back up any data you need before running this command — the operation is irreversible.
+To delete a stage in the Console, open its **Settings** tab and click **Delete stage** (shown when the project is linked to a Git repository). Use `stacktape delete` to permanently remove a deployed stack from your terminal or CI/CD.
+
+Back up any data you need first. Stacktape empties deployment artifacts, deletes the CloudFormation stack, and removes the external deployment bucket and ECR repository created for new stacks (on older stacks, CloudFormation removes them with the stack).
 
 ## Usage
 
@@ -15,61 +17,61 @@ The `stacktape delete` command permanently removes a deployed stack and all its 
 stacktape delete --stage production --region eu-west-1
 ```
 
-`--region` is the only required flag. To avoid deleting the wrong stack, pass the identifying flags you normally use, such as `--stage`, `--project`, and `--config` when applicable.
+Only `--region` is required; pass `--stage`, `--project`, or `--config` when needed to identify the stack. The command acquires the stack lock so it never overlaps a deploy or rollback (if another delete is already running, it waits until the stack is gone) and refuses while a [database resize](/cli/database-resize) is unfinished.
 
-<Warning>
-The delete command removes all resources managed by the stack according to CloudFormation's deletion behavior. Back up or export anything you need before deletion — this operation cannot be undone.
-</Warning>
+AWS finishes removing some zero-cost resources in the background. Lambda VPC network interfaces can take up to 20 minutes, and a subsequent deploy waits for cleanup. Stacktape lists any kept shared resources and prints cleanup commands for any Lambda@Edge functions it couldn't confirm were deleted.
 
 ## Important flags
 
-**`--yes`** — Skips the interactive confirmation prompt. Required for CI/CD and non-interactive scripts.
-
-**`--config`** — When provided, Stacktape loads the configuration file and runs any `beforeDelete` [lifecycle hooks](/configuration/hooks-and-scripts) before deletion. Without it, hooks are skipped.
+- **`--yes`:** skips confirmation. Required in CI/CD, `--agent`, and any non-interactive run (without it, the command fails with `CONFIRMATION_REQUIRED` and deletes nothing).
+- **`--config`:** path to the Stacktape config defining [lifecycle hooks](/configuration/hooks-and-scripts) (defaults to the config in the current directory).
 
 <CliCommandsApiReference command="delete" />
 
 ## Lifecycle hooks
 
-When a configuration file is loaded, Stacktape registers configured hooks before artifact and stack deletion. The command description documents these as `beforeDelete` hooks. This is useful for exporting data, cleaning up external resources, or notifying other systems before the stack is torn down.
-
-Without a configuration file, `beforeDelete` hooks are not executed.
+When a config file is loaded, Stacktape runs eligible `beforeDelete` hooks before deleting artifacts and the CloudFormation stack (skipping hooks marked `skipOnCI` or `skipOnLocal` in those environments). Without a config file, no hooks run.
 
 ## Termination protection
 
-Deletion fails when the CloudFormation stack has `EnableTerminationProtection` set. To proceed, first [deploy](/cli/deploy) an update with the `terminationProtection` property set to `false`, then run the delete command again.
+Deletion stops before removing anything if CloudFormation stack termination protection is enabled. Set `deploymentConfig.terminationProtection: false`, [`deploy`](/cli/deploy) the change, and run `delete` again.
 
 ## Deletion protection
 
-Deletion also stops, before anything is deleted, when a resource of the stack has deletion protection on, such as a [relational database](/resources/databases/relational-database) or [Aurora DSQL database](/resources/databases/dsql) with `deletionProtection: true`. The error names the protected resources. For an RDS database or Aurora cluster, it prints the AWS command that turns the protection off; run it, then run the delete command again. This also works when an earlier delete failed with `DELETE_FAILED` and the stack can no longer be deployed. For other resources, deploy with `deletionProtection: false` first. To keep previews and other non-production stages deletable, set `deletionProtection: production` on the database: it protects production stages only.
+Deletion also stops before removing anything if a resource has `deletionProtection: true` (such as a [relational database](/resources/databases/relational-database) or [Aurora DSQL database](/resources/databases/dsql)). The error names the protected resources:
+
+- **RDS / Aurora:** run the AWS CLI command printed in the error to turn off deletion protection, then run `stacktape delete` again (works even after a failed `DELETE_FAILED` stack can no longer be deployed).
+- **Other resources:** deploy with `deletionProtection: false` first.
+
+Set `deletionProtection: production` on databases so production stays protected while preview and dev stages remain deletable.
 
 ## Examples
 
-Delete a staging stack.
+Delete a staging stack:
 
 ```bash
 stacktape delete --stage staging --region eu-west-1
 ```
 
-Delete with automatic confirmation, suitable for CI/CD pipelines.
+Delete without prompting (CI/CD):
 
 ```bash
 stacktape delete --stage staging --region eu-west-1 --yes
 ```
 
-Delete with hooks enabled by providing the config file.
+Delete with an explicit config file (runs `beforeDelete` hooks):
 
 ```bash
 stacktape delete --stage production --region eu-west-1 --config ./stacktape.ts
 ```
 
-Delete from the AWS account that an AWS profile belongs to. When the CLI is signed in to the Console, that account must be connected to your organization.
+Delete using a local AWS profile (when signed in, that account must be connected to your organization):
 
 ```bash
 stacktape delete --stage dev-john --region us-east-1 --profile my-aws-profile
 ```
 
-Enable debug-level logging for troubleshooting.
+Enable debug logging:
 
 ```bash
 stacktape delete --stage staging --region eu-west-1 --debug
@@ -77,28 +79,20 @@ stacktape delete --stage staging --region eu-west-1 --debug
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — Create or update a stack.
-- [`rollback`](/cli/rollback) — Roll back to a previous deployment version instead of deleting.
-- [`stack list`](/cli/info-stacks) — List all deployed stacks in a region to find what to delete.
+- [`deploy`](/cli/deploy): create or update a stack.
+- [`rollback`](/cli/rollback): revert to a previous deployment version instead of deleting.
+- [`stack list`](/cli/info-stacks): list deployed stacks in a region.
 
 ## FAQ
 
 ### What happens to my data when I delete a stack?
 
-The delete command deletes deployment artifacts and then deletes the CloudFormation stack, so resources and data managed by that stack are removed according to CloudFormation's deletion behavior. There is no undo. Export or back up anything you need before running the delete command.
+Stacktape empties deployment artifacts and deletes the CloudFormation stack, removing its databases, buckets, and managed resources according to CloudFormation's deletion policies. Back up any data you need first.
 
 ### Can I delete a stack without a configuration file?
 
-Yes. The config file is optional — you can identify the stack with `--project`, `--stage`, and `--region` directly. The trade-off is that `beforeDelete` [lifecycle hooks](/configuration/hooks-and-scripts) only run when you pass `--config`, so without it any data export or cleanup hooks are skipped.
-
-### How do I delete a stack in a CI/CD pipeline?
-
-Add `--yes` to confirm the deletion in CI/CD or other non-interactive scripts. Example: `stacktape delete --stage staging --region eu-west-1 --yes`. Without `--yes`, a run that cannot ask (no terminal, `--agent` or machine-readable output) fails with `CONFIRMATION_REQUIRED` and deletes nothing. `--agent` only switches the output to JSONL; it does not confirm the deletion.
-
-### How do I delete a stack with termination protection?
-
-Deletion fails when the CloudFormation stack has `EnableTerminationProtection` set. First [deploy](/cli/deploy) an update with the `terminationProtection` property set to `false`, then run the delete command again.
+Yes. Pass `--project`, `--stage`, and `--region` directly. Without a loaded config file, `beforeDelete` [lifecycle hooks](/configuration/hooks-and-scripts) do not run.
 
 ### What is the difference between delete and rollback?
 
-The [`rollback`](/cli/rollback) command reverts your stack to a previous deployment version while keeping the stack alive. The `delete` command permanently removes the entire stack and all its resources. Use rollback when you want to undo a bad deploy; use delete when you want to completely remove the stack from AWS.
+Rolling back (via **Activity → Roll back to this** in the Console or [`stacktape rollback`](/cli/rollback)) deploys an earlier release of the stack, while `delete` removes the entire stack and can permanently delete its data.

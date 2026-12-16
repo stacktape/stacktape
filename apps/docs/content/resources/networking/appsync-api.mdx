@@ -1,15 +1,15 @@
 ---
 title: 'AppSync API'
-order: 54.7
+order: 506
 seoTitle: 'AWS AppSync GraphQL APIs with Lambda | Stacktape Docs'
-seoDescription: 'Deploy a managed GraphQL API with a schema file, Lambda resolvers, safe logging defaults, and explicit IAM, Cognito, or API-key authentication.'
+seoDescription: 'Deploy a managed GraphQL API with a schema file, Lambda resolvers, safe logging defaults, and IAM, Cognito, or API-key authentication.'
 ---
 
 # AppSync API
 
-An AppSync API is a managed, pay-per-request GraphQL endpoint. You provide a GraphQL schema and attach Lambda functions directly to fields. Stacktape creates the AppSync API, data sources, narrowly scoped invocation roles, resolvers, logs, and deployment dependencies.
+Creates a managed, pay-per-request AWS AppSync GraphQL endpoint backed by Lambda resolvers. Provide a `schema.graphql` file and attach Lambda functions directly to fields; Stacktape creates the API, data sources, scoped IAM roles, resolvers, and logs.
 
-There is no resolver language or pipeline concept to learn in the initial version. Each configured field has one Lambda owner. The Lambda receives the standard AppSync resolver event, including `arguments`, `identity`, `source`, and field information.
+Each configured field maps directly to one Lambda function (no VTL or pipeline resolvers to learn). The handler receives the standard AppSync event with `arguments`, `identity`, `source`, and field metadata.
 
 ## Basic example
 
@@ -26,53 +26,80 @@ type User {
 }
 ```
 
-Then configure the API and field handler:
+Configure the API and attach a Lambda resolver to `Query.user`:
 
-```yaml
-resources:
-  graphql:
-    type: appsync-api
-    properties:
-      authentication:
-        type: aws-iam
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import {
+  defineConfig,
+  AppSyncApi,
+  AppSyncIamAuthentication,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  AppSyncApiIntegration
+} from 'stacktape';
 
-  getUser:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/get-user.ts
-      events:
-        - type: appsync-api
-          properties:
-            appsyncApiName: graphql
-            field: Query.user
-```
+export default defineConfig(() => {
+  // [!code focus-start]
+  const graphql = new AppSyncApi({
+    authentication: new AppSyncIamAuthentication()
+  });
 
-`schemaFilePath` defaults to `schema.graphql`. Stacktape parses the file before deployment and verifies that every configured `Type.field` exists. AWS-specific directives and custom scalars remain available because Stacktape checks syntax and resolver ownership without imposing a separate GraphQL schema policy.
+  const getUser = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: './src/get-user.ts'
+    }),
+    events: [
+      new AppSyncApiIntegration({
+        appsyncApiName: graphql,
+        field: 'Query.user'
+      })
+    ]
+  });
+  // [!code focus-end]
+
+  return {
+    resources: {
+      graphql,
+      getUser
+    }
+  };
+});`
+    }
+  ]}
+/>
+
+`schemaFilePath` defaults to `schema.graphql`. Stacktape validates syntax and verifies every `Type.field` exists before deployment while still allowing AWS directives and custom scalars.
 
 ## Authentication
 
-Authentication is always explicit:
+Every AppSync API requires an explicit `authentication` mode:
 
-- `aws-iam` is the safest default for calls from AWS workloads. Add the API to another resource's `connectTo` list to receive `appsync:GraphQL` permission scoped to this API's fields.
-- `user-auth-pool` uses an existing Stacktape user auth pool for application users.
-- `api-key` is suitable for deliberately public or short-lived access. It requires a fixed RFC 3339 `expiresAt` timestamp between 1 and 365 days in the future. Stacktape never silently extends it.
+| Mode | Use for | Notes |
+|---|---|---|
+| `aws-iam` | Calls from AWS workloads | Add the API to `connectTo` to grant scoped `appsync:GraphQL` permission |
+| `user-auth-pool` | Signed-in app users | Uses an existing Stacktape [user auth pool](/resources/security/user-auth-pool) |
+| `api-key` | Public or short-lived access | Requires an RFC 3339 `expiresAt` 1–365 days ahead; never auto-extended |
 
-API keys are treated as sensitive outputs and are not printed during normal deployment output.
+API keys are marked sensitive and hidden from normal deploy output.
 
 ## Operational defaults
 
-By default, AppSync records errors without verbose request content, retains logs for 30 days, limits query depth to 10 and resolver executions to 1000, allows introspection, and leaves X-Ray disabled. These settings can be changed individually. Verbose logging can contain headers, variables, or personal data, so enable it only for deliberate debugging.
-
-CloudWatch Logs Infrequent Access is supported when logs are not forwarded. Log forwarding requires the standard log class because AWS does not support subscription filters on Infrequent Access log groups.
+- **Logs**: errors only (no verbose request payloads), 30-day retention. Enable verbose logging only while debugging, since it can record headers, variables, or personal data.
+- **Log class**: `infrequent-access` is supported when log forwarding is off (AWS doesn't allow subscription filters on Infrequent Access log groups).
+- **Guardrails**: query depth capped at `10`, resolver executions capped at `1000`, introspection on, X-Ray off. Override any setting individually.
 
 ## Custom domains
 
-Use `customDomain` when clients need a stable branded GraphQL endpoint. Stacktape uses its existing global certificate flow; AppSync custom-domain certificates must be in `us-east-1`, even when the API runs elsewhere. DNS records are created automatically unless explicitly disabled.
+Use `customDomain` for a branded GraphQL URL. Add the root domain under **Configuration → Domains** in the Console (or run [`stacktape domain add`](/cli/domain-add) in the CLI) so Stacktape creates the Route 53 record and attaches the issued `us-east-1` ACM certificate.
 
-The resource exposes `url`, `realtimeUrl`, `apiId`, and `arn`. API-key authentication additionally exposes the sensitive `apiKey` value.
+AppSync custom-domain certificates must be in `us-east-1`, even when the API deploys to another region. For DNS managed outside Route 53, set both `disableDnsRecordCreation: true` and a `us-east-1` `customCertificateArn` (see [Custom domains](/resources/networking/custom-domains#external-dns)).
+
+Referenceable parameters: `url`, `realtimeUrl`, `apiId`, `arn`, plus `customDomainUrl` (when `customDomain` is set) and sensitive `apiKey` (when using `api-key` auth).
 
 ## API reference
 

@@ -1,6 +1,8 @@
 # workflow rerun
 
-The `workflow rerun` command starts a run again with its original input. AWS does not continue a failed run, so the rerun is a new run with a new ID (the old ID with a `-rerun-` suffix) on the code deployed now. The suffix derives from the original run, so rerunning the same run again finds the earlier rerun and starts nothing new; to rerun a rerun that failed, give its ID.
+`stacktape workflow rerun` starts a run again with its original input on the currently deployed code. AWS does not continue a failed run, so each rerun creates a new run with a deterministic `-rerun-` ID suffix derived from the original run (rerunning the same original ID again finds the existing rerun instead of duplicating it; to rerun a failed rerun, pass the rerun's ID).
+
+You can also rerun from the Console: open a run under **Observability** → **Workflows** and click **Run again**, or click **Rerun failed runs** on the workflow's **Runs** tab.
 
 ## Usage
 
@@ -9,11 +11,9 @@ stacktape workflow rerun <workflow> <run-id> --stage <stage> --region <region>
 stacktape workflow rerun <workflow> --since <time> --stage <stage> --region <region>
 ```
 
-Without a run ID, `--since` reruns every run that failed since then, counted by when it failed. Timed-out runs are left out, because a timeout usually needs a config change first; rerun them one by one.
-
-`--since` starts at most 100 new runs per command (`--limit` changes that). When more runs failed, the output says how many remain (`remaining`, and `complete: false` with `--agent`); run the same command again to continue. If a start fails halfway, run the command again: runs that started already are not started twice.
-
-On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+- Without `<run-id>`, `--since` reruns every run that failed since that time (by failure time). Timed-out runs are skipped because timeouts usually need a config change first; rerun them individually.
+- `--since` starts up to 100 new runs per invocation (`--limit` changes this). If more remain, the output reports `remaining` (and `complete: false` with `--agent`); re-run the same command to continue safely without duplicating already-started reruns.
+- On a production stage, the command asks for confirmation (`--yes` confirms; required with `--agent`).
 
 ## Flags reference
 

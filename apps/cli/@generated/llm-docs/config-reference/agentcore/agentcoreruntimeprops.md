@@ -39,7 +39,7 @@ type AgentCoreRuntimePackaging =
 
 type AgentCoreRuntimeEndpoints =
   | AgentCoreRuntimeEndpointConfig
-  | "option-2";
+  | string;
 ```
 
 ## Property: `packaging`
@@ -113,7 +113,7 @@ Aurora also gets `READER_CONNECTION_STRING`, `READER_HOST`.
 ## Property: `endpoints`
 
 - Required: no
-- Type: `Array<AgentCoreRuntimeEndpoint | option-2>`
+- Type: `Array<AgentCoreRuntimeEndpoint | string>`
 
 Runtime endpoints. Omit this property to create one endpoint named `default`.
 
@@ -123,7 +123,7 @@ in this list.
 
 Choices:
 - `AgentCoreRuntimeEndpoint` (`AgentCoreRuntimeEndpointConfig`). Properties: `name: string`, `description?: string`, `runtimeVersion?: string`.
-- `option-2`
+- `string`
 
 ## Property: `environment`
 

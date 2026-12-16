@@ -1,0 +1,65 @@
+---
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Console's Alerting → Alarms page: every deployed alarm with its state, what it watches, where, and how often it
+ * fired in the last 7 days. The columns are `AlarmsPage/AlarmsListPage.tsx`; the states are "Firing", "OK" and "No data"
+ * (`AlarmsPage/cloudwatch-alarms.ts`), the conditions are written as `AlarmsPage/alarm-condition.ts` writes them and the
+ * firing count as `alarm-parts.tsx` does ("Once", "3 times").
+ */
+const columns = [
+  { label: 'State', width: '5rem', phoneWidth: '4.75rem' },
+  { label: 'Alarm', width: 'minmax(0, 1.5fr)' },
+  { label: 'Project / stage', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Fired in last 7 days', width: '7.25rem', wide: true },
+  { label: 'State changed', width: '5.75rem', wide: true }
+] as const;
+const rows = [
+  {
+    on: true,
+    cells: [
+      { status: { tone: 'error', text: 'Firing' } },
+      { text: 'API error rate above 5%', strong: true, wrap: true, detail: 'api · View incident' },
+      'acme-shop / production',
+      '3 times',
+      '17m ago'
+    ]
+  },
+  [
+    { status: { tone: 'ok', text: 'OK' } },
+    { text: 'Database CPU above 80%', strong: true, wrap: true, detail: 'mainDb' },
+    'acme-shop / production',
+    'Once',
+    '2d ago'
+  ],
+  [
+    { status: { tone: 'ok', text: 'OK' } },
+    { text: 'Queue is not empty', strong: true, wrap: true, detail: 'failedOrders' },
+    'acme-shop / production',
+    '0',
+    '12d ago'
+  ],
+  [
+    { status: { tone: 'off', text: 'No data' } },
+    { text: 'Function duration above 5 s', strong: true, wrap: true, detail: 'invoices' },
+    'acme-shop / staging',
+    '0',
+    '3h ago'
+  ]
+] as const;
+---
+
+<Figure
+  label="The Console's Alarms page lists every deployed alarm with its state, what it watches, where, how often it fired in the last 7 days and when its state changed. API error rate above 5% on api in acme-shop production is firing since 17 minutes ago and fired 3 times this week. Two more production alarms are OK. An alarm on the staging function invoices has no data yet, which is common on a resource with little traffic."
+>
+  <ConsoleWindow crumbs={['Alarms']} open>
+    <PageHead title="Alarms" />
+    <Panel note="4 alarms">
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
+  </ConsoleWindow>
+</Figure>

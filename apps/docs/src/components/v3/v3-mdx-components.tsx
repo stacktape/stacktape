@@ -4,7 +4,7 @@ import propDescriptions from '../../../archive/v3/data/prop-descriptions.json';
 import rdsEngineVersions from '../../../archive/v3/data/rds-engine-versions.json';
 import referenceableParams from '../../../archive/v3/data/referenceable-params.json';
 import resourceList from '../../../archive/v3/data/resource-list.json';
-import { tokens } from '@/components/Mdx/api-reference/shared';
+import { RequiredPill, tokens } from '@/components/Mdx/api-reference/shared';
 import { Info, Warning } from '@/components/Mdx/Highlighter';
 import { MdxImage } from '@/components/Mdx/Image';
 import { Link } from '@/components/Mdx/Link';
@@ -24,7 +24,7 @@ type CliArg = {
 };
 
 const descriptionClassName =
-  'text-[13px] leading-[1.7] [&_p]:my-[6px] [&_ul]:my-[6px] [&_ul]:pl-5 [&_li]:my-[3px] [&_code]:rounded-[3px] [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:font-mono [&_code]:text-[12.5px] [&_a]:text-[rgb(54_190_190)]';
+  'text-[13px] leading-[1.7] [&_p]:my-[6px] [&_ul]:my-[6px] [&_ul]:pl-5 [&_li]:my-[3px] [&_code]:bg-[rgba(255,255,255,0.06)] [&_code]:px-[5px] [&_code]:font-mono [&_code]:text-[12.5px]';
 
 const jargonEntries = jargon as Record<string, { longName?: string; description: string }>;
 const stripTags = (html: string) => html.replace(/<[^>]*>/g, '');
@@ -79,7 +79,7 @@ export function createV3MdxComponents(page: V3PageContext) {
     CliCommandsApiReference: ({ command, sortedArgs }: { command: string; sortedArgs: CliArg[] }) => (
       <section
         id={`v3-cli-options-${command}`}
-        className="mt-[24px] mb-[28px] overflow-hidden rounded-[10px]"
+        className="mt-[24px] mb-[28px] overflow-hidden"
         style={{ background: tokens.surface, boxShadow: tokens.panelShadow }}
       >
         <div
@@ -104,18 +104,7 @@ export function createV3MdxComponents(page: V3PageContext) {
                 {arg.alias ? `${arg.name} (--${arg.alias})` : arg.name}
               </code>
               <span className="flex items-center gap-[8px] text-[11.5px]">
-                {arg.required && (
-                  <span
-                    className="rounded-[4px] px-[6px] py-px font-semibold uppercase tracking-[0.4px]"
-                    style={{
-                      color: tokens.text,
-                      background: tokens.requiredBg,
-                      border: `1px solid ${tokens.requiredBorder}`
-                    }}
-                  >
-                    Required
-                  </span>
-                )}
+                {arg.required && <RequiredPill />}
                 <span
                   aria-hidden="true"
                   className="transition-transform group-open:rotate-180"
@@ -142,7 +131,7 @@ export function createV3MdxComponents(page: V3PageContext) {
                   {arg.allowedValues.map((value) => (
                     <code
                       key={value}
-                      className="rounded-[4px] px-[5px] py-px font-mono text-[12px]"
+                      className="px-[5px] py-px font-mono text-[12px]"
                       style={{ color: tokens.syntax.string, background: tokens.surfaceSunken }}
                     >
                       {value}
@@ -215,7 +204,7 @@ export function createV3MdxComponents(page: V3PageContext) {
     NavBox: ({ text, url, description }: { text: ReactNode; url: string; description?: string; icon?: ReactNode }) => (
       <a
         href={href(url)}
-        className="stp-clickable-box block rounded-[8px] px-[18px] py-[12px] no-underline"
+        className="stp-clickable-box block px-[18px] py-[12px] no-underline"
         style={{ color: tokens.text }}
       >
         <span className="block font-semibold">{text}</span>
@@ -234,17 +223,14 @@ export function createV3MdxComponents(page: V3PageContext) {
             <a
               key={resource.url}
               href={target}
-              className="stp-clickable-box block rounded-[8px] px-[18px] py-[12px] font-semibold no-underline"
+              className="stp-clickable-box block px-[18px] py-[12px] font-semibold no-underline"
               style={{ color: tokens.text }}
             >
               {resource.title}
             </a>
           ) : (
             // v3 linked these cards to pages it never had; keep the name without a broken link.
-            <span
-              key={resource.url}
-              className="stp-clickable-box block rounded-[8px] px-[18px] py-[12px] font-semibold"
-            >
+            <span key={resource.url} className="stp-clickable-box block px-[18px] py-[12px] font-semibold">
               {resource.title}
             </span>
           );

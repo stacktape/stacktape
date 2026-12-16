@@ -2,44 +2,74 @@
 title: 'Alarms'
 order: 95
 seoTitle: 'CloudWatch Alarms for AWS Resources | Stacktape Docs'
-seoDescription: 'Configure CloudWatch alarms for Lambda functions, databases, API gateways, load balancers, and SQS queues. Set thresholds, evaluation windows, and notifications.'
+seoDescription: 'Configure CloudWatch alarms for Lambda functions, databases, API gateways, load balancers, SQS queues, and durable workflows with thresholds and alerts.'
 ---
 
 # Alarms
 
-Stacktape alarms monitor CloudWatch metrics for your deployed resources and fire when a threshold is breached. Define alarms on individual resources in your stack configuration and deploy the stack to apply changes. The [Stacktape Console](/stacktape-console/console-overview) shows alarm state and history. When an alarm fires, it sends to its configured `notificationChannels` and opens an [incident](/observability/incidents), which Console notification rules can route to [alert channels](/observability/alert-channels).
+Stacktape alarms watch CloudWatch metrics on deployed resources. Define `alarms` directly on a resource in your stack config and deploy to apply them (`stacktape dev` skips alarms).
 
-## When to use
+By default (`includeInHistory: true`), alarm state changes on an awake stage appear in the Console under **Alerting → Alarms** and open or join an [incident](/observability/incidents), which [notification rules](/observability/notifications) route to your [alert channels](/observability/alert-channels). You can also attach `notificationChannels` directly to an alarm.
 
-Set up alarms when you need automated alerting on resource health — error rates, latency, CPU usage, storage pressure, or queue depth. Alarms are the primary way to get notified before a problem becomes an outage.
+<Architecture
+  label="The two ways an alarm reaches your team. The alarm on api sends every state change to the Stacktape Console, where it opens or joins an incident, and notification rules send the incident to your channels. An alarm with notificationChannels also sends straight from your AWS account to the channel, with a credential that never leaves the account."
+  title="Two ways to your team"
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={[
+    { id: 'api', in: 'aws', type: 'function', name: 'api', mono: true, detail: 'Errors above 5%' },
+    { id: 'console', type: 'computer', name: 'Stacktape', detail: 'Opens an incident', on: true },
+    { id: 'team', type: 'user', name: 'Your channels', detail: 'Slack, Teams, email' }
+  ]}
+  links={[
+    { from: 'api', to: 'console', label: 'By default' },
+    { from: 'console', to: 'team', label: 'Rules' },
+    { from: 'api', to: 'team', label: 'Direct', tone: 'quiet', dashed: true }
+  ]}
+/>
 
-Common starting points:
+## When to use alarms
 
-- **Lambda error rate** — catch deployment regressions or upstream failures within minutes.
-- **Database CPU and free storage** — prevent saturation before it causes connection timeouts.
-- **API error rate** — detect HTTP 5xx spikes across your API gateway or load balancer.
-- **SQS queue depth** — spot consumer backlog before messages start expiring.
+Use alarms to catch aggregate service degradation:
 
-For production stages, define at least one error-rate alarm per public-facing resource and one storage/CPU alarm per database. Keep these alarms in version control with each stack so threshold changes are reviewed and deployed with your code.
+- **Lambda & API error rates:** catch deployment regressions or upstream failures within minutes (on an ALB, counts target 4xx/5xx responses).
+- **Database CPU & free storage:** catch saturation before connections time out or disks fill.
+- **SQS activity:** detect messages entering a queue that should stay empty (such as a dead-letter queue).
 
-## When NOT to use
+For other signals, use the dedicated tool instead: [logs](/observability/logs) to debug a single request, [metrics](/observability/metrics) for multi-week trends, [error tracking](/observability/error-tracking) to group individual code exceptions, and [budgets](/managing-costs/budgets) or [spend protection](/managing-costs/spend-protection) for cost alerts.
 
-Alarms are not the right tool for every monitoring need:
+## Viewing alarm states
 
-- **Debugging a specific request** — use [logs](/observability/logs) and the [`stacktape logs`](/cli/logs) CLI command instead.
-- **Trend analysis over weeks** — use [metrics](/observability/metrics) dashboards in the Console for visual exploration.
-- **Tracking application-level errors** — [error tracking](/observability/error-tracking) automatically groups and deduplicates runtime errors from your code. Alarms operate on aggregate CloudWatch metrics, not individual error instances.
-- **Cost alerting** — use [budgets](/managing-costs/budgets) to get notified when spend crosses a threshold.
+### Console
+
+Open **Alerting → Alarms** in the Console to view deployed alarms across all connected AWS accounts and stages:
+
+- **Filter** by AWS account, search text, project, state (**Firing**, **OK**, **No data**), or toggle **Autoscaling alarms**.
+- **Scan** columns for **State**, **Alarm**, **Project / stage**, **Fired in last 7 days**, and **State changed**.
+- **Inspect history:** click any alarm to see its metric chart, open incident link, and 30 days of CloudWatch state changes.
+
+To change thresholds or evaluation windows, edit your stack config and redeploy.
+
+<AlarmsListPicture />
+
+### CLI
+
+Use [`stacktape alarm list`](/cli/alarms) to check alarms from your terminal:
+
+```bash
+stacktape alarm list --stage production --region eu-west-1
+```
+
+`INSUFFICIENT_DATA` (**No data** in the Console) usually means the resource hasn't emitted enough metric points yet (common right after a deploy or on low-traffic resources), not that the alarm is misconfigured.
 
 ## Supported resources
-
-Stacktape supports inline alarms on these resource types. Each resource accepts a specific set of trigger types:
 
 | Resource | Config property | Accepted alarm triggers |
 |---|---|---|
 | [Lambda function](/resources/compute/lambda-function) | `alarms` | `lambda-error-rate`, `lambda-duration` |
+| [Durable workflow](/resources/compute/durable-workflow) | `alarms` | `lambda-error-rate`, `lambda-duration`, `durable-workflow-failed-runs`, `durable-workflow-timed-out-runs` |
 | [Relational database](/resources/databases/relational-database) | `alarms` | `database-cpu-utilization`, `database-connection-count`, `database-read-latency`, `database-write-latency`, `database-free-storage`, `database-free-memory` |
-| [Web service](/resources/compute/web-service) | `alarms` | `http-api-gateway-error-rate`, `http-api-gateway-latency` with the default load balancing; the Application Load Balancer triggers with `application-load-balancer` |
+| [Web service](/resources/compute/web-service) | `alarms` | `http-api-gateway-error-rate`, `http-api-gateway-latency` (default load balancing); ALB triggers with `application-load-balancer` |
+| [Convex](/resources/compute/convex) | `alarms` | Application Load Balancer triggers and Relational Database triggers |
 | [HTTP API Gateway](/resources/networking/http-api-gateway) | `alarms` | `http-api-gateway-error-rate`, `http-api-gateway-latency` |
 | [Application Load Balancer](/resources/networking/application-load-balancer) | `alarms` | `application-load-balancer-error-rate`, `application-load-balancer-unhealthy-targets`, `application-load-balancer-custom` |
 | [SQS queue](/resources/messaging/sqs-queue) | `alarms` | `sqs-queue-received-messages-count`, `sqs-queue-not-empty` |
@@ -53,6 +83,15 @@ Stacktape supports inline alarms on these resource types. Each resource accepts 
 | `lambda-error-rate` | `thresholdPercent` | % | n/a | `GreaterThanThreshold` |
 | `lambda-duration` | `thresholdMilliseconds` | ms | `avg` | `GreaterThanThreshold` |
 
+### Durable workflow triggers
+
+| Trigger type | Threshold property | Unit | Default statistic | Default comparison |
+|---|---|---|---|---|
+| `durable-workflow-failed-runs` | *(none)* | — | `sum` | `GreaterThanThreshold` |
+| `durable-workflow-timed-out-runs` | *(none)* | — | `sum` | `GreaterThanThreshold` |
+
+Stacktape deploys both run alarms automatically for every [durable workflow](/resources/compute/durable-workflow). Defining one yourself replaces the built-in alarm (for example, to add `notificationChannels`). Both require `period: 60` and at least `5` evaluation periods; by default, one failed or timed-out run in 5 minutes breaches the alarm.
+
 ### Relational database triggers
 
 | Trigger type | Threshold property | Unit | Default statistic | Default comparison |
@@ -64,11 +103,7 @@ Stacktape supports inline alarms on these resource types. Each resource accepts 
 | `database-free-storage` | `thresholdMB` | MB | `min` | `LessThanThreshold` |
 | `database-free-memory` | `thresholdMB` | MB | `avg` | `LessThanThreshold` |
 
-<Info>
-
-For threshold-based triggers that expose `comparisonOperator`, the default is `GreaterThanThreshold`, except `database-free-storage` and `database-free-memory`, which default to `LessThanThreshold` — the alarm fires when the metric drops *below* the threshold.
-
-</Info>
+Aurora clusters don't support `database-free-storage`, and Aurora Serverless v2 also excludes `database-free-memory`.
 
 ### HTTP API Gateway triggers
 
@@ -85,33 +120,29 @@ For threshold-based triggers that expose `comparisonOperator`, the default is `G
 | `application-load-balancer-unhealthy-targets` | `thresholdPercent` | % | n/a | `GreaterThanThreshold` |
 | `application-load-balancer-custom` | `threshold` (+ `metric`) | varies | `avg` | `GreaterThanThreshold` |
 
-The `application-load-balancer-custom` trigger lets you alarm on additional ALB CloudWatch metrics beyond the built-in error-rate and unhealthy-targets triggers. See the API reference for supported properties.
-
-The `application-load-balancer-unhealthy-targets` trigger also accepts an optional `onlyIncludeTargets` array to scope monitoring to specific container services behind the load balancer.
+`application-load-balancer-custom` accepts any supported ALB CloudWatch `metric` and `threshold` (see the [API reference](#api-reference)). `application-load-balancer-unhealthy-targets` accepts `onlyIncludeTargets` to scope monitoring to specific container services.
 
 ### SQS queue triggers
 
 | Trigger type | Threshold property | Unit | Default statistic | Default comparison |
 |---|---|---|---|---|
 | `sqs-queue-received-messages-count` | `thresholdCount` | count | `avg` | `GreaterThanThreshold` |
-| `sqs-queue-not-empty` | *(none)* | — | — | — |
+| `sqs-queue-not-empty` | *(none)* | — | — | `GreaterThanThreshold` |
 
-The `sqs-queue-not-empty` trigger has no configurable threshold — it fires whenever the queue has any unprocessed messages (visible, in-flight, messages received, or messages sent).
+`sqs-queue-not-empty` sums visible, in-flight, received, and sent message counts; any activity during the period can breach it even if consumers empty the queue right away.
 
 ### Customizing comparison and statistic
 
-Most triggers accept two optional overrides:
+Most threshold-based triggers support:
 
-- **`comparisonOperator`** — how the metric is compared to the threshold. Options: `GreaterThanThreshold`, `GreaterThanOrEqualToThreshold`, `LessThanThreshold`, `LessThanOrEqualToThreshold`. The default varies by trigger type (see tables above).
-- **`statistic`** — how metric values within each evaluation period are aggregated. Options: `avg`, `min`, `max`, `sum`, `p90`, `p95`, `p99`. Available on triggers that aggregate over time (duration, latency, counts, utilization, storage, memory). Error-rate triggers compute the ratio directly and don't expose a statistic override.
+- **`comparisonOperator`:** `GreaterThanThreshold`, `GreaterThanOrEqualToThreshold`, `LessThanThreshold`, or `LessThanOrEqualToThreshold` (all default to `GreaterThanThreshold` except `database-free-storage` and `database-free-memory`, which default to `LessThanThreshold`).
+- **`statistic`:** `avg`, `min`, `max`, `sum`, `p90`, `p95`, or `p99` (error-rate triggers compute a ratio directly and don't expose `statistic`).
 
 ## Defining alarms on resources
 
-Stacktape alarms are defined inline on individual resources using the `alarms` property. Each alarm specifies a `trigger` (what to monitor and the threshold) and optionally an `evaluation` window and `notificationChannels`.
-
 ### Lambda function alarms
 
-A [Lambda function](/resources/compute/lambda-function) accepts `lambda-error-rate` and `lambda-duration` triggers. The following example fires when more than 5% of invocations fail:
+Fires when more than 5% of invocations fail:
 
 <CodeBlock
   intellisense
@@ -119,36 +150,42 @@ A [Lambda function](/resources/compute/lambda-function) accepts `lambda-error-ra
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
+    // [!code focus-start]
     alarms: [
       {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: {
-            thresholdPercent: 5
-          }
-        }
+        trigger: new LambdaErrorRateTrigger({
+          thresholdPercent: 5
+        })
       }
     ]
+    // [!code focus-end]
   });
 
-  return { resources: { api } };
-});
-// [!code focus-end]`
+  return {
+    resources: {
+      api
+    }
+  };
+});`
     }
   ]}
 />
 
 ### Database alarms
 
-A [relational database](/resources/databases/relational-database) supports six trigger types covering CPU, storage, memory, connections, and I/O latency. The following example combines a CPU alarm with a free-storage alarm and tunes the evaluation window to avoid firing on brief spikes:
+Combines a sustained CPU alarm (2 of 3 five-minute periods above 80%) with an immediate free-storage alarm:
 
 <CodeBlock
   intellisense
@@ -156,24 +193,28 @@ A [relational database](/resources/databases/relational-database) supports six t
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+      code: `import {
+  defineConfig,
+  RelationalDatabase,
+  RdsEnginePostgres,
+  RelationalDatabaseCPUUtilizationTrigger,
+  RelationalDatabaseFreeStorageTrigger,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: '$Secret(db-password)'
+      masterUserPassword: $Secret('db-password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
       primaryInstance: { instanceSize: 'db.t4g.micro' }
     }),
+    // [!code focus-start]
     alarms: [
       {
-        trigger: {
-          type: 'database-cpu-utilization',
-          properties: { thresholdPercent: 80 }
-        },
+        trigger: new RelationalDatabaseCPUUtilizationTrigger({ thresholdPercent: 80 }),
         evaluation: {
           period: 300,
           evaluationPeriods: 3,
@@ -181,26 +222,25 @@ export default defineConfig(() => {
         }
       },
       {
-        trigger: {
-          type: 'database-free-storage',
-          properties: { thresholdMB: 1000 }
-        }
+        trigger: new RelationalDatabaseFreeStorageTrigger({ thresholdMB: 1000 })
       }
     ]
+    // [!code focus-end]
   });
 
-  return { resources: { mainDb } };
-});
-// [!code focus-end]`
+  return {
+    resources: {
+      mainDb
+    }
+  };
+});`
     }
   ]}
 />
 
-In this example, the CPU alarm evaluates three 5-minute periods and only fires if at least two of them breach 80%. The free-storage alarm uses the defaults (one 60-second period, fires after a single breached period) — appropriate for storage pressure that you want to catch right away.
-
 ### Multiple alarms with notifications
 
-This example shows a Lambda function with two alarms, each sending notifications to a Slack channel when triggered:
+Adds an error-rate alarm with an inline Slack target and a P95 duration alarm:
 
 <CodeBlock
   intellisense
@@ -208,20 +248,25 @@ This example shows a Lambda function with two alarms, each sending notifications
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  LambdaDurationTrigger,
+  SlackIntegration,
+  $Secret
+} from 'stacktape';
 
-// [!code focus-start]
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
       entryfilePath: './src/api.ts'
     }),
+    // [!code focus-start]
     alarms: [
       {
-        trigger: {
-          type: 'lambda-error-rate',
-          properties: { thresholdPercent: 5 }
-        },
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
         description: 'API error rate exceeds 5%',
         evaluation: {
           period: 60,
@@ -229,123 +274,148 @@ export default defineConfig(() => {
           breachedPeriods: 2
         },
         notificationChannels: [
-          {
-            type: 'slack',
-            properties: {
-              conversationId: 'C01234ABCDE',
-              accessToken: '$Secret(slack-bot-token)'
-            }
-          }
+          new SlackIntegration({
+            conversationId: 'C01234ABCDE',
+            accessToken: $Secret('slack-bot-token')
+          })
         ]
       },
       {
-        trigger: {
-          type: 'lambda-duration',
-          properties: {
-            thresholdMilliseconds: 5000,
-            statistic: 'p95'
-          }
-        },
+        trigger: new LambdaDurationTrigger({
+          thresholdMilliseconds: 5000,
+          statistic: 'p95'
+        }),
         description: 'P95 duration exceeds 5s'
       }
     ]
+    // [!code focus-end]
   });
 
-  return { resources: { api } };
-});
-// [!code focus-end]`
+  return {
+    resources: {
+      api
+    }
+  };
+});`
     }
   ]}
 />
 
-The `description` property adds context to notification messages. The `statistic: 'p95'` override on the duration alarm fires only when the 95th percentile exceeds the threshold, filtering out occasional slow invocations.
+Set `description` to distinguish multiple alarms on the same resource in notifications and the AWS console.
 
 ## Evaluation windows
 
-Stacktape alarm evaluation windows control how CloudWatch evaluates the metric before firing the alarm. The `evaluation` property prevents short-lived spikes from triggering false alerts while still catching sustained problems.
-
-Three settings control the evaluation:
+Use `evaluation` to filter out brief spikes:
 
 | Property | Default | Description |
 |---|---|---|
-| `period` | `60` | Duration of one evaluation window in seconds. Must be a multiple of 60. |
-| `evaluationPeriods` | `1` | How many recent periods to look at. |
-| `breachedPeriods` | `1` | How many of those periods must breach the threshold to fire. Must be ≤ `evaluationPeriods`. |
+| `period` | `60` | Window duration in seconds (must be a multiple of 60). |
+| `evaluationPeriods` | `1` | Number of recent periods to check (`5` default and minimum for durable workflow run alarms). |
+| `breachedPeriods` | `1` (workflow run alarms), otherwise omitted | How many periods must breach the threshold (cannot exceed `evaluationPeriods`). |
 
-**How it works:** At the end of each `period`, CloudWatch checks whether the metric breached the threshold during that period. If `breachedPeriods` out of the last `evaluationPeriods` periods are in breach, the alarm fires.
+For production error-rate alarms, `period: 60`, `evaluationPeriods: 3`, and `breachedPeriods: 2` avoids paging on a single bad minute:
 
-**Example:** With `period: 300`, `evaluationPeriods: 5`, `breachedPeriods: 3`, CloudWatch looks at the last 25 minutes (5 × 300s). If the threshold was breached in at least 3 of those 5 periods, the alarm fires. This pattern catches sustained issues while ignoring isolated spikes.
-
-<Tip>
-
-For production error-rate alarms, start with `evaluationPeriods: 3` and `breachedPeriods: 2` at a 60-second period. This gives you a 3-minute detection window that filters out single-period noise while still alerting within minutes.
-
-For database storage alarms, the defaults (`period: 60`, `evaluationPeriods: 1`, `breachedPeriods: 1`) are usually appropriate — you want to know immediately when storage is running low.
-
-</Tip>
+<LineChart
+  label="An example of an error rate over 14 minutes against a 5% threshold, with 60-second periods and 2 breached out of 3. One bad minute at 9% does not fire the alarm. Later the rate stays above 5% for four minutes: the alarm fires at the end of the second bad minute and returns to OK when only one of the last three is bad."
+  title="One bad minute does not page you"
+  meta="Example: 2 of the last 3 minutes"
+  unit="%"
+  max={15}
+  height={200}
+  x={{
+    to: 14,
+    title: 'Minutes',
+    ticks: [
+      { at: 0, label: '0' },
+      { at: 2, label: '2' },
+      { at: 4, label: '4' },
+      { at: 6, label: '6' },
+      { at: 8, label: '8' },
+      { at: 10, label: '10' },
+      { at: 12, label: '12' },
+      { at: 14, label: '14' }
+    ]
+  }}
+  limit={{ value: 5, label: 'Threshold' }}
+  marks={[
+    { at: 9, label: 'Fires', tone: 'bad' },
+    { at: 13, label: 'OK', tone: 'teal' }
+  ]}
+  series={[
+    {
+      name: 'Error rate',
+      text: '1%',
+      step: true,
+      points: [[0, 1], [1, 1], [2, 2], [3, 1], [4, 1], [5, 9], [6, 1], [7, 8], [8, 11], [9, 12], [10, 10], [11, 3], [12, 1], [13, 1], [14, 1]]
+    }
+  ]}
+/>
 
 ## Notification targets
 
-Stacktape alarms can send notifications to one or more targets when they fire and when they recover. Configure the `notificationChannels` array on each alarm to specify where alerts are delivered. Supported target types include MS Teams, Slack, email, Discord, and webhooks.
+You can route alarm notifications through the Console or send them directly from your AWS account via `notificationChannels`:
 
-Inline targets (`slack`, `ms-teams`, `discord`, `email` and `webhook`) are sent by the stack's own service Lambda, from your AWS account. The Lambda reads `$Secret` and secure SSM values when it sends the notification. Tokens, webhook URLs, signing secrets and headers are never sent to Stacktape. Email goes through Amazon SES in your account from the `sender` address. Microsoft Teams, Discord and webhook receivers get the same request format as from a Console [alert channel](/observability/alert-channels). A webhook request carries the alarm's EventBridge event ID as `id`, so a receiver can drop a repeated delivery.
+- **Console channels (`console-channel`, `slack-app`):** reuse named Console [alert channels](/observability/alert-channels) without duplicating secrets (requires `includeInHistory: true`). Because reported alarms also open or join an [incident](/observability/incidents), avoid listing a destination in both `notificationChannels` and incident [notification rules](/observability/notifications) to prevent duplicate alerts.
 
-Each target receives one message when the alarm fires and one when it returns to OK after firing. A new alarm's first evaluation to OK sends nothing. If a target fails, the Lambda retries it without resending the targets that already received the message. Muting an incident in the Console does not silence inline targets, because the Console does not deliver them.
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import {
+  defineConfig,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  LambdaErrorRateTrigger,
+  ConsoleChannelIntegration
+} from 'stacktape';
 
-To reuse a named Console [alert channel](/observability/alert-channels), add a `console-channel` reference to the alarm's `notificationChannels`. The Console delivers `console-channel` and `slack-app` targets with the credentials it keeps:
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' }),
+    alarms: [
+      {
+        trigger: new LambdaErrorRateTrigger({ thresholdPercent: 5 }),
+        // [!code focus-start]
+        notificationChannels: [
+          new ConsoleChannelIntegration({ channelName: 'production-alerts' })
+        ]
+        // [!code focus-end]
+      }
+    ]
+  });
 
-<CodeBlock configExample="fragment" tabs={[
-  { label: 'YAML', lang: 'yaml', code: `notificationChannels:
-  - type: console-channel
-    properties:
-      channelName: production-alerts` }
-]} />
+  return {
+    resources: {
+      api
+    }
+  };
+});`
+    }
+  ]}
+/>
 
-A firing alarm also opens an [incident](/observability/incidents). Configure [notification rules](/observability/notifications) to route incident alerts to your team. Choose the delivery paths you need to avoid duplicate notifications.
-
-### Alarm description
-
-Use the optional `description` property on an alarm to include a custom message in notification messages and the AWS console. This is helpful when you have multiple alarms on the same resource — the description makes it clear what the alarm means without looking up the config.
-
-### History tracking
-
-The `includeInHistory` property controls whether alarm state changes should appear in monitoring history. It defaults to `true`. Set it to `false` on noisy development-stage alarms that would clutter the history view. Such an alarm is not reported to the Console, so it opens no incident. Its inline targets are still notified. `console-channel` and `slack-app` targets need history, and the deploy refuses an alarm that combines them with `includeInHistory: false`.
+- **Inline targets (`slack`, `ms-teams`, `discord`, `email`, `webhook`):** sent by the stack's service Lambda directly from your AWS account on fire and recovery (a new alarm's initial `OK` sends nothing; failed targets retry individually). `$Secret` and SSM values are read at send time and never leave your AWS account. Email sends via Amazon SES from `sender`; webhooks carry the EventBridge event ID as `id` for deduplication. Muting an incident in the Console doesn't silence inline targets.
+- **History (`includeInHistory`):** defaults to `true`. Set `false` on noisy dev alarms to keep them out of Console history and incidents (inline targets still fire; deploys reject combining `includeInHistory: false` with `console-channel` or `slack-app`).
 
 ### What leaves your AWS account
 
-When an alarm with history changes state, the stack's service Lambda sends the Console the alarm event: the alarm name and trigger type, the project, stage and region, the new state and its time, the alarm's description, ARN and condition (comparison, statistic and unit), the stack name, the affected resource with its AWS console link, a link to the alarm, and the EventBridge event ID. It also sends the `console-channel` names and resolved `slack-app` channel IDs, which the Console delivers. Inline targets and their settings stay in your account.
+When an alarm with `includeInHistory: true` changes state, the stack's service Lambda sends the Console: alarm name, trigger type, project, stage, region, new state and timestamp, description, ARN, condition (comparison, statistic, unit), stack name, affected resource and AWS console link, alarm link, EventBridge event ID, plus any `console-channel` names or resolved `slack-app` channel IDs. Inline target settings and credentials stay in your AWS account.
 
 ## Migrating legacy Console alarm rules
 
-The Console no longer creates or edits alarm rules. Existing rules appear under **Legacy alarm rules** on the Alarms page. They keep applying to matching deployments until the stack defines its alarms in configuration.
+The Console no longer creates or edits organization-wide alarm rules. Existing ones appear under **Alerting → Alarms → Legacy alarm rules** and keep applying until replaced in config:
 
-Run `stacktape alarm export` to print those rules as config entries, including their project and stage scope. Add each entry to the `alarms` list of every resource it should monitor, preserve stage-specific behavior with [stage-based configuration](/configuration/stages-and-environments), and deploy each affected stage. Verify the resulting alarms before deleting the legacy rule in the Console.
+1. Run `stacktape alarm export` to print legacy rules as config entries (with project and stage scope).
+2. Add them to each resource's `alarms` array, using [stage-based configuration](/configuration/stages-and-environments) where stages differ.
+3. Deploy each affected stage, verify the new alarms, then delete the legacy rule in the Console.
 
-`disabledGlobalAlarms` excludes named legacy rules from a resource while you migrate. For new alarms, edit the resource's `alarms` list directly.
-
-## Viewing alarm states
-
-### CLI
-
-Use [`stacktape alarm list`](/cli/alarms) to inspect alarms from the CLI. See the [CLI reference](/cli/alarms) for flags and output details.
-
-```bash
-stacktape alarm list --stage production --region eu-west-1
-```
-
-<Info>
-
-`INSUFFICIENT_DATA` typically means the resource hasn't produced enough metric data yet — common right after deployment or for resources with low traffic. It does not indicate a configuration error.
-
-</Info>
-
-### Console
-
-The Console's **Alarms** page shows deployed alarms and their states across projects and stages. Open an alarm to inspect its state history. Configure thresholds and evaluation windows in the stack config, then deploy to apply them.
+Use `disabledGlobalAlarms` on a resource to exclude a named legacy rule while migrating.
 
 ## Alarms as event triggers
 
-Stacktape alarm state changes can be used as event sources for [Lambda functions](/resources/compute/lambda-function), enabling automated remediation workflows. See [alarms as triggers](/resources/triggers/alarms-as-triggers) for configuration details.
+Alarm state changes can also invoke a [Lambda function](/resources/compute/lambda-function) for automated remediation. See [Alarms as triggers](/resources/triggers/alarms-as-triggers).
 
 ## API reference
 
@@ -355,32 +425,20 @@ Stacktape alarm state changes can be used as event sources for [Lambda functions
 
 ### How much do CloudWatch alarms cost?
 
-AWS CloudWatch charges per alarm-metric per month. Stacktape alarms use standard resolution (periods must be multiples of 60 seconds). For most stacks, alarm costs are a small fraction of overall compute and database spend. See [managing costs](/managing-costs/overview) for broader cost guidance.
+AWS bills per standard-resolution CloudWatch alarm-metric per month (periods must be multiples of 60 seconds). Alarm charges are included in pre-deploy [cost estimates](/managing-costs/cost-estimates) and are typically a tiny share of your bill.
 
-### Can I set different alarm thresholds for production vs development?
+### Can I set different alarm thresholds for production vs. development?
 
-Yes. Use [stage-based configuration](/configuration/stages-and-environments) in your TypeScript config to select thresholds or omit alarms for a stage, then deploy each affected stage.
+Yes. Use [stage-based configuration](/configuration/stages-and-environments) in `stacktape.ts` to vary thresholds or omit alarms on non-production stages, then deploy.
 
 ### Do alarms fire while a stage sleeps?
 
-Their state in CloudWatch changes, but nothing is sent: a stopped database sends no metrics, and the waker answers requests with a `503`, so these firings are not outages. See [Sleeping stages](/managing-costs/sleeping-stages#alarms-and-uptime-checks).
-
-### How do I avoid false alarms from short traffic spikes?
-
-Tune the `evaluation` property. Increase `evaluationPeriods` (how many periods to look at) and set `breachedPeriods` to require multiple periods in breach before firing. For example, `evaluationPeriods: 5` with `breachedPeriods: 3` means the threshold must be breached in at least 3 of the last 5 periods. Increasing `period` from 60 to 300 seconds also smooths out short spikes by aggregating metric data over a wider window.
-
-### Where do I change an alarm rule?
-
-Edit the resource's `alarms` list in the stack configuration and deploy. If the alarm comes from a legacy Console rule, [export it into configuration](#migrating-legacy-console-alarm-rules) first.
+CloudWatch still updates their state, but Stacktape suppresses notifications during sleep, wake, and recovery so stopped databases and waker `503` responses don't page you. See [Sleeping stages](/managing-costs/sleeping-stages#alarms-and-uptime-checks).
 
 ### Can I alarm on custom CloudWatch metrics from my application?
 
-Custom application-level metrics emitted via the CloudWatch SDK are not directly supported as alarm triggers in the Stacktape config. For each resource type, Stacktape provides a fixed set of trigger types covering the most critical metrics. The one exception is the `application-load-balancer-custom` trigger, which lets you alarm on any supported ALB CloudWatch metric by specifying the metric name and a threshold — see the [API reference](#api-reference) for supported properties.
+No. Stacktape supports fixed trigger types per resource, except `application-load-balancer-custom`, which accepts any supported ALB CloudWatch `metric` and `threshold` (see the [API reference](#api-reference)).
 
 ### How do I test that my alarms work?
 
-Deploy a stage with alarms configured and use [`stacktape alarm list`](/cli/alarms) to verify the alarms were created. To trigger a test alarm, temporarily set a threshold that your current traffic would breach (e.g. `thresholdPercent: 0` on an error-rate alarm) and wait for the evaluation period to elapse. Check your notification target (Slack, email, etc.) for the alert, then restore the real threshold.
-
-### When should I use alarms vs error tracking?
-
-[Alarms](/observability/alarms) monitor aggregate CloudWatch metrics (error rates, CPU, latency) and fire based on thresholds you define. [Error tracking](/observability/error-tracking) automatically detects, groups, and deduplicates individual runtime errors from your application code. Use alarms for infrastructure-level health monitoring and error tracking for application-level errors. Most production stacks benefit from both — alarms catch broad degradation while error tracking catches specific bugs.
+Deploy to a test stage and check **Alerting → Alarms** (or [`stacktape alarm list`](/cli/alarms)). To verify end-to-end delivery, temporarily deploy a low threshold your test traffic breaches, confirm the alert arrives, then restore your production threshold.

@@ -1,10 +1,10 @@
 # error list
 
-The `error list` command retrieves detected runtime issues (errors) across your deployed functions and containers. It shows each issue's error message, type, function name, project, stage, occurrence count, status, and last occurrence timestamp. Use it to inspect error patterns and occurrence counts from the terminal.
+Lists runtime errors detected across your deployed functions and containers. You can also browse and filter issues in the Console under **Observability → Error tracking**.
 
 ## Usage
 
-List all issues with default settings (returns up to 25 issues when no limit is provided):
+List up to 25 recent issues (the default limit):
 
 ```bash
 stacktape error list
@@ -46,7 +46,7 @@ List only ignored issues:
 stacktape error list --status IGNORED
 ```
 
-Get JSON output for scripting or AI coding assistants. In agent mode, the command prints the returned issues as a pretty-printed JSON array instead of a table.
+For scripts, pass `--agent` and read the issues array from `data.result` in the final NDJSON `result` record.
 
 ```bash
 stacktape error list --agent --project my-app --stage production
@@ -54,25 +54,23 @@ stacktape error list --agent --project my-app --stage production
 
 ## Output
 
-In interactive mode, the command prints a table with the following columns:
+In interactive mode, prints a table with these columns:
 
 | Column    | Description                                                        |
 | --------- | ------------------------------------------------------------------ |
-| ID        | Unique issue identifier (used with other issue commands)           |
+| ID        | Unique issue identifier (used with other error commands)           |
 | Status    | `OPEN`, `RESOLVED`, or `IGNORED`                                   |
-| Error     | Truncated error message (up to 60 characters)                      |
+| Error     | Error message, truncated after 60 characters                       |
 | Type      | Error type or class name                                           |
-| Function  | Name of the function or container that produced the error          |
+| Function  | Function or container name that produced the error                 |
 | Project   | Project name                                                       |
 | Stage     | Stage name                                                         |
-| Count     | Total number of occurrences                                        |
+| Count     | Total occurrence count                                             |
 | Last seen | Timestamp of the most recent occurrence                            |
-
-When no limit is provided, the command requests 25 issues. Omit `--project`, `--stage`, or `--status` when you do not want to narrow by those fields.
 
 ## Related commands
 
-- [`error resolve`](/cli/errors-resolve) — Mark an issue as resolved. The issue reopens automatically if the same error occurs again.
-- [`error ignore`](/cli/errors-ignore) — Mark an issue as ignored. Ignored issues do not reopen on new occurrences and do not generate alerts.
-- [`error reopen`](/cli/errors-reopen) — Reopen a resolved or ignored issue, setting its status back to OPEN.
-- [`logs`](/cli/logs) — Fetch logs from a deployed resource to investigate root causes of issues.
+- [`error resolve`](/cli/errors-resolve): mark an issue as resolved (reopens automatically if the same error recurs).
+- [`error ignore`](/cli/errors-ignore): mark an issue as ignored so new occurrences do not reopen it or send alerts.
+- [`error reopen`](/cli/errors-reopen): set a resolved or ignored issue back to `OPEN`.
+- [`logs`](/cli/logs): fetch CloudWatch logs from a deployed resource.

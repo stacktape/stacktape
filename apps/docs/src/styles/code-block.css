@@ -1,0 +1,365 @@
+/* Documentation code examples and the popup attached to the document body. */
+.docs-code,
+.twoslash-popup-container {
+  --code-font: var(--font-mono);
+  /* Code reads as a terminal: an inset deeper than the page, where callouts sit on a faint lift above it. */
+  --code-bg: var(--docs-code);
+  --code-border: var(--docs-code-border);
+  --code-rim: 5px;
+  --code-divider: rgb(255 255 255 / 6%);
+  --code-accent: var(--brand-teal);
+  --code-highlight: rgb(54 190 190 / 9%);
+  --code-popup-bg: var(--docs-popup);
+  --code-popup-border: rgb(255 255 255 / 12%);
+  --code-popup-text: var(--docs-soft);
+  --code-popup-inline: rgb(255 255 255 / 7%);
+  --code-popup-font: var(--font-sans);
+}
+
+.docs-code {
+  min-width: 0;
+  margin: 25px 0 30px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+/* First or last in a tab panel, an example sits on the panel's padding (`.stp-doc-tabs-panels` in global.css). */
+.stp-tab-panel > .docs-code:first-child {
+  margin-top: 0;
+}
+.stp-tab-panel > .docs-code:last-child {
+  margin-bottom: 0;
+}
+/* An example is a well carved into a panel. The panel is the Console's material (a soft gradient under a light top edge)
+ * and carries the tabs or the file name with Copy at its end; the code lies in the well below, where the panel's edge
+ * casts its shadow and the lower lip catches the light. */
+.docs-code {
+  background: var(--docs-panel);
+  box-shadow: var(--docs-panel-shadow);
+}
+.docs-code {
+  padding: var(--code-rim);
+}
+.docs-code:has(.stp-code-bar, .stp-ui-command-line__header) {
+  padding-top: 0;
+}
+/* In a tab panel, which is that material already, only the well remains. */
+.stp-tab-panel .docs-code:not(:has(.stp-code-bar, .stp-ui-command-line__header)) {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.docs-code .stp-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  height: 2.75rem;
+}
+/* Every tab in the docs is the Console's: pieces of one strip of tape in a well, the selected one filled. The first
+ * label starts where the code below it starts. A strip wider than its room scrolls sideways (`@stacktape/ui-react`). */
+:is(.docs-code, .stp-doc-tabs-group) .brand-tabs.stp-ui-tabs {
+  --stp-tabs-padding: 2px;
+  --stp-tab-height: 1.625rem;
+  --stp-tab-padding-x: 1rem;
+  --stp-tab-font-size: 0.8125rem;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+:is(.docs-code, .stp-doc-tabs-group) .brand-tabs .stp-ui-tabs__list {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* A reader of YAML finds its tab selected in the first paint, before the script sets the tabs' state. */
+html[data-config-language='yaml'] [data-config-languages] .stp-code-tabs .stp-ui-tab:first-of-type::before {
+  background: none;
+  box-shadow: none;
+}
+html[data-config-language='yaml'] [data-config-languages] .stp-code-tabs .stp-ui-tab:last-of-type::before {
+  background: var(--brand-control);
+  box-shadow: var(--brand-edge);
+}
+.docs-code .stp-code-file {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding-inline: 1.125rem;
+  color: var(--docs-text);
+  font: 500 0.8125rem / 2.75rem var(--font-mono);
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.docs-code [data-hover]:focus-visible {
+  outline: 2px solid var(--code-accent);
+  outline-offset: -2px;
+}
+
+/* Stack the panels so switching tabs never moves the next paragraph. */
+.stacktape-code-block-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.docs-code .stacktape-code-block-shell {
+  background: var(--code-bg);
+  box-shadow: var(--docs-well-shadow);
+}
+
+/* Copy: the Console's copy icon, which turns into a check mark. In a panel's bar it is always there. Beside code or a
+ * command it fades in while the pointer is over the example or the example has focus, and stays on touch screens, which
+ * have no hover. The starter gallery's commands use it too. */
+.copy-button,
+.docs-command .stp-ui-command-line__copy.stp-ui-button {
+  color: var(--docs-quiet);
+  transition:
+    opacity 160ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+.copy-button:hover,
+.docs-command .stp-ui-command-line__copy.stp-ui-button:hover {
+  background: var(--docs-hover);
+  color: var(--brand-text);
+}
+@media (hover: hover) {
+  :is(.docs-code, .stp-starter-command) :is(.stacktape-code-block-shell .copy-button, .stp-ui-command-line__copy) {
+    opacity: 0;
+  }
+  :is(.docs-code, .stp-starter-command):is(:hover, :focus-within) :is(.copy-button, .stp-ui-command-line__copy),
+  :is(.copy-button, .stp-ui-command-line__copy):has([data-copy-state='copied'], [data-copy-state='failed']) {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-button,
+  .docs-command .stp-ui-command-line__copy.stp-ui-button {
+    transition: none;
+  }
+}
+.stacktape-code-block-shell .copy-button {
+  grid-area: 1 / 2;
+  margin: 0.4375rem 0.4375rem 0 0;
+}
+.stp-code-bar .copy-button {
+  flex: none;
+  margin: 0 0.0625rem 0 0;
+}
+@media (pointer: coarse) {
+  .copy-button {
+    width: 2.25rem !important;
+    height: 2.25rem !important;
+  }
+  .stacktape-code-block-shell .copy-button {
+    margin: 0.25rem 0.25rem 0 0;
+  }
+}
+
+/* A command a reader types: the Console's command line (`@stacktape/ui-react`) on the same panel, in the same well. The
+ * ways to run it are its tabs. */
+.docs-command {
+  --stp-ui-command-background: none;
+  --stp-ui-command-border: transparent;
+  --stp-ui-command-radius: 0;
+  --stp-ui-code-font: var(--code-font);
+  --stp-ui-code-size: 13.5px;
+  --stp-ui-code-line-height: 1.375rem;
+  --stp-ui-command-program: var(--brand-teal);
+  font-variant-ligatures: none;
+}
+.docs-command .stp-ui-command-line {
+  border: 0;
+}
+.docs-command .stp-ui-command-line__header {
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+}
+.docs-command .stp-ui-command-line__body {
+  padding: 0.4375rem 0.4375rem 0.4375rem 1.125rem;
+  background: var(--code-bg);
+  box-shadow: var(--docs-well-shadow);
+}
+.docs-command .stp-ui-command-line__text {
+  padding-block: 0.1875rem;
+}
+
+.stacktape-code-block {
+  grid-area: 1 / 1;
+  overflow-x: auto;
+  padding: 14px 0;
+  /* A line that runs on past the panel fades out at its edge instead of being cut mid-letter. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
+}
+.stacktape-code-block[aria-hidden='true'] {
+  visibility: hidden;
+}
+/* A config in TypeScript and YAML takes the height of the language shown, since YAML is often much longer. The attribute
+ * on <html> is set before the page is drawn, so a reader of YAML never sees the examples switch. */
+[data-config-languages] .stacktape-code-block[aria-hidden='true'] {
+  display: none;
+}
+html[data-config-language='yaml'] [data-config-languages] .stacktape-code-block[data-language='typescript'] {
+  display: none;
+}
+html[data-config-language='yaml'] [data-config-languages] .stacktape-code-block[data-language='yaml'] {
+  display: block;
+  visibility: visible;
+}
+.stacktape-code-block .shiki {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+}
+.stacktape-code-block .shiki code {
+  display: block;
+  font: inherit;
+  font-family: var(--code-font);
+  white-space: pre;
+  font-variant-ligatures: none;
+}
+.stacktape-code-block .line {
+  display: block;
+  padding: 0 1.125rem;
+  line-height: 1.75;
+  min-height: 1.75em;
+}
+.stacktape-code-block .stacktape-highlighted-line {
+  background: var(--code-highlight);
+  box-shadow: inset 2px 0 var(--code-accent);
+}
+.stacktape-focus-placeholder-line {
+  color: var(--color-fc-light);
+}
+.stacktape-code-block [data-hover] {
+  cursor: help;
+  text-decoration: underline dotted var(--code-accent);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.stacktape-code-block .twoslash-hover--type {
+  cursor: default;
+  text-decoration: none;
+}
+.stacktape-code-block [aria-describedby] {
+  background: var(--code-highlight);
+}
+@media (hover: hover) {
+  .stacktape-code-block:not(:hover, :focus-within) [data-hover] {
+    text-decoration-color: transparent;
+  }
+}
+
+.twoslash-popup-container {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 9999;
+  width: max-content;
+  max-width: min(34rem, 100vw - 20px);
+  max-height: min(360px, 100vh - 20px);
+  overflow: auto;
+  padding: 13px 16px;
+  color: var(--code-popup-text);
+  background: var(--code-popup-bg);
+  border: 1px solid var(--code-popup-border);
+  box-shadow: var(--brand-shadow-menu);
+  font: 400 14px/1.55 var(--code-popup-font);
+  overflow-wrap: anywhere;
+}
+/* A popup taller than its room scrolls; while more waits below, its last lines fade into its bottom edge. The fade
+ * sticks to the bottom of the scrolled view and clears at the end, so the last line is read in full. */
+.twoslash-popup-container::after {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 1.75rem;
+  margin: -1.75rem -16px 0;
+  content: '';
+  background: linear-gradient(transparent, var(--code-popup-bg));
+  opacity: 0;
+  pointer-events: none;
+}
+@supports (animation-timeline: scroll()) {
+  .twoslash-popup-container::after {
+    animation: code-popup-fade linear both;
+    animation-timeline: scroll(nearest block);
+  }
+}
+@keyframes code-popup-fade {
+  from,
+  90% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.twoslash-popup-container :is(p, li) {
+  font: inherit;
+  color: inherit;
+}
+.twoslash-popup-container :is(h1, h2, h3, h4, h5, h6, strong) {
+  font: inherit;
+  font-weight: 600;
+  color: var(--brand-text);
+}
+.twoslash-popup-container > * + * {
+  margin-top: 0.65em;
+}
+.twoslash-popup-container :is(ul, ol) {
+  padding-left: 1.25em;
+}
+.twoslash-popup-container ul {
+  list-style: disc;
+}
+.twoslash-popup-container ol {
+  list-style: decimal;
+}
+.twoslash-popup-container hr {
+  border-top: 1px solid var(--code-popup-border);
+}
+/* Inline code in a popup is mono text in full white, not a well: a well's padding opened a gap before the punctuation
+ * after it (`--stage :`). The `font` shorthand comes first, as it resets the ligature settings. */
+.twoslash-popup-container code {
+  display: inline;
+  font: 0.92em/1.55 var(--code-font);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0;
+  padding: 0;
+  background: none;
+  color: var(--brand-text);
+  word-break: normal;
+}
+.twoslash-popup-container pre {
+  background: var(--code-popup-inline);
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.twoslash-popup-container pre code,
+.twoslash-popup-container > code {
+  white-space: pre-wrap;
+  color: inherit;
+}
+/* On a phone a line is often narrower than one option: a command keeps its lines, as the Console shows it there, and
+ * scrolls sideways to the rest. Every way to run it is then one line high, so its box reserves no empty lines. */
+@media (width < 640px) {
+  .docs-command .stp-ui-command-line__text {
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
+  }
+  .docs-command .stp-ui-command-line__line {
+    min-width: max-content;
+  }
+  .docs-command .stp-ui-command-line__words,
+  .docs-command .stp-ui-command-line__note {
+    white-space: pre;
+  }
+  .docs-command .stp-ui-command-line__group {
+    max-width: none;
+    overflow-wrap: normal;
+  }
+}

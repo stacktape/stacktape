@@ -1,32 +1,29 @@
 # Hooks and Scripts
 
-Stacktape hooks and scripts automate tasks around your deployment lifecycle — compiling assets before deploy, running database migrations after deploy, exporting data before deletion. Scripts are reusable commands defined in your config; hooks wire them to lifecycle events so they run automatically.
+Scripts are named tasks defined in your Stacktape config (builds, data seeding, exports, cleanup). You can run them on demand with [`stacktape script run`](/cli/script-run) or attach them to lifecycle hooks so they run automatically around `deploy`, `delete`, and `dev`.
 
 ## Scripts
 
-A Stacktape script is a named task in the `scripts` section of your config. Scripts can run shell commands or JS/TS/Python files. Use [`connectTo`](/configuration/connecting-resources) to auto-inject resource connection details as environment variables. Run scripts manually with [`stacktape script run`](/cli/script-run) or attach them to [hooks](#hooks) for automatic execution.
-
-Stacktape supports three script types, each suited to different execution and network requirements:
+Define scripts in the top-level `scripts` section. Local scripts can run shell commands (`executeCommand` / `executeCommands`) or JS, TS, and Python files (`executeScript` / `executeScripts`); bastion scripts run shell commands (`executeCommand` / `executeCommands`). Use [`connectTo`](/configuration/connecting-resources) to inject connection details for deployed resources as `STP_*` environment variables.
 
 | Type | Runs on | Best for |
 |------|---------|----------|
-| `local-script` | Your machine or CI runner | Builds, migrations using local tools, seeding, linting |
-| `local-script-with-bastion-tunneling` | Your machine, tunneled through a [bastion host](/resources/security/bastion-host) | Running local tools against private VPC resources (databases, Redis) |
-| `bastion-script` | The bastion EC2 instance in your VPC | Direct VPC network access without local tool requirements |
+| `local-script` | Your machine or CI runner | Builds, seeding, linting, tasks against public endpoints |
+| `local-script-with-bastion-tunneling` | Your machine, tunneled through a [bastion host](/resources/security/bastion-host) | Running local CLI tools (`prisma`, `psql`, `redis-cli`) against VPC-only resources |
+| `bastion-script` | The bastion EC2 instance in your VPC | Shell commands directly inside the VPC without local tool requirements |
 
-**`local-script` is the right default** for most tasks. Use bastion tunneling when your resources have no public endpoint and you need local CLI tools like `prisma` or `psql`. Use bastion scripts when you need direct VPC access and only need basic shell commands.
+Start with `local-script`. Switch to `local-script-with-bastion-tunneling` when the target database or Redis has no public endpoint, or `bastion-script` when you want commands to run directly inside the VPC.
 
 ### Local script
 
-A local script runs wherever the Stacktape CLI runs — your laptop during development, or the CI runner in a pipeline. This is the most common script type, covering builds, database migrations, linting, and data seeding.
-
-Scripts can run shell commands or JS/TS/Python files. The examples below use `executeCommand`; see the configuration reference for the full set of execution properties.
+A local script runs wherever you run the Stacktape CLI, such as your laptop or a CI runner.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, LambdaFunction, Bucket, JsBundleLambdaPackaging } from 'stacktape';
+import { defineConfig, LambdaFunction, Bucket, JsBundleLambdaPackaging, LocalScript } from 'stacktape';
+
 export default defineConfig(() => {
   const uploads = new Bucket({});
 
@@ -36,118 +33,134 @@ export default defineConfig(() => {
     }),
     connectTo: [uploads]
   });
+  const seedBucket = new LocalScript({
+    executeCommand: 'node scripts/seed-data.js',
+    connectTo: [uploads]
+  });
+
+  const buildFrontend = new LocalScript({
+    executeCommand: 'npm run build',
+    cwd: './frontend'
+  });
 
   return {
-    resources: { api, uploads },
+    resources: {
+      api,
+      uploads
+    },
     scripts: {
-      seedBucket: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'node scripts/seed-data.js',
-          connectTo: ['uploads']
-        }
-      },
-      buildFrontend: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'npm run build',
-          cwd: './frontend'
-        }
-      }
+      seedBucket,
+      buildFrontend
     }
   };
 });
 ```
 
 
-The `seedBucket` script uses `connectTo` to receive the same bucket connection details as the `api` function — injected as environment variables like `STP_UPLOADS_NAME`. See [connecting resources](/configuration/connecting-resources) for the full list of variables injected per resource type. The `buildFrontend` script runs in a subdirectory using `cwd`. A local script's `stdioMode` controls its terminal: `capture` (the default) shows its output in Stacktape's progress output, `inherit` hands it the terminal, including input, for interactive programs, and `ignore` discards its output. In captured output and in a failed script's error, Stacktape replaces the secret values it injected into the script, from `$Secret`, `$SsmParam` or the secret parameters of `connectTo` resources, with `[redacted]`.
+- `connectTo` injects `STP_UPLOADS_NAME` and `STP_UPLOADS_ARN` into `seedBucket` (see [connecting resources](/configuration/connecting-resources)), and `cwd` runs `buildFrontend` inside `./frontend`.
+- `stdioMode` controls terminal I/O: `capture` (default) displays output in Stacktape's progress view, `inherit` attaches the terminal for interactive prompts, and `ignore` discards output.
+- In captured output and failed-script errors, Stacktape redacts secret values injected via `$Secret`, `$SsmParam`, or secret `connectTo` parameters as `[redacted]`.
 
 ### Local script with bastion tunneling
 
-When your database or Redis cache has no public endpoint, `local-script-with-bastion-tunneling` runs locally and tunnels connections to VPC-only resources through a [bastion host](/resources/security/bastion-host). This lets you keep using local CLI tools (Prisma, `psql`, `redis-cli`) against resources that aren't publicly reachable.
+When a database or Redis cache is VPC-only, `local-script-with-bastion-tunneling` runs locally and opens SSM port-forwarding tunnels through a [bastion host](/resources/security/bastion-host). Stacktape rewrites the injected `connectTo` endpoints to point at the local tunnel ports so tools like Prisma, `psql`, and `redis-cli` work unchanged.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, Bastion } from 'stacktape';
+import {
+  defineConfig,
+  Redis,
+  Bastion,
+  LocalScriptWithBastionTunneling,
+  ValkeyServerlessEngine,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const cache = new Redis({
-    defaultUserPassword: "$Secret('redis', 'password')",
-    engine: { type: 'valkey-serverless' }
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine({})
   });
   const bastion = new Bastion({});
+  const warmCache = new LocalScriptWithBastionTunneling({
+    bastionResource: bastion,
+    executeCommand: 'node scripts/warm-cache.js',
+    connectTo: [cache]
+  });
 
   return {
-    resources: { cache, bastion },
+    resources: {
+      cache,
+      bastion
+    },
     scripts: {
-      warmCache: {
-        type: 'local-script-with-bastion-tunneling',
-        properties: {
-          bastionResource: 'bastion',
-          executeCommand: 'node scripts/warm-cache.js',
-          connectTo: ['cache']
-        }
-      }
+      warmCache
     }
   };
 });
 ```
 
-
-Stacktape runs the script locally while routing network traffic to connected resources through the bastion host.
 
 ### Bastion script
 
-A bastion script runs directly on the bastion EC2 instance inside your VPC, with output streaming back to your terminal in real-time. Use this when you need direct network access to VPC resources without running any tools locally.
+AWS Systems Manager runs the commands on the bastion EC2 instance inside your VPC. Stacktape reads the output from CloudWatch Logs and prints it in your terminal. Use it when you need direct VPC access without installing tools on the machine running the CLI.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, Redis, Bastion } from 'stacktape';
+import {
+  defineConfig,
+  Redis,
+  Bastion,
+  BastionScript,
+  ValkeyServerlessEngine,
+  $Secret
+} from 'stacktape';
+
 export default defineConfig(() => {
   const cache = new Redis({
-    defaultUserPassword: "$Secret('redis', 'password')",
-    engine: { type: 'valkey-serverless' }
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine({})
   });
   const bastion = new Bastion({});
+  const checkRedis = new BastionScript({
+    bastionResource: bastion,
+    executeCommands: [
+      'yum install -y redis6 2>/dev/null || yum install -y redis',
+      'redis-cli --tls -h $STP_CACHE_HOST -p $STP_CACHE_PORT PING'
+    ],
+    connectTo: [cache]
+  });
 
   return {
-    resources: { cache, bastion },
+    resources: {
+      cache,
+      bastion
+    },
     scripts: {
-      checkRedis: {
-        type: 'bastion-script',
-        properties: {
-          bastionResource: 'bastion',
-          executeCommands: [
-            'yum install -y redis6 2>/dev/null || yum install -y redis',
-            'redis-cli --tls -h $STP_CACHE_HOST -p $STP_CACHE_PORT PING'
-          ],
-          connectTo: ['cache']
-        }
-      }
+      checkRedis
     }
   };
 });
 ```
 
 
-A bastion script runs on the bastion host inside your VPC. If your command needs extra tools, make sure they are available on that host (as shown above with `yum install`) or use `local-script-with-bastion-tunneling` to keep using your local toolchain.
+Any tool your command needs must be available on the bastion instance (as with `yum install` above); otherwise use `local-script-with-bastion-tunneling` to keep your local toolchain.
 
 ## Running scripts manually
 
-Run any defined script with [`stacktape script run`](/cli/script-run):
+Run any defined script on demand with [`stacktape script run`](/cli/script-run):
 
 ```bash
 stacktape script run seedBucket --stage dev
 ```
 
-See the [`script run` CLI reference](/cli/script-run) for the complete command options.
-
 ## Hooks
 
-Hooks attach scripts to deployment lifecycle events so they run automatically. Define hooks in the top-level `hooks` section by referencing one or more script names from your `scripts` section.
+Define `hooks` at the top level of your config to run scripts from `scripts` automatically before or after Stacktape commands:
 
 
 Example (TypeScript):
@@ -157,8 +170,10 @@ import {
   defineConfig,
   LambdaFunction,
   HostingBucket,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  LocalScript
 } from 'stacktape';
+
 export default defineConfig(() => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -169,40 +184,44 @@ export default defineConfig(() => {
   const website = new HostingBucket({
     uploadDirectoryPath: './frontend/dist'
   });
+  const buildFrontend = new LocalScript({
+    executeCommand: 'npm run build',
+    cwd: './frontend'
+  });
+
+  const openDocs = new LocalScript({
+    executeCommand: 'open https://my-app.example.com'
+  });
 
   return {
-    resources: { api, website },
+    resources: {
+      api,
+      website
+    },
     scripts: {
-      buildFrontend: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'npm run build',
-          cwd: './frontend'
-        }
-      },
-      openDocs: {
-        type: 'local-script',
-        properties: {
-          executeCommand: 'open https://my-app.example.com'
-        }
-      }
+      buildFrontend,
+      openDocs
     },
     hooks: {
-      beforeDeploy: [{ scriptName: 'buildFrontend' }],
-      afterDeploy: [{ scriptName: 'openDocs', skipOnCI: true }]
+      beforeDeploy: [{ scriptName: buildFrontend }],
+      afterDeploy: [{ scriptName: openDocs, skipOnCI: true }]
     }
   };
 });
 ```
 
 
-The `buildFrontend` script runs before every deployment, compiling the frontend into `./frontend/dist` where the [hosting bucket](/resources/frontend/static-hosting) picks it up. The `openDocs` script opens the deployed URL after deploy but skips in CI environments (using `skipOnCI`). Note: the `open` command is macOS-specific — replace with `xdg-open` on Linux or `start` on Windows.
+`buildFrontend` runs before every deploy so `./frontend/dist` is ready for the [hosting bucket](/resources/frontend/static-hosting). `openDocs` runs locally after deploy and skips in CI via `skipOnCI` (`open` is macOS-specific; use `xdg-open` on Linux or `start` on Windows).
 
 To run database migrations, use a [release command](/deployment-and-lifecycle/release-commands) rather than a hook: it runs inside the VPC before any workload gets the new code, and a failure stops the deploy. An `afterDeploy` hook runs after the new code is live, so its failure fails the command but does not undo the deployment.
 
-### Lifecycle events
+Pick by when the code has to run, and by what its failure should stop:
 
-Hooks correspond to the before and after phases of the deploy, delete, dev, and bucket sync commands:
+
+> Picture: For code that must run before anything is built, use a beforeDeploy hook. For code that must run before the new version does, such as a migration, use a release command. If its failure should fail the CloudFormation deploy, use an after:deploy deployment script. For code that runs after every deploy, use an afterDeploy hook. Otherwise run the script yourself with stacktape script run.
+
+
+### Lifecycle events
 
 | Hook | When it fires | Common use |
 |------|------|------|
@@ -210,78 +229,85 @@ Hooks correspond to the before and after phases of the deploy, delete, dev, and 
 | `afterDeploy` | After deployment completes | Seeding, cache warming, notifications |
 | `beforeDelete` | Before stack deletion | Data exports, backups |
 | `afterDelete` | After stack deletion | External cleanup, notifications |
-| `beforeBucketSync` | Before syncing bucket contents | Pre-processing assets |
-| `afterBucketSync` | After syncing bucket contents | Cache invalidation, notifications |
 | `beforeDev` | Before dev mode starts | Dependency installation, local setup |
 | `afterDev` | After dev mode exits | Cleanup |
 
+[`stacktape bucket sync`](/cli/bucket-sync) skips `beforeBucketSync` and `afterBucketSync` even if you define them. Run any preparation or cleanup scripts separately.
 
-> **Info:** Delete hook behavior depends on how the delete command is invoked. See the <a href="/cli/delete">delete CLI reference</a> for details.
-
+`stacktape delete` runs `beforeDelete` and `afterDelete` only when it loads your config. If it can't find the file in the working directory, pass `--config`. See the [`delete` CLI reference](/cli/delete).
 
 ### When a hook fails
 
-A failed hook stops the command with an error, and the hooks listed after it don't run. A `beforeDeploy` failure therefore stops the deploy before anything changes.
+A failed hook stops the command with an error and skips any remaining hooks in that list ([the order of a deploy](/deployment-and-lifecycle/deployment-scripts-and-hooks) shows what has already run by then):
 
-An `afterDeploy` hook runs after the deployment finished. When it fails, the stack stays deployed on the new version and nothing is rolled back, but `stacktape deploy` exits with an error, so a CI job fails. Fix the problem and run the script again with [`stacktape script run`](/cli/script-run).
+- **`beforeDeploy` failure:** stops the stack update before CloudFormation runs (Stacktape may already have created missing secrets or SSM parameters).
+- **`afterDeploy` failure:** the new version stays live and nothing rolls back, while `stacktape deploy` exits non-zero so CI fails. The Console, Slack, and email still mark the deploy as succeeded and send a "Deployed, but a hook failed" alert naming the hook. Fix the issue and re-run the script with [`stacktape script run`](/cli/script-run).
 
-In the Console, Slack and email, the deploy is still reported as succeeded, because the new version is live. Everyone who is notified about failed deploys also gets a "Deployed, but a hook failed" message that names the hook.
+Set `onFailure: continue` on non-blocking hooks (such as notifications) to print a warning instead of failing the command:
 
-Set `onFailure: continue` on a hook whose failure should not fail the command, such as a notification. The failure is then printed as a warning:
 
-```yaml
-hooks:
-  afterDeploy:
-    - scriptName: migrate
-    - scriptName: notifyTeam
-      onFailure: continue
+Example (TypeScript):
+
+```typescript
+import { defineConfig, LambdaFunction, JsBundleLambdaPackaging, LocalScript } from 'stacktape';
+
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({ entryfilePath: 'src/api.ts' })
+  });
+
+  const migrate = new LocalScript({ executeCommand: 'npm run migrate' });
+  const notifyTeam = new LocalScript({ executeCommand: 'npm run notify' });
+
+  return {
+    resources: {
+      api
+    },
+    scripts: { migrate, notifyTeam },
+    hooks: {
+      afterDeploy: [
+        { scriptName: migrate },
+        { scriptName: notifyTeam, onFailure: 'continue' }
+      ]
+    }
+  };
+});
 ```
 
-A hook cannot roll a deployment back. To keep the old version when a check fails, run the check where it can stop the rollout: a [release command](/deployment-and-lifecycle/release-commands) runs before any workload gets the new code, and a [deployment script](/resources/advanced/deployment-scripts) with `deploymentConfig.autoRollback: true` rolls back the infrastructure changes of its deploy.
+
+Hooks cannot roll a deployment back. To block or reverse a rollout on failure, use a [release command](/deployment-and-lifecycle/release-commands) (runs before workloads get the new code) or a [deployment script](/resources/advanced/deployment-scripts) with `deploymentConfig.autoRollback: true`.
 
 ### Conditional execution
 
-Hook entries can use `skipOnCI` and `skipOnLocal` to control where they run.
+Control whether a hook runs locally or in CI with `skipOnCI` and `skipOnLocal`:
 
-- **`skipOnCI: true`** — skips the hook in CI/CD environments such as GitHub Actions or GitLab CI. Useful for interactive or local-only actions like opening a browser.
-- **`skipOnLocal: true`** — skips the hook when running locally; runs only in CI/CD. Useful for CI-only tasks like uploading test reports or sending notifications.
-
-The hooks example above demonstrates `skipOnCI` — the `openDocs` script runs locally after deploy but is skipped in CI pipelines.
+- **`skipOnCI: true`:** Skips the hook in CI/CD environments (for example, opening a local browser).
+- **`skipOnLocal: true`:** Skips the hook locally and runs it only in CI/CD (for example, uploading reports or posting deploy notifications).
 
 ## Environment variables in scripts
 
-Scripts commonly receive environment variables from `connectTo` and `environment`, configured inside the script's `properties`.
+Pass these options to the script constructor in TypeScript or put them under `properties` in YAML.
 
-**`connectTo`** auto-injects connection details for each listed resource as environment variables. The exact variables depend on the resource type — see [connecting resources](/configuration/connecting-resources) for the full per-resource injection table.
+- **`connectTo`:** Injects `STP_*` connection variables for each listed resource (see [connecting resources](/configuration/connecting-resources)).
+- **`environment`:** Sets explicit variables. Values support [directives](/configuration/directives) such as `$Secret()`, `$SsmParam()`, `$ResourceParam()`, and `$Var()`.
+- **`assumeRoleOfResource`:** Injects temporary AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`) for a deployed resource's IAM role. The target resource must already be deployed. AWS SDKs and the AWS CLI can use these credentials automatically.
 
-**`environment`** lets you define additional variables explicitly. Values support [directives](/configuration/directives) like `$Secret()`, `$ResourceParam()`, and `$Var()`, so you can inject secrets and computed values at execution time.
-
-**`assumeRoleOfResource`** injects temporary AWS credentials matching the IAM role of a deployed resource, granting the script the same permissions as that resource. The resource must be deployed before the script runs. Most AWS SDKs and CLIs automatically pick up the injected credentials.
+Local scripts also receive `AWS_REGION` and `AWS_DEFAULT_REGION` set to the command's region (values in `environment` override them). Scripts triggered by hooks also receive `STP_HOOK_TYPE` (`before` or `after`), `STP_HOOK_TRIGGER` (for example `afterDeploy`), and `STP_COMMAND`.
 
 ## Deployment scripts
 
-[Deployment scripts](/resources/advanced/deployment-scripts) are a separate Stacktape resource that runs as an AWS Lambda function in your stack, rather than on your local machine. Consider deployment scripts when you need cloud-based execution independent of the developer's machine. See the [deployment script resource page](/resources/advanced/deployment-scripts) for VPC and networking behavior. For most tasks — builds, migrations with local tools, seeding — hooks with local scripts are simpler and more flexible.
+[Deployment scripts](/resources/advanced/deployment-scripts) run as Lambda functions in your stack. Set `joinDefaultVpc: true` to reach VPC-only resources. If an `after:deploy` script fails with `deploymentConfig.autoRollback: true`, CloudFormation rolls back the stack update. That won't undo data the script has written.
 
 ## FAQ
 
 ### How do I run a database migration on deploy?
 
-Set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on a container service, a function or a server-rendered site. It runs inside the VPC before any workload gets the new code. On a function or site it builds an image of the project, which needs Docker on the machine that deploys.
-
-Without Docker, define a `local-script` that runs your migration tool and use `connectTo` to inject the database connection details as environment variables — see [connecting resources](/configuration/connecting-resources) for the variable names. Attach the script to the `afterDeploy` hook so it runs automatically. If your database has no public endpoint, use `local-script-with-bastion-tunneling` instead.
-
-### Can I run multiple scripts in a single hook?
-
-Yes. Each hook (`beforeDeploy`, `afterDeploy`, etc.) accepts an array of script references. Define them in the execution order you need — for example, run tests before building.
+Set [`releaseCommand`](/deployment-and-lifecycle/release-commands) on a container service, Lambda function, or SSR site so it runs inside the VPC before workloads get new code (on functions and sites, this builds a container image and needs Docker). Without Docker, run your migration tool in a `local-script` (or `local-script-with-bastion-tunneling` for a VPC-only database) attached to `afterDeploy`.
 
 ### What happens if my afterDeploy hook fails?
 
-The stack stays deployed on the new version, and `stacktape deploy` exits with an error, so a CI job fails. Hooks listed after the failed one don't run. Fix the problem and run the script again with [`stacktape script run`](/cli/script-run). To let a hook fail without failing the deploy, set `onFailure: continue` on it. See [When a hook fails](#when-a-hook-fails).
+The new version stays deployed and `stacktape deploy` exits with an error so CI fails; later hooks in the list are skipped. Fix the issue and re-run with [`stacktape script run`](/cli/script-run), or set `onFailure: continue` on non-blocking hooks.
 
 ### When should I use hooks vs deployment scripts?
 
-Use hooks with local scripts when you need local tooling (npm, Prisma CLI, psql), filesystem access, or flexibility in execution time. Use [deployment scripts](/resources/advanced/deployment-scripts) when you need direct VPC access without bastion setup, or when you want consistent cloud execution independent of the developer's machine. Most teams use hooks for the majority of their automation.
-
-### How do I run a script against a private (VPC-only) database?
-
-Use `local-script-with-bastion-tunneling` when you need local tools like `prisma` or `psql` — it runs the script on your machine while routing connections through a [bastion host](/resources/security/bastion-host) (you need a `bastion` resource in your config). Use `bastion-script` instead when you only need basic shell commands and want to avoid running anything locally. For most workflows, bastion tunneling is the better choice.
+Use hooks with local scripts when you need local tools (`npm`, Prisma CLI, `psql`) or local files. Use [deployment scripts](/resources/advanced/deployment-scripts) with `joinDefaultVpc: true` to run directly inside your VPC without a bastion or to trigger `autoRollback` on failure.

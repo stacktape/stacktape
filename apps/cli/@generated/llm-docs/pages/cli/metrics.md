@@ -1,6 +1,8 @@
 # metrics
 
-The `stacktape metrics` command fetches CloudWatch metrics for a deployed resource and displays time-series data as a chart in your terminal. Use it to check invocation counts, error rates, CPU usage, database connections, or API latency without leaving your CLI or opening the AWS Console.
+Fetches CloudWatch metrics for a deployed resource and renders time-series data as a terminal chart. Without a local config file, pass `--project` to identify the project.
+
+You can also inspect resource charts in the Console under **Observability → Metrics**.
 
 ## Usage
 
@@ -8,11 +10,11 @@ The `stacktape metrics` command fetches CloudWatch metrics for a deployed resour
 stacktape metrics myApi Invocations --stage prod --region eu-west-1
 ```
 
-The command sends a CloudWatch `GetMetricData` query with the chosen statistic and period, then renders the returned datapoints as a terminal chart. With `--agent`, the command disables the interactive chart and prints machine-readable metric data containing `resource`, `metric`, `period`, `stat`, `unit`, and `datapoints`.
+Calls CloudWatch `GetMetricData` with the chosen statistic and period. With `--agent`, the CLI writes the metric data as JSON text in the `message` of an NDJSON `log` record. The payload includes `resource`, `metric`, `period`, `stat`, `unit`, and `datapoints` with `timestamp` and `value`. The final `result` record has `data.result` set to `null`.
 
 ## Supported resource types and metrics
 
-Each supported resource type exposes a fixed set of CloudWatch metrics. Passing a resource whose deployed type is not in this list produces an error listing the supported types.
+Each supported resource type exposes a fixed set of CloudWatch metrics. For a composite resource without its own metrics, the CLI looks for a nested Lambda function.
 
 | Resource type | Metrics |
 |---|---|
@@ -31,15 +33,12 @@ For a supported resource type, passing an invalid metric name returns an error w
 
 ## Important flags
 
-**`<metric>`** (required, second positional argument) — the CloudWatch metric name to fetch. Must match one of the supported metrics for the target resource type (see table above). Examples: `Invocations`, `CPUUtilization`, `DatabaseConnections`.
-
-**`<resource-name>`** (required, first positional argument) — the name of the resource as defined in your Stacktape configuration. The command looks up the resource in the deployed stack to determine its type and the correct CloudWatch dimension.
-
-**`--period`** — aggregation period in seconds. Defaults to `300` (5 minutes). Use shorter periods like `60` for higher-resolution data during active debugging, or longer periods like `3600` for broader trends.
-
-**`--stat`** — the statistic to compute for each period. Defaults to `Average`. Supported values include `Sum`, `Average`, `Maximum`, `Minimum`, and percentiles like `p99`. Use `Sum` for count-based metrics like `Invocations` or `Errors`, `Average` or `Maximum` for utilization metrics, and `p99` for latency tail analysis.
-
-**`--since`** — how far back to look. Accepts relative shorthand (`1h`, `30m`, `1d`, `30s`) or any value the JavaScript `Date` constructor accepts (e.g. `2025-01-15T10:00:00Z`). Defaults to 1 hour ago.
+- **`<resource-name>`** (required, first positional argument): the resource name from your Stacktape config. Looked up in the deployed stack to determine its type and CloudWatch dimension.
+- **`<metric>`** (required, second positional argument): the CloudWatch metric name for that resource type (for example, `Invocations`, `CPUUtilization`, `DatabaseConnections`).
+- **`--period`**: aggregation period in seconds. Defaults to `300` (5 minutes). Use shorter periods like `60` during active debugging, or `3600` for broader trends.
+- **`--stat`**: statistic computed per period. Defaults to `Average`. Supports `Sum`, `Average`, `Maximum`, `Minimum`, and percentiles like `p99`. Use `Sum` for counts (`Invocations`, `Errors`), `Average` or `Maximum` for utilization, and `p99` for tail latency.
+- **`--since`**: start of the time range. Accepts relative shorthand (`1h`, `30m`, `1d`, `30s`) counting back from `--until` (or now), or any string the JavaScript `Date` constructor parses (e.g. `2025-01-15T10:00:00Z`). Defaults to one hour before the end of the range.
+- **`--until`**: end of the time range (defaults to now).
 
 ## Examples
 
@@ -79,10 +78,6 @@ Get machine-readable output for use in scripts or AI agents.
 stacktape metrics myApi Duration --stage prod --region eu-west-1 --agent
 ```
 
-
-> **Info:** With `--agent`, the command prints metric data containing `resource`, `metric`, `period`, `stat`, `unit`, and an array of `datapoints` (each with `timestamp` and `value`). This is useful for piping into monitoring scripts or feeding to AI coding assistants.
-
-
 ## Flags reference
 
 
@@ -108,32 +103,20 @@ stacktape metrics myApi Duration --stage prod --region eu-west-1 --agent
 
 ## Related commands
 
-- [`stacktape logs`](/cli/logs) — fetch and filter log events from a deployed resource.
-- [`stacktape alarm list`](/cli/alarms) — view CloudWatch alarm states for stack resources.
-- [`stacktape container exec`](/cli/container-exec) — run a command inside a deployed container to inspect runtime state.
+- [`stacktape logs`](/cli/logs): fetch and filter log events from a deployed resource.
+- [`stacktape alarm list`](/cli/alarms): view CloudWatch alarm states for stack resources.
+- [`stacktape container exec`](/cli/container-exec): run a command inside a deployed container to inspect runtime state.
 
 ## FAQ
 
-### What resource types support metrics?
-
-The `stacktape metrics` command supports `function` (Lambda functions), [web services](/resources/compute/web-service), [private services](/resources/compute/private-service), [worker services](/resources/compute/worker-service), `multi-container-workload`, `relational-database`, and `http-api-gateway`. Web framework resources such as `nextjs-web` and `astro-web` show the metrics of their server function. If you pass a resource of another type, the command returns an error listing the supported type keys.
-
-### What is the default time range and aggregation period?
-
-By default, the command fetches the last 1 hour of data with a 300-second (5-minute) aggregation period. Use `--since` to look further back (e.g. `--since 1d` for 24 hours) and `--period` to change the granularity. Shorter periods give more data points but may return empty values for low-traffic resources.
-
 ### Which `--stat` should I use for a given metric?
 
-The default is `Average`, but that is wrong for counts: use `--stat Sum` for count-based metrics like `Invocations`, `Errors`, and `Throttles`, otherwise totals get averaged into misleading per-period values. Keep `Average` (or `Maximum`) for utilization metrics like `CPUUtilization` and `MemoryUtilization`, and use `p99` for latency tail analysis on `Duration` or `Latency`.
+Use `--stat Sum` for counts (`Invocations`, `Errors`, `Throttles`), because the default `Average` distorts totals. Use `Average` or `Maximum` for utilization (`CPUUtilization`, `MemoryUtilization`), and `p99` for tail latency (`Duration`, `Latency`).
 
 ### Can I fetch metrics for resources in a private VPC?
 
-Yes. The `metrics` command queries AWS CloudWatch directly — it does not connect to the resource itself. No [bastion tunnel](/cli/bastion-tunnel) is needed for metric queries, regardless of VPC configuration.
+Yes. `metrics` queries AWS CloudWatch directly without connecting to the resource, so no [bastion tunnel](/cli/bastion-tunnel) is needed.
 
 ### How do I see all available metrics for my resource?
 
-For a supported resource type, pass an invalid metric name and the error remediation includes a line listing the valid metrics (e.g. `Available metrics: Invocations, Errors, Duration, Throttles, ConcurrentExecutions`). For an unsupported resource type, the error lists the supported resource-type keys instead.
-
-### When should I use metrics vs logs?
-
-Use `stacktape metrics` to check aggregate trends — invocation counts, error rates, CPU utilization, latency percentiles. Use [`stacktape logs`](/cli/logs) to inspect individual request details, error stack traces, and application output. Metrics tell you *something is wrong*; logs tell you *what went wrong*.
+Passing an unknown metric for a supported resource fails with `METRICS_METRIC_UNSUPPORTED` and lists valid metric names. Passing an unsupported resource fails with `METRICS_RESOURCE_TYPE_UNSUPPORTED` and lists supported resource types.

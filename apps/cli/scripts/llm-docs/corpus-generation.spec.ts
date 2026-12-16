@@ -37,6 +37,7 @@ test('generates a retrievable corpus with unique identities and readable, accura
         // JSX examples remain valid code; unrendered MDX components outside code do not help a docs client.
         const prose = content.replace(/```[\s\S]*?```/g, '');
         expect(prose, page.route).not.toMatch(/^[ \t]*<[A-Z][A-Za-z0-9]*\b/m);
+        expect(prose, page.route).not.toMatch(/^[ \t]*\{\/\*/m);
         expect(content, page.route).not.toContain('@@LLM_DOCS_');
         if (page.docKind === 'config-reference')
           expect(content, page.route).not.toMatch(/&(?:quot|apos|amp|lt|gt|#39|#x27);/i);

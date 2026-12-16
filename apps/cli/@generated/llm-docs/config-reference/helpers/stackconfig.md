@@ -65,11 +65,11 @@ to return different values for different stages. */
 /** Union choices used by the properties above. */
 type StackConfigNat =
   | NatSettings
-  | "option-2";
+  | "ec2" | "gateway" | "ha-ec2";
 
 type StackConfigSleep =
   | StageSleep
-  | "option-2";
+  | false;
 ```
 
 ## Property: `disableStackInfoSaving`
@@ -86,7 +86,7 @@ By default, Stacktape saves resource details and custom outputs to
 ## Property: `nat`
 
 - Required: no
-- Type: `NatSettings | option-2`
+- Type: `NatSettings | "ec2" | "gateway" | "ha-ec2"`
 
 NAT: outbound internet for workloads in the private subnets.
 
@@ -106,7 +106,7 @@ place this stack's VPC functions in the reused VPC's private subnets.
 
 Choices:
 - `NatSettings` (`NatSettings`). Properties: `type: string: "ec2" | "gateway" | "ha-ec2"`, `instanceSize?: string`, `availabilityZones?: number: 2 | 3`.
-- `option-2`
+- `"ec2" | "gateway" | "ha-ec2"`
 
 ## Property: `outputs`
 
@@ -125,7 +125,7 @@ Optionally exported for cross-stack references (via `export: true`)
 ## Property: `sleep`
 
 - Required: no
-- Type: `StageSleep | option-2`
+- Type: `StageSleep | false`
 
 Stops this stage when nobody needs it, and starts it again.
 
@@ -167,8 +167,8 @@ Console) gets `whenIdle: true` unless the config sets `whenIdle` itself. `sleep:
 previews.
 
 Choices:
-- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | option-2`, `keepAwake?: Array<string>`.
-- `option-2`
+- `StageSleep` (`StageSleep`). Properties: `awakeHours?: StageSleepAwakeHours`, `whenIdle?: StageSleepWhenIdle | boolean`, `keepAwake?: Array<string>`.
+- `false`
 
 ## Property: `spendProtection`
 

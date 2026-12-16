@@ -62,7 +62,7 @@ export interface SsrWebDevConfig {
    */
   command?: string;
   /**
-   * #### Working directory for the dev command, relative to project root.
+   * #### Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`.
    */
   workingDirectory?: string;
 }

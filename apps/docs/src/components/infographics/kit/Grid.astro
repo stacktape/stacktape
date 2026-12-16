@@ -1,0 +1,31 @@
+---
+/*
+ * A grid of parts, read left to right and then down: two columns by default, one on a phone. For parts that sit side
+ * by side without leading to each other.
+ */
+type Props = {
+  columns?: 2 | 3;
+  class?: string;
+};
+
+const { columns = 2, class: className } = Astro.props;
+---
+
+<div class:list={['ig-grid', className]} style={`--ig-columns: ${columns}`}>
+  <slot />
+</div>
+
+<style>
+.ig-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--ig-columns), minmax(0, 1fr));
+  gap: var(--ig-gap);
+  align-items: start;
+}
+
+@container ig (max-width: 34rem) {
+  .ig-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -1,0 +1,41 @@
+---
+import LineChart from './kit/LineChart.astro';
+import { dollars, fargateTaskMonth, PRICE_SOURCE } from './list-prices';
+
+/*
+ * The scaling example under this picture over a day: 0.5 vCPU a task, `minInstances: 2`, `maxInstances: 10`,
+ * `keepAvgCpuUtilizationUnder: 70`. `load` is an example: the vCPUs the app uses in each hour, little at night and most
+ * in the evening. ECS runs as many tasks as keep the average under the target, so `load / (0.5 * 0.7)`, rounded up and
+ * kept between the two limits. The same app without scaling needs the tasks of its busiest hour all day.
+ */
+const load = [0.5, 0.4, 0.3, 0.3, 0.3, 0.4, 0.6, 0.9, 1.3, 1.6, 1.8, 1.9, 2, 1.9, 1.8, 1.8, 2, 2.3, 2.7, 3.2, 3.3, 2.8, 1.9, 1];
+const [min, max, cpu, target] = [2, 10, 0.5, 0.7];
+const tasks = load.map((used) => Math.min(max, Math.max(min, Math.ceil(used / (cpu * target)))));
+const most = Math.max(...tasks);
+const average = tasks.reduce((sum, count) => sum + count, 0) / tasks.length;
+const month = fargateTaskMonth({ cpu, memoryGb: 1 });
+// A step starts where its hour does, and the last one holds until midnight.
+const points = [...tasks, tasks[tasks.length - 1]!].map((count, hour): [number, number] => [hour, count]);
+---
+
+<LineChart
+  label={`Tasks over an example day with minInstances 2, maxInstances 10 and a CPU target of 70%. ${min} tasks run at night, ${tasks[12]} at noon and ${most} in the evening, ${Math.round(average)} on average. That costs ${dollars(average * month)} a month. Without scaling the service needs ${most} tasks all day, ${dollars(most * month)} a month.`}
+  title={`${Math.round(average)} tasks on average instead of ${most} all day`}
+  meta="Tasks running, an example day"
+  x={{
+    to: 24,
+    ticks: [
+      { at: 0, label: '0:00' },
+      { at: 6, label: '6:00' },
+      { at: 12, label: '12:00' },
+      { at: 18, label: '18:00' },
+      { at: 24, label: '24:00' }
+    ]
+  }}
+  series={[
+    { name: 'With scaling', points, step: true, text: `${dollars(average * month)} a month` },
+    { name: 'Without', points: [[0, most], [24, most]], text: `${dollars(most * month)} a month`, color: 'grey' }
+  ]}
+  area
+  source={`One task: 0.5 vCPU, 1 GB. The target is 70% CPU. ${PRICE_SOURCE}`}
+/>

@@ -1,6 +1,6 @@
 # query sql
 
-Run read-only SQL queries against a deployed [relational database](/resources/databases/relational-database) directly from the command line. Use `query sql` when you need to check a row, verify a migration, or inspect table structure in a deployed PostgreSQL or MySQL database without setting up a local database client.
+Runs a single read-only SQL query against a deployed [relational database](/resources/databases/relational-database) (PostgreSQL or MySQL) directly from the command line, without setting up a local database client. Without a local Stacktape config file, use `--project` to identify the project.
 
 ## Usage
 
@@ -18,23 +18,19 @@ stacktape query sql myDatabase "SHOW TABLES" --stage prod --region eu-west-1 --b
 
 ## What it does
 
-The `query sql` command connects to a deployed Stacktape `relational-database` resource, executes a read-only SQL query, and prints the results. Stacktape resolves the database connection string — including host, port, username, and password — from your deployed stack's SSM parameters automatically. You don't need to look up credentials or endpoints.
+`query sql` runs the query in a read-only transaction and prints the results. It reads the connection string (host, port, username, and password) from SSM Parameter Store. For PostgreSQL the CLI enables SSL without verifying the server certificate. The MySQL client does not enable SSL.
 
-The command validates that the SQL string starts with an allowed read-only prefix before sending it to the database. Accepted prefixes are `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, and `\d` (PostgreSQL meta-commands). Any SQL that does not start with one of these prefixes is rejected.
+Stacktape checks the SQL against both PostgreSQL and MySQL syntax. It accepts a single statement starting with `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE`, `DESC`, or `EXPLAIN`. The check rejects multiple statements, write statements, transaction commands, locking reads such as `FOR UPDATE`, and calls to specific functions such as `nextval` and `sleep`. A failed check returns `CLI_SQL_QUERY_NOT_READ_ONLY`.
 
-When the deployed database exposes a `readerConnectionString` SSM parameter, `query sql` uses it. Otherwise it uses the primary `connectionString` parameter. This means read queries are automatically routed away from the writer instance when a reader endpoint is available.
+When the deployed database exposes a `readerConnectionString` SSM parameter, `query sql` uses it instead of the primary `connectionString` when connecting directly. If the stage is asleep and stopped the database or bastion, the command offers to wake the stage in a terminal (or fails with `STAGE_ASLEEP` non-interactively).
 
-The command passes SSL connection options to the database client automatically.
-
-
-> **Warning:** This command is for ad-hoc inspection, not bulk data export. Results are capped by the `--limit` flag (default: 1000 rows). For persistent database access with a local client like `psql` or DataGrip, use [`bastion tunnel`](/cli/bastion-tunnel) instead.
-
+For a `SELECT` without a numeric `LIMIT`, the CLI returns up to `1000` rows by default. For bulk exports, write statements, or interactive sessions with `psql` or DataGrip, use [`bastion tunnel`](/cli/bastion-tunnel) instead.
 
 ## Important flags
 
 ### `<sql>` (required)
 
-The SQL query to execute, passed as the second positional argument. Wrap it in double quotes on the command line. The command accepts queries starting with `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, or `\d`.
+The SQL query to execute, passed as the second positional argument (wrap it in quotes in your shell). Must be a single read-only statement starting with `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE`, `DESC`, or `EXPLAIN`.
 
 Select specific columns:
 
@@ -56,7 +52,7 @@ stacktape query sql myDatabase "SHOW TABLES" --stage prod --region eu-west-1
 
 ### `<resource-name>` (required)
 
-The first positional argument: the name of the relational database resource as defined in your Stacktape configuration. The resource must be a `relational-database` — other resource types are not supported by this command.
+The first positional argument: the name of a deployed `relational-database` resource from your Stacktape config. Other resource types are rejected with `CLI_SQL_RESOURCE_TYPE_INVALID`.
 
 ### `--bastion-resource`
 
@@ -70,7 +66,7 @@ If you need a persistent tunnel (for example, to connect a local GUI client), us
 
 ### `--limit`
 
-Maximum number of rows to return. Default: **1000**. The output indicates whether results were truncated.
+Caps the rows returned for SQL that starts with `SELECT` and contains no numeric `LIMIT`. The default is `1000`. An explicit `LIMIT` takes precedence. For statements starting with `WITH`, set the limit in the SQL itself.
 
 ```bash
 stacktape query sql myDatabase "SELECT * FROM events" --stage prod --region eu-west-1 --limit 50
@@ -78,7 +74,7 @@ stacktape query sql myDatabase "SELECT * FROM events" --stage prod --region eu-w
 
 ### `--timeout`
 
-Maximum time to wait for the query to finish, in milliseconds. Default: **30000** (30 seconds). Increase this for queries against large tables or complex joins.
+Sets the PostgreSQL query timeout in milliseconds (default `30000`, or 30 seconds). The MySQL client ignores this flag.
 
 ```bash
 stacktape query sql myDatabase "SELECT * FROM large_table" --stage prod --region eu-west-1 --timeout 60000
@@ -86,7 +82,7 @@ stacktape query sql myDatabase "SELECT * FROM large_table" --stage prod --region
 
 ### `--agent`
 
-Switches output to structured JSON for programmatic consumption. In agent mode, `query sql` writes a JSON object containing `ok`, `resource`, `engine`, `sql`, `rows`, `fields`, `rowCount`, and `truncated`. Use this when calling `query sql` from scripts or AI coding assistants.
+Emits NDJSON. The query output is JSON text in a `log` record's `message` field. The final `result` record has `data.result` set to `null`.
 
 ```bash
 stacktape query sql myDatabase "SELECT * FROM users LIMIT 5" --stage prod --region eu-west-1 --agent
@@ -126,18 +122,18 @@ stacktape query sql mainDb "SELECT * FROM products WHERE stock = 0" --stage prod
 
 ## Output
 
-In interactive mode, `query sql` prints results as a formatted ASCII table with column headers. When no rows match, it prints "No rows returned."
+In interactive mode, `query sql` prints an ASCII table with column headers, or `No rows returned.` when the result is empty.
 
-In agent mode (`--agent`), the output is a structured JSON object containing:
+With `--agent`, the JSON in the query's log message contains these fields.
 
-- `ok` — `true` on success
-- `resource` — the resource name argument
-- `engine` — `postgres` or `mysql`
-- `sql` — the executed query string
-- `rows` — array of row objects
-- `fields` — array of column name strings
-- `rowCount` — number of rows returned
-- `truncated` — `true` if `rowCount` hit the `--limit` cap
+- `ok`: `true` on success
+- `resource`: the resource name argument
+- `engine`: `postgres` or `mysql`
+- `sql`: the original query string, before any `LIMIT` added by the CLI
+- `rows`: array of row objects
+- `fields`: array of column name strings
+- `rowCount`: number of rows returned
+- `truncated`: `true` when the CLI omitted rows beyond `--limit`
 
 ## Flags reference
 
@@ -148,7 +144,7 @@ In agent mode (`--agent`), the output is a structured JSON object containing:
 | --- | --- | --- | --- | --- |
 | `-r, --region` | yes | `string` | AWS Region — The AWS region for the operation. For a list of available regions, see the [AWS documentation](https://docs.aws.amazon.com/general/latest/gr/rande.html). For commands such as `deploy`, this flag overrides the project's configured region. If you omit it, Stacktape checks the project's config, `AWS_DEFAULT_REGION`, the default saved with `defaults set`, then the AWS profile. | `us-east-2`, `us-east-1`, `us-west-1`, `us-west-2`, `ap-east-1`, `ap-south-1`, `ap-northeast-3`, `ap-northeast-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`, `ca-central-1`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `eu-west-3`, `eu-north-1`, `me-south-1`, `sa-east-1`, `af-south-1`, `eu-south-1` |
 | `--resource-name (positional 1)` | yes | `string` | Resource Name — The name of the resource as defined in your Stacktape configuration. | - |
-| `--sql (positional 2)` | yes | `string` | SQL Query — SQL query to execute. Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN) are allowed. | - |
+| `--sql (positional 2)` | yes | `string` | SQL Query — One read-only statement starting with SELECT, WITH, VALUES, SHOW, DESCRIBE, DESC, or EXPLAIN. | - |
 | `-s, --stage` | yes | `string` | Stage — The stage for the operation (e.g., `production`, `staging`, `dev-john`). You can set a default stage using the `defaults set` command. Stage names use lowercase letters, numbers and dashes, with at least 2 characters. The project name, a dash and the stage form the CloudFormation stack name, which can have at most 128 characters. Stacktape shortens an AWS resource name that would be too long and adds a hash. | - |
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `--bastion-resource` | no | `string` | Bastion Resource Name — The name of the bastion resource as defined in your Stacktape configuration. | - |
@@ -160,47 +156,31 @@ In agent mode (`--agent`), the output is a structured JSON object containing:
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
 | `--project` | no | `string` | Project Name — The name of the Stacktape project for this operation. Commands that target a stack take it from `projectName` in the project's config when the flag is absent. | - |
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
-| `--timeout` | no | `number` | Query Timeout — Maximum time to wait for query execution in milliseconds (default: 30000). | - |
+| `--timeout` | no | `number` | Query Timeout — Time in milliseconds to wait for a PostgreSQL query (default 30000). MySQL ignores this option. | - |
 
 
 ## Related commands
 
-- [`bastion tunnel`](/cli/bastion-tunnel) — open a persistent tunnel to a VPC resource for use with a local database client like `psql`, `mysql`, or DataGrip.
-- [`logs`](/cli/logs) — fetch and analyze logs from deployed resources.
-- [`query dynamodb`](/cli/query-dynamodb) — run read-only queries against a deployed DynamoDB table.
-- [`query redis`](/cli/query-redis) — inspect keys and values in a deployed Redis cache.
-- [`query opensearch`](/cli/query-opensearch) — search and inspect a deployed OpenSearch domain.
+- [`bastion tunnel`](/cli/bastion-tunnel): open a persistent tunnel to a VPC resource for a local client like `psql`, `mysql`, or DataGrip.
+- [`logs`](/cli/logs): fetch and analyze logs from deployed resources.
+- [`query dynamodb`](/cli/query-dynamodb): run read-only queries against a deployed DynamoDB table.
+- [`query redis`](/cli/query-redis): inspect keys and values in a deployed Redis cache.
+- [`query opensearch`](/cli/query-opensearch): search and inspect a deployed OpenSearch domain.
 
 ## FAQ
 
-### What SQL statements does `query sql` accept?
-
-The command accepts SQL whose trimmed text starts with `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, or `\d` (PostgreSQL meta-commands). Any SQL that does not start with one of these prefixes is rejected before it reaches the database. This is intended for read-only inspection of deployed databases from the CLI.
-
 ### What database types does it work with?
 
-The `query sql` command works with deployed Stacktape `relational-database` resources whose connection string uses the `postgresql://` or `mysql://` protocol. The engine is detected automatically from the connection string, and the appropriate database client driver is used.
-
-### Do I need to know the database password?
-
-No. Stacktape resolves the full connection string — including host, port, username, and password — from the deployed stack's SSM parameters at query time. You only need the resource name and stage. The connection uses SSL automatically.
+Deployed Stacktape `relational-database` resources whose SSM connection string uses `postgresql://` or `mysql://`. The driver is picked automatically from the protocol.
 
 ### When should I use `query sql` vs `bastion tunnel`?
 
-Use `query sql` for quick, one-off inspections: checking a row, verifying a migration, counting records. Use [`bastion tunnel`](/cli/bastion-tunnel) when you need a persistent connection for a local database client (psql, DataGrip, TablePlus) or need to run write operations. The `query sql` command is read-only by design.
-
-### Can I query a database that is only reachable inside a VPC?
-
-Yes, if your stack includes a [bastion host](/resources/security/bastion-host). Pass `--bastion-resource` and Stacktape opens an SSM port-forwarding session for the duration of the query, then tears it down automatically afterward. Without a bastion resource in the stack, `query sql` cannot reach a VPC-only database.
+Use `query sql` for quick, one-off read-only checks. Use [`bastion tunnel`](/cli/bastion-tunnel) for persistent connections with a local client (`psql`, DataGrip, TablePlus), bulk exports, or write queries.
 
 ### What happens if my query returns too many rows?
 
-Results are capped by the `--limit` flag, which defaults to 1000 rows. The output includes a `truncated` indicator when the limit is reached. Increase `--limit` if you need more rows, but keep in mind that large result sets are printed to the terminal. For bulk data exports, use [`bastion tunnel`](/cli/bastion-tunnel) with a dedicated database client.
+For a `SELECT` without a numeric `LIMIT`, the CLI caps results at `--limit` (default `1000`) and marks the response as truncated when more rows exist. For bulk exports, use [`bastion tunnel`](/cli/bastion-tunnel).
 
 ### Does `query sql` use the reader or writer endpoint?
 
-When the deployed database exposes a `readerConnectionString` SSM parameter, `query sql` uses it. Otherwise it uses the primary `connectionString` parameter. This routes read queries away from the writer instance when a reader endpoint is available.
-
-### How do I get machine-readable output for scripts or AI agents?
-
-Pass `--agent` to switch from the formatted ASCII table to a structured JSON object containing `ok`, `resource`, `engine`, `sql`, `rows`, `fields`, `rowCount`, and `truncated`. This is the format to parse when calling `query sql` from scripts or AI coding assistants.
+It uses `readerConnectionString` when available and `connectionString` otherwise. With `--bastion-resource`, it picks the matching reader or primary tunnel target (falling back to the first available target).

@@ -1,6 +1,6 @@
 # package
 
-The `package` command packages your compute resources and prepares them for deployment without actually deploying. Use it to run the same packaging step that [`deploy`](/cli/deploy) uses — useful for catching packaging or build failures early, before committing to a full deployment.
+Builds and bundles your compute resources without deploying. Runs the same packaging step as [`deploy`](/cli/deploy) so you can catch build or bundling errors locally before starting a deployment.
 
 ## Usage
 
@@ -8,17 +8,13 @@ The `package` command packages your compute resources and prepares them for depl
 stacktape package --stage dev --region eu-west-1
 ```
 
-The command loads your Stacktape configuration, initializes packaging, and packages all compute resources for the target stack. A valid Stacktape configuration file is required — by default Stacktape looks for one in the current directory.
+Loads your Stacktape config from the current directory (or the path passed to `--config`) and packages all compute resources by default. Stacktape skips its artifact cache for this command.
 
 To use a configuration file in a different location, pass `--config`.
 
 ```bash
 stacktape package --stage dev --region eu-west-1 --config ./infra/stacktape.ts
 ```
-
-
-> **Info:** The `package` command runs packaging with caching disabled, so every invocation produces a fresh build from the current state of your source code.
-
 
 ## Examples
 
@@ -38,12 +34,6 @@ Package using a specific AWS profile:
 
 ```bash
 stacktape package --stage prod --region eu-west-1 --profile my-aws-profile
-```
-
-Package using a configuration file in a subdirectory:
-
-```bash
-stacktape package --stage dev --region eu-west-1 --config ./infra/stacktape.ts
 ```
 
 ## Command reference
@@ -67,33 +57,21 @@ stacktape package --stage dev --region eu-west-1 --config ./infra/stacktape.ts
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — creates or updates your stack on AWS. Use `deploy` when you want to deploy; `package` runs the packaging step independently.
-- [`synth`](/cli/synth) — compiles your configuration into a CloudFormation template without packaging compute resources. Use `synth` when you only need to inspect the infrastructure template.
-- [`validate`](/cli/validate) — validates your configuration and optionally includes workload packaging checks with `--with-package`.
-- [`diff`](/cli/diff) — previews what would change in your stack if you deployed. Useful alongside `package` for a full pre-deploy review.
+- [`deploy`](/cli/deploy): builds, uploads, and deploys your stack to AWS.
+- [`synth`](/cli/synth): compiles your config into a CloudFormation template without packaging compute resources.
+- [`validate`](/cli/validate): checks your config and synthesizes a template. Add `--with-package` to check workload packaging or `--thorough` to also request CloudFormation validation.
+- [`diff`](/cli/diff): previews what a deploy would change in your live stack.
 
 ## FAQ
 
-### When should I use `package` instead of just running `deploy`?
-
-Use `package` when you want to verify that your compute resources package correctly before committing to a deployment — for example, catching build errors, confirming dependencies resolve, or validating that container images build successfully. In normal workflows, [`deploy`](/cli/deploy) handles packaging as part of its pipeline, so `package` is primarily a pre-deploy verification tool.
-
 ### How is `package` different from `validate --with-package`?
 
-[`validate`](/cli/validate) validates your configuration, resolves resources, and synthesizes the CloudFormation template in memory. Adding `--with-package` also validates workload packaging. Use `validate --with-package` when you want configuration validation combined with packaging checks. Use `package` when you specifically want to run the packaging step on its own.
-
-### Does `package` use caching?
-
-No. The `package` command runs packaging with caching disabled, so every invocation produces a fresh build from the current state of your source code. This ensures the output accurately reflects your code at the time of the run.
+[`validate`](/cli/validate) checks your config, resolves resources, and synthesizes the CloudFormation template in memory; adding `--with-package` also packages workloads. `package` runs only the packaging step.
 
 ### Does `package` require AWS credentials?
 
-Only when your configuration reads something from AWS. `package` builds on your machine, so a typical project packages without AWS credentials and without any request to AWS. Credentials are loaded when packaging needs them: for a directive such as [`$Secret`](/configuration/directives), `$StackOutput` or `$AwsAccountId`, or for a web framework build whose environment references deployed resources. Stacktape then uses the profile selected with `--profile` or `AWS_PROFILE`, or the standard AWS credential chain.
+Only when your config reads from AWS (for example [`$Secret`](/configuration/directives), `$StackOutput`, `$AwsAccountId`, or a web framework build referencing deployed resources). Otherwise it builds purely locally without contacting AWS; when credentials are needed, it uses `--profile`, `AWS_PROFILE`, or the standard AWS credential chain.
 
 ### Can I package only specific workloads?
 
-By default, the `package` command packages all compute resources in your configuration. To target a subset, pass `--only-workloads` with a comma-separated list of workload names (for example, `--only-workloads myFunction,myContainer`). Other workloads are skipped.
-
-### What is the difference between `package` and `synth`?
-
-[`synth`](/cli/synth) compiles your Stacktape configuration into a CloudFormation template — it produces the infrastructure definition but does not build any application code. `package` is the inverse: it builds your compute resources (according to each resource's [packaging mode](/packaging/overview)) but does not produce the infrastructure template. Run both before a deploy when you want a complete pre-deploy review.
+Yes. Pass `--only-workloads` with a comma-separated list of workload names (such as `--only-workloads myFunction,myContainer`) to skip the rest.

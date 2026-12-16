@@ -6,7 +6,7 @@
 import type { NamedScriptLifecycleHook } from 'stacktape';
 
 type Hooks = {
-  /** Scripts to run after syncing bucket contents. */
+  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead. */
   afterBucketSync?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run after deleting the stack. */
   afterDelete?: Array<NamedScriptLifecycleHook>;
@@ -14,7 +14,7 @@ type Hooks = {
   afterDeploy?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run after dev mode exits. */
   afterDev?: Array<NamedScriptLifecycleHook>;
-  /** Scripts to run before syncing bucket contents. */
+  /** `stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead. */
   beforeBucketSync?: Array<NamedScriptLifecycleHook>;
   /** Scripts to run before deleting the stack. Common use: export data, clean up external resources. */
   beforeDelete?: Array<NamedScriptLifecycleHook>;
@@ -30,7 +30,7 @@ type Hooks = {
 - Required: no
 - Type: `Array<NamedScriptLifecycleHook>`
 
-Scripts to run after syncing bucket contents.
+`stacktape bucket sync` ignores this hook. Run `stacktape script run` after syncing instead.
 
 ## Property: `afterDelete`
 
@@ -60,7 +60,7 @@ Scripts to run after dev mode exits.
 - Required: no
 - Type: `Array<NamedScriptLifecycleHook>`
 
-Scripts to run before syncing bucket contents.
+`stacktape bucket sync` ignores this hook. Run `stacktape script run` before syncing instead.
 
 ## Property: `beforeDelete`
 

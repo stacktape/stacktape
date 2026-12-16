@@ -84,11 +84,11 @@ type LambdaFunctionEvents =
 
 type LambdaFunctionReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type LambdaFunctionTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 
 type LambdaFunctionVolumeMounts =
   | LambdaEfsMount
@@ -324,7 +324,7 @@ Skip this for background jobs, cron tasks, or data pipelines.
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -342,7 +342,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `reservedConcurrency`
 
@@ -391,7 +391,7 @@ Additional tags for this function (on top of stack-level tags). Max 50.
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `20`
 
 Max execution time in seconds. Function is killed if it exceeds this.
 
@@ -400,7 +400,7 @@ Maximum: 1,800 seconds (30 minutes). For longer tasks, use a `durable-workflow`,
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this function.
 
@@ -411,7 +411,7 @@ no code changes required.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `url`
 
@@ -436,4 +436,4 @@ Requires `joinDefaultVpc: true` (Stacktape will remind you if you forget).
 
 Choices:
 - `efs` (`LambdaEfsMount`). Properties: `efsFilesystemName: string`, `rootDirectory?: string`, `mountPath: string`.
-- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: option-1 | option-2`, `mountPath: string`.
+- `s3files` (`LambdaS3FilesMount`). Properties: `accessPointArn: string | { Ref, … }`, `mountPath: string`.

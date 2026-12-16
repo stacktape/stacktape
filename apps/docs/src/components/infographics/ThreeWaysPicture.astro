@@ -1,0 +1,90 @@
+---
+import Architecture from './kit/Architecture.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The three ways to run Stacktape, with the same app in the customer's AWS account each time. What differs is where the
+ * Console is and what holds access to the account: the team's own AWS credentials
+ * (`content/without-an-account/overview.mdx`), the role of the connection stack that Stacktape's account in eu-west-1
+ * assumes (`content/for-ctos/aws-permissions.mdx`), or a role inside the customer's own account. The third one is a
+ * design offered by agreement.
+ */
+const aws = { id: 'aws', kind: 'account' as const, name: 'Your AWS account' };
+const app = { id: 'app', in: 'aws', type: 'web-service', name: 'Your app', detail: 'Services, databases, files' };
+const cli = { id: 'cli', in: 'yours', type: 'computer', name: 'Stacktape CLI' };
+const room = 560;
+---
+
+<Figure
+  label="Three ways to run Stacktape. Your app is in your AWS account in all of them. Without an account, the CLI on your laptop or in your CI deploys with your own AWS credentials, and there is no Console. With the Console, Stacktape's AWS account in Ireland reaches your account through a role that you create. With a single-tenant Console, by agreement, the Console itself is in your AWS account and uses your own role."
+>
+  <div class="ways">
+    <p>
+      <span class="tape tape--label">CLI without an account</span>
+      <small>No Console</small>
+    </p>
+    <Architecture
+      room={room}
+      zones={[{ id: 'yours', kind: 'place', name: 'Your laptop or CI' }, aws]}
+      nodes={[cli, app]}
+      links={[{ from: 'cli', to: 'app', label: 'Your AWS credentials' }]}
+    />
+    <p>
+      <span class="tape tape--label">The Console</span>
+      <small>We run it in Ireland</small>
+    </p>
+    <Architecture
+      room={room}
+      zones={[{ id: 'ours', kind: 'account', name: "Stacktape's AWS account" }, aws]}
+      nodes={[{ id: 'console', in: 'ours', type: 'computer', name: 'The Console', on: true }, app]}
+      links={[{ from: 'console', to: 'app', label: 'A role you create' }]}
+    />
+    <p>
+      <span class="tape tape--label">Single-tenant Console</span>
+      <small>You run it, by agreement</small>
+    </p>
+    <Architecture
+      room={room}
+      zones={[aws]}
+      nodes={[{ id: 'console', in: 'aws', type: 'computer', name: 'Your Console', on: true }, app]}
+      links={[{ from: 'console', to: 'app', label: 'Your own role' }]}
+    />
+  </div>
+</Figure>
+
+<style>
+/* One way under the other, so the customer's account and the app stand in one column. */
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 35rem;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.ways p {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.ways small {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.ways .tape {
+  font-size: 0.75rem;
+}
+
+/* The drawings change to their phone copies here, which stand under their names. */
+@container ig (max-width: 46rem) {
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ways p:not(:first-child) {
+    margin-block-start: 1rem;
+  }
+}
+</style>

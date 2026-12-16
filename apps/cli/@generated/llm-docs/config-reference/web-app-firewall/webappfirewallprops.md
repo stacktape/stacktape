@@ -8,13 +8,13 @@ Resource type: `web-app-firewall`
 import type { CustomResponseBodies, CustomRuleGroup, ManagedRuleGroup, RateBasedStatement } from 'stacktape';
 
 type WebAppFirewallProps = {
-  /** `cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways. */
+  /** Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment. */
   scope: "cdn" | "regional";
   /** Seconds a solved CAPTCHA stays valid before requiring re-verification. */
   captchaImmunityTime?: number;
   /** Seconds a solved challenge stays valid before requiring re-verification. */
   challengeImmunityTime?: number;
-  /** Custom response bodies for `Block` actions. Map of key → content type + body. */
+  /** Stacktape ignores custom response bodies when creating or updating the web ACL. */
   customResponseBodies?: CustomResponseBodies;
   /** What happens when no rule matches a request. */
   defaultAction?: "Allow" | "Block";
@@ -24,7 +24,7 @@ type WebAppFirewallProps = {
   rules?: Array<WebAppFirewallRules>;
   /** Save samples of matched requests for inspection in the AWS WAF console. */
   sampledRequestsEnabled?: boolean;
-  /** Domains accepted in WAF tokens. Enables token sharing across multiple protected websites. */
+  /** Stacktape ignores token domains when creating or updating the web ACL. */
   tokenDomains?: Array<string>;
 };
 
@@ -40,7 +40,7 @@ type WebAppFirewallRules =
 - Required: yes
 - Type: `string: "cdn" | "regional"`
 
-`cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways.
+Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment.
 
 ## Property: `captchaImmunityTime`
 
@@ -63,7 +63,7 @@ Seconds a solved challenge stays valid before requiring re-verification.
 - Required: no
 - Type: `CustomResponseBodies`
 
-Custom response bodies for `Block` actions. Map of key → content type + body.
+Stacktape ignores custom response bodies when creating or updating the web ACL.
 
 ## Property: `defaultAction`
 
@@ -102,7 +102,7 @@ Choices:
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
+- Default: `true`
 
 Save samples of matched requests for inspection in the AWS WAF console.
 
@@ -111,4 +111,4 @@ Save samples of matched requests for inspection in the AWS WAF console.
 - Required: no
 - Type: `Array<string>`
 
-Domains accepted in WAF tokens. Enables token sharing across multiple protected websites.
+Stacktape ignores token domains when creating or updating the web ACL.

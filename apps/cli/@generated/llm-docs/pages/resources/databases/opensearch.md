@@ -1,36 +1,25 @@
 # OpenSearch
 
-Stacktape OpenSearch provisions a managed OpenSearch domain for full-text search, log analytics, and real-time dashboards. The resource handles cluster sizing, storage, networking, and logging — you configure the shape and Stacktape manages the underlying AWS infrastructure. Costs start at ~$50/month for a single small node.
+An `OpenSearchDomain` deploys an AWS OpenSearch Service domain for full-text search, log analytics, and real-time dashboards. AWS bills continuously for provisioned nodes and EBS storage even when idle.
 
 ## When to use
 
-An OpenSearch domain is the right choice when your application needs full-text search across documents, centralized log aggregation and analysis, or real-time dashboards over time-series data. Common use cases include product search, application-wide log querying, and metrics visualization.
-
-OpenSearch uses the Elasticsearch query DSL, though client behavior depends on the client version and AWS Signature V4 authentication support. If you already use the Elasticsearch query DSL or OpenSearch Dashboards, this resource gives you a managed cluster without running your own infrastructure.
-
-Choose OpenSearch when:
-
-- You need full-text search with relevance scoring, facets, and aggregations
-- You need log analytics or centralized logging across multiple services
-- You need real-time dashboards or time-series data exploration
-- Your queries involve complex text analysis, fuzzy matching, or geospatial search
+Use OpenSearch for full-text search with relevance scoring, facets, fuzzy matching, geospatial queries, log analytics, or real-time dashboards over time-series data. It supports the Elasticsearch query DSL (check your client library version and AWS Signature V4 signing support).
 
 ## When NOT to use
 
-OpenSearch is not a general-purpose database. For simple key-value lookups, a [DynamoDB table](/resources/databases/dynamodb) is cheaper and faster. For relational data with joins and transactions, use a [relational database](/resources/databases/relational-database). For caching and session storage, use [Redis](/resources/databases/redis).
-
-OpenSearch domains run continuously and cost at least ~$50/month even at idle. If your search volume is very low or intermittent, consider alternatives like DynamoDB with a Global Secondary Index or a relational database with full-text search extensions (PostgreSQL `tsvector`).
+Do not use OpenSearch as your primary transactional store, and try PostgreSQL's `tsvector` for occasional text search before paying for a dedicated search cluster.
 
 | Need | Better fit |
-|------|-----------|
+|---|---|
 | Key-value lookups | [DynamoDB](/resources/databases/dynamodb) |
 | Relational queries with joins | [Relational database](/resources/databases/relational-database) |
-| Caching / sessions | [Redis](/resources/databases/redis) |
-| Occasional simple text search | PostgreSQL full-text search |
+| Caching or sessions | [Redis](/resources/databases/redis) |
+| Simple or occasional text search | PostgreSQL full-text search |
 
 ## Basic example
 
-A minimal OpenSearch domain with explicit cluster sizing and storage. This creates a single-node cluster suitable for development or low-traffic search.
+A single-node cluster suitable for development or low-traffic search:
 
 
 Example (TypeScript):
@@ -49,19 +38,21 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
 
 
-The `clusterConfig` property controls cluster topology. If you omit it entirely, the domain defaults to a single `m4.large.search` node. The `storage` property sets EBS volume size per data node — specify it explicitly for EBS-backed instance types.
+If you omit `clusterConfig`, AWS chooses defaults. If you omit `storage` on EBS-backed instances, each data node gets `10` GiB.
 
 ## Engine version
 
-The `version` property accepts and pins a specific OpenSearch engine version for your domain. The default is `2.17`.
+`version` (default `2.17`; accepts `2.17`, `2.15`, `2.13`, `2.11`, `2.9`, `2.7`, `2.5`, `2.3`, `1.3`, `1.2`, `1.1`, `1.0`) is currently used only to validate instance storage support. The CLI does not emit `EngineVersion` on the generated domain.
 
-Pin the version explicitly to avoid unexpected upgrades when the default changes in a future Stacktape release. Supported values: `2.17`, `2.15`, `2.13`, `2.11`, `2.9`, `2.7`, `2.5`, `2.3`, `1.3`, `1.2`, `1.1`, `1.0`.
+To pin an engine version before the first deploy, set `EngineVersion` via [overrides](#overrides) and verify with [`stacktape synth`](/cli/synth). [Changing it later can replace the domain](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-opensearchservice-domain.html#cfn-opensearchservice-domain-engineversion).
 
 
 Example (TypeScript):
@@ -81,7 +72,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -89,25 +82,15 @@ export default defineConfig(() => {
 
 ## Cluster configuration
 
-The `clusterConfig` property controls the number and type of nodes in your OpenSearch cluster. A cluster can include data nodes, dedicated master nodes, and warm (UltraWarm) nodes — each serving a different role.
+`clusterConfig` sizes three node roles:
 
-### Data nodes
-
-Data nodes store your indices and handle search and indexing queries. Set `instanceType` and `instanceCount` to control the size and number of data nodes. For development, a single `t3.medium.search` or `t3.small.search` node is sufficient. For production workloads, memory-optimized instances like `r6g.large.search` or larger are common choices.
-
-### Dedicated master nodes
-
-Dedicated master nodes manage cluster state (shard allocation, index creation, node tracking) without handling data queries. They prevent data-heavy operations from destabilizing the cluster. Add dedicated master nodes when your cluster has 3 or more data nodes to avoid split-brain scenarios.
-
-Use an odd count (3, 5, or 7) for quorum. Three dedicated master nodes is the standard recommendation for most production clusters. Use `m5.large.search` or `m6g.large.search` — master nodes don't need high memory since they don't store data.
-
-### Warm storage
-
-UltraWarm nodes provide cheaper storage for infrequently accessed data. Data on warm nodes is still searchable but with higher query latency. This is useful for retaining old logs or historical time-series data at a fraction of hot-storage cost.
+- **Data nodes (`instanceType`, `instanceCount`):** store indices and serve queries. Start with `t3.small.search` or `t3.medium.search` in dev; use memory-optimized nodes like `r6g.large.search` in production.
+- **Dedicated master nodes (`dedicatedMasterType`, `dedicatedMasterCount`):** manage cluster state and shard allocation. [AWS recommends 3](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-dedicatedmasternodes.html) in production for quorum.
+- **UltraWarm nodes (`warmType`, `warmCount`):** lower-cost, higher-latency storage for historical logs or infrequently queried indices.
 
 ### Production example
 
-A cluster with 3 data nodes, 3 dedicated master nodes, and Multi-AZ standby — the documented configuration path for 99.99% SLA eligibility.
+Three data nodes and three dedicated masters across 3 AZs with Standby (qualifies for the [99.99% OpenSearch SLA](https://aws.amazon.com/opensearch-service/sla/)), plus GP3 storage above AWS's default 3,000 IOPS / 125 MiB/s baseline:
 
 
 Example (TypeScript):
@@ -132,33 +115,35 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
 
 
-In this example, `r6g.large.search` is a memory-optimized Graviton instance for data nodes, while `m6g.large.search` is a general-purpose instance for dedicated masters (which only manage cluster state and don't need high memory). `dedicatedMasterCount: 3` ensures an odd count for quorum. `standbyEnabled: true` activates Multi-AZ with standby for the 99.99% SLA path. The `iops: 5000` and `throughput: 250` values provision GP3 performance above the defaults of 3000 IOPS and 125 MiB/s — appropriate for write-heavy workloads.
-
-The `instanceType` property accepts any valid OpenSearch instance type string — common choices include `t3.small.search` (development), `r6g.large.search` (production, memory-optimized), and `m6g.large.search` (general purpose). The `instanceCount` controls how many data nodes run in the cluster.
-
 ### Multi-AZ and standby
 
-When your cluster has 2 or more data nodes, Multi-AZ replication is automatically enabled — distributing nodes across availability zones so the cluster survives an AZ outage. You can disable this with `multiAzDisabled: true`, but this is not recommended for production.
+With `instanceCount >= 2`, Stacktape enables zone awareness across 2 AZs (for 2 nodes) or 3 AZs (for 3+ nodes) unless `multiAzDisabled: true` is set. Configure index replicas so OpenSearch spreads copies across zones.
 
-For the highest availability (99.99% SLA), enable `standbyEnabled: true`. This distributes nodes across 3 AZs with one as standby. The standby takes over during failures without re-balancing. Standby mode requires OpenSearch version 1.3 or later, at least 3 dedicated master nodes, at least 3 data nodes, and GP3 or SSD-backed instance types.
+`standbyEnabled: true` enables [Multi-AZ with Standby](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-multiaz.html) (one of 3 zones stays on standby). It requires OpenSearch `1.3+`, 3 dedicated masters, and a multiple of 3 data nodes.
+
+The standby zone gets every write but answers no searches, so when an active zone fails it already has the data:
+
+
+> Picture: The production example in three availability zones, each with one data node and one dedicated master. The web service api uses one domain endpoint. The data nodes in zones B and C answer its searches. The data node in zone A is the standby: it gets a copy of every write and answers searches only when zone B or C fails.
+
 
 ## Storage
 
-The `storage` property configures EBS volume size, IOPS, and throughput per data node. Storage only applies to EBS-backed instance types — some instance families (like `i3`) use local NVMe storage instead and do not use EBS.
+For EBS-backed nodes, Stacktape selects `gp3` when supported (otherwise `gp2`), rejecting `storage` on non-EBS instances and rejecting `iops`/`throughput` when GP3 is unsupported. AWS charges extra above the [GP3 baseline](https://aws.amazon.com/blogs/big-data/lower-your-amazon-opensearch-service-storage-cost-with-gp3-amazon-ebs-volumes/).
 
 | Property | Description |
-|----------|-------------|
-| `size` | EBS volume size per data node in GiB. Min/max depends on instance type (typically 10–16,384 GiB). Required when configuring storage. |
-| `iops` | Provisioned IOPS per data node. GP3 volumes only. Default: 3000. |
-| `throughput` | Throughput per data node in MiB/s. GP3 volumes only. Default: 125. |
-
-The `iops` and `throughput` properties only apply to GP3 volumes. Increasing `iops` above 3000 or `throughput` above 125 MiB/s incurs additional AWS cost but improves performance for write-heavy or latency-sensitive workloads.
+|---|---|
+| `size` | Required when `storage` is set. Volume size per data node in GiB ([limits vary by instance type](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html)). |
+| `iops` | Provisioned IOPS per data node (GP3 only). |
+| `throughput` | Throughput per data node in MiB/s (GP3 only). |
 
 
 Example (TypeScript):
@@ -179,7 +164,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
@@ -187,21 +174,19 @@ export default defineConfig(() => {
 
 ## Networking
 
-The `accessibility` property controls how the OpenSearch domain can be reached. Three modes are available. The source explicitly documents that you cannot switch between `internet` and VPC-based accessibility after creation — changing modes requires a new domain.
+Set `accessibility.accessibilityMode` before first deploy. All modes require IAM-signed requests (AWS Signature V4).
 
 
-> **Warning:** Switching between `internet` and `vpc`/`scoping-workloads-in-vpc` requires creating a new domain. Plan migrations or snapshots before changing this choice.
+> **Warning:** Switching between `internet` and `vpc`/`scoping-workloads-in-vpc` replaces the domain. Snapshot your data before changing this setting.
 
 
 | Mode | Network access | When to use |
-|------|---------------|-------------|
-| `internet` (default) | Public endpoint, IAM required | Development, external access needed |
-| `vpc` | VPC-only, accessible from any resource in the VPC | Production, no external access |
-| `scoping-workloads-in-vpc` | VPC-only, requires explicit `connectTo` from each consuming workload | Production, strict network isolation |
+|---|---|---|
+| `internet` (default) | Public endpoint, IAM SigV4 required | Dev or external callers |
+| `vpc` | VPC-only, port 443 open to the whole VPC | Production without external access |
+| `scoping-workloads-in-vpc` | VPC-only, port 443 restricted to `connectTo` workloads | Production with strict network isolation |
 
-Even in `internet` mode, all requests require IAM credentials — the domain is not openly accessible. VPC modes add network-level isolation on top of IAM, restricting access to resources inside your VPC.
-
-In `vpc` mode, the domain is accessible from resources inside your VPC — functions with `joinDefaultVpc: true`, containers, and batch jobs. In `scoping-workloads-in-vpc` mode, it is like `vpc`, but also requires explicit `connectTo` from each consuming workload. This is the most restrictive and recommended mode for production.
+In `vpc` or `scoping-workloads-in-vpc` mode, Lambda functions must also set `joinDefaultVpc: true`.
 
 
 Example (TypeScript):
@@ -236,18 +221,18 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search, api }
+    resources: {
+      search,
+      api
+    }
   };
 });
 ```
 
 
-> **Info:** When using `vpc` or `scoping-workloads-in-vpc` mode, Lambda functions must have `joinDefaultVpc: true` to reach the domain.
-
-
 ## Connecting to other resources
 
-Add the OpenSearch domain to a workload's `connectTo` list so Stacktape adds the IAM permissions required to interact with the domain to the consuming workload's role. OpenSearch exposes `domainEndpoint` and `arn` as referenceable parameters via `$ResourceParam()`. Use `$ResourceParam('search', 'domainEndpoint')` or `$ResourceParam('search', 'arn')` to pass endpoint values as environment variables on the consuming workload:
+Adding the domain to `connectTo` grants `es:ESHttp*` on `${arn}/*`, opens port `443` in `scoping-workloads-in-vpc` mode, and injects `STP_[RESOURCE_NAME]_DOMAIN_ENDPOINT` and `STP_[RESOURCE_NAME]_ARN`. Use `search.domainEndpoint` if your app expects a custom variable name. Sign HTTP requests with AWS Signature V4.
 
 
 Example (TypeScript):
@@ -276,30 +261,35 @@ export default defineConfig(() => {
     }),
     connectTo: [search],
     environment: {
-      OPENSEARCH_ENDPOINT: "$ResourceParam('search', 'domainEndpoint')"
+      OPENSEARCH_ENDPOINT: search.domainEndpoint
     }
   });
 
   return {
-    resources: { search, indexer }
+    resources: {
+      search,
+      indexer
+    }
   };
 });
 ```
 
 
-The available referenceable parameters for an OpenSearch domain are `domainEndpoint` (the HTTPS endpoint URL) and `arn` (the domain's ARN). Use `$ResourceParam('resourceName', 'domainEndpoint')` to build the URL your application code needs. Learn more about connecting resources in the [connecting resources guide](/configuration/connecting-resources).
+In the Console, open the OpenSearch domain and click **Connect** for ready-to-copy instructions (**From your app**, **From your laptop**, or **Run one query**).
+
+From the CLI, run queries with [`stacktape query opensearch`](/cli/query-opensearch). See [connecting resources](/configuration/connecting-resources) for all injected variables.
 
 ## Logging
 
-The `logging` property configures three types of OpenSearch logs sent to CloudWatch: error logs, search slow logs, and index slow logs. All three are enabled unless explicitly disabled. Error logs default to 30 days of retention; search slow logs and index slow logs default to 5 days. Set `disabled: true` on an individual log type to avoid creating its CloudWatch log group.
+Stacktape creates all three CloudWatch log groups by default (set `disabled: true` on a type to skip its group). The current CLI configures the domain to publish only one enabled type, in precedence order: `errorLogs` > `searchSlowLogs` > `indexSlowLogs`. Disable `errorLogs` to publish `searchSlowLogs`, or disable both to publish `indexSlowLogs`.
 
 | Log type | What it captures | Default retention |
-|----------|-----------------|-------------------|
-| Error logs | Script compilation errors, invalid queries, indexing issues, snapshot failures | 30 days |
-| Search slow logs | Queries exceeding thresholds configured in OpenSearch index settings | 5 days |
-| Index slow logs | Indexing operations exceeding thresholds configured in OpenSearch index settings | 5 days |
+|---|---|---|
+| `errorLogs` | Script errors, invalid queries, indexing and snapshot failures | 30 days |
+| `searchSlowLogs` | Queries exceeding OpenSearch index slow-log thresholds | 5 days |
+| `indexSlowLogs` | Indexing exceeding OpenSearch index slow-log thresholds | 5 days |
 
-You can disable individual log types or change their retention period. Retention must be one of the supported CloudWatch retention values: `1`, `3`, `5`, `7`, `14`, `30`, `60`, `90`, `120`, `150`, `180`, `365`, `400`, `545`, `731`, `1827`, or `3653` days.
+Slow logs also require setting thresholds in OpenSearch index settings (for example, `index.search.slowlog.threshold.query.warn: 2s`).
 
 
 Example (TypeScript):
@@ -329,22 +319,17 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { search }
+    resources: {
+      search
+    }
   };
 });
 ```
 
 
-> **Info:** Slow logs require additional configuration inside OpenSearch itself — you need to set slow-log thresholds on your index settings (e.g., `index.search.slowlog.threshold.query.warn: 2s`). Stacktape configures the selected OpenSearch log types to be sent to CloudWatch; slow-log thresholds are configured through OpenSearch index settings.
-
-
-Stacktape sends the configured OpenSearch log types to CloudWatch. See the [`query opensearch` CLI reference](/cli/query-opensearch) for OpenSearch debugging commands.
-
 ## OpenSearch Dashboards with Cognito
 
-The `userPool` property links a [user auth pool](/resources/security/user-auth-pool) resource to the OpenSearch domain, enabling Cognito-based login to OpenSearch Dashboards for a linked user auth pool. This gives your team browser-based access to the query and visualization interface using Cognito credentials.
-
-Enable this when your team needs a visual query and dashboard interface without writing custom UI. Skip it if all interactions happen programmatically through the OpenSearch API from your application code.
+`userPool` references a [`user-auth-pool`](/resources/security/user-auth-pool) in your stack. The current CLI omits `IdentityPoolId` and supplies a policy ARN where [CloudFormation expects a role ARN](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-opensearchservice-domain-cognitooptions.html), so deploying `userPool` alone will not enable Cognito login.
 
 
 Example (TypeScript):
@@ -362,21 +347,24 @@ export default defineConfig(() => {
     storage: {
       size: 20
     },
-    userPool: 'authPool'
+    userPool: authPool
   });
 
   return {
-    resources: { authPool, search }
+    resources: {
+      authPool,
+      search
+    }
   };
 });
 ```
 
 
-The `userPool` property names a `user-pool` resource in your config and enables Cognito login for OpenSearch Dashboards. Manage users in the linked [user auth pool](/resources/security/user-auth-pool). Most API-only workloads should skip `userPool` — adding Dashboards login means also operating a user auth pool for human access.
+Omit `userPool` if only app code calls the domain. To enable Dashboards login, set `CognitoOptions.IdentityPoolId` and `CognitoOptions.RoleArn` through [overrides](#overrides).
 
 ## Overrides
 
-If you need to configure AWS OpenSearch properties that Stacktape doesn't expose directly, use [overrides](/configuration/overrides-and-escape-hatches) to modify the underlying CloudFormation resources.
+Use [overrides](/configuration/overrides-and-escape-hatches) to set CloudFormation properties not exposed directly on `OpenSearchDomainProps`.
 
 ## Referenceable parameters
 
@@ -409,30 +397,18 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## FAQ
 
-### When should I use OpenSearch instead of a relational database for search?
-
-Use OpenSearch when you need full-text search with relevance scoring, faceted navigation, autocomplete, fuzzy matching, or aggregations across large datasets. Relational databases like PostgreSQL have basic full-text search via `tsvector`, but OpenSearch handles complex text analysis, multi-language support, and high-throughput search queries more effectively. If your search needs are simple (exact match or basic LIKE queries), a [relational database](/resources/databases/relational-database) is simpler and cheaper.
-
-### How is OpenSearch priced on AWS?
-
-AWS OpenSearch Service pricing is based on three components: instance hours (per-node, per-hour charge based on instance type), EBS storage (per-GB charge for provisioned volume size), and data transfer. Costs start at approximately $50/month for a single small node; check current AWS OpenSearch Service pricing for regional rates. Smaller instance types like `t3.small.search` are the cheapest entry point, while memory-optimized `r6g` instances cost more but provide more memory for larger datasets. UltraWarm nodes offer lower-cost storage for infrequently queried data.
-
 ### Can I scale my cluster after creation?
 
-Yes — you can change instance types, add or remove data nodes, add dedicated master nodes, and resize storage by updating your Stacktape config and redeploying. The documented immutable change is switching between internet and VPC-based accessibility — moving between those modes requires a new domain.
-
-### What is the difference between OpenSearch and Elasticsearch?
-
-OpenSearch uses the Elasticsearch query DSL and is broadly compatible with many Elasticsearch clients, so if you already use that DSL or OpenSearch Dashboards you can move over without rewriting queries. Client behavior depends on the client version and AWS Signature V4 authentication support, so verify compatibility with your specific client library and version. Point your client at the domain endpoint and authenticate with AWS Signature V4.
+Yes. Change instance types, node counts, or EBS sizes in config and redeploy. Only switching between `internet` and VPC accessibility modes requires replacing the domain.
 
 ### Do I need dedicated master nodes?
 
-For development and small single-node clusters, dedicated master nodes are unnecessary. For production clusters with 3 or more data nodes, dedicated master nodes are recommended to prevent split-brain and ensure cluster stability under heavy indexing or query load. Use 3 master nodes (odd count for quorum) with a smaller instance type like `m5.large.search` or `m6g.large.search` since they only manage cluster state.
+Skip them on single-node dev clusters. In production, use 3 dedicated master nodes so the cluster keeps quorum if one fails.
 
 ### How do I access OpenSearch from a Lambda function?
 
-Add the domain to your Lambda's `connectTo` list so Stacktape adds IAM permissions for the OpenSearch domain. Use `$ResourceParam` to pass the domain endpoint as an environment variable. If the domain uses VPC accessibility, set `joinDefaultVpc: true` on the Lambda. In your handler code, sign requests with AWS Signature V4 — the standard authentication method for AWS OpenSearch Service endpoints.
+Add the domain to `connectTo` to grant `es:ESHttp*` and inject `STP_[RESOURCE_NAME]_DOMAIN_ENDPOINT` and `STP_[RESOURCE_NAME]_ARN`. Set `joinDefaultVpc: true` on the Lambda if the domain uses VPC mode, and sign requests with AWS Signature V4.
 
 ### Should I use internet or VPC accessibility mode?
 
-For production, use `vpc` or `scoping-workloads-in-vpc` to add network-level isolation on top of IAM authentication. The `scoping-workloads-in-vpc` mode is the most restrictive — only workloads with explicit `connectTo` can reach the domain. Use `internet` mode only for development or when you need external access (e.g., from a local machine or external service). Switching between internet and VPC modes requires creating a new domain, so pick the right mode before your first deploy.
+Use `vpc` or `scoping-workloads-in-vpc` in production (`scoping-workloads-in-vpc` limits port `443` to `connectTo` workloads). Decide before first deploy because switching between `internet` and VPC requires a new domain.

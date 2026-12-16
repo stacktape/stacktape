@@ -1,23 +1,38 @@
 ---
 title: 'Durable Workflows Guide'
-order: 64
+order: 901
 seoTitle: 'Durable Workflows Guide: Steps, Replay, Retries and Testing | Stacktape Docs'
-seoDescription: 'How durable workflows run on AWS Lambda durable functions with Stacktape: steps and replay, safe steps, starting runs, approvals, retries, deploys, local tests and the data the Console reads.'
+seoDescription: 'Write, start, test, and operate Stacktape durable workflows on AWS Lambda: steps, replay, approvals, retries, deploys, local testing, and Console data.'
 ---
 
 # Durable Workflows Guide
 
-This guide explains how a [durable workflow](/resources/compute/durable-workflow) runs and how to write, start, test and operate one. The resource page has the configuration options and limits.
+How a [durable workflow](/resources/compute/durable-workflow) executes, and how to write, start, test, and operate one. See the [resource page](/resources/compute/durable-workflow) for config options and limits.
 
 ## How a run works
 
-A workflow is a function that receives the run's input and a `context`. You do the work inside `context.step` calls, and you pause with `context.wait` or `context.waitForCallback`.
+A workflow receives its input and a `context`. Put real work inside `context.step` calls, and pause with `context.wait` or `context.waitForCallback`:
 
-- **A step runs, and AWS saves its result.** This saved result is a checkpoint.
-- **A wait ends the invocation.** Lambda stops the function. Nothing runs and nothing is billed while the run waits.
-- **When the run continues, Lambda calls the function again from the top.** This is a replay. Each step that already finished returns its saved result at once, without running its code. The first step that has not finished runs for real.
+- **Checkpoint**: each finished `context.step` saves its return value in AWS.
+- **Zero-cost wait**: `context.wait` and `context.waitForCallback` stop the Lambda invocation. Nothing runs or bills while waiting.
+- **Replay**: when the run resumes (or recovers after a crash, timeout, or retry), Lambda calls your function from the top. Finished steps return their saved checkpoint immediately without running again, and execution resumes at the first unfinished step.
 
-The same happens after a crash, a timeout of one invocation or a failed attempt that is retried. So a run never repeats a finished step, and it continues where it stopped.
+<Sequence
+  label="The first invocation runs load-user and send-welcome, and AWS saves each result. At wait-a-day the invocation ends. A day later AWS calls the function again from the top. load-user and send-welcome return their saved results without running, and send-tips, the first unfinished step, runs."
+  actors={[
+    { id: 'code', name: 'Your workflow', type: 'durable-workflow', detail: 'Lambda function' },
+    { id: 'aws', name: 'Saved steps', type: 'dynamo-db-table', detail: 'Kept by AWS' }
+  ]}
+  messages={[
+    { pause: 'First invocation' },
+    { from: 'code', to: 'aws', text: 'load-user', mono: true, detail: 'Runs, saves its result' },
+    { from: 'code', to: 'aws', text: 'send-welcome', mono: true, detail: 'Runs, saves its result' },
+    { from: 'code', to: 'aws', text: 'wait-a-day', mono: true, detail: 'The invocation ends' },
+    { pause: 'A day later: second invocation, from the top' },
+    { from: 'aws', to: 'code', text: 'load-user, send-welcome', mono: true, detail: 'Saved results, the steps don\'t run', tone: 'reply' },
+    { from: 'code', to: 'aws', text: 'send-tips', mono: true, detail: 'Runs, saves its result', tone: 'on' }
+  ]}
+/>
 
 ```ts
 export const onboarding = async (event: { userId: string }, context: DurableContext) => {
@@ -32,13 +47,11 @@ export const onboarding = async (event: { userId: string }, context: DurableCont
 
 ### Keep code outside steps deterministic
 
-The code outside the steps runs again on every replay. On each replay it must call the same steps in the same order. The SDK matches each call to the saved operation at the same position, so a different order breaks the run.
+Code outside steps runs on every replay and must execute the same steps in the same order. Put anything that can change between replays inside a `context.step`:
 
-Anything that can give a different answer the second time belongs inside a step:
-
-- the current time (`Date.now()`, `new Date()`)
+- current time (`Date.now()`, `new Date()`)
 - random values and generated IDs (`Math.random()`, `crypto.randomUUID()`)
-- reads from a database or an API
+- database or API reads
 
 ```ts
 // Wrong: a replay gets a new date and a new ID.
@@ -48,28 +61,19 @@ const invoiceId = crypto.randomUUID();
 const invoiceId = await context.step('new-invoice-id', async () => crypto.randomUUID());
 ```
 
-Return values from steps instead of changing variables declared outside them. A step that finished does not run on replay, so a change it made to an outside variable is lost.
-
-Environment variables are safe outside steps: a run keeps the environment of the deploy that started it.
+Always return values from steps instead of mutating outer variables (a replayed step skips its body, so mutations are lost). Environment variables are safe outside steps because every run keeps the environment of the deploy that started it.
 
 ### Make outside writes safe to repeat
 
-A finished step never runs again. A step can still run more than once:
+Finished steps don't repeat, but a step can still run more than once if an attempt fails or the invocation crashes before AWS saves the checkpoint. Make external writes idempotent:
 
-- An attempt fails and the step is retried.
-- The invocation crashes or times out after the step did its work and before AWS saved the result.
-
-So Stacktape and AWS do not promise that a step runs exactly once. Give every write to another system a key that makes a repeat harmless:
-
-- Pass an idempotency key to APIs that accept one, such as Stripe and most email providers. For a welcome email, `welcome-` plus the user ID works.
-- Use the run's input or a value saved by an earlier step in the key, never a value created inside the same step.
-- For your own database, write with a unique key or an upsert, so a second write changes nothing.
-
-For a step that must not run twice even at the cost of not running, use `semantics: StepSemantics.AtMostOnce` together with `retryStrategy: () => ({ shouldRetry: false })`.
+- Pass an idempotency key derived from run input or an earlier saved step (never generated inside the same step), such as `welcome-${userId}`.
+- Use unique keys or upserts for database writes.
+- If a step must never run twice (even at the risk of not running), combine `semantics: StepSemantics.AtMostOnce` with `retryStrategy: () => ({ shouldRetry: false })`.
 
 ### Check the code with ESLint
 
-AWS's ESLint plugin reports code that breaks replay: time and random values outside a step, a step that changes an outside variable, and durable operations inside a step.
+AWS's ESLint plugin catches replay bugs (time/random outside steps, outer-variable mutation, nested durable operations):
 
 ```bash
 npm install --save-dev eslint @aws/durable-execution-sdk-js-eslint-plugin @typescript-eslint/parser
@@ -86,15 +90,18 @@ export default [
 ];
 ```
 
-Write the workflow as an arrow function, as in the examples here. The plugin does not find the context in a `function` declaration.
+Write workflows as arrow functions; the plugin doesn't detect `context` in `function` declarations.
 
 ## Starting runs
 
+### From the Console and the CLI
+
+- **Console**: open **Observability → Workflows** (or select the workflow inside a stage), open the **Runs** tab, and click **Start run**.
+- **CLI**: run [`stacktape workflow start`](/cli/workflow-start) with a JSON payload (add `--wait` to wait up to 15 minutes for the result).
+
 ### From your code
 
-Add the workflow to `connectTo` of the resource that starts runs. Stacktape gives that resource the workflow's alias ARN in `STP_<NAME>_ARN` (for `onboarding`: `STP_ONBOARDING_ARN`) and the permissions to start runs, read them and answer callbacks.
-
-Then start a run with `@stacktape/workflows`:
+Add the workflow to `connectTo` on the calling workload. Stacktape injects `STP_<NAME>_ARN` (e.g. `STP_ONBOARDING_ARN`) and grants permissions to start runs, read them, and answer callbacks.
 
 ```ts
 import { start } from '@stacktape/workflows';
@@ -103,17 +110,14 @@ import type { onboarding } from './workflows/onboarding';
 const runId = await start<typeof onboarding>('onboarding', { userId }, { id: `onboarding-${userId}` });
 ```
 
-- Pass the type of the workflow function, not of the wrapped `handler`. `withDurableExecution` drops the input type, so `start<typeof handler>` is refused with a type error.
-- The run ID is optional. Without it, `start` uses a random one.
-- The same ID with the same input returns the existing run and starts nothing new. Use an ID made from the input, such as `onboarding-${userId}`, when the same work must not run twice.
-- The same ID with a different input throws.
-- A finished run keeps its ID until its history retention ends (`historyRetentionDays`). To run the same work again, use another ID.
-
-`start` returns once AWS has accepted the run. It does not wait for the run to finish. Read a run later with `getRun('onboarding', runId)`. It returns the run's input, result and error, so check who asks before an API returns it.
+- Pass `typeof onboarding` (the inner function), not the `withDurableExecution` wrapper, so input types stay intact.
+- `id` is optional (random if omitted). Starting again with the same `id` and same input returns the existing run; same `id` with different input throws.
+- Finished runs keep their ID until `historyRetentionDays` expires; use a new ID to run the same work again.
+- `start` returns as soon as AWS accepts the run. Read status later with `getRun('onboarding', runId)` (authorize callers before returning run input/result from an API).
 
 ### From Python
 
-Python code starts runs with boto3. Use a boto3 version that knows `DurableExecutionName`; the one in the Lambda runtime can be older, so add `boto3` to your requirements.
+Use `boto3` (add a recent `boto3` to your requirements so `DurableExecutionName` is supported):
 
 ```python
 import json
@@ -141,22 +145,18 @@ def approve(callback_id: str, approved_by: str) -> None:
     )
 ```
 
-AWS accepts an existing `DurableExecutionName` without an error and starts nothing. To detect a second start with a different input, read the run with `get_durable_execution(DurableExecutionArn=..., IncludeExecutionData=True)` and compare `InputPayload`. `@stacktape/workflows` does this for you in Node.js.
+AWS accepts a duplicate `DurableExecutionName` without error. To detect a different payload for the same name, call `get_durable_execution(DurableExecutionArn=..., IncludeExecutionData=True)` and compare `InputPayload` (`@stacktape/workflows` does this automatically in Node.js).
 
 ### From schedules, events and queues
 
-Add an event to the workflow, as for a [Lambda function](/resources/compute/lambda-function#triggers). Schedules, event bus, SNS, S3, CloudWatch Logs and CloudWatch alarm events start runs in the background, and the event is the run's input.
+Attach triggers on the workflow just like a [Lambda function](/resources/compute/lambda-function#triggers):
 
-Queue and stream events (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`) are different. AWS caps a run started from them at 30 minutes, so they need `runTimeout` of 1,800 seconds or less, and Stacktape refuses the config otherwise. These runs cannot be given an ID. For longer runs, read the queue in a [Lambda function](/resources/compute/lambda-function) and call `start` with an ID from the message.
-
-### From the CLI and the Console
-
-- [`stacktape workflow start`](/cli/workflow-start) starts a run with a JSON input. `--wait` waits up to 15 minutes and prints the result.
-- The Stacktape Console has Start run on the workflow's Runs tab.
+- **Schedules, event bus, SNS, S3, CloudWatch Logs, CloudWatch alarms**: start runs in the background with the event as input.
+- **Queues and streams** (`sqs`, `kinesis-stream`, `dynamo-db-stream`, `kafka-topic`): AWS caps these runs at 30 minutes (`runTimeout` must be `1800` or less) and doesn't support custom run IDs. For longer runs, consume the queue in a Lambda and call `start` with an ID from the message.
 
 ## Approvals
 
-`context.waitForCallback` pauses the run until someone answers. Its second argument receives a callback ID; send that ID to whoever decides, in an email, a Slack message or a row in your admin tool.
+`context.waitForCallback` pauses the run until someone answers. Send the `callbackId` to your approvers (email, Slack, or admin UI):
 
 ```ts
 const approval = await context.waitForCallback<{ approvedBy: string }>(
@@ -166,26 +166,27 @@ const approval = await context.waitForCallback<{ approvedBy: string }>(
 );
 ```
 
-- The answer arrives as a string. `serdes: defaultSerdes` (from `@aws/durable-execution-sdk-js`) parses it as JSON. Without it, call `JSON.parse` yourself.
-- `timeout` ends the wait with an error when nobody answers in time. Without it, the run waits until its `runTimeout`.
-- A rejection or a timeout makes `waitForCallback` throw. Catch the error to take another path, or let the run fail.
-- The callback ID works like a password for this one decision. Do not log it in places many people can read.
+- Pass `serdes: defaultSerdes` (from `@aws/durable-execution-sdk-js`) to parse JSON answers automatically; otherwise `waitForCallback` returns a string.
+- Without `timeout`, the run waits until `runTimeout`. Rejection or timeout throws (catch it to branch, or let the run fail).
+- Treat `callbackId` like a one-time secret and avoid logging it widely.
 
-Answer a callback in one of three ways:
+Answer a waiting callback from the Console, your app, or the CLI:
 
 | Where | Approve | Reject |
 |---|---|---|
+| Stacktape Console | **Approve** on the run's page | **Reject** on the run's page |
 | Your app | `approve(callbackId, { approvedBy })` | `reject(callbackId, 'reason')` |
-| The CLI | [`stacktape workflow approve`](/cli/workflow-approve) | [`stacktape workflow reject`](/cli/workflow-reject) |
-| The Stacktape Console | Approve on the run's page | Reject on the run's page |
+| CLI | [`stacktape workflow approve`](/cli/workflow-approve) | [`stacktape workflow reject`](/cli/workflow-reject) |
 
-The CLI and the Console find the callback ID of a waiting step themselves. Answering a callback twice fails. In the Console, Needs approval on the Runs tab shows the runs that wait for an answer.
+The Console and CLI look up the waiting callback ID automatically; answering twice fails. Find waiting runs under **Observability → Workflows** or with the **Needs approval** status filter on the **Runs** tab.
+
+<WorkflowApprovalPicture />
 
 ## Failures and retries
 
 ### Retries
 
-A step that throws is retried. With the default strategy, a step that always fails is tried 6 times over about a minute, and then the run fails. Set the retries of a step in code:
+Throwing inside a step retries automatically (default: 6 attempts over ~1 minute, then the run fails). Configure retries in code; there is no retries setting in `stacktape.ts`, and each retry counts as an AWS operation:
 
 ```ts
 import { createRetryStrategy } from '@aws/durable-execution-sdk-js';
@@ -198,44 +199,39 @@ await context.step('charge-card', async () => chargeCard(order), {
 await context.step('send-sms', async () => sendSms(user), { retryStrategy: () => ({ shouldRetry: false }) });
 ```
 
-There is no retries option in the Stacktape config. Each retry counts as one more operation in AWS's price.
-
 ### When a run fails
 
-A failed or timed-out run raises an incident in the Stacktape Console through the workflow's built-in alarms. Find the step that failed with [`stacktape workflow show`](/cli/workflow-show) or on the run's page in the Console: each attempt has its error and the logs of its invocation.
+Stacktape deploys built-in alarms for failed and timed-out runs, opening or joining an [incident](/observability/incidents) on awake stages (defining your own alarm for the same trigger replaces the built-in one; set `includeInHistory: false` to keep it out of Console history). Inspect the failing step, attempts, errors, and invocation logs on the run's page in the Console or with [`stacktape workflow show`](/cli/workflow-show).
 
-A failed run cannot continue. AWS does not retry it from the failed step. To recover:
+A failed run can't continue from the failed step. Recover with:
 
-- **Run it again.** [`stacktape workflow rerun`](/cli/workflow-rerun) or Run again in the Console starts a new run with the same input, on the code deployed now. It starts from the first step. Finished steps of the old run are not reused, so outside writes must be safe to repeat. The new run's ID comes from the old run, the same in the CLI and the Console, so running the same run again finds the rerun that already started.
-- **Run all failed runs again.** `stacktape workflow rerun <workflow> --since 24h` or Rerun failed runs in the Console, for example after you deploy a fix. Both take the runs that failed in that period, also ones that started long before it, and failed runs only. A timed-out run usually needs a config change first, so run those again one by one.
-- **Stop a run.** [`stacktape workflow stop`](/cli/workflow-stop) or Stop in the Console. The step in progress finishes, and no further step starts.
+- **Run again**: click **Run again** on the run's page in the Console (or [`stacktape workflow rerun`](/cli/workflow-rerun)). Starts a new run from step 1 on the latest deployed code using the original input (derived ID prevents duplicate reruns).
+- **Rerun failed runs**: click **Rerun failed runs** on the **Runs** tab in the Console (or `stacktape workflow rerun <workflow> --since 24h`) after deploying a fix. Targets runs that failed in that window (not timed-out runs, which usually need a config change first).
+- **Stop**: click **Stop** (or **More actions → Stop run** when waiting for approval) on the run's page, or run [`stacktape workflow stop`](/cli/workflow-stop). The active step finishes and no further steps start.
 
 ### Pause and resume
 
-A retry strategy can pause the run instead of failing it, for example while a missing parameter or an outside outage is fixed. Return `pause: true` with `shouldRetry: true`. AWS marks this option as experimental.
-
-A paused run waits until you resume it with [`stacktape workflow resume`](/cli/workflow-resume) or Resume in the Console. It continues with the next attempt of the step that paused, on its original code and configuration. So resume helps after a fix outside your code. After a code fix, run the run again instead. While a run is paused, its `runTimeout` does not count. A run started outside Stacktape on `$LATEST` can't be resumed, because it would continue on whatever code is deployed by then; stop it or run it again.
+A retry strategy can return `{ shouldRetry: true, pause: true }` (marked experimental by AWS) to pause instead of failing during an external outage. Click **Resume** on the run's page in the Console (or run [`stacktape workflow resume`](/cli/workflow-resume)) to continue the paused step on its original code and config (`runTimeout` doesn't tick while paused). After a code fix, use **Run again** instead. Runs started outside Stacktape on `$LATEST` can't be resumed.
 
 ## Deploys
 
 ### Runs keep their code and environment
 
-Each deploy publishes a new version of the workflow and moves its `stp-live` alias to it. Every run stays on the version that started it, with the environment variables of that deploy. A run that waits for a week wakes up with the code and configuration it started with. Runs started after the deploy use the new code.
+Every deploy (including [fast deploys](/deployment-and-lifecycle/code-swap)) publishes a new Lambda version and moves the `stp-live` alias. Active runs stay pinned to the version and environment variables that started them, while new runs use the new version.
 
-This has two consequences:
+<WorkflowVersionsPicture />
 
-- You can change the steps of a workflow freely. A run in progress never replays against new code.
-- A fix does not reach runs in progress. Stop them and run them again, or let them finish.
-
-[Fast deploys](/deployment-and-lifecycle/code-swap) of a workflow publish a version and move the alias too. `stacktape dev` deploys workflows to the AWS dev stage, but it does not run them locally or rebuild them when their code changes. Restart dev mode or deploy to publish new workflow code.
+- You can reorder or edit workflow steps safely without breaking runs in progress.
+- A deployed bug fix doesn't affect in-flight runs; stop and rerun them if needed.
+- `stacktape dev` deploys workflows to the dev stage, but doesn't run or hot-reload them locally; restart dev mode or redeploy to publish workflow edits.
 
 ### Deleting a workflow
 
-Deleting a workflow, by removing it from the config or by deleting the stack, does not stop its runs at once. Lambda keeps the function while runs wait, and each run fails the next time it continues. Stacktape counts the runs in progress and asks before it deletes. Stop the runs first if they should end cleanly.
+Removing a workflow or deleting its stack doesn't stop active runs immediately: Lambda keeps the function while runs wait, and they fail on their next wake-up. Stacktape warns you with the active-run count before deleting, so stop active runs first if they should end cleanly.
 
 ## Testing locally
 
-AWS's testing library runs a workflow in your test process against a local checkpoint server. `skipTime: true` skips waits and retry delays, so a test of a workflow that waits a day takes milliseconds.
+AWS's test runner executes workflows in-process against a local checkpoint server. `skipTime: true` skips waits and retry delays so day-long workflows run in milliseconds:
 
 ```bash
 npm install --save-dev @aws/durable-execution-sdk-js-testing vitest
@@ -265,22 +261,20 @@ it('onboards a user after approval', async () => {
 });
 ```
 
-- `runner.getOperation(name)` returns one operation: `getStepDetails()` has its result, error and attempt; `getWaitDetails()` has the wait.
-- `sendCallbackFailure` tests a rejection.
-- Steps run in the test process, so your test framework's module mocks work inside them.
-- `skipTime` installs fake timers. Do not combine it with `vi.useFakeTimers()`.
+- Inspect any step or wait with `runner.getOperation(name)` (`getStepDetails()`, `getWaitDetails()`), and test rejections with `sendCallbackFailure`.
+- Standard module mocks work inside steps. Don't combine `skipTime: true` with `vi.useFakeTimers()`.
 
 ## How a coding agent tests a workflow
 
-An agent with the [Stacktape MCP server](/using-with-ai/mcp-server-setup) or the CLI can check a workflow end to end:
+An agent using the [Stacktape MCP server](/using-with-ai/mcp-server-setup) or CLI can test end to end:
 
-1. **Test locally.** Run the `LocalDurableTestRunner` tests with `skipTime`. They cover the order of steps, waits and approvals without AWS.
-2. **Deploy to a dev stage.** `stacktape deploy --stage dev --region eu-west-1`. Later code changes take the fast path.
-3. **Start a run and wait for it.** `stacktape workflow start onboarding --stage dev --region eu-west-1 --payload '{"userId":"u_test"}' --wait --agent`. The command fails when the run fails. For a workflow with a long wait or an approval, start without `--wait`, then answer with `stacktape workflow approve`.
-4. **Read the failing step.** `stacktape workflow show onboarding <run-id> --stage dev --region eu-west-1 --agent` prints JSON with each step's `status`, `attempts` and `errors`, and the Lambda `requestId` of each invocation. `stacktape logs onboarding --stage dev --region eu-west-1 --filter '"<requestId>"'` prints the logs of that invocation.
-5. **Fix, deploy and run again.** `stacktape workflow rerun onboarding <run-id> --stage dev --region eu-west-1` starts the same input on the new code.
+1. **Test locally**: run `LocalDurableTestRunner` tests with `skipTime: true`.
+2. **Deploy to dev**: `stacktape deploy --stage dev --region eu-west-1`.
+3. **Start and wait**: `stacktape workflow start onboarding --stage dev --region eu-west-1 --payload '{"userId":"u_test"}' --wait --agent` (for approvals, omit `--wait` and answer with `stacktape workflow approve`).
+4. **Inspect failures**: `stacktape workflow show onboarding <run-id> --stage dev --region eu-west-1 --agent` prints JSON with step statuses, errors, and each invocation's `requestId`; pull its logs with `stacktape logs onboarding --stage dev --region eu-west-1 --filter '"<requestId>"'`.
+5. **Fix and rerun**: deploy and run `stacktape workflow rerun onboarding <run-id> --stage dev --region eu-west-1`.
 
-Through MCP, `workflow runs` and `workflow show` run without confirmation. `workflow start`, `stop`, `resume`, `rerun`, `approve` and `reject` change runs, so the agent needs your go-ahead first.
+In MCP, `workflow runs` and `workflow show` run without confirmation; mutating actions (`start`, `stop`, `resume`, `rerun`, `approve`, `reject`) require your confirmation.
 
 ## Durable workflow or state machine
 
@@ -288,16 +282,13 @@ See [State machine or durable workflow](/resources/orchestration/state-machine#s
 
 ## Data and the Stacktape Console
 
-The workflow, its runs and their data live in your AWS account. Stacktape does not copy them.
+Your workflow, runs, and payloads stay in your AWS account:
 
-- **Read in your browser.** The Console's Runs tab reads runs straight from Lambda and CloudWatch Logs in your account, with credentials limited to that workflow: the list of runs, statuses, inputs, results, step results, errors, approval answers and logs. These never pass through Stacktape's servers.
-- **Passed through, not stored.** Actions go through the Stacktape API, which calls Lambda in your account. The API sends these values on to Lambda and does not store or log them:
-  - Start: the input you enter.
-  - Run again and Rerun failed runs: the API reads each original run's input from Lambda and sends it back.
-  - Approve: the callback ID and the result you enter.
-  - Reject: the callback ID and the reason you enter.
-  - Stop and Resume send only the run.
-- **Stored in the audit log.** Each action records the AWS account, region, stage, workflow, run ID, the step name of an answered approval and the outcome. Never inputs, results or callback IDs.
-- **Error tracking.** Error messages from the workflow's logs are tracked like those of a [Lambda function](/observability/error-tracking). Run inputs and outputs stay in your account.
+| Action | Where data goes |
+|---|---|
+| **Reading runs & logs** | Loaded directly in your browser from Lambda and CloudWatch Logs via scoped credentials; never passes through Stacktape servers. |
+| **Start, Run again, Rerun failed, Approve, Reject, Stop, Resume** | Proxied through the Stacktape API to AWS Lambda; inputs, results, reasons, and callback IDs are not stored or logged. |
+| **Audit log** | Records only AWS account, region, stage, workflow, run ID, answered step name, and outcome (never payloads or callback IDs). |
+| **Error tracking** | Tracks error messages from workflow logs like a [Lambda function](/observability/error-tracking); run inputs and outputs stay in AWS. |
 
-Starting, stopping and answering runs in the Console needs permission to manage resources. On a production stage, the Console asks you to confirm each action. The CLI reads and changes runs in AWS directly with your credentials, and run data does not go to Stacktape.
+Mutating run actions in the Console require resource-management permissions and ask for confirmation on production stages. The CLI talks directly to AWS with your credentials.

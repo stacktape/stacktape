@@ -1,0 +1,36 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * The planned single-tenant setup: the Console, its database and its secrets in one account of the customer's AWS
+ * organization, deploying to the workload accounts through the customer's own roles. Stacktape stands outside and
+ * publishes versions; outside services are off until the customer turns them on. A design (`docs-v4/cto/facts`,
+ * "Proposed installation"), so the picture says so.
+ */
+---
+
+<Architecture
+  label="The planned setup of a single-tenant Console. In your AWS organization, one account holds the Console, its database and its secrets. The Console deploys to your production and development accounts through your own roles. Stacktape is outside without standing access and publishes versions, which you choose to install. Git, Slack and AI providers are outside too and stay off until you turn them on."
+  title="Planned setup"
+  zones={[
+    { id: 'org', kind: 'place', name: 'Your AWS organization' },
+    { id: 'tools', in: 'org', kind: 'account', name: 'Console account' },
+    { id: 'prod', in: 'org', kind: 'account', name: 'Production' },
+    { id: 'dev', in: 'org', kind: 'account', name: 'Development' }
+  ]}
+  nodes={[
+    { id: 'stacktape', type: 'computer', name: 'Stacktape', detail: 'Publishes versions\nNo standing access' },
+    { id: 'services', type: 'internet', name: 'Git, Slack, AI', detail: 'Off by default', quiet: true },
+    { id: 'console', in: 'tools', type: 'web-service', name: 'Your Console', on: true },
+    { id: 'db', in: 'tools', type: 'relational-database', name: 'Database', detail: 'And secrets' },
+    { id: 'api', in: 'prod', type: 'web-service', name: 'Your app' },
+    { id: 'api2', in: 'dev', type: 'web-service', name: 'Your app' }
+  ]}
+  links={[
+    { from: 'services', to: 'console', tone: 'quiet', dashed: true },
+    { from: 'stacktape', to: 'console', label: 'You install' },
+    { from: 'console', to: 'db', tone: 'quiet' },
+    { from: 'console', to: 'api', label: 'Your role' },
+    { from: 'console', to: 'api2', label: 'Your role' }
+  ]}
+/>

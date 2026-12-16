@@ -1,0 +1,449 @@
+/* The config and CLI references (`components/Mdx/api-reference`): a panel of the Console's material, as a code example
+ * is. The properties lie in a well carved into it, and what the selected one does is written on the panel beside it. */
+.api-ref {
+  --api-rim: 5px;
+  --api-type: #9cc3e6;
+  margin-block: 1.75rem;
+  overflow: hidden;
+  background: var(--docs-panel);
+  box-shadow: var(--docs-panel-shadow);
+  color: var(--docs-soft);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.api-ref code {
+  font-size: 0.8125rem;
+}
+
+/* The bar: what is described, how much of it there is, and the search. */
+.api-ref__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 0.625rem 0.5rem 1.25rem;
+}
+.api-ref .api-ref__name {
+  color: var(--brand-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.api-ref__count {
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+}
+.api-ref__search {
+  position: relative;
+  flex: 0 1 15rem;
+  margin-inline-start: auto;
+}
+.api-ref__search svg {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0.625rem;
+  color: var(--docs-quiet);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.api-ref__search input {
+  width: 100%;
+  height: 2.125rem;
+  padding: 0 0.75rem 0 2rem;
+  border: 0;
+  outline: 0;
+  background: var(--docs-code);
+  box-shadow: var(--docs-well-shadow);
+  color: var(--brand-text);
+  font: 400 0.8125rem / 1 var(--font-sans);
+}
+.api-ref__search input::placeholder {
+  color: var(--docs-quiet);
+}
+.api-ref__search input:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 1px;
+}
+.api-ref__search input::-webkit-search-cancel-button {
+  filter: grayscale(1) invert(1);
+}
+
+/* One height per reference, by how many properties it has, so choosing one never moves the page below. */
+.api-ref__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  height: 27rem;
+}
+.api-ref__body--medium {
+  height: 34rem;
+}
+.api-ref__body--large {
+  height: 46rem;
+}
+.api-ref__tree {
+  margin: 0 0 var(--api-rim) var(--api-rim);
+  background: var(--docs-code);
+  box-shadow: var(--docs-well-shadow);
+}
+.api-ref__scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgb(255 255 255 / 14%) transparent;
+  scrollbar-width: thin;
+}
+/* The last row fades out where the list goes on, instead of being cut by the edge. */
+.api-ref__tree .api-ref__scroll {
+  padding: 0.5rem 0 1.5rem;
+  mask-image: linear-gradient(#000 calc(100% - 2rem), transparent);
+}
+.api-ref__detail {
+  padding: 0.75rem 1.5rem 2rem;
+}
+
+/* A row of the tree: the name, and its type at the row's end, so both read as columns. The chosen one is the piece of
+ * grey tape that marks the open page in the sidebar. */
+.api-ref__row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1rem;
+  align-items: center;
+  gap: 0.75rem;
+  width: calc(100% - 1rem);
+  min-height: 2.125rem;
+  margin-inline: 0.5rem;
+  padding: 0.25rem 0.625rem 0.25rem 0.75rem;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.api-ref__row:focus-visible {
+  outline-offset: -2px;
+}
+/* A type without room for its first few letters goes to a second line, which is not shown. */
+.api-ref__row-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  height: 1.5rem;
+  overflow: hidden;
+  line-height: 1.5rem;
+}
+.api-ref__row-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+.api-ref .api-ref__row-name code {
+  overflow: hidden;
+  color: var(--brand-text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.api-ref__row-type {
+  flex: 1 1 0;
+  min-width: 5rem;
+  overflow: hidden;
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.api-ref .api-ref__row-type code {
+  font-size: 0.75rem;
+}
+.api-ref__row > svg {
+  justify-self: end;
+  color: var(--docs-quiet);
+  transition: transform 180ms ease;
+}
+.api-ref__row[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+.api-ref__row:not(.is-active):hover {
+  background: var(--docs-hover);
+}
+.api-ref__row.is-active {
+  --brand-tooth: 3px;
+  overflow: hidden;
+}
+.api-ref__row.is-active::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 calc(-1 * var(--brand-tooth));
+  background: var(--brand-control);
+  box-shadow: var(--brand-edge);
+  clip-path: var(--brand-tape-clip);
+  content: '';
+}
+.api-ref__row.is-active .api-ref__row-type {
+  color: var(--docs-soft);
+}
+/* What a row opens hangs from a rail, as in the sidebar. */
+.api-ref__branch {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-inline-start: 1.25rem;
+  border-inline-start: 1px solid rgb(255 255 255 / 12%);
+  transition: grid-template-rows 200ms ease;
+}
+@starting-style {
+  .api-ref__branch {
+    grid-template-rows: 0fr;
+  }
+}
+.api-ref__branch > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.api-ref__none {
+  padding: 0.625rem 1.25rem;
+  color: var(--docs-quiet);
+}
+.api-ref__required {
+  flex: none;
+  color: #eda03c;
+  font: 500 0.75rem / 1.4 var(--font-sans);
+}
+
+/* Types, in the colours of the code examples. A value from a list is a piece on its own. */
+.api-ref .api-ref__type {
+  color: var(--docs-soft);
+  overflow-wrap: anywhere;
+}
+.api-ref__type .is-type {
+  white-space: normal;
+  color: var(--api-type);
+}
+.api-ref__values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.api-ref .api-ref__values code {
+  padding: 0.125rem 0.5rem;
+  background: var(--docs-well);
+  color: var(--brand-text);
+  font-size: 0.78125rem;
+  line-height: 1.5;
+}
+.api-ref__values .is-default {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-teal), transparent 45%);
+}
+
+/* What the selected property does. */
+.api-ref__crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.375rem;
+  margin-block-end: 0.5rem;
+  color: var(--docs-faint);
+}
+.api-ref__crumbs button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--docs-quiet);
+  font: 400 0.75rem / 1.6 var(--font-mono);
+  cursor: pointer;
+}
+.api-ref__crumbs button:hover {
+  color: var(--brand-text);
+}
+.api-ref__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+.api-ref .api-ref__title code {
+  color: var(--brand-text);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.api-ref__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 1.25rem;
+  margin: 0.875rem 0 0;
+  border-block-end: 1px solid var(--docs-hair);
+}
+.api-ref__facts > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--docs-hair);
+}
+.api-ref__facts dt {
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+}
+.api-ref__facts dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+}
+.api-ref__text {
+  margin-block-start: 1rem;
+  color: var(--docs-soft);
+}
+.api-ref__text > p:first-child {
+  color: var(--brand-text);
+}
+.api-ref .api-ref__text :is(p, ul, ol, pre) {
+  margin: 0.625rem 0 0;
+  font-size: inherit;
+  line-height: 1.65;
+}
+.api-ref .api-ref__text > :first-child {
+  margin-block-start: 0;
+}
+.api-ref .api-ref__text li {
+  margin-block: 0.25rem;
+}
+
+/* What can stand inside it: the kinds to choose from, or its own properties. Each opens in the tree. */
+.api-ref__inside {
+  margin-block-start: 1.5rem;
+}
+.api-ref__inside > h4 {
+  margin: 0 0 0.5rem;
+  color: var(--brand-text);
+  font: 600 0.8125rem / 1.4 var(--font-heading);
+}
+.api-ref__inside > div {
+  background: linear-gradient(180deg, rgb(255 255 255 / 4%), rgb(255 255 255 / 2.5%));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 7%),
+    0 1px 3px rgb(0 0 0 / 30%);
+}
+.api-ref__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.125rem 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.75rem 0.6875rem 0.875rem;
+  border: 0;
+  background: none;
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: start;
+  cursor: pointer;
+}
+.api-ref__item + .api-ref__item {
+  border-block-start: 1px solid var(--docs-hair);
+}
+.api-ref__item:hover {
+  background: var(--docs-hover);
+}
+.api-ref__item:focus-visible {
+  outline-offset: -2px;
+}
+.api-ref__item-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.625rem;
+}
+.api-ref .api-ref__item-name > code:first-child {
+  color: var(--brand-text);
+  font-weight: 500;
+}
+.api-ref__item > svg {
+  grid-area: 1 / 2 / 3;
+  align-self: center;
+  color: var(--docs-faint);
+  transition: transform 120ms ease;
+}
+.api-ref__item:hover > svg {
+  color: var(--brand-text);
+  transform: translateX(2px);
+}
+
+/* A short reference, or the options of a command: nothing to open, so everything is written out. */
+.api-ref__list {
+  margin: 0 var(--api-rim) var(--api-rim);
+  background: var(--docs-code);
+  box-shadow: var(--docs-well-shadow);
+}
+.api-ref__entry {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: 0.25rem 1.75rem;
+  padding: 0.875rem 1.125rem 1rem;
+}
+.api-ref__entry + .api-ref__entry {
+  border-block-start: 1px solid var(--docs-hair);
+}
+.api-ref .api-ref__key {
+  display: block;
+  color: var(--brand-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.api-ref__entry-type {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.625rem;
+  color: var(--docs-quiet);
+  font-size: 0.8125rem;
+}
+.api-ref .api-ref__entry-type code {
+  color: var(--docs-quiet);
+  font-size: 0.78125rem;
+}
+.api-ref__entry .api-ref__text {
+  margin-block-start: 0;
+}
+.api-ref__entry .api-ref__values {
+  margin-block-start: 0.625rem;
+}
+
+@media (max-width: 795px) {
+  .api-ref__bar {
+    padding: 0.75rem;
+  }
+  .api-ref__search {
+    flex: 1 1 100%;
+  }
+  .api-ref .api-ref__body {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .api-ref__tree {
+    margin-inline-end: var(--api-rim);
+  }
+  .api-ref__tree .api-ref__scroll {
+    height: auto;
+    max-height: 22rem;
+  }
+  .api-ref__detail {
+    padding: 0.75rem 1rem 1.5rem;
+  }
+  .api-ref__entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .api-ref__branch,
+  .api-ref__row > svg,
+  .api-ref__item > svg {
+    transition: none;
+  }
+}

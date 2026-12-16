@@ -1,0 +1,75 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * The Console's Domains page with one ready domain open. Words from `ui/src/pages/DomainsPage/` in the Console:
+ * the page headline "Domains", the Domain and Status columns, the status "Ready" (`domain-readiness.ts`), the row's
+ * summary "Serves …" (`useDomainSummary`), and in the open row "Names in use" with its count, the line on where the
+ * certificates are issued (the account's region and us-east-1, `requiredCertificateRegions`) and the collapsed
+ * "Setup" with "Nameservers changed · HTTPS certificates issued" (`DomainSetup.tsx`).
+ * The names and targets are an example.
+ */
+const summary = 'Serves api.example.com, app.example.com';
+---
+
+<Figure
+  label="The Console's Domains page shows example.com with the status Ready. Opened, it lists the names in use, api.example.com and app.example.com with the AWS hostnames they point to, and says the certificates for example.com are issued in eu-west-1 and us-east-1."
+>
+  <ConsoleWindow crumbs={['Domains']} active="Domains" title="Domains">
+    <Rows
+      rows={[{ name: 'example.com', detail: summary, status: { tone: 'ok', text: 'Ready' }, on: true }]}
+      head={['Domain', 'Status']}
+    />
+    <div class="domains__open">
+      <p class="domains__head"><b>Names in use</b> 2</p>
+      <p class="domains__line">Certificates for example.com are issued in eu-west-1 and us-east-1.</p>
+      <Rows
+        flush
+        rows={[
+          { name: 'api.example.com', mono: true, detail: 'd-4k2j9x.execute-api.eu-west-1.amazonaws.com' },
+          { name: 'app.example.com', mono: true, detail: 'd1k3x9q2.cloudfront.net' }
+        ]}
+      />
+      <p class="domains__line">Setup · Nameservers changed · HTTPS certificates issued</p>
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.domains__open {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0.75rem 0.75rem 2.25rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.domains__head {
+  margin: 0;
+  color: var(--ig-quiet);
+}
+
+.domains__head b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.domains__line {
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.domains__open :global(.ig-row__name span) {
+  overflow-wrap: anywhere;
+}
+
+@container ig (max-width: 34rem) {
+  .domains__open {
+    margin-inline-start: 0.75rem;
+  }
+}
+</style>

@@ -1,7 +1,8 @@
 // Canonical resource metadata, alongside the MDX corpus. See AGENTS.md.
 import resources from '../../../.resources.json';
+import { REFERENCEABLE_PARAMS } from '@stacktape/config-authoring/resource-metadata';
+import { camelCase } from 'change-case';
 import { renderDocsMarkdown } from '@/utils/docs-markdown';
-import { Link } from './Link';
 
 const normalizeLegacyDocLinks = (description: string) =>
   description
@@ -11,43 +12,48 @@ const normalizeLegacyDocLinks = (description: string) =>
     .replaceAll('/compute-resources/multi-container-workloads/', '/resources/compute/multi-container-workload/')
     .replaceAll('/resources/dynamo-db-tables/#item-change-streaming', '/resources/databases/dynamodb/#streams');
 
-export function ReferenceableParams({ resource, resourceType }: { resource?: string; resourceType?: string }) {
-  const resolvedResource = resource || resourceType;
-  const params = resources.find((r) => r.resourceType === resolvedResource);
+/** The parameters the resource's class has, with the longer description of the metadata where there is one. */
+const paramsOf = (resourceType: string): [name: string, description: string][] => {
+  const registry: Partial<Record<string, readonly { name: string; description: string }[]>> = REFERENCEABLE_PARAMS;
+  const described: Record<string, string | undefined> =
+    resources.find((resource) => resource.resourceType === resourceType)?.referenceableParams ?? {};
+  const names = new Map((registry[resourceType] ?? []).map(({ name, description }) => [name, description]));
+  for (const [name, description] of Object.entries(described)) if (description) names.set(name, description);
+  return [...names];
+};
 
-  const referenceableParams = params?.referenceableParams;
+/** A variable a config would hold the resource in. `function` is a reserved word. */
+const variableFor = (resourceType: string) => (resourceType === 'function' ? 'api' : camelCase(resourceType));
 
-  if (!resolvedResource || !referenceableParams) {
-    console.error(`No referenceable params found for ${resolvedResource || 'unknown resource'}`);
-    return null;
-  }
+export function ReferenceableParams({ resource }: { resource: string }) {
+  const params = paramsOf(resource);
+  if (!params.length) return <p>This resource has no values to reference.</p>;
 
+  const variable = variableFor(resource);
+  const [[firstName]] = params;
   return (
-    <div>
+    <>
       <p>
-        The following parameters can be easily referenced using{' '}
-        <Link href="/configuration/directives/#resourceparam">$ResourceParam directive</Link> directive.
+        Use these values in other parts of your config. In TypeScript, read them from the resource, such as{' '}
+        <code>{`${variable}.${firstName}`}</code>. In YAML, use{' '}
+        <a href="/configuration/referenceable-parameters/">
+          <code>{`$ResourceParam('${variable}', '${firstName}')`}</code>
+        </a>
+        .
       </p>
-      <p>
-        To learn more about referencing parameters, refer to{' '}
-        <Link href="/configuration/referenceable-parameters/">referencing parameters</Link>.
-      </p>
-      {Object.entries(referenceableParams).map(([paramName, description]) => {
-        return (
-          <div key={paramName} className="mt-[18px] stp-typography">
-            <span className="font-bold">{paramName}</span>
-            <ul>
-              <li
-                className="[&_a]:font-bold"
-                dangerouslySetInnerHTML={{ __html: renderDocsMarkdown(normalizeLegacyDocLinks(description)) }}
-              />
-              <li>
-                Usage: <code>{`$ResourceParam('<<resource-name>>', '${paramName}')`}</code>
-              </li>
-            </ul>
-          </div>
-        );
-      })}
-    </div>
+      <ul className="docs-terms">
+        {params.map(([name, description]) => (
+          <li key={name}>
+            <p className="docs-terms__name">
+              <code>{name}</code>
+            </p>
+            <div
+              className="docs-terms__body"
+              dangerouslySetInnerHTML={{ __html: renderDocsMarkdown(normalizeLegacyDocLinks(description)) }}
+            />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

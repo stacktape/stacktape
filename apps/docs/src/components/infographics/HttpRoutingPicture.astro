@@ -1,0 +1,58 @@
+---
+import Callout from './kit/Callout.astro';
+import Figure from './kit/Figure.astro';
+import Grid from './kit/Grid.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * The same request, `GET /users/42`, routed two ways. HTTP API Gateway picks the most specific route, whatever the
+ * order they were defined in. An Application Load Balancer walks its rules from the lowest `priority` up and stops at
+ * the first match, so a broad rule with a low number hides a specific one behind it.
+ *
+ * Route kinds and the matching order: "Route matching" in `content/resources/triggers/http-triggers.mdx`; ALB priority
+ * and the broad-rule case: that page's "Rule priority" section and its FAQ "Why isn't my ALB rule matching".
+ */
+const matched = { tone: 'ok', text: 'Matched' } as const;
+---
+
+<Figure
+  label="The request GET /users/42 on both. HTTP API Gateway matches the most specific route, GET /users/{id}, ahead of the catch-all /{proxy+}. An Application Load Balancer stops at the lowest-numbered rule that matches: priority 10 with paths * catches it, and the rule for /users/* at priority 20 is never reached."
+>
+  <p class="routing__request"><Callout text="GET /users/42" tone="teal" /> One request, two ways to route it</p>
+  <Grid>
+    <Sheet title="HTTP API Gateway" meta="Most specific wins">
+      <Rows
+        head={['Routes, in any order', 'Result']}
+        rows={[
+          { name: '* /{proxy+}', mono: true, detail: 'Catches every path', quiet: true },
+          { name: 'GET /users/{id}', mono: true, detail: 'id is 42', status: matched },
+          { name: 'GET /users', mono: true, detail: 'Exact path, not this one', quiet: true }
+        ]}
+      />
+    </Sheet>
+    <Sheet title="Application Load Balancer" meta="Lowest priority wins">
+      <Rows
+        head={['Rules, by priority', 'Result']}
+        rows={[
+          { name: "paths: ['*']", mono: true, detail: 'priority 10', status: matched },
+          { name: "paths: ['/users/*']", mono: true, detail: 'priority 20', status: { tone: 'off', text: 'Never reached' } }
+        ]}
+      />
+    </Sheet>
+  </Grid>
+</Figure>
+
+<style>
+.routing__request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin: 0;
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+</style>

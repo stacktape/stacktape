@@ -1,0 +1,103 @@
+.layers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+.layers ol {
+  display: grid;
+  margin: 0.4375rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layers li {
+  display: grid;
+  align-content: start;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.layers li::before {
+  content: none;
+}
+
+.layers li code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-quiet);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.layers li small {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.layers .layers__again code {
+  color: var(--ig-text);
+}
+
+.layers .layers__again small {
+  color: var(--ig-teal);
+}
+
+.layers__slab--again {
+  --slab: #2fa5a4;
+}
+
+.layers__slab--kept {
+  --slab: #4a5656;
+}
+
+.layers__slab--quiet {
+  --slab: #2f3838;
+}
+
+.layers__top {
+  fill: var(--slab);
+}
+
+.layers__left {
+  fill: color-mix(in srgb, var(--slab), #000 34%);
+}
+
+.layers__right {
+  fill: color-mix(in srgb, var(--slab), #000 52%);
+}
+
+.layers__edge {
+  fill: none;
+  stroke: rgb(255 255 255 / 22%);
+}
+
+.layers--compact {
+  gap: 0.625rem;
+}
+
+.layers--compact svg {
+  inline-size: 6.5rem;
+  margin-block-end: -1rem;
+}
+
+.layers--compact li code {
+  color: var(--ig-text);
+  font-family: var(--brand-font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: normal;
+}
+
+.layers--compact li {
+  line-height: 1.3;
+}
+
+/* A phone: narrower slabs, so a whole instruction fits beside them. */
+@container ig (max-width: 34rem) {
+  .layers svg {
+    inline-size: 7.5rem;
+  }
+}

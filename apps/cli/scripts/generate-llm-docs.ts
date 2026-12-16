@@ -543,24 +543,6 @@ const codeBlockToMarkdown = (tabsRaw: string): string | undefined => {
     .join('');
 };
 
-const flowDiagramToMarkdown = (stepsRaw: string): string | undefined => {
-  const steps = parseJsLiteral<Array<{ title?: string; description?: string }>>(stepsRaw);
-  if (!steps) return undefined;
-  const lines = ['\n\n## Flow'];
-  steps.forEach((step, index) => {
-    lines.push(
-      `${index + 1}. **${step.title || `Step ${index + 1}`}**${step.description ? `: ${step.description}` : ''}`
-    );
-  });
-  return `${lines.join('\n')}\n\n`;
-};
-
-const featureGridToMarkdown = (itemsRaw: string): string | undefined => {
-  const items = parseJsLiteral<Array<{ title?: string; text?: string }>>(itemsRaw);
-  if (!items) return undefined;
-  return `\n\n${items.map((item) => `- **${item.title || 'Feature'}:** ${item.text || ''}`).join('\n')}\n\n`;
-};
-
 const propStringValue = (propsRaw: string, propName: string): string | undefined => {
   const match = propsRaw.match(new RegExp(`\\b${propName}="([^"]*)"`));
   return match?.[1];
@@ -706,25 +688,62 @@ const cliCommandReferenceData = Object.fromEntries(
     ])
 );
 
+/** The parts of `apps/docs/src/components/infographics/kit` that a page can use without a picture file of its own. */
+const INFOGRAPHIC_PARTS = [
+  'Architecture',
+  'Bars',
+  'Compare',
+  'Decision',
+  'Limits',
+  'LineChart',
+  'Scale',
+  'Sequence',
+  'Share',
+  'Timeline'
+];
+
 const transformComponents = (body: string): string => {
   let result = body;
 
-  result = result.replace(/<LandingHero\b([^>]*)>([\s\S]*?)<\/LandingHero>/g, (_, props, children) => {
+  // The Introduction: its hero, claims, picture and list of next pages.
+  result = result.replace(/<IntroHero\b([^>]*)>([\s\S]*?)<\/IntroHero>/g, (fullMatch, props, children) => {
     const title = propStringValue(props, 'title');
-    const accent = propStringValue(props, 'accent');
-    const subtitle = propStringValue(props, 'subtitle');
-    return ['', `# ${[title, accent].filter(Boolean).join(' ') || 'Stacktape'}`, '', subtitle, '', children.trim(), '']
-      .filter((line) => line !== undefined)
-      .join('\n');
+    const labels = parseJsLiteral<string[]>(props.match(/\blabels=\{(\[[^\]]*\])\}/)?.[1] ?? '');
+    if (!title || !labels) throw new Error(`IntroHero could not be parsed: ${fullMatch.slice(0, 120)}`);
+    const lead = [propStringValue(props, 'lead'), propStringValue(props, 'answer')].filter(Boolean).join(' ');
+    return ['', `# ${[title, ...labels].join(' ')}`, '', lead, '', children.trim(), ''].join('\n');
   });
 
-  result = result.replace(/<CTASection\b([^>]*)>([\s\S]*?)<\/CTASection>/g, (_, props, children) => {
-    const title = propStringValue(props, 'title');
-    const subtitle = propStringValue(props, 'subtitle');
-    return ['\n\n', title ? `## ${title}` : undefined, subtitle, children.trim(), '\n\n']
-      .filter((line) => line !== undefined)
-      .join('\n\n');
+  result = result.replace(/<IntroClaim\s([^>]*)>([\s\S]*?)<\/IntroClaim>/g, (_, props, children) => {
+    const heading = [propStringValue(props, 'frame'), propStringValue(props, 'title')].filter(Boolean).join(' ');
+    const link = `[${propStringValue(props, 'link')}](${propStringValue(props, 'href')})`;
+    return `\n\n### ${heading}\n\n${children.trim()}\n\n${link}\n\n`;
   });
+
+  result = result.replace(/<StackPicture\b([^>]*)\/>/g, (_, props) => {
+    const stack = `${propStringValue(props, 'project') ?? 'acme-shop'}-${propStringValue(props, 'stage') ?? 'production'}`;
+    const artifacts = /\bartifacts\b/.test(props)
+      ? ' Outside the stack, the account also holds the S3 deployment bucket and the ECR image repository.'
+      : '';
+    const consoleNote = /\bconsole\b/.test(props)
+      ? ' The optional Stacktape Console (deploy history, costs and alerts) is never in the request path.'
+      : '';
+    return `\n\n> Picture: your repository holds the app code (\`src/server.ts\`) and \`stacktape.ts\`, which declares \`api\` (a web service with \`connectTo: [mainDb]\`) and \`mainDb\` (Postgres 16). \`stacktape deploy\`, run with your AWS credentials, creates the CloudFormation stack \`${stack}\` in your AWS account: users reach \`api\` over HTTPS through an HTTP API and a VPC link, and \`api\` connects to \`mainDb\` inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs.${artifacts}${consoleNote}\n\n`;
+  });
+
+  result = result.replace(/<\/?(?:IntroClaims|NextLinks)>/g, '');
+
+  // Infographics (`apps/docs/src/components/infographics`) only illustrate: the text around each one states its facts,
+  // so the corpus leaves them out.
+  result = result.replace(/^[ \t]*<[A-Z][A-Za-z0-9]*Picture\b[^>]*\/>[ \t]*$/gm, '');
+
+  // A chart or diagram written in the page itself says in its `label` what it shows.
+  for (const part of INFOGRAPHIC_PARTS)
+    result = replaceSelfClosingMdxComponent(result, part, (fullMatch, propsRaw) => {
+      const label = propStringValue(propsRaw, 'label');
+      if (!label) throw new Error(`${part} needs a label that says what it shows: ${fullMatch.slice(0, 120)}`);
+      return `\n\n> Picture: ${label}\n\n`;
+    });
 
   result = result.replace(/<ApiReference\s+definitionName="([^"]+)"\s*\/>/g, (_, definitionName) =>
     apiReferenceSummaryToMarkdown(definitionName)
@@ -759,25 +778,6 @@ const transformComponents = (body: string): string => {
     }
   );
 
-  result = result.replace(/<FlowDiagram\s+steps=\{(\[[\s\S]*?\])\}\s*\/>/g, (fullMatch, stepsRaw) => {
-    const markdown = flowDiagramToMarkdown(stepsRaw);
-    if (!markdown) throw new Error(`FlowDiagram could not be parsed: ${fullMatch.slice(0, 120)}`);
-    return markdown;
-  });
-
-  result = result.replace(/<FeatureGrid\s+items=\{(\[[\s\S]*?\])\}\s*\/>/g, (fullMatch, itemsRaw) => {
-    const markdown = featureGridToMarkdown(itemsRaw);
-    if (!markdown) throw new Error(`FeatureGrid could not be parsed: ${fullMatch.slice(0, 120)}`);
-    return markdown;
-  });
-
-  result = result
-    .replace(/<\/?ButtonRow>/g, '')
-    .replace(/^[ \t]*<CTAButton\s+[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/CTAButton>[ \t]*$/gm, '- [$2]($1)')
-    .replace(/<\/?Steps>/g, '')
-    .replace(/<Step\s+title="([^"]+)">/g, '\n\n### $1\n\n')
-    .replace(/<\/Step>/g, '');
-
   result = result.replace(/<NavBoxGrid\b[^>]*>([\s\S]*?)<\/NavBoxGrid>/g, (_, children) => {
     const items = children.replace(/<NavBox\b([^>]*)\/>/g, (_navBoxMatch: string, propsRaw: string) =>
       navBoxToMarkdown(propsRaw)
@@ -790,6 +790,13 @@ const transformComponents = (body: string): string => {
     const caption = props.match(/caption="([^"]*)"/)?.[1];
     return `\n\n> Screenshot: ${[alt, caption].filter(Boolean).join(' Caption: ') || 'console screenshot'}\n\n`;
   });
+
+  // Steps written by hand read as the numbered list the rest of the corpus has.
+  result = result.replace(/<Steps>([\s\S]*?)<\/Steps>/g, (_, children: string) =>
+    [...children.matchAll(/<Step\s+title="([^"]+)">([\s\S]*?)<\/Step>/g)]
+      .map(([, title, content], index) => `${index + 1}. **${title}:** ${content.trim().replace(/\n(?=.)/g, '\n   ')}`)
+      .join('\n')
+  );
 
   result = result.replace(/<Tabs>([\s\S]*?)<\/Tabs>/g, (_, children) =>
     children.replace(/<Tab\s+label="([^"]+)">/g, '\n\n### Tab: $1\n\n').replace(/<\/Tab>/g, '\n\n')
@@ -815,43 +822,38 @@ const transformComponents = (body: string): string => {
     return `\n\n## Project Structure\n\n${render(structure).join('\n')}\n\n`;
   });
 
-  result = result.replace(/<DecisionTree\s+nodes=\{(\[[\s\S]*?\])\}\s*\/>/g, (_, nodesRaw) => {
-    const nodes = parseJsLiteral<any[]>(nodesRaw);
-    if (!nodes) throw new Error('DecisionTree could not be parsed');
-    const render = (items: any[], depth = 0): string[] =>
-      items.flatMap((node) => [
-        `${'  '.repeat(depth)}- ${[node.question, node.answer, node.result].filter(Boolean).join(' -> ')}`,
-        ...(node.children ? render(node.children, depth + 1) : [])
-      ]);
-    return `\n\n## Decision Tree\n\n${render(nodes).join('\n')}\n\n`;
-  });
-
   return result;
 };
+
+/**
+ * A terminal session as plain text. The page's marks (`[[mark]]`, `[[hide: …]]`, `[[green: …]]`, read by the docs'
+ * `terminal-session.ts`) only place and colour lines, so the text a reader can unfold is all here.
+ */
+const plainTerminalBlock = (block: string): string =>
+  block.startsWith('```terminal')
+    ? block
+        .replace(/^```terminal.*$/m, '```text')
+        .replace(/^\[\[(?:hide: .*|\/hide)\]\]\n/gm, '')
+        .replaceAll('[[mark]]', '')
+        .replace(/\[\[[a-z]+: (.*?)\]\]/g, '$1')
+    : block;
 
 const cleanMdxForLlms = async (body: string): Promise<string> => {
   const fencedCodeBlocks: string[] = [];
   const protectedBody = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (block) => {
     const token = `@@LLM_DOCS_FENCED_CODE_${fencedCodeBlocks.length}@@`;
-    fencedCodeBlocks.push(block);
+    fencedCodeBlocks.push(plainTerminalBlock(block));
     return token;
   });
-  let result = transformComponents(protectedBody);
+  // Standalone MDX comments are author notes, including instructions for illustrations.
+  let result = transformComponents(protectedBody.replace(/^[ \t]*\{\/\*[\s\S]*?\*\/\}[ \t]*$/gm, ''));
 
   result = result
     .replace(/<\/?(?:Divider|PreviousNext|NegativeMargin)[^>]*>/g, '')
-    // Decorative landing-page art has no textual meaning for the LLM corpus.
-    .replace(/<LandingCover\s*\/>/g, '')
     .replace(
       /<StarterProjectGallery\s*\/>/g,
-      '\n\nBrowse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `stacktape init --starter-id <starter-id>`.\n\n'
+      '\n\nBrowse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `npx stacktape init --starter-id <starter-id>`.\n\n'
     )
-    .replace(
-      /<OpenSourceBanner\s*\/>/g,
-      '\n\nStacktape is open source. Browse the source at https://github.com/stacktape/stacktape.\n\n'
-    )
-    .replace(/<PricingColumns\s*\/>/g, '\n\nSee current pricing at https://stacktape.com/pricing.\n\n')
-    .replace(/<Testimonials\s*\/>/g, '')
     .replace(/<br\s*\/?>/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{4,}/g, '\n\n\n')
@@ -1063,8 +1065,12 @@ const writeLlmsFiles = async (pages: LlmDocPage[], outputDirectory: string) => {
   const docsPages = pages.filter((page) => page.docKind === 'docs-page');
   const configReferencePages = pages.filter((page) => page.docKind === 'config-reference');
   const curatedPages = [
+    ['/getting-started/quickstart', 'Review the proposed AWS setup, deploy a test stage and delete it.'],
+    [
+      '/without-an-account/aws-credentials',
+      'Choose the AWS profile and verify the target account when deploying without a Stacktape account.'
+    ],
     ['/getting-started/configure-your-stack', 'Define your first Stacktape project and resources.'],
-    ['/getting-started/deploy-your-first-stage', 'Deploy a stage to your own AWS account.'],
     ['/configuration/resources', 'Understand resource syntax and the available resource catalog.'],
     ['/configuration/connecting-resources', 'Wire resources together with IAM permissions and environment variables.'],
     ['/resources/compute/lambda-function', 'Configure and deploy AWS Lambda functions.'],

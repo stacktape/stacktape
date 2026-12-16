@@ -1,7 +1,7 @@
 import type { ApiProperty, ApiTypeInfo } from '@/utils/api-reference-dto';
 import { cliCommandReference } from 'virtual:stacktape/cli-command-reference';
 import { renderDocsMarkdown } from '@/utils/docs-markdown';
-import { PropertyDescription, PropertyHeading, tokens } from './api-reference/shared';
+import { counted, PropertyEntry, ReferencePanel } from './api-reference/shared';
 
 export type CliCommandArg = {
   name: string;
@@ -15,9 +15,7 @@ export type CliCommandArg = {
   allowedTypes: string[];
 };
 
-// Map a CLI arg onto the same ApiProperty shape the resource API reference renders, so the
-// CLI options reuse its exact visual atoms (PropertyHeading + TypeBadge + PropertyDescription) and
-// stay on-brand.
+// An option in the shape of a config property, so both references draw it the same way.
 const buildTypeInfo = (allowedTypes?: string[], allowedValues?: string[]): ApiTypeInfo => {
   const types = Array.isArray(allowedTypes) && allowedTypes.length > 0 ? allowedTypes : ['string'];
   return {
@@ -43,54 +41,23 @@ export function CliCommandsApiReference({ command }: { command: string }) {
   if (!reference) throw new Error(`CLI reference command "${command}" was not found. Regenerate CLI artifacts.`);
 
   const { args, publicName, positionals } = reference;
+  const usage = positionals.map((arg) => ` <${args.find((item) => item.name === arg)?.flag ?? arg}>`).join('');
   return (
-    <section
+    <ReferencePanel
       id={`api-ref-${command}`}
-      className="mt-[24px] mb-[28px] overflow-hidden rounded-[10px]"
-      style={{ background: tokens.surface, boxShadow: tokens.panelShadow }}
+      name={`stacktape ${publicName}${usage}`}
+      count={args.length > 0 ? counted(args.length, 'option') : undefined}
     >
-      <div
-        className="flex flex-wrap items-baseline gap-[10px] border-b border-solid px-[16px] py-[12px]"
-        style={{ borderBottomColor: tokens.subtleBorder, background: tokens.surfaceSunken }}
-      >
-        <code
-          className="text-[14px] font-semibold"
-          style={{ color: tokens.syntax.type, fontFamily: tokens.monoFamily }}
-        >
-          stacktape {publicName}
-          {positionals.map((arg) => ` <${args.find((item) => item.name === arg)?.flag ?? arg}>`).join('')}
-        </code>
-        <span
-          className="stp-typography text-[12px] font-medium uppercase leading-[1.2] tracking-[0.6px]"
-          style={{ color: tokens.dimText }}
-        >
-          CLI options
-        </span>
+      <div className="api-ref__list">
+        {args.map((arg) => (
+          <PropertyEntry
+            key={arg.name}
+            property={toProperty(arg)}
+            requiredLabel={arg.conditionallyRequired ? 'conditionally required' : undefined}
+          />
+        ))}
+        {args.length === 0 && <p className="api-ref__none">No options.</p>}
       </div>
-
-      {args.length > 0 ? (
-        args.map((arg, idx) => {
-          const property = toProperty(arg);
-          return (
-            <div
-              key={arg.name}
-              className="px-[16px] py-[14px]"
-              style={idx > 0 ? { borderTop: `1px solid ${tokens.subtleBorder}` } : undefined}
-            >
-              <PropertyHeading
-                property={property}
-                level={2}
-                requiredLabel={arg.conditionallyRequired ? 'conditionally required' : undefined}
-              />
-              <PropertyDescription property={property} />
-            </div>
-          );
-        })
-      ) : (
-        <p className="stp-typography px-[16px] py-[14px] text-[13.5px]" style={{ color: tokens.mutedText }}>
-          No available options.
-        </p>
-      )}
-    </section>
+    </ReferencePanel>
   );
 }

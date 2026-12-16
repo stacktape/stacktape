@@ -9,21 +9,18 @@ type AndIntrinsic = {
 
 /** Union choices used by the properties above. */
 type AndIntrinsicFnAnd =
-  | "option-1"
-  | AndIntrinsic
-  | "option-3"
-  | "option-4"
-  | "option-5";
+  | object
+  | AndIntrinsic;
 ```
 
 ## Property: `Fn::And`
 
 - Required: yes
-- Type: `Array<option-1 | AndIntrinsic | option-3 | option-4 | option-5>`
+- Type: `Array<{ Condition } | AndIntrinsic | { Fn::Equals } | { Fn::Not } | { Fn::Or }>`
 
 Choices:
-- `option-1`. Properties: `Condition: string`.
+- `{ Condition }`. Properties: `Condition: string`.
 - `AndIntrinsic` (`AndIntrinsic`). Properties: `Fn::And: Array<ConditionExpression>`.
-- `option-3`. Properties: `Fn::Equals: Array<unknown>`.
-- `option-4`. Properties: `Fn::Not: Array<unknown>`.
-- `option-5`. Properties: `Fn::Or: Array<ConditionExpression>`.
+- `{ Fn::Equals }`. Properties: `Fn::Equals: Array<unknown>`.
+- `{ Fn::Not }`. Properties: `Fn::Not: Array<unknown>`.
+- `{ Fn::Or }`. Properties: `Fn::Or: Array<ConditionExpression>`.

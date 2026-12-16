@@ -1,0 +1,164 @@
+---
+import { BiPlus, BiSearch } from 'react-icons/bi';
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Console's first page, Projects (`ui/src/pages/ProjectsPage/ProjectsTable.tsx`): what AWS cost this month, the
+ * deploys of the last 30 days, and every project with its stages, state, errors and cost. The Last deploy column is
+ * left out for room. An example: the projects' costs add up to the month's $162.34.
+ */
+const months = [128, 139, 151, 158, 171, 162].map((cost) => `block-size: ${Math.round((cost / 171) * 100)}%`);
+const deploys = [0, 1, 0, 2, 1, 0, 0, 3, 1, 2, 0, 1, 4, 2, 0, 1, 0, 3, 2, 1, 0, 0, 2, 4, 3, 1, 2, 5, 0, 3];
+const deployBars = deploys.map((count) => `block-size: ${count * 20}%`);
+const deployCount = deploys.reduce((sum, count) => sum + count, 0);
+const columns = [
+  { label: 'Project', width: '7.5rem', phoneWidth: 'minmax(0, 1fr)' },
+  { label: 'Stages', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Status', width: '7.5rem' },
+  { label: 'Errors', width: '3rem', align: 'end', wide: true },
+  { label: 'This month', width: '4.5rem', align: 'end', wide: true }
+] as const;
+const live = (text: string) => ({ tone: 'ok', text }) as const;
+const rows = [
+  [
+    { text: 'acme-shop', strong: true },
+    { states: [{ tone: 'error', text: 'production' }, live('staging'), live('pr-142')] },
+    { status: { tone: 'error', text: 'Needs attention' } },
+    { text: '3', tone: 'error' },
+    '$118.20'
+  ],
+  [
+    { text: 'billing-worker', strong: true },
+    { states: [{ tone: 'busy', text: 'staging' }, live('production')] },
+    { status: { tone: 'busy', text: 'Deploying' } },
+    '',
+    '$36.04'
+  ],
+  [
+    { text: 'marketing-site', strong: true },
+    { states: [live('production')] },
+    { status: live('Deployed') },
+    '',
+    '$8.10'
+  ]
+] as const;
+---
+
+<Figure
+  label={`The Console opens on Projects. Two panels lead: AWS costs of $162.34 this month with the last six months as bars, and ${deployCount} deploys in the last 30 days. Below is every project with its stages, status, open errors and cost this month: acme-shop needs attention in production, billing-worker is deploying to staging, and marketing-site is deployed. The navigation at the left leads to incidents, observability, costs, alerting, security, configuration and the organization.`}
+>
+  <ConsoleWindow crumbs={['Projects']} open>
+    <PageHead title="Projects" />
+    <div class="projects__tiles">
+      <div class="cs-panel">
+        <div><p>Costs this month</p><b>$162.34</b><small>Last month $171.12</small></div>
+        <p class="projects__bars projects__bars--months">{months.map((style) => <i style={style} />)}</p>
+      </div>
+      <div class="cs-panel">
+        <div><p>Deploys, last 30 days</p><b>{deployCount}</b><small>1 failed</small></div>
+        <p class="projects__bars">{deployBars.map((style) => <i style={style} />)}</p>
+      </div>
+    </div>
+    <Panel>
+      <div class="projects__bar">
+        <p><BiSearch size={15} />Search <span>projects</span></p>
+        <Button text="New project" kind="primary" icon={BiPlus} />
+      </div>
+      <Table columns={columns} rows={rows} opens />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.projects__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.projects__tiles > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 1.5rem;
+  padding: 0.875rem 1rem;
+}
+
+.projects__tiles b {
+  display: block;
+  color: var(--cs-strong);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.projects__tiles small {
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+.projects__bars {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 3.5rem;
+}
+
+.projects__bars i {
+  flex: 0 1 0.5rem;
+  min-block-size: 1px;
+  background: var(--cs-line);
+}
+
+.projects__bars--months {
+  gap: 0.5rem;
+}
+
+.projects__bars--months i {
+  flex-basis: 0.875rem;
+  opacity: 0.5;
+}
+
+.projects__bars--months i:last-child {
+  opacity: 1;
+}
+
+.projects__bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--cs-rule);
+}
+
+.projects__bar p {
+  flex: 0 1 16rem;
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid var(--cs-field-line);
+  background: rgb(0 0 0 / 22%);
+  color: var(--cs-subtle);
+}
+
+.projects__bar svg {
+  display: inline;
+  margin-inline-end: 0.5rem;
+  vertical-align: -0.125rem;
+}
+
+@container ig (max-width: 34rem) {
+  .projects__tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .projects__bar span {
+    display: none;
+  }
+}
+</style>

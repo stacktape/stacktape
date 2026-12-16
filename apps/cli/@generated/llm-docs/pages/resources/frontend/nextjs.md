@@ -1,28 +1,24 @@
 # Next.js
 
-A Stacktape Next.js resource deploys a Next.js app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Use it when you want server-rendered Next.js on AWS while keeping Stacktape responsible for the supporting infrastructure, including ISR, image optimization, middleware, custom domains, and optional edge execution.
+`nextjs-web` deploys a Next.js app on AWS using OpenNext: Lambda (or Lambda@Edge) for SSR, S3 for static assets and ISR cache, CloudFront for CDN delivery, a dedicated image optimization Lambda, and an SQS FIFO queue, DynamoDB tag table, and revalidation Lambdas for ISR.
+
 
 ## When to use
 
-A Stacktape Next.js resource is the right choice when your frontend is a Next.js app that needs server rendering, incremental static regeneration, image optimization, or middleware. The resource is designed around the Next.js build output: point `appDirectory` at the directory containing `next.config.js`, and Stacktape builds the app, serves SSR through Lambda, uploads static assets to S3, delivers traffic through CloudFront, and creates supporting revalidation resources.
-
-Common use cases:
-
-- **Server-rendered product apps** — dashboards, marketplaces, portals, and content sites that need dynamic pages instead of only static files
-- **Next.js monorepos** — set `appDirectory` to the workspace containing `next.config.js`, rather than the repository root
-- **ISR-heavy sites** — use the built-in revalidation queue, function, and DynamoDB table that Stacktape creates for the Next.js resource
-- **Global apps** — enable `useEdgeLambda` when running SSR closer to viewers is worth slower deploys and the feature tradeoffs
+- **Dynamic Next.js apps**: SSR, ISR, middleware, or Next.js image optimization.
+- **Monorepos**: point `appDirectory` at the Next.js workspace.
+- **Global low-latency SSR**: set `useEdgeLambda: true` when edge latency justifies slower deploys and edge limits.
 
 ## When NOT to use
 
-- **Pure static websites** — use [static hosting](/resources/frontend/static-hosting) when your Next.js app is exported as static files and does not need SSR, ISR, middleware, or image optimization.
-- **Containerized custom servers** — use a [web-service](/resources/compute/web-service) when you want to run a custom Node server or another HTTP process in a container.
-- **General backend APIs** — use a [Lambda function](/resources/compute/lambda-function) or [web-service](/resources/compute/web-service) for standalone APIs that are not part of a Next.js app.
-- **Streaming and edge SSR together** — skip `useEdgeLambda` when response streaming is required, because `streamingEnabled` is not compatible with edge Lambda execution.
+- **Static exports (`output: 'export'`)**: use [static hosting](/resources/frontend/static-hosting).
+- **Custom long-lived Node servers**: use a [web service](/resources/compute/web-service).
+- **Standalone backend APIs**: use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service).
+- **Streaming + edge SSR together**: `streamingEnabled` and `useEdgeLambda` cannot be combined.
 
 ## Basic example
 
-The smallest useful Next.js config points Stacktape at the app directory containing `next.config.js`. In a single-app repository that is often the repository root; in a monorepo it is usually the package or workspace directory for the Next.js app.
+`appDirectory` is required and must point to the directory containing `next.config.*` (or a `package.json` with `next`). Use `./` for a single-app repo, or the workspace path in a monorepo.
 
 
 Example (TypeScript):
@@ -35,19 +31,17 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 ```
 
 
-`appDirectory` must point to the directory containing `next.config.js`. Stacktape builds the Next.js app from that directory and deploys SSR on Lambda, static assets on S3, CloudFront delivery, image optimization, middleware support, and ISR helper resources.
-
 ## Examples
 
 ### Production app with custom domain and streaming
-
-A production Next.js deployment typically adds a custom domain, response streaming for faster Time to First Byte, and warm instances to reduce cold starts. This example combines those options on a single resource.
 
 
 Example (TypeScript):
@@ -66,16 +60,20 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
 
-`streamingEnabled` and `warmServerInstances` cannot be combined with `useEdgeLambda`. `customDomains` requires a Route 53 hosted zone for the domain in your AWS account and an issued certificate in `us-east-1`. See [custom domains](/resources/networking/custom-domains) for DNS setup details.
+With `useEdgeLambda: true`, Stacktape rejects `streamingEnabled: true` and skips the warmer.
 
 ### Next.js connected to a DynamoDB table
 
-A Next.js app that reads and writes data needs `connectTo` for permissions and environment variables. This example connects the SSR function to a DynamoDB table — Stacktape injects `STP_ITEMS_NAME` and `STP_ITEMS_ARN` automatically.
+Adding `items` to `connectTo` grants DynamoDB IAM permissions to the SSR Lambda and injects `STP_ITEMS_NAME` and `STP_ITEMS_ARN`. DynamoDB requires no VPC; for VPC-only resources, set `serverLambda.joinDefaultVpc: true`.
 
 
 Example (TypeScript):
@@ -92,20 +90,21 @@ export default defineConfig(() => {
     connectTo: [items]
   });
 
-  return { resources: { items, web } };
+  return {
+    resources: {
+      items,
+      web
+    }
+  };
 });
 ```
 
 
-DynamoDB does not require VPC access, so `joinDefaultVpc` is not needed here. For VPC-only resources such as relational databases and Redis, set `serverLambda.joinDefaultVpc: true`. See [connecting resources](/configuration/connecting-resources) for the full list of injected environment variables by resource type.
-
 ## Build and dev
 
-Install and start Docker on the machine that runs `stacktape deploy` or `stacktape package`. Stacktape uses it to build the image optimizer's native dependencies for the Lambda runtime, including when deployment runs in CI.
+**Docker must be installed and running** on the machine running `stacktape deploy` or `stacktape package` (including CI): Stacktape uses Docker to install `sharp` binaries for Lambda's `linux/amd64` runtime when OpenNext's image optimizer doesn't already have them.
 
-A Stacktape Next.js resource runs the Next.js build from `appDirectory`, and `buildCommand` lets teams replace the default build command when their repository has a custom script. Dev mode also has a small override surface: `dev.command` defaults to `next dev`, but can be changed when a package manager script is the canonical way to run the app locally.
-
-Use `buildCommand` when the default `next build` does not fit your setup — for example, when a monorepo needs `pnpm --filter web build` or when the app must run a prebuild step. Leave `buildCommand` unset when a normal Next.js build works from `appDirectory`; fewer custom commands make CI and local behavior easier to reason about.
+Defaults: `next build` on deploy and `next dev` during `stacktape dev`. Override with `buildCommand` or `dev.command` (`dev.command` affects `stacktape dev` only):
 
 
 Example (TypeScript):
@@ -121,18 +120,25 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
 
-`dev.command` only affects `stacktape dev`; it does not change the deployed build command. Use the local command override when your repository expects a package-manager script, a monorepo filter, or another wrapper around `next dev`.
-
 ## Server Lambda
 
-A Stacktape Next.js resource serves SSR through a Lambda function unless `useEdgeLambda` is enabled. `serverLambda` customizes that SSR function: memory, timeout, logging, and whether the function joins the stack's default VPC to reach VPC resources such as databases or Redis.
+Defaults for `serverLambda`:
 
-The default `serverLambda.memory` is `1024` MB, and the allowed memory range is `128`-`10240` MB. Lambda CPU scales with memory, with `1769` MB corresponding to 1 vCPU. The default `serverLambda.timeout` is `30` seconds, and the maximum documented timeout for the Next.js server Lambda is `30` seconds.
+| Setting | Default | Notes |
+|---------|---------|-------|
+| `memory` | `1024` MB | Range `128`–`10240` MB (`1769` MB = 1 vCPU). |
+| `timeout` | `30` s | Max `30` s. |
+| `runtime` | `nodejs24.x` (regional) | `nodejs22.x` when `useEdgeLambda: true` (`nodejs26.x` not supported on edge). |
+| `logging.retentionDays` | `180` days (server & image) | `3` days for revalidation and warmer Lambdas. |
 
 
 Example (TypeScript):
@@ -148,18 +154,20 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
 
-Increase `memory` when SSR is CPU-bound, image processing is heavy, or the app initializes large dependencies. Keep the default when pages render quickly and memory pressure is low. Set `joinDefaultVpc: true` only when the SSR function must access VPC-protected resources; the source explicitly warns that the function loses direct internet access, while S3 and DynamoDB remain accessible through auto-created VPC endpoints.
+Set `joinDefaultVpc: true` when SSR connects to [Redis](/resources/databases/redis) or relational databases in `vpc` or `scoping-workloads-in-vpc` mode. Joining the VPC removes direct internet access (the Next.js cache bucket and DynamoDB table remain reachable via VPC endpoints), so set `stackConfig.nat` if SSR also calls external APIs. `joinDefaultVpc` cannot be combined with `useEdgeLambda: true`.
 
 ## Cold starts
 
-`warmServerInstances` keeps a configured number of SSR Lambda instances pre-initialized by using a separate warmer function that periodically pings the server Lambda. The default is `0`, which is the right starting point for low-traffic apps, development stages, and workloads where occasional cold starts are acceptable.
-
-Enable warm instances for user-facing production apps where SSR cold starts are visible and traffic is steady enough to justify the extra Lambda invocations. Do not enable `warmServerInstances` with `useEdgeLambda: true`; the Next.js source marks that combination as unavailable.
+Set `warmServerInstances` above `0` (default `0`) to deploy a warmer Lambda that pings the regional SSR function every 5 minutes at the requested concurrency. Skipped when `useEdgeLambda: true`.
 
 
 Example (TypeScript):
@@ -172,18 +180,21 @@ export default defineConfig(() => {
     warmServerInstances: 2
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
 
-`warmServerInstances: 2` asks Stacktape to keep two server Lambda instances warm. The useful value depends on concurrent SSR traffic and cold-start tolerance; the source only defines the mechanism and default, so treat the number as an operational choice rather than a Stacktape recommendation.
-
 ## Edge and streaming
 
-A Stacktape Next.js resource has two advanced SSR execution modes: `useEdgeLambda` and `streamingEnabled`. They solve different problems and cannot be combined. Edge Lambda runs SSR at CloudFront edge locations for lower worldwide latency; response streaming improves Time to First Byte and supports responses up to `20 MB` instead of the default `6 MB` limit.
+Stacktape rejects `streamingEnabled: true` combined with `useEdgeLambda: true`.
 
-Use `useEdgeLambda` when global latency matters more than deployment speed and the app does not need warm server instances or response streaming. Skip edge execution for most apps until latency measurements show a real need; the source documents slower deploys and incompatibility with both `warmServerInstances` and response streaming.
+- `useEdgeLambda: true`: runs SSR on Lambda@Edge for lower global latency, at the cost of slower deploys and no `streamingEnabled`, `warmServerInstances`, `serverLambda.joinDefaultVpc`, `serverLambda.reservedConcurrency`, or `nodejs26.x`. Keep regional SSR unless latency measurements justify edge execution.
+- `streamingEnabled: true`: streams HTML as it renders and lifts Lambda's `6 MB` buffered response limit via [Lambda response streaming](https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html).
 
 
 Example (TypeScript):
@@ -196,12 +207,13 @@ export default defineConfig(() => {
     useEdgeLambda: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
-
-
-Use `streamingEnabled` when SSR pages benefit from sending the first bytes before the full response is ready, or when SSR responses may exceed the default `6 MB` Lambda response size. Skip streaming when normal SSR responses are small and fast, or when `useEdgeLambda` is required.
 
 
 Example (TypeScript):
@@ -214,20 +226,21 @@ export default defineConfig(() => {
     streamingEnabled: true
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });
 ```
 
 
 ## Domains and firewall
 
-A Stacktape Next.js resource can attach custom domains to the app's CDN and can associate a Web Application Firewall with that CDN. `customDomains` configures DNS records and TLS certificates, while `useFirewall` references a `web-app-firewall` resource whose `scope` must be `cdn`.
+`customDomains` attaches hostnames to CloudFront (omit `https://`), and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) with `scope: 'cdn'`. CloudFront requires an issued ACM certificate in `us-east-1`.
 
-Use `customDomains` for production and shared staging apps where users need a stable branded URL. A Route 53 hosted zone for the domain must exist in the AWS account. By default, Stacktape automatically creates a DNS record and uses the `us-east-1` certificate that `stacktape domain add` requested. Use `customCertificateArn` to supply your own ACM certificate when you have specific certificate requirements, or set `disableDnsRecordCreation: true` when you manage DNS records outside Stacktape.
-
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
+1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
+2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
 
 Example (TypeScript):
@@ -242,27 +255,35 @@ export default defineConfig(() => {
   const web = new NextjsWeb({
     appDirectory: './apps/web',
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });
 ```
 
 
-Enable `useFirewall` when the public Next.js app needs CDN-level WAF protection. Skip it for internal prototypes or early development stages where WAF rules would add configuration work before there is a clear threat model. Keep the scope precise: this property protects the Next.js CDN path and requires a firewall with `scope: 'cdn'`.
-
 ## Static files and CDN
 
-A Stacktape Next.js resource uploads static assets to S3 and serves the app through CloudFront. `fileOptions` configures custom handling for static files matching a pattern, including headers such as `Cache-Control`, and `cdn` configures CDN cache controls for SSR routes and specific path patterns.
+- **Default caching**: `_next/**` assets get `Cache-Control: public,max-age=31536000,immutable`; other static files get `public,max-age=0,s-maxage=31536000,must-revalidate`; SSR routes use `defaultTTL: 0`. Stacktape invalidates CloudFront after every deploy unless `cdn.disableInvalidationAfterDeploy: true`.
+- **Overrides**: use `fileOptions` (matching uploaded paths under `_assets/`) for extra headers; Stacktape applies its `Cache-Control` rules last. Use `cdn.defaultCachingOptions` or `cdn.pathCachingOverrides` for SSR TTLs.
+- **Manual cache clearing**: open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**) or inspect **Recent cache clears**.
 
-Leave both `fileOptions` and `cdn` unset to start. Stacktape and Next.js already split traffic between static assets on S3, SSR through Lambda, image optimization, middleware, and ISR — the defaults handle most apps without extra configuration.
 
-Use `fileOptions` when specific static files need custom headers (such as `Cache-Control` or `Content-Type`) that differ from the generated defaults. Use `cdn` when SSR route caching needs deliberate tuning for specific path patterns or default caching behavior. Both properties accept structured configuration documented in the API reference below — consult it for the full set of nested options.
+## Request routing and security
+
+- **Origin lock**: CloudFront sends a stack-generated secret header that both the server and image Lambdas verify; direct hits to their function URLs return `403`.
+- **Security headers and TLS**: set `cdn.securityHeaders: true` for the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) or `cdn.responseHeadersPolicyId` for a custom policy. Custom domains enforce TLS 1.2+ (`TLSv1.2_2021`).
+- **Concurrency**: set `serverLambda.reservedConcurrency` on regional SSR to cap concurrent executions.
 
 ## Connecting resources
 
-`connectTo` gives the Next.js SSR function access to other Stacktape resources. Stacktape grants the required IAM permissions and injects documented `STP_[RESOURCE_NAME]_[PARAM]` environment variables for resource types listed in [connecting resources](/configuration/connecting-resources). For VPC-only resources such as relational databases and Redis, also set `serverLambda.joinDefaultVpc: true` so the SSR Lambda can reach the VPC network. Use `iamRoleStatements` only for AWS permissions that are not covered by the resource connection model.
+Add Stacktape resources to `connectTo` to grant IAM permissions, open security groups where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` variables into the SSR Lambda. Use `iamRoleStatements` for AWS permissions outside `connectTo`. See [connecting resources](/configuration/connecting-resources).
 
 
 Example (TypeScript):
@@ -283,70 +304,45 @@ export default defineConfig(() => {
     }
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });
 ```
 
 
-The database configuration is illustrative — see [relational databases](/resources/databases/relational-database) for supported engines, instance classes, and other options. With the resource name `mainDatabase`, the Next.js app receives variables such as `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, and `STP_MAIN_DATABASE_PORT`. Set `joinDefaultVpc: true` so the SSR function can reach the database over the VPC network. For the full connection model and injected variables by resource type, see [connecting resources](/configuration/connecting-resources).
+Setting `joinDefaultVpc: true` keeps the SSR Lambda able to reach `mainDatabase` even when locked down to `vpc` or `scoping-workloads-in-vpc` mode.
 
 ## Environment variables
 
-A Stacktape Next.js resource can set explicit `environment` variables for the SSR function. Use these for application configuration, feature flags, public service URLs needed by server code, and values produced by directives such as `$ResourceParam()` or `$Secret()`.
-
-Prefer `connectTo` for Stacktape-managed resources because it handles IAM permissions and documented connection variables. For VPC-only resources such as relational databases and Redis, also set `serverLambda.joinDefaultVpc: true`. Use explicit `environment` entries for values that are not resource connections. For sensitive values, reference secrets through the [secrets](/configuration/secrets) and [directives](/configuration/directives) flow instead of hard-coding credentials in config.
+Use `environment` for app settings, feature flags, external URLs, [`$Secret()`](/configuration/secrets), and [resource parameters](/configuration/referenceable-parameters) such as `mainDatabase.host`. Create secrets in **Configuration → Secrets → New secret** (or [`stacktape secret set`](/cli/secret-set)). Prefer `connectTo` for Stacktape resources so permissions stay in sync.
 
 ## Logging
 
-The Next.js server Lambda supports Lambda logging configuration through `serverLambda.logging`, and logs are sent to CloudWatch. For Stacktape log viewing, use [`stacktape logs`](/cli/logs) or the [Stacktape Console](/stacktape-console/console-overview); the lower-level Lambda logging options are documented in the API reference.
+View logs in the Console on the resource's **Logs** tab (or **Observability → Logs**), or run [`stacktape logs`](/cli/logs).
 
-Most teams should keep logging enabled for deployed Next.js apps because SSR errors, initialization failures, and runtime exceptions need CloudWatch logs for diagnosis. Tune logging only when retention, cost, or compliance requirements justify changing the default behavior exposed by the Lambda logging configuration.
+Configure retention, forwarding, or disabling under `serverLambda.logging`. Default retention is `180` days for the server and image Lambdas and `3` days for revalidation and warmer Lambdas; setting `serverLambda.logging.retentionDays` overrides all of them.
 
 ## FAQ
 
 ### What does Stacktape create for a Next.js app, and does it support ISR?
 
-A Stacktape Next.js resource builds the app, serves SSR through Lambda, uploads static assets to S3, and delivers traffic through CloudFront. It also handles image optimization, middleware, and ISR out of the box — provisioning a revalidation queue, revalidation function, revalidation table, and revalidation insert function. See the [resources overview](/configuration/resources) for how Stacktape resources map to AWS.
-
-### Where should `appDirectory` point?
-
-`appDirectory` should point to the directory containing `next.config.js`. In a monorepo, that usually means the Next.js workspace rather than the repository root. The basic example on this page uses `./apps/web` to make that monorepo shape explicit.
-
-### Can I protect a Next.js app with AWS WAF?
-
-Yes. Set `useFirewall` to the name of a [web application firewall](/resources/security/web-application-firewall) resource whose `scope` is `cdn`. This protects the CDN path for the Next.js app; it is separate from load-balancer firewall attachment paths used by compute resources.
+`nextjs-web` builds with OpenNext and deploys a server Lambda (or Lambda@Edge), an image optimization Lambda, an S3 bucket for static assets and ISR cache, a CloudFront CDN, and ISR revalidation resources (SQS FIFO queue, DynamoDB tag table, revalidation Lambda, and tag-seeding Lambda). Track spend under **Costs → AWS spend** (see [cost dashboards](/managing-costs/dashboards)).
 
 ### Why can't my Next.js app reach its database or Redis?
 
-The SSR Lambda is not in your VPC by default, so it cannot reach VPC-only resources such as relational databases and Redis. When you `connectTo` one of these, also set `serverLambda.joinDefaultVpc: true`. Note that joining the VPC removes the function's direct internet access, though S3 and DynamoDB stay reachable through auto-created VPC endpoints. DynamoDB and other non-VPC resources work without this flag.
+The SSR Lambda runs outside the VPC by default, so it cannot reach [Redis](/resources/databases/redis) or databases in `vpc` / `scoping-workloads-in-vpc` mode. Add `serverLambda.joinDefaultVpc: true` alongside `connectTo`, and enable `stackConfig.nat` if SSR also calls external APIs (`joinDefaultVpc` cannot be combined with `useEdgeLambda: true`).
 
 ### Should I use edge Lambda for Next.js SSR?
 
-Use `useEdgeLambda` when lower worldwide latency is worth slower deploys and the app does not need response streaming or warm server instances. Keep normal regional SSR for most apps until latency data justifies edge execution. Edge Lambda is an advanced tradeoff, not the default path.
-
-### How does response streaming help Next.js SSR?
-
-`streamingEnabled` streams SSR responses for faster Time to First Byte and raises the documented response-size support to `20 MB` instead of the default `6 MB`. The feature is not compatible with `useEdgeLambda: true`. Use streaming for large or progressively rendered SSR responses, and skip it for small pages that already respond quickly.
-
-### How much does hosting Next.js on Lambda and CloudFront cost?
-
-AWS bills the underlying services separately: Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront data transfer and requests for CDN traffic. The provided Stacktape source does not include concrete Next.js pricing, so this page avoids quoting list prices. Use [cost dashboards](/managing-costs/dashboards) after deployment to inspect real spend by stack.
+Only when global latency data justifies slower deploys and giving up `streamingEnabled`, `warmServerInstances`, `serverLambda.joinDefaultVpc`, and `serverLambda.reservedConcurrency`. Most apps should use regional SSR.
 
 ### When should I use static hosting instead of Next.js?
 
-Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, middleware, ISR, or Next.js image optimization at runtime. Use the Next.js resource when runtime Next.js behavior is part of the product. Static hosting is simpler and usually has fewer moving parts.
-
-## Request routing and security
-
-- **The functions only answer the CDN** — CloudFront sends a secret header that the server and image functions check,
-  so requests sent straight to their function URLs get `403`. The secret is generated per stack at the first
-  deployment; nothing needs to be configured.
-- **Streaming** — with `streamingEnabled`, the server function URL streams responses.
-- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
-  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
-  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
-- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version of the regional server function
-  (default `nodejs24.x`), and `serverLambda.reservedConcurrency` caps how many requests it handles at once.
+Use [static hosting](/resources/frontend/static-hosting) when your site exports static files (`output: 'export'`) and needs no SSR, middleware, ISR, or image optimization.
 
 ## API Reference
 
@@ -366,7 +362,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `fileOptions` | no | `Array<DirectoryUploadFilter>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
-| `releaseCommand` | no | `ReleaseCommand \| option-2` | - |
+| `releaseCommand` | no | `ReleaseCommand \| string` | - |
 | `serverLambda` | no | `NextjsServerLambdaProperties` | - |
 | `streamingEnabled` | no | `boolean` | `false` |
 | `useEdgeLambda` | no | `boolean` | `false` |

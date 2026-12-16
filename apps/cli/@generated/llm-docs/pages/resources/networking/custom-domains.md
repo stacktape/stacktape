@@ -1,45 +1,40 @@
 # Custom Domains
 
-Use a custom domain such as `api.example.com` to serve a resource at your own address. With DNS in Route 53, Stacktape can create the record for you. You can also [keep DNS at your current provider](#external-dns).
+Serve your Stacktape resources at your own hostnames (such as `api.example.com` or `app.example.com`). Move DNS to Route 53 so Stacktape creates DNS records and manages certificates automatically, or [keep DNS at your current provider](#external-dns).
+
 
 ## When to use
 
-Custom domains are essential for any production-facing resource. Use them when you need:
-
-- **Branded URLs** — serve your API at `api.yourcompany.com` instead of a random AWS-generated hostname
-- **Stable endpoint names** — clients call your chosen DNS name instead of an AWS-generated hostname
-- **Multi-stage routing** — use subdomains to separate stages: `api.example.com` for production, `api-staging.example.com` for staging
-- **Shared root domain** — route `app.example.com` to your frontend and `api.example.com` to your API, both under one root domain
+- **Production and customer-facing stages**: branded URLs (`api.yourcompany.com`) instead of generated hostnames.
+- **Per-stage subdomains**: separate stages under one root domain (`api.example.com`, `api-staging.example.com`).
+- **Shared root domain**: serve `app.example.com` and `api.example.com` from one Route 53 hosted zone.
 
 ## When NOT to use
 
-- **Development and testing stages** — auto-generated AWS URLs work fine for stages only your team uses. Adding custom domains to throwaway stages adds setup overhead without benefit.
-- **Internal-only services** — [private services](/resources/compute/private-service) reachable only within your stack or VPC don't need public custom domains. Use service discovery instead.
-- **Rapid prototyping** — if you haven't registered a domain yet, start without custom domains. Add them later without rebuilding your stack.
+- **Throwaway or early dev stages**: the generated [`stacktape-app.com` address](#addresses-under-stacktape-appcom) works immediately with no DNS setup.
+- **Internal-only services**: [private services](/resources/compute/private-service) use ECS Service Connect by default, or an internal load balancer.
 
 ## Supported resources
 
-Custom domains attach directly to five networking resources Stacktape exposes:
+| Resource | Config property | Typical use case |
+|----------|-----------------|-----------------|
+| [HTTP API Gateway](/resources/networking/http-api-gateway) | `customDomains` | `api.example.com` for Lambda APIs |
+| [WebSocket API Gateway](/resources/networking/websocket-api-gateway) | `customDomains` | `realtime.example.com` for real-time APIs |
+| [Application Load Balancer](/resources/networking/application-load-balancer) | `customDomains` | `app.example.com` for container workloads |
+| [Network Load Balancer](/resources/networking/network-load-balancer) | `customDomains` | TCP/TLS services at a custom domain |
+| [CDN](/resources/networking/cdn) | `cdn.customDomains` | `cdn.example.com`, buckets, and Lambda URLs |
+| [AppSync API](/resources/networking/appsync-api) | `customDomain` | Branded GraphQL endpoint (`us-east-1` cert) |
+| [User Auth Pool](/resources/security/user-auth-pool) | `customDomain` | Branded Cognito hosted UI (`us-east-1` cert) |
 
-| Resource | Typical use case |
-|----------|-----------------|
-| [HTTP API Gateway](/resources/networking/http-api-gateway) | `api.example.com` for Lambda-backed APIs |
-| [WebSocket API Gateway](/resources/networking/websocket-api-gateway) | `realtime.example.com` for Lambda-backed real-time APIs |
-| [Application Load Balancer](/resources/networking/application-load-balancer) | `app.example.com` for container workloads |
-| [Network Load Balancer](/resources/networking/network-load-balancer) | TCP/TLS services at a custom domain |
-| [CDN](/resources/networking/cdn) | `cdn.example.com` for cached content delivery |
+Each entry uses `DomainConfiguration`: `domainName` (required), `customCertificateArn` (optional), and `disableDnsRecordCreation` (optional, default `false`). For [web services](/resources/compute/web-service), [hosting buckets](/resources/frontend/static-hosting), and SSR frontends, attach custom domains on their underlying load balancer or CDN config.
 
-A [CDN](/resources/networking/cdn) can target a [bucket](/resources/storage/s3-bucket), [Application Load Balancer](/resources/networking/application-load-balancer), [HTTP API Gateway](/resources/networking/http-api-gateway), or [Lambda function](/resources/compute/lambda-function), which is how you can put a custom domain in front of those origins. For [web services](/resources/compute/web-service), [hosting buckets](/resources/frontend/static-hosting), and SSR frontends, see each resource's page for how custom domains are configured through the underlying networking layer.
-
-Each entry in a resource's `customDomains` array is a `DomainConfiguration` object with three fields: `domainName` (required), `customCertificateArn` (optional), and `disableDnsRecordCreation` (optional, defaults to `false`). The structure is identical across every resource type that accepts custom domains.
-
-An API Gateway custom domain cannot contain both WebSocket and HTTP/REST API mappings. Use different hostnames, such as `api.example.com` and `realtime.example.com`; Stacktape rejects duplicate attachment before deployment.
+An API Gateway custom domain can't mix HTTP and WebSocket mappings. Use separate hostnames (such as `api.example.com` and `realtime.example.com`); Stacktape rejects duplicate attachment before deploy.
 
 ## Addresses under stacktape-app.com
 
-With the [Stacktape Console](/getting-started/open-source-cli) connected, a resource without its own domain gets an address under `stacktape-app.com`, such as `web-myshop-production.stacktape-app.com`. When another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that had these addresses before keep their longer ones, which end with a hash.
+A resource without its own domain gets an address such as `web-myshop-production.stacktape-app.com`. If another stack already has that name, Stacktape adds a hyphen and four random characters. Stacks that already had an address keep it (these are longer and end with a hash).
 
-To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. You don't need a domain, a hosted zone or a certificate:
+To choose the address yourself, put a `stacktape-app.com` name in `customDomains`. It needs no domain, hosted zone or certificate:
 
 
 Example (TypeScript):
@@ -52,25 +47,43 @@ export default defineConfig(({ stage }) => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
 
 
-- A name belongs to one stack, first come, first served. The deploy stops if someone else has it, and names your own stack when that stack is in your organization. A config deployed to several stages needs a name per stage, as in the example.
-- A name is 3 to 40 lowercase letters, digits and hyphens, with nothing before it such as `api.`. Names of well-known brands and of infrastructure, such as `www` or `login`, are refused.
-- Use one per resource and one per CDN. It can't share a `customDomains` list with your own domains, and it doesn't take `customCertificateArn` or `disableDnsRecordCreation`.
-- It works on web services, load balancers, HTTP APIs, CDNs, hosting buckets and the web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
-- When you remove the name or delete the stack, your organization can take it back for 30 days. After that, anyone can.
+- **One stack per name:** first come, first served. If a name is taken, the deploy stops, and says which stack has it when that stack is in your organization. Give each stage its own name, as in the example.
+- **Allowed names:** 3 to 40 lowercase letters, digits and hyphens, with nothing before the name (such as `api.`). Well-known brands and infrastructure names (such as `www` or `login`) are refused.
+- **One per resource and one per CDN:** it can't share `customDomains` with your own domains, or use `customCertificateArn` or `disableDnsRecordCreation`.
+- **Where it works:** web services, load balancers, HTTP APIs, CDNs, hosting buckets and web framework resources. WebSocket APIs, AppSync APIs, user pools and Convex need your own domain.
+- **After you remove it or delete the stack:** the name is kept for your organization for 30 days.
 
 ## Prerequisites
 
-For Stacktape-managed DNS, point your registrar's nameservers at a public Route 53 hosted zone in your AWS account. The zone for `example.com` holds records for names such as `api.example.com` and `app.example.com`. If the domain is already in use, follow the [AWS migration steps](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/migrate-dns-domain-in-use.html) before changing nameservers.
+For Stacktape-managed DNS, point your domain's nameservers at a Route 53 hosted zone in your AWS account. One hosted zone for `example.com` covers all subdomains (`api.example.com`, `app.example.com`).
 
-Use [`stacktape domain add --region eu-west-1`](/cli/domain-add) to set up the zone and request its certificates. Replace `eu-west-1` with the region you deploy to. Enter the domain when prompted. Once the nameservers point at Route 53, run the command again to finish setup. If you started in the Console, run the command after the DNS change so the CLI can find the domain during deployment. The command requests a certificate in your deploy region and one in `us-east-1`, which anything behind CloudFront needs. Repeat the setup for each deployment region and wait for the certificates you need to show **Issued** in ACM. Without an issued certificate, the deploy stops with an error.
+### In the Console
 
-The Console requests certificates for the domain and a wildcard one level below it. For example, `*.example.com` covers `app.example.com`. Check the names on the certificate you use. For `api.dev.example.com`, enter that full name in `stacktape domain add` to set up a matching certificate. The CLI still uses the `example.com` zone.
+1. Open **Configuration → Domains** in the Console and click **Add domain**.
+2. Choose **Move DNS to Route 53**, enter your root domain (`example.com`), and click **Add domain**. Stacktape creates the Route 53 hosted zone.
+3. Open the domain row and follow its setup steps:
+   - **Review DNS records**: if the domain is already live, import or copy your existing website and email records before switching nameservers.
+   - **Change the nameservers**: update your registrar to the four Route 53 nameservers shown, then click **Check now**.
+   - **HTTPS certificates**: click **Request certificates**. Stacktape requests free ACM certificates covering `example.com` and `*.example.com` in your AWS account's preferred region and in `us-east-1` (required for CloudFront), and adds their DNS validation records automatically.
+4. Wait until the domain status shows **Ready** (certificates issued in ACM). Once ready, deploy and Stacktape discovers the Route 53 zone and certificates automatically.
+
+
+### Using the CLI
+
+Run [`stacktape domain add --region <region>`](/cli/domain-add) if you prefer the terminal, or whenever you:
+
+- deploy to a region other than your connected AWS account's preferred region, or
+- need a multi-level subdomain (such as `api.dev.example.com`) that a single-level `*.example.com` wildcard doesn't cover.
+
+Enter the hostname when prompted, update nameservers if creating a new zone, and run the command again once nameservers point to Route 53. Wait until ACM shows **Issued** before deploying.
 
 ## Basic example
 
@@ -85,19 +98,19 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
 
 
-After setup, a deploy with just `domainName` uses the matching certificate and creates the DNS record in Route 53.
-
-The `domainName` value should not include a protocol prefix (`https://`). Use the bare domain: `api.example.com`, not `https://api.example.com`.
+Pass the bare hostname (`api.example.com`) without `https://`. Stacktape attaches the matching issued certificate and creates the Route 53 alias record on deploy.
 
 ## TLS certificates
 
-Stacktape can request free public certificates from AWS Certificate Manager (ACM) during managed DNS setup. Use `customCertificateArn` if you keep DNS at another provider or need to use an existing certificate, for example one issued by a certificate authority your organization requires.
+With Route 53 DNS, Stacktape requests free AWS Certificate Manager (ACM) certificates automatically. Set `customCertificateArn` when using external DNS or an existing ACM certificate:
 
 
 Example (TypeScript):
@@ -115,27 +128,31 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
 
 
-The certificate must be in ACM in your AWS account and cover the hostname in `domainName`. For CloudFront, AppSync custom domains and Cognito user-pool custom domains, use `us-east-1`. For a regional API Gateway or load balancer, use the resource's region.
+The certificate must be in ACM in your AWS account and match `domainName`:
+
+- **`us-east-1`**: required for CloudFront CDNs, AppSync custom domains, and Cognito user pools.
+- **Stack's deploy region**: required for regional API Gateways and Load Balancers.
 
 ## External DNS
 
-Keep DNS at your current provider if you want to keep editing records there or keep using features such as Cloudflare's proxy and firewall. With both `customCertificateArn` and `disableDnsRecordCreation: true`, Stacktape skips its managed hosted-zone lookup for this hostname.
+Keep DNS at your current provider (such as Cloudflare) by setting both `customCertificateArn` and `disableDnsRecordCreation: true`. Stacktape then skips its Route 53 hosted-zone lookup for that hostname.
 
-1. Request a public certificate in ACM in the [region your resource needs](#tls-certificates). Include each hostname you'll use. A certificate for `example.com` alone cannot serve `app.example.com`.
-2. Add the validation CNAME records ACM gives you at your DNS provider. Wait for ACM to show **Issued**.
-3. Set `customCertificateArn` to the certificate ARN, set `disableDnsRecordCreation: true`, and deploy.
-4. At your DNS provider, point a CNAME for `app.example.com` to the AWS target hostname. Use the AWS hostname even if the application URL already shows your custom name.
-   - **Load balancer**. Find **DNS name** in EC2 → Load Balancers.
-   - **Regional API Gateway**. Find **Regional domain name** in API Gateway → Custom domain names.
-   - **CDN**. Use the CloudFront distribution's domain name.
-
-For the bare `example.com`, use an alias or CNAME flattening if your DNS provider supports it for that target. A standard CNAME only works below the root.
+1. Request a public certificate in ACM in the [region your resource requires](#tls-certificates) covering every hostname you'll serve (a certificate for `example.com` alone doesn't cover `app.example.com`).
+2. Add ACM's validation CNAME records at your DNS provider and wait for status **Issued**.
+3. Add `customCertificateArn` and `disableDnsRecordCreation: true` in your config and deploy.
+4. At your DNS provider, create a CNAME pointing `app.example.com` at the AWS target hostname (for apex `example.com`, use alias or CNAME flattening if supported):
+   - **Load balancer**: **DNS name** in EC2 → Load Balancers.
+   - **Regional API Gateway**: **Regional domain name** in API Gateway → Custom domain names.
+   - **CDN**: CloudFront distribution domain name.
+   - **AppSync / Cognito**: domain target shown in AppSync, or the alias target in Cognito (Cognito also requires an A record on the parent domain before deploy; see [AWS Cognito docs](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html)).
 
 
 Example (TypeScript):
@@ -154,17 +171,17 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAlb }
+    resources: {
+      myAlb
+    }
   };
 });
 ```
 
 
-For Cognito, [check the parent domain's A record](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html) before deploying and use the alias target Cognito displays. For AppSync, use the domain target shown in AppSync.
-
 ## Multiple domains
 
-You can attach multiple custom domains to a single resource by adding entries to the `customDomains` array. This is useful for serving the same backend under different brands or domain names.
+Attach multiple hostnames to one resource in `customDomains`. You can mix Route 53 and external DNS entries on the same resource:
 
 
 Example (TypeScript):
@@ -185,15 +202,15 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myApi }
+    resources: {
+      myApi
+    }
   };
 });
 ```
 
 
-Each array entry can include its own `domainName`, `customCertificateArn`, and `disableDnsRecordCreation` values. You can mix auto-managed DNS with external DNS, and auto-provisioned certificates with custom certificates, within the same resource.
-
-Each root domain whose DNS Stacktape manages needs one Route 53 hosted zone. The zone for `example.com` also serves `api.example.com` and `app.example.com`.
+Each distinct root domain managed by Stacktape needs its own Route 53 hosted zone.
 
 ## API Reference
 
@@ -211,30 +228,18 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## FAQ
 
-### Which Stacktape resources support custom domains?
-
-Custom domains attach directly to [HTTP API Gateways](/resources/networking/http-api-gateway), [WebSocket API Gateways](/resources/networking/websocket-api-gateway), [Application Load Balancers](/resources/networking/application-load-balancer), [Network Load Balancers](/resources/networking/network-load-balancer), and [CDNs](/resources/networking/cdn), using the same `DomainConfiguration` structure. [AppSync APIs](/resources/networking/appsync-api) and [Cognito user pools](/resources/security/user-auth-pool) use one `customDomain` entry. To put a custom domain in front of a [bucket](/resources/storage/s3-bucket) or [Lambda function](/resources/compute/lambda-function), front it with a [CDN](/resources/networking/cdn) and attach the domain there.
-
 ### Can I use a domain registered outside AWS?
 
-Yes. Most registrars let you change the nameservers while keeping the registration there. If your registrar requires you to use its DNS, you can follow the [external DNS setup](#external-dns) or transfer the registration to a registrar that lets you change nameservers.
-
-### Does Stacktape handle TLS certificate renewal?
-
-ACM can renew eligible DNS-validated certificates while they're in use, including certificates you requested yourself. Leave the validation CNAME records in place. Renew imported certificates yourself. See [ACM renewal rules](https://docs.aws.amazon.com/acm/latest/userguide/dns-renewal-validation.html).
-
-### How much do custom domains cost on AWS?
-
-Route53 hosted zones have a small monthly cost per zone, plus a per-query fee for DNS resolution. ACM certificates provisioned by Stacktape are free. Since one hosted zone covers all subdomains of a root domain, your zone count is driven by the number of distinct root domains, not the number of subdomains. See [AWS Route53 pricing](https://aws.amazon.com/route53/pricing/) for current rates.
-
-### How long does it take for a custom domain to start working?
-
-DNS answers can stay cached after you change records or nameservers. Keep your old DNS service running while you switch to Route 53. Check the nameservers and wait for ACM to show **Issued** before deploying.
+Yes. Keep the registration at your registrar and either point its nameservers to Route 53 (in **Configuration → Domains**) or follow the [external DNS steps](#external-dns).
 
 ### Can I use Cloudflare with Stacktape custom domains?
 
-Yes. You can [keep DNS at Cloudflare](#external-dns) and add the records yourself. If you bought the domain through [Cloudflare Registrar](https://developers.cloudflare.com/registrar/faq/#can-i-use-my-own-third-party-nameservers), keep DNS there or transfer the registration before moving DNS to Route 53. If you use Cloudflare only for DNS, check whether your registrar lets you change nameservers.
+Yes. Keep DNS at Cloudflare using the [external DNS setup](#external-dns). Domains bought through [Cloudflare Registrar](https://developers.cloudflare.com/registrar/faq/#can-i-use-my-own-third-party-nameservers) don't allow custom nameservers, so keep DNS there or transfer the registration before moving to Route 53.
 
-### Can I route one domain to multiple backends?
+### Do TLS certificates renew automatically?
 
-For path-based routing under one domain, attach the custom domain to an [Application Load Balancer](/resources/networking/application-load-balancer) or [HTTP API Gateway](/resources/networking/http-api-gateway) and route requests to different backends using their routing integrations. See [HTTP triggers](/resources/triggers/http-triggers) for the available matching options.
+Yes. ACM renews DNS-validated certificates automatically while they are in use, as long as the validation CNAME records stay in place ([ACM renewal rules](https://docs.aws.amazon.com/acm/latest/userguide/dns-renewal-validation.html)). Imported certificates must be renewed manually.
+
+### How much do custom domains cost on AWS?
+
+ACM certificates are free. Route 53 charges ~$0.50/month per hosted zone plus per-query fees ([Route 53 pricing](https://aws.amazon.com/route53/pricing/)), and one hosted zone covers all subdomains under that root domain.

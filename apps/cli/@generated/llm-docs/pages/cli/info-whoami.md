@@ -1,6 +1,6 @@
 # whoami
 
-The `stacktape whoami` command shows the current user, organization, connected AWS accounts, and accessible projects for your configured API key. Use it to verify your authentication is set up correctly and confirm which organization and projects you can access.
+Displays the signed-in user, active organization, connected AWS accounts, and accessible projects for your current CLI session or `STACKTAPE_API_KEY`.
 
 ## Usage
 
@@ -8,31 +8,23 @@ The `stacktape whoami` command shows the current user, organization, connected A
 stacktape whoami
 ```
 
-This command requires a valid API key. If you haven't logged in yet, run [`stacktape login`](/cli/login) first.
-
 The output includes:
 
-- **User** — your name, email, and user ID.
-- **Organization** — the organization tied to your API key, including your displayed role, such as Owner, Admin, Developer, or Viewer.
-- **Connected AWS accounts** — each account's name, AWS account ID, and connection state.
-- **Projects** — all projects you can access in the current organization.
-- **Permissions** — the result can include project-scoped API key metadata, including `isProjectScoped` and `permissions`, when the API returns those fields.
+- **User:** your name, email, and user ID.
+- **Organization:** active organization and your role (`Owner`, `Admin`, `Developer`, or `Viewer`).
+- **Connected AWS accounts:** account name, AWS account ID, and connection state.
+- **Accessible projects:** projects you can access in the active organization.
+- **Permissions:** project-scoped API key metadata (`isProjectScoped` and `permissions`) when present.
 
 ## Examples
 
-Verify your identity and check which organization you're operating in.
-
-```bash
-stacktape whoami
-```
-
-Get machine-readable JSON output (one JSON object per line) for scripting or CI pipelines.
+Get machine-readable JSONL output for scripts or CI:
 
 ```bash
 stacktape whoami --json
 ```
 
-Enable debug-level logging to troubleshoot API key issues.
+Enable debug logging to troubleshoot API key issues:
 
 ```bash
 stacktape whoami --debug
@@ -52,6 +44,6 @@ stacktape whoami --debug
 
 ## Related commands
 
-- [`login`](/cli/login) — configure your Stacktape API key.
-- [`org list`](/cli/org-list) — list all organizations you can access.
-- [`project list`](/cli/project-list) — list all projects and their deployed stages in your organization.
+- [`login`](/cli/login): sign in to the Stacktape Console or store an API key.
+- [`org list`](/cli/org-list): list all organizations your user can access.
+- [`project list`](/cli/project-list): list projects and deployed stages in the active organization.

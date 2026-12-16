@@ -1,0 +1,111 @@
+---
+import { PAGE_TABS } from './kit/console/navigation';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * A stage right after its first deploy, as the Console's stage Overview shows it: the "dev is live" card with the
+ * command to try the endpoint and the link to the code's logs (`StageDetails/Overview/FirstDeployLive.tsx`), and the
+ * stage's resources with their state (`StageResourceTable.tsx`; a web service with healthy targets is "Serving",
+ * `resource-verdict.ts`; a database "Available", `live-state-text.ts`). The tabs are the stage's own
+ * (`ProjectOverview/StageDetailsHeader.tsx`).
+ */
+type Props = {
+  project?: string;
+  stage?: string;
+};
+
+const { project = 'acme-shop', stage = 'dev' } = Astro.props;
+const url = 'https://a1b2c3d4e5.execute-api.eu-west-1.amazonaws.com';
+---
+
+<Figure
+  label={`The Console's Overview of the ${stage} stage after its first deploy: ${stage} is live, with a curl command to try the api endpoint and a link to api's logs. The resources list shows the api web service serving and the mainDb database available.`}
+>
+  <ConsoleWindow crumbs={[project, stage]} tabs={PAGE_TABS.stage} tab="Overview">
+    <div class="stage-live__page">
+      <Sheet tone="on">
+        <div class="stage-live__card">
+          <p class="stage-live__title"><i aria-hidden="true"></i><b>{stage} is live</b></p>
+          <p>First deploy succeeded 2 minutes ago.</p>
+          <p>Try api from your terminal:</p>
+          <code>curl {url}/</code>
+          <p>See each request it handles in <u>api's logs</u>.</p>
+        </div>
+      </Sheet>
+      <Sheet title="Resources">
+        <Rows
+          head={['Resource', 'Status']}
+          rows={[
+            { name: 'api', mono: true, icon: 'web-service', detail: 'Web service', status: { tone: 'ok', text: 'Serving' } },
+            {
+              name: 'mainDb',
+              mono: true,
+              icon: 'relational-database',
+              detail: 'Postgres',
+              status: { tone: 'ok', text: 'Available' }
+            }
+          ]}
+        />
+      </Sheet>
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.stage-live__page {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+.stage-live__card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  color: var(--ig-quiet);
+}
+
+.stage-live__card p {
+  margin: 0;
+}
+
+.stage-live__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stage-live__title i {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  /* A status dot: one of the few round things. */
+  border-radius: 50% !important;
+  background: var(--stp-status-success);
+}
+
+.stage-live__title b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.stage-live__card code {
+  margin-block: 0.125rem 0.25rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-inset);
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.stage-live__card u {
+  color: var(--ig-soft);
+  text-underline-offset: 2px;
+}
+</style>

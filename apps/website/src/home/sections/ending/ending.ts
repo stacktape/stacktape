@@ -47,7 +47,7 @@ type Question = { q: string; a: string; link?: { label: string; href: string } }
  *
  * Sources (docs paths are under apps/docs/content):
  * - Cost: apps/website/src/pages/pricing.astro, docs/stacktape-console/billing-and-subscription.mdx.
- * - AWS knowledge: docs/getting-started/deploy-your-first-stage.mdx, docs/cli/init.mdx.
+ * - AWS knowledge: docs/getting-started/quickstart.mdx, docs/cli/init.mdx.
  * - Resources: packages/config/src/shared.ts, docs/configuration/resources.mdx,
  *   docs/configuration/overrides-and-escape-hatches.mdx.
  * - PaaS comparison: docs/ci-cd-and-gitops/gitops-with-console.mdx, docs/stacktape-console/billing-and-subscription.mdx.

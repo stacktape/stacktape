@@ -335,7 +335,7 @@ export interface BucketCorsRule {
    */
   allowedHeaders?: string[];
   /**
-   * #### Allowed HTTP methods.
+   * #### S3 accepts `GET`, `POST`, `PUT`, `DELETE` and `HEAD`. It rejects `PATCH` and `*`.
    */
   allowedMethods?: ('GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | '*')[];
   /**

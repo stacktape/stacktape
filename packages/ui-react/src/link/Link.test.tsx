@@ -26,3 +26,7 @@ test('framework-owned links can reuse exactly the same classes', () => {
     'stp-ui-link stp-ui-link--primary stp-ui-link--underline-always docs-link'
   );
 });
+
+test('a link in running text keeps its own dotted line', () => {
+  expect(linkClassName({ tone: 'text' })).toBe('stp-ui-link stp-ui-link--text');
+});

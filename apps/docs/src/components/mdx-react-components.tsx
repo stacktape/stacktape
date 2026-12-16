@@ -1,23 +1,9 @@
 import { CliCommandsApiReference } from '@/components/Mdx/CliCommandsApiReference';
 import { ConsoleScreenshot } from '@/components/Mdx/ConsoleScreenshot';
-import { FlowDiagram, ProjectStructure } from '@/components/Mdx/DecisionTree';
+import { ProjectStructure } from '@/components/Mdx/ProjectStructure';
 import { FeatureComparisonTable } from '@/components/Mdx/FeatureComparisonTable';
 import { ErrorCallout, Info, Tip, Warning } from '@/components/Mdx/Highlighter';
 import { MdxImage } from '@/components/Mdx/Image';
-import {
-  ButtonRow,
-  CTAButton,
-  CTASection,
-  FeatureGrid,
-  LandingCover,
-  LandingHero,
-  OpenSourceBanner,
-  PricingColumns,
-  Step,
-  Steps,
-  Testimonials
-} from '@/components/Mdx/Landing';
-import { PreviousNext } from '@/components/Mdx/PreviousNext';
 import { ReferenceableParams } from '@/components/Mdx/ReferenceableParams';
 import { Table } from '@/components/Mdx/Table';
 import { Tab } from '@/components/Mdx/Tabs';
@@ -37,7 +23,6 @@ import { Tab } from '@/components/Mdx/Tabs';
 const reactMdxComponents = {
   table: Table,
   img: MdxImage,
-  PreviousNext,
   ReferenceableParams,
   CliCommandsApiReference,
   ConsoleScreenshot,
@@ -46,20 +31,8 @@ const reactMdxComponents = {
   Error: ErrorCallout,
   Tip,
   ProjectStructure,
-  FlowDiagram,
   FeatureComparisonTable,
-  Tab,
-  LandingHero,
-  LandingCover,
-  CTAButton,
-  ButtonRow,
-  FeatureGrid,
-  Steps,
-  Step,
-  CTASection,
-  OpenSourceBanner,
-  Testimonials,
-  PricingColumns
+  Tab
 };
 
 export default reactMdxComponents;

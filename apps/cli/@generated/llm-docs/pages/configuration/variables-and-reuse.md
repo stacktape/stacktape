@@ -1,18 +1,14 @@
 # Variables and Reuse
 
-Stacktape supports both [TypeScript and YAML configuration](/configuration/configuration-files). TypeScript gives you full language-level tools for eliminating duplication: constants, functions, imports, and conditional logic. For YAML configurations, the `variables` property provides named reusable values referenced with `$Var().variableName`. Neither format requires an external templating engine.
-
-## Why reuse matters
-
-Duplicated values — ports, instance sizes, domain prefixes, environment variables — create drift risk. When you change a value in one place but forget another, your staging stage diverges from production in ways that are hard to debug. Centralizing shared values makes the config a single source of truth and reduces the surface area for mistakes.
+In [TypeScript configs](/configuration/configuration-files), reuse values with plain TypeScript: constants, helper functions, imports, and conditionals. In YAML configs, define named values under `variables` and reference them with `$Var().variableName`. Neither format needs a separate templating language.
 
 ## TypeScript-native reuse
 
-The [`defineConfig`](/configuration/configuration-files) callback returns your configuration as plain TypeScript. You can use any language feature — constants, conditionals, loops, imports, spread operators — to reduce duplication and add stage-aware logic.
+Because [`defineConfig`](/configuration/configuration-files) is a regular TypeScript function, you can use constants, conditionals, loops, imports, and object spread directly.
 
 ### Shared constants
 
-Extract repeated values into `const` declarations. The TypeScript compiler ensures type safety, and your editor provides autocomplete. Both Lambda functions below use the same `timeout` and `APP_PORT` values — extracting these into `const timeout = 30` and `const appPort = '3000'` at the top of the callback means each value is updated in one place.
+Extract repeated values into `const` declarations at the top of the callback so each value changes in one place:
 
 
 Example (TypeScript):
@@ -25,52 +21,61 @@ import {
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const timeout = 30;
+  const environment = { APP_PORT: '3000' };
+
   const listUsers = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/list-users.ts' }),
-    timeout: 30,
-    environment: { APP_PORT: '3000' }
+    timeout,
+    environment
   });
 
   const createUser = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/create-user.ts' }),
-    timeout: 30,
-    environment: { APP_PORT: '3000' }
+    timeout,
+    environment
   });
 
   const gateway = new HttpApiGateway({});
 
-  return { resources: { listUsers, createUser, gateway } };
+  return {
+    resources: {
+      listUsers,
+      createUser,
+      gateway
+    }
+  };
 });
 ```
 
 
-When you spot duplicated values like these, extract them into `const` declarations at the top of the callback. This applies to any repeated value: memory sizes, environment variable blocks, domain prefixes, or timeout durations.
+### Different values in production
 
-### Stage-based conditional logic
-
-The `stage` parameter from `defineConfig` lets you branch configuration per [stage](/configuration/stages-and-environments) without external tooling or environment-variable hacks. Destructure `stage` from the callback parameter and use it in conditional expressions — for example, `memory: stage === 'production' ? 2048 : 512` gives production more RAM while other stages use a smaller allocation.
+The `defineConfig` callback receives `isProd` and `stage`, so a value can differ per [stage](/configuration/stages-and-environments). Use the same pattern for instance counts, backup retention, or conditional resources.
 
 
 Example (TypeScript):
 
 ```typescript
 import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
+export default defineConfig(({ isProd }) => {
   const api = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' }),
-    memory: 2048
+    memory: isProd ? 2048 : 512
   });
 
-  return { resources: { api } };
+  return {
+    resources: {
+      api
+    }
+  };
 });
 ```
 
 
-Use the same conditional pattern for any stage-dependent setting — backup retention, instance counts, alarm thresholds, or whether to provision optional resources at all.
-
 ### Helper functions
 
-When multiple resources share the same shape, extract a factory function. This is especially useful for [Lambda functions](/resources/compute/lambda-function) with repeated packaging and event configuration. Define the factory inside `defineConfig` and call it for each endpoint.
+When several resources share the same setup, such as [Lambda functions](/resources/compute/lambda-function) with the same memory, timeout, and HTTP API gateway wiring, extract a factory function inside `defineConfig`:
 
 
 Example (TypeScript):
@@ -84,6 +89,8 @@ import {
   JsBundleLambdaPackaging
 } from 'stacktape';
 export default defineConfig(() => {
+  const gateway = new HttpApiGateway({});
+
   const createApiFunction = (
     entryfile: string,
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
@@ -93,23 +100,26 @@ export default defineConfig(() => {
       packaging: new JsBundleLambdaPackaging({ entryfilePath: entryfile }),
       memory: 512,
       timeout: 30,
-      events: [new HttpApiIntegration({ httpApiGatewayName: 'gateway', method, path })]
+      events: [new HttpApiIntegration({ httpApiGatewayName: gateway, method, path })]
     });
 
   const listUsers = createApiFunction('./src/list-users.ts', 'GET', '/users');
   const createUser = createApiFunction('./src/create-user.ts', 'POST', '/users');
-  const gateway = new HttpApiGateway({});
 
-  return { resources: { listUsers, createUser, gateway } };
+  return {
+    resources: {
+      listUsers,
+      createUser,
+      gateway
+    }
+  };
 });
 ```
 
 
-The `memory` property sets the MB of RAM allocated to each Lambda function (512 MB here), and `timeout` sets the maximum execution time in seconds (30 s). Both Lambda functions share these values and the gateway integration shape — you define them once.
-
 ### Shared modules across projects
 
-For organizations with multiple Stacktape projects that share conventions (tagging, naming, scaling defaults), create a shared TypeScript module — either a local file or a published package:
+Export shared tags, timeouts, or scaling defaults from a shared TypeScript file or internal npm package and import them into each project's `stacktape.ts`:
 
 ```typescript
 // shared/defaults.ts
@@ -118,44 +128,15 @@ export const defaultTimeout = 30;
 export const defaultMemory = 512;
 ```
 
-Import these constants into each project's `stacktape.ts`. This keeps org-wide conventions in sync without copy-paste, and TypeScript catches type errors at build time if the shape of your shared config changes.
-
 ### Other TypeScript patterns
 
-Beyond constants, stage branching, and factory functions, several other standard TypeScript patterns work inside `defineConfig`:
-
-- **Object spreading** — define a shared object (e.g. `const sharedEnv = { LOG_LEVEL: 'info', NODE_ENV: 'production' }`) and spread it into each resource's `environment`: `environment: { ...sharedEnv, SERVICE_NAME: 'api' }`. This keeps shared values in one place while letting each resource add its own overrides. Works equally well for tags, scaling configuration, or VPC settings.
-
-- **Conditional resources** — use conditional spread syntax inside `defineConfig` to include resources only for certain stages. For example, return `{ resources: { api, ...(isProduction ? { metricsExporter } : {}) } }` where `metricsExporter` is a `LambdaFunction` declared earlier in the callback. Resources not spread into the returned object are not created — other stages skip them entirely.
-
-- **Dynamic resource generation** — use `Array.map()` or a `for` loop to create multiple resources from a data array. The `resources` object accepts any string keys, so `Object.fromEntries()` combined with `Array.map()` can generate one `LambdaFunction` per route from a data array. Adding a new route means adding one entry to the array.
+- **Object spreading**: define `const sharedEnv = { LOG_LEVEL: 'info', NODE_ENV: 'production' }` and spread it into each resource (`environment: { ...sharedEnv, SERVICE_NAME: 'api' }`).
+- **Conditional resources**: spread resources into the returned object only for matching stages (`{ api, ...(isProd ? { metricsExporter } : {}) }`). Omitted resources aren't created.
+- **Dynamic resource generation**: build `resources` with `Array.map()` and `Object.fromEntries()`. Keep generated keys alphanumeric (`/^[a-z0-9]+$/i`), because Stacktape rejects hyphens and underscores.
 
 ## The variables property
 
-The top-level `variables` property defines named values you can reference with the `$Var()` [directive](/configuration/directives). It is part of the root configuration alongside `resources`, `hooks`, `scripts`, and `directives`, and works in both YAML and TypeScript configs.
-
-
-Example (TypeScript):
-
-```typescript
-import { defineConfig, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
-export default defineConfig(() => {
-  const api = new LambdaFunction({
-    packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/api.ts' })
-  });
-
-  return {
-    variables: {
-      appPort: 3000,
-      apiDomain: 'api.example.com'
-    },
-    resources: { api }
-  };
-});
-```
-
-
-Variables can hold any value: strings, numbers, booleans, objects, or arrays. Reference a variable with `$Var().variableName` anywhere in the config — for example, inside a resource's `environment` block:
+The top-level `variables` property defines named values (strings, numbers, booleans, objects, or arrays) referenced with [`$Var()`](/configuration/directives), for example `$Var().appPort`. It works in both YAML and TypeScript, and is mainly useful in YAML where language-level constants aren't available.
 
 
 Example (TypeScript):
@@ -176,24 +157,22 @@ export default defineConfig(() => {
       appPort: '3000',
       apiDomain: 'api.example.com'
     },
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
 
 
-### When to use variables vs TypeScript constants
-
 | Approach | Best for | Tradeoffs |
 | --- | --- | --- |
-| TypeScript `const` | Most cases | Full type safety, autocomplete, conditional logic, refactoring support |
-| `variables` + `$Var()` | YAML configs | No type checking, no autocomplete, but works without TypeScript tooling |
-
-The `variables` property defines reusable values referenced with `$Var().variableName` anywhere in the config. In TypeScript configs, language-level constants cover the same need and additionally support type checking and conditional logic; `variables` is the primary mechanism in YAML where those language features are not available.
+| TypeScript `const` | TypeScript configs | Type checking, autocomplete, conditionals, refactoring |
+| `variables` + `$Var()` | YAML configs | Works without TypeScript; plain values only, no logic |
 
 ## Custom directives
 
-When you need values computed dynamically at deploy time — fetching from external APIs, reading infrastructure state, or running conditional logic — define a [custom directive](/configuration/directives). Custom directives are registered in the `directives` array, each pointing to a JS, TypeScript, or Python handler file.
+Register a [custom directive](/configuration/directives) under `directives` pointing to a `.js`, `.ts`, or `.py` file to compute a value before template synthesis:
 
 
 Example (TypeScript):
@@ -207,63 +186,44 @@ export default defineConfig(() => {
 
   return {
     directives: [{ name: 'FetchConfig', filePath: './directives/fetch-config.ts' }],
-    resources: { api }
+    resources: {
+      api
+    }
   };
 });
 ```
 
 
-The handler file exports a default function that receives any parameters passed in the directive call and returns the computed value. Once registered, use `$FetchConfig()` anywhere in the config. Custom directives compute config values at deploy time before the CloudFormation template is generated.
-
-For most TypeScript configs, you can replace custom directives with regular imports and logic in your `stacktape.ts` — custom directives are most relevant for YAML workflows or when you need to separate computation into dedicated handler files.
+Calling `$FetchConfig()` runs the file's default export (or `main` in Python) with the directive arguments and inserts its return value. In TypeScript configs, plain imports and function calls replace custom directives with less indirection.
 
 ## Reusable scripts and hooks
 
-Stacktape provides two related mechanisms for reusable operational logic beyond configuration values:
+For reusable operational commands instead of config values, see [Hooks and scripts](/configuration/hooks-and-scripts):
 
-- **Scripts** define reusable shell commands or code you can run with [`stacktape script run`](/cli/script-run) or attach to lifecycle hooks. Scripts support [`connectTo`](/configuration/connecting-resources) to inject environment variables such as database URLs and API keys. Script types include `local-script` (runs on your machine or CI), `local-script-with-bastion-tunneling` (tunnels to VPC resources), and `bastion-script` (runs inside your VPC).
+- **Scripts**: named commands (`local-script`, `local-script-with-bastion-tunneling`, or `bastion-script`) with `connectTo` support, run via [`stacktape script run`](/cli/script-run) or from hooks.
+- **Hooks**: attach scripts to `deploy`, `delete`, or `dev` lifecycle events.
 
-- **Hooks** attach scripts to deploy, delete, or dev lifecycle events — for example, running database migrations after every deployment or building a frontend before deploy.
+## When to extract vs keep inline
 
-See [hooks and scripts](/configuration/hooks-and-scripts) for details and examples.
-
-## When NOT to use reuse
-
-Not every repeated value needs extraction. Over-abstracting config makes it harder to read and reason about.
-
-- **One occurrence** — leave it inline. A constant for a single-use value adds indirection without benefit.
-- **Two occurrences** — consider extraction if the values are likely to change together.
-- **Three or more** — extract into a constant or helper.
-- **Factory functions** — use only when the shared shape is stable. If each resource diverges significantly, inline definitions are clearer.
-
-The goal is clarity and correctness, not minimal line count. A config file that reads top-to-bottom without jumping between files is easier to review than one that requires tracing through three layers of helpers.
+- **One occurrence**: keep it inline.
+- **Two occurrences**: extract only if the values must stay in sync.
+- **Three or more**: extract into a constant or helper.
+- **Factory functions**: keep them only while the shared resource shape stays uniform; once resources diverge, inline definitions are easier to read.
 
 ## FAQ
 
 ### Can I use environment variables in my stacktape.ts?
 
-Yes. Since `stacktape.ts` is a regular TypeScript file, you can read `process.env` values when the config is evaluated. Use `process.env` for truly external values like CI tokens or build-time feature flags that you don't want to commit to the repository.
-
-### How do I share configuration across multiple Stacktape projects?
-
-Create a shared TypeScript module (local file or published npm package) that exports constants, helper functions, or partial resource configurations. Import it into each project's `stacktape.ts`. This is more reliable than duplicating values across projects because TypeScript catches type errors at build time when the shared module's shape changes.
+Yes. `stacktape.ts` runs as normal TypeScript, so you can read `process.env` during config evaluation for CI tokens or build flags you don't want to commit.
 
 ### What happens to variables at runtime?
 
-Variables and constants defined in `stacktape.ts` exist only when the config is evaluated before deployment. They do not automatically appear as runtime values in your deployed Lambda functions or containers. To pass a value to a running workload, set it in the resource's `environment` property — which maps to environment variables available at runtime.
-
-### When should I use a custom directive instead of inline TypeScript?
-
-Custom directives are most useful in YAML configs where you need deploy-time computation that depends on external state (API calls, file system reads, database lookups). In TypeScript configs, the same logic can usually live directly in your `stacktape.ts` as regular imports and function calls — no directive registration needed.
-
-### Can I generate resources dynamically in a loop?
-
-Yes. Use standard TypeScript loops or `Array.map()` inside `defineConfig` to create multiple resources programmatically. The `resources` object accepts any string keys — those keys become resource names. This is useful for generating one Lambda function per API route or one SQS queue per processing pipeline from a data array.
+`variables` and TypeScript constants exist only while Stacktape evaluates your config before deployment. To expose a value to a running function or container, pass it in `environment`.
 
 ### Should I use one stacktape.ts or split into multiple files?
 
-Stacktape reads a single configuration file. But that file can import from any number of TypeScript modules. For small-to-medium projects, keep everything in one file. For larger projects with 10+ resources, split resource definitions into separate files (e.g. `api.ts`, `database.ts`, `workers.ts`) and import them into your main `stacktape.ts`. The split is a code organization choice — Stacktape processes the merged result identically.
+Stacktape reads one entry file, which can import any number of TypeScript modules. Keep small projects in one `stacktape.ts` and split larger configs (10+ resources) into imported files like `api.ts`, `database.ts`, and `workers.ts`.
 
 ### How do Stacktape config variables compare to CloudFormation parameters?
 
-Stacktape `variables` (and TypeScript constants) are resolved at config evaluation time, before the CloudFormation template is generated. CloudFormation parameters are resolved at deploy time by the CloudFormation service itself. Stacktape's approach means your entire config is fully resolved before deployment starts, which makes the template deterministic and easier to debug. For values that must remain secret until deploy time, use the [`$Secret()` directive](/configuration/secrets) instead of `variables`.
+`variables` and TypeScript constants evaluate before Stacktape generates the CloudFormation template, whereas CloudFormation parameters resolve inside AWS during stack deployment. Never store sensitive values in `variables`. Use [`$Secret()`](/configuration/secrets) so plaintext stays out of the template.

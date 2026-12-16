@@ -1,43 +1,52 @@
 # Kafka cluster
 
-> **Cost warning:** an MSK Serverless cluster has a substantial always-on charge. AWS's US East (Ohio) pricing
-> example is about **$0.75 per cluster-hour**, or **$558 per 31-day month**, before partition, data-processing,
-> transfer, and storage charges. Every stage creates and pays for another cluster. Lambda Kafka triggers also create
-> Lambda and STS interface endpoints, which add hourly charges per availability zone and data-processing charges.
-> Prefer SQS or Kinesis unless Kafka compatibility is a real requirement.
+Creates an IAM-authenticated Amazon MSK Serverless cluster in Stacktape's default VPC with a dedicated security group. There are no broker sizes, capacity units, authentication, or network knobs to configure.
 
-A `kafka-cluster` creates Amazon MSK Serverless with IAM authentication in Stacktape's default VPC. There are no broker
-sizes, capacity units, authentication, or network knobs to choose. Stacktape supplies secure defaults and a dedicated
-security group.
+> **Cost warning:** MSK Serverless bills continuously. AWS's US East (Ohio) example is about **$0.75/cluster-hour (~$558/month)** before partition, data, transfer, and storage fees, and every stage creates its own cluster. Lambda Kafka triggers also add Lambda and STS interface endpoints (billed hourly per AZ plus data processed). Use [SQS](/resources/messaging/sqs-queue) or [Kinesis](/resources/messaging/kinesis-stream) unless Kafka compatibility is required.
 
-```yaml
-resources:
-  events:
-    type: kafka-cluster
+## Basic example
 
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      joinDefaultVpc: true
-      connectTo:
-        - events
+
+Example (TypeScript):
+
+```typescript
+import {
+  defineConfig,
+  KafkaCluster,
+  LambdaFunction,
+  JsBundleLambdaPackaging
+} from 'stacktape';
+
+export default defineConfig(() => {
+  const events = new KafkaCluster({});
+
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    }),
+    joinDefaultVpc: true,
+    connectTo: [events]
+  });
+
+  return {
+    resources: {
+      events,
+      api
+    }
+  };
+});
 ```
 
-`connectTo` injects `ARN`, `NAME`, and comma-separated `BOOTSTRAP_SERVERS`. It grants only IAM Kafka connection and
-topic/group actions for this cluster, including `CreateTopic`; it does not grant `AlterTopic` or `DeleteTopic`.
-Functions that connect directly as Kafka clients require `joinDefaultVpc: true`. Container workloads already use the
-Stacktape VPC. A `kafka-topic` Lambda event is different: its AWS-managed poller has separate networking and does not
-require the function itself to join the VPC.
+
+Adding a cluster to `connectTo` injects three environment variables (`STP_<NAME>_ARN`, `STP_<NAME>_NAME`, and comma-separated `STP_<NAME>_BOOTSTRAP_SERVERS`) and grants IAM Kafka connect, topic, group, and `CreateTopic` permissions (not `AlterTopic` or `DeleteTopic`).
+
+- **Lambda clients** connecting directly need `joinDefaultVpc: true`.
+- **Container workloads** already run inside Stacktape's VPC.
+- **`kafka-topic` Lambda triggers** use an AWS-managed poller with its own networking, so the triggered function doesn't need `joinDefaultVpc: true`.
 
 ## Create topics
 
-Topics are not infrastructure resources. MSK Serverless disables broker auto-creation, and `AWS::MSK::Topic` does not
-support Serverless clusters. Create a topic from application setup code or an explicit deployment script using a Kafka
-AdminClient. For Node.js:
+MSK Serverless disables automatic topic creation, and `AWS::MSK::Topic` doesn't support Serverless clusters. Create topics from app startup code or a setup script using a Kafka `AdminClient`:
 
 ```bash
 pnpm add kafkajs aws-msk-iam-sasl-signer-js
@@ -64,48 +73,42 @@ await admin.createTopics({ topics: [{ topic: 'orders', numPartitions: 3 }] });
 await admin.disconnect();
 ```
 
-Make setup idempotent and decide partition count consciously: MSK Serverless pricing includes per-partition-hour charges,
-and increasing partitions affects both cost and consumer parallelism.
+Keep topic creation idempotent and size partition counts carefully, since MSK Serverless bills per partition-hour.
 
 ## Development mode
 
-Stacktape does not emulate Kafka locally and does not deploy this costly resource during `stacktape dev` by default.
-Opt in only when a dev session really needs AWS Kafka:
+`stacktape dev` skips `kafka-cluster` by default and doesn't emulate Kafka locally. Opt in only when a dev session needs a real AWS cluster (normal AWS charges apply):
 
-```yaml
-events:
-  type: kafka-cluster
-  properties:
-    dev:
-      remote: true
+
+Example (TypeScript):
+
+```typescript
+import { defineConfig, KafkaCluster } from 'stacktape';
+
+export default defineConfig(() => {
+  const events = new KafkaCluster({
+    dev: { remote: true }
+  });
+
+  return {
+    resources: {
+      events
+    }
+  };
+});
 ```
 
-You can also select it for one session with `--remote-resources events`. This deploys the real cluster; it is not local
-emulation and normal AWS charges apply. Locally running container clients do not automatically gain network access to
-the private cluster. Use a deployed workload or deliberately provide private connectivity to the VPC.
+
+Or enable it for one session with `--remote-resources events`. Locally running containers don't automatically reach the private cluster; use a deployed workload or connect privately to the VPC.
 
 ## Regions and lifecycle
 
-Stacktape validates MSK Serverless availability before deployment. Supported Stacktape regions currently include
-US East (N. Virginia and Ohio), US West (Oregon), Canada Central, Mumbai, Singapore, Sydney, Tokyo, Seoul, Frankfurt,
-Stockholm, Ireland, London, and Paris. Unsupported regions fail with a list of valid choices.
+- **Supported regions**: Stacktape checks MSK Serverless availability before deploy (US East N. Virginia/Ohio, US West Oregon, Canada Central, Mumbai, Singapore, Sydney, Tokyo, Seoul, Frankfurt, Stockholm, Ireland, London, Paris). Unsupported regions fail with the valid list.
+- **`us-east-1` caveat**: Amazon MSK doesn't support physical zone `use1-az3`, so native Kafka in `us-east-1` requires `stackConfig.vpc.reuseVpc` (Stacktape selects one public subnet per supported AZ, minimum two, excluding `use1-az3`). Use another supported region if you want Stacktape to create the default VPC.
+- **Stage deletion**: deleting the stage deletes the cluster and all topic data. Stacktape doesn't retain it so you're not left paying ~$558/month for an orphan. Back up data first.
+- **Replacements**: every CloudFormation property on an MSK Serverless cluster requires replacement, and AWS requires a fixed cluster name, so replacements can require deleting the old cluster first. Stacktape flags replacement or deletion as destructive and exposes no raw capacity, network, auth, tag, or CloudFormation override surface.
 
-Deleting the stage deletes the cluster and all topic data. Stacktape deliberately does not retain it: silently leaving
-an approximately $558/month orphan would be unsafe. Back up or replicate data before deletion.
-
-All CloudFormation properties of an MSK Serverless cluster require replacement. Because AWS requires a fixed cluster
-name, a replacement can require deleting the old cluster before CloudFormation can create the new one. Stacktape's
-trusted-change output flags replacement or deletion as destructive. Kafka v1 therefore exposes no raw capacity,
-network, authentication, tag, or CloudFormation override surface that could detach Stacktape's references and security
-wiring.
-
-In a reused VPC, Stacktape chooses one public subnet per supported availability zone and requires at least two. Amazon
-MSK does not support the physical zone `use1-az3`. Because availability-zone names map to physical zones differently
-in every AWS account, native Kafka in `us-east-1` requires `stackConfig.vpc.reuseVpc` in v1; discovery excludes
-`use1-az3` before selecting subnets. Use another supported region when you want Stacktape to create the default VPC.
-
-Review current prices before deployment: [Amazon MSK pricing](https://aws.amazon.com/msk/pricing/) and
-[AWS PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/).
+Check current rates before deploying: [Amazon MSK pricing](https://aws.amazon.com/msk/pricing/) and [AWS PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/).
 
 
 ### Definition: `KafkaClusterProps`

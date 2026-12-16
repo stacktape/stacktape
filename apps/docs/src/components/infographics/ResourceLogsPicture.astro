@@ -1,0 +1,59 @@
+---
+import { LuClock } from 'react-icons/lu';
+import Field from './kit/console/Field.astro';
+import { LogLines } from './kit/console/LogLines';
+import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A resource's Logs tab in the Console: the resource's tabs (a container service's, `StageDetails/Overview/
+ * resource-tabs.ts`), the toolbar with History and Live tail (`components/Logs/LogModes.tsx`), the search field
+ * (`components/Logs/LogsView.tsx`) and the time range (`components/Observability/time-range.ts`), then the CloudWatch
+ * events of the `api` web service, newest last.
+ */
+type Props = {
+  project?: string;
+  stage?: string;
+};
+
+const { project = 'acme-shop', stage = 'dev' } = Astro.props;
+const lines = [
+  { time: '14:02:11.204', level: 'info', text: 'GET /orders 200 in 12 ms' },
+  { time: '14:02:13.871', level: 'info', text: 'POST /orders 201 in 48 ms' },
+  { time: '14:02:15.336', level: 'error', text: "TypeError: Cannot read properties of undefined (reading 'id')" },
+  { time: '14:02:20.018', level: 'info', text: 'GET /health 200 in 2 ms' }
+] as const;
+---
+
+<Figure
+  label={`The Logs tab of the api web service in the ${stage} stage of the Stacktape Console: History and Live tail, a search field and the last hour, over api's CloudWatch log events, one of them an error.`}
+>
+  <ConsoleWindow crumbs={[project, stage, 'api']} tabs={PAGE_TABS.container} tab="Logs" open>
+    <Panel>
+      <div class="resource-logs__bar">
+        <Segments items={['History', 'Live tail']} active="History" />
+        <Field kind="search" placeholder="Search logs" class="resource-logs__search" />
+        <p class="cs-field__box"><LuClock size={15} />Last 1 hour<i class="cs-caret"></i></p>
+      </div>
+      <LogLines lines={lines} requests={false} />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.resource-logs__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
+  padding: 0.5rem;
+  border-block-end: 1px solid var(--cs-rule);
+}
+
+.resource-logs__bar > :global(.resource-logs__search) {
+  flex: 1 1 9rem;
+}
+</style>

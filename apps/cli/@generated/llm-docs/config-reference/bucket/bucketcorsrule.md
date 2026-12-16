@@ -8,7 +8,7 @@ Resource type: `bucket`
 type BucketCorsRule = {
   /** Allowed request headers. */
   allowedHeaders?: Array<string>;
-  /** Allowed HTTP methods. */
+  /** S3 accepts `GET`, `POST`, `PUT`, `DELETE` and `HEAD`. It rejects `PATCH` and `*`. */
   allowedMethods?: Array<"*" | "DELETE" | "GET" | "HEAD" | "PATCH" | "POST" | "PUT">;
   /** Allowed origins (e.g., `https://example.com`). Use `*` for any. */
   allowedOrigins?: Array<string>;
@@ -31,7 +31,7 @@ Allowed request headers.
 - Required: no
 - Type: `Array<string: "*" | "DELETE" | "GET" | "HEAD" | "PATCH" | "POST" | "PUT">`
 
-Allowed HTTP methods.
+S3 accepts `GET`, `POST`, `PUT`, `DELETE` and `HEAD`. It rejects `PATCH` and `*`.
 
 ## Property: `allowedOrigins`
 

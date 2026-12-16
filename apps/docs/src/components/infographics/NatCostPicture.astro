@@ -1,0 +1,34 @@
+---
+import Bars from './kit/Bars.astro';
+import { dollars, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * What each `stackConfig.nat` mode costs a month with 500 GB of traffic. Two zones are the default for both `ha-ec2` and
+ * `gateway`. Every NAT has one public address, and an instance a `t4g.nano` with no charge for traffic.
+ */
+const gigabytes = 500;
+const instance = (PRICES.t4gNanoHour + PRICES.publicIpHour) * HOURS_A_MONTH;
+const gateway = (PRICES.natGatewayHour + PRICES.publicIpHour) * HOURS_A_MONTH;
+const bar = (label: string, detail: string, parts: number[]) => ({
+  label,
+  mono: true,
+  detail,
+  parts,
+  text: dollars(parts.reduce((sum, part) => sum + part, 0))
+});
+const bars = [
+  bar('ec2', 'One zone', [instance, 0]),
+  bar('ha-ec2', 'Two zones', [2 * instance, 0]),
+  bar('gateway', 'Two zones', [2 * gateway, gigabytes * PRICES.natGatewayGb])
+];
+---
+
+<Bars
+  label={`What a NAT costs a month with ${gigabytes} GB of traffic: ${bars[0]!.text} for ec2 in one zone, ${bars[1]!.text} for ha-ec2 in two zones, and ${bars[2]!.text} for gateway in two zones, of which ${dollars(gigabytes * PRICES.natGatewayGb)} is for the traffic.`}
+  title="What the NAT costs a month"
+  meta={`With ${gigabytes} GB of traffic`}
+  unit="$"
+  series={['The NAT itself', 'Traffic through it']}
+  bars={bars}
+  source={`With one public address per zone. ${PRICE_SOURCE}`}
+/>

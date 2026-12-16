@@ -2,12 +2,14 @@
 title: 'script run'
 order: 174
 seoTitle: 'script run CLI Command | Stacktape Docs'
-seoDescription: 'Run scripts defined in your Stacktape configuration with custom environment variables and optional IAM role assumption. Use for migrations, data seeding, and maintenance tasks.'
+seoDescription: 'Run a named Stacktape script locally or on a bastion without deploying. Optionally assume the IAM role of a deployed workload.'
 ---
 
 # script run
 
-The `script run` command executes a script defined in the `scripts` section of your Stacktape configuration. It takes the script name as a positional argument (`script run <script-name>`), requires `--stage`, accepts additional environment variables via `--env`, and can optionally assume a deployed resource's IAM role with `--assume-role-of-resource`. Use `script run` when you need to execute a named script from the `scripts` section without deploying the full stack.
+`stacktape script run` runs a named script from the `scripts` section of your Stacktape configuration without deploying the stack. Use it for one-off migrations, data seeding, exports, or maintenance tasks.
+
+If `sleep` stopped a resource in `connectTo` or the script's bastion, the CLI offers to wake the stage and wait. If it can't prompt or you decline, it stops with `STAGE_ASLEEP`. Run [`stacktape stage wake`](/cli/stage-wake) before retrying.
 
 ## Usage
 
@@ -15,47 +17,41 @@ The `script run` command executes a script defined in the `scripts` section of y
 stacktape script run myMigration --stage production
 ```
 
-`script run` requires the script name and `--stage`. Pass `--region` when you do not rely on a configured default (set via [`defaults set`](/cli/defaults-configure)).
+Pass the script name as a positional argument. Omit `--stage` when you have a default stage, and `--region` when your config or [`defaults set`](/cli/defaults-configure) sets it.
 
 <CliCommandsApiReference command="script:run" />
 
 ## Examples
 
-Add `--region` when you want to override or avoid relying on a configured default region:
+Specify a region explicitly:
 
 ```bash
 stacktape script run migrate --stage staging --region eu-west-1
 ```
 
-Pass extra environment variables to a seed script:
+Pass `NAME=value` entries with repeated `--env` flags. They arrive in `cliArgs.env` in `stacktape.ts`; map them to the script's `environment` in your config if you want them exported to the script process:
 
 ```bash
 stacktape script run seed --stage dev --env SEED_FILE=./data/seed.json --env VERBOSE=true
 ```
 
-Run a script while assuming the IAM role of a deployed resource (so the script operates with that resource's AWS permissions):
+Assume a deployed resource's IAM role (overrides `assumeRoleOfResource` in config):
 
 ```bash
 stacktape script run exportData --stage production --assume-role-of-resource dataProcessor
 ```
 
-Use a custom config path when the configuration is not at the default location:
+Use a config file outside the default location:
 
 ```bash
 stacktape script run cleanup --stage dev --config ./infra/stacktape.ts
 ```
 
-<Info>
-
-If `assumeRoleOfResource` is also defined in the script's configuration properties, the CLI flag takes precedence.
-
-</Info>
-
 ## Errors
 
-If the script name does not match any key in the `scripts` section of your configuration, the command throws `stpErrors.e20({ scriptName })`. The command looks up the script by key in `scripts`, so the script name must exactly match a key defined in your configuration.
+If the script name is not a key in `scripts`, the command fails with a config validation error.
 
 ## Related commands
 
-- [`deployment-script run`](/cli/deployment-script-run) — runs a [deployment script](/resources/advanced/deployment-scripts) resource (only updates the script's source code; use [`deploy`](/cli/deploy) to update environment variables or other configuration).
-- [`deploy`](/cli/deploy) — deploys the full stack, including any changes to script configuration.
+- [`deployment-script run`](/cli/deployment-script-run): runs a [deployment script](/resources/advanced/deployment-scripts) Lambda in AWS (updates its source code only; use [`deploy`](/cli/deploy) to change its environment variables or other settings).
+- [`deploy`](/cli/deploy): deploys the stack and runs any scripts attached to `beforeDeploy` and `afterDeploy` hooks.

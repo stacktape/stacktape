@@ -1,0 +1,51 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+
+/*
+ * Why an S3 trigger needs a filter when the function writes to the same bucket. `processImage` resizes an upload and
+ * writes the result to `processed/` in the same bucket. Without a filter that write is a new `s3:ObjectCreated:*`
+ * event and starts the function again, in a loop. With `filterRule: { prefix: 'uploads/' }` only uploads start it.
+ *
+ * Names from the basic example and the loop advice from "Avoiding infinite loops" in
+ * `content/resources/triggers/s3-events.mdx`; `filterRule` matches key `prefix` and `suffix`
+ * (`packages/config/src/events.ts`).
+ */
+---
+
+<Figure
+  label="processImage writes its result to processed/ in the same bucket imagesBucket. Without a filter, that write starts processImage again, and again, in a loop. With filterRule prefix uploads/, only the upload starts it and the written file starts nothing."
+>
+  <Split before="No filter" after="Prefix filter">
+    <Fragment slot="before">
+      <Sheet title="imagesBucket" mono meta="S3 bucket">
+        <Code lines={["s3EventType: 's3:ObjectCreated:*'", '// no filterRule']} />
+        <Rows
+          head={['New object', 'processImage']}
+          rows={[
+            { name: 'uploads/cat.jpg', mono: true, detail: 'Uploaded by a user', status: { tone: 'ok', text: 'Invoked' } },
+            { name: 'processed/cat.jpg', mono: true, detail: 'Written by processImage', status: { tone: 'error', text: 'Invoked' } },
+            { name: 'processed/processed/cat.jpg', mono: true, detail: 'And again, until you stop it', status: { tone: 'error', text: 'Invoked' } }
+          ]}
+        />
+      </Sheet>
+    </Fragment>
+    <Fragment slot="after">
+      <Sheet title="imagesBucket" mono meta="S3 bucket" tone="on">
+        <Code
+          lines={["s3EventType: 's3:ObjectCreated:*'", { text: "filterRule: { prefix: 'uploads/' }", kind: 'add' }]}
+        />
+        <Rows
+          head={['New object', 'processImage']}
+          rows={[
+            { name: 'uploads/cat.jpg', mono: true, detail: 'Uploaded by a user', status: { tone: 'ok', text: 'Invoked' } },
+            { name: 'processed/cat.jpg', mono: true, detail: 'Written by processImage', status: { tone: 'off', text: 'No event' } }
+          ]}
+        />
+      </Sheet>
+    </Fragment>
+  </Split>
+</Figure>

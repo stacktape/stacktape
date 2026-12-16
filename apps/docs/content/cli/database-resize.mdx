@@ -2,12 +2,12 @@
 title: 'database resize'
 order: 202
 seoTitle: 'database resize CLI Command | Stacktape Docs'
-seoDescription: 'Change the instance size of a deployed Aurora or RDS database with a pause of seconds instead of minutes, resume an interrupted resize, and delete the kept previous instance.'
+seoDescription: 'Resize a deployed Aurora or RDS database with a pause of seconds instead of minutes, check status, or remove the kept previous instance.'
 ---
 
 # database resize
 
-The `database resize` command moves a deployed relational database to the `instanceSize` in your config with a pause of seconds, without deploying anything else. It also continues a resize that a deploy or an earlier run left unfinished. [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size) explains both ways a size can change, the measured pauses and what is kept afterwards.
+`stacktape database resize` resizes a deployed relational database to the `instanceSize` in your config with a pause of seconds instead of minutes, without deploying anything else. It also resumes a resize left unfinished by a deploy or earlier run. See [Changing the instance size](/resources/databases/relational-database#changing-the-instance-size) for measured pauses and behavior details.
 
 ## Usage
 
@@ -17,42 +17,38 @@ stacktape database resize [<database>] --stage <stage> --region <region> --statu
 stacktape database resize [<database>] --stage <stage> --region <region> --finish
 ```
 
-Without a database name, the command covers every relational database in the config.
+Omit `<database>` to check every relational database in the config. When the deployed size differs from your config:
 
-For each database, the command compares the size in the config with the deployed one. When they differ and the database can take it, the command resizes it:
+- **Aurora:** adds a temporary instance to serve writes while the original resizes (two write pauses of a few seconds).
+- **RDS (PostgreSQL, MySQL, MariaDB):** builds a copy on the new size and switches over with one pause of a few seconds, keeping the previous instance for 24 hours.
 
-- **Aurora**: a temporary instance serves writes while the original changes size. Writes pause for a few seconds twice.
-- **RDS for PostgreSQL, MySQL and MariaDB**: AWS builds a copy on the new size and switches to it. Writes pause once for a few seconds. The previous instance is kept for 24 hours.
+If a short-pause resize isn't possible, the command explains why without making changes. Use `stacktape deploy --database-resize plain` for a standard ~2-minute resize instead. Because `database resize` reads sizes directly from your config, configs with database [overrides](/configuration/overrides-and-escape-hatches) or a final transform must resize via `deploy`.
 
-When the short pause is not possible, the command says why and changes nothing. A deploy with `--database-resize plain` then resizes the database the plain way, with about two minutes without connections.
-
-The command reads sizes from the config. When the config has [overrides](/configuration/overrides-and-escape-hatches) for the database or a final transform, the template can hold another size, so the command refuses and a deploy does the resize instead.
-
-The command takes the same stack lock as a deploy, so the two never change a stack at the same time. On a stage that is not known to be non-production it asks for confirmation; `--yes` confirms it. With `--agent`, `--yes` is required there.
-
-After the resize, the stack's template still names the old size. The next `stacktape deploy` records the new one and does not touch the database.
+The command acquires the stack lock (never overlapping a deploy) and asks for confirmation on production or unknown stages (`--yes` skips confirmation and is required there with `--agent`). After resizing, the CloudFormation template still references the old size until the next `stacktape deploy` records the new one without touching the database.
 
 ## Stopping and continuing
 
-The command can be stopped at any point and run again. It reads from AWS what is already done and continues from there. A run by you starts with fresh attempts, so a switch that gave up after its last tries is tried again once the cause is fixed. To undo an unfinished resize, set the size back in the config and run the command again.
+You can stop the command anytime and re-run it: it reads current state from AWS and resumes from where it stopped (with fresh switchover retries). To cancel an unfinished resize, revert `instanceSize` in your config and run `database resize` again.
 
 ## `--status`
 
-Shows which resize is in progress and which previous instance is kept until when. It changes nothing.
+Prints any resize in progress and when a kept previous RDS instance expires, without changing anything.
 
 ## `--finish`
 
-Continues a resize that stopped in the middle to the sizes it was started for, without reading the config. When the database of such a resize no longer exists in AWS, it removes the record of that resize instead. Then it deletes the instance an RDS database ran on before its resize, and the CloudWatch log groups RDS created for it and for the copy the resize made. AWS keeps the deleted instance's automated backups for its backup retention (`automatedBackupRetentionDays`), so a restore to a time before the resize remains possible until then. Deleting the stage deletes them too. Before 24 hours have passed since the resize, the command asks first. Without `--finish`, the instance bills until the first deploy after the 24 hours deletes it.
+- Resumes an interrupted resize toward its original target size without reading your config (or clears the resize record if the database no longer exists in AWS).
+- Deletes the kept previous RDS instance and the CloudWatch log groups created for it and its resize copy (asking first if fewer than 24 hours have passed). Without `--finish`, the old instance bills until the first deploy after 24 hours deletes it.
+- Automated backups of the deleted instance stay for `automatedBackupRetentionDays` (unless you delete the whole stage).
 
 ## Permissions
 
-With credentials from the Stacktape Console nothing needs to be set up. With your own restricted AWS credentials, the resize needs these RDS actions in addition to what a deploy needs:
+With your connected Stacktape AWS account, nothing extra needs to be configured. If you run with restricted local AWS credentials, add these actions beyond normal deploy permissions:
 
-- Aurora: `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
-- RDS: `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`, and `logs:DescribeLogGroups` and `logs:DeleteLogGroup` for the log groups of the deleted instance. Without the last two, those log groups stay and the command says so.
-- Both: the `rds:Describe*` actions, including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`, and `cloudwatch:GetMetricData`.
+- **Aurora:** `rds:CreateDBInstance`, `rds:ModifyDBInstance`, `rds:ModifyDBCluster`, `rds:FailoverDBCluster`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`.
+- **RDS:** `rds:CreateBlueGreenDeployment`, `rds:CreateDBInstanceReadReplica`, `rds:SwitchoverBlueGreenDeployment`, `rds:PromoteReadReplica`, `rds:DeleteBlueGreenDeployment`, `rds:ModifyDBInstance`, `rds:DeleteDBInstance`, `rds:AddTagsToResource`, plus `logs:DescribeLogGroups` and `logs:DeleteLogGroup` (without those two, old log groups remain and the command says so).
+- **Both:** `rds:Describe*` (including `rds:DescribeDBProxies` and `rds:DescribeDBProxyTargets`) and `cloudwatch:GetMetricData`.
 
-When an action is refused, the command stops before it has created anything and names the action.
+If an action is denied, the command stops before creating anything and names the missing action.
 
 ## Flags reference
 
@@ -68,5 +64,5 @@ stacktape database resize mainDatabase --stage production --region eu-west-1 --f
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — resizes the same way with `--database-resize short-pause`
-- [Relational database](/resources/databases/relational-database) — the resource
+- [`deploy`](/cli/deploy): resizes the same way with `--database-resize short-pause`.
+- [Relational database](/resources/databases/relational-database): resource configuration reference.

@@ -2,110 +2,170 @@
 title: 'Tracing'
 order: 102
 seoTitle: 'Distributed Tracing with OpenTelemetry | Stacktape Docs'
-seoDescription: 'Enable OpenTelemetry distributed tracing for Lambda functions with one config property. Traces are stored in your own AWS account via X-Ray Transaction Search and explored in the Stacktape Console.'
+seoDescription: 'Trace Lambda functions and containers with OpenTelemetry, stored in your AWS account via X-Ray Transaction Search and viewed in the Console.'
 ---
 
 # Tracing
 
-Tracing records the path of a request through your application: every operation it triggered — handler execution, SQL queries, HTTP calls to other services — how long each took, and where it failed. Stacktape instruments your functions with [OpenTelemetry](https://opentelemetry.io/) automatically; you enable it with one config property and deploy. Traces are stored in your own AWS account using X-Ray Transaction Search and explored on the Console's **Traces** page.
+Distributed tracing shows how long each step in a request took and where it failed. Stacktape instruments supported Lambda functions with [OpenTelemetry](https://opentelemetry.io/) automatically and adds an OpenTelemetry collector sidecar to container services. Traces stay in your AWS account via X-Ray Transaction Search and render on the Console's **Traces** page.
 
-## When to use
+Use tracing to pinpoint slow downstream calls or failing spans inside a request. For error-rate alerts use [alarms](/observability/alarms); for raw application output use [logs](/observability/logs).
 
-Turn tracing on when you need to answer "why was this request slow?" or "where did this request fail?" — questions logs alone answer poorly because the evidence is scattered across services. Sampling makes it affordable to keep on permanently in production.
+<TracingPicture />
 
-## When NOT to use
+## Viewing traces in the Console
 
-- **Counting and alerting on failures** — use [alarms](/observability/alarms) on error-rate metrics; traces explain individual requests, they don't aggregate.
-- **Reading application output** — use [logs](/observability/logs). Spans record timing and structure, not your log lines.
+Open **Observability -> Traces** in the Console (default window: **Last 1 hour**).
+
+- Switch between **Operations** (grouped by operation with request count, failures, p50, and p95 latency) and **Requests** (individual traces).
+- Filter by AWS account and region, project and stage, service, search text, errors only, or time range.
+- Click any trace to inspect its span waterfall (per-service colors, timing, and span attributes), with direct links to **Metrics**, **Errors**, and any **Open incident**.
+
+Because `aws/spans` mixes spans from all projects in an AWS account, viewing **Traces** requires an organization membership not limited to specific projects.
 
 ## Configuration
 
 Enable tracing stack-wide in `stackConfig`:
 
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
 
-Every `function` resource in the stack is instrumented (server functions nested inside web-framework resources like `nextjs-web` are not instrumented yet). Individual functions can override the stack default with their own `tracing` property:
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    })
+  });
 
-```yaml
-stackConfig:
-  tracing:
-    enabled: true
-    samplingRate: 0.2
-resources:
-  api:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/api.ts
-      # this function records every request regardless of the stack-wide sampling
-      tracing:
-        samplingRate: 1
-  housekeeping:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/housekeeping.ts
-      # opt this function out entirely
-      tracing: false
-```
+  return {
+    resources: {
+      api
+    },
+    // [!code focus-start]
+    stackConfig: {
+      tracing: {
+        enabled: true
+      }
+    }
+    // [!code focus-end]
+  };
+});`
+    }
+  ]}
+/>
 
-`tracing` on a function accepts `false` (opt out), `true` (opt in with stack-wide sampling), or an object with its own `enabled` and `samplingRate`. A function without the property inherits the stack default.
+This instruments supported `function` resources and [container services](#container-services) (nested server functions inside web frameworks like `nextjs-web` are not instrumented yet). Override sampling or opt individual functions out with their own `tracing` property (`false`, `true`, or `{ enabled, samplingRate }`):
 
-### Sampling
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, JsBundleLambdaPackaging, LambdaFunction } from 'stacktape';
 
-`samplingRate` is the fraction of requests to trace, between 0 and 1 (default 1 — every request). Keep it at 1 while traffic is small; lower it as traffic grows to control span-storage cost. Sampling is parent-based: once a request is sampled, every service it touches records its part, so distributed traces stay complete.
+export default defineConfig(() => {
+  const api = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/api.ts'
+    }),
+    // [!code focus-start]
+    // Record every request to api.
+    tracing: {
+      samplingRate: 1
+    }
+    // [!code focus-end]
+  });
+
+  const housekeeping = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/housekeeping.ts'
+    }),
+    // [!code focus-start]
+    // Opt housekeeping out of tracing.
+    tracing: false
+    // [!code focus-end]
+  });
+
+  return {
+    resources: {
+      api,
+      housekeeping
+    },
+    // [!code focus-start]
+    stackConfig: {
+      tracing: {
+        enabled: true,
+        samplingRate: 0.2
+      }
+    }
+    // [!code focus-end]
+  };
+});`
+    }
+  ]}
+/>
+
+`samplingRate` sets the fraction of new traces recorded, from `0` to `1` (default `1`). Lower it as traffic grows to control span storage costs. Requests that already carry a parent trace context follow the parent's sampling decision.
 
 ## What gets instrumented
 
-For Node.js functions, Stacktape bundles a slim OpenTelemetry runtime directly into the function's code and wraps the handler at the bundle entry — no code changes on your side. This works identically for ESM and CJS output (ESM stays the default), instruments HTTP and `fetch` calls out of the box, and starts in a fraction of the time the AWS-managed layer needs. Spans are handed to the X-Ray daemon over UDP, so exporting adds no measurable latency to your invocations.
+A function sends its traces to X-Ray itself. A container sends them through a collector that Stacktape adds to its task:
 
-Python 3.10–3.13, Java 11/17/21, and .NET 8 functions are instrumented with the AWS-managed OpenTelemetry layer instead. A traced function on any other runtime is skipped with a deploy-time warning instead of failing the deployment; a layer-instrumented function is also skipped when it already uses a conflicting `AWS_LAMBDA_EXEC_WRAPPER` or a manually attached OpenTelemetry layer.
+<Architecture
+  label="Where traces go. The api function has OpenTelemetry built in and sends its spans to X-Ray over UDP. The app in the worker service sends them to a collector in the same task, on localhost:4318, and the collector sends them to X-Ray. X-Ray stores them in the aws/spans log group in your AWS account, and the Stacktape Console reads them from there."
+  title="Traces stay in your account"
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'task', in: 'aws', kind: 'place', name: 'One task' }
+  ]}
+  nodes={[
+    { id: 'app', in: 'task', type: 'worker-service', name: 'worker', mono: true, detail: 'Your app' },
+    { id: 'collector', in: 'task', type: 'worker-service', name: 'Collector', detail: 'Added by Stacktape' },
+    { id: 'api', in: 'aws', type: 'function', name: 'api', mono: true, detail: 'Built in' },
+    { id: 'xray', in: 'aws', type: 'api', name: 'X-Ray', detail: 'aws/spans', on: true },
+    { id: 'console', type: 'computer', name: 'Console', detail: 'Traces' }
+  ]}
+  links={[
+    { from: 'app', to: 'collector', label: ':4318' },
+    { from: 'collector', to: 'xray' },
+    { from: 'api', to: 'xray', label: 'UDP' },
+    { from: 'xray', to: 'console', label: 'Read', tone: 'quiet' }
+  ]}
+/>
+
+| Workload | Instrumentation | Notes |
+|---|---|---|
+| Node.js 18, 20, 22, 24, 26 (`js-bundle`) | Bundled OpenTelemetry wrapper | Instruments HTTP and `fetch` for ESM and CommonJS; sends spans to X-Ray over UDP. Not added to prebuilt artifacts. |
+| Python 3.10–3.13, Java 11/17/21, .NET 8 | AWS-managed OpenTelemetry layer | Skipped with a warning if runtime/region is unsupported, or if a conflicting `AWS_LAMBDA_EXEC_WRAPPER` or layer version exists. |
+| Container services (Fargate) | OpenTelemetry collector sidecar | Your app emits spans via an OTel SDK to `http://localhost:4318` (configured via `OTEL_*` env vars). |
 
 ### Container services
 
-For a traced [web service](/resources/compute/web-service), private service, worker service, or multi-container workload, Stacktape adds an OpenTelemetry collector as an extra container in the task and points every container's OpenTelemetry SDK at it (`http://localhost:4318`) through standard `OTEL_*` environment variables. The application needs the OpenTelemetry SDK — any language works, and spans the SDK emits reach the collector without further configuration. Automatic zero-code instrumentation for containers is planned.
+For traced [web](/resources/compute/web-service), [private](/resources/compute/private-service), [worker](/resources/compute/worker-service), and [multi-container](/resources/compute/multi-container-workload) workloads, Stacktape adds a non-essential OpenTelemetry collector sidecar capped at **256 MB** memory and **128 CPU shares**. If the collector crashes or hits its memory cap, your application keeps running. Consider bumping 512 MB tasks up one memory tier when enabling tracing.
 
-The collector is non-essential, hard-capped at 256 MB of the task's memory, and given a low CPU weight (128 shares): if it fails or exceeds its memory limit, it is killed and the application keeps running with tracing degraded. Small tasks (512 MB) get noticeably tighter with tracing enabled — consider one memory size up. EC2-based workloads (with `instanceTypes`) are not supported — their bridge networking cannot reach a sidecar on localhost — and are skipped with a warning.
+EC2-based container workloads (with `instanceTypes`) are skipped with a warning because bridge networking cannot reach a sidecar on `localhost`.
 
 ### Environment variables
 
-Stacktape manages `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, and the `stacktape.*` keys of `OTEL_RESOURCE_ATTRIBUTES` — values you set for these are overridden (with a warning), because the Console relies on them to attribute traces to projects and stages. Other OpenTelemetry variables are yours to override per function: `OTEL_SERVICE_NAME` renames the service shown in trace views, and any `OTEL_*` variable you set wins over the Stacktape default.
+Stacktape sets `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG` from your config (warning on conflicting values) and merges `stacktape.project`, `stacktape.stage`, `stacktape.resource`, and `deployment.environment.name` into `OTEL_RESOURCE_ATTRIBUTES`. You can override other defaults, including `OTEL_SERVICE_NAME`.
 
-## Account-level effects
+## Account-level effects and cost
 
-The first deploy with tracing enabled switches on **X-Ray Transaction Search** for the whole AWS account and region. This is an account-level AWS setting, not a per-stack one:
+Your first deploy with tracing enabled activates **X-Ray Transaction Search** for that AWS account and region:
 
-- Spans from **all** X-Ray-instrumented workloads in the account — Stacktape-managed or not — are then stored in the `aws/spans` CloudWatch Logs log group.
-- X-Ray creates the `aws/spans` log group with a 30-day retention, so spans are kept for 30 days. Stacktape does not change a retention that is already set; you can change it in CloudWatch Logs. Should X-Ray create the group without a retention, Stacktape sets the same 30 days instead of CloudWatch's default of keeping logs forever. An already-enabled Transaction Search setup is left exactly as found.
-- Deleting the stack does **not** switch Transaction Search back off, because other workloads may rely on it.
-- AWS takes several minutes to activate Transaction Search. The first deploy does not wait for it, so spans sent in those first minutes are not stored.
-
-Span storage is priced by AWS at roughly $0.35 per GB ingested (plus CloudWatch Logs storage), and searching traces runs CloudWatch Logs Insights queries, which AWS bills by data scanned. With sampling and typical span sizes this is small; watch it on high-traffic stacks with `samplingRate: 1`.
-
-## Viewing traces
-
-The Console's **Traces** page searches recent traces per AWS account and region: filter by operation or service name, errors only, and time window. Opening a trace shows the waterfall — every span with per-service colors and timing — and each span's full attributes.
-
-Because the `aws/spans` log group mixes spans from every project in the account, the Traces page requires an organization membership that is not limited to specific projects.
+- Spans from **all** X-Ray-instrumented workloads in that account and region are stored in the `aws/spans` CloudWatch log group (30-day retention by default; existing setups and retentions are left untouched).
+- Deleting your stack does **not** disable Transaction Search, since other workloads may depend on it.
+- AWS takes several minutes to activate Transaction Search on first enablement; the deploy does not wait, so spans sent during those first minutes are not stored.
+- AWS bills roughly **$0.35/GB** for span ingestion (plus CloudWatch Logs storage and Logs Insights scan fees when searching). Lower `samplingRate` on high-traffic stacks.
 
 ## Limits
 
-- Tracing is skipped in [dev mode](/local-development/dev-mode-overview).
-- AWS Lambda allows at most 5 layers per function; the tracing layer counts toward that limit.
-- Very recent traces can take a minute or two to appear after the request runs.
+- Skipped in [dev mode](/local-development/dev-mode-overview).
+- The OpenTelemetry layer counts toward AWS Lambda's 5-layer limit per function.
+- Very recent traces can take 1–2 minutes to appear after a request finishes.

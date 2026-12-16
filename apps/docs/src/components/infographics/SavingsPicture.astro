@@ -1,0 +1,70 @@
+---
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { SectionTabs } from './kit/console/SectionTabs';
+import { Segments } from './kit/console/Segments';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Console's Costs → Savings page: what the nightly check found, each suggestion with the config change it asks for,
+ * the stage it is in and what it would save a month, largest first (`SavingsPage/savings-parts.tsx`). The findings'
+ * wording is the cost rules' own (`packages/cost/src/rules`). How to apply a suggestion is `SavingsApplyPicture`.
+ */
+const columns = [
+  { label: 'Suggested change', width: 'minmax(0, 1fr)' },
+  { label: 'Where', width: '10.5rem', wide: true },
+  { label: 'Estimated saving', width: '6.75rem', phoneWidth: '5.5rem', align: 'end' }
+] as const;
+const rows = [
+  {
+    on: true,
+    cells: [
+      { text: 'The production database used at most 14% CPU and 38% of its memory in 14 days', strong: true, wrap: true, detail: 'Set instanceSize to db.r6g.large on mainDb' },
+      { text: 'acme-shop / production', detail: 'mainDb' },
+      { text: '$186', unit: '/month', strong: true }
+    ]
+  },
+  [
+    { text: 'Staging runs all day, but nobody used it between 20:00 and 07:00 on any of the last 14 days', strong: true, wrap: true, detail: 'Set stackConfig.sleep' },
+    { text: 'acme-shop / staging', detail: 'Whole stage' },
+    { text: '$142', unit: '/month', strong: true }
+  ],
+  [
+    { text: 'The staging database keeps a standby in a second zone', strong: true, wrap: true, detail: 'Set multiAz to false on mainDb' },
+    { text: 'acme-shop / staging', detail: 'mainDb' },
+    { text: '$61', unit: '/month', strong: true }
+  ],
+  [
+    { text: 'The NAT gateway moved 3 GB in 14 days', strong: true, wrap: true, detail: 'Set stackConfig.nat to ec2' },
+    { text: 'acme-shop / production', detail: 'Whole stage' },
+    { text: '$30', unit: '/month', strong: true }
+  ]
+];
+---
+
+<Figure
+  label="The Console's Savings page with four open suggestions, at least $419 a month together. The largest: the production database used at most 14% CPU and 38% of its memory in 14 days, so set its instanceSize to db.r6g.large and save $186 a month. Then staging, which nobody used at night, could sleep and save $142; its database does not need a standby, $61; and the NAT gateway moved so little that an EC2 NAT instance saves $30."
+>
+  <ConsoleWindow crumbs={['Savings']} open>
+    <PageHead title="Savings"><Button text="Weekly report" /></PageHead>
+    <p class="savings__sum"><b>4</b> open suggestions, at least <b>$419</b>/month</p>
+    <SectionTabs
+      tabs={[{ text: 'Suggestions', count: 4 }, { text: 'Sleeping stages', count: 1 }, { text: 'History', count: 2 }]}
+      active="Suggestions"
+    >
+      <Segments items={[{ text: 'Open', count: 4 }, { text: 'Hidden', count: 0 }]} active="Open" />
+    </SectionTabs>
+    <Panel>
+      <Table columns={columns} rows={rows} />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.savings__sum {
+  margin-block-start: -0.5rem !important;
+}
+</style>

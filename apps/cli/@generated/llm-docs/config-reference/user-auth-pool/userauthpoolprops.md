@@ -14,7 +14,7 @@ type UserAuthPoolProps = {
   allowEmailAsUserName?: boolean;
   /** Restrict account creation to administrators */
   allowOnlyAdminsToCreateAccount?: boolean;
-  /** Force external identity providers */
+  /** Show only external identity providers on the Cognito Hosted UI. */
   allowOnlyExternalIdentityProviders?: boolean;
   /** Allow phone numbers as usernames */
   allowPhoneNumberAsUserName?: boolean;
@@ -30,7 +30,7 @@ type UserAuthPoolProps = {
   customDomain?: UserPoolCustomDomainConfiguration;
   /** Email delivery settings */
   emailConfiguration?: EmailConfiguration;
-  /** Enable the Cognito Hosted UI */
+  /** Stacktape creates a Cognito Hosted UI domain for every pool, regardless of this setting. */
   enableHostedUi?: boolean;
   /** Generate a client secret */
   generateClientSecret?: boolean;
@@ -122,12 +122,10 @@ Internally this controls `AdminCreateUserConfig.AllowAdminCreateUserOnly` on the
 - Type: `boolean`
 - Default: `false`
 
-Force external identity providers
+Show only external identity providers on the Cognito Hosted UI.
 
-If `true`, users can't sign in with a username/password against the Cognito user directory at all.
-Instead, they must always use one of the configured external identity providers (Google, SAML, etc.).
-
-Internally this removes `COGNITO` from `SupportedIdentityProviders` on the user pool client.
+This removes `COGNITO` from the app client's `SupportedIdentityProviders`.
+Local users can still sign in through the Cognito API using the enabled authentication flows.
 
 ## Property: `allowPhoneNumberAsUserName`
 
@@ -227,12 +225,8 @@ This config is used to build the Cognito `EmailConfiguration` block
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
 
-Enable the Cognito Hosted UI
-
-Turns on Cognito's Hosted UI – a pre-built, hosted login and registration page – so you don't have to build your own auth screens.
-This is useful when you want to get started quickly or keep authentication logic outside of your main app.
+Stacktape creates a Cognito Hosted UI domain for every pool, regardless of this setting.
 
 ## Property: `generateClientSecret`
 
@@ -305,7 +299,7 @@ value from 1 to 24 still means that many hours and the CLI warns you to write it
 
 External identity providers
 
-Allows users to sign in with third‑party identity providers like Google, Facebook, Login with Amazon, OIDC, SAML, or Sign in with Apple.
+Use Google, Facebook, Login with Amazon or OIDC. Synthesis fails for `SAML` and `SignInWithApple`.
 Each entry configures one external provider (client ID/secret, attribute mapping, requested scopes, and advanced provider‑specific options).
 
 Under the hood Stacktape creates separate `AWS::Cognito::UserPoolIdentityProvider` resources and registers them
@@ -453,7 +447,8 @@ Stacktape does this by creating a `WebACLAssociation` between the user pool and 
 
 Verification message text
 
-Lets you customize the exact email and SMS texts that Cognito sends when asking users to verify their email / phone.
+Customize the email and SMS messages Cognito sends for verification. Stacktape requires
+`emailConfiguration.sesAddressArn` even if you customize only the SMS message.
 For example, you can change subjects, body text, or the message that contains the `{}` verification code.
 
 ## Property: `userVerificationType`

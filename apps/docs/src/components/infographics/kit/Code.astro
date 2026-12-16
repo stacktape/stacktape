@@ -1,0 +1,100 @@
+---
+import { CodeLine } from './CodeLine';
+import type { DiffLine } from './types';
+
+/*
+ * A few lines of a file: the config the reader writes, or the edit Stacktape suggests. Lines marked `add` are teal on
+ * a teal ground with a `+`, `del` lines red with a `-`, an `on` line (the one to look at) has a teal edge; plain
+ * lines are context. Indent with spaces in the text; long lines wrap rather than scroll, so a phone shows every
+ * character.
+ *
+ * Keep it to the lines that make the point (three to eight), with `...` where the file goes on. Unlike the docs' code
+ * blocks it has no copy button or hovers: it is part of a picture, not an example to paste.
+ */
+type Props = {
+  lines: Array<string | DiffLine>;
+};
+
+const { lines } = Astro.props;
+const rows = lines.map((line) => (typeof line === 'string' ? { text: line } : line));
+---
+
+<div class="ig-code">
+  {rows.map((row) => <CodeLine {...row} />)}
+</div>
+
+<style is:global>
+.ig-code {
+  padding-block: 0.5rem;
+  background: var(--ig-inset);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.65;
+}
+
+/* The docs keep inline code on one line; these lines wrap. */
+.ig-code .ig-code__line > span {
+  white-space: inherit;
+}
+
+.ig-code__comment {
+  color: #7d9a75;
+}
+
+.ig-code__string {
+  color: #d9a07c;
+}
+
+.ig-code__word {
+  color: #7fb4e0;
+}
+
+/* The sign sits in a 1.5rem gutter; a wrapped line hangs under the start of its own text. */
+.ig-code__line {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0 0.75rem 0 calc(1.5rem + var(--ig-hang));
+  border: 0;
+  background: none;
+  color: var(--ig-soft);
+  font: inherit;
+  text-indent: calc(var(--ig-hang) * -1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ig-code__line::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 1.5rem;
+  color: var(--ig-faint);
+  text-align: center;
+  text-indent: 0;
+  content: attr(data-sign) / '';
+}
+
+.ig-code__line--add {
+  background: var(--ig-teal-ground);
+  color: var(--brand-text);
+}
+
+.ig-code__line--add::before {
+  color: var(--ig-teal);
+}
+
+.ig-code__line--on {
+  box-shadow: inset 2px 0 0 var(--ig-teal);
+  background: rgb(255 255 255 / 4%);
+  color: var(--brand-text);
+}
+
+.ig-code__line--del {
+  background: var(--ig-red-ground);
+  color: color-mix(in srgb, var(--ig-red), white 30%);
+}
+
+.ig-code__line--del::before {
+  color: var(--ig-red);
+}
+</style>

@@ -21,8 +21,7 @@ alarms from the Stacktape Console. */
   database?: ConvexDatabaseConfig;
   /** Prevent accidental deletion of the database and the five storage buckets. */
   deletionProtection?: boolean;
-  /** Dev mode: runs the convex-backend locally in Docker by default with SQLite + local
-filesystem storage. */
+  /** `stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources. */
   dev?: DevModeConfig;
   /** Global alarm names to exclude from this deployment. */
   disabledGlobalAlarms?: Array<string>;
@@ -137,12 +136,7 @@ Recommended for production stages.
 - Required: no
 - Type: `DevModeConfig`
 
-Dev mode: runs the convex-backend locally in Docker by default with SQLite + local
-filesystem storage.
-
-Set `remote: true` to point `stacktape dev` at the deployed AWS backend instead. Local mode
-is recommended because Convex's save-push-reload loop is noticeably faster over loopback than
-across the WAN, and avoids 24/7 Fargate + RDS cost per developer.
+`stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources.
 
 ## Property: `disabledGlobalAlarms`
 

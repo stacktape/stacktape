@@ -12,13 +12,13 @@ type OpenSearchDomainProps = {
   accessibility?: OpenSearchAccessibility;
   /** Instance types, counts, and cluster topology (data nodes, master nodes, warm storage). */
   clusterConfig?: OpenSearchClusterConfig;
-  /** Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically. */
+  /** Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs. */
   logging?: OpenSearchLogConfiguration;
   /** EBS volume size, IOPS, and throughput per data node. Only for EBS-backed instance types. */
   storage?: OpenSearchStorage;
-  /** Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashboards via Cognito. */
+  /** Name of a `user-auth-pool` for OpenSearch Dashboards. */
   userPool?: string;
-  /** OpenSearch engine version. Pin this to avoid surprises when the default changes. */
+  /** Version for EBS compatibility checks. Stacktape omits `EngineVersion` from the domain, so this setting does not pin the deployed version. */
   version?: "1.0" | "1.1" | "1.2" | "1.3" | "2.11" | "2.13" | "2.15" | "2.17" | "2.3" | "2.5" | "2.7" | "2.9";
 };
 ```
@@ -47,7 +47,7 @@ Defaults to a single `m4.large.search` node if not specified.
 - Required: no
 - Type: `OpenSearchLogConfiguration`
 
-Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically.
+Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs.
 
 ## Property: `storage`
 
@@ -63,7 +63,10 @@ EBS volume size, IOPS, and throughput per data node. Only for EBS-backed instanc
 - Required: no
 - Type: `string`
 
-Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashboards via Cognito.
+Name of a `user-auth-pool` for OpenSearch Dashboards.
+
+To enable sign-in, override `CognitoOptions` with an identity pool ID and an IAM role ARN.
+Stacktape omits the identity pool and supplies a policy ARN for the role.
 
 ## Property: `version`
 
@@ -71,4 +74,4 @@ Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashb
 - Type: `string: "1.0" | "1.1" | "1.2" | "1.3" | "2.11" | "2.13" | "2.15" | "2.17" | "2.3" | "2.5" | "2.7" | "2.9"`
 - Default: `2.17`
 
-OpenSearch engine version. Pin this to avoid surprises when the default changes.
+Version for EBS compatibility checks. Stacktape omits `EngineVersion` from the domain, so this setting does not pin the deployed version.

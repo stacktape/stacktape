@@ -1,0 +1,124 @@
+---
+import { LuChevronRight } from 'react-icons/lu';
+import Button from './kit/console/Button.astro';
+import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A database's Backups tab in the Console: "What can be restored" with the line it opens with and the restore timeline,
+ * the "How to restore to <time>" steps it opens, and the Snapshots table with "Take snapshot". Words, columns and the
+ * timeline from `ui/src/pages/ProjectsPage/StageDetails/Database/DatabaseBackupsView.tsx` and `RestoreTimeline.tsx`; the
+ * tab from `Overview/resource-tabs.ts`. Each snapshot's copy button is left out. Snapshot names: RDS names automatic
+ * ones `rds:<instance>-<date>`, the Console names its own `<database>-console-<time>` (`api/src/services/
+ * resource-writes.ts`); the instance is `<stack>-<resource>` (`packages/naming/src/aws-resource-names.ts`). Seven days
+ * kept, as the page recommends for production; the backup window is the default described on the page.
+ */
+const id = 'acme-shop-production-maindb';
+const status = { tone: 'ok', text: 'Ready' } as const;
+const days = ['7 Dec', '8 Dec', '9 Dec', '10 Dec', '11 Dec', '12 Dec', '13 Dec'];
+/** Days since the line's start, 5 December at 22:00, of `SPAN` days until 13 December at 15:00. */
+const SPAN = 7.71;
+const at = (day: number) => `inset-inline-start: ${((day / SPAN) * 100).toFixed(2)}%`;
+const midnights = days.map((text, index) => ({ text, style: at(index + 1.08) }));
+const automatic = Array.from({ length: 8 }, (_, index) => at(index + 0.13));
+const columns = [
+  { label: 'Name', width: 'minmax(0, 1fr)' },
+  { label: 'Status', width: '4.25rem' },
+  { label: 'Kind', width: '7rem', wide: true },
+  { label: 'Size', width: '3rem', align: 'end', wide: true }
+] as const;
+const rows = [
+  [{ text: `${id}-console-202612131402`, wrap: true }, { status }, 'Taken by hand', '12 GB'],
+  [{ text: `rds:${id}-2026-12-13-01-04`, wrap: true }, { status }, 'Automatic', '12 GB'],
+  [{ text: `rds:${id}-2026-12-12-01-05`, wrap: true }, { status }, 'Automatic', '12 GB']
+];
+---
+
+<Figure
+  label="The Backups tab of mainDb in the Console. What can be restored: any second since 6 December, up to 5 minutes ago, with daily automatic backups kept for 7 days, on a timeline of the week. Under it, the Snapshots list with Take snapshot, two automatic snapshots and one taken by hand, all Ready."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'mainDb']} tabs={PAGE_TABS.database} tab="Backups" open>
+    <Panel title="What can be restored" padded>
+      <p>
+        <b>Any second since 6 Dec 2026, 01:00</b>, up to 5 minutes ago. Automatic backups run daily (01:00 to 01:30 UTC)
+        and are kept for 7 days.
+      </p>
+      <div class="backups__line" aria-hidden="true">
+        {midnights.map(({ text, style }) => <small style={style}>{text}</small>)}
+        <span class="backups__window"></span>
+        {automatic.map((style) => <i class="backups__mark brand-round" style={style} />)}
+        <i class="backups__mark backups__mark--hand brand-round" style={at(7.67)}></i>
+      </div>
+      <p class="backups__restore">
+        <LuChevronRight size={15} />
+        How to restore to 13 Dec, 10:00
+      </p>
+    </Panel>
+    <Panel title="Snapshots">
+      <Button slot="actions" text="Take snapshot" />
+      <Table columns={columns} rows={rows} />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+/* The Console's restore timeline: midnights, the stretch that can be restored, and a dot for each snapshot. */
+.backups__line {
+  position: relative;
+  block-size: 2.75rem;
+  margin-block: 1rem 1.75rem;
+  background: linear-gradient(var(--cs-field-line), var(--cs-field-line)) 0 50% / 100% 2px no-repeat;
+}
+
+.backups__line > * {
+  position: absolute;
+}
+
+.backups__line small {
+  inset-block-start: 0;
+  padding-block-start: 2.75rem;
+  padding-inline-start: 0.25rem;
+  background: linear-gradient(var(--cs-rule), var(--cs-rule)) 0 0 / 1px 2.75rem no-repeat;
+  color: var(--cs-subtle);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.backups__window {
+  inset: calc(50% - 6px) 0 calc(50% - 6px) 1.7%;
+  background: rgb(54 190 190 / 45%);
+}
+
+.backups__mark {
+  inset-block-start: 50%;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--cs-text);
+  translate: -50% -50%;
+}
+
+.backups__mark--hand {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  background: #fff;
+}
+
+.backups__restore {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--cs-text);
+  font-weight: 500;
+}
+
+@container ig (max-width: 34rem) {
+  /* Every second day keeps its line and gives up its name. */
+  .backups__line small:nth-of-type(odd) {
+    color: transparent;
+  }
+}
+</style>

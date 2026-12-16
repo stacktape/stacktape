@@ -1,0 +1,35 @@
+---
+import Figure from './kit/Figure.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * What `stacktape diff` prints for a stack where a web service changes in place and the database would be replaced:
+ * the monthly cost change from the price estimate, then one block per changed resource with its symbol, name, type,
+ * action, highlights and replacement warnings.
+ *
+ * The line formats are the CLI's: `buildHumanPreviewOutput` in `apps/cli/src/commands/diff/index.ts` (symbols, labels,
+ * `Changes:`, `Will replace:` with the child's logical ID and short type), `formatDeployPrice` in
+ * `apps/cli/src/domain/price-estimate/format.ts` with `formatMonthlyDeltaUsd` in `packages/pricing/src/summary.ts`.
+ * `MainDbDbInstance` is `cfLogicalNames.dbInstance('mainDb')`. Changing a database's `dbName` replaces the instance.
+ */
+---
+
+<Figure
+  label="stacktape diff --stage production prints the cost change, +$62/mo fixed against the deployed version v000012. Then: ~ api (web-service), updated, with ECS::TaskDefinition: Cpu, Memory; and ~ mainDb (relational-database), updated, with a red warning: Will replace: MainDbDbInstance (RDS::DBInstance)."
+>
+  <Terminal
+    command="stacktape diff --stage production --region eu-west-1"
+    tone="on"
+    lines={[
+      { text: 'Monthly cost estimate at AWS list prices in eu-west-1 as of 1 Dec 2026:', tone: 'quiet' },
+      { text: '\u00a0\u00a0Change from the deployed version v000012: +$62/mo fixed' },
+      { text: ' ' },
+      { text: '~ api (web-service) - updated' },
+      { text: '\u00a0\u00a0\u00a0\u00a0Changes: ECS::TaskDefinition: Cpu, Memory', tone: 'quiet' },
+      { text: ' ' },
+      { text: '~ mainDb (relational-database) - updated', tone: 'on' },
+      { text: '\u00a0\u00a0\u00a0\u00a0Changes: RDS::DBInstance: DBName', tone: 'quiet' },
+      { text: '\u00a0\u00a0\u00a0\u00a0Will replace: MainDbDbInstance (RDS::DBInstance)', tone: 'error' }
+    ]}
+  />
+</Figure>

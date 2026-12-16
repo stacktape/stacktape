@@ -33,11 +33,11 @@ type ContainerWorkloadProps = {
 /** Union choices used by the properties above. */
 type ContainerWorkloadReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type ContainerWorkloadTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `containers`
@@ -131,7 +131,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, in the deployed image, before any workload gets the new code.
 
@@ -145,7 +145,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `scaling`
 
@@ -157,7 +157,7 @@ Auto-scaling: how many instances and when to add/remove them.
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this workload.
 
@@ -174,7 +174,7 @@ for the account-level effects.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `usePrivateSubnetsWithNAT`
 

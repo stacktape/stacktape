@@ -2,12 +2,14 @@
 title: 'diff'
 order: 157
 seoTitle: 'diff – Preview Stack Changes | Stacktape CLI Reference'
-seoDescription: 'Preview what a Stacktape deployment would change before applying it. The diff command packages workloads, creates a CloudFormation change set, and shows new, updated, replaced, and removed resources.'
+seoDescription: 'Preview what stacktape deploy would change before applying it. Creates a CloudFormation change set and prints new, updated, replaced, and removed resources.'
 ---
 
 # diff
 
-The `diff` command shows what would change in your deployed stack if you ran [`deploy`](/cli/deploy) with your current configuration. It packages workloads, uploads the synthesized CloudFormation template, and creates a change set against the live stack to print a summary of new, updated, replaced, and removed resources. The change set is not executed. The command can create missing secrets and SSM parameters or restore secrets scheduled for deletion.
+Shows what [`deploy`](/cli/deploy) would change in a deployed stack with your current configuration. It packages workloads, uploads a temporary preview template, validates it, and creates a CloudFormation change set to print new, updated, replaced, and removed resources along with a monthly cost estimate when available.
+
+The change set is never executed, and the temporary template is deleted afterward. However, `diff` can create missing secrets and SSM parameters or restore secrets scheduled for deletion.
 
 ## Usage
 
@@ -19,9 +21,9 @@ The `diff` command requires a deployed stack for the target stage and region. Us
 
 ## How it works
 
-Stacktape performs the full deployment preparation pipeline — packaging workloads, resolving resources, synthesizing the CloudFormation template — then creates a CloudFormation change set against the currently deployed stack. The change set reveals which resources AWS would create, update, replace, or delete.
+Stacktape validates guardrails, packages workloads (reusing cached artifacts when possible), resolves resources, synthesizes the CloudFormation template, and creates a CloudFormation change set against the deployed stack.
 
-Before showing results, Stacktape normalizes the diff to filter out internal runtime churn and dependency-only changes so the output reflects only changes you care about. If CloudFormation reports changes but all of them are internal noise, the output says "no meaningful Stacktape resource changes detected" rather than showing a misleading list.
+Before printing results, Stacktape normalizes the diff to filter out internal runtime churn and dependency-only changes. If CloudFormation reports only internal changes, the output says `No meaningful Stacktape resource changes detected`.
 
 Each changed resource is categorized:
 
@@ -29,32 +31,22 @@ Each changed resource is categorized:
 |--------|-------|---------|
 | `+` | new | Resource will be created |
 | `~` | updated | Resource will be updated in place |
-| `!` | replaced | Resource will be destroyed and recreated |
+| `!` | replaced | CloudFormation will create a replacement resource |
 | `-` | removed | Resource will be deleted |
 
 A stateful resource, such as a database, table, bucket, queue, stream or user pool, is marked replaced when the AWS resource that holds its data is replaced. When only a supporting resource is replaced, such as a security group or a user pool client, the resource stays marked updated and the will-replace line names the supporting resource.
 
-For resources that will be replaced, the output distinguishes between **will replace** (CloudFormation guarantees replacement) and **may replace** (replacement depends on runtime conditions). Replacement means downtime for that resource — watch for these before deploying to a production stage.
-
-<Warning>
-Replaced resources are destroyed and recreated. For databases or stateful resources, replacement can cause data loss. Always review `diff` output before deploying changes that touch database engines, instance classes, or storage configuration.
-</Warning>
+**Will replace** means CloudFormation requires a replacement. **May replace** means it depends on conditions evaluated during the update. Replacement can cause downtime or data loss. Check both lines before deploying to production, especially after changing a database engine, instance class, or storage settings.
 
 ## Important flags
 
-**`--stage`** (required) — the stage to diff against. Must match a previously deployed stack.
-
-**`--region`** (required) — the AWS region where the stack is deployed.
-
-**`--config`** — path to your Stacktape configuration file, relative to the current working directory.
-
-**`--keep-temp-files`** — keeps the synthesized CloudFormation template and packaged artifacts in `.stacktape/[invocation-id]` after the command finishes. Useful for inspecting exactly what Stacktape generated.
-
-**`--agent`** — selects agent-oriented output (implies `--json`). Each resource change prints a primary line (symbol, name, type, action label) plus optional sub-lines for highlights, will-replace, and may-replace properties.
-
-**`--preview`** — shows the changes of a [preview deploy](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews), with its sleep and Spot defaults. `STACKTAPE_PREVIEW=true` does the same.
-
-**`--profile`** — the AWS profile to use. Manage profiles with [`aws-profile create`](/cli/aws-profile-create) and set a default with [`defaults set`](/cli/defaults-configure).
+- `--stage` (required): deployed stage to diff against.
+- `--region` (required): AWS region of the stack.
+- `--aws-account`: connected AWS account name in your organization (when you have more than one).
+- `--config`: path to your config file relative to the current directory.
+- `--keep-temp-files`: keeps the synthesized CloudFormation template and packaged artifacts in `.stacktape/[invocation-id]`.
+- `--agent`: emits NDJSON (implies `--json`), with summary lines per changed resource plus structured `changes`, `resourceChanges`, `changePlan`, and `price` in `data.result`.
+- `--preview`: previews a [preview deploy](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) with its sleep and Spot defaults (`STACKTAPE_PREVIEW=true` does the same).
 
 ## Examples
 
@@ -64,10 +56,10 @@ Preview changes to a staging stack:
 stacktape diff --stage staging --region us-east-1
 ```
 
-Preview changes using a specific config file and AWS profile:
+Preview changes using a specific config file and connected AWS account:
 
 ```bash
-stacktape diff --stage production --region eu-west-1 --config ./infra/stacktape.ts --profile my-aws-profile
+stacktape diff --stage production --region eu-west-1 --config ./infra/stacktape.ts --aws-account production
 ```
 
 Preview changes and keep the generated template for inspection:
@@ -86,7 +78,7 @@ stacktape diff --stage production --region eu-west-1 --agent
 
 A typical diff output looks like this:
 
-```
+```terminal
 Meaningful Stacktape resource changes
 
 ~ myApi (lambda-function) - updated
@@ -99,13 +91,13 @@ Meaningful Stacktape resource changes
 
 When no resources change, the output is:
 
-```
+```terminal
 ✓ NO CHANGES DETECTED
 ```
 
 When CloudFormation detects only internal changes that Stacktape filters out, the output includes an explanatory message before the final summary:
 
-```
+```terminal
 Meaningful Stacktape resource changes
 
 · No meaningful Stacktape resource changes detected
@@ -114,43 +106,31 @@ Meaningful Stacktape resource changes
 ✓ NO MEANINGFUL STACKTAPE RESOURCE CHANGES
 ```
 
-<Tip>
-Run `diff` before every production deployment. It takes a few seconds and can catch unintended changes — especially resource replacements — before they affect live traffic.
-</Tip>
-
 ## Command reference
 
 <CliCommandsApiReference command="diff" />
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — apply the changes that `diff` previewed.
-- [`synth`](/cli/synth) — compile your configuration to a CloudFormation template without creating a change set. Useful for inspecting the raw template.
-- [`validate`](/cli/validate) — validate your configuration and optionally the synthesized template, without packaging or diffing.
-- [`rollback`](/cli/rollback) — revert to a previous deployment version if a deploy introduced problems.
+- [`deploy`](/cli/deploy): apply the changes that `diff` previewed.
+- [`synth`](/cli/synth): compile your configuration to a CloudFormation template without creating a change set.
+- [`validate`](/cli/validate): validate your configuration and optionally the synthesized template without diffing against AWS.
+- [`rollback`](/cli/rollback): revert to a previous deployment version.
 
 ## FAQ
 
 ### Does diff make any changes to my stack?
 
-The change set is not executed and no stack updates are applied. `diff` can create missing secrets and SSM parameters or restore secrets scheduled for deletion.
-
-### What does "no meaningful Stacktape resource changes" mean?
-
-CloudFormation sometimes reports changes to internal bookkeeping resources. Stacktape normalizes the diff to filter out internal runtime churn and dependency-only changes. When all reported changes are internal noise, you see this message instead of a misleading change list.
+No stack resources change because the change set is never executed. However, `diff` can create missing secrets and SSM parameters or restore secrets scheduled for deletion.
 
 ### How do I get machine-readable diff output for scripts or PR comments?
 
-Use `--agent` (which implies `--json`) for NDJSON, or `--output-format plain` for plain text. In agent mode each resource change prints a primary line with a symbol (`+`, `~`, `!`, `-`), resource name, type, and action label, plus optional sub-lines for highlights, will-replace, and may-replace properties — straightforward to parse in scripts or surface in pull request comments.
+Pass `--agent` or `--json` for NDJSON and read `changes`, `resourceChanges`, `changePlan`, and `price` from `data.result` in the final `result` record. Pass `--output-format plain` for plain text without colors or spinners.
 
 ### What is the difference between "will replace" and "may replace"?
 
-"Will replace" means CloudFormation guarantees the resource will be destroyed and recreated — this is a breaking change. "May replace" means replacement depends on runtime conditions (such as whether the new property value differs from the current one in a way that requires replacement). Both deserve attention before deploying to production.
+"Will replace" means CloudFormation must create a new physical resource. "May replace" means replacement depends on conditions evaluated during the update. Check both before deploying to production.
 
 ### How is diff different from synth?
 
-[`synth`](/cli/synth) compiles your configuration into a CloudFormation template and saves it to disk. It does not compare against a deployed stack. `diff` goes further: it packages workloads, synthesizes the template, then creates a change set against the live stack to show exactly what would change. Use `synth` to inspect the template; use `diff` to understand the deployment impact.
-
-### Does diff require an already deployed stack?
-
-Yes. The command is initialized as requiring a deployed stack, so use it after at least one successful [`deploy`](/cli/deploy) for the target stage and region. For a first deployment, use `deploy` directly — there is nothing to diff against.
+[`synth`](/cli/synth) compiles your config to a local CloudFormation template without comparing against AWS. `diff` packages workloads, synthesizes the template, and creates a CloudFormation change set against the live stack.

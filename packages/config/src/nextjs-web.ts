@@ -127,7 +127,7 @@ export interface NextjsWebProps extends ResourceAccessProps {
    */
   useFirewall?: string;
   /**
-   * #### Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default).
+   * #### Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB.
    *
    * ---
    *

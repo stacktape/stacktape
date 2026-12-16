@@ -1,42 +1,29 @@
 # container shell
 
-The `container shell` command starts an interactive session inside a running container in your deployed stack. The session is established using ECS Exec and an SSM (Systems Manager) connection, giving you direct terminal access to debug, inspect files, or troubleshoot issues in a running container.
+To open a container shell in the Console, select the resource and open its **Shell** tab (every Console shell session is recorded in the audit log). Use `stacktape container shell` to open an interactive shell from your terminal over AWS ECS Exec and SSM Session Manager, with no SSH keys or open inbound ports.
 
 ## Usage
-
-Open a session by specifying the target stage, region, and resource name.
 
 ```bash
 stacktape container shell myService --stage production --region eu-west-1
 ```
 
-This opens an interactive session inside the container running in the specified resource. The target workload must be a deployed workload with an ECS task definition. Stacktape looks for running ECS tasks before opening the session. When multiple tasks are running, Stacktape prompts you to choose one.
-
-
-> **Info:** This command does not require a Stacktape configuration file. It connects directly to the deployed stack using the resource name argument (`container shell <resource-name>`) and the `--stage` and `--region` flags. Use optional stack arguments such as `--project`, `--aws-account`, or `--profile` when your local defaults are not enough to identify the target stack or AWS credentials.
-
+Targets any deployed ECS workload ([web service](/resources/compute/web-service), [private service](/resources/compute/private-service), [worker service](/resources/compute/worker-service), or [multi-container workload](/resources/compute/multi-container-workload)) with at least one running task. No local config file is needed; pass `--project`, `--aws-account`, or `--profile` when your defaults don't identify the stack.
 
 ## Important flags
 
-The two most commonly used optional flags are `--command` and `--container`. Both affect which process and which container you connect to.
-
-**`--command`** specifies the command that starts the interactive session inside the container. Use it to select a specific shell (like `bash`). To run a one-shot command and capture its output non-interactively, use [`container exec`](/cli/container-exec) instead.
-
-Start a bash session:
+- **`--command`**: shell binary to start inside the container (defaults to `/bin/sh`). For a single non-interactive command with JSON output, use [`container exec`](/cli/container-exec).
+- **`--container`**: container name to target in a multi-container workload (omitting it when multiple containers exist lists the available names).
 
 ```bash
 stacktape container shell myService --stage production --region eu-west-1 --command /bin/bash
 ```
 
-**`--container`** selects a specific container in multi-container workloads. If the target workload has more than one container definition, specify the container name with `--container`. Stacktape raises an error and includes the available container names when multiple containers exist and `--container` is omitted, or when the specified name does not match any container in the workload.
-
 ```bash
 stacktape container shell myWorkload --stage production --region eu-west-1 --container nginx
 ```
 
-## Multiple running instances
-
-When the target resource has multiple running tasks (for example, a scaled-out web service), the CLI prompts you to choose which instance to connect to. Each option shows the task ID and its start time so you can identify the right one.
+When multiple ECS tasks are running, the CLI prompts you to choose one by task ID and start time.
 
 ## Arguments reference
 
@@ -62,26 +49,26 @@ When the target resource has multiple running tasks (for example, a scaled-out w
 
 ## Common errors
 
-- **Resource cannot be resolved** — Stacktape throws an error when the resource name does not match a deployed workload with an ECS task definition. Check that the resource name matches a deployed workload in the target stage and AWS region.
-- **Multiple containers without `--container` flag** — The target workload has more than one container. The error message lists the available container names. Re-run the command with `--container` set to one of those names.
+- **Resource cannot be resolved:** the name doesn't match a deployed ECS workload in that stage and region.
+- **Multiple containers without `--container`:** re-run with `--container` set to one of the listed names.
+- **No running tasks (`CONTAINER_TASK_NOT_RUNNING`):** confirm the service finished deploying and isn't scaled to zero.
+- **Stage asleep (`STAGE_ASLEEP`):** accept the prompt to wake the stage or run [`stage wake`](/cli/stage-wake) and retry.
 
 ## Examples
 
-The following examples show common `container shell` usage patterns across different workload types and configurations.
-
-Inspect the filesystem of a running web service:
+Inspect a running web service:
 
 ```bash
 stacktape container shell apiServer --stage dev --region us-east-1
 ```
 
-Connect to a specific container in a multi-container workload:
+Connect to a sidecar container:
 
 ```bash
 stacktape container shell myWorkload --stage production --region eu-west-1 --container sidecar
 ```
 
-Open a bash session:
+Start a Bash shell:
 
 ```bash
 stacktape container shell backend --stage staging --region us-west-2 --command /bin/bash
@@ -89,6 +76,6 @@ stacktape container shell backend --stage staging --region us-west-2 --command /
 
 ## Related commands
 
-- [`container exec`](/cli/container-exec) — run a single command inside a container and return the output (non-interactive). Use this when you need to capture command output programmatically rather than open a live shell.
-- [`bastion shell`](/cli/bastion-session) — start an interactive session on a [bastion host](/resources/security/bastion-host), useful for accessing private VPC resources.
-- [`logs`](/cli/logs) — fetch and filter logs from deployed resources without opening a shell session.
+- [`container exec`](/cli/container-exec): run a single non-interactive command inside a container with JSON output.
+- [`bastion shell`](/cli/bastion-session): open an interactive shell on a [bastion host](/resources/security/bastion-host).
+- [`logs`](/cli/logs): fetch and filter logs from deployed resources.

@@ -1,31 +1,44 @@
 ---
 title: 'Email sender'
-order: 5
+order: 602
 seoTitle: 'Send Email with Amazon SES | Stacktape Docs'
 seoDescription: 'Create or reuse a verified Amazon SES identity with scoped permissions, DKIM, suppression, and bounce and complaint events.'
 ---
 
 # Email sender
 
-An `email-sender` gives your workloads a verified Amazon SES identity without making identity lifecycle and IAM your application's problem. Give Stacktape a domain or exact email address, connect a workload, and use the injected values with the AWS SDK.
+An `email-sender` provisions or reuses a verified Amazon SES identity with scoped IAM sending permissions, DKIM records, bounce/complaint suppression, and feedback events. Give Stacktape a domain or exact email address, connect a workload with `connectTo`, and call SES with the AWS SDK.
 
-```yaml
-resources:
-  mail:
-    type: email-sender
-    properties:
-      identity: example.com
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, EmailSender, LambdaFunction, JsBundleLambdaPackaging } from 'stacktape';
 
-  sendWelcomeEmail:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/send-welcome-email.ts
-      connectTo:
-        - mail
-```
+export default defineConfig(() => {
+  // [!code focus-start]
+  const mail = new EmailSender({ identity: 'example.com' });
+
+  const sendWelcomeEmail = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/send-welcome-email.ts'
+    }),
+    connectTo: [mail]
+  });
+  // [!code focus-end]
+
+  return {
+    resources: {
+      mail,
+      sendWelcomeEmail
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 ```ts
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
@@ -47,72 +60,132 @@ export const handler = async () => {
 };
 ```
 
-`connectTo` injects `IDENTITY`, `IDENTITY_ARN`, `REGION`, `CONFIGURATION_SET_NAME`, and `FEEDBACK_TOPIC_ARN`. It grants only `ses:SendEmail` and `ses:SendRawEmail` on the exact identity and configuration set. It does not grant SES administration.
+For managed identities (default), `connectTo` injects `STP_<NAME>_IDENTITY`, `STP_<NAME>_IDENTITY_ARN`, `STP_<NAME>_REGION`, `STP_<NAME>_CONFIGURATION_SET_NAME`, and `STP_<NAME>_FEEDBACK_TOPIC_ARN` (when `manageIdentity: false`, `FEEDBACK_TOPIC_ARN` is omitted and `CONFIGURATION_SET_NAME` is injected only if configured). IAM is scoped strictly to `ses:SendEmail` and `ses:SendRawEmail` on that identity and configuration set, never SES admin permissions.
+
+## Managing in the Console
+
+Open **Projects → `<project>` → `<stage>` → `<resource>`** in the Stacktape Console to inspect and operate a deployed `email-sender`:
+
+- **Sender status**: see whether the identity is **Sending**, **Sandbox only**, **Not verified**, **Under review**, or **Sending stopped**, along with 24-hour sending quota usage and suppression settings.
+- **DNS records to add**: while a domain is unverified, copy the three DKIM CNAME records directly from the Overview tab.
+- **Send test email**: click **Send test email** in the header to verify end-to-end delivery from the identity (in the SES sandbox, the recipient must also be verified in SES).
+- **Suppression check**: use **Is an address blocked?** to **Check** whether a recipient address is on the account-wide SES suppression list (from a bounce or spam complaint) and click **Unblock** to remove it.
+- **Metrics**: open the **Metrics** tab to view SES sending activity.
 
 ## Shared identity lifecycle
 
-A managed identity belongs to the AWS account and region, not to one Stacktape project or stage. Stacktape therefore creates one deterministic, termination-protected shared CloudFormation stack for the canonical identity. `example.com` converges across every project and stage in that account and region; `billing@example.com` remains a distinct identity.
+Managed SES identities belong to the AWS account and region, not to a single Stacktape project or stage. Stacktape creates one deterministic, termination-protected shared CloudFormation stack per canonical identity (`example.com` is shared across every project and stage in that account and region; `billing@example.com` is a separate identity).
 
-Deleting a project stack does not delete this shared stack. The delete output names retained shared resources so you do not mistake persistence for a leak. Stacktape does not automatically garbage-collect shared email identities in this version.
+<Architecture
+  label="In one AWS account and region, the production and staging stages of acme-shop and the production stage of acme-blog all send through one shared SES identity, example.com. Bounces and complaints from all three go to one feedback topic, which invokes the function processEmailFeedback in acme-shop production."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'shared', in: 'aws', kind: 'place', name: 'Shared stack' }
+  ]}
+  nodes={[
+    { id: 'shop', in: 'aws', type: 'function', name: 'acme-shop', mono: true, detail: 'production' },
+    { id: 'staging', in: 'aws', type: 'function', name: 'acme-shop', mono: true, detail: 'staging' },
+    { id: 'blog', in: 'aws', type: 'web-service', name: 'acme-blog', mono: true, detail: 'production' },
+    { id: 'identity', in: 'shared', type: 'email-sender', name: 'example.com', mono: true, detail: 'SES identity', on: true },
+    { id: 'topic', in: 'shared', type: 'sns-topic', name: 'Feedback topic', detail: 'All stages' },
+    { id: 'handler', in: 'aws', type: 'function', name: 'Your handler', detail: 'In one stage' }
+  ]}
+  links={[
+    { from: 'shop', to: 'identity' },
+    { from: 'staging', to: 'identity' },
+    { from: 'blog', to: 'identity' },
+    { from: 'identity', to: 'topic', label: 'Bounces, complaints' },
+    { from: 'topic', to: 'handler' }
+  ]}
+/>
 
-The shared stack also owns:
-
-- a default configuration set with configuration-set-level suppression for bounces and complaints;
-- one standard SNS feedback topic; and
-- one configuration-set destination that publishes `BOUNCE` and `COMPLAINT` events to that topic.
-
-The default configuration set and feedback topic are identity-wide. A subscriber sees feedback for every send using that identity and configuration set, including sends from other projects and stages. Treat feedback consumers as shared infrastructure and make processing idempotent.
+- **Retained on stack delete**: deleting a project stack does not delete the shared identity stack; the delete output lists retained shared resources. Stacktape does not garbage-collect shared email identities automatically.
+- **Shared configuration set & feedback**: the shared stack owns one default configuration set (suppressing bounces and complaints automatically), one standard SNS feedback topic, and one event destination publishing `BOUNCE` and `COMPLAINT` events to it.
+- **Identity-wide feedback**: subscribers receive events for every send using that identity and configuration set across all projects and stages. Make feedback handlers idempotent.
 
 ## Handle bounces and complaints
 
-Use the injected `feedbackTopicArn` as an existing SNS event source:
+Attach the shared `feedbackTopicArn` to a Lambda function as an SNS event source:
 
-```yaml
-resources:
-  mail:
-    type: email-sender
-    properties:
-      identity: example.com
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import {
+  defineConfig,
+  EmailSender,
+  LambdaFunction,
+  JsBundleLambdaPackaging,
+  SnsIntegration
+} from 'stacktape';
 
-  processEmailFeedback:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: src/process-email-feedback.ts
-      events:
-        - type: sns
-          properties:
-            snsTopicArn: $ResourceParam('mail', 'feedbackTopicArn')
-```
+export default defineConfig(() => {
+  // [!code focus-start]
+  const mail = new EmailSender({ identity: 'example.com' });
+
+  const processEmailFeedback = new LambdaFunction({
+    packaging: new JsBundleLambdaPackaging({
+      entryfilePath: 'src/process-email-feedback.ts'
+    }),
+    events: [new SnsIntegration({ snsTopicArn: mail.feedbackTopicArn })]
+  });
+  // [!code focus-end]
+
+  return {
+    resources: {
+      mail,
+      processEmailFeedback
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 ## Verification and DNS
 
-For a domain, Stacktape uses 2048-bit Easy DKIM. When it finds a matching public Route 53 hosted zone and verifies that the zone is actually delegated, it creates the three DKIM CNAME records. A hosted zone merely existing in the account is not enough.
-
-With external DNS, deployment succeeds while verification is pending and prints the exact CNAME names and values returned by the SES identity resource. Add those records at your DNS provider. For an exact email address, SES sends a verification link to that mailbox instead; domain-only DKIM settings are not applied.
-
-SES identities and sandbox status are regional. In the SES sandbox you can send only to verified recipients and at sandbox quotas. Stacktape warns and links to the production-access request, but does not block deployment.
+- **Route 53 domain**: Stacktape uses 2048-bit Easy DKIM and creates the three DKIM CNAME records automatically when it finds a matching, delegated public Route 53 hosted zone (an undelegated zone in the account is not enough).
+- **External DNS**: deployment succeeds while verification is pending and prints the exact CNAME records (also shown under **DNS records to add** in the Console). Add them at your DNS provider.
+- **Exact email address**: SES sends a verification link to that mailbox; domain DKIM records are not created.
+- **SES sandbox**: identities and sandbox status are regional. While in the sandbox, SES sends only to verified recipients at sandbox quotas. Stacktape warns and links to the AWS production-access request without blocking deploy.
 
 ## Use an identity managed elsewhere
 
-Set `manageIdentity: false` to use an identity created by another platform. Stacktape verifies that the exact identity exists but never adopts, updates, or broadens it to a parent domain.
+Set `manageIdentity: false` to reference an SES identity already created outside Stacktape. Stacktape verifies that the exact identity exists in the target region and never modifies or broadens it. If an identity already exists outside Stacktape, deploying with the default `manageIdentity: true` stops and tells you to set `manageIdentity: false`.
 
-```yaml
-resources:
-  mail:
-    type: email-sender
-    properties:
-      identity: billing@example.com
-      manageIdentity: false
-      configurationSetName: centrally-managed-mail
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, EmailSender } from 'stacktape';
 
-`configurationSetName` is optional for external identities. When supplied, Stacktape also checks it exists and scopes sending permission to it. External identities do not receive Stacktape's shared feedback topic; configure feedback externally or omit the configuration set when your application does not use one.
+export default defineConfig(() => {
+  // [!code focus-start]
+  const mail = new EmailSender({
+    identity: 'billing@example.com',
+    manageIdentity: false,
+    configurationSetName: 'centrally-managed-mail'
+  });
+  // [!code focus-end]
+
+  return {
+    resources: {
+      mail
+    }
+  };
+});`
+    }
+  ]}
+/>
+
+`configurationSetName` is optional and valid only with `manageIdentity: false` (setting it on a managed identity fails validation). When set, Stacktape checks that it exists and scopes sending permissions to it. External identities do not get Stacktape's shared feedback topic.
 
 ## Current boundaries
 
-This resource intentionally does not configure custom MAIL FROM domains, DMARC records, BYODKIM keys, SES templates, bulk sending, inbound email, dedicated IPs, Virtual Deliverability Manager, or multi-region identity replication. Use explicit IAM and CloudFormation resources for those advanced cases today.
+`email-sender` does not configure custom MAIL FROM domains, DMARC records, BYODKIM keys, SES templates, bulk sending, inbound email, dedicated IPs, Virtual Deliverability Manager, or multi-region replication. Use raw CloudFormation resources and explicit IAM statements for those cases.
 
 <ApiReference definitionName="EmailSenderProps" />

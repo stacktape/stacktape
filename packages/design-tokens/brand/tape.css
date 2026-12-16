@@ -1,0 +1,61 @@
+/*
+ * The tape: Stacktape's identity mark. A label cut from a strip of tape, with four small teeth on each short end (the
+ * Console's logo label). Teal tape marks the one thing that matters on a screen; grey label tape names and counts.
+ * Use it sparingly: it is a touch, not decoration on everything.
+ *
+ * <span class="tape tape--label tape--teal">…</span>; variants `label`, `count`, `marker`, `strip`; tones `teal`, `gray`.
+ */
+@import './brand.css';
+
+.tape {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  max-inline-size: 100%;
+  padding: 0.25em 0.72em;
+  color: var(--brand-text);
+  font-size: var(--brand-type-sm);
+  font-weight: var(--brand-weight-label);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.tape::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  background: var(--brand-control);
+  box-shadow: var(--brand-edge);
+  clip-path: var(--brand-tape-clip);
+}
+
+.tape--teal {
+  color: var(--brand-on-teal);
+}
+
+.tape--teal::before {
+  background: var(--brand-primary);
+  box-shadow: var(--brand-edge-primary);
+}
+
+.tape--count {
+  min-inline-size: 2em;
+  padding: 0.2em 0.55em;
+  font-size: var(--brand-type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tape--marker {
+  font-family: var(--brand-font-mono);
+  font-size: var(--brand-type-xs);
+}
+
+.tape--strip {
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-block-size: 1.55em;
+  padding-inline: 1em;
+}

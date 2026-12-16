@@ -1,0 +1,119 @@
+---
+/*
+ * One rule that is on, as `GuardrailRulesPicture` draws the Console's Guardrails page: the rule's title and what it
+ * checks, the line naming the stacks it would stop (amber when it stops them now), the value it is set to with its
+ * stages, and the shared switch.
+ *
+ * The switch is the shared `stp-ui-switch` from `@stacktape/ui-react`, drawn without its button: a picture is not a
+ * control.
+ */
+type Props = {
+  title: string;
+  description: string;
+  value: string;
+  /** The stages under the value: "Production stages" when the rule is scoped. */
+  scope?: string;
+  /** The stacks the rule stops, in the Console's words. */
+  impact?: string;
+  /** The rule stops those stacks now: the Console says it in amber. */
+  blocking?: boolean;
+  /** The rule the picture is about: a teal edge, as the Console marks a linked rule. */
+  focus?: boolean;
+};
+
+const { title, description, value, scope, impact, blocking = false, focus = false } = Astro.props;
+---
+
+<div class:list={['guard-row', focus && 'guard-row--focus']}>
+  <div class="guard-row__main">
+    <p class="guard-row__text">
+      <b>{title}</b>
+      <span>{description}</span>
+      <span class:list={['guard-row__impact', blocking && 'guard-row__impact--on']} hidden={!impact}>{impact}</span>
+    </p>
+    <p class="guard-row__value">{value}{scope ? <span>{scope}</span> : null}</p>
+    <span class="stp-ui-switch stp-ui-switch--checked guard-row__switch" aria-hidden="true">
+      <span class="stp-ui-switch__thumb"></span>
+    </span>
+  </div>
+</div>
+
+<style>
+.guard-row {
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.guard-row--focus {
+  box-shadow: inset 2px 0 0 var(--ig-teal);
+}
+
+.guard-row__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 9.5rem) 2.75rem;
+  align-items: center;
+  column-gap: 1rem;
+  padding: 0.625rem 0.75rem;
+}
+
+.guard-row__text {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.guard-row__text b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.guard-row__text span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.guard-row .guard-row__impact {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.guard-row .guard-row__impact--on {
+  color: var(--ig-amber);
+}
+
+.guard-row__value {
+  display: grid;
+  margin: 0;
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.guard-row__value span {
+  color: var(--ig-quiet);
+}
+
+/* The shared switch at its own size, in the last column. */
+.guard-row__switch {
+  grid-column: 3;
+  justify-self: end;
+  cursor: default;
+}
+
+/* A phone: the value goes under the words, the switch stays on the right. */
+@container ig (max-width: 34rem) {
+  .guard-row__main {
+    grid-template-columns: minmax(0, 1fr) 2.75rem;
+    row-gap: 0.375rem;
+  }
+
+  .guard-row__value {
+    grid-row: 2;
+  }
+
+  .guard-row__switch {
+    grid-area: 1 / 2;
+  }
+}
+</style>

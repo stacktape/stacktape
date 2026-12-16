@@ -1,0 +1,23 @@
+---
+import './charts/chart.css';
+import './charts/line.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import { LineChart, type LineChartProps } from './charts/LineChart';
+import Framed from './Framed.astro';
+
+/*
+ * A line chart, for something that changes over time or with load: a bill as requests grow, instances over a day. Each
+ * line carries its name and its last value at its end, so there is no legend to match.
+ *
+ * `series` with `x` is the full chart with both axes. `stacked` adds the series up, for what a total is made of over
+ * time. `limit` is a level something is measured against, `marks` are moments. `values` alone is the small one for a
+ * sheet, with `from` saying where its story starts.
+ */
+type Props = LineChartProps & FrameProps;
+
+const { label, title, meta, source, caption, readable, ...chart } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <LineChart {...chart} />
+</Framed>

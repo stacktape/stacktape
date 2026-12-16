@@ -1,0 +1,43 @@
+---
+import type { Status as StatusData } from '../types';
+import { Status } from './Status';
+import './console.css';
+
+/*
+ * One line of a Console settings page, or of a list whose lines each have their own action: its name, an optional
+ * state beside it, what it is, and its control at the end: the select with the chosen `value`, the `on` switch, or the
+ * slot (a `Button`). Put several in one `Panel`. The switch is the shared `stp-ui-switch` of `@stacktape/ui-react`,
+ * drawn without its button.
+ */
+type Props = {
+  label: string;
+  detail?: string;
+  status?: StatusData;
+  /** The value in a select. */
+  value?: string;
+  /** An on/off switch and its state. */
+  on?: boolean;
+};
+
+const { label, detail, status, value, on } = Astro.props;
+const hasSwitch = on !== undefined;
+const switchClass = ['stp-ui-switch', on && 'stp-ui-switch--checked'];
+---
+
+<div class="cs-setting">
+  <div>
+    <p class="cs-setting__name">
+      <b>{label}</b>
+      {status && <Status {...status} />}
+    </p>
+    <p hidden={!detail}>{detail}</p>
+  </div>
+  <p class="cs-field__box" hidden={!value}>
+    <span class="cs-field__text">{value}</span>
+    <i class="cs-caret"></i>
+  </p>
+  <span class:list={switchClass} hidden={!hasSwitch} aria-hidden="true">
+    <span class="stp-ui-switch__thumb"></span>
+  </span>
+  <slot />
+</div>

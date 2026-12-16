@@ -1,30 +1,17 @@
 # Raw CloudFormation Resources
 
-Stacktape's `cloudformationResources` config property adds raw AWS CloudFormation resources directly to your stack's template. Use this escape hatch when you need an AWS service that Stacktape doesn't offer as a built-in resource type — the resources merge into the generated CloudFormation template as-is and do not count toward your Stacktape resource limit.
+The top-level `cloudformationResources` property merges raw AWS CloudFormation resource definitions directly into your stack's template. Use it for AWS services Stacktape doesn't wrap natively, or when migrating an existing CloudFormation stack incrementally.
 
 ## When to use
 
-Raw CloudFormation resources are the right tool when Stacktape's built-in resource types don't cover an AWS service you need. Common examples include AWS SES email identities, Cognito Identity Pools, CloudWatch Dashboards, AWS Glue jobs, and AppSync APIs — services that many teams need but that don't have a dedicated Stacktape abstraction.
-
-Choose this approach when:
-
-- **You need an AWS service Stacktape doesn't cover.** Stacktape offers [30+ built-in resource types](/configuration/resources), but AWS has hundreds of CloudFormation resource types. The `cloudformationResources` property bridges the gap.
-- **You need precise control over CloudFormation resource attributes.** Raw resources follow standard CloudFormation resource syntax — you write the same structure you'd write in a CloudFormation template directly.
-- **You're migrating from an existing CloudFormation stack.** Move resources incrementally into Stacktape's managed `resources` while keeping some as raw CloudFormation during the transition.
-
-## When NOT to use
-
-Three situations where a different approach is better:
-
-- **Stacktape has a built-in resource type for what you need.** Built-in resources defined in the `resources` map are the documented path for [`connectTo`](/configuration/connecting-resources), [alarms](/observability/alarms), [dev mode](/local-development/dev-mode-overview), and [Stacktape Console](/stacktape-console/console-overview) integration. Raw CloudFormation resources are not Stacktape resource definitions, so they do not get the typed `connectTo` behavior documented for Stacktape resources. Check the [resource catalog](/configuration/resources) first.
-- **You need to modify a property on a Stacktape-managed resource.** Use [overrides](/configuration/overrides-and-escape-hatches) instead. Overrides let you change specific properties on CloudFormation resources that Stacktape already manages, without replacing the Stacktape abstraction.
-- **You want higher-level CDK abstractions.** [CDK constructs](/resources/advanced/aws-cdk-constructs) provide L2/L3 construct libraries with built-in best practices, sensible defaults, and inter-resource wiring. Raw CloudFormation is lower-level and requires you to specify every property explicitly.
+- **Use `cloudformationResources`** for one or two standalone AWS resources outside Stacktape's [built-in catalog](/configuration/resources) (CloudWatch Dashboards, Cognito Identity Pools, AWS Glue jobs, IoT Core rules) or during an incremental CloudFormation migration.
+- **Use a native Stacktape resource** whenever one exists (for example [email sender](/resources/messaging/email-sender) instead of raw SES) to get [`connectTo`](/configuration/connecting-resources), [alarms](/observability/alarms), [dev mode](/local-development/dev-mode-overview), and Console integration.
+- **Use [overrides](/configuration/overrides-and-escape-hatches)** to tweak a property on an existing Stacktape-managed resource.
+- **Use [AWS CDK constructs](/resources/advanced/aws-cdk-constructs)** for multi-resource patterns where L2/L3 defaults save boilerplate.
 
 ## Basic example
 
-The `cloudformationResources` property sits alongside `resources` at the top level of your config. Each entry is a named CloudFormation resource following standard [AWS CloudFormation resource syntax](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html). At minimum, each resource needs a `Type` string. Most also include `Properties` specific to that resource type.
-
-This example adds an AWS SES email identity for sending transactional emails alongside a Stacktape-managed [Lambda function](/resources/compute/lambda-function):
+`cloudformationResources` sits next to `resources` at the top level. Each entry follows [AWS CloudFormation resource syntax](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html) (`Type`, `Properties`, and standard attributes). This example adds an `AWS::SES::EmailIdentity` alongside a [Lambda function](/resources/compute/lambda-function):
 
 
 Example (TypeScript):
@@ -47,7 +34,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { emailSender },
+    resources: {
+      emailSender
+    },
     cloudformationResources: {
       sesEmailIdentity: {
         Type: 'AWS::SES::EmailIdentity',
@@ -61,13 +50,11 @@ export default defineConfig(() => {
 ```
 
 
-The example uses `Resource: ['*']` for brevity, granting SES permissions across all identities. Scope the IAM resource to a specific ARN pattern according to your security requirements, especially when managing multiple SES identities. The map key (e.g. `sesEmailIdentity`) is the CloudFormation logical ID for that raw resource — reference it directly from other resources with `Ref` or `Fn::GetAtt`. To inspect logical names that Stacktape generates for its managed resources (so you can avoid collisions), run [`stacktape status`](/cli/info-stack).
+The map key (`sesEmailIdentity`) becomes the CloudFormation logical ID. In production, scope `iamRoleStatements.Resource` to the identity ARN instead of `'*'`.
 
 ## Resource attributes
 
-Each raw resource follows the standard [AWS CloudFormation resource structure](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html) — at minimum a `Type` string, usually paired with `Properties` for that resource type. Standard CloudFormation resource attributes like `DependsOn`, `DeletionPolicy`, `CreationPolicy`, `UpdatePolicy`, `Metadata`, and `Condition` are passed through to the generated template.
-
-For example, setting `DeletionPolicy: 'Retain'` tells AWS CloudFormation to preserve a resource when the stack is deleted — useful for data stores you want to keep even after tearing down infrastructure. The `DependsOn` attribute controls creation ordering when one resource must exist before another. In the example below, `RetentionInDays: 365` keeps log data for one year before AWS automatically expires it.
+Standard CloudFormation attributes (`DependsOn`, `DeletionPolicy`, `CreationPolicy`, `UpdatePolicy`, `UpdateReplacePolicy`, `Metadata`, `Condition`) pass straight through to the template:
 
 
 Example (TypeScript):
@@ -82,7 +69,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { api },
+    resources: {
+      api
+    },
     cloudformationResources: {
       appConfig: {
         Type: 'AWS::SSM::Parameter',
@@ -106,11 +95,11 @@ export default defineConfig(() => {
 ```
 
 
+`DeletionPolicy: 'Retain'` keeps `auditLogGroup` after stack deletion, and `RetentionInDays: 365` sets its log retention.
+
 ## Using intrinsic functions
 
-Because raw CloudFormation resources are merged into the template as-is, you can use any CloudFormation intrinsic function — `Ref`, `Fn::Sub`, `Fn::GetAtt`, `Fn::Join`, `Fn::If`, and others. In the TypeScript config, represent intrinsic functions as objects.
-
-This example creates an SNS topic and an SNS subscription that uses `Ref` to reference the topic's ARN by logical ID, and `DependsOn` to control creation ordering:
+Write CloudFormation intrinsic functions (`Ref`, `Fn::Sub`, `Fn::GetAtt`, `Fn::Join`, `Fn::If`) as plain objects in TypeScript:
 
 
 Example (TypeScript):
@@ -125,7 +114,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { notificationHandler },
+    resources: {
+      notificationHandler
+    },
     cloudformationResources: {
       alertTopic: {
         Type: 'AWS::SNS::Topic',
@@ -158,13 +149,9 @@ Common intrinsic function patterns in TypeScript config:
 | `!Sub "string"` | `{ 'Fn::Sub': 'string' }` |
 | `!Join [",", [...]]` | `{ 'Fn::Join': [',', [...]] }` |
 
-
-> **Warning:** To reference Stacktape-managed resources by logical ID in intrinsic functions, run [`stacktape status`](/cli/info-stack) to discover the logical names Stacktape generates. These are internal naming conventions and may change between Stacktape versions — always verify before hardcoding references.
-
-
 ## Granting workload access to raw resources
 
-Raw CloudFormation resources are not Stacktape resource definitions, so they do not get the typed `connectTo` behavior documented for Stacktape resources. To grant a Stacktape-managed workload access to a raw CloudFormation resource, add raw IAM policy statements with `iamRoleStatements`. Each statement's `Resource` field is an array of string ARNs — you supply the correct AWS actions and the ARN pattern for the resource you're granting access to.
+Raw CloudFormation resources don't support `connectTo`. Grant access from Lambda functions, [web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service), [batch jobs](/resources/compute/batch-job), or [multi-container workloads](/resources/compute/multi-container-workload) using `iamRoleStatements`:
 
 
 Example (TypeScript):
@@ -186,7 +173,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { processor },
+    resources: {
+      processor
+    },
     cloudformationResources: {
       customDeadLetterQueue: {
         Type: 'AWS::SQS::Queue',
@@ -201,27 +190,19 @@ export default defineConfig(() => {
 ```
 
 
-The `iamRoleStatements` property is available on all Stacktape compute resources ([Lambda functions](/resources/compute/lambda-function), [web services](/resources/compute/web-service), [worker services](/resources/compute/worker-service), [batch jobs](/resources/compute/batch-job), and [multi-container workloads](/resources/compute/multi-container-workload)). In the example, `MessageRetentionPeriod: 1209600` sets the SQS message retention to 14 days (the maximum), meaning unprocessed messages stay in the queue for two weeks before being discarded. When the raw resource uses a fixed name (as with `QueueName: 'custom-dlq'` above), an ARN pattern with wildcard region and account (`arn:aws:sqs:*:*:custom-dlq`) keeps the policy portable across stages and AWS accounts.
+`MessageRetentionPeriod: 1209600` retains messages for 14 days. Narrow `Resource` to the exact queue ARN in production.
 
 ## Avoiding naming conflicts
 
-Stacktape generates CloudFormation logical names for its managed resources internally. If a raw CloudFormation resource uses a name that collides with a Stacktape-generated one, the deployment will fail.
-
-To inspect the logical names Stacktape has assigned, run [`stacktape synth`](/cli/synth) and open the generated CloudFormation template:
+Deploy fails if a `cloudformationResources` key collides with a CloudFormation logical ID generated by Stacktape. Prefix your keys (for example with `Custom`), and run [`stacktape synth`](/cli/synth) to check generated logical IDs before deploying:
 
 ```bash
 stacktape synth --stage production --region eu-west-1
 ```
 
-Use descriptive, unique prefixes (like `Custom` or your team name) for your `cloudformationResources` keys to reduce collision risk.
-
-
-> **Warning:** Stacktape's internal naming conventions are implementation details and may change between versions. Always verify logical names in the generated template rather than guessing or hardcoding references to Stacktape-managed names.
-
+Stacktape's generated logical IDs are internal and can change across major versions, so re-check the synthesized template before hardcoding references to them.
 
 ## Choosing an escape hatch
-
-Stacktape offers three escape hatches for going beyond built-in resource types. Each solves a different problem — picking the wrong one leads to unnecessary complexity.
 
 
 ## Feature Comparison
@@ -231,45 +212,25 @@ Stacktape offers three escape hatches for going beyond built-in resource types. 
 | Adds new AWS resources to the stack | yes | yes | no |
 | Modifies existing Stacktape-managed resources | no | no | yes |
 | Participates in connectTo resource graph | no | no | N/A |
-| Counted toward resource limit | no | yes | N/A |
+| Counted by resource-count-limit guardrail | no | yes | N/A |
 | Requires CDK knowledge | no | yes | no |
 | Abstraction level | L1 (raw CF) | L1–L3 | Property path |
 
 
-**Recommendation:**
-
-- **[Overrides](/configuration/overrides-and-escape-hatches)** — try first when the resource is already Stacktape-managed but needs one property tweaked.
-- **Raw CloudFormation resources** (this page) — for simple, self-contained resources with zero dependencies beyond CloudFormation knowledge.
-- **[CDK constructs](/resources/advanced/aws-cdk-constructs)** — for complex multi-resource setups that benefit from L2/L3 abstractions handling IAM, networking, and cross-resource wiring automatically.
-
-Most teams should try overrides first, then raw CloudFormation, then CDK constructs.
-
 ## API reference
 
-Each raw CloudFormation resource follows standard [AWS CloudFormation resource syntax](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html). The required property is `Type` (the CloudFormation resource type string, e.g. `AWS::SES::EmailIdentity`). Optional standard attributes include `Properties`, `DependsOn`, `DeletionPolicy` (`Delete`, `Retain`, or `Snapshot`), `CreationPolicy`, `UpdatePolicy`, `Metadata`, and `Condition`. See the [AWS CloudFormation resource type reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html) for the full attribute list per resource type.
+Each entry requires `Type` (such as `AWS::SES::EmailIdentity`) and accepts standard CloudFormation fields: `Properties`, `DependsOn`, `DeletionPolicy` (`Delete`, `Retain`, or `Snapshot`), `UpdateReplacePolicy`, `CreationPolicy`, `UpdatePolicy`, `Metadata`, and `Condition`. See the [AWS CloudFormation resource type reference](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-template-resource-type-ref.html).
 
 ## FAQ
 
-### Do raw CloudFormation resources count toward the Stacktape resource limit?
+### Do raw CloudFormation resources count toward resource limits?
 
-No. The `cloudformationResources` property is explicitly excluded from the Stacktape resource limit. You can add as many raw CloudFormation resources as the underlying CloudFormation stack supports. AWS CloudFormation allows up to 500 resources per stack by default, with the option to request a limit increase.
+They do not count toward the [`resource-count-limit` guardrail](/guardrails/resource-limits), but they do count toward AWS CloudFormation's 500-resource limit per template. Stacktape warns above 470 resources and fails above 500.
 
 ### Are raw CloudFormation resources deleted when I delete the stack?
 
-Yes. Raw CloudFormation resources are part of the stack's template. When you [delete the stack](/deployment-and-lifecycle/destroying-stacks), AWS CloudFormation deletes all resources in the template — both Stacktape-managed and raw. To preserve a resource after stack deletion, set `DeletionPolicy: 'Retain'` on that resource.
+Yes. Because they live in the same template, deleting the stage removes them unless you set `DeletionPolicy: 'Retain'`.
 
 ### How do I reference a Stacktape-managed resource from a raw resource?
 
-Run [`stacktape status`](/cli/info-stack) to discover the logical name Stacktape assigned, then reference it with `Ref`, `Fn::GetAtt`, or `DependsOn` (which all accept the logical name of any resource in the stack, including Stacktape-generated ones). Stacktape's internal naming is an implementation detail that can change between versions, so verify the name before each major Stacktape upgrade rather than hardcoding it.
-
-### Can I use connectTo with raw CloudFormation resources?
-
-Raw CloudFormation resources are not Stacktape resource definitions, so they do not get the typed [`connectTo`](/configuration/connecting-resources) behavior documented for Stacktape resources. For workloads that need access to a raw resource, grant access explicitly with `iamRoleStatements` — supply the correct AWS actions and the resource's ARN. See [Granting workload access](#granting-workload-access-to-raw-resources) above for an example.
-
-### Raw CloudFormation vs. overrides vs. CDK constructs — which escape hatch should I use?
-
-Use [overrides](/configuration/overrides-and-escape-hatches) when the resource already exists in your `resources` config and you just need to tweak one property (for example, a storage encryption setting on a Stacktape-managed [relational database](/resources/databases/relational-database)) — overrides modify existing resources rather than adding new ones. Use raw CloudFormation for one or two simple, self-contained AWS resources that Stacktape doesn't manage, when you don't want to add CDK as a dependency. Use [CDK constructs](/resources/advanced/aws-cdk-constructs) for complex multi-resource setups that benefit from L2/L3 abstractions handling IAM, networking, and cross-resource wiring automatically. See [Choosing an escape hatch](#choosing-an-escape-hatch) above for the full comparison.
-
-### How much do raw CloudFormation resources cost?
-
-AWS CloudFormation itself is free — you pay only for the underlying AWS resources you provision. A raw SES email identity costs nothing; an ALB, RDS instance, or NAT Gateway has its own pricing. Check the [AWS CloudFormation pricing page](https://aws.amazon.com/cloudformation/pricing/) and the pricing for the specific AWS service you're adding.
+Inspect the resource's logical ID in the Console (**Projects → `<project>` → `<stage>` → `<resource>` → AWS**), with [`stacktape synth`](/cli/synth), or with [`stacktape status --agent`](/cli/info-stack), then reference it via `Ref`, `Fn::GetAtt`, or `DependsOn`. Re-check generated logical IDs before major upgrades, as internal names can change.

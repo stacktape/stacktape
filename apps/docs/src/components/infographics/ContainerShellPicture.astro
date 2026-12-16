@@ -1,0 +1,73 @@
+---
+import Button from './kit/console/Button.astro';
+import Field from './kit/console/Field.astro';
+import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * A container service's Shell tab in the Console, connected: what a shell is, the Task and Container pickers,
+ * Disconnect, and the shell itself inside the running container.
+ *
+ * The words are the Console's (`ProjectsPage/StageDetails/RemoteSession/RemoteSessionView.tsx`: the panel's text, the
+ * pickers' inline labels, a task's first 8 characters and "started …"). A web service's container is
+ * `service-container` (`packages/naming/src/workload-names.ts`). What the shell prints is an example.
+ */
+const intro =
+  'It runs inside the container through ECS Exec, so commands change the live service. Each session is recorded in the audit log.';
+const session = `$ ls
+dist  node_modules  package.json
+$ node --version
+v24.11.1
+$ wget -qO- localhost:3000/health
+{"status":"ok","database":"connected"}`;
+---
+
+<Figure
+  label="The Shell tab of the api web service on the staging stage, connected to task 3f9c2a1b, started 1 day ago, in its container service-container, with a Disconnect button. The shell lists the app's files, prints the Node.js version and calls the app's health check from inside the container."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'staging', 'api']} tabs={PAGE_TABS.container} tab="Shell" open>
+    <Panel padded>
+      <div class="shell__intro">
+        <b>Open a shell in a running container</b>
+        <p>{intro}</p>
+      </div>
+      <div class="shell__bar">
+        <Field value="Task 3f9c2a1b · started 1 day ago" kind="select" />
+        <Field value="Container service-container" kind="select" />
+        <Button text="Disconnect" />
+      </div>
+    </Panel>
+    <Terminal text={session} />
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.shell__intro {
+  display: grid;
+  gap: 0.25rem;
+  margin-block-end: 0.75rem;
+}
+
+.shell__intro b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.shell__intro p {
+  margin: 0;
+  color: var(--cs-subtle);
+}
+
+.shell__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.shell__bar > :global(.cs-field) {
+  flex: 1 1 auto;
+}
+</style>

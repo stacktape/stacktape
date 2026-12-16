@@ -1,0 +1,57 @@
+---
+import Timeline from './kit/Timeline.astro';
+
+/*
+ * A message that keeps failing, with a dead-letter queue: each receive hides it for the visibility timeout; when the
+ * handler fails and does not delete it, it shows up again. After `maxReceiveCount` receives the queue's redrive policy
+ * moves it to the dead-letter queue, where the `sqs-queue-not-empty` alarm notices it.
+ *
+ * Facts and names from `resources/messaging/sqs-queue.mdx`: the example's `taskQueue`, `deadLetterQueue` and
+ * `maxReceiveCount: 3`, and the 30-second default `visibilityTimeoutSeconds`. How long the handler runs before it fails
+ * is an example.
+ */
+---
+
+<Timeline
+  label="One message that always fails. The worker receives it three times, 30 seconds apart, because each receive hides it from taskQueue for the 30-second visibility timeout. After the third receive, maxReceiveCount: 3 moves it to deadLetterQueue, where it waits for you."
+  title="A message that keeps failing"
+  scale={120}
+  ticks={[
+    { at: 0, label: '0 s' },
+    { at: 30, label: '30 s' },
+    { at: 60, label: '60 s' },
+    { at: 90, label: '90 s' }
+  ]}
+  marks={[{ at: 90, label: 'maxReceiveCount: 3 is used up' }]}
+  rows={[
+    {
+      label: 'worker',
+      mono: true,
+      type: 'function',
+      detail: 'Lambda function',
+      spans: [
+        { from: 0, to: 4, tone: 'bad', text: 'Fails' },
+        { from: 30, to: 34, tone: 'bad', text: 'Fails' },
+        { from: 60, to: 64, tone: 'bad', text: 'Fails' }
+      ]
+    },
+    {
+      label: 'taskQueue',
+      mono: true,
+      type: 'sqs-queue',
+      detail: 'SQS queue',
+      spans: [
+        { from: 0, to: 30, tone: 'wait', text: 'Hidden for 30 s' },
+        { from: 30, to: 60, tone: 'wait', text: 'Hidden' },
+        { from: 60, to: 90, tone: 'wait', text: 'Hidden' }
+      ]
+    },
+    {
+      label: 'deadLetterQueue',
+      mono: true,
+      type: 'sqs-queue',
+      detail: 'SQS queue',
+      spans: [{ from: 90, to: 120, text: 'Waits for you' }]
+    }
+  ]}
+/>

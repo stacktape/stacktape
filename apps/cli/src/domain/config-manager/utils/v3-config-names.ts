@@ -2,7 +2,7 @@
  * Names that Stacktape v3 configs use and v4 rejects, with what replaces each. Validation and TypeScript config loading
  * add these to their errors, so a v3 config tells its author what to change instead of only listing the valid v4 names.
  */
-export const UPGRADING_FROM_V3_URL = 'https://docs.stacktape.com/getting-started/upgrading-from-v3/';
+export const UPGRADING_FROM_V3_URL = 'https://docs.stacktape.com/deployment-and-lifecycle/upgrading-from-v3/';
 
 const languageSpecificConfigMove = 'move the options under `languageSpecificConfig` up one level';
 

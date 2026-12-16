@@ -18,6 +18,7 @@ test('the redirect function fits the CloudFront code limit with room for more re
 
 test('every site redirect is a 301 with and without the trailing slash', () => {
   for (const [from, to] of Object.entries(SITE_REDIRECTS)) {
+    assert.ok(!(to in SITE_REDIRECTS), `${from} redirects through ${to}`);
     for (const uri of [from, from.replace(/\/$/, '')]) {
       const response = handler({ request: request(uri) }) as Redirect;
       assert.equal(response.statusCode, 301, uri);

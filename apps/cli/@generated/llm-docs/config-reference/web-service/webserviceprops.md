@@ -96,11 +96,11 @@ type WebServiceLoadBalancing =
 
 type WebServiceReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 
 type WebServiceTracing =
   | TracingOptions
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `packaging`
@@ -336,7 +336,7 @@ which briefly interrupts traffic during the update.
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, in the deployed image, before any workload gets the new code.
 
@@ -350,7 +350,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `scaling`
 
@@ -400,7 +400,7 @@ background. Services with a gradual `deployment` (blue/green) default to 2 secon
 ## Property: `tracing`
 
 - Required: no
-- Type: `TracingOptions | option-2`
+- Type: `TracingOptions | boolean`
 
 Distributed tracing for this service.
 
@@ -417,7 +417,7 @@ for the account-level effects.
 
 Choices:
 - `TracingOptions` (`TracingOptions`). Properties: `enabled?: boolean`, `samplingRate?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `useFirewall`
 

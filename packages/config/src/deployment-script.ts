@@ -79,7 +79,12 @@ export interface DeploymentScript {
 
 export interface DeploymentScriptProps extends ResourceAccessProps {
   /**
-   * #### When to run: `after:deploy` (fails → rollback) or `before:delete` (fails → deletion continues).
+   * #### Run on resource creation or update (`after:deploy`) or during stack deletion (`before:delete`).
+   *
+   * ---
+   *
+   * An unhandled error fails the CloudFormation operation. A failed update rolls back only if rollback is enabled.
+   * A failed cleanup can leave the stack in `DELETE_FAILED` after unrelated resources have been deleted.
    */
   trigger: 'after:deploy' | 'before:delete';
   /**
@@ -103,9 +108,9 @@ export interface DeploymentScriptProps extends ResourceAccessProps {
    */
   memory?: number;
   /**
-   * #### Max execution time in seconds. Max: 900 (15 minutes).
+   * #### Script timeout in seconds. During deployment or deletion, keep it below 900 seconds so Stacktape's service Lambda has time to report the result to CloudFormation.
    *
-   * @default 10
+   * @default 3
    */
   timeout?: number;
   /**

@@ -1,0 +1,54 @@
+---
+/*
+ * Before and after, or one way and the other: two halves side by side, each under its label, with the label of the
+ * half the picture recommends (`after`) in teal tape. On a phone the halves stack, before over after.
+ *
+ * Fill the halves with the same kind of part (two sheets, two flows) so the difference is the only thing that changes.
+ */
+type Props = {
+  before: string;
+  after: string;
+};
+
+const { before, after } = Astro.props;
+---
+
+<div class="ig-split">
+  <div class="ig-split__half">
+    <p class="ig-split__label"><span class="tape tape--label">{before}</span></p>
+    <slot name="before" />
+  </div>
+  <div class="ig-split__half">
+    <p class="ig-split__label"><span class="tape tape--label tape--teal">{after}</span></p>
+    <slot name="after" />
+  </div>
+</div>
+
+<style>
+.ig-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ig-gap);
+}
+
+.ig-split__half {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.ig-split__label {
+  margin: 0;
+}
+
+.ig-split__label .tape {
+  font-size: 0.75rem;
+}
+
+@container ig (max-width: 34rem) {
+  .ig-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -1,0 +1,22 @@
+---
+import './charts/chart.css';
+import './charts/timeline.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import { Timeline, type TimelineProps } from './charts/Timeline';
+import Framed from './Framed.astro';
+
+/*
+ * A timeline: what runs when, one row per day, stage, resource or phase, all over the same scale. Use it for order and
+ * length together (a deploy's phases, a week of awake hours, retries with the waits between them).
+ *
+ * A span's `tone` says what it is: `on` the point of the picture, `off` the rest, `wait` time in which nothing runs.
+ * `marks` are lines across every row, for a moment that matters to all of them.
+ */
+type Props = TimelineProps & FrameProps;
+
+const { rows, scale, ticks, marks, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Timeline rows={rows} scale={scale} ticks={ticks} marks={marks} note={note} />
+</Framed>

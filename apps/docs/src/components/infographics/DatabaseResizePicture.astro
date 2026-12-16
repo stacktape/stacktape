@@ -1,0 +1,27 @@
+---
+import Bars from './kit/Bars.astro';
+import Figure from './kit/Figure.astro';
+import Sheet from './kit/Sheet.astro';
+
+/*
+ * How long writes stop while a database changes size, by method: the measured pauses and total times of the
+ * "Changing the instance size" table in `content/resources/databases/relational-database.mdx` (a small idle database,
+ * a client writing every 200 ms). Bars are sized by the upper end of each measured range; Aurora's short-pause is up to
+ * 8 s at each of its switches, at most 20 s in all.
+ */
+---
+
+<Figure
+  label="Writes paused while a database is resized, measured on a small idle database: short-pause on RDS 13 to 16 seconds (20 to 30 minutes in all), short-pause on Aurora up to 20 seconds over its switches (30 to 40 minutes in all), plain resize 113 to 152 seconds (a few minutes in all)."
+>
+  <Sheet title="Writes paused while resizing" meta="small idle database, measured">
+    <Bars
+      bars={[
+        { label: 'Short-pause, RDS', detail: '20–30 min in all', value: 16, text: '13–16 s', on: true },
+        { label: 'Short-pause, Aurora', detail: '30–40 min in all', value: 20, text: 'up to 20 s' },
+        { label: 'Plain resize', detail: 'A few minutes in all', value: 152, text: '113–152 s' }
+      ]}
+      note="A client wrote every 200 ms. Busy or large databases can pause longer, and open connections close at each switch."
+    />
+  </Sheet>
+</Figure>

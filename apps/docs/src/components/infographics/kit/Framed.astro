@@ -1,0 +1,14 @@
+---
+import type { ComponentProps } from 'astro/types';
+import Figure from './Figure.astro';
+
+/*
+ * What lets one part be a whole picture or a piece of one: with a `label` the part gets its own `<Figure>`, without one
+ * it is drawn as it is, for a picture that already has a frame. Used by the parts, never by a picture.
+ */
+type Props = Partial<ComponentProps<typeof Figure>>;
+
+const { label, ...frame } = Astro.props;
+---
+
+{label ? <Figure label={label} {...frame}><slot /></Figure> : <slot />}

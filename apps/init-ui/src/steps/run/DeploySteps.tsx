@@ -1,7 +1,7 @@
 import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { Spinner } from '@stacktape/ui-react/spinner';
+import { Step, StepMark, Steps, type StepState } from '@stacktape/ui-react/steps';
 import { useState, type ReactNode } from 'react';
-import { BiCheck, BiChevronRight, BiNetworkChart, BiX } from 'react-icons/bi';
+import { BiChevronRight, BiNetworkChart } from 'react-icons/bi';
 import type { ConfigResources } from '../../config-resources';
 import {
   clock,
@@ -27,20 +27,21 @@ export type RunContext = {
 
 const NONE: readonly string[] = [];
 
-export function StatusMark({ status, size = 'normal' }: { status: StepStatus | 'removed'; size?: 'normal' | 'small' }) {
-  const icon = size === 'small' ? 15 : 17;
+const STEP_STATE: Record<StepStatus | 'removed', StepState> = {
+  pending: 'waiting',
+  running: 'running',
+  done: 'done',
+  failed: 'failed',
+  removed: 'done'
+};
+
+export function StatusMark({ status, size }: { status: StepStatus | 'removed'; size?: 'small' }) {
   return (
-    <span aria-hidden className={`r-mark is-${status} is-${size}`}>
-      {status === 'done' || status === 'removed' ? (
-        <BiCheck size={icon} />
-      ) : status === 'failed' ? (
-        <BiX size={icon} />
-      ) : status === 'running' ? (
-        <Spinner />
-      ) : (
-        <span className="r-mark-dot" />
-      )}
-    </span>
+    <StepMark
+      state={STEP_STATE[status]}
+      {...(size && { size })}
+      {...(status === 'removed' && { className: 'is-removed' })}
+    />
   );
 }
 
@@ -88,14 +89,18 @@ export function DeploySteps({
   const hasStarted = model.phases.some((phase) => phase.status !== 'pending');
 
   return (
-    <ol aria-label="Deploy steps" className="r-phases">
+    <Steps aria-label="Deploy steps" className="r-phases">
       {model.phases.length === 0 && (
-        <li className="r-phase is-running">
-          <div className="r-phase-head is-static">
-            <StatusMark status="running" />
-            <span className="r-phase-label">Starting deploy</span>
-          </div>
-        </li>
+        <Step
+          className="r-phase"
+          head={
+            <div className="r-phase-head is-static">
+              <StatusMark status="running" />
+              <span className="r-phase-label">Starting deploy</span>
+            </div>
+          }
+          state="running"
+        />
       )}
       {model.phases.map((listed, index) => {
         // Before the CLI reports its first phase it is on the first one.
@@ -109,17 +114,24 @@ export function DeploySteps({
         const isDeploy = phase.id === 'DEPLOY';
         const cloudformation = isDeploy ? model.cloudformation : undefined;
         return (
-          <li className={`r-phase is-${phase.status}${isOpen ? ' is-open' : ''}`} data-phase={phase.id} key={phase.id}>
-            <button
-              aria-expanded={listed.status === 'pending' ? undefined : isOpen}
-              className="r-phase-head"
-              disabled={listed.status === 'pending'}
-              onClick={() => setOpened({ ...opened, [phase.id]: !isOpen })}
-              type="button"
-            >
-              <PhaseHeadContent cloudformation={cloudformation} live={live} now={now} phase={phase} />
-              {listed.status !== 'pending' && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
-            </button>
+          <Step
+            className={`r-phase${isOpen ? ' is-open' : ''}`}
+            data-phase={phase.id}
+            head={
+              <button
+                aria-expanded={listed.status === 'pending' ? undefined : isOpen}
+                className="r-phase-head"
+                disabled={listed.status === 'pending'}
+                onClick={() => setOpened({ ...opened, [phase.id]: !isOpen })}
+                type="button"
+              >
+                <PhaseHeadContent cloudformation={cloudformation} live={live} now={now} phase={phase} />
+                {listed.status !== 'pending' && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
+              </button>
+            }
+            key={phase.id}
+            state={STEP_STATE[phase.status]}
+          >
             <Expand isOpen={isOpen}>
               <div className="r-phase-body">
                 {isDeploy ? (
@@ -137,10 +149,10 @@ export function DeploySteps({
                 )}
               </div>
             </Expand>
-          </li>
+          </Step>
         );
       })}
-    </ol>
+    </Steps>
   );
 }
 

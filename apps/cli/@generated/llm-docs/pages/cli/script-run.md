@@ -1,6 +1,8 @@
 # script run
 
-The `script run` command executes a script defined in the `scripts` section of your Stacktape configuration. It takes the script name as a positional argument (`script run <script-name>`), requires `--stage`, accepts additional environment variables via `--env`, and can optionally assume a deployed resource's IAM role with `--assume-role-of-resource`. Use `script run` when you need to execute a named script from the `scripts` section without deploying the full stack.
+`stacktape script run` runs a named script from the `scripts` section of your Stacktape configuration without deploying the stack. Use it for one-off migrations, data seeding, exports, or maintenance tasks.
+
+If `sleep` stopped a resource in `connectTo` or the script's bastion, the CLI offers to wake the stage and wait. If it can't prompt or you decline, it stops with `STAGE_ASLEEP`. Run [`stacktape stage wake`](/cli/stage-wake) before retrying.
 
 ## Usage
 
@@ -8,7 +10,7 @@ The `script run` command executes a script defined in the `scripts` section of y
 stacktape script run myMigration --stage production
 ```
 
-`script run` requires the script name and `--stage`. Pass `--region` when you do not rely on a configured default (set via [`defaults set`](/cli/defaults-configure)).
+Pass the script name as a positional argument. Omit `--stage` when you have a default stage, and `--region` when your config or [`defaults set`](/cli/defaults-configure) sets it.
 
 
 ## CLI Options: `stacktape script run`
@@ -21,7 +23,7 @@ stacktape script run myMigration --stage production
 | `--aws-account` | no | `string` | AWS Account — The name of the AWS account to use for the operation. The account must first be connected in the [Stacktape Console](https://console.stacktape.com/aws-accounts). Without it, the account is chosen by `--profile`, `AWS_PROFILE` or AWS credentials in environment variables, then by your saved default, then by your organization's only connected account. `--aws-account` takes precedence over all of them, but AWS credentials in environment variables must then belong to that account. | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--env` | no | `array` | Environment Variables — A list of environment variables for the script, in the format `name=value`. To add multiple variables, use this option multiple times. | - |
+| `--env` | no | `array` | Environment Variables — Repeat this option to add `NAME=value` strings to `cliArgs.env`. Your config must map them to the script's `environment`. | - |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
 | `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
@@ -32,39 +34,35 @@ stacktape script run myMigration --stage production
 
 ## Examples
 
-Add `--region` when you want to override or avoid relying on a configured default region:
+Specify a region explicitly:
 
 ```bash
 stacktape script run migrate --stage staging --region eu-west-1
 ```
 
-Pass extra environment variables to a seed script:
+Pass `NAME=value` entries with repeated `--env` flags. They arrive in `cliArgs.env` in `stacktape.ts`; map them to the script's `environment` in your config if you want them exported to the script process:
 
 ```bash
 stacktape script run seed --stage dev --env SEED_FILE=./data/seed.json --env VERBOSE=true
 ```
 
-Run a script while assuming the IAM role of a deployed resource (so the script operates with that resource's AWS permissions):
+Assume a deployed resource's IAM role (overrides `assumeRoleOfResource` in config):
 
 ```bash
 stacktape script run exportData --stage production --assume-role-of-resource dataProcessor
 ```
 
-Use a custom config path when the configuration is not at the default location:
+Use a config file outside the default location:
 
 ```bash
 stacktape script run cleanup --stage dev --config ./infra/stacktape.ts
 ```
 
-
-> **Info:** If `assumeRoleOfResource` is also defined in the script's configuration properties, the CLI flag takes precedence.
-
-
 ## Errors
 
-If the script name does not match any key in the `scripts` section of your configuration, the command throws `stpErrors.e20({ scriptName })`. The command looks up the script by key in `scripts`, so the script name must exactly match a key defined in your configuration.
+If the script name is not a key in `scripts`, the command fails with a config validation error.
 
 ## Related commands
 
-- [`deployment-script run`](/cli/deployment-script-run) — runs a [deployment script](/resources/advanced/deployment-scripts) resource (only updates the script's source code; use [`deploy`](/cli/deploy) to update environment variables or other configuration).
-- [`deploy`](/cli/deploy) — deploys the full stack, including any changes to script configuration.
+- [`deployment-script run`](/cli/deployment-script-run): runs a [deployment script](/resources/advanced/deployment-scripts) Lambda in AWS (updates its source code only; use [`deploy`](/cli/deploy) to change its environment variables or other settings).
+- [`deploy`](/cli/deploy): deploys the stack and runs any scripts attached to `beforeDeploy` and `afterDeploy` hooks.

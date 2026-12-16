@@ -1,0 +1,22 @@
+---
+import { LuX } from 'react-icons/lu';
+import './console.css';
+
+/*
+ * A Console dialog: title, close button, content (the slot) and the buttons in the `footer` slot. Inside a
+ * `ConsoleWindow` with `dialog` it lies over the dimmed page; on its own it is the dialog alone.
+ */
+type Props = {
+  title: string;
+  /** A quiet line under the title: what the dialog is about. */
+  note?: string;
+};
+
+const { title, note } = Astro.props;
+---
+
+<div class="cs-dialog">
+  <p class="cs-dialog__title"><span><b>{title}</b>{note ? <small>{note}</small> : null}</span><LuX size={16} /></p>
+  <div class="cs-dialog__body"><slot /></div>
+  {Astro.slots.has('footer') ? <div class="cs-dialog__footer"><slot name="footer" /></div> : null}
+</div>

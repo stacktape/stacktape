@@ -1,0 +1,104 @@
+---
+import Button from './kit/console/Button.astro';
+import { LogLines } from './kit/console/LogLines';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { StatusRows } from './kit/console/StatusRows';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * One error's page in the Console: whether it still happens and which incident it is in, then a saved event with its
+ * stack trace in the source files and the logs of the request that failed (`ui/src/pages/IssuesPage`). The error is the
+ * docs' example.
+ */
+const answers = [
+  { tone: 'error', title: 'Still happening', text: '214 events since 13:47, the last one 1m ago' },
+  {
+    tone: 'warn',
+    title: 'Part of an open incident',
+    text: 'Alarm "api-5xx" triggered, opened 19m ago',
+    action: 'View incident'
+  }
+] as const;
+const frames = [
+  { name: 'charge', file: 'src/orders/charge.ts:42:31' },
+  { name: 'placeOrder', file: 'src/orders/place-order.ts:118:22' },
+  { name: 'handler', file: 'src/api.ts:24:12' }
+];
+const lines = [
+  { time: '14:05:07.816', level: 'info', text: 'POST /orders items=3' },
+  { time: '14:05:07.842', level: 'warn', text: 'no customer on order ord_8b19f2' },
+  { time: '14:05:07.844', level: 'error', text: "TypeError: Cannot read properties of undefined (reading 'id')" }
+] as const;
+---
+
+<Figure
+  label="One error's page in the Console: TypeError, an uncaught exception in acme-shop production, with Resolve and Ignore at the top. It is still happening, 214 events since 13:47, and it is part of an open incident. Below is a saved event with its stack trace, which starts in charge at src/orders/charge.ts line 42, and the logs of that request: a POST to /orders, a warning that the order has no customer, then the error."
+>
+  <ConsoleWindow crumbs={['Error tracking']} open>
+    <PageHead title="TypeError" help={false} note="Uncaught exception · acme-shop / production">
+      <Button text="Resolve" kind="primary" />
+      <Button text="Ignore" />
+    </PageHead>
+    <p class="error__message">Cannot read properties of undefined (reading 'id')</p>
+    <Panel><StatusRows rows={answers} /></Panel>
+    <Panel title="Event" note="1 of 12 saved">
+      <p class="error__head">Stack trace</p>
+      <div class="error__trace">
+        {frames.map(({ name, file }) => <p><b>{name}</b><span>{file}</span></p>)}
+      </div>
+      <p class="error__head">Logs of this request</p>
+      <LogLines lines={lines} requests={false} />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.error__message {
+  margin-block-start: -0.5rem !important;
+  color: var(--cs-text);
+}
+
+.error__head {
+  padding: 0.75rem 1rem 0.5rem;
+  color: var(--cs-muted);
+  font-weight: 600;
+}
+
+.error__trace {
+  padding-block-end: 0.375rem;
+  border-block-end: 1px solid var(--cs-rule);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.error__trace p {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 1rem;
+  padding: 0.3125rem 1rem;
+}
+
+.error__trace b {
+  color: var(--cs-text);
+  font-weight: 450;
+}
+
+.error__trace p:first-child {
+  background: rgb(255 255 255 / 6%);
+  color: var(--cs-text);
+}
+
+.error__trace p:first-child b {
+  color: var(--cs-line);
+  font-weight: 600;
+}
+
+@container ig (max-width: 34rem) {
+  .error__trace p {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+</style>

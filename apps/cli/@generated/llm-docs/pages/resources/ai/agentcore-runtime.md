@@ -1,27 +1,17 @@
 # AgentCore Runtime
 
-AgentCore Runtime deploys a container-packaged AI agent on AWS Bedrock AgentCore. You supply your agent code as a container image, choose a communication protocol (HTTP, MCP, A2A, or AGUI), and Stacktape provisions the managed runtime — with optional connections to [persistent memory](/resources/ai/agentcore-memory), a [tool gateway](/resources/ai/agentcore-gateway), a [browser sandbox](/resources/ai/agentcore-browser), and a [code interpreter](/resources/ai/agentcore-code-interpreter).
+AgentCore Runtime deploys a container-packaged AI agent on AWS Bedrock AgentCore (`AWS::BedrockAgentCore::Runtime`). Pick a protocol (`HTTP`, `MCP`, `A2A`, or `AGUI`), and optionally attach [memory](/resources/ai/agentcore-memory), a [tool gateway](/resources/ai/agentcore-gateway), a [browser sandbox](/resources/ai/agentcore-browser), and a [code interpreter](/resources/ai/agentcore-code-interpreter).
+
+Stacktape provisions the IAM execution role (`bedrock:*`, `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, ECR pull, CloudWatch Logs) and injects environment variables for attached tools automatically.
 
 ## When to use
 
-Use AgentCore Runtime when you're building an AI agent that needs managed infrastructure on AWS. You configure protocol, endpoints, lifecycle, and tool attachments declaratively — Stacktape provisions the runtime and wires everything together.
-
-Good fits:
-
-- **Multi-turn AI agents** that maintain state across requests and need session-level lifecycle control (idle timeouts, max lifetime).
-- **Tool-using agents** that need access to a managed browser, code interpreter, or persistent memory without provisioning those services yourself.
-- **MCP or A2A agents** where you want first-class protocol support rather than building your own protocol handling on top of HTTP.
-- **Teams standardizing on Bedrock** who want their agent infrastructure managed alongside other Stacktape resources in a single stack.
-
-## When NOT to use
-
-- **Simple LLM API wrappers** — if your service calls a model API and returns the response, a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service) is simpler and cheaper.
-- **Non-AI container workloads** — use a [web service](/resources/compute/web-service), [private service](/resources/compute/private-service), or [multi-container workload](/resources/compute/multi-container-workload) instead. AgentCore Runtime provides protocol selection and tool-attachment properties that are unnecessary for general-purpose services.
-- **Latency-sensitive edge inference** — consider an [edge function](/resources/compute/edge-function) with a lightweight model or API call instead.
+- **Use AgentCore Runtime** for multi-turn agents needing session lifecycle controls, managed AgentCore tools, or MCP/A2A/AGUI protocol routing.
+- **Skip it** for stateless single-request LLM wrappers (use a [Lambda function](/resources/compute/lambda-function)), general-purpose containers (use [web](/resources/compute/web-service), [private](/resources/compute/private-service), or [multi-container](/resources/compute/multi-container-workload) services), or CloudFront edge inference (use an [edge function](/resources/compute/edge-function)).
 
 ## Basic example
 
-A minimal AgentCore Runtime using the HTTP protocol:
+A minimal runtime exposing a `chat` endpoint over HTTP (`protocol` defaults to `'HTTP'`; `DockerfilePackaging` builds for `linux/arm64` and pushes to managed ECR):
 
 
 Example (TypeScript):
@@ -38,19 +28,19 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-The `AgentCoreRuntime` resource configures a container-packaged agent runtime with protocol, endpoint, lifecycle, and tool-attachment properties. The config declares a `chat` endpoint using the HTTP protocol. This example uses `DockerfilePackaging` with `buildContextPath: './agent'`, so Stacktape builds the runtime image with [`dockerfile` packaging](/packaging/containers/dockerfile).
-
 ## Examples
 
 ### Agent with persistent memory and lifecycle
 
-An agent that uses [AgentCore Memory](/resources/ai/agentcore-memory) for cross-session context and sets session lifecycle limits. The `useMemory` value must match the resource name in the returned `resources` object — in this case `agentMemory`.
+Attaching [AgentCore Memory](/resources/ai/agentcore-memory) (`STP_AGENTCORE_MEMORY_ID`) with a 5-minute idle timeout (AWS default: 15 min) and 2-hour max lifetime (AWS default: 8 hr):
 
 
 Example (TypeScript):
@@ -72,7 +62,7 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'HTTP',
-    useMemory: 'agentMemory',
+    useMemory: agentMemory,
     endpoints: ['chat'],
     lifecycle: {
       maxLifetimeSeconds: 7200,
@@ -81,17 +71,18 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { agentMemory, supportAgent }
+    resources: {
+      agentMemory,
+      supportAgent
+    }
   };
 });
 ```
 
 
-In this example, `idleTimeoutSeconds` is set to `300` and `maxLifetimeSeconds` to `7200` — these are example values; choose durations appropriate for your agent's session patterns. The memory resource keeps raw events for `eventRetentionDays` days (`30` in this example, which is also the default).
-
 ### Agent with tools, authentication, and resource access
 
-A more complete agent that attaches a gateway (no tools configured in this example — see [AgentCore Gateway](/resources/ai/agentcore-gateway)), browser, and code interpreter, protects its endpoint with JWT authentication, and accesses a DynamoDB table via `connectTo`:
+All four managed tools, JWT auth, and a DynamoDB table via `connectTo` (injecting `STP_CONVERSATIONS_NAME` and `STP_CONVERSATIONS_ARN`, plus `STP_CONVERSATIONS_STREAM_ARN` when `streamType` is enabled):
 
 
 Example (TypeScript):
@@ -105,8 +96,10 @@ import {
   AgentCoreBrowser,
   AgentCoreCodeInterpreter,
   DynamoDbTable,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const agentMemory = new AgentCoreMemory({
     eventRetentionDays: 60
@@ -114,7 +107,7 @@ export default defineConfig(() => {
 
   const toolGateway = new AgentCoreGateway({
     description: 'Gateway for support operations',
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     supportedVersions: ['2025-03-26']
   });
 
@@ -137,10 +130,10 @@ export default defineConfig(() => {
       buildContextPath: './'
     }),
     protocol: 'HTTP',
-    useMemory: 'agentMemory',
-    useGateway: 'toolGateway',
-    useBrowser: 'browser',
-    useCodeInterpreter: 'codeRunner',
+    useMemory: agentMemory,
+    useGateway: toolGateway,
+    useBrowser: browser,
+    useCodeInterpreter: codeRunner,
     endpoints: [
       {
         name: 'production',
@@ -174,26 +167,22 @@ export default defineConfig(() => {
 ```
 
 
-In this example, `idleTimeoutSeconds` is set to `1800` and `maxLifetimeSeconds` to `14400` — these are example values; choose durations appropriate for your agent's session patterns. For documented target resource types, `connectTo` grants IAM permissions and uses the `STP_[RESOURCE_NAME]_[PARAM]` naming pattern described in [Connecting resources](/configuration/connecting-resources). For a DynamoDB table named `conversations`, the documented parameters include `NAME`, `ARN`, and `STREAM_ARN`. The `supportedVersions` on the gateway is an optional string array — see [AgentCore Gateway](/resources/ai/agentcore-gateway) for gateway-specific configuration. The `authorizer` property configures JWT authorizer settings: `discoveryUrl` (required) points to an OIDC discovery endpoint, while `allowedAudience`, `allowedClients`, and `allowedScopes` are optional string arrays that filter incoming tokens.
-
 ## Protocols
 
-AgentCore Runtime supports four communication protocols, set via the `protocol` property:
+`protocol` defaults to `'HTTP'`. Keep `'HTTP'` unless your container implements MCP, A2A, or AGUI:
 
 | Protocol | Description |
 |----------|-------------|
-| `HTTP` | Standard HTTP request/response. Works with any HTTP client or framework. |
-| `MCP` | [Model Context Protocol](https://modelcontextprotocol.io/). Standardized protocol for tool-calling agents that follow the MCP specification. |
-| `A2A` | Agent-to-Agent protocol. For agents that communicate with other agents using a structured agent protocol. |
-| `AGUI` | Agent GUI protocol. Choose this value when your container implements the AGUI specification. |
-
-Use `HTTP` for a conventional request/response endpoint. Use `MCP`, `A2A`, or `AGUI` only when your agent implements that specific protocol. All four values are valid for the `protocol` property: `'HTTP'`, `'MCP'`, `'A2A'`, and `'AGUI'`.
+| `HTTP` | Standard HTTP request/response (default) |
+| `MCP` | [Model Context Protocol](https://modelcontextprotocol.io/) for MCP tool servers and agents |
+| `A2A` | Agent-to-Agent protocol for structured inter-agent calls |
+| `AGUI` | [Agent User Interface (AG-UI)](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-agui.html) for streaming UI events |
 
 ## Endpoints
 
-Define the API endpoints your agent runtime exposes with the `endpoints` property. Each endpoint can be a simple string (the endpoint name) or an object with additional configuration. If you omit `endpoints`, Stacktape creates one endpoint named `default`. If you configure the property, provide at least one endpoint and give every endpoint a unique name.
+Each item in `endpoints` creates an `AWS::BedrockAgentCore::RuntimeEndpoint` (pass a string name or an object with `name`, optional `description`, and optional `runtimeVersion` to pin a version). Omitting `endpoints` creates one `default` endpoint; when set, include at least one unique name.
 
-The resource's `endpointName` and `endpointArn` references point to the endpoint named `default` when the list contains one. Otherwise, they point to the first configured endpoint. Put the endpoint you want other resources to use first, or name it `default`; the remaining endpoints are still created but are not exposed through those shorthand resource parameters.
+`myAgent.endpointName` and `myAgent.endpointArn` resolve to the `default` endpoint if present, otherwise to the first entry in `endpoints`.
 
 
 Example (TypeScript):
@@ -216,38 +205,24 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-When using the object form, you can set:
-- **`name`** — The endpoint identifier (required).
-- **`description`** — Human-readable description of what the endpoint does.
-- **`runtimeVersion`** — Pin a specific runtime version for this endpoint.
-
-Use named endpoints when your agent exposes multiple capabilities (e.g., a `chat` endpoint for conversations and an `analyze` endpoint for document processing). Use the object form when you need to attach metadata or pin a runtime version.
-
 ## Tool integrations
 
-AgentCore Runtime can connect to managed tools that extend your agent's capabilities. Each tool is a separate Stacktape resource that you reference by name:
+Pass each managed tool to the runtime using its resource variable. Stacktape injects the corresponding environment variable automatically.
 
-| Property | Resource type | What it provides |
-|----------|--------------|------------------|
-| `useMemory` | [AgentCore Memory](/resources/ai/agentcore-memory) | Memory store with optional `eventRetentionDays` retention |
-| `useGateway` | [AgentCore Gateway](/resources/ai/agentcore-gateway) | MCP-style tool gateway with governed tool definitions |
-| `useBrowser` | [AgentCore Browser](/resources/ai/agentcore-browser) | Sandboxed browser for web research |
-| `useCodeInterpreter` | [AgentCore Code Interpreter](/resources/ai/agentcore-code-interpreter) | Sandboxed code execution environment |
-
-You can attach all four simultaneously. Each property is a string that references a same-stack AgentCore resource by name. The value must match the resource name in the returned `resources` object.
-
-- **`useMemory`** — attach when your agent needs retained context across sessions (conversation history, user preferences). Skip for stateless, single-turn request/response agents.
-- **`useGateway`** — attach when tool definitions need to be managed and governed separately from the agent code. Skip when your agent handles tool calls internally.
-- **`useBrowser`** — attach only when the agent needs to browse external web pages. Adds a managed browser sandbox, which increases the resource footprint.
-- **`useCodeInterpreter`** — attach only when the agent needs to execute user-provided or generated code. Adds a sandboxed execution environment.
-
-To access resource attributes from other parts of your config, use the [`$ResourceParam` directive](/configuration/directives).
+| Property | Resource | Injected variable |
+|----------|----------|-------------------|
+| `useMemory` | [AgentCore Memory](/resources/ai/agentcore-memory) | `STP_AGENTCORE_MEMORY_ID` |
+| `useGateway` | [AgentCore Gateway](/resources/ai/agentcore-gateway) | `STP_AGENTCORE_GATEWAY_URL` |
+| `useBrowser` | [AgentCore Browser](/resources/ai/agentcore-browser) | `STP_AGENTCORE_BROWSER_ID` |
+| `useCodeInterpreter` | [AgentCore Code Interpreter](/resources/ai/agentcore-code-interpreter) | `STP_AGENTCORE_CODE_INTERPRETER_ID` |
 
 
 Example (TypeScript):
@@ -259,12 +234,14 @@ import {
   AgentCoreGateway,
   AgentCoreBrowser,
   AgentCoreCodeInterpreter,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
     description: 'MCP tool gateway for support tools',
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     supportedVersions: ['2025-03-26']
   });
 
@@ -281,27 +258,32 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'HTTP',
-    useGateway: 'toolGateway',
-    useBrowser: 'browser',
-    useCodeInterpreter: 'codeRunner',
+    useGateway: toolGateway,
+    useBrowser: browser,
+    useCodeInterpreter: codeRunner,
     endpoints: ['chat']
   });
 
   return {
-    resources: { toolGateway, browser, codeRunner, myAgent }
+    resources: {
+      toolGateway,
+      browser,
+      codeRunner,
+      myAgent
+    }
   };
 });
 ```
 
 
-In the example above, the gateway uses `authorizer: { type: 'none' }` to keep the example short; protect a real gateway with a JWT authorizer. `supportedVersions: ['2025-03-26']` is an optional string array. No `tools` are configured on the gateway in this example — see [AgentCore Gateway](/resources/ai/agentcore-gateway) for defining tool entries (each requires a `toolSchema`). See also [AgentCore Browser](/resources/ai/agentcore-browser), [AgentCore Code Interpreter](/resources/ai/agentcore-code-interpreter), and [AgentCore Memory](/resources/ai/agentcore-memory).
+`toolGateway` uses `new AgentCoreGatewayNoAuthorizer()` here only for brevity. Use JWT auth and define `tools` in production (see [AgentCore Gateway](/resources/ai/agentcore-gateway)).
 
 ## Lifecycle
 
-Control how long agent runtime sessions live with the `lifecycle` property. Use these settings to manage session duration and control costs.
+Cap session duration and compute cost with `lifecycle`:
 
-- **`maxLifetimeSeconds`** — Maximum lifetime of a runtime session, in seconds. After this time, the session ends even while it is active. AWS defaults to 8 hours.
-- **`idleTimeoutSeconds`** — How long an idle session stays alive before it ends, in seconds. AWS defaults to 15 minutes.
+- **`idleTimeoutSeconds`:** ends idle sessions after inactivity (AWS default: 900s / 15 min). Lowering this reclaims idle sessions sooner.
+- **`maxLifetimeSeconds`:** hard cap on total session duration even while active (AWS default: 28,800s / 8 hr).
 
 
 Example (TypeScript):
@@ -322,17 +304,17 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-In this example, `idleTimeoutSeconds` is set to `300` and `maxLifetimeSeconds` to `3600` — these are example values; choose durations appropriate for your agent's session patterns. Both properties accept a numeric value. For cost-sensitive workloads, consider a shorter `idleTimeoutSeconds` to reclaim idle sessions sooner. Use a longer `maxLifetimeSeconds` for agents that maintain important in-memory state across a multi-step conversation.
-
 ## Authentication
 
-Protect your agent endpoints with JWT-based authorization using the `authorizer` property. The `discoveryUrl` is required and points to your identity provider's OpenID Connect discovery document. You can optionally restrict access by audience, client ID, or scope.
+Without `authorizer`, AgentCore requires [AWS IAM (SigV4)](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html). Set `authorizer` to enforce OIDC JWT validation (`discoveryUrl` is required; `allowedAudience`, `allowedClients`, and `allowedScopes` are optional allow-lists):
 
 
 Example (TypeScript):
@@ -356,24 +338,17 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-| Property | Purpose |
-|----------|---------|
-| `discoveryUrl` | OIDC discovery endpoint URL (required) |
-| `allowedAudience` | Valid `aud` claim values |
-| `allowedClients` | Valid client IDs in the token |
-| `allowedScopes` | Required scopes the token must contain |
-
-Configure an authorizer for any agent endpoint exposed to the public internet. You may skip it temporarily for private prototypes or agents protected by another trusted entry point (e.g., behind an internal API gateway). JWT auth requires an OIDC provider (such as Amazon Cognito or Auth0) and token management by the caller. The `discoveryUrl` is the only required field — `allowedAudience`, `allowedClients`, and `allowedScopes` are optional string array filters you can layer on top to further restrict which tokens are accepted.
-
 ## Connecting to other resources
 
-AgentCore Runtime accepts `connectTo` through `ResourceAccessProps`. For supported target resource types, `connectTo` grants IAM permissions and provides `STP_[RESOURCE_NAME]_[PARAM]` connection values as documented in [Connecting resources](/configuration/connecting-resources).
+Use `connectTo` to grant access and inject `STP_[RESOURCE_NAME]_[PARAM]` variables (see [Connecting resources](/configuration/connecting-resources)). Connecting a [relational database](/resources/databases/relational-database) or [Redis cache](/resources/databases/redis) switches the runtime from `PUBLIC` to `VPC` mode in private subnets, which requires [`stackConfig.nat`](/configuration/connecting-resources#vpc-and-networking) unless reusing an existing VPC.
 
 
 Example (TypeScript):
@@ -405,15 +380,17 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { knowledgeBase, conversationLog, myAgent }
+    resources: {
+      knowledgeBase,
+      conversationLog,
+      myAgent
+    }
   };
 });
 ```
 
 
-In this example, the agent gets read/write access to the S3 bucket and DynamoDB table. The `connectTo` property provides connection values following the `STP_[RESOURCE_NAME]_[PARAM]` pattern — for example, `STP_KNOWLEDGE_BASE_NAME` and `STP_CONVERSATION_LOG_NAME`. See [Connecting resources](/configuration/connecting-resources) for the full reference by resource type.
-
-For AWS services not covered by `connectTo`, use `iamRoleStatements` to add raw IAM policy statements:
+Add extra permissions with `iamRoleStatements` (note: the default role already includes `bedrock:*`, `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, ECR pull, and CloudWatch Logs, so the example below adds syntax without narrowing `bedrock:*`):
 
 
 Example (TypeScript):
@@ -437,36 +414,35 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-This example grants permission to invoke any Anthropic Claude foundation model via the Bedrock API. Adjust the `Action` and `Resource` values to match the AWS services your agent needs.
-
 ## Packaging
 
-AgentCore Runtime uses [container packaging](/packaging/overview), the same types available to other container workloads. Four packaging types are supported:
+Stacktape builds AgentCore images for `linux/arm64` across all four [container packaging](/packaging/overview) types:
 
 | Type | Class | When to use |
 |------|-------|-------------|
-| [`js-bundle`](/packaging/containers/js-bundle) | `JsBundleImagePackaging` | A JavaScript or TypeScript agent with one entry file. |
-| [`buildpack`](/packaging/containers/buildpack) | `BuildpackImagePackaging` | Build from source without a Dockerfile. The language and start command are detected. Suits Python agents. |
-| [`dockerfile`](/packaging/containers/dockerfile) | `DockerfilePackaging` | Full control over the container environment. Use when you need specific system dependencies or a custom base image. |
-| [`prebuilt-image`](/packaging/containers/prebuilt-image) | `PrebuiltImagePackaging` | Reference an existing image from any registry. Skips the build step. |
-
-Most teams use `DockerfilePackaging` for full control or `BuildpackImagePackaging` to build without a Dockerfile. With `PrebuiltImagePackaging`, provide a reference to an existing public image or a private image with `repositoryCredentialsSecretArn` when credentials are needed. This page shows `DockerfilePackaging` because agent containers commonly need runtime-specific dependencies. See [container packaging](/packaging/overview) for all four types.
+| [`js-bundle`](/packaging/containers/js-bundle) | `JsBundleImagePackaging` | Single-entry JS/TS agent |
+| [`buildpack`](/packaging/containers/buildpack) | `BuildpackImagePackaging` | Build from source without a Dockerfile (great for Python agents) |
+| [`dockerfile`](/packaging/containers/dockerfile) | `DockerfilePackaging` | Custom base image or system dependencies |
+| [`prebuilt-image`](/packaging/containers/prebuilt-image) | `PrebuiltImagePackaging` | Existing Amazon ECR image readable by the runtime role (`repositoryCredentialsSecretArn` is ignored; push private images to ECR first) |
 
 ## Environment variables
 
-Pass configuration to your agent container with the `environment` property. Use the [`$Secret` directive](/configuration/directives) for sensitive values.
+Pass runtime variables in `environment` (merged with `STP_*` variables from `connectTo` and attached tools). Use [`$Secret()`](/configuration/directives) for sensitive values:
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, AgentCoreRuntime, DockerfilePackaging } from 'stacktape';
+import { defineConfig, AgentCoreRuntime, DockerfilePackaging, $Secret } from 'stacktape';
+
 export default defineConfig(() => {
   const myAgent = new AgentCoreRuntime({
     packaging: new DockerfilePackaging({
@@ -477,22 +453,22 @@ export default defineConfig(() => {
     environment: {
       AI_MODEL: 'anthropic.claude-sonnet-4-20250514',
       MAX_TOKENS: '4096',
-      API_KEY: "$Secret('my-api-key')"
+      API_KEY: $Secret('my-api-key')
     }
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-Each entry needs a `name` and a `value`. Values are strings, numbers, or booleans (numbers and booleans are converted to strings). For supported target resource types, `connectTo` uses the documented `STP_[RESOURCE_NAME]_[PARAM]` naming pattern for connection values. Use `environment` for values you want to pass explicitly to the runtime. See [Connecting resources](/configuration/connecting-resources) for the full reference.
-
 ## Request headers
 
-The `requestHeaders` property accepts an array of header name strings for the AgentCore Runtime:
+Allowlist HTTP headers that AgentCore forwards to your container (for example tenant or trace IDs) with `requestHeaders`:
 
 
 Example (TypeScript):
@@ -510,43 +486,31 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { myAgent }
+    resources: {
+      myAgent
+    }
   };
 });
 ```
 
 
-Use `requestHeaders` when the runtime needs named request headers such as tenant or trace identifiers. The property accepts an optional array of header name strings.
-
 ## FAQ
-
-### What protocols does AgentCore Runtime support?
-
-AgentCore Runtime supports four protocols: `HTTP` (standard request/response), `MCP` (Model Context Protocol for tool-calling agents), `A2A` (Agent-to-Agent communication), and `AGUI` (Agent GUI for interactive UIs). Set the protocol via the `protocol` property. Choose `MCP` or `A2A` when your agent specifically implements those protocol specifications; use `HTTP` for general-purpose agent endpoints.
-
-### What managed tools can I attach to an agent?
-
-Attach any combination of four managed tools, each a separate AgentCore resource referenced by name: `useMemory` for [persistent memory](/resources/ai/agentcore-memory) (with optional `eventRetentionDays` retention), `useGateway` for a governed [tool gateway](/resources/ai/agentcore-gateway), `useBrowser` for a [sandboxed browser](/resources/ai/agentcore-browser), and `useCodeInterpreter` for a [code execution environment](/resources/ai/agentcore-code-interpreter). You can attach all four at once. Skip `useBrowser` and `useCodeInterpreter` unless needed — each adds a managed sandbox and increases the resource footprint.
-
-### How do I access other AWS resources from my agent?
-
-Use `connectTo` to grant your agent access to Stacktape resources like DynamoDB tables, S3 buckets, SQS queues, and databases. For supported target resource types, `connectTo` grants IAM permissions and provides `STP_[RESOURCE_NAME]_[PARAM]` connection values as documented in [Connecting resources](/configuration/connecting-resources). For AWS services outside Stacktape's resource model, use `iamRoleStatements` to add custom IAM permissions.
 
 ### When should I use AgentCore Runtime vs a Lambda function for AI?
 
-Use AgentCore Runtime when your agent needs lifecycle control (`maxLifetimeSeconds`, `idleTimeoutSeconds`), multi-turn conversations, or tool attachments (`useMemory`, `useBrowser`, `useCodeInterpreter`, `useGateway`). Use a [Lambda function](/resources/compute/lambda-function) when you're building a stateless AI endpoint — a single model call that returns a response. Lambda is simpler and cheaper for request/response workloads; AgentCore Runtime is purpose-built for agents with longer-running sessions and tool integrations. For an always-on container with full control over scaling and networking, use a [web service](/resources/compute/web-service) instead.
+Use AgentCore Runtime for multi-turn agents needing session timeouts, MCP/A2A/AGUI routing, or managed memory/browser/code-interpreter tools. Use a [Lambda function](/resources/compute/lambda-function) for stateless single-request LLM calls, or a [web service](/resources/compute/web-service) for an always-on container with custom autoscaling.
 
 ### How do I secure my agent endpoints?
 
-Use the `authorizer` property to configure JWT-based authentication. Provide your OIDC provider's `discoveryUrl` (the only required field), and optionally restrict access by audience (`allowedAudience`), client ID (`allowedClients`), or scope (`allowedScopes`). JWT auth requires an OIDC provider such as Amazon Cognito or Auth0. Configure an authorizer for any endpoint exposed to the public internet.
+Add `authorizer` with your OIDC `discoveryUrl` (Cognito, Auth0, etc.) and optional `allowedAudience`, `allowedClients`, or `allowedScopes`. Without `authorizer`, AgentCore requires AWS IAM (SigV4) authentication.
+
+### How does AgentCore Runtime handle scaling and concurrency?
+
+AWS Bedrock AgentCore manages scaling and concurrency automatically. You control per-session lifetime with `idleTimeoutSeconds` and `maxLifetimeSeconds` rather than instance counts; check AWS Bedrock AgentCore docs for account concurrency quotas.
 
 ### How is AWS Bedrock AgentCore priced?
 
-Bedrock AgentCore pricing is session-based — you pay for active runtime sessions rather than reserved compute capacity. Because cost scales with session count and duration, a shorter `idleTimeoutSeconds` reclaims idle sessions sooner and lowers cost. Pricing varies by region; check the [AWS Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/) for current rates.
-
-### How does AgentCore Runtime handle concurrency?
-
-AgentCore Runtime concurrency and scaling are managed by AWS Bedrock AgentCore, not configured directly in Stacktape. You control per-session behavior through the `lifecycle` property (`idleTimeoutSeconds`, `maxLifetimeSeconds`) but do not set instance counts or autoscaling policies on the runtime resource itself. For detailed concurrency limits and quotas, check the AWS Bedrock AgentCore documentation.
+See [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for compute rates in your region. Lowering `idleTimeoutSeconds` reclaims idle sessions sooner and cuts idle session charges.
 
 ## API Reference
 
@@ -561,7 +525,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | `authorizer` | no | `AgentCoreJwtAuthorizerConfig` | - |
 | `connectTo` | no | `Array<string>` | - |
 | `description` | no | `string` | - |
-| `endpoints` | no | `Array<AgentCoreRuntimeEndpoint \| option-2>` | - |
+| `endpoints` | no | `Array<AgentCoreRuntimeEndpoint \| string>` | - |
 | `environment` | no | `Array<EnvironmentVar>` | - |
 | `iamRoleStatements` | no | `Array<StpIamRoleStatement>` | - |
 | `lifecycle` | no | `AgentCoreRuntimeLifecycleConfig` | - |
@@ -576,11 +540,11 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## Referenceable parameters
 
-AgentCore Runtime exposes the following parameters, accessible via the [`$ResourceParam` directive](/configuration/directives):
+Use `myAgent.id` in TypeScript or [`$ResourceParam('myAgent', 'id')`](/configuration/directives) in YAML.
 
 | Parameter | Description |
 |-----------|-------------|
-| `id` | The runtime resource ID |
-| `arn` | The runtime ARN |
-| `endpointName` | The deployed endpoint name |
-| `endpointArn` | The endpoint ARN |
+| `id` | Runtime resource ID |
+| `arn` | Runtime ARN |
+| `endpointName` | Deployed endpoint name (`default` or first endpoint) |
+| `endpointArn` | Deployed endpoint ARN |

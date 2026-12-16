@@ -1,0 +1,76 @@
+---
+import Figure from './kit/Figure.astro';
+import './kit/parts/layer-stack.css';
+import { LayerStack } from './kit/parts/LayerStack';
+
+/*
+ * Whose controls an auditor looks at in the three ways to run Stacktape, as layers from AWS up to the customer's app.
+ * Stacktape's own controls are in the stack only with the shared Console, and that layer has no SOC 2 report. AWS
+ * publishes its report in AWS Artifact. From `docs-v4/cto/facts/single-tenant.md` ("How to decide whether Stacktape
+ * operates a control"); the customer's auditor has the last word.
+ */
+const aws = { text: 'AWS', detail: 'Has a SOC 2 report', quiet: true };
+const app = { text: 'You', detail: 'App, code and team' };
+---
+
+<Figure
+  label="Whose controls an auditor looks at, from the bottom up. CLI without an account: AWS, which has its own SOC 2 report, then you with the CLI and your AWS access, then you with your app, code and team. The Console: AWS, then Stacktape with the Console and its role in your account, which has no SOC 2 report, then you with your app, code and team. Single-tenant Console, by agreement: AWS, then you running the Console and holding the access, then you with your app, code and team."
+  title="Whose controls your auditor looks at"
+>
+  <div class="scopes">
+    <div class="scope">
+      <p><span class="tape tape--label">CLI without an account</span></p>
+      <LayerStack compact layers={[aws, { text: 'You', detail: 'The CLI and AWS access' }, app]} />
+    </div>
+    <div class="scope">
+      <p><span class="tape tape--label">The Console</span></p>
+      <LayerStack compact layers={[aws, { text: 'Stacktape', detail: 'No SOC 2 report', again: true }, app]} />
+    </div>
+    <div class="scope">
+      <p>
+        <span class="tape tape--label">Single-tenant Console</span>
+        <small>By agreement</small>
+      </p>
+      <LayerStack compact layers={[aws, { text: 'You', detail: 'The Console and AWS access' }, app]} />
+    </div>
+  </div>
+</Figure>
+
+<style>
+.scopes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ig-gap);
+}
+
+.scope {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.scope p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin: 0;
+}
+
+.scope small {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.scope .tape {
+  font-size: 0.75rem;
+}
+
+/* Beside two others, a stack's words would not fit in their lines any more. */
+@container ig (max-width: 46rem) {
+  .scopes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+}
+</style>

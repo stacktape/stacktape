@@ -1,0 +1,91 @@
+---
+import Architecture from './kit/Architecture.astro';
+import type { Link, Node } from './kit/architecture/types';
+
+/*
+ * Where CloudFront sends each request of a framework web resource.
+ *
+ * The six single-Lambda frameworks: a GET or HEAD request for a path the bucket may hold goes to the bucket, and to the
+ * server function when the bucket has no such file; everything else goes to the server function
+ * (`getSsrWebRoutingFunctionCode` in `resource-resolvers/_utils/ssr-web-shared.ts` of `apps/cli`). The asset directories
+ * are in `apps/cli/src/domain/config-manager/utils/ssr-webs.ts`. Astro, SvelteKit and Remix stream their responses;
+ * Nuxt, SolidStart and TanStack Start run Nitro, which returns them whole.
+ *
+ * Next.js runs OpenNext: `_next/image*` goes to the image function, static files to the bucket, everything else to the
+ * server function. That one keeps ISR pages in the same bucket and their tags in a DynamoDB table, and puts a stale page
+ * into an SQS FIFO queue, whose consumer asks for the page again (`apps/cli/src/domain/config-manager/utils/nextjs-webs.ts`).
+ *
+ * The server function's URL answers 403 to requests that skip CloudFront.
+ */
+type Framework = 'astro' | 'nextjs' | 'nuxt' | 'remix' | 'solidstart' | 'sveltekit' | 'tanstack';
+
+type Props = { framework: Framework };
+
+type Setup = { name: string; assets: string; server: string };
+
+const streams = 'Streams the HTML\nas it renders';
+const whole = 'Renders pages\nand API routes';
+const setups: Record<Exclude<Framework, 'nextjs'>, Setup> = {
+  astro: { name: 'Astro', assets: '_astro', server: streams },
+  sveltekit: { name: 'SvelteKit', assets: '_app', server: streams },
+  remix: { name: 'Remix', assets: 'assets', server: streams },
+  nuxt: { name: 'Nuxt', assets: '_nuxt', server: whole },
+  solidstart: { name: 'SolidStart', assets: '_build', server: whole },
+  tanstack: { name: 'TanStack Start', assets: 'assets', server: whole }
+};
+
+const visitors: Node = { id: 'visitors', type: 'user', name: 'Visitors' };
+const cdn: Node = { id: 'cdn', in: 'aws', type: 'cloudfront', name: 'CloudFront', detail: 'Caches near\nthe visitor' };
+
+const { framework } = Astro.props;
+const next = framework === 'nextjs';
+const setup = next ? undefined : setups[framework];
+
+const nodes: Node[] = setup
+  ? [
+      visitors,
+      cdn,
+      { id: 'bucket', in: 'aws', type: 'bucket', name: 'S3 bucket', detail: `${setup.assets}/ and\nprerendered pages` },
+      { id: 'server', in: 'aws', type: 'function', name: 'Server function', detail: setup.server, on: true },
+      { id: 'db', in: 'aws', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Your resources' }
+    ]
+  : [
+      visitors,
+      cdn,
+      { id: 'image', in: 'aws', type: 'function', name: 'Image function', detail: 'Resizes images' },
+      { id: 'server', in: 'aws', type: 'function', name: 'Server function', detail: 'Renders pages', on: true },
+      { id: 'bucket', in: 'aws', type: 'bucket', name: 'S3 bucket', detail: 'Static files,\nISR pages' },
+      { id: 'table', in: 'aws', type: 'dynamo-db-table', name: 'Tag table', detail: 'Pages of each tag' },
+      { id: 'queue', in: 'aws', type: 'sqs-queue', name: 'Queue', detail: 'Stale ISR pages' },
+      { id: 'again', in: 'aws', type: 'function', name: 'Revalidation', detail: 'Requests the\npage again' }
+    ];
+
+const links: Link[] = setup
+  ? [
+      { from: 'visitors', to: 'cdn' },
+      { from: 'cdn', to: 'bucket', label: 'Static files' },
+      { from: 'cdn', to: 'server', label: 'Everything else' },
+      { from: 'server', to: 'db', label: 'connectTo', tone: 'quiet' }
+    ]
+  : [
+      { from: 'server', to: 'table', tone: 'quiet' },
+      { from: 'server', to: 'queue', tone: 'quiet' },
+      { from: 'queue', to: 'again', tone: 'quiet' },
+      { from: 'server', to: 'bucket', tone: 'quiet' },
+      { from: 'visitors', to: 'cdn' },
+      { from: 'cdn', to: 'bucket', label: 'Static files' },
+      { from: 'cdn', to: 'server', label: 'Pages, API' },
+      { from: 'cdn', to: 'image', label: '_next/image' }
+    ];
+
+const label = setup
+  ? `CloudFront gets every request of a ${setup.name} app. Files in ${setup.assets} and prerendered pages come from an S3 bucket. Everything else goes to the server function, which reaches your other resources through connectTo.`
+  : 'CloudFront gets every request of a Next.js app. Static files come from an S3 bucket, _next/image requests go to the image function, and pages and API routes to the server function. The server function keeps ISR pages in the bucket and their tags in a DynamoDB table, and puts stale pages into an SQS queue, whose function requests them again.';
+---
+
+<Architecture
+  label={label}
+  zones={[{ id: 'aws', kind: 'account', name: 'Your AWS account' }]}
+  nodes={nodes}
+  links={links}
+/>

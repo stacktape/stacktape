@@ -1,0 +1,35 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * Two developers in one AWS account: each has a stage and a session of their own, and both use the account's one dev
+ * box. A dev Lambda function connects to its stage's relay ports on the dev box, which forwards them through the SSM
+ * session that developer's machine opened, to the database in Docker there.
+ *
+ * From `apps/docs/content/local-development/debugging-lambda-functions.mdx` ("Connecting to local databases", "The dev
+ * network", "Several developers").
+ */
+---
+
+<Architecture
+  label="Jane and Tom run stacktape dev in one AWS account. Jane's Lambda function in the stage dev-jane and Tom's in the stage dev-tom both connect to the one dev box in the account's dev network, each to the relay ports of its own stage. The dev box forwards Jane's connection through her SSM session to mainDb in Docker on her machine, and Tom's through his session to mainDb on his."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'net', in: 'aws', kind: 'vpc', name: 'Dev network' },
+    { id: 'jane', kind: 'place', name: "Jane's machine" },
+    { id: 'tom', kind: 'place', name: "Tom's machine" }
+  ]}
+  nodes={[
+    { id: 'a', in: 'net', type: 'function', name: 'reports', mono: true, detail: 'Stage dev-jane' },
+    { id: 'b', in: 'net', type: 'function', name: 'reports', mono: true, detail: 'Stage dev-tom' },
+    { id: 'box', in: 'net', type: 'bastion', name: 'Dev box', detail: 'Ports per stage', on: true },
+    { id: 'dbA', in: 'jane', type: 'relational-database', name: 'mainDb', mono: true, detail: '127.0.0.1' },
+    { id: 'dbB', in: 'tom', type: 'relational-database', name: 'mainDb', mono: true, detail: '127.0.0.1' }
+  ]}
+  links={[
+    { from: 'a', to: 'box' },
+    { from: 'b', to: 'box' },
+    { from: 'box', to: 'dbA', label: 'SSM session' },
+    { from: 'box', to: 'dbB', label: 'SSM session' }
+  ]}
+/>

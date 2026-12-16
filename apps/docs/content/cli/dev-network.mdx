@@ -7,9 +7,9 @@ seoDescription: 'See the dev network that connects deployed dev Lambda functions
 
 # dev network
 
-The first [`stacktape dev`](/cli/dev) that needs it creates one dev network per AWS account and region: a VPC with a small EC2 instance, the **dev box**. Deployed dev Lambda functions reach the databases on your machine through the box, and VPC functions get internet access through it. [Connecting to local databases](/local-development/debugging-lambda-functions#connecting-to-local-databases) explains how it works and what it costs.
+Shows or deletes the shared dev network in an AWS account and region.
 
-`stacktape dev network` shows the network of a region. `stacktape dev network delete` deletes it.
+The first [`stacktape dev`](/cli/dev) that needs it creates one dev network per account and region: a VPC with a small EC2 instance (the **dev box**). Deployed dev Lambda functions reach your local databases and the internet through this box; see [Connecting to local databases](/local-development/debugging-lambda-functions#connecting-to-local-databases).
 
 ## Usage
 
@@ -17,9 +17,9 @@ The first [`stacktape dev`](/cli/dev) that needs it creates one dev network per 
 stacktape dev network --region eu-west-1
 ```
 
-The output names the dev box and whether it runs, the `stacktape dev` session that runs each stage, the dev functions that run in the network, and the stages that hold relay ports:
+Shows the dev box status, active `stacktape dev` sessions, dev functions in the network, and stages holding relay ports:
 
-```
+```terminal
 Dev network stacktape-dev-network in eu-west-1 (VPC vpc-0a1b2c3d4e5f60718)
   Dev box: i-0123456789abcdef0, running (about $0.01 per hour; it stops itself 30 minutes after the last session)
   Dev sessions (stage: who runs it, since when):
@@ -28,13 +28,13 @@ Dev network stacktape-dev-network in eu-west-1 (VPC vpc-0a1b2c3d4e5f60718)
   Stacks with relay ports: shop-dev-jane
 ```
 
-The sessions come from the running dev box, which knows every session connected to it: the user, the host and the project directory of each, and when it started. A session keeps the box running, so a stopped box has none and is not started to ask. A box that has just started may not answer for about a minute; the sessions are then shown as unknown, with the reason.
+Session details come from the running dev box. A stopped box has no sessions and isn't started just to query. A box that just started may not respond for about a minute, in which case sessions show as unknown with a reason.
 
-With `--agent`, the command prints the same as JSON. `sessions` lists `{ stack, holder, since }` entries, `since` as an ISO timestamp, and is `null` with a `sessionsUnknownReason` when the box did not answer.
+With `--agent`, output is JSON: `sessions` contains `{ stack, holder, since }` (ISO timestamp), or `null` with `sessionsUnknownReason` if the box did not answer.
 
 ## Who can reach the tunnels
 
-The dev network is shared by the whole AWS account and region. Every dev function in it can connect to every developer's tunnel ports, not only the functions of that developer's stage. The AWS account is the trust boundary: anyone who can deploy a function into the dev network can reach the databases on the machines of other developers while their `stacktape dev` runs. Local DynamoDB and OpenSearch have no password, and local Redis has one only when its `defaultUserPassword` is set. Use a separate AWS account for people who must not reach each other's local databases.
+The dev network is shared across the AWS account and region. Any dev function in it can connect to any developer's open tunnel ports while their `stacktape dev` runs. Local DynamoDB and OpenSearch have no password, and local Redis has one only if `defaultUserPassword` is set. Use separate AWS accounts if developers must not reach each other's local databases.
 
 ## Deleting the dev network
 
@@ -42,28 +42,27 @@ The dev network is shared by the whole AWS account and region. Every dev functio
 stacktape dev network delete --region eu-west-1
 ```
 
-Delete the dev stages that use the network first, with [`stacktape delete --stage <stage>`](/cli/delete). While dev functions still run in the network, the command refuses and lists them, because their network interfaces keep the subnets in use. The deletion takes about 2 minutes and also removes the relay port leases. When dev functions were deleted shortly before, it can take up to about 20 minutes: AWS releases their network interfaces with a delay, and CloudFormation waits for that before it deletes the subnets. The command reports its progress once a minute meanwhile. The next `stacktape dev` that needs a dev network creates it again.
+Delete all dev stages using the network first with [`stacktape delete --stage <stage>`](/cli/delete). While dev functions remain in the network, deletion refuses and lists them because their network interfaces lock the subnets.
 
-The command asks for confirmation first. With `--json`, or outside a terminal, it cannot ask: pass `--yes`.
+Deletion takes about 2 minutes (or up to ~20 minutes if dev functions were just deleted, while AWS releases their network interfaces) and also removes relay port leases. Pass `--yes` outside a terminal or with `--json` to skip confirmation. The next `stacktape dev` that needs a dev network recreates it.
 
-The command also refuses while someone else depends on the network:
+Deletion also refuses while:
 
-- While a `stacktape dev` session uses it. The command asks the running dev box for its sessions and lists them. A box that has just started may not answer for about a minute; the command then refuses too. `--force` deletes the network anyway, and those sessions lose their connection.
-- While a `stacktape dev` session creates or updates the network. Run the command again when CloudFormation has finished.
-- While [`stacktape tunnel --websockets`](/cli/tunnel#websockets) tunnels use it: delete them first with `stacktape tunnel delete`. Their tunnel gateway, CloudFront's connection to the dev box, is then deleted before the network, which adds about 8 minutes.
+- A `stacktape dev` session is active (or a newly started box cannot answer yet). Pass `--force` to delete anyway and disconnect those sessions.
+- Another `stacktape dev` is creating or updating the network. Retry after CloudFormation finishes.
+- [`stacktape tunnel --websockets`](/cli/tunnel#websockets) tunnels use it. Delete them first with `stacktape tunnel delete` (adds ~8 minutes for CloudFront gateway cleanup).
+- Dev stages hold `stacktape dev --public --websockets` URLs on the network. Delete those stages first, or run `stacktape dev --public <names> --websockets false --yes` to move their URLs off the network.
 
-A `stacktape dev` that starts while the network is being deleted waits for the deletion to finish and then creates a new network.
+A `stacktape dev` started during deletion waits for it to finish, then creates a new network.
 
 ### When creating the network failed
 
-The first `stacktape dev` deploys its dev stage into the network while CloudFormation still creates the network's last parts. When one of them fails, CloudFormation cannot delete the network again while the stage's functions use its subnets, and the network stays behind in `DELETE_FAILED`. `stacktape dev` and `stacktape dev network` then report the failure and the steps that remove it:
+Because the first `stacktape dev` deploys its stage before the network stack finishes, a network creation failure can leave the network stuck in `DELETE_FAILED` while stage functions hold its subnets. To recover:
 
-1. Delete the dev stages that use the network, with [`stacktape delete --stage <stage>`](/cli/delete).
-2. Wait a few minutes: Lambda releases the network interfaces of deleted functions only after a while.
-3. Run `stacktape dev network delete`. It deletes the failed network by its stack name and refuses while dev functions still use it.
-4. Run `stacktape dev` again; it creates a new network.
-
-Pass `--yes` to skip the confirmation prompt, for example in a script.
+1. Delete every dev stage using the network with [`stacktape delete --stage <stage>`](/cli/delete).
+2. Wait a few minutes for Lambda to release the deleted functions' network interfaces.
+3. Run `stacktape dev network delete` (add `--yes` in scripts).
+4. Run `stacktape dev` again to create a new network.
 
 ## Flags reference
 
@@ -73,5 +72,5 @@ Pass `--yes` to skip the confirmation prompt, for example in a script.
 
 ## Related commands
 
-- [`dev`](/cli/dev) — Start dev mode, which creates the dev network on first use.
-- [`delete`](/cli/delete) — Delete a dev stage before deleting the network.
+- [`dev`](/cli/dev): start dev mode, which creates the dev network on first use.
+- [`delete`](/cli/delete): delete a dev stage before deleting the network.

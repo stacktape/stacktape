@@ -95,6 +95,12 @@ export type IsometricDiagramProps = DiagramViewProps & {
    * does not carry `volumeMounts` yet, and a Viewer's picture must match everyone else's.
    */
   volumeMounts?: boolean | undefined;
+  /**
+   * Names, type lines and connector chips this many times their size (1 to 1.7), with room for them in the layout,
+   * for a host that renders the picture once without measuring its frame, such as a static page that draws a phone's
+   * copy with larger text. `minLabelSize` takes precedence.
+   */
+  textScale?: number | undefined;
 };
 
 /** A name's size at the picture's own scale, and the most `minLabelSize` enlarges text. */
@@ -232,6 +238,7 @@ export function IsometricDiagram({
   resourceTitles,
   bastionTunnels = false,
   volumeMounts = false,
+  textScale: fixedTextScale,
   layers,
   defaultLayers,
   onLayersChange,
@@ -266,7 +273,7 @@ export function IsometricDiagram({
     },
     [minLabelSize]
   );
-  const scale = minLabelSize === undefined ? 1 : textScale;
+  const scale = minLabelSize === undefined ? Math.max(1, Math.min(MAX_TEXT_SCALE, fixedTextScale ?? 1)) : textScale;
 
   // The diagram keeps its own copy of the layers. A layer the reader switches shows at once, before a host that keeps
   // the layers has passed them back; layers that change from outside (the host's URL, the back button) replace it.

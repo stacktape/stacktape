@@ -1,0 +1,267 @@
+---
+import type { StacktapeConfig } from '@stacktape/config';
+import { Drawing } from '@/components/infographics/kit/architecture/Drawing';
+import { layoutForPhone } from '@/components/infographics/kit/architecture/layout';
+import type { Link, Node, Zone } from '@/components/infographics/kit/architecture/types';
+import '@/components/infographics/kit/architecture/drawing.css';
+import Code from '@/components/infographics/kit/Code.astro';
+import Figure from '@/components/infographics/kit/Figure.astro';
+import { drawIsometric } from '@/components/infographics/kit/isometric';
+import Sheet from '@/components/infographics/kit/Sheet.astro';
+
+/*
+ * How Stacktape works, as one picture: `stacktape.ts` in the repository, `stacktape deploy`, and what lands in the
+ * reader's AWS account. The stack takes the whole frame, with the file in its empty upper corner and what else the
+ * deploy creates in the lower one. It is the isometric diagram the init wizard and the Console draw,
+ * rendered here once at build time for the two resources of the Introduction's example (a web service `api` and a
+ * Postgres `mainDb` it connects to), with its Infrastructure layer on: the HTTP API, the VPC link and the VPC that
+ * Stacktape adds. Only the diagram's SVG is kept, so the page ships no script for it. Every word is real text.
+ *
+ * `artifacts` adds the deployment bucket and image repository the CLI creates outside the stack, and `console` the
+ * optional Console beside the account, outside the request path. `account` leaves out the repository and the deploy, for
+ * a page that has just shown them (Getting Started's "How Stacktape works").
+ */
+type Props = {
+  project?: string;
+  stage?: string;
+  account?: boolean;
+  artifacts?: boolean;
+  console?: boolean;
+};
+
+const { project = 'acme-shop', stage = 'production', account = false, artifacts = false, console = false } = Astro.props;
+const stack = `${project}-${stage}`;
+
+// The normalized form of the Introduction's `stacktape.ts`: what the diagram reads.
+const config = {
+  resources: {
+    api: {
+      type: 'web-service',
+      properties: {
+        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        resources: { cpu: 1, memory: 2048 },
+        connectTo: ['mainDb']
+      }
+    },
+    mainDb: {
+      type: 'relational-database',
+      properties: {
+        credentials: { masterUserPassword: "$Secret('mainDb', 'password')" },
+        engine: { type: 'postgres', properties: { version: '16', primaryInstance: { instanceSize: 'db.t4g.medium' } } },
+        accessibility: { accessibilityMode: 'scoping-workloads-in-vpc' }
+      }
+    }
+  }
+} as unknown as StacktapeConfig;
+
+const diagram = {
+  config,
+  label: `The ${stack} stack: users reach the api web service over HTTPS through an HTTP API and a VPC link, and api connects to the mainDb Postgres database inside the VPC`,
+  id: 'stack',
+  infrastructure: true,
+  resourceTitles: { api: 'Web service', mainDb: 'Postgres database' }
+};
+
+const scene = drawIsometric(diagram, 1.22, 'stack-picture__svg');
+
+// The scene would be half its size on a phone, with names too small to read, so a phone gets the same stack as the
+// kit's architecture drawing, running down.
+const zones: Zone[] = [
+  { id: 'aws', kind: 'account', name: 'Your AWS account' },
+  { id: 'vpc', in: 'aws', kind: 'vpc', name: 'VPC' }
+];
+const nodes: Node[] = [
+  { id: 'user', type: 'user', name: 'User', detail: 'Internet' },
+  { id: 'gateway', in: 'aws', type: 'http-api-gateway', name: 'api GW', detail: 'HTTP API' },
+  { id: 'api', in: 'vpc', type: 'web-service', name: 'api', mono: true, detail: 'Web service' },
+  { id: 'mainDb', in: 'vpc', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Postgres database' }
+];
+const links: Link[] = [
+  { from: 'user', to: 'gateway', label: 'HTTPS' },
+  { from: 'gateway', to: 'api', label: 'VPC link' },
+  { from: 'api', to: 'mainDb' }
+];
+const phone = await layoutForPhone({ nodes, zones, links });
+
+const deploy = account
+  ? `One CloudFormation stack, ${stack}, in your AWS account, with the web service api and the Postgres database mainDb.`
+  : `stacktape deploy reads stacktape.ts in your repository, which declares the web service api and the Postgres database mainDb, and creates one CloudFormation stack, ${stack}, in your AWS account.`;
+const file = [
+  'const mainDb = new RelationalDatabase(…);',
+  'const api = new WebService({',
+  '  packaging: …,',
+  { text: '  connectTo: [mainDb]', kind: 'on' as const },
+  '});'
+];
+const beside = [
+  'ECS cluster and service',
+  'IAM roles and security groups',
+  'CloudWatch logs'
+];
+const label = `${deploy} Users reach api over HTTPS through an HTTP API and a VPC link, and api connects to mainDb inside the VPC. The stack also holds the ECS cluster and service, IAM roles, security groups and CloudWatch logs.${artifacts ? ' The S3 deployment bucket and the ECR image repository are outside the stack.' : ''}${console ? ' The optional Stacktape Console shows deploy history, costs and alerts, and is never in the request path.' : ''}`;
+---
+
+<Figure label={label}>
+  <div class:list={['stack-picture', account && 'stack-picture--account']}>
+    <div class="stack-picture__file" hidden={account}>
+      <Sheet title="stacktape.ts" mono meta="Your repository">
+        <Code lines={file} />
+      </Sheet>
+      <p class="stack-picture__deploy">
+        <b>stacktape deploy</b>
+        <span>from your terminal, Git or CI</span>
+      </p>
+    </div>
+    <div class="stack-picture__scene"><Fragment set:html={scene} /></div>
+    <div class="stack-picture__phone">
+      <Drawing nodes={nodes} zones={zones} id="stack-phone" layout={phone} shape={phone.shape} className="ar--phone" />
+    </div>
+    <div class="stack-picture__stack">
+      <b>{stack}</b>
+      <p>One CloudFormation stack in your AWS account. It also holds:</p>
+      <ul>{beside.map((item) => <li>{item}</li>)}</ul>
+      <p hidden={!artifacts}>Beside the stack: an S3 bucket and an ECR repository for what you deploy.</p>
+      <p hidden={!console}>The Stacktape Console is optional and never in the request path.</p>
+    </div>
+  </div>
+</Figure>
+
+<style>
+/* The scene runs from the lower left to the upper right, so the other two corners are free for words. */
+.stack-picture {
+  display: grid;
+  grid-template-columns: 21rem minmax(0, 1fr) 17.5rem;
+  grid-template-rows: auto 1fr auto;
+}
+
+.stack-picture__scene {
+  grid-area: 1 / 1 / -1 / -1;
+  align-self: center;
+}
+
+.stack-picture__scene :global(.stack-picture__svg) {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 54rem;
+  block-size: auto;
+  margin-inline: auto;
+  overflow: visible;
+}
+
+.stack-picture__phone {
+  display: none;
+}
+
+.stack-picture__file {
+  grid-area: 1 / 1;
+  z-index: 1;
+}
+
+/* The command leads from the file down into the scene. */
+.stack-picture__deploy {
+  display: grid;
+  position: relative;
+  margin: 0;
+  padding: 0.875rem 0 0.5rem 2.75rem;
+  line-height: 1.4;
+}
+
+.stack-picture__deploy::before {
+  position: absolute;
+  inset: 0 auto 0 1.25rem;
+  border-inline-start: 1.75px solid var(--ig-teal);
+  content: '';
+}
+
+.stack-picture__deploy::after {
+  position: absolute;
+  inset-block-end: -0.0625rem;
+  inset-inline-start: calc(1.25rem - 0.2188rem);
+  inline-size: 0.5625rem;
+  block-size: 0.5625rem;
+  background: var(--ig-teal);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  content: '';
+}
+
+.stack-picture__deploy b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.stack-picture__deploy span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.stack-picture__stack {
+  grid-area: 3 / 3;
+  z-index: 1;
+  padding-block-end: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.stack-picture__stack > b {
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.stack-picture__stack p {
+  margin: 0.125rem 0 0;
+  color: var(--ig-quiet);
+}
+
+.stack-picture__stack ul {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0.375rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.stack-picture__stack li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 1rem;
+  color: var(--ig-soft);
+}
+
+.stack-picture__stack li::before {
+  position: absolute;
+  inset-block-start: 0.4375rem;
+  inset-inline-start: 0.125rem;
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  background: var(--ig-teal);
+  content: '';
+}
+
+/* Too narrow for words beside the scene: the file, the scene and the stack under each other. */
+@container ig (max-width: 52rem) {
+  .stack-picture {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 0.75rem;
+  }
+
+  .stack-picture > div {
+    grid-area: auto;
+  }
+}
+
+@container ig (max-width: 34rem) {
+  .stack-picture__scene {
+    display: none;
+  }
+
+  .stack-picture__phone {
+    display: block;
+    margin-block: 0.5rem;
+  }
+}
+</style>

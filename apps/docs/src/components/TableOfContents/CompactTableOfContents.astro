@@ -1,0 +1,21 @@
+---
+import type { TableOfContentsItem } from '@/utils/docs-data';
+
+/**
+ * Where the table of contents column is gone (narrower than 1201px), the same list folds into one closed line under the
+ * title. It is static HTML: opening it is the browser's own `<details>`, and the page never moves on load. DocsLayout
+ * renders it only for pages with three or more headings.
+ */
+type Props = { items: TableOfContentsItem[] };
+
+const { items } = Astro.props;
+const minLevel = Math.min(...items.map((item) => item.level));
+const indent = (level: number) => `${(level - minLevel) * 0.75}rem`;
+---
+
+<details class="docs-toc-compact">
+  <summary>On this page</summary>
+  <ul>
+    {items.map((e) => <li style={{ paddingInlineStart: indent(e.level) }}><a href={e.href}>{e.text}</a></li>)}
+  </ul>
+</details>

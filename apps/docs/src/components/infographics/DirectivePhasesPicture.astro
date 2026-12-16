@@ -1,0 +1,30 @@
+---
+import Sequence from './kit/Sequence.astro';
+
+/*
+ * When a directive gets its value, on one deploy: `$Stage()` and `$File()` while the CLI reads the config, so the template
+ * holds the value; `$Secret()` and `$ResourceParam()` in CloudFormation, so the template holds only a reference. From
+ * `configuration/directives.mdx`, `configuration/secrets.mdx` ("How $Secret() resolution works") and `built-in-directives.ts`.
+ */
+---
+
+<Sequence
+  label="1: the CLI resolves $Stage() on your machine and writes its value into the template. 2: it sends CloudFormation the template, in which $Secret() and $ResourceParam() are only references. 3: CloudFormation reads the secret from Secrets Manager. 4: it creates the database mainDb. 5: it learns mainDb's address. 6: it starts api with every value filled in."
+  title="One deploy, two moments"
+  actors={[
+    { id: 'cli', name: 'CLI', type: 'computer' },
+    { id: 'cf', name: 'AWS', type: 'code' },
+    { id: 'db', name: 'mainDb', type: 'relational-database', mono: true },
+    { id: 'api', name: 'api', type: 'web-service', mono: true }
+  ]}
+  messages={[
+    { pause: 'Local directives' },
+    { from: 'cli', to: 'cli', text: '$Stage()', mono: true, detail: 'The template gets its value' },
+    { from: 'cli', to: 'cf', text: 'Template', detail: 'The other two are references' },
+    { pause: 'Runtime directives' },
+    { from: 'cf', to: 'cf', text: '$Secret()', mono: true, detail: 'Read from Secrets Manager', tone: 'on' },
+    { from: 'cf', to: 'db', text: 'Creates it' },
+    { from: 'db', to: 'cf', text: '$ResourceParam()', mono: true, detail: 'Its host, known only now', tone: 'reply' },
+    { from: 'cf', to: 'api', text: 'Starts it with every value' }
+  ]}
+/>

@@ -1,5 +1,5 @@
 {
-  "/deploybot": "https://docs.stacktape.com/getting-started/deploy-your-first-stage/",
+  "/deploybot": "https://docs.stacktape.com/getting-started/quickstart/",
   "/example-projects": "https://docs.stacktape.com/getting-started/starter-projects/",
   "/index.html": "/",
   "/sitemap-0.xml": "/sitemap.xml",
@@ -39,7 +39,7 @@
   "/careers/technical-support-specialist.html": "/",
   "/case-studies/receipts-xyz": "/",
   "/case-studies/receipts-xyz.html": "/",
-  "/deploybot.html": "https://docs.stacktape.com/getting-started/deploy-your-first-stage/",
+  "/deploybot.html": "https://docs.stacktape.com/getting-started/quickstart/",
   "/enterprise.html": "/pricing",
   "/example-projects.html": "https://docs.stacktape.com/getting-started/starter-projects/",
   "/pricing.html": "/pricing",

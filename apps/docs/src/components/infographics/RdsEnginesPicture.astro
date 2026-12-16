@@ -1,0 +1,36 @@
+---
+import Compare from './kit/Compare.astro';
+
+/*
+ * The three engine families of `relational-database`, by what decides between them. From the page's engine table and its
+ * "Aurora Serverless v2" section (0 to 10 ACUs by default, pauses about 5 minutes after the last connection, about 15
+ * seconds to resume), and `databases/utils.ts` for the storage.
+ */
+---
+
+<Compare
+  label="Three engine families. Aurora Serverless v2, for most new projects: bills per hour of capacity used, pauses about 5 minutes after the last connection, its storage is copied across three zones. Standard RDS, for steady load or an engine Aurora does not offer: from about $12 a month, always on, a standby in a second zone with multiAz. Aurora, for high steady load: bills per instance, always on, a reader takes over when the writer fails."
+  facts={['Price', 'With no traffic', 'When a zone fails', 'Engines']}
+  options={[
+    {
+      name: 'Aurora Serverless v2',
+      type: 'relational-database',
+      on: true,
+      text: 'Most new projects. Capacity follows the load.',
+      facts: ['Per hour of capacity used', 'Pauses after 5 minutes, back in 15 s', 'Data is in 3 zones', 'PostgreSQL, MySQL']
+    },
+    {
+      name: 'Standard RDS',
+      type: 'relational-database',
+      text: 'Steady load, or an engine Aurora does not have.',
+      facts: ['From ~$12 a month', 'Runs and bills', 'A standby with multiAz', 'Also MariaDB, Oracle, SQL Server']
+    },
+    {
+      name: 'Aurora',
+      type: 'relational-database',
+      copies: 2,
+      text: 'High, steady load with readers.',
+      facts: ['Per instance', 'Runs and bills', 'A reader takes over', 'PostgreSQL, MySQL']
+    }
+  ]}
+/>

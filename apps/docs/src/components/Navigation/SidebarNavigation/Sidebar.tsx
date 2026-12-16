@@ -43,6 +43,18 @@ if (typeof window !== 'undefined' && !(window as Window & { stpSidebarScrollInit
     if (el && saved > 0 && Math.abs(el.scrollTop - saved) > 1) el.scrollTop = saved;
   };
 
+  // The page being read must be in view: if the saved offset leaves its row outside the sidebar,
+  // centre the row instead. Runs after the 220ms expansion of its branch has settled.
+  const revealActive = () => {
+    const el = getScroller();
+    const row = el?.querySelector<HTMLElement>('.stp-nav-row.is-active');
+    if (!el || !row) return;
+    const box = el.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top >= box.top && rect.bottom <= box.bottom) return;
+    el.scrollTop += rect.top - box.top - (el.clientHeight - rect.height) / 2;
+  };
+
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const saveDebounced = (value: number) => {
     clearTimeout(saveTimer);
@@ -77,13 +89,17 @@ if (typeof window !== 'undefined' && !(window as Window & { stpSidebarScrollInit
   // animation settles (it can transiently clamp scrollTop).
   const restore = () => {
     requestAnimationFrame(applySaved);
-    setTimeout(applySaved, 300);
+    setTimeout(() => {
+      applySaved();
+      revealActive();
+    }, 300);
   };
   document.addEventListener('astro:after-swap', restore);
   // First load / hard reload: seed from sessionStorage and restore once laid out.
   document.addEventListener('astro:page-load', () => {
     if (saved === 0) saved = readSavedScroll();
     requestAnimationFrame(applySaved);
+    setTimeout(revealActive, 300);
   });
 }
 
@@ -99,23 +115,13 @@ export function SidebarNavigation({
   version?: DocsVersion;
 }) {
   return (
-    <nav
-      className={clsx(
-        'flex flex-col sticky top-[54px] left-0 right-0 h-[calc(100vh-54px)] w-[295px] min-w-[295px] overflow-x-hidden',
-        'max-[795px]:top-[unset] max-[795px]:w-full max-[795px]:h-auto max-[795px]:border-r-0 max-[795px]:relative',
-        showOnSm ? 'max-[795px]:block' : 'max-[795px]:hidden'
-      )}
-    >
+    <nav aria-label="Documentation" className={clsx('docs-sidebar', showOnSm && 'docs-sidebar--drawer')}>
       {/* `auto` reserves no space when content fits; `scroll` always reserved a track even when
           there was nothing to scroll, and the legacy `overlay`-on-hover swap caused the scrollbar
           to disappear when you tried to grab it. `data-stp-sidebar-scroller` is the hook the
           module-level scroll-persistence listeners above use to save/restore this offset. */}
-      <div
-        data-stp-sidebar-scroller
-        className="stp-pretty-scrollbar block self-end w-full m-0 pt-5 overflow-y-auto border-r border-r-border-light [align-content:right] [-webkit-overflow-scrolling:touch] max-[795px]:w-full max-[795px]:bg-[unset] max-[795px]:px-3 max-[795px]:animate-grow-down"
-      >
+      <div data-stp-sidebar-scroller className="docs-sidebar__scroller">
         <ContentTree allDocPages={allDocPages} pathname={pathname} version={version} />
-        <div className="h-[25px]" />
       </div>
     </nav>
   );

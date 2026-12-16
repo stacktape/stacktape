@@ -527,6 +527,25 @@
     text-decoration-line: none;
   }
 
+  /* A link in running text: it keeps the text's colour and says it is a link with a dotted line (owner, 9 Nov 2026), so
+   * a sentence with five links still reads as a sentence. Code inside it is underlined with it. The second selector is
+   * the same link in text rendered from Markdown, where a class on each link is not possible. */
+  .stp-ui-link--text,
+  .stp-ui-text-links a:not([class]) {
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    font-weight: inherit;
+    text-decoration: underline dotted var(--stp-link-underline, rgba(255, 255, 255, 0.5));
+    text-underline-offset: 3px;
+    transition: text-decoration-color 140ms ease;
+  }
+
+  .stp-ui-link--text:hover,
+  .stp-ui-text-links a:not([class]):hover {
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    text-decoration-style: solid;
+    text-decoration-color: var(--stp-link-underline-hover, currentcolor);
+  }
+
   /* ── Responsive grid list ─────────────────────────────────────────────────────────────────── */
   .stp-ui-grid-list {
     box-sizing: border-box;
@@ -746,8 +765,11 @@
   .stp-ui-tab__label {
     min-width: 0;
     overflow: hidden;
-    /* Room for the descenders, which the tab's own line height of 1 would cut off. */
+    /* Room for the descenders, which the tab's own line height of 1 would cut off, and for the last letter, whose edge
+     * falls outside its width ("Windows", "uv"). */
     line-height: 1.35;
+    padding-inline-end: 1px;
+    margin-inline-end: -1px;
     text-overflow: ellipsis;
   }
 
@@ -1857,9 +1879,190 @@
     }
   }
 
+  /* ── Steps ─────────────────────────────────────────────────────────────────────────────────────
+   * Steps in order on one line: instructions with their numbers, or the stages of something that runs with their
+   * states. Each mark is a torn piece of tape. Only the stage that runs now is in the brand colour. A host whose step
+   * has its own padded `head` says where the marks sit in it: `--stp-step-inset` and `--stp-step-head-top`. */
+  .stp-ui-steps {
+    --stp-step-mark-width: 26px;
+    --stp-step-mark-height: 22px;
+    margin: 0;
+    padding: 0;
+    counter-reset: stp-step;
+    list-style: none;
+  }
+
+  .stp-ui-step {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--stp-step-mark-width) minmax(0, 1fr);
+    column-gap: var(--stp-step-gap, 14px);
+    margin: 0;
+    padding-bottom: var(--stp-step-space, 24px);
+    counter-increment: stp-step;
+  }
+
+  .stp-ui-step:last-child {
+    padding-bottom: 0;
+  }
+
+  /* The line runs from under one mark to the next, past a finished step brighter. */
+  .stp-ui-step:not(:last-child)::before {
+    position: absolute;
+    top: calc(var(--stp-step-head-top, 0px) + var(--stp-step-mark-height) + var(--stp-step-line-gap, 6px));
+    bottom: calc(var(--stp-step-line-gap, 6px) - var(--stp-step-head-top, 0px));
+    left: calc(var(--stp-step-inset, 0px) + var(--stp-step-mark-width) / 2 - 1px);
+    width: 2px;
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: 1px 0 0 rgba(0, 0, 0, 0.25);
+    content: '';
+  }
+
+  .stp-ui-step[data-state='done']:not(:last-child)::before {
+    background: color-mix(in srgb, var(--stp-status-success) 42%, transparent);
+  }
+
+  .stp-ui-step__title {
+    min-width: 0;
+    margin: 0;
+    color: var(--stp-text-primary);
+    font-size: var(--stp-step-title-size, 14px);
+    font-weight: 600;
+    line-height: var(--stp-step-mark-height);
+  }
+
+  .stp-ui-step[data-state='waiting'] .stp-ui-step__title {
+    color: var(--stp-text-subtle);
+  }
+
+  .stp-ui-step__state {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .stp-ui-step__body {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .stp-ui-step__title + .stp-ui-step__body {
+    margin-top: var(--stp-step-body-gap, 4px);
+  }
+
+  .stp-ui-step-mark {
+    /* Four teeth on each short end, cut as the logo's label is. */
+    --tooth: 2.5px;
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--stp-step-mark-width, 26px);
+    height: var(--stp-step-mark-height, 22px);
+    isolation: isolate;
+    color: var(--stp-text-primary);
+    font-family: var(--stp-ui-code-font, Consolas, Menlo, Monaco, 'Courier New', monospace);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stp-ui-step-mark::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--stp-control-surface);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    clip-path: polygon(
+      var(--tooth) 0,
+      calc(100% - var(--tooth)) 0,
+      100% 12.5%,
+      calc(100% - var(--tooth)) 25%,
+      100% 37.5%,
+      calc(100% - var(--tooth)) 50%,
+      100% 62.5%,
+      calc(100% - var(--tooth)) 75%,
+      100% 87.5%,
+      calc(100% - var(--tooth)) 100%,
+      var(--tooth) 100%,
+      0 87.5%,
+      var(--tooth) 75%,
+      0 62.5%,
+      var(--tooth) 50%,
+      0 37.5%,
+      var(--tooth) 25%,
+      0 12.5%
+    );
+    content: '';
+  }
+
+  /* The number, counted here so the list needs none in its markup. */
+  .stp-ui-step > .stp-ui-step-mark:not([data-state]):empty::after {
+    content: counter(stp-step);
+  }
+
+  .stp-ui-step-mark svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-linecap: square;
+    stroke-width: 1.75;
+  }
+
+  .stp-ui-step-mark .stp-ui-spinner {
+    gap: 2px;
+    --stp-ui-spinner-dot-size: 3.5px;
+  }
+
+  .stp-ui-step-mark[data-state='done'] {
+    color: color-mix(in srgb, var(--stp-status-success) 78%, white);
+  }
+
+  .stp-ui-step-mark[data-state='running'] {
+    color: #fff;
+  }
+
+  .stp-ui-step-mark[data-state='running']::before {
+    background: linear-gradient(180deg, var(--stp-interactive-primary-light), var(--stp-interactive-primary));
+  }
+
+  .stp-ui-step-mark[data-state='failed'] {
+    color: var(--stp-status-error);
+  }
+
+  .stp-ui-step-mark[data-state='waiting']::before {
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: none;
+  }
+
+  .stp-ui-step-mark[data-state='waiting']:empty::after {
+    width: 5px;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.26);
+    content: '';
+  }
+
+  /* The sign alone, for the rows inside a step. */
+  .stp-ui-step-mark--small {
+    width: 16px;
+    height: 16px;
+  }
+
+  .stp-ui-step-mark--small::before {
+    display: none;
+  }
+
+  .stp-ui-step-mark--small[data-state='running'] {
+    color: var(--stp-color-brand);
+  }
+
   /* ── Copy buttons ──────────────────────────────────────────────────────────────────────────────
-   * The copy icon turns into a check mark (copied) or a cross (the browser refused) and back. The three
-   * glyphs are stacked; the one for the state scales and fades in. */
+   * The copy icon's outline turns into a check mark (copied) or a cross (the browser refused) and back. */
   .stp-ui-visually-hidden {
     position: absolute;
     width: 1px;
@@ -1870,30 +2073,12 @@
   }
 
   .stp-ui-copy-icon {
-    position: relative;
-    display: inline-grid;
+    display: inline-flex;
     flex: none;
-    place-items: center;
+    transition: color var(--stp-motion-duration-fast) var(--stp-motion-easing);
   }
 
-  .stp-ui-copy-icon__glyph {
-    grid-area: 1 / 1;
-    opacity: 0;
-    transform: scale(0.6);
-    transition:
-      opacity 140ms var(--stp-motion-easing),
-      transform 220ms var(--stp-motion-easing-out);
-  }
-
-  .stp-ui-copy-icon__glyph[data-shown] {
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  .stp-ui-copy-icon[data-copy-state='copied'] {
-    color: var(--stp-ui-copy-success, color-mix(in srgb, var(--stp-color-brand) 75%, white));
-  }
-
+  /* The check mark keeps the button's colour: a green one read as a status, not as "copied". */
   .stp-ui-copy-icon[data-copy-state='failed'] {
     color: var(--stp-status-error);
   }
@@ -2012,6 +2197,23 @@
     user-select: none;
   }
 
+  /* A line that continues the one before it keeps the prompt's room, empty, and is indented a little more. */
+  .stp-ui-command-line__line[data-continued] .stp-ui-command-line__prompt {
+    visibility: hidden;
+  }
+
+  .stp-ui-command-line__line[data-continued] .stp-ui-command-line__words {
+    padding-left: 2ch;
+  }
+
+  /* A comment or a blank line: no prompt, muted, kept as written. */
+  .stp-ui-command-line__note {
+    min-height: var(--stp-ui-code-line-height, 20px);
+    color: var(--stp-text-subtle);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .stp-ui-command-line__words {
     flex: 1;
     min-width: 0;
@@ -2063,12 +2265,6 @@
 
   .stp-ui-command-line__copy.stp-ui-button:hover {
     color: var(--stp-text-primary);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .stp-ui-copy-icon__glyph {
-      transition: none;
-    }
   }
 }
 

@@ -1,0 +1,31 @@
+---
+import Decision from './kit/Decision.astro';
+
+/*
+ * Which compute resource to use, from the limits in `packages/config/src/functions.ts` (a function runs up to 1,800 seconds)
+ * and the "When to use" sections of the compute pages.
+ */
+---
+
+<Decision
+  label="Which compute resource to use. If the work waits, retries or needs approval between steps, a durable workflow. If one run can take longer than 30 minutes, a batch job. If it has to run all the time, a web service or a worker service. Otherwise a Lambda function."
+  title="Which compute resource fits?"
+  questions={[
+    {
+      ask: 'Does it wait between steps?',
+      detail: 'For an approval, a delay, or a retry that keeps finished steps',
+      yes: { name: 'Durable workflow', type: 'durable-workflow', detail: 'Waiting costs no compute', href: '/resources/compute/durable-workflow/' }
+    },
+    {
+      ask: 'Can one run take longer than 30 minutes?',
+      detail: 'Video, large exports, model training',
+      yes: { name: 'Batch job', type: 'batch-job', detail: 'Starts, finishes, stops billing', href: '/resources/compute/batch-job/' }
+    },
+    {
+      ask: 'Does it have to run all the time?',
+      detail: 'WebSockets, a server framework, steady traffic',
+      yes: { name: 'Web service', type: 'web-service', detail: 'Containers behind an HTTPS address', href: '/resources/compute/web-service/' }
+    }
+  ]}
+  otherwise={{ name: 'Lambda function', type: 'function', detail: 'You pay only while it runs' }}
+/>

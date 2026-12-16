@@ -1,0 +1,23 @@
+---
+import './charts/bars.css';
+import './charts/chart.css';
+import { Bars, type BarsProps } from './charts/Bars';
+import { type FrameProps, frameOf } from './charts/frame';
+import Framed from './Framed.astro';
+
+/*
+ * A horizontal bar chart, for comparing amounts: times, prices, sizes. Every bar says its value at its end. Order them
+ * the way the reader compares them: times from the fastest to the slowest. `on` marks the one the picture is about.
+ *
+ * `groups` puts the same comparison side by side for several cases (1, 5 and 25 functions). `series` with `parts` on
+ * each bar stacks what an amount is made of. `range` draws the spread of the runs behind a median. `type` puts the
+ * resource beside its label.
+ */
+type Props = BarsProps & FrameProps;
+
+const { bars, groups, series, unit, axis, note } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Bars bars={bars} groups={groups} series={series} unit={unit} axis={axis} note={note} />
+</Framed>

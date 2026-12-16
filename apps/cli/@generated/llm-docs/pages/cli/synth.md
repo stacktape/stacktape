@@ -1,6 +1,6 @@
 # synth
 
-The `stacktape synth` command compiles your Stacktape configuration into a CloudFormation template and writes it to a local file. Use it when you need the generated CloudFormation template on disk for inspection or downstream tooling. No stack is created or modified.
+`stacktape synth` compiles your Stacktape configuration into a local CloudFormation template without creating or modifying AWS resources.
 
 ## Usage
 
@@ -8,17 +8,11 @@ The `stacktape synth` command compiles your Stacktape configuration into a Cloud
 stacktape synth --stage dev --region eu-west-1
 ```
 
-This reads your Stacktape configuration, resolves all resources, finalizes the CloudFormation template, and writes it to `compiled-template.yaml`. Both `--stage` and `--region` are required so the command can resolve a concrete stack context.
-
-To write the template to a custom path, use `--out`.
+This writes `compiled-template.yaml` in the current directory. Pass `--stage` unless you have a default stage, and `--region` unless your config or defaults set it. Use `--out` to choose another path (`.json` writes JSON; any other extension writes YAML):
 
 ```bash
 stacktape synth --stage dev --region eu-west-1 --out ./infra/template.yaml
 ```
-
-
-> **Info:** Unlike [`deploy`](/cli/deploy), `synth` does not create or modify any stack resources. It does not require a previously deployed stack, and it does not require a Stacktape subscription.
-
 
 ## Flags reference
 
@@ -40,97 +34,46 @@ stacktape synth --stage dev --region eu-west-1 --out ./infra/template.yaml
 | `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
 
 
-## Important flags
+## Examples
 
-### --out
-
-Controls where the synthesized template is saved. Defaults to `compiled-template.yaml`. Use this when you want the template in a specific location for CI artifacts, version control, or external tooling. A path ending in `.json` gets a JSON template; any other path gets YAML.
+Write a JSON template for policy scanners or CI artifacts:
 
 ```bash
-stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.yaml
-stacktape synth --stage prod --region us-east-1 --out ./output/prod-template.json
+stacktape synth --stage prod --region us-east-1 --out ./artifacts/prod.json
 ```
 
-### --config
-
-Points to your Stacktape configuration file when it is not in the default location. The path is relative to the current working directory.
+Use a config file outside the project root:
 
 ```bash
 stacktape synth --stage dev --region eu-west-1 --config ./infra/stacktape.ts
 ```
 
-### --keep-temp-files
-
-When set, Stacktape preserves temporary files generated during synthesis under `.stacktape/[invocation-id]`. Useful for debugging the synthesis pipeline when the final template doesn't match your expectations.
+Debug template generation (keeps intermediate files in `.stacktape/[invocation-id]` and logs each resolution step):
 
 ```bash
-stacktape synth --stage dev --region eu-west-1 --keep-temp-files
-```
-
-### --project
-
-Specifies the Stacktape project name for the operation. Pass the same value you would use with [`deploy`](/cli/deploy).
-
-```bash
-stacktape synth --stage prod --region us-east-1 --project my-app
-```
-
-## Examples
-
-Synthesize a production template and save it to a specific directory:
-
-```bash
-stacktape synth --stage prod --region us-east-1 --out ./artifacts/prod.yaml
-```
-
-Synthesize with debug-level logging to troubleshoot configuration resolution:
-
-```bash
-stacktape synth --stage dev --region eu-west-1 --debug
-```
-
-Synthesize using a specific AWS profile:
-
-```bash
-stacktape synth --stage staging --region eu-west-1 --profile my-aws-profile
-```
-
-Synthesize and keep temporary files for inspection:
-
-```bash
-stacktape synth --stage dev --region eu-west-1 --keep-temp-files --out ./debug-template.yaml
+stacktape synth --stage dev --region eu-west-1 --keep-temp-files --debug --out ./debug-template.yaml
 ```
 
 ## synth vs validate vs diff
 
 | Command | What it does | Writes a file? | Modifies stack? | Requires deployed stack? |
 |---------|-------------|---------------|----------------|------------------------|
-| [`synth`](/cli/synth) | Compiles config into a CloudFormation template | Yes (`compiled-template.yaml`) | No | No |
-| [`validate`](/cli/validate) | Validates the Stacktape project without writing deployment artifacts | No | No | No |
-| [`diff`](/cli/diff) | Shows what would change if you deployed. Can write secrets, parameters and temporary preview artifacts | No | No | Yes |
-
-Use `synth` when you need the template file on disk for inspection or downstream tooling. Use [`validate`](/cli/validate) for a quick pass/fail check without writing artifacts. Use [`diff`](/cli/diff) when you want to compare your current config against what is already deployed.
+| [`synth`](/cli/synth) | Compiles config into an un-packaged CloudFormation template | Yes (`compiled-template.yaml`) | No | No |
+| [`validate`](/cli/validate) | Validates config, resources, security posture, and optionally packaging and CloudFormation | Only with `--out` | No | No |
+| [`diff`](/cli/diff) | Previews changes against the deployed stack. Can create missing secrets and SSM parameters and upload a temporary preview template | No | No | Yes |
 
 ## Related commands
 
-- [`validate`](/cli/validate) — validates your Stacktape project without writing deployment artifacts. Use `--thorough` to validate workload packaging and ask AWS CloudFormation to validate the synthesized template.
-- [`diff`](/cli/diff) — previews what would change in your deployed stack if you ran [`deploy`](/cli/deploy) with the current configuration.
-- [`deploy`](/cli/deploy) — deploys (or updates) your stack to AWS. Internally runs the same synthesis step that `synth` performs.
+- [`validate`](/cli/validate): checks your config, with optional `--with-package` or `--thorough` CloudFormation validation.
+- [`diff`](/cli/diff): previews what [`deploy`](/cli/deploy) would change on a deployed stack.
+- [`deploy`](/cli/deploy): synthesizes, packages, and deploys the stack to AWS.
 
 ## FAQ
 
 ### Why are --stage and --region required if nothing is deployed?
 
-Stacktape needs both values before synthesis so it can resolve a concrete stack context. Your configuration may use the stage and region in resource names, conditional logic, or directive expressions, so different stages can produce different templates. Pass the same values you would use for [`deploy`](/cli/deploy) or [`validate`](/cli/validate).
+Config values, resource names, conditionals, and directives depend on the stage and region, so Stacktape needs both to produce a concrete template.
 
 ### Can I feed the synthesized template into CloudFormation linting or policy tools?
 
-Yes — that is a primary use case. The output is a finalized CloudFormation template (YAML, or JSON with `--out template.json`), so you can pass it to any tool that accepts CloudFormation: linters, policy-as-code scanners, or your own scripts. A common CI pattern is to run `synth` and then run a scanner against the output. In non-TTY environments output is plain text automatically; pass `--output-format plain` to force it, or `--agent` for JSONL.
-
-### When should I use synth vs validate vs diff?
-
-Use `synth` when you need the generated CloudFormation template on disk to inspect or feed to external tooling. Use [`validate`](/cli/validate) for a quick pass/fail check without writing any artifact. Use [`diff`](/cli/diff) when a stack is already deployed and you want to see what would change on the next deploy — unlike `synth`, `diff` compares against live stack state.
-
-### The synthesized template doesn't match what I expected — how do I debug it?
-
-Run `synth` with `--keep-temp-files` to keep the intermediate files generated during synthesis under `.stacktape/[invocation-id]`, and add `--debug` to trace how your configuration is resolved. This lets you inspect the synthesis pipeline rather than only the final template.
+Yes. The output is a finalized CloudFormation template (YAML, or JSON with `--out template.json`), ready for tools like `cfn-lint` or Checkov. Pass `--output-format plain` for plain logs or `--agent` for JSONL.

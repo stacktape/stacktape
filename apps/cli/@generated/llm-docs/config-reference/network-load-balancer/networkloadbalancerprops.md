@@ -18,8 +18,8 @@ type NetworkLoadBalancerProps = {
 
 /** Union choices used by the properties above. */
 type NetworkLoadBalancerCustomDomains =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | DomainConfiguration[];
 ```
 
 ## Property: `listeners`
@@ -32,7 +32,7 @@ Listeners define which ports and protocols (TCP/TLS) this load balancer accepts 
 ## Property: `customDomains`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | DomainConfiguration[]`
 
 Custom domains.
 
@@ -42,8 +42,8 @@ If you manage DNS yourself, set `disableDnsRecordCreation` and provide `customCe
 Backward compatible format `string[]` is still supported.
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `DomainConfiguration[]`
 
 ## Property: `interface`
 
