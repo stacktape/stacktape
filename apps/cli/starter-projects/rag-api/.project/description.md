@@ -1,6 +1,5 @@
-- Retrieval-Augmented Generation (RAG) API for question answering over your documents.
-- Uses [Amazon Bedrock](https://aws.amazon.com/bedrock/) for embeddings and LLM responses, with
-  [DynamoDB](https://docs.stacktape.com/resources/databases/dynamodb/) for vector storage and
-  [S3](https://docs.stacktape.com/resources/storage/s3-bucket/) for document uploads.
-- Runs serverlessly in [AWS Lambda](https://docs.stacktape.com/resources/compute/lambda-function/). Upload documents,
-  then ask questions — the API retrieves relevant context and generates answers.
+- API that answers questions from your own documents and names the documents it used (retrieval-augmented generation).
+- Finds the matching passages with [pgvector](https://github.com/pgvector/pgvector) in a
+  [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/). Embeddings and answers come from
+  [Amazon Bedrock](https://aws.amazon.com/bedrock/), without an API key.
+- Runs in [Lambda functions](https://docs.stacktape.com/resources/compute/lambda-function/) behind an [HTTP API Gateway](https://docs.stacktape.com/resources/networking/http-api-gateway/).

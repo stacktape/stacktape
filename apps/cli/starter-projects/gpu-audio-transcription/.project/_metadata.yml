@@ -1,0 +1,9 @@
+name: GPU Audio Transcription
+tags:
+  - Python
+  - AI
+  - Machine learning
+  - S3
+  - Event-Driven
+icon: python.svg
+priority: 1

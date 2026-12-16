@@ -1,0 +1,25 @@
+{
+  "name": "fullstack-react-hono-postgres",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "dev": "vite web",
+    "build": "vite build web",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate --config api/drizzle.config.ts",
+    "db:migrate": "drizzle-kit migrate --config api/drizzle.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    }
+  }
+}

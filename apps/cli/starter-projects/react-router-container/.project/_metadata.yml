@@ -1,0 +1,10 @@
+name: React Router (Remix) in a container
+tags:
+  - website
+  - Server side rendered website
+  - Typescript
+  - React
+  - React Router
+icon: react.svg
+priority: 0
+hasOwnTsConfig: true

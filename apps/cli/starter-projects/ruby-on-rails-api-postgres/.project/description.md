@@ -1,0 +1,3 @@
+- JSON API with [Ruby on Rails](https://rubyonrails.org/) 8 and Postgres.
+- Runs in a [container](https://docs.stacktape.com/resources/compute/web-service/) with a [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/).
+- Each deploy runs the migrations before the new version gets traffic. A failed migration stops the deploy.

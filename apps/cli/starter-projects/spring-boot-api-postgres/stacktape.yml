@@ -1,0 +1,30 @@
+resources:
+  api:
+    type: web-service
+    properties:
+      packaging:
+        type: dockerfile
+        properties:
+          buildContextPath: ./
+      resources:
+        cpu: 0.5
+        memory: 1024
+      cors:
+        enabled: true
+      connectTo:
+        - database
+      environment:
+        - name: SPRING_DATASOURCE_URL
+          value: $ResourceParam('database', 'jdbcConnectionString')
+
+  database:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('database.password')
+      engine:
+        type: postgres
+        properties:
+          version: '18'
+          primaryInstance:
+            instanceSize: db.t4g.micro

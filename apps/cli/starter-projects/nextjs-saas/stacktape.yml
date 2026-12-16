@@ -23,7 +23,10 @@ resources:
       appDirectory: ./
       connectTo:
         - database
-        - authPool
+      environment:
+        # Signs the sign-in sessions. Use a long random value, for example from `openssl rand -base64 32`.
+        - name: BETTER_AUTH_SECRET
+          value: $Secret('better-auth-secret')
 
   database:
     type: relational-database
@@ -33,18 +36,6 @@ resources:
       engine:
         type: postgres
         properties:
-          version: '16'
+          version: '18'
           primaryInstance:
-            instanceSize: db.t3.micro
-
-  authPool:
-    type: user-auth-pool
-    properties:
-      allowEmailAsUserName: true
-      userVerificationType: email-code
-      passwordPolicy:
-        minimumLength: 8
-        requireLowercase: true
-        requireUppercase: true
-        requireNumbers: true
-        requireSymbols: false
+            instanceSize: db.t4g.micro

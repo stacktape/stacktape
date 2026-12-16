@@ -1,0 +1,38 @@
+resources:
+  agent:
+    type: web-service
+    properties:
+      packaging:
+        type: buildpack
+        properties:
+          startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+      resources:
+        cpu: 0.25
+        memory: 512
+      connectTo:
+        - conversations
+      environment:
+        # Any chat model in Amazon Bedrock works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
+        - name: AI_MODEL
+          value: global.amazon.nova-2-lite-v1:0
+        # Pydantic AI otherwise prints an advertisement to the logs and checks for its updates.
+        - name: PYDANTIC_AI_NO_BANNER
+          value: '1'
+        - name: PYDANTIC_AI_NO_VERSION_CHECK
+          value: '1'
+      iamRoleStatements:
+        - Resource:
+            - '*'
+          Effect: 'Allow'
+          Action:
+            - 'bedrock:InvokeModel'
+            - 'bedrock:InvokeModelWithResponseStream'
+
+  conversations:
+    type: dynamo-db-table
+    properties:
+      primaryKey:
+        partitionKey:
+          name: id
+          type: string

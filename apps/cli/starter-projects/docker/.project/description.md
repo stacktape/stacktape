@@ -1,4 +1,3 @@
-- Deploy any Docker image as a [web service](https://docs.stacktape.com/compute-resources/web-services/) on AWS.
-- Perfect for self-hosting tools like Uptime Kuma, Plausible, Metabase, n8n, or your own Docker containers.
-- Includes optional [PostgreSQL database](https://docs.stacktape.com/resources/databases/relational-database/) — uncomment to
-  enable.
+- Runs any Docker image as a [web service](https://docs.stacktape.com/resources/compute/web-service/) with a [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/).
+- The example is [Metabase](https://www.metabase.com/), which draws charts and dashboards from your databases.
+- Change the image and its environment variables to run another tool or your own container.

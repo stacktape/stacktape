@@ -1,0 +1,3 @@
+- Open the **URL** of `web` printed to the terminal and add a task.
+- To work on the React app on your machine against the deployed API, run `VITE_API_URL=<API_URL> npm run dev`.
+- After a change in `api/src/schema.ts`, run `npm run db:generate`. The next deploy applies the migration.

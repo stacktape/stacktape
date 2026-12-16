@@ -1,0 +1,5 @@
+boto3>=1.40
+faster-whisper>=1.2
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+av<18 # faster-whisper 1.2 does not work with newer versions.

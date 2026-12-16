@@ -46,11 +46,12 @@ export const generateStarterProjectsMetadata = async ({ distFolderPath }: { dist
     logWarn(`Skipping starter projects without .project/_metadata.yml: ${skipped.join(', ')}`);
   }
 
-  const metadata = await Promise.all(
+  const allMetadata = await Promise.all(
     starterProjects.map(async (starterProjectName) => {
       return getStarterProjectMetadata({ absoluteProjectPath: join(STARTER_PROJECTS_SOURCE_PATH, starterProjectName) });
     })
   );
+  const metadata = allMetadata.filter((project) => !project.draft);
 
   const allProjectIds = metadata.map((proj) => proj.starterProjectId);
   if (hasDuplicates(allProjectIds)) {

@@ -1,0 +1,51 @@
+resources:
+  # Slack wants an answer within three seconds, so this function only checks the request and queues it.
+  receiveEvent:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/receive-event.ts
+      memory: 512
+      timeout: 10
+      connectTo:
+        - mentions
+      environment:
+        - name: SLACK_SIGNING_SECRET
+          value: $Secret('slack-signing-secret')
+      url:
+        enabled: true
+
+  mentions:
+    type: sqs-queue
+    properties:
+      visibilityTimeoutSeconds: 180
+
+  answerMention:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/answer-mention.ts
+      memory: 1024
+      timeout: 120
+      environment:
+        - name: SLACK_BOT_TOKEN
+          value: $Secret('slack-bot-token')
+        # Any chat model in Amazon Bedrock works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
+        - name: AI_MODEL
+          value: global.amazon.nova-2-lite-v1:0
+      iamRoleStatements:
+        - Resource:
+            - '*'
+          Effect: 'Allow'
+          Action:
+            - 'bedrock:InvokeModel'
+      events:
+        - type: sqs
+          properties:
+            sqsQueueName: mentions
+            batchSize: 1

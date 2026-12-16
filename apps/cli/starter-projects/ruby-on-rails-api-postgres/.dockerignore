@@ -1,0 +1,8 @@
+.env
+.env.*
+.git
+.stacktape
+log/*
+stacktape.ts
+stacktape.yml
+tmp/*

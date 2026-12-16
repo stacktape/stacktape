@@ -1,0 +1,3 @@
+- Single-page app with [Angular](https://angular.dev/) 22, with two pages and a router.
+- Hosted on S3 and served by the CloudFront CDN ([hosting bucket](https://docs.stacktape.com/resources/frontend/static-hosting/)). No server runs, so it costs almost nothing.
+- Can read values such as an API address at deploy time, so the same build works in every stage.

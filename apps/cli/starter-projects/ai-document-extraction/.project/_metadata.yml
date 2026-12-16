@@ -1,0 +1,10 @@
+name: AI Document Extraction
+tags:
+  - Typescript
+  - AI
+  - S3
+  - DynamoDB
+  - Lambda
+  - Event-Driven
+icon: typescript.svg
+priority: 0

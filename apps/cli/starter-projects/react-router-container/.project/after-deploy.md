@@ -1,0 +1,2 @@
+- Open the **URL** printed to the terminal.
+- The pages are in `app/routes`, and `app/routes.ts` gives each one its address.

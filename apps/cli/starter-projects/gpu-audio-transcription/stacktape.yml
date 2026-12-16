@@ -1,0 +1,32 @@
+resources:
+  recordings:
+    type: bucket
+
+  transcripts:
+    type: bucket
+
+  transcribe:
+    type: batch-job
+    properties:
+      container:
+        packaging:
+          type: dockerfile
+          properties:
+            buildContextPath: ./
+      resources:
+        cpu: 4
+        memory: 14000
+        gpu: 1
+      # Spot instances cost much less. AWS can take one back, and the job then starts again.
+      useSpotInstances: true
+      retryConfig:
+        attempts: 3
+      connectTo:
+        - recordings
+        - transcripts
+      # Starts one job for every uploaded file. The machine runs only while there is work.
+      events:
+        - type: s3
+          properties:
+            bucketArn: $ResourceParam('recordings', 'arn')
+            s3EventType: 's3:ObjectCreated:*'

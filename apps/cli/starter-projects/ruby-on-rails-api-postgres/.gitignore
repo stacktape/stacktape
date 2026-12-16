@@ -1,0 +1,12 @@
+/.bundle
+/log/*
+/tmp/*
+/vendor/bundle
+!/log/.keep
+!/tmp/.keep
+.env
+.env.*
+!.env.example
+/config/master.key
+.DS_Store
+.stacktape/

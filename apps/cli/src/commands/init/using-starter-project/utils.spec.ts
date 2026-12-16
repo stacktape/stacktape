@@ -66,8 +66,12 @@ describe('commands printed after a starter is created', () => {
   // Read from each starter's config by hand. Database and Redis passwords are not here: the deploy generates them.
   const secretsOnlyTheUserHas: Record<string, string[]> = {
     'discord-bot': ['discord-bot-token'],
-    'open-webui-self-hosted': ['openai-api-key'],
+    'laravel-postgres': ['laravel-app-key'],
+    'n8n-self-hosted': ['n8n-encryption-key'],
+    'nextjs-saas': ['better-auth-secret'],
     'phoenix-api-postgres': ['secret-key-base'],
+    'ruby-on-rails-api-postgres': ['secret-key-base'],
+    'slack-ai-bot': ['slack-bot-token', 'slack-signing-secret'],
     'telegram-bot': ['telegram-bot-token']
   };
   const commandsFor = (starterId: string, awsAccount?: string) =>
@@ -80,7 +84,7 @@ describe('commands printed after a starter is created', () => {
     });
 
   test('cover every starter', () => {
-    expect(starterIds.length).toBeGreaterThan(60);
+    expect(starterIds.length).toBeGreaterThan(50);
     expect(starterIds).toEqual(expect.arrayContaining(Object.keys(secretsOnlyTheUserHas)));
   });
 
@@ -133,14 +137,7 @@ describe('the config format chosen for a starter', () => {
   };
 
   test('the YAML-only starters are the ones this protects', () => {
-    expect(yamlOnlyStarters).toEqual([
-      'convex-nextjs',
-      'dynamodb-streams-audit',
-      'kinesis-realtime-analytics',
-      's3-image-processor',
-      'scheduled-health-checker',
-      'sns-notification-fanout'
-    ]);
+    expect(yamlOnlyStarters).toEqual(['dynamodb-streams-audit', 's3-image-processor']);
   });
 
   test.each(yamlOnlyStarters)('%s: TypeScript converts the only config instead of deleting it', async (starterId) => {

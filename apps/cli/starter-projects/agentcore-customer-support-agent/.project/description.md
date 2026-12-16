@@ -1,3 +1,5 @@
-- Production-style customer support agent running on [AWS Bedrock AgentCore Runtime](https://aws.amazon.com/bedrock/agentcore/).
-- Uses [AgentCore Memory](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html) for persistent customer context and [AgentCore Gateway](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-tools.html) for governed access to support tools.
-- Exposes Lambda-backed tools for looking up customer status and creating support tickets, with tickets stored in DynamoDB.
+- Customer support agent on [Amazon Bedrock AgentCore](https://aws.amazon.com/bedrock/agentcore/). It looks customers up,
+  opens tickets and remembers the conversation.
+- Its tools are [Lambda functions](https://docs.stacktape.com/resources/compute/lambda-function/) behind an [AgentCore gateway](https://docs.stacktape.com/resources/ai/agentcore-gateway/),
+  which any other MCP client can use too. Conversations are in [AgentCore memory](https://docs.stacktape.com/resources/ai/agentcore-memory/).
+- Each customer session runs in its own isolated machine, for up to eight hours.

@@ -1,3 +1,5 @@
+# Not offered to users: Remix 2 has reached its end of life. It stays as the test case of the `remix-web` resource.
+draft: true
 name: Remix Serverless
 tags:
   - Typescript

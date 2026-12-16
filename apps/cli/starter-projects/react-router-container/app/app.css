@@ -1,0 +1,37 @@
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 64px 20px;
+  font: 16px/1.6 system-ui, sans-serif;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+nav {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 48px;
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: light-dark(#111, #fff);
+  color: light-dark(#fff, #111);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

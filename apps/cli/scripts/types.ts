@@ -17,6 +17,8 @@ export type RawStarterProjectMetadata = {
   disableLintingOption?: boolean;
   hasOwnTsConfig?: boolean;
   priority?: number;
+  /** Kept and tested in this repository, but not offered to users. */
+  draft?: boolean;
 };
 
 export type UsedResourceData = {

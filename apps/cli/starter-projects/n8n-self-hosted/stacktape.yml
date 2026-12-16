@@ -24,6 +24,9 @@ resources:
           value: db_master_user
         - name: DB_POSTGRESDB_PASSWORD
           value: $Secret('database.password')
+        # Encrypts the credentials saved in n8n. Keep it: without the same key, n8n cannot read them again.
+        - name: N8N_ENCRYPTION_KEY
+          value: $Secret('n8n-encryption-key')
         - name: N8N_PORT
           value: '3000'
         - name: N8N_SECURE_COOKIE

@@ -5,30 +5,38 @@ resources:
       packaging:
         type: prebuilt-image
         properties:
-          # Change this to any Docker image you want to self-host.
-          # Examples:
-          #   louislam/uptime-kuma:1
-          #   plausible/analytics:v2.1
-          #   metabase/metabase:latest
-          image: louislam/uptime-kuma:1
+          # Change this to any Docker image. The app has to listen on the port in the PORT variable, which is 3000.
+          image: metabase/metabase:latest
       resources:
-        cpu: 0.5
-        memory: 1024
+        cpu: 1
+        memory: 2048
+      connectTo:
+        - database
+      # A container is replaced on every deploy, together with the files in it. Keep the app's data in the database.
       environment:
-        - name: UPTIME_KUMA_PORT
+        - name: MB_JETTY_PORT
           value: '3000'
-      # connectTo:
-      #   - database
+        - name: MB_DB_TYPE
+          value: postgres
+        - name: MB_DB_HOST
+          value: $ResourceParam('database', 'host')
+        - name: MB_DB_PORT
+          value: $ResourceParam('database', 'port')
+        - name: MB_DB_DBNAME
+          value: $ResourceParam('database', 'dbName')
+        - name: MB_DB_USER
+          value: db_master_user
+        - name: MB_DB_PASS
+          value: $Secret('database.password')
 
-  # Uncomment to add a PostgreSQL database:
-  # database:
-  #   type: relational-database
-  #   properties:
-  #     credentials:
-  #       masterUserPassword: $Secret('database.password')
-  #     engine:
-  #       type: postgres
-  #       properties:
-  #         version: '16'
-  #         primaryInstance:
-  #           instanceSize: db.t3.micro
+  database:
+    type: relational-database
+    properties:
+      credentials:
+        masterUserPassword: $Secret('database.password')
+      engine:
+        type: postgres
+        properties:
+          version: '18'
+          primaryInstance:
+            instanceSize: db.t4g.micro

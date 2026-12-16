@@ -84,7 +84,7 @@ export const ERRORS = {
  * folder holds: the app's code and the Stacktape config beside it.
  */
 export const STARTERS = {
-  title: '60+ working starter projects',
+  title: '60 working starter projects',
   line: 'Run `stacktape init --starter-id <id>` to set up a complete app with its Stacktape config.',
   picked: 'nextjs-serverless',
   projects: ['Next.js', 'Hono API', 'FastAPI + Postgres', 'SvelteKit', 'Django + Postgres'],

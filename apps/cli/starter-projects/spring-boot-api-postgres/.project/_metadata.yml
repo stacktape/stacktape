@@ -1,0 +1,8 @@
+name: Spring Boot API with Postgres
+tags:
+  - Java
+  - Spring Boot
+  - Postgres
+  - REST API
+icon: java.svg
+priority: 1
