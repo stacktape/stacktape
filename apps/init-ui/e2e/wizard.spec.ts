@@ -1487,7 +1487,7 @@ test('signed out, it deploys without an account, then offers the Console and con
   await expect(choice.getByLabel('Email', { exact: true })).toBeFocused();
   await expect(choice.getByRole('button', { name: 'Create account and deploy to dev' })).toBeEnabled();
   await choice.getByRole('button', { name: 'About deploying without an account' }).hover();
-  await expect(page.locator('.stp-ui-tooltip')).toContainText('Stacktape gets no access to your AWS account');
+  await expect(page.locator('.stp-ui-tooltip')).toContainText('Stacktape gets no AWS access');
   await page.mouse.move(0, 0);
   // Without an account the deploy goes to the AWS account of this machine's profile.
   await deployWithoutAccount(page);
@@ -1727,7 +1727,7 @@ test('closing the offer starts nothing and gives the focus back to the Deploy bu
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
 });
 
-test('in a large window the account modal fits, takes a click and explains a row from the keyboard', async ({
+test('in a large window the account modal fits, takes a click and says what Stacktape costs for this app', async ({
   page,
   startWizard
 }) => {
@@ -1747,18 +1747,15 @@ test('in a large window the account modal fits, takes a click and explains a row
     .evaluate((body) => [body.scrollHeight - body.clientHeight, body.scrollWidth - body.clientWidth]);
   expect(overflow).toEqual([0, 0]);
 
-  const table = box.getByRole('table', {
-    name: 'Features, AWS access, and price with and without a Stacktape account.'
-  });
+  const table = box.getByRole('table', { name: 'What you get with a Stacktape account and without one.' });
   await expect(
-    table.getByRole('row', { name: /^Deploy and ship Same deploy to your AWS Included Included$/ })
+    table.getByRole('row', { name: /^Stacktape fee for this app About \$32 on AWS.*\$0, no card Free, no limit$/ })
   ).toBeVisible();
-  await expect(table.getByRole('row', { name: /Live diagram of your stack Included Not included$/ })).toBeVisible();
-  // The mark after the first one that explains a row, reached as a person without a mouse reaches it.
-  await table.getByRole('button', { name: 'About GitHub push deploys' }).focus();
-  await page.keyboard.press('Tab');
-  await expect(table.getByRole('button', { name: 'About PR previews with cost receipt' })).toBeFocused();
-  await expect(page.locator('.stp-ui-tooltip')).toContainText('previews sleep when idle');
+  // This app runs in functions and has a database of its own.
+  await expect(table.getByRole('row', { name: /^Why a function failed .* Included Logs in terminal$/ })).toBeVisible();
+  await expect(
+    table.getByRole('row', { name: /^Test copy per pull request .*own empty database.* Not included$/ })
+  ).toBeVisible();
 });
 
 test('on a phone the account modal shows five rows over the form until the table is opened', async ({
@@ -1777,10 +1774,9 @@ test('on a phone the account modal shows five rows over the form until the table
   const rows = box.getByRole('table').getByRole('rowheader');
   await expect(rows).toHaveCount(5);
   await expect(box.getByLabel('Email', { exact: true })).toBeInViewport({ ratio: 1 });
-  await box.getByRole('button', { name: 'Show 9 more features' }).click();
-  // Every row and the head of each of the four groups.
-  await expect(rows).toHaveCount(18);
-  await box.getByRole('button', { name: 'Show fewer features' }).click();
+  await box.getByRole('button', { name: 'Show 2 more' }).click();
+  await expect(rows).toHaveCount(7);
+  await box.getByRole('button', { name: 'Show fewer' }).click();
   await expect(rows).toHaveCount(5);
 });
 

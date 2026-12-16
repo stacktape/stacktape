@@ -1,15 +1,12 @@
-import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useId, useState } from 'react';
 import { BiCheck } from 'react-icons/bi';
-import { GoQuestion } from 'react-icons/go';
+import type { WizardState } from '../../session';
 import { useMediaQuery } from '../../workspace/use-media-query';
-import { GROUPS, WORDS, type Cell, type Row } from './comparison-rows';
+import { comparisonRows, WORDS, type Cell } from './comparison-rows';
 import './comparison.css';
 
 /** The modal has no room for two columns: the same width as in `account-modal.css` and `comparison.css`. */
 const STACKED = '(max-width: 1249px)';
-
-const leftOutOfShort = GROUPS.flatMap(({ rows }) => rows).filter((row) => row.isStrongest !== true).length;
 
 function CellContent({ cell }: { cell: Cell }) {
   if (cell === true) {
@@ -31,88 +28,50 @@ function CellContent({ cell }: { cell: Cell }) {
   return <span className="w-compare-words">{cell}</span>;
 }
 
-/** The row's name, with its detail behind a help mark that stays on the line of the last word. */
-function RowLabel({ row: { label, detail } }: { row: Row }) {
-  if (detail === undefined) return label;
-  const lastWordAt = label.lastIndexOf(' ') + 1;
-  return (
-    <>
-      {label.slice(0, lastWordAt)}
-      <span className="w-compare-last-word">
-        {label.slice(lastWordAt)}
-        <Tooltip content={detail} maxWidth={280} placement="bottom">
-          <button aria-label={`About ${label}`} className="w-info is-small" type="button">
-            <GoQuestion aria-hidden size={14} />
-          </button>
-        </Tooltip>
-      </span>
-    </>
-  );
-}
-
 /**
- * What an account adds, as a table beside the way without one: grouped rows, each a label and the cell of each way.
- * Beside the form each group's head is at its left. Over the form (a phone, a narrow window) only the strongest rows
- * show until the table is opened, so the form is not below a long table, and the heads are rows of their own.
+ * What an account adds, as a table beside the way without one. Each row is a label, one quiet line that answers the
+ * first question the label raises, and the cell of each way. The rows are this app's: what Stacktape costs for it, and
+ * what it runs. Over the form (a phone, a narrow window) only the strongest rows show, without their lines, until the
+ * table is opened, so the form is not below a long table.
  */
-export function Comparison() {
+export function Comparison({ state }: { state: WizardState }) {
   const [isOpened, setIsOpened] = useState(false);
   const isStacked = useMediaQuery(STACKED);
   const id = useId();
   const isShort = isStacked && !isOpened;
+  const rows = comparisonRows(state);
+  const shown = isShort ? rows.filter((row) => row.isStrongest) : rows;
   return (
     <div className="w-modal-panel">
       <table className="w-compare" id={id}>
         <caption className="sr-only">{WORDS.caption}</caption>
         <thead>
           <tr>
-            <td aria-hidden colSpan={isStacked ? 1 : 2} />
+            <td aria-hidden />
             <th className="is-account" scope="col">
               <span className="w-compare-tape">{WORDS.withAccount}</span>
             </th>
             <th scope="col">{WORDS.withoutAccount}</th>
           </tr>
         </thead>
-        {GROUPS.map(({ head, icon: Icon, rows }) => {
-          const headCell = (
-            <th className="w-compare-group" rowSpan={isStacked ? 1 : rows.length} scope="rowgroup">
-              <span>
-                <Icon aria-hidden size={16} />
-                {head}
-              </span>
-            </th>
-          );
-          return (
-            <tbody key={head}>
-              {isStacked && isOpened && (
-                <tr>
-                  {headCell}
-                  {/* Empty, so the account's band runs unbroken from its head to the last row. */}
-                  <td aria-hidden className="is-account" />
-                  <td aria-hidden />
-                </tr>
-              )}
-              {rows
-                .filter((row) => !isShort || row.isStrongest === true)
-                .map((row, index) => (
-                  <tr className="w-compare-row" key={row.label}>
-                    {!isStacked && index === 0 && headCell}
-                    <th scope="row">
-                      <RowLabel row={row} />
-                    </th>
-                    <td className="is-account">
-                      <CellContent cell={row.account} />
-                    </td>
-                    <td>
-                      <CellContent cell={row.without} />
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          );
-        })}
+        <tbody>
+          {shown.map(({ key, label, line, account, without }) => (
+            <tr className="w-compare-row" key={key}>
+              <th scope="row">
+                {label}
+                {!isShort && <span className="w-compare-line">{line}</span>}
+              </th>
+              <td className="is-account">
+                <CellContent cell={account} />
+              </td>
+              <td>
+                <CellContent cell={without} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
       </table>
-      {!isShort && <p className="w-compare-closing">{WORDS.closing}</p>}
+      {!isShort && WORDS.closing !== '' && <p className="w-compare-closing">{WORDS.closing}</p>}
       {isStacked && (
         <button
           aria-controls={id}
@@ -121,7 +80,7 @@ export function Comparison() {
           onClick={() => setIsOpened(!isOpened)}
           type="button"
         >
-          {isOpened ? WORDS.showFewer : WORDS.showMore(leftOutOfShort)}
+          {isOpened ? WORDS.showFewer : WORDS.showMore(rows.filter((row) => !row.isStrongest).length)}
         </button>
       )}
     </div>

@@ -1,14 +1,13 @@
 /*
- * The table of what an account adds. Groups, each with a small glyph and its head at the left, keep fourteen rows
- * from reading as a wall; a hairline under each row carries the eye from its label to its two cells. The account's
- * column is a quiet band under a head printed on the tape, the one use of the tape's teal in the table. The other
- * column has the same check marks where it gives the same.
+ * The table of what an account adds. Each row is a label with one quiet line under it, so the eye runs down the labels
+ * and stops where it wants more; a hairline over each row carries it to the two cells. The account's column is a quiet
+ * band under a head printed on the tape, the one use of the tape's teal in the table. The other column has the same
+ * check marks where it gives the same.
  */
 
 @layer components {
   .w-compare {
-    --w-compare-group-gap: 5px;
-    --w-compare-row-pad: 5px;
+    --w-compare-row-pad: 9px;
 
     width: 100%;
     border-collapse: separate;
@@ -65,49 +64,19 @@
   }
 
   .w-compare .w-compare-row > th {
-    padding-right: 12px;
-    color: var(--w-text);
+    padding-right: 16px;
+    color: var(--w-text-strong);
     font-size: 14px;
     text-align: left;
-    white-space: nowrap;
   }
 
-  /* The groups part with a stronger line and some room on each side of it. */
-  .w-compare .w-compare-row:first-child > * {
-    padding-top: calc(var(--w-compare-group-gap) + var(--w-compare-row-pad));
-    border-top-color: var(--w-line-strong);
-  }
-
-  .w-compare .w-compare-row:last-child > * {
-    padding-bottom: calc(var(--w-compare-group-gap) + var(--w-compare-row-pad) - 1px);
-  }
-
-  .w-compare tr > .w-compare-group.w-compare-group {
-    padding: calc(var(--w-compare-group-gap) + var(--w-compare-row-pad)) 14px 0 0;
+  /* What the label leaves open, for whoever stops at it: the eye reads the labels first. */
+  .w-compare-line {
+    display: block;
     color: var(--w-muted);
     font-size: 13px;
-    font-weight: 600;
-    text-align: left;
-    vertical-align: top;
-    white-space: nowrap;
-  }
-
-  .w-compare-group > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .w-compare-group svg {
-    flex: none;
-    color: var(--w-subtle);
-  }
-
-  .w-compare-last-word {
-    --w-info-space: 6px;
-
-    display: inline-flex;
-    align-items: center;
+    font-weight: 400;
+    line-height: 18px;
   }
 
   .w-compare-yes {
@@ -144,21 +113,6 @@
     line-height: 20px;
   }
 
-  /* Over the form: the groups' heads are rows, and the short table has none, so nothing parts its rows. */
-  @media (max-width: 1249px) {
-    .w-compare {
-      --w-compare-group-gap: 0px;
-    }
-
-    .w-compare tr > .w-compare-group.w-compare-group {
-      padding: 14px 0 6px;
-    }
-
-    .w-compare .w-compare-row:first-child > * {
-      border-top-color: var(--w-line);
-    }
-  }
-
   @media (max-width: 560px) {
     .w-compare {
       --w-compare-row-pad: 7px;
@@ -177,7 +131,6 @@
 
     .w-compare .w-compare-row > th {
       padding-right: 8px;
-      white-space: normal;
     }
 
     .w-compare-words {

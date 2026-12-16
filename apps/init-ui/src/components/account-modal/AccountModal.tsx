@@ -27,10 +27,10 @@ type AccountModalProps = AccountActions & {
 };
 
 const SKIP_TIP =
-  'Deploys the same app and AWS resources with your local credentials. Stacktape gets no access to your AWS account, and you can add an account later without redeploying.';
+  'Deploys the same separate AWS stack with your local credentials, leaving existing resources alone. Stacktape gets no AWS access, and you can connect later without redeploying.';
 
 const connectTip = (accountId: string) =>
-  `Adds one IAM role to AWS account ${groupedAccount(accountId)} through a small CloudFormation stack, so you see logs, metrics, and costs in the Stacktape Console. Delete that stack to remove the access.`;
+  `Adds an administrator role to AWS account ${groupedAccount(accountId)} via CloudFormation, because deploys create resources and permissions. Delete that stack anytime to end access. Your apps keep running. Without it, the features in the table stay off.`;
 
 /**
  * What a person who is not signed in to Stacktape sees when they press the Deploy step's button: the offer of an
@@ -88,7 +88,7 @@ export function AccountModal(props: AccountModalProps) {
       overlayClassName="w-account-modal-overlay"
       title={title}
     >
-      <Comparison />
+      <Comparison state={state} />
       <div className="w-modal-main">
         {/* The sign-in's step: the form, the window it waits for, the emailed code, an organization to pick. */}
         <SignInSteps
