@@ -29,10 +29,9 @@ import { traverseResourcesInMap } from '@utils/stack-info-map';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { memoizeGetters } from '@utils/memoize-getters';
-import { locallyResolveSensitiveValue } from '@utils/stack-info-map-sensitive-values';
+import { locallyResolveSensitiveValues } from '@utils/stack-info-map-sensitive-values';
 import { capitalCase } from 'change-case';
 import get from 'lodash/get';
-import { pRateLimit } from 'p-ratelimit';
 import {
   getTriggerOfUnchangedDeploymentScript,
   isCodeOnlyFunctionChange,
@@ -225,29 +224,18 @@ class DeployedStackOverviewManager {
 
   // resolution and substitution of sensitive parameters happens in place on passed stackInfoMap
   #resolveSensitiveParametersLocally = async (stackInfoMap: StackInfoMap) => {
-    const limiter = pRateLimit({
-      interval: 1000, // 1s
-      rate: 5 // 5 API calls per interval
+    const targets: { name: string; param: { value: OutputValue } }[] = [];
+    traverseResourcesInMap<StackInfoMap>({
+      stackInfoMapResources: stackInfoMap.resources,
+      applyFn: ({ resource }) => {
+        for (const param of Object.values(resource.referencableParams ?? {})) {
+          if (param.ssmParameterName) targets.push({ name: param.ssmParameterName, param });
+        }
+      }
     });
-    const resolveSensitiveValues = async (resources: StackInfoMap['resources']) => {
-      await Promise.all(
-        Object.values(resources).map(async ({ referencableParams, _nestedResources }) => {
-          return Promise.all([
-            ...Object.values(referencableParams || {}).map(async (referencableParam) => {
-              if (referencableParam.ssmParameterName) {
-                const resolvedValue = await limiter(async () =>
-                  locallyResolveSensitiveValue({ ssmParameterName: referencableParam.ssmParameterName })
-                );
-
-                referencableParam.value = resolvedValue;
-              }
-            }),
-            _nestedResources ? resolveSensitiveValues(_nestedResources) : undefined
-          ]);
-        })
-      );
-    };
-    return resolveSensitiveValues(stackInfoMap.resources);
+    if (!targets.length) return;
+    const values = await locallyResolveSensitiveValues(targets.map(({ name }) => name));
+    for (const { name, param } of targets) param.value = values.get(name)!;
   };
 
   /**

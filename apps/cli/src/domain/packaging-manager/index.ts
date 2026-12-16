@@ -39,6 +39,7 @@ import {
 import { tagNames } from '@stacktape/naming/tag-names';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { settleAllBeforeThrowing } from '@utils/misc';
 import { ec2Manager } from '@domain-services/ec2-manager';
 import { fsPaths } from 'src/config/runtime-paths';
 import { LAMBDA_TRACING_RUNTIME_DIST_PATH, SOURCE_MAP_INSTALL_DIST_PATH } from 'src/config/project-paths';
@@ -429,17 +430,6 @@ export class PackagingManager {
 
   init = async () => {};
 
-  #waitForAllOrThrow = async (promises: Promise<unknown>[]) => {
-    const results = await Promise.allSettled(promises);
-    const firstRejectedResult = results.find((result) => result.status === 'rejected') as
-      | PromiseRejectedResult
-      | undefined;
-
-    if (firstRejectedResult) {
-      throw firstRejectedResult.reason;
-    }
-  };
-
   clearPackagedJobs() {
     this.#packagedJobs = [];
     this.#deployedFunctions.clear();
@@ -782,7 +772,8 @@ export class PackagingManager {
     const lambdasWithExternalDependencies = Array.from(splitResult.lambdaOutputs.entries()).filter(
       ([, output]) => output.externalDependencies.length > 0
     );
-    if (lambdasWithExternalDependencies.length > 0) {
+    const buildNativeLayers = async () => {
+      if (!lambdasWithExternalDependencies.length) return [];
       const dependencyGroups = groupCompatibleNativeDependencies(
         lambdasWithExternalDependencies.map(([lambdaName, output]) => ({
           lambdaName,
@@ -818,7 +809,7 @@ export class PackagingManager {
       }
 
       const endNativeLayers = startTiming('split:native-layers', { groups: dependencyGroups.length });
-      const nativeLayers = await Promise.all(
+      const nativeLayers = await settleAllBeforeThrowing(
         dependencyGroups.map(async ({ dependencies, lambdaNames }, groupIndex) => {
           // Preserve layer 0 for the ordinary single-group case. Additional version-isolated layers use a disjoint
           // range so their logical IDs cannot collide with shared chunk layers 1-5.
@@ -844,13 +835,8 @@ export class PackagingManager {
         })
       );
       endNativeLayers();
-      this.#nativeBinaryLayers = nativeLayers;
-      for (const layer of nativeLayers) {
-        for (const lambdaName of layer.usedByLambdas) {
-          this.#nativeBinaryLayerByLambda.set(lambdaName, layer.layerNumber);
-        }
-      }
-    }
+      return nativeLayers;
+    };
 
     const skipLayers = globalStateManager.args.disableLayerOptimization;
     /*
@@ -873,7 +859,7 @@ export class PackagingManager {
       1,
       Math.min(
         DEFAULT_LAYER_CONFIG.maxLayers,
-        LAMBDA_MAX_LAYERS - mostUserLayersOnOneLambda - (this.#nativeBinaryLayers.length > 0 ? 1 : 0)
+        LAMBDA_MAX_LAYERS - mostUserLayersOnOneLambda - (lambdasWithExternalDependencies.length > 0 ? 1 : 0)
       )
     );
     const endAssignLayers = startTiming('split:assign-layers');
@@ -881,16 +867,8 @@ export class PackagingManager {
       ? { layeredChunks: [], unLayeredChunks: [], layers: [], totalBytesSaved: 0 }
       : assignChunksToLayers(splitResult.chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, maxLayers: chunkLayerBudget });
     endAssignLayers({ layeredChunks: layerAssignment.layeredChunks.length });
-    let layerArtifactsWithS3Keys: Array<{
-      layerNumber: number;
-      layerPath: string;
-      chunks: string[];
-      sizeBytes: number;
-      contentHash: string;
-      s3Key: string;
-      sourceMapsPath?: string | undefined;
-    }> = [];
-    if (layerAssignment.layeredChunks.length > 0) {
+    const buildChunkLayers = async () => {
+      if (!layerAssignment.layeredChunks.length) return [];
       const layerResult = await timeAsync('split:create-layer-artifacts', () =>
         createLayerArtifacts({
           lambdaOutputs: splitResult.lambdaOutputs,
@@ -902,13 +880,23 @@ export class PackagingManager {
 
       // Compute S3 keys for each layer (needed for both template and upload)
       // Use contentHash for caching instead of version (ensures re-upload only when content changes)
-      layerArtifactsWithS3Keys = layerResult.layerArtifacts.map((layer) => ({
+      return layerResult.layerArtifacts.map((layer) => ({
         ...layer,
         s3Key: buildLayerS3Key(layer.layerNumber, layer.contentHash, '')
       }));
-    }
+    };
 
-    // Store layer assignment and artifacts
+    // Native layers and shared chunks write to separate directories. Finish both before cleanup or zipping.
+    const [nativeLayers, layerArtifactsWithS3Keys] = await settleAllBeforeThrowing([
+      buildNativeLayers(),
+      buildChunkLayers()
+    ]);
+    this.#nativeBinaryLayers = nativeLayers;
+    for (const layer of nativeLayers) {
+      for (const lambdaName of layer.usedByLambdas) {
+        this.#nativeBinaryLayerByLambda.set(lambdaName, layer.layerNumber);
+      }
+    }
     this.#layerArtifacts = layerArtifactsWithS3Keys;
 
     // Build lambda -> layer map: which lambdas use which layers
@@ -1092,7 +1080,7 @@ export class PackagingManager {
       });
     });
 
-    await this.#waitForAllOrThrow(zipPromises);
+    await settleAllBeforeThrowing(zipPromises);
     if (chunkNaming === 'input-set' && (await this.#stableChunksNeedContentNames(nodeLambdas))) {
       // Only incompatible module interfaces need content names so both generations can coexist in a bridge.
       const jobs = new Set(nodeLambdas.map(({ name, type }) => getJobName({ workloadName: name, workloadType: type })));
@@ -1466,7 +1454,7 @@ export class PackagingManager {
       packagingPromises.push(Promise.all(otherPackagingJobs.map((job) => job())).then(() => {}));
     }
 
-    await this.#waitForAllOrThrow(packagingPromises);
+    await settleAllBeforeThrowing(packagingPromises);
 
     const packagedJobCount = this.#packagedJobs.length;
     const reusedCount = this.#packagedJobs.filter((job) => job.skipped).length;

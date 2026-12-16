@@ -111,12 +111,10 @@ export const buildSplitBundle = async ({
   // Find monorepo root for resolving workspace package paths in resolver plugin.
   const monorepoRoot = await findProjectRoot(cwd);
 
-  // Track dependencies during bundling (source files now come from metafile)
-  const tracker = createDependencyTracker();
   const shouldIgnoreAllDeps = dependenciesToExcludeFromBundle.includes('*');
 
   // Build all entrypoints together with code splitting (with metafile enabled)
-  const { buildResult, metafile, bunBuildStartedAt, bunBuildFinishedAt } = await executeBunBuild({
+  const { buildResult, metafile, tracker, bunBuildStartedAt, bunBuildFinishedAt } = await executeBunBuild({
     entrypoints,
     sharedOutdir,
     cwd,
@@ -134,7 +132,6 @@ export const buildSplitBundle = async ({
     nodeTarget,
     shouldIgnoreAllDeps,
     aliases,
-    tracker,
     packageAnalysisCache,
     createPackagingError
   });
@@ -187,13 +184,11 @@ export const buildSplitBundle = async ({
 type DependencyTracker = {
   resolvedModulesByImporter: Map<string, Set<string>>;
   dependenciesByImporter: Map<string, ResolvedPackageDependency[]>;
-  externalModules: Array<{ name: string; note: string }>;
 };
 
 const createDependencyTracker = (): DependencyTracker => ({
   resolvedModulesByImporter: new Map(),
-  dependenciesByImporter: new Map(),
-  externalModules: []
+  dependenciesByImporter: new Map()
 });
 
 const trackResolvedModule = (tracker: DependencyTracker, importer: string, moduleName: string) => {
@@ -243,11 +238,10 @@ const executeBunBuild = async ({
   nodeTarget,
   shouldIgnoreAllDeps,
   aliases,
-  tracker,
   packageAnalysisCache,
   createPackagingError,
   chunkNaming
-}: AnalyzePluginOptions & {
+}: Omit<AnalyzePluginOptions, 'tracker'> & {
   entrypoints: BuildSplitBundleOptions['entrypoints'];
   sharedOutdir: string;
   tsConfigPath?: string | undefined;
@@ -261,6 +255,7 @@ const executeBunBuild = async ({
   /** The emitted files after identity normalization: their final paths, kinds and sizes. */
   buildResult: { outputs: { path: string; kind: string; size: number }[] };
   metafile: BuildMetafile;
+  tracker: DependencyTracker;
   /** `performance.now()` around the `Bun.build` call, so the caller can time it apart from setup and rewriting. */
   bunBuildStartedAt: number;
   bunBuildFinishedAt: number;
@@ -270,26 +265,19 @@ const executeBunBuild = async ({
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);
   const anchorEntry = getOwnCodeAnchorEntry(buildRoot);
-  const runBunBuild = ({
-    anchorSource,
-    outdir,
-    buildTracker
-  }: {
-    /** An extra entry point, `createOwnCodeAnchorSource`'s, that keeps own code and packages in separate chunks. */
-    anchorSource?: string | undefined;
-    /** Without one, Bun keeps the outputs in memory. */
-    outdir?: string | undefined;
-    buildTracker: DependencyTracker;
-  }) =>
-    Bun.build({
+  const runBunBuild = async (anchorSource?: string) => {
+    // Each pass owns its files and dependency attribution. A rejected anchor must leave neither behind.
+    await emptyDir(sharedOutdir);
+    const tracker = createDependencyTracker();
+    const result = await Bun.build({
       entrypoints: anchorSource ? [...entryPaths, anchorEntry] : entryPaths,
-      ...(outdir ? { outdir } : {}),
+      outdir: sharedOutdir,
       target: 'node',
       format: 'esm',
       splitting: true,
       minify: getBunMinifyConfig({ minify, minifyIdentifiers }),
-      sourcemap: !outdir || sourceMaps === 'disabled' ? 'none' : sourceMaps === 'external' ? 'linked' : 'inline',
-      external: ['fsevents', ...buildTracker.externalModules.map((m) => m.name)],
+      sourcemap: sourceMaps === 'disabled' ? 'none' : sourceMaps === 'external' ? 'linked' : 'inline',
+      external: ['fsevents'],
       define: {
         // Avoid baking the packaging process's development mode into every deployed Lambda.
         'process.env.NODE_ENV': 'process.env.NODE_ENV',
@@ -308,7 +296,7 @@ const executeBunBuild = async ({
           nodeTarget,
           shouldIgnoreAllDeps,
           aliases,
-          tracker: buildTracker,
+          tracker,
           packageAnalysisCache
         }),
         createNativeNodeModulesPlugin(),
@@ -328,39 +316,32 @@ const executeBunBuild = async ({
       throw: false
     });
 
-  // A packaging manager can rebuild the same invocation paths in dev mode. Bun does not remove outputs that are no
-  // longer emitted, so retaining this directory would leak stale chunks and source maps into later artifacts.
-  await emptyDir(sharedOutdir);
-  let result: Awaited<ReturnType<typeof Bun.build>>;
-  const bunBuildStartedAt = performance.now();
+    return { result, tracker };
+  };
 
+  let build: Awaited<ReturnType<typeof runBunBuild>>;
+  const bunBuildStartedAt = performance.now();
   try {
-    // A build in memory shows which chunks would mix own code and packages. The anchor is only an optimization: when
-    // it cannot be prepared, the build goes on without it, as it did before.
-    const plan =
-      entrypoints.length > 1
-        ? await runBunBuild({ buildTracker: createDependencyTracker() }).catch(() => undefined)
-        : undefined;
-    const planMetafile = plan?.success ? (plan.metafile as BuildMetafile) : undefined;
-    const anchorSource =
-      planMetafile &&
-      (await createOwnCodeAnchorSource({
-        metafile: planMetafile,
+    // Keep the first build unless separating application code from installed packages needs another pass.
+    build = await runBunBuild();
+    const plan = build.result.success && entrypoints.length > 1 ? (build.result.metafile as BuildMetafile) : undefined;
+    if (plan) {
+      const anchor = await createOwnCodeAnchorSource({
+        metafile: plan,
         resolveInput: (path) => resolveBunOutputPath(process.cwd(), path)
-      }).catch(() => undefined));
-    result = await runBunBuild({ anchorSource, outdir: sharedOutdir, buildTracker: tracker });
-    // Without the anchor when Bun rejects it, when a chunk still mixes the two (its order was not checked), or when it
-    // kept package code that tree shaking removes without it.
-    if (
-      anchorSource &&
-      planMetafile &&
-      (!result.success ||
-        hasMixedChunk(result.metafile as BuildMetafile) ||
-        getPackageBytes(result.metafile as BuildMetafile) >
-          getPackageBytes(planMetafile) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024)
-    ) {
-      await emptyDir(sharedOutdir);
-      result = await runBunBuild({ outdir: sharedOutdir, buildTracker: tracker });
+      }).catch(() => undefined);
+      if (anchor) {
+        build = await runBunBuild(anchor);
+        const candidate = build.result.metafile as BuildMetafile;
+        // Reject unsafe execution order or additional package code that tree shaking would have removed.
+        if (
+          !build.result.success ||
+          hasMixedChunk(candidate) ||
+          getPackageBytes(candidate) > getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
+        ) {
+          build = await runBunBuild();
+        }
+      }
     }
   } catch (error) {
     const errorDetails = formatBuildError(error, { cwd });
@@ -371,6 +352,7 @@ const executeBunBuild = async ({
     });
   }
   const bunBuildFinishedAt = performance.now();
+  const { result, tracker } = build;
 
   if (!result.success) {
     const errors = formatBuildLogs(result.logs, { cwd });
@@ -436,6 +418,7 @@ const executeBunBuild = async ({
 
   return {
     buildResult: { outputs },
+    tracker,
     metafile,
     bunBuildStartedAt,
     bunBuildFinishedAt
@@ -466,12 +449,6 @@ const createAnalyzePlugin = ({
 }: AnalyzePluginOptions): BunPlugin => {
   // Create module resolver with loose resolution (mimics esbuild behavior)
   const moduleResolver = createModuleResolver({ cwd, monorepoRoot });
-
-  const markExternal = (name: string, note: string) => {
-    if (!tracker.externalModules.some((module) => module.name === name)) {
-      tracker.externalModules.push({ name, note });
-    }
-  };
 
   return {
     name: 'stp-analyze-deps',
@@ -518,7 +495,6 @@ const createAnalyzePlugin = ({
         trackDependencies(tracker, args.importer, verdict.externalDependencies);
 
         if (verdict.outcome === 'external') {
-          markExternal(moduleName, verdict.note);
           return { path: specifier, external: true };
         }
 
@@ -810,11 +786,9 @@ const collectOutputInputPaths = ({
 
 const getTrackedDependenciesForInputs = (
   tracker: DependencyTracker,
-  inputPaths: Set<string>
+  inputPaths: string[]
 ): ResolvedPackageDependency[] => {
-  const dependencies = Array.from(inputPaths).flatMap(
-    (inputPath) => tracker.dependenciesByImporter.get(canonicalizeEntrypointPath(inputPath)) ?? []
-  );
+  const dependencies = inputPaths.flatMap((path) => tracker.dependenciesByImporter.get(path) ?? []);
   const seen = new Set<string>();
   return dependencies.filter((dependency) => {
     // An optional-peer copy must not hide the same package needed outright; the optional one may be filtered out later.
@@ -831,14 +805,8 @@ const getTrackedDependenciesForInputs = (
   });
 };
 
-const getTrackedModulesForInputs = (tracker: DependencyTracker, inputPaths: Set<string>): string[] =>
-  Array.from(
-    new Set(
-      Array.from(inputPaths).flatMap((inputPath) =>
-        Array.from(tracker.resolvedModulesByImporter.get(canonicalizeEntrypointPath(inputPath)) ?? [])
-      )
-    )
-  );
+const getTrackedModulesForInputs = (tracker: DependencyTracker, inputPaths: string[]): string[] =>
+  Array.from(new Set(inputPaths.flatMap((path) => Array.from(tracker.resolvedModulesByImporter.get(path) ?? []))));
 
 /**
  * Chooses the emitted file assets each function needs. Every reference to an asset reads `/var/task/<asset>`, even from
@@ -899,6 +867,15 @@ const processLambdaOutputsWithMetafile = async ({
   const assetsFor = await createAssetAttribution(assetFiles, javascriptFiles);
 
   const entryPointToOutput = mapEntryPointsToOutputs(metafile);
+  // A shared chunk can contribute thousands of inputs to every function. Resolve symlinks once per build.
+  const canonicalPaths = new Map<string, string>();
+  const canonicalize = (path: string) => {
+    const cached = canonicalPaths.get(path);
+    if (cached !== undefined) return cached;
+    const canonical = canonicalizeEntrypointPath(path);
+    canonicalPaths.set(path, canonical);
+    return canonical;
+  };
 
   // Pre-create all lambda directories
   await Promise.all(
@@ -984,7 +961,8 @@ const processLambdaOutputsWithMetafile = async ({
         copyChunk
       });
 
-      const resolvedModules = getTrackedModulesForInputs(tracker, inputPaths);
+      const canonicalInputs = Array.from(inputPaths, canonicalize);
+      const resolvedModules = getTrackedModulesForInputs(tracker, canonicalInputs);
 
       /*
        * Prisma's query engine is a binary no import reaches: the client loads it by path at run time, so
@@ -1010,7 +988,7 @@ const processLambdaOutputsWithMetafile = async ({
         .map((path) => ({ path }));
       const productionDependencies = await getProductionDependencies({
         projectRoot,
-        sourcePaths: sourceFiles.map(({ path }) => canonicalizeEntrypointPath(path)),
+        sourcePaths: sourceFiles.map(({ path }) => canonicalize(path)),
         cache: packageAnalysisCache
       });
       return [
@@ -1024,11 +1002,11 @@ const processLambdaOutputsWithMetafile = async ({
             ...lambdaAssetFiles.map((path) => join(entrypoint.distFolderPath, basename(path)))
           ],
           sourceFiles,
-          externalDependencies: getTrackedDependenciesForInputs(tracker, inputPaths).filter(
+          externalDependencies: getTrackedDependenciesForInputs(tracker, canonicalInputs).filter(
             (dependency) => !dependency.optionalPeer || productionDependencies.has(dependency.name)
           ),
           productionDependencies: [...productionDependencies].toSorted(),
-          resolvedModules: getTrackedModulesForInputs(tracker, inputPaths)
+          resolvedModules
         }
       ];
     })
