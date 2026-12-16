@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import {
   DeleteFunctionCommand,
+  type FunctionConfiguration,
   GetFunctionCommand,
   GetFunctionConfigurationCommand,
   GetLayerVersionByArnCommand,
@@ -14,7 +15,8 @@ import {
   LambdaClient,
   ListLayerVersionsCommand,
   ListTagsCommand,
-  TagResourceCommand
+  TagResourceCommand,
+  waitUntilFunctionUpdatedV2
 } from '@aws-sdk/client-lambda';
 import { ensureLambdaImage, extractZip, invokeInLambdaRuntime } from '../../scripts/packaging-archives/lambda-runtime';
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
@@ -329,6 +331,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
   let uploadTimeouts = 0;
   const layerPublications: string[] = [];
   let inlinePublications = 0;
+  let updateTrace: { functionName: string; status: 'InProgress' | 'Successful'; events: string[] } | undefined;
   let failCodeUpdate = false;
   let rejectedCodeUpdates = 0;
   let collectProofReads = false;
@@ -400,7 +403,16 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         headers,
         ...(body.byteLength ? { body } : {})
       });
-      const target = url.pathname.match(/\/functions\/([^/]+)\/(?:code|configuration)$/);
+      const target = url.pathname.match(/\/functions\/([^/]+)\/(code|configuration)$/);
+      // Ignore reads used to plan the deployment. Once Lambda accepts a write, a GetFunction checks its status.
+      if (
+        updateTrace?.events.length &&
+        request.method === 'GET' &&
+        url.pathname.endsWith(`/functions/${updateTrace.functionName}`)
+      ) {
+        const { Configuration } = (await response.clone().json()) as { Configuration?: FunctionConfiguration };
+        updateTrace.events.push(Configuration?.LastUpdateStatus ?? 'unknown');
+      }
       if (collectProofReads && response.ok && request.method === 'GET' && /\/functions\/[^/]+$/.test(url.pathname)) {
         const result = (await response.clone().json()) as { Configuration?: { Layers?: { Arn?: string }[] } };
         functionReads.push((result.Configuration?.Layers ?? []).flatMap(({ Arn }) => (Arn ? [Arn] : [])));
@@ -436,6 +448,18 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         )
           missingImports.push('Unresolved module binding after update');
         observedUpdates++;
+        if (updateTrace && decodeURIComponent(target[1]!) === updateTrace.functionName) {
+          updateTrace.events.push(target[2]!);
+          // Simulate a synchronous update only once MiniStack really permits the next write.
+          if (updateTrace.status === 'Successful') {
+            await waitUntilFunctionUpdatedV2(
+              { client: lambda, maxWaitTime: 30 },
+              { FunctionName: updateTrace.functionName }
+            );
+          }
+          const configuration = (await response.json()) as FunctionConfiguration;
+          return Response.json({ ...configuration, LastUpdateStatus: updateTrace.status });
+        }
       }
       return response;
     }
@@ -769,6 +793,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     const mixedCodeBefore = codeUpdates;
     const mixedLayersBefore = layerUpdates;
     await writeProjectFiles(project, { [sharedModule]: sharedSource('s6'), 'first.ts': splitHandler('first', 'v3') });
+    updateTrace = { functionName: functionNames[0]!, status: 'InProgress', events: [] };
     const mixed = await runSourceCli({
       project,
       step: 'update',
@@ -776,6 +801,13 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       logName: 'mixed-shared-entry'
     });
     expect(mixed.exitCode, mixed.tail).toBe(0);
+    expect(updateTrace.events.filter((event) => event !== 'InProgress')).toEqual([
+      'configuration',
+      'Successful',
+      'code',
+      'Successful'
+    ]);
+    updateTrace = undefined;
     expect(heldUploads).toBeGreaterThan(0);
     expect(uploadTimeouts).toBe(0);
     expect(missingImports).toEqual([]);
@@ -824,6 +856,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     collectProofReads = true;
     const retryLayersBefore = layerUpdates;
     const retryPublicationsBefore = layerPublications.length;
+    updateTrace = { functionName: functionNames[0]!, status: 'Successful', events: [] };
     const retriedCode = await runSourceCli({
       project,
       step: 'update',
@@ -831,6 +864,8 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       logName: 'retry-layer-first-code'
     });
     expect(retriedCode.exitCode, retriedCode.tail).toBe(0);
+    expect(updateTrace.events).toEqual(['configuration', 'code']);
+    updateTrace = undefined;
     expect(functionReads).toEqual([interrupted[0]!.layers]);
     const mountedArn = interrupted[0]!.layers[0]!;
     expect(layerReads.filter((arn) => arn === mountedArn)).toHaveLength(1);

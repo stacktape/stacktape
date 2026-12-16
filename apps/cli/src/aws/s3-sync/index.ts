@@ -1224,7 +1224,10 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       }
       const fullPath = path.join(localDir, localFileStat.path);
       const inStream = fs.createReadStream(fullPath);
-      const multipartETag = new MultipartETag();
+      // Below S3's minimum part size all supported part sizes produce the same checksum.
+      const multipartETag = new MultipartETag(
+        localFileStat.size <= MIN_MULTIPART_SIZE ? { size: localFileStat.size, count: 1 } : {}
+      );
       inStream.on('error', handleError);
       let prevBytes = 0;
       multipartETag.on('progress', () => {

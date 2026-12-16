@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { hashElement } from 'folder-hash';
 import { type ArchiveEntry, withFileDescriptor } from './archive-entries';
 
@@ -18,18 +19,17 @@ import { type ArchiveEntry, withFileDescriptor } from './archive-entries';
  */
 export const ARCHIVE_INVENTORY_FORMAT = 'stacktape-archive-inventory-1';
 
-/** SHA-256 of a file's bytes, streamed, holding one of the descriptors `listArchiveEntries` bounds. */
-const hashFileContents = (path: string) =>
-  withFileDescriptor(
-    () =>
-      new Promise<string>((resolve, reject) => {
-        const hash = createHash('sha256');
-        createReadStream(path)
-          .on('error', reject)
-          .on('data', (chunk) => hash.update(chunk))
-          .on('end', () => resolve(hash.digest('hex')));
-      })
-  );
+/** Avoid a stream per small file. The shared descriptor limit bounds concurrent whole-file reads. */
+const hashFileContents = ({ sourcePath, size }: Extract<ArchiveEntry, { type: 'file' }>) =>
+  withFileDescriptor(async () => {
+    const hash = createHash('sha256');
+    if (size <= 256 * 1024) {
+      hash.update(await readFile(sourcePath));
+    } else {
+      for await (const chunk of createReadStream(sourcePath)) hash.update(chunk);
+    }
+    return hash.digest('hex');
+  });
 
 /**
  * The checksum of what an archive of these entries holds: every entry's kind, archive-relative path and normalized mode,
@@ -38,9 +38,7 @@ const hashFileContents = (path: string) =>
  * exactly what `listArchiveEntries` gives the archiver.
  */
 export const getArchiveInventoryChecksum = async (entries: ArchiveEntry[]): Promise<string> => {
-  const contents = await Promise.all(
-    entries.map((entry) => (entry.type === 'file' ? hashFileContents(entry.sourcePath) : null))
-  );
+  const contents = await Promise.all(entries.map((entry) => (entry.type === 'file' ? hashFileContents(entry) : null)));
   const hash = createHash('sha256');
   hash.update(`${ARCHIVE_INVENTORY_FORMAT}\n`);
   entries.forEach((entry, index) => {

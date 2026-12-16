@@ -159,6 +159,15 @@ export const writeZip = async ({
   const output = await open(outputPath, 'wx');
   try {
     const central: Buffer[] = [];
+    // Batch small files without copying large entries into a second buffer.
+    const batchSize = 1024 * 1024;
+    const batch: Buffer[] = [];
+    let buffered = 0;
+    const flush = async () => {
+      await writeFully(output, Buffer.concat(batch, buffered));
+      batch.length = 0;
+      buffered = 0;
+    };
     let offset = 0;
     for (let index = 0; index < entries.length; index++) {
       const entry = await pending[index]!;
@@ -169,10 +178,19 @@ export const writeZip = async ({
         throw new ZipLimitError('The archive needs ZIP64: it is larger than 4 GiB.');
       }
       central.push(centralRecord(entry, offset));
-      await writeFully(output, header);
-      await writeFully(output, entry.data);
+      batch.push(header);
+      buffered += header.length;
+      if (entry.data.length >= batchSize) {
+        await flush();
+        await writeFully(output, entry.data);
+      } else {
+        batch.push(entry.data);
+        buffered += entry.data.length;
+        if (buffered >= batchSize) await flush();
+      }
       offset += header.length + entry.data.length;
     }
+    if (buffered) await flush();
     const directory = Buffer.concat(central);
     if (offset + directory.length > MAX_OFFSET) {
       throw new ZipLimitError('The archive needs ZIP64: its central directory ends past 4 GiB.');

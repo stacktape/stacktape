@@ -481,25 +481,22 @@ export const updateFunctionCode = async ({
     layerFirst,
     bridge: Boolean(transitionalLayerArns)
   });
-  const attachFinalLayers = async () => {
-    if (!updatedLayerArns) return;
-    await awsSdkManager.lambda.updateFunctionLayers({ lambdaResourceName, layerArns: updatedLayerArns });
-    await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
+  const attachLayers = async (layerArns: string[]) => {
+    const update = await awsSdkManager.lambda.updateFunctionLayers({ lambdaResourceName, layerArns });
+    if (update.LastUpdateStatus !== 'Successful') await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
   };
-  if (layerFirst) await attachFinalLayers();
-  if (transitionalLayerArns) {
-    await awsSdkManager.lambda.updateFunctionLayers({ lambdaResourceName, layerArns: transitionalLayerArns });
-    await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
-  }
+  if (layerFirst && updatedLayerArns) await attachLayers(updatedLayerArns);
+  if (transitionalLayerArns) await attachLayers(transitionalLayerArns);
   if (codeChanged) {
-    ({ FunctionArn } = await awsSdkManager.lambda.updateFunctionCode({
+    const update = await awsSdkManager.lambda.updateFunctionCode({
       lambdaResourceName,
       artifactBucketName: awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash),
       artifactS3Key: s3Key
-    }));
-    await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
+    });
+    FunctionArn = update.FunctionArn;
+    if (update.LastUpdateStatus !== 'Successful') await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
   }
-  if (!layerFirst) await attachFinalLayers();
+  if (!layerFirst && updatedLayerArns) await attachLayers(updatedLayerArns);
   if (aliasName) {
     const { Version: version } = await awsSdkManager.lambda.publishVersion({
       lambdaResourceName,
