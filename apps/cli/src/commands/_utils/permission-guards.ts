@@ -1,16 +1,15 @@
-import { isProductionStageName } from '@stacktape/console-api/stages';
+import {
+  consoleStageTypeOf,
+  deployedStageTypeOf,
+  type ProjectWithStageTypes
+} from '@domain-services/config-manager/utils/console-stage-type';
+import { getRequiredDeletePermission } from '@stacktape/console-api/permissions';
 import { CliError } from '@utils/errors';
 
 type GuardContext = {
   role?: string;
   permissions?: string[];
-  projects?: Array<{ name: string }>;
-};
-
-export const isProductionStage = (stage?: string) => isProductionStageName(stage || '');
-
-export const getRequiredDeletePermission = ({ stage }: { stage?: string }) => {
-  return isProductionStage(stage) ? 'deployments:delete-production' : 'deployments:delete-non-production';
+  projects?: ProjectWithStageTypes[];
 };
 
 export const assertPermission = ({
@@ -106,10 +105,17 @@ export const assertCommandPermissions = ({
   }
 
   if (command !== 'delete') return;
-  const requiredPermission = getRequiredDeletePermission({ stage });
+  const requiredPermission = getRequiredDeletePermission({
+    stageName: stage || '',
+    explicitStageType: projectName && stage ? deployedStageTypeOf({ projects, projectName, stage }) : undefined,
+    consoleStageType: projectName && stage ? consoleStageTypeOf({ projects, projectName, stage }) : undefined
+  });
   assertPermission({
     permission: requiredPermission,
-    reason: `delete operation for stage "${stage}" is not allowed for your role.`,
+    reason:
+      requiredPermission === 'deployments:delete-production'
+        ? `only an Owner or Admin can delete production stage "${stage}".`
+        : `delete operation for stage "${stage}" is not allowed for your role.`,
     role,
     permissions
   });
