@@ -102,6 +102,54 @@ describe('artifact identity', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+  test("a normalized name can replace another chunk's original name without mixing up their source maps", async () => {
+    const root = await mkdtemp(join(tmpdir(), 'stacktape-chunk-rename-'));
+    try {
+      const first = 'chunk-aaaaaaaa';
+      const normalize = (keys: Map<string, string>) =>
+        normalizeSplitBuildIdentity({
+          javascriptFiles: [...keys.keys()].map((name) => join(root, `${name}.js`)),
+          projectRoot: root,
+          sourcesResolveFrom: root,
+          chunkNaming: 'input-set',
+          chunkKeys: keys
+        });
+      await writeFile(join(root, `${first}.js`), 'export const value = 1;');
+      const second = (await normalize(new Map([[first, 'one']]))).get(first)!;
+      const keys = new Map([
+        [first, 'one'],
+        [second, 'two']
+      ]);
+      await Promise.all(
+        [...keys].map(async ([name, key]) => {
+          await writeFile(join(root, `${name}.js`), `export const value = "${key}";\n//# debugId=aaaa`);
+          await writeFile(
+            join(root, `${name}.js.map`),
+            JSON.stringify({
+              file: `${name}.js`,
+              sources: [`${key}.ts`],
+              sourceRoot: 'src',
+              debugId: 'aaaa'
+            })
+          );
+        })
+      );
+      const names = await normalize(keys);
+      await Promise.all(
+        [...keys].map(async ([name, key]) => {
+          const file = `${names.get(name)}.js`;
+          const code = await readFile(join(root, file), 'utf8');
+          const map = JSON.parse(await readFile(join(root, `${file}.map`), 'utf8'));
+          expect(code).toContain(`value = "${key}"`);
+          expect(map).toEqual({ file, sources: [`src/${key}.ts`], debugId: expect.stringMatching(/^[0-9A-F]{32}$/) });
+          expect(code).toContain(`//# debugId=${map.debugId}`);
+        })
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test('a source outside the project keeps its dependency tail or only its name', () => {
     expect(projectRelativeSource('/home/dev/app/src/x.ts', '/home/dev/app')).toBe('src/x.ts');
     expect(projectRelativeSource('/home/dev/app/node_modules/zod/index.js', '/home/dev/app')).toBe(

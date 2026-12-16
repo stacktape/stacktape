@@ -1518,11 +1518,10 @@ class DeploymentArtifactManager {
     });
 
     try {
-      // Zip only the layers that need uploading
-      await this.packagingSource.publishSharedLayer(layersToUpload);
-
       const uploads = await Promise.allSettled(
         layersToUpload.map(async (layer) => {
+          // A small layer can start uploading while a larger one is still being compressed.
+          await this.packagingSource.publishSharedLayer([layer]);
           const zipPath = `${layer.layerPath}.zip`;
           const s3Key = layer.s3Key;
           const results = await Promise.allSettled([

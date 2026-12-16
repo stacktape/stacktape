@@ -326,6 +326,14 @@ const stackStatusInMiniStack = async () => {
   }
 };
 
+const bucketTemplate = (outputs: Record<string, string>): CloudFormationTemplate => ({
+  Resources: {
+    StpDeploymentBucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: deploymentBucketName } },
+    FilesBucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: filesBucketName } }
+  },
+  Outputs: Object.fromEntries(Object.entries(outputs).map(([key, value]) => [key, { Value: value }]))
+});
+
 const startFakes = async (stack?: FakeStackState, objects: Record<string, string> = {}) => {
   await ensureDeploymentRepository();
   const controlPlane = await startControlPlaneFake({ projectName, awsAccountId: ministack.defaultAccount.accountId });
@@ -346,13 +354,7 @@ const startFakes = async (stack?: FakeStackState, objects: Record<string, string
     await client.send(
       new CreateStackCommand({
         StackName: stackName,
-        TemplateBody: JSON.stringify({
-          Resources: {
-            StpDeploymentBucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: deploymentBucketName } },
-            FilesBucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: filesBucketName } }
-          },
-          Outputs: Object.fromEntries(Object.entries(stack.outputs).map(([key, value]) => [key, { Value: value }]))
-        })
+        TemplateBody: JSON.stringify(bucketTemplate(stack.outputs))
       })
     );
     for (const deadline = Date.now() + 20_000; ;) {
@@ -741,15 +743,7 @@ describe('rollback', () => {
     test(`a rollback with a missing ECS digest and desired count ${desiredCount} warns and proceeds`, async () => {
       const history = await deployedStackWithHistory();
       const target = getCfTemplateS3Key('v000001');
-      const template: CloudFormationTemplate = {
-        Resources: {
-          StpDeploymentBucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: deploymentBucketName } },
-          FilesBucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: filesBucketName } }
-        },
-        Outputs: Object.fromEntries(
-          Object.entries(history.stack.outputs).map(([key, value]) => [key, { Value: value }])
-        )
-      };
+      const template = bucketTemplate(history.stack.outputs);
       const accountId = ministack.defaultAccount.accountId;
       const repositoryName = awsResourceNames.deploymentEcrRepo(
         getGloballyUniqueStackHash({ region, stackName, accountId })
@@ -791,11 +785,24 @@ describe('rollback', () => {
   for (const status of ['UPDATE_FAILED', 'UPDATE_COMPLETE']) {
     test(`a rollback of a stack in ${status} ${status === 'UPDATE_FAILED' ? 'disables' : 'keeps'} CloudFormation's rollback`, async () => {
       const history = await deployedStackWithHistory();
+      if (status === 'UPDATE_COMPLETE') {
+        // Roll back the stack MiniStack actually hosts. The API baseline needs a custom resource provider
+        // this fixture never deploys, so using it here leaves the update waiting until the CLI is killed.
+        history.objects[getCfTemplateS3Key('v000001')] = stringifyToYaml(
+          bucketTemplate({ ...history.stack.outputs, StpDeploymentVersion: 'v000001' })
+        );
+      }
       const { controlPlane, aws, bucket } = await startFakes({ ...history.stack, status }, history.objects);
       const run = await runCli({ args: ['rollback', '--targetVersion', 'v000001'], controlPlane, aws, bucket });
       const update = aws.mutations.find(({ action }) => action === 'UpdateStack');
       expect(update, printable(run)).toBeDefined();
       expect(update?.parameters.DisableRollback).toBe(status === 'UPDATE_FAILED' ? 'true' : undefined);
+      if (status === 'UPDATE_COMPLETE') {
+        expect(run.exitCode, printable(run)).toBe(0);
+      } else {
+        expect(run.exitCode).toBe(1);
+        expect(printable(run)).toContain('fake does not execute UpdateStack');
+      }
     });
   }
 

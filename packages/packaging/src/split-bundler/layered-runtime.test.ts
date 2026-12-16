@@ -269,9 +269,9 @@ test("an edit of the project's shared code changes the functions, not the layer 
 }, 30_000);
 
 /** Writes the project, then split-builds the two functions `a` and `b` and assigns their chunks to layers. */
-const buildTwoFunctions = async (files: Record<string, string>) => {
-  const root = await mkdtemp(join(tmpdir(), 'stacktape-layered-order-'));
-  temporaryDirectories.push(root);
+const buildTwoFunctions = async (files: Record<string, string>, existingRoot?: string) => {
+  const root = existingRoot ?? (await mkdtemp(join(tmpdir(), 'stacktape-layered-order-')));
+  if (!existingRoot) temporaryDirectories.push(root);
   await Promise.all(
     Object.entries(files).map(async ([path, contents]) => {
       await mkdir(join(root, path, '..'), { recursive: true });
@@ -327,6 +327,34 @@ test('own setup code still runs before the packages it was imported before', asy
   });
   expect(execution.status, execution.stderr).toBe(0);
   expect(JSON.parse(execution.stdout)).toEqual({ mode: 'configured', size: 'config-'.repeat(256).length });
+}, 30_000);
+
+test('a rebuild respects a new setup import even when the shared module and package are unchanged', async () => {
+  const handlers = twoHandlers('read()');
+  const { root, layerArtifacts } = await buildTwoFunctions({
+    'package.json': JSON.stringify({ name: 'setup-edit', private: true, type: 'module' }),
+    ...esmPackage('settings', { 'index.js': "export const mode = globalThis.appMode ?? 'default';" }),
+    'src/lib/shared.ts': "import { mode } from 'settings'; export const read = () => mode;",
+    ...handlers
+  });
+  const functionDirectory = join(root, 'functions', 'a');
+  const run = (layers: typeof layerArtifacts) =>
+    invoke({ functionDirectory, ...(layers[0] ? { layerDirectory: layers[0].layerPath } : {}) });
+  const before = await run(layerArtifacts);
+  expect(before.status, before.stderr).toBe(0);
+  expect(JSON.parse(before.stdout)).toBe('default');
+
+  const rebuilt = await buildTwoFunctions(
+    {
+      'src/setup.ts': "globalThis.appMode = 'configured';",
+      'src/a.ts': `import './setup';\n${handlers['src/a.ts']}`,
+      'src/b.ts': `import './setup';\n${handlers['src/b.ts']}`
+    },
+    root
+  );
+  const after = await run(rebuilt.layerArtifacts);
+  expect(after.status, after.stderr).toBe(0);
+  expect(JSON.parse(after.stdout)).toBe('configured');
 }, 30_000);
 
 test('separating own code keeps tree shaking of a namespace the code reads members of', async () => {
