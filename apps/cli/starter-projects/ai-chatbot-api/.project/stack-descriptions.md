@@ -1,7 +1,7 @@
 ### 1.1 Chat Function
 
 The AI chatbot runs in a Lambda function with
-[Lambda URL](https://docs.stacktape.com/compute-resources/lambda-functions/#lambda-url) and response streaming enabled.
+[Lambda URL](https://docs.stacktape.com/resources/compute/lambda-function/#lambda-url) and response streaming enabled.
 This allows token-by-token streaming directly to the browser without buffering.
 
 - **Memory** is set to 1024 MB for AI inference performance.

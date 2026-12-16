@@ -18,7 +18,7 @@ resources:
 The application data is stored in a DynamoDB table.
 
 Only the primary key of the table needs to be configured in a minimal setup. You can also configure
-[other properties](https://docs.stacktape.com/resources/dynamo-db-tables/) if desired.
+[other properties](https://docs.stacktape.com/resources/databases/dynamodb/) if desired.
 
 ```yml
 mainDynamoDbTable:

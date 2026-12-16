@@ -6,7 +6,7 @@ clients and the containers.
 If there are multiple containers(i.e your workload scales) load balancer distributes connections evenly among these
 containers.
 
-You can configure [more properties](https://docs.stacktape.com/resources/application-load-balancers/) on your load
+You can configure [more properties](https://docs.stacktape.com/resources/networking/application-load-balancer/) on your load
 balancer, including using custom domain names or enabling TLS. In this example, we are using the default setup.
 
 ```yml
