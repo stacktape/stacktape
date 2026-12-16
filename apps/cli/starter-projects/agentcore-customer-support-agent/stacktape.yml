@@ -4,9 +4,9 @@ resources:
     properties:
       description: Customer support agent with persistent memory and governed business tools.
       packaging:
-        type: dockerfile
+        type: js-bundle
         properties:
-          buildContextPath: ./
+          entryfilePath: ./src/agent.ts
       useMemory: supportMemory
       useGateway: supportGateway
       endpoints:
@@ -16,10 +16,10 @@ resources:
         idleTimeoutSeconds: 1800
         maxLifetimeSeconds: 14400
       environment:
+        # Any chat model in Amazon Bedrock works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
         - name: AI_MODEL
-          value: eu.amazon.nova-micro-v1:0
-        - name: AGENT_NAME
-          value: customer-support
+          value: global.amazon.nova-2-lite-v1:0
 
   supportMemory:
     type: agentcore-memory

@@ -1,4 +1,0 @@
-boto3>=1.45.0,<2
-pillow>=13.0.0,<14
-tensorflow-hub==0.16.1
-tf-keras==2.21.0

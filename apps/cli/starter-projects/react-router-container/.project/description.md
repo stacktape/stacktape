@@ -1,0 +1,3 @@
+- Server-rendered app with [React Router](https://reactrouter.com/) 8 in framework mode, the successor of Remix.
+- Runs in a [container](https://docs.stacktape.com/resources/compute/web-service/) with a [CDN](https://docs.stacktape.com/resources/networking/cdn/) in front of it.
+- Shows data loaded on the server, a page with a parameter and an API endpoint.

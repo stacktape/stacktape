@@ -1,0 +1,13 @@
+name: React, Hono & Postgres
+tags:
+  - website
+  - SPA website
+  - Typescript
+  - React
+  - Vite.js
+  - Hono
+  - Drizzle
+  - Postgres
+icon: react.svg
+priority: 0
+hasOwnTsConfig: true

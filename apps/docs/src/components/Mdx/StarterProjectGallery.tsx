@@ -3,7 +3,7 @@ import { BiLogoGithub } from 'react-icons/bi';
 import { LuPackage, LuSearch, LuX } from 'react-icons/lu';
 import clsx from 'clsx';
 import { colors } from '@/styles/variables';
-import { publicStarterProjects, type StarterProject } from '@/utils/starter-projects';
+import { starterProjects, type StarterProject } from '@/utils/starter-projects';
 import { Img as Image } from '@/components/Img';
 import { GridList } from '@stacktape/ui-react/grid-list';
 import { CopyIconButton } from '@stacktape/ui-react/copy-button';
@@ -28,9 +28,7 @@ const categories: { key: string; label: string; match: (p: Project) => boolean }
   {
     key: 'ai',
     label: 'AI & Agents',
-    match: (p) =>
-      hasAny(p.tags, ['AI', 'AgentCore', 'Machine learning', 'Tensorflow']) ||
-      ['gpu-inference-api', 's3files-model-inference-api'].includes(p.starterProjectId)
+    match: (p) => hasAny(p.tags, ['AI', 'AgentCore', 'Machine learning'])
   },
   {
     key: 'databases',
@@ -160,13 +158,13 @@ export function StarterProjectGallery() {
   const [activeCategory, setActiveCategory] = useState('all');
 
   const visibleCategories = useMemo(
-    () => categories.filter((c) => c.key === 'all' || publicStarterProjects.some((p) => c.match(p))),
+    () => categories.filter((c) => c.key === 'all' || starterProjects.some((p) => c.match(p))),
     []
   );
 
   const filtered = useMemo(() => {
     const category = categories.find((c) => c.key === activeCategory) ?? categories[0];
-    return publicStarterProjects.filter((p) => category.match(p) && matchesQuery(p, query));
+    return starterProjects.filter((p) => category.match(p) && matchesQuery(p, query));
   }, [query, activeCategory]);
 
   return (
@@ -209,7 +207,7 @@ export function StarterProjectGallery() {
       </div>
 
       <p className="text-fc-light text-[0.85rem] mt-0 mr-0 mb-[14px] ml-0">
-        Showing {filtered.length} of {publicStarterProjects.length} starter projects
+        Showing {filtered.length} of {starterProjects.length} starter projects
       </p>
 
       {filtered.length > 0 ? (

@@ -1,0 +1,9 @@
+.env
+.env.*
+.git
+.stacktape
+node_modules
+stacktape.ts
+stacktape.yml
+tests
+vendor

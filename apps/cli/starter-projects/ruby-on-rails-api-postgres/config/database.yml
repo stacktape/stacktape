@@ -1,0 +1,17 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+
+development:
+  <<: *default
+  database: posts_development
+
+test:
+  <<: *default
+  database: posts_test
+
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>
+  sslmode: <%= ENV.fetch("DATABASE_SSLMODE", "require") %>

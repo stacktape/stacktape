@@ -1,12 +1,21 @@
 {
   "name": "agentcore-customer-support-agent",
   "private": true,
+  "type": "module",
   "scripts": {
-    "start": "node src/index.js"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.946.0",
+    "@ai-sdk/amazon-bedrock": "^5.0.160",
+    "@ai-sdk/mcp": "^2.0.0",
+    "@aws-sdk/client-bedrock-agentcore": "^3.946.0",
     "@aws-sdk/client-dynamodb": "^3.946.0",
-    "@aws-sdk/lib-dynamodb": "^3.946.0"
+    "@aws-sdk/credential-providers": "^3.946.0",
+    "@aws-sdk/lib-dynamodb": "^3.946.0",
+    "ai": "^7.1.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,0 +1,31 @@
+resources:
+  web:
+    type: nextjs-web
+    properties:
+      appDirectory: ./
+      streamingEnabled: true
+      connectTo:
+        - chats
+      environment:
+        # Any chat model in Amazon Bedrock works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
+        - name: AI_MODEL
+          value: global.amazon.nova-2-lite-v1:0
+      serverLambda:
+        # How long one answer may take.
+        timeout: 30
+      iamRoleStatements:
+        - Resource:
+            - '*'
+          Effect: 'Allow'
+          Action:
+            - 'bedrock:InvokeModel'
+            - 'bedrock:InvokeModelWithResponseStream'
+
+  chats:
+    type: dynamo-db-table
+    properties:
+      primaryKey:
+        partitionKey:
+          name: id
+          type: string

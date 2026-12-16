@@ -1,3 +1,15 @@
+scripts:
+  setUpDatabase:
+    type: local-script
+    properties:
+      executeCommand: node scripts/set-up-database.mjs
+      connectTo:
+        - database
+
+hooks:
+  afterDeploy:
+    - scriptName: setUpDatabase
+
 resources:
   apiGateway:
     type: http-api-gateway
@@ -5,16 +17,17 @@ resources:
       cors:
         enabled: true
 
-  chunks:
-    type: dynamo-db-table
+  database:
+    type: relational-database
     properties:
-      primaryKey:
-        partitionKey:
-          name: documentId
-          type: string
-        sortKey:
-          name: chunkId
-          type: string
+      credentials:
+        masterUserPassword: $Secret('database.password')
+      engine:
+        type: postgres
+        properties:
+          version: '18'
+          primaryInstance:
+            instanceSize: db.t4g.micro
 
   ingest:
     type: function
@@ -24,9 +37,9 @@ resources:
         properties:
           entryfilePath: ./src/ingest.ts
       memory: 1024
-      timeout: 120
+      timeout: 30
       connectTo:
-        - chunks
+        - database
       iamRoleStatements:
         - Resource:
             - '*'
@@ -37,8 +50,9 @@ resources:
         - type: http-api-gateway
           properties:
             httpApiGatewayName: apiGateway
-            path: /ingest
+            path: /documents
             method: POST
+            payloadFormat: '2.0'
 
   ask:
     type: function
@@ -48,19 +62,24 @@ resources:
         properties:
           entryfilePath: ./src/ask.ts
       memory: 1024
-      timeout: 60
+      timeout: 30
       connectTo:
-        - chunks
+        - database
+      environment:
+        # Any chat model in Amazon Bedrock works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
+        - name: AI_MODEL
+          value: global.amazon.nova-2-lite-v1:0
       iamRoleStatements:
         - Resource:
             - '*'
           Effect: 'Allow'
           Action:
             - 'bedrock:InvokeModel'
-            - 'bedrock:InvokeModelWithResponseStream'
       events:
         - type: http-api-gateway
           properties:
             httpApiGatewayName: apiGateway
             path: /ask
             method: POST
+            payloadFormat: '2.0'

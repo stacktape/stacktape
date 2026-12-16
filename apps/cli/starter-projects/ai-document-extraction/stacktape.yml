@@ -1,0 +1,68 @@
+resources:
+  apiGateway:
+    type: http-api-gateway
+    properties:
+      cors:
+        enabled: true
+
+  uploads:
+    type: bucket
+    properties:
+      cors:
+        enabled: true
+
+  documents:
+    type: dynamo-db-table
+    properties:
+      primaryKey:
+        partitionKey:
+          name: id
+          type: string
+
+  api:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/api.ts
+      memory: 512
+      connectTo:
+        - uploads
+        - documents
+      events:
+        - type: http-api-gateway
+          properties:
+            httpApiGatewayName: apiGateway
+            path: /{proxy+}
+            method: '*'
+            payloadFormat: '2.0'
+
+  extract:
+    type: function
+    properties:
+      packaging:
+        type: js-bundle
+        properties:
+          entryfilePath: ./src/extract.ts
+      memory: 1024
+      timeout: 180
+      connectTo:
+        - uploads
+        - documents
+      environment:
+        # Any Amazon Bedrock model that reads documents works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
+        - name: AI_MODEL
+          value: global.amazon.nova-2-lite-v1:0
+      iamRoleStatements:
+        - Resource:
+            - '*'
+          Effect: 'Allow'
+          Action:
+            - 'bedrock:InvokeModel'
+      events:
+        - type: s3
+          properties:
+            bucketArn: $ResourceParam('uploads', 'arn')
+            s3EventType: 's3:ObjectCreated:*'

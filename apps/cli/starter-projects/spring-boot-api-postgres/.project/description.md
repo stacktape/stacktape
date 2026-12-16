@@ -1,0 +1,3 @@
+- REST API with [Spring Boot](https://spring.io/projects/spring-boot) 4 on Java 25, with Postgres and Flyway migrations.
+- Runs in a [container](https://docs.stacktape.com/resources/compute/web-service/) with a [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/).
+- Docker builds the app, so you need no Java on your machine to deploy it.

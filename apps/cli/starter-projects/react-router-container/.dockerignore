@@ -1,0 +1,7 @@
+.git
+.react-router
+.stacktape
+build
+node_modules
+stacktape.ts
+stacktape.yml

@@ -1,8 +1,8 @@
 [
   {
     "name": "AgentCore Customer Support Agent",
-    "tags": ["Javascript", "Docker", "AI", "AgentCore"],
-    "icon": "docker.svg",
+    "tags": ["Typescript", "AI", "AgentCore", "DynamoDB"],
+    "icon": "typescript.svg",
     "priority": 0,
     "starterProjectId": "agentcore-customer-support-agent",
     "projectType": "es",
@@ -22,64 +22,11 @@
     "isStaticWebsite": false,
     "hasPrisma": false,
     "hasNextJs": false,
-    "hasTypescript": false,
+    "hasTypescript": true,
     "hasReact": false,
     "isRestApi": false,
     "hasCognito": false,
-    "description": "Production-style customer support agent running on AWS Bedrock AgentCore Runtime.\nUses AgentCore Memory for persistent customer context and AgentCore Gateway for governed access to support tools.\nExposes Lambda-backed tools for looking up customer status and creating support tickets, with tickets stored in DynamoDB.\n"
-  },
-  {
-    "name": "AgentCore Data Analyst",
-    "tags": ["Javascript", "Docker", "AI", "AgentCore"],
-    "icon": "docker.svg",
-    "priority": 0,
-    "starterProjectId": "agentcore-data-analyst",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "analysisCodeInterpreter", "type": "agentcore-code-interpreter", "containerNames": [] },
-      { "name": "analysisMemory", "type": "agentcore-memory", "containerNames": [] },
-      { "name": "analystAgent", "type": "agentcore-runtime", "containerNames": [] },
-      { "name": "reportsBucket", "type": "bucket", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["agentcore-code-interpreter", "agentcore-memory", "agentcore-runtime", "bucket"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-agentcore-data-analyst",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": false,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Data analysis agent for billing reviews, CSV exploration, KPI summaries, and report generation.\nRuns on AWS Bedrock AgentCore Runtime and connects to AgentCore Code Interpreter for sandboxed Python/JavaScript analysis.\nUses AgentCore Memory for analysis context and an S3 bucket for durable report outputs.\n"
-  },
-  {
-    "name": "AgentCore Research Assistant",
-    "tags": ["Javascript", "Docker", "AI", "AgentCore"],
-    "icon": "docker.svg",
-    "priority": 0,
-    "starterProjectId": "agentcore-research-assistant",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "researchBrowser", "type": "agentcore-browser", "containerNames": [] },
-      { "name": "researchMemory", "type": "agentcore-memory", "containerNames": [] },
-      { "name": "researchAgent", "type": "agentcore-runtime", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["agentcore-browser", "agentcore-memory", "agentcore-runtime"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-agentcore-research-assistant",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": false,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Research assistant for competitive analysis, vendor due diligence, and market scans.\nRuns on AWS Bedrock AgentCore Runtime with AgentCore Browser for managed web automation.\nUses AgentCore Memory so follow-up research questions can build on prior findings.\n"
+    "description": "Customer support agent on Amazon Bedrock AgentCore. It looks customers up,\n  opens tickets and remembers the conversation.\nIts tools are Lambda functions behind an AgentCore gateway,\n  which any other MCP client can use too. Conversations are in AgentCore memory.\nEach customer session runs in its own isolated machine, for up to eight hours.\n"
   },
   {
     "name": "AI Agent API",
@@ -104,19 +51,25 @@
     "hasReact": false,
     "isRestApi": false,
     "hasCognito": false,
-    "description": "AI agent with tool calling and conversation memory, built with the Vercel AI SDK and\n  Amazon Bedrock (Claude).\nRuns serverlessly in AWS Lambda with\n  Lambda URL and response streaming.\nConversation history is persisted in DynamoDB so the agent\n  remembers context across requests.\n"
+    "description": "AI agent that calls tools, remembers the conversation and streams its answers. It includes a chat page.\nBuilt with the AI SDK and a model in Amazon Bedrock. The\n  function signs in with its IAM role, so there is no API key.\nRuns in a Lambda function and keeps conversations in DynamoDB.\n"
   },
   {
-    "name": "AI Chatbot",
-    "tags": ["Typescript", "Lambda", "AI"],
+    "name": "AI Document Extraction",
+    "tags": ["Typescript", "AI", "S3", "DynamoDB", "Lambda", "Event-Driven"],
     "icon": "typescript.svg",
     "priority": 0,
-    "starterProjectId": "ai-chatbot-api",
+    "starterProjectId": "ai-document-extraction",
     "projectType": "es",
-    "usedResources": [{ "name": "chat", "type": "function", "containerNames": [] }],
-    "usedResourceTypes": ["function"],
+    "usedResources": [
+      { "name": "uploads", "type": "bucket", "containerNames": [] },
+      { "name": "documents", "type": "dynamo-db-table", "containerNames": [] },
+      { "name": "api", "type": "function", "containerNames": [] },
+      { "name": "extract", "type": "function", "containerNames": [] },
+      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["bucket", "dynamo-db-table", "function", "http-api-gateway"],
     "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-ai-chatbot-api",
+    "githubLink": "https://github.com/stacktape/starter-ai-document-extraction",
     "isWebsite": false,
     "isSpaWebsite": false,
     "isStaticWebsite": false,
@@ -126,7 +79,7 @@
     "hasReact": false,
     "isRestApi": false,
     "hasCognito": false,
-    "description": "AI chatbot with real-time streaming responses, built with the Vercel AI SDK and\n  Amazon Bedrock (Claude).\nRuns serverlessly in AWS Lambda with\n  Lambda URL and response streaming\n  enabled. Responses stream token-by-token to the browser.\nIncludes a minimal web UI for testing. Pay only for requests you receive.\n"
+    "description": "Reads uploaded invoices (PDF, PNG, JPEG or WebP) with an AI model and returns typed JSON: vendor, dates, total and line items.\nChange one schema in src/invoice.ts to read contracts, receipts or CVs instead.\nFiles go straight to S3, each upload starts a Lambda function,\n  and the results are in DynamoDB. Uses Amazon Bedrock without an API key.\n"
   },
   {
     "name": "Astro Serverless",
@@ -150,28 +103,6 @@
     "isRestApi": false,
     "hasCognito": false,
     "description": "Server-side rendered Astro application deployed serverlessly.\nUses the purpose-built Astro web resource that runs the\n  app in AWS Lambda with static assets on CloudFront CDN. Zero infrastructure configuration needed.\n"
-  },
-  {
-    "name": "Astro.js SSR",
-    "tags": ["Typescript", "Website", "SSR"],
-    "icon": "astro.svg",
-    "priority": 0,
-    "starterProjectId": "astro-ssr",
-    "projectType": "es",
-    "usedResources": [{ "name": "web", "type": "astro-web", "containerNames": [] }],
-    "usedResourceTypes": ["astro-web"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-astro-ssr",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "simple Server-side rendered Astro.js application.\nThe project uses a Web Service to run the Astro.js container.\n"
   },
   {
     "name": "Astro.js static",
@@ -219,6 +150,31 @@
     "isRestApi": true,
     "hasCognito": false,
     "description": "simple HTTP API built using Express.js.\nThe application runs in a web service resource and uses\n  a Postgres relational database to store the data. To\n  simplify the database access, this project uses Prisma.\n"
+  },
+  {
+    "name": "FastAPI AI Agent",
+    "tags": ["Python", "AI", "FastAPI", "Pydantic AI", "DynamoDB"],
+    "icon": "python.svg",
+    "priority": 0,
+    "starterProjectId": "fastapi-ai-agent",
+    "projectType": "python",
+    "usedResources": [
+      { "name": "conversations", "type": "dynamo-db-table", "containerNames": [] },
+      { "name": "agent", "type": "web-service", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["dynamo-db-table", "web-service"],
+    "isServerSideRenderedWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-fastapi-ai-agent",
+    "isWebsite": false,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": false,
+    "hasReact": false,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "AI agent in Python with FastAPI and Pydantic AI. It calls your\n  Python functions as tools and remembers the conversation.\nUses a model in Amazon Bedrock, for example Claude. The container signs in with its IAM role, so there is no API key.\nRuns as a web service and keeps conversations in DynamoDB.\n"
   },
   {
     "name": "FastAPI with Postgres",
@@ -271,31 +227,31 @@
     "description": "Full-stack Next.js app with Drizzle ORM and\n  PostgreSQL.\nDeployed serverlessly via the nextjs-web resource —\n  Lambda + S3 + CloudFront CDN. Pay only for traffic you serve.\nIncludes database schema, migrations, and a working CRUD example with Server Actions.\n"
   },
   {
-    "name": "Fullstack Todo App",
-    "tags": ["Typescript", "DynamoDb", "REST API", "Lambda", "S3", "CloudFront"],
-    "icon": "typescript.svg",
+    "name": "React, Hono & Postgres",
+    "tags": ["website", "SPA website", "Typescript", "React", "Vite.js", "Hono", "Drizzle", "Postgres"],
+    "icon": "react.svg",
     "priority": 0,
-    "starterProjectId": "fullstack-todo-app",
+    "hasOwnTsConfig": true,
+    "starterProjectId": "fullstack-react-hono-postgres",
     "projectType": "es",
     "usedResources": [
-      { "name": "todosTable", "type": "dynamo-db-table", "containerNames": [] },
-      { "name": "api", "type": "function", "containerNames": [] },
-      { "name": "frontend", "type": "hosting-bucket", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
+      { "name": "web", "type": "hosting-bucket", "containerNames": [] },
+      { "name": "database", "type": "relational-database", "containerNames": [] },
+      { "name": "api", "type": "web-service", "containerNames": [] }
     ],
-    "usedResourceTypes": ["dynamo-db-table", "function", "hosting-bucket", "http-api-gateway"],
+    "usedResourceTypes": ["hosting-bucket", "relational-database", "web-service"],
     "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-fullstack-todo-app",
-    "isWebsite": false,
-    "isSpaWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-fullstack-react-hono-postgres",
+    "isWebsite": true,
+    "isSpaWebsite": true,
     "isStaticWebsite": false,
     "hasPrisma": false,
     "hasNextJs": false,
     "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": true,
+    "hasReact": true,
+    "isRestApi": false,
     "hasCognito": false,
-    "description": "Full-stack todo app with a vanilla JS frontend (S3 + CloudFront) and a serverless API (Lambda + DynamoDB).\nNo build step required. The API URL is automatically injected into the frontend at deploy time.\n"
+    "description": "Full-stack app in one repository: a React app, a Hono API and Postgres. The React app knows the types of\n  the API's routes without any code generation.\nThe React app is on S3 and the CloudFront CDN (hosting bucket). The API is an always-on\n  container.\nDrizzle reads the database, and each deploy applies new migrations.\n"
   },
   {
     "name": "Hono API",
@@ -367,7 +323,33 @@
     "hasReact": false,
     "isRestApi": false,
     "hasCognito": false,
-    "description": "Self-hosted n8n workflow automation platform on AWS.\nRuns as a web service using the official n8n Docker\n  image with a PostgreSQL database for persistence.\nBuild AI agents, automate workflows, and connect 400+ integrations — all on your own infrastructure.\n"
+    "description": "n8n on your own AWS account: workflow automation and AI agents with more than 400 integrations.\nRuns the official image as a web service.\nWorkflows, credentials and their history are in a Postgres database.\n"
+  },
+  {
+    "name": "Next.js AI Chat",
+    "tags": ["website", "Server side rendered website", "Typescript", "AI", "Next.js", "React", "DynamoDB", "Lambda"],
+    "icon": "nextjs-circle.svg",
+    "priority": 0,
+    "hasOwnTsConfig": true,
+    "starterProjectId": "nextjs-ai-chat",
+    "projectType": "es",
+    "usedResources": [
+      { "name": "chats", "type": "dynamo-db-table", "containerNames": [] },
+      { "name": "web", "type": "nextjs-web", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["dynamo-db-table", "nextjs-web"],
+    "isServerSideRenderedWebsite": true,
+    "githubLink": "https://github.com/stacktape/starter-nextjs-ai-chat",
+    "isWebsite": true,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": true,
+    "hasTypescript": true,
+    "hasReact": true,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "AI chat in Next.js 16 with the AI SDK: streamed answers, tool calls and saved\n  conversations.\nUses a model in Amazon Bedrock, for example Claude. The app signs in with its IAM role, so there is no API key.\nRuns serverlessly as a Next.js web resource and keeps chats in DynamoDB,\n  so it costs almost nothing while nobody uses it.\n"
   },
   {
     "name": "Next.js app using container",
@@ -396,13 +378,12 @@
     "tags": [
       "website",
       "Server side rendered website",
-      "REST API",
       "Typescript",
       "Next.js",
       "React",
       "Prisma",
       "Postgres",
-      "Authentication",
+      "Better Auth",
       "Lambda"
     ],
     "icon": "nextjs-circle.svg",
@@ -412,10 +393,9 @@
     "projectType": "es",
     "usedResources": [
       { "name": "web", "type": "nextjs-web", "containerNames": [] },
-      { "name": "database", "type": "relational-database", "containerNames": [] },
-      { "name": "authPool", "type": "user-auth-pool", "containerNames": [] }
+      { "name": "database", "type": "relational-database", "containerNames": [] }
     ],
-    "usedResourceTypes": ["nextjs-web", "relational-database", "user-auth-pool"],
+    "usedResourceTypes": ["nextjs-web", "relational-database"],
     "isServerSideRenderedWebsite": true,
     "githubLink": "https://github.com/stacktape/starter-nextjs-saas",
     "isWebsite": true,
@@ -425,9 +405,9 @@
     "hasNextJs": true,
     "hasTypescript": true,
     "hasReact": true,
-    "isRestApi": true,
-    "hasCognito": true,
-    "description": "Full-stack SaaS starter built with Next.js, Prisma, and\n  Cognito authentication.\nDeployed serverlessly using the nextjs-web resource with a\n  PostgreSQL database and user authentication pool.\nIncludes database migrations via deploy hooks and a working CRUD API example.\n"
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "SaaS base in Next.js: sign-up, sign-in and a dashboard where every user sees only their own data.\nAccounts are in your own Postgres through Better Auth, so there is no separate auth service to\n  pay for. Prisma reads and changes the data.\nRuns serverlessly as a Next.js web resource with a\n  Postgres database.\n"
   },
   {
     "name": "Next.js Serverless (OpenNext)",
@@ -477,18 +457,18 @@
   },
   {
     "name": "RAG API",
-    "tags": ["Typescript", "Lambda", "AI"],
+    "tags": ["Typescript", "Lambda", "AI", "Postgres"],
     "icon": "typescript.svg",
     "priority": 0,
     "starterProjectId": "rag-api",
     "projectType": "es",
     "usedResources": [
-      { "name": "chunks", "type": "dynamo-db-table", "containerNames": [] },
       { "name": "ingest", "type": "function", "containerNames": [] },
       { "name": "ask", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
+      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] },
+      { "name": "database", "type": "relational-database", "containerNames": [] }
     ],
-    "usedResourceTypes": ["dynamo-db-table", "function", "http-api-gateway"],
+    "usedResourceTypes": ["function", "http-api-gateway", "relational-database"],
     "isServerSideRenderedWebsite": false,
     "githubLink": "https://github.com/stacktape/starter-rag-api",
     "isWebsite": false,
@@ -500,22 +480,46 @@
     "hasReact": false,
     "isRestApi": false,
     "hasCognito": false,
-    "description": "Retrieval-Augmented Generation (RAG) API for question answering over your documents.\nUses Amazon Bedrock for embeddings and LLM responses, with\n  DynamoDB for vector storage and\n  S3 for document uploads.\nRuns serverlessly in AWS Lambda. Upload documents,\n  then ask questions — the API retrieves relevant context and generates answers.\n"
+    "description": "API that answers questions from your own documents and names the documents it used (retrieval-augmented generation).\nFinds the matching passages with pgvector in a\n  Postgres database. Embeddings and answers come from\n  Amazon Bedrock, without an API key.\nRuns in Lambda functions behind an HTTP API Gateway.\n"
   },
   {
-    "name": "S3 Files Dataset Reporting",
-    "tags": ["Typescript", "Lambda", "Event-Driven", "REST API"],
+    "name": "React Router (Remix) in a container",
+    "tags": ["website", "Server side rendered website", "Typescript", "React", "React Router"],
+    "icon": "react.svg",
+    "priority": 0,
+    "hasOwnTsConfig": true,
+    "starterProjectId": "react-router-container",
+    "projectType": "es",
+    "usedResources": [{ "name": "web", "type": "web-service", "containerNames": [] }],
+    "usedResourceTypes": ["web-service"],
+    "isServerSideRenderedWebsite": true,
+    "githubLink": "https://github.com/stacktape/starter-react-router-container",
+    "isWebsite": true,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": true,
+    "hasReact": true,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "Server-rendered app with React Router 8 in framework mode, the successor of Remix.\nRuns in a container with a CDN in front of it.\nShows data loaded on the server, a page with a parameter and an API endpoint.\n"
+  },
+  {
+    "name": "Slack AI Bot",
+    "tags": ["Typescript", "AI", "Slack", "Lambda"],
     "icon": "typescript.svg",
     "priority": 0,
-    "starterProjectId": "s3files-dataset-reporting",
+    "starterProjectId": "slack-ai-bot",
     "projectType": "es",
     "usedResources": [
-      { "name": "buildCatalog", "type": "function", "containerNames": [] },
-      { "name": "datasetApi", "type": "function", "containerNames": [] }
+      { "name": "receiveEvent", "type": "function", "containerNames": [] },
+      { "name": "answerMention", "type": "function", "containerNames": [] },
+      { "name": "mentions", "type": "sqs-queue", "containerNames": [] }
     ],
-    "usedResourceTypes": ["function"],
+    "usedResourceTypes": ["function", "sqs-queue"],
     "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-s3files-dataset-reporting",
+    "githubLink": "https://github.com/stacktape/starter-slack-ai-bot",
     "isWebsite": false,
     "isSpaWebsite": false,
     "isStaticWebsite": false,
@@ -523,31 +527,9 @@
     "hasNextJs": false,
     "hasTypescript": true,
     "hasReact": false,
-    "isRestApi": true,
+    "isRestApi": false,
     "hasCognito": false,
-    "description": "Scheduled dataset catalog and reporting pipeline backed by Amazon S3 Files.\nA scheduled Lambda scans CSV, JSON, and JSONL files from a mounted /raw directory and writes a shared catalog report back to the mounted file system.\nAn HTTP Lambda reads the same mounted workspace to return catalog metadata and quick dataset samples without downloading S3 objects at runtime.\n"
-  },
-  {
-    "name": "S3 Files Model Inference API",
-    "tags": ["Typescript", "Lambda", "AI", "REST API"],
-    "icon": "typescript.svg",
-    "priority": 0,
-    "starterProjectId": "s3files-model-inference-api",
-    "projectType": "es",
-    "usedResources": [{ "name": "inferenceApi", "type": "function", "containerNames": [] }],
-    "usedResourceTypes": ["function"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-s3files-model-inference-api",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": true,
-    "hasCognito": false,
-    "description": "Serverless model inference API that mounts model artifacts from Amazon S3 Files.\nKeeps model manifests, labels, and lightweight scoring data on the mounted file system instead of bundling them into the Lambda package or downloading them at startup.\nGood fit for model weights, embeddings, label maps, and other shared inference assets that need to be updated independently from application code.\n"
+    "description": "Slack bot that answers when someone mentions it. It reads the thread first, so it knows what the question is about.\nUses a model in Amazon Bedrock without an API key. The messages stay in your AWS account and Slack.\nOne Lambda function checks Slack's signature and puts the message in a\n  queue. Another one writes the answer. It costs nothing while nobody asks.\n"
   },
   {
     "name": "SvelteKit Serverless",
@@ -572,6 +554,29 @@
     "isRestApi": false,
     "hasCognito": false,
     "description": "Server-side rendered SvelteKit application deployed serverlessly.\nUses the purpose-built SvelteKit web resource that\n  runs the app in AWS Lambda with static assets on CloudFront CDN. Zero infrastructure configuration needed.\n"
+  },
+  {
+    "name": "Angular SPA",
+    "tags": ["website", "SPA website", "Typescript", "Angular"],
+    "hasOwnTsConfig": true,
+    "icon": "angular.svg",
+    "priority": 1,
+    "starterProjectId": "angular-spa",
+    "projectType": "es",
+    "usedResources": [{ "name": "web", "type": "hosting-bucket", "containerNames": [] }],
+    "usedResourceTypes": ["hosting-bucket"],
+    "isServerSideRenderedWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-angular-spa",
+    "isWebsite": true,
+    "isSpaWebsite": true,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": true,
+    "hasReact": false,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "Single-page app with Angular 22, with two pages and a router.\nHosted on S3 and served by the CloudFront CDN (hosting bucket). No server runs, so it costs almost nothing.\nCan read values such as an API address at deploy time, so the same build works in every stage.\n"
   },
   {
     "name": "API with Authentication",
@@ -654,8 +659,11 @@
     "priority": 1,
     "starterProjectId": "docker",
     "projectType": "docker",
-    "usedResources": [{ "name": "app", "type": "web-service", "containerNames": [] }],
-    "usedResourceTypes": ["web-service"],
+    "usedResources": [
+      { "name": "database", "type": "relational-database", "containerNames": [] },
+      { "name": "app", "type": "web-service", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["relational-database", "web-service"],
     "isServerSideRenderedWebsite": false,
     "githubLink": "https://github.com/stacktape/starter-docker",
     "isWebsite": false,
@@ -667,7 +675,7 @@
     "hasReact": false,
     "isRestApi": false,
     "hasCognito": false,
-    "description": "Deploy any Docker image as a web service on AWS.\nPerfect for self-hosting tools like Uptime Kuma, Plausible, Metabase, n8n, or your own Docker containers.\nIncludes optional PostgreSQL database — uncomment to\n  enable.\n"
+    "description": "Runs any Docker image as a web service with a Postgres database.\nThe example is Metabase, which draws charts and dashboards from your databases.\nChange the image and its environment variables to run another tool or your own container.\n"
   },
   {
     "name": ".NET Web API with Postgres",
@@ -693,32 +701,6 @@
     "isRestApi": true,
     "hasCognito": false,
     "description": "HTTP API built with ASP.NET Core (.NET 9).\nRuns in a Docker web service with a Postgres\n  relational database. Uses Entity Framework Core for\n  database access.\n"
-  },
-  {
-    "name": "Durable Workflow",
-    "tags": ["Typescript", "Lambda", "Durable Workflow"],
-    "icon": "typescript.svg",
-    "priority": 1,
-    "starterProjectId": "durable-workflow-onboarding",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "onboarding", "type": "durable-workflow", "containerNames": [] },
-      { "name": "api", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["durable-workflow", "function", "http-api-gateway"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-durable-workflow-onboarding",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Onboarding workflow on a durable workflow: a welcome\n  email, a one-day wait, a teammate's approval, then tips. Each step runs once, and the run survives deploys and waits.\nAn HTTP API starts runs with @stacktape/workflows and answers the approval. Includes a local test with AWS's testing\n  library and the ESLint rules for workflow code.\n"
   },
   {
     "name": "DynamoDB Streams Audit",
@@ -777,31 +759,6 @@
     "isRestApi": false,
     "hasCognito": false,
     "description": "Event-driven order processing pipeline using SQS,\n  EventBridge, and\n  Step Functions.\nDemonstrates reliable message processing with FIFO ordering, dead-letter queues, event routing, and workflow\n  orchestration.\nRuns serverlessly — pay only for events you process.\n"
-  },
-  {
-    "name": "Express.js API with MongoDb",
-    "tags": ["Typescript", "MongoDb", "REST API", "Lambda"],
-    "icon": "typescript.svg",
-    "priority": 1,
-    "starterProjectId": "expressjs-api-mongo-db",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "mongoDbCluster", "type": "mongo-db-atlas-cluster", "containerNames": [] },
-      { "name": "webService", "type": "web-service", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["mongo-db-atlas-cluster", "web-service"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-expressjs-api-mongo-db",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": true,
-    "hasCognito": false,
-    "description": "Simple Webservice-based HTTP API.\nThe application runs in a Lambda function and uses\n  MongoDb Atlas cluster to store the data. To\n  simplify the database access, this project uses Mongoose ORM.\n"
   },
   {
     "name": "File Upload API",
@@ -880,6 +837,32 @@
     "description": "simple HTTP API built using Gin framework.\nThe application runs in a web service resource and uses\n  a Postgres relational database to store the data. To\n  simplify the database access, this project uses go-gin.\n"
   },
   {
+    "name": "GPU Audio Transcription",
+    "tags": ["Python", "AI", "Machine learning", "S3", "Event-Driven"],
+    "icon": "python.svg",
+    "priority": 1,
+    "starterProjectId": "gpu-audio-transcription",
+    "projectType": "python",
+    "usedResources": [
+      { "name": "transcribe", "type": "batch-job", "containerNames": [] },
+      { "name": "recordings", "type": "bucket", "containerNames": [] },
+      { "name": "transcripts", "type": "bucket", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["batch-job", "bucket"],
+    "isServerSideRenderedWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-gpu-audio-transcription",
+    "isWebsite": false,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": false,
+    "hasReact": false,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "Turns recordings into text with Whisper on a GPU. Upload a file to S3, and the\n  transcript with timestamps appears in another bucket.\nEach file starts a batch job. The GPU machine starts for the job and stops after it, so you pay only\n  for the minutes of work. The recordings never leave your AWS account.\nA base for any other GPU work: image generation, video processing or your own model.\n"
+  },
+  {
     "name": "GraphQL API",
     "tags": ["GraphQL", "Typescript", "DynamoDb", "Lambda"],
     "icon": "typescript.svg",
@@ -904,34 +887,6 @@
     "isRestApi": false,
     "hasCognito": false,
     "description": "GraphQL API built with graphql-yoga and DynamoDB storage.\nRuns serverlessly in AWS Lambda behind an HTTP API Gateway. Pay only for requests you receive.\n"
-  },
-  {
-    "name": "Kinesis Real-Time Analytics",
-    "tags": ["Typescript", "Kinesis", "DynamoDB", "Lambda", "Event-Driven"],
-    "icon": "typescript.svg",
-    "priority": 1,
-    "starterProjectId": "kinesis-realtime-analytics",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "analyticsTable", "type": "dynamo-db-table", "containerNames": [] },
-      { "name": "processEvents", "type": "function", "containerNames": [] },
-      { "name": "api", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] },
-      { "name": "eventStream", "type": "kinesis-stream", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["dynamo-db-table", "function", "http-api-gateway", "kinesis-stream"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-kinesis-realtime-analytics",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Real-time event streaming and analytics with Kinesis.\nSend events (pageviews, clicks) to a Kinesis stream, consume them in batches, and aggregate counts by type and hour in\n  DynamoDB.\nQuery aggregated analytics via the REST API.\n"
   },
   {
     "name": "Lambda API with DynamoDB",
@@ -985,6 +940,31 @@
     "isRestApi": true,
     "hasCognito": false,
     "description": "simple Lambda-based HTTP API.\nThe application runs in a Lambda function and uses\n  MongoDb Atlas cluster to store the data. To\n  simplify the database access, this project uses Mongoose ORM.\n"
+  },
+  {
+    "name": "Laravel with Postgres",
+    "tags": ["PHP", "Laravel", "website", "Server side rendered website", "Postgres"],
+    "icon": "laravel.svg",
+    "priority": 1,
+    "starterProjectId": "laravel-postgres",
+    "projectType": "php",
+    "usedResources": [
+      { "name": "database", "type": "relational-database", "containerNames": [] },
+      { "name": "web", "type": "web-service", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["relational-database", "web-service"],
+    "isServerSideRenderedWebsite": true,
+    "githubLink": "https://github.com/stacktape/starter-laravel-postgres",
+    "isWebsite": true,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": false,
+    "hasReact": false,
+    "isRestApi": false,
+    "hasCognito": false,
+    "description": "Laravel 13 with Postgres and a small page that adds, lists and deletes posts.\nRuns on PHP 8.5 and FrankenPHP in a container.\nEach deploy runs the migrations before the new version gets traffic. A failed migration stops the deploy.\n"
   },
   {
     "name": "Typescript monorepo with pnpm",
@@ -1067,28 +1047,6 @@
     "description": "simple HTTP API built using Nest.js.\nThe application runs in a web service resource and uses\n  a Postgres relational database to store the data. To\n  simplify the database access, this project uses Prisma.\n"
   },
   {
-    "name": "Open WebUI (Self-Hosted)",
-    "tags": ["AI", "Docker"],
-    "icon": "docker.svg",
-    "priority": 1,
-    "starterProjectId": "open-webui-self-hosted",
-    "projectType": "docker",
-    "usedResources": [{ "name": "openWebUi", "type": "web-service", "containerNames": [] }],
-    "usedResourceTypes": ["web-service"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-open-webui-self-hosted",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": false,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Self-hosted Open WebUI — an open-source ChatGPT/Claude alternative UI.\nRuns as a web service using the official Docker image.\nConnect to OpenAI, Anthropic, Amazon Bedrock, or any OpenAI-compatible API. Supports multi-user auth, RAG, and more.\n"
-  },
-  {
     "name": "Phoenix API with Postgres",
     "tags": ["Elixir", "REST API", "Postgres"],
     "icon": "elixir.svg",
@@ -1141,50 +1099,29 @@
     "description": "Background job processing with SQS queue and\n  Lambda consumer.\nIncludes an HTTP API to enqueue jobs and a worker function that processes them. Supports batch processing with\n  per-message error handling.\n"
   },
   {
-    "name": "Remix Serverless",
-    "tags": ["Typescript", "website", "Server side rendered website", "React", "Lambda"],
-    "icon": "remix.svg",
+    "name": "Ruby on Rails API with Postgres",
+    "tags": ["Ruby", "Ruby on Rails", "Postgres", "REST API"],
+    "icon": "rails.svg",
     "priority": 1,
-    "hasOwnTsConfig": true,
-    "starterProjectId": "remix-serverless",
-    "projectType": "es",
-    "usedResources": [{ "name": "web", "type": "remix-web", "containerNames": [] }],
-    "usedResourceTypes": ["remix-web"],
-    "isServerSideRenderedWebsite": true,
-    "githubLink": "https://github.com/stacktape/starter-remix-serverless",
-    "isWebsite": true,
+    "starterProjectId": "ruby-on-rails-api-postgres",
+    "projectType": "ruby",
+    "usedResources": [
+      { "name": "database", "type": "relational-database", "containerNames": [] },
+      { "name": "web", "type": "web-service", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["relational-database", "web-service"],
+    "isServerSideRenderedWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-ruby-on-rails-api-postgres",
+    "isWebsite": false,
     "isSpaWebsite": false,
     "isStaticWebsite": false,
     "hasPrisma": false,
     "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": true,
-    "isRestApi": false,
+    "hasTypescript": false,
+    "hasReact": false,
+    "isRestApi": true,
     "hasCognito": false,
-    "description": "Remix app deployed serverlessly via the\n  remix-web resource — Lambda + S3 + CloudFront CDN.\nServer-side rendered with nested routing and progressive enhancement. Pay only for traffic you serve.\n"
-  },
-  {
-    "name": "Remix website container",
-    "tags": ["website", "Server side rendered website", "Typescript", "Remix", "React"],
-    "icon": "remix.svg",
-    "priority": 1,
-    "hasOwnTsConfig": true,
-    "starterProjectId": "remix-website-container",
-    "projectType": "es",
-    "usedResources": [{ "name": "webService", "type": "web-service", "containerNames": [] }],
-    "usedResourceTypes": ["web-service"],
-    "isServerSideRenderedWebsite": true,
-    "githubLink": "https://github.com/stacktape/starter-remix-website-container",
-    "isWebsite": true,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": true,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "simple Server-side rendered Remix application.\nThe project uses a Web Service to run the Remix app.\n"
+    "description": "JSON API with Ruby on Rails 8 and Postgres.\nRuns in a container with a Postgres database.\nEach deploy runs the migrations before the new version gets traffic. A failed migration stops the deploy.\n"
   },
   {
     "name": "Rust Lambda API",
@@ -1239,62 +1176,6 @@
     "description": "Automatic image processing triggered by S3 uploads.\nUpload images via presigned URLs — an S3 event triggers a Lambda that resizes each image to three sizes (thumbnail, medium, large) using sharp.\nIncludes an API to generate upload URLs and list processed images.\n"
   },
   {
-    "name": "Scheduled Health Checker",
-    "tags": ["Typescript", "DynamoDB", "Lambda", "Event-Driven"],
-    "icon": "typescript.svg",
-    "priority": 1,
-    "starterProjectId": "scheduled-health-checker",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "monitorsTable", "type": "dynamo-db-table", "containerNames": [] },
-      { "name": "checkHealth", "type": "function", "containerNames": [] },
-      { "name": "api", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["dynamo-db-table", "function", "http-api-gateway"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-scheduled-health-checker",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Uptime monitoring service with scheduled\n  health checks.\nA Lambda runs every 5 minutes to check all monitored URLs, recording status, latency, and response codes in\n  DynamoDB.\nManage monitors and view check history via the REST API.\n"
-  },
-  {
-    "name": "SNS Notification Fan-Out",
-    "tags": ["Typescript", "SNS", "DynamoDB", "Lambda", "Event-Driven"],
-    "icon": "typescript.svg",
-    "priority": 1,
-    "starterProjectId": "sns-notification-fanout",
-    "projectType": "es",
-    "usedResources": [
-      { "name": "notificationsTable", "type": "dynamo-db-table", "containerNames": [] },
-      { "name": "logNotification", "type": "function", "containerNames": [] },
-      { "name": "storeNotification", "type": "function", "containerNames": [] },
-      { "name": "api", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] },
-      { "name": "notificationTopic", "type": "sns-topic", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["dynamo-db-table", "function", "http-api-gateway", "sns-topic"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-sns-notification-fanout",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": true,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "Pub/sub notification fan-out using SNS topics.\nPublish a notification and multiple Lambda\n  subscribers process it independently — one logs it, another stores it in\n  DynamoDB.\nDemonstrates the fan-out pattern for decoupled event processing.\n"
-  },
-  {
     "name": "SolidStart Serverless",
     "tags": ["website", "Server side rendered website", "Typescript", "SolidJS", "Lambda"],
     "icon": "typescript.svg",
@@ -1317,6 +1198,31 @@
     "isRestApi": false,
     "hasCognito": false,
     "description": "SolidStart app deployed serverlessly via the\n  solidstart-web resource — Lambda + S3 + CloudFront\n  CDN.\nServer-side rendered with fine-grained reactivity. Pay only for traffic you serve.\n"
+  },
+  {
+    "name": "Spring Boot API with Postgres",
+    "tags": ["Java", "Spring Boot", "Postgres", "REST API"],
+    "icon": "java.svg",
+    "priority": 1,
+    "starterProjectId": "spring-boot-api-postgres",
+    "projectType": "java",
+    "usedResources": [
+      { "name": "database", "type": "relational-database", "containerNames": [] },
+      { "name": "api", "type": "web-service", "containerNames": [] }
+    ],
+    "usedResourceTypes": ["relational-database", "web-service"],
+    "isServerSideRenderedWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-spring-boot-api-postgres",
+    "isWebsite": false,
+    "isSpaWebsite": false,
+    "isStaticWebsite": false,
+    "hasPrisma": false,
+    "hasNextJs": false,
+    "hasTypescript": false,
+    "hasReact": false,
+    "isRestApi": true,
+    "hasCognito": false,
+    "description": "REST API with Spring Boot 4 on Java 25, with Postgres and Flyway migrations.\nRuns in a container with a Postgres database.\nDocker builds the app, so you need no Java on your machine to deploy it.\n"
   },
   {
     "name": "TanStack Start Serverless",
@@ -1364,30 +1270,27 @@
     "description": "Telegram bot running serverlessly in\n  AWS Lambda with\n  Lambda URL.\nUses Telegram's webhook mode — no polling needed. Lambda is invoked only when messages arrive.\nPay only for messages your bot processes. Zero cost when idle.\n"
   },
   {
-    "name": "URL Shortener",
-    "tags": ["Typescript", "DynamoDb", "REST API", "Lambda"],
-    "icon": "typescript.svg",
+    "name": "Vue SPA",
+    "tags": ["website", "SPA website", "Typescript", "Vite.js", "Vue"],
+    "hasOwnTsConfig": true,
+    "icon": "vue.svg",
     "priority": 1,
-    "starterProjectId": "url-shortener",
+    "starterProjectId": "vue-spa-vitejs",
     "projectType": "es",
-    "usedResources": [
-      { "name": "linksTable", "type": "dynamo-db-table", "containerNames": [] },
-      { "name": "api", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["dynamo-db-table", "function", "http-api-gateway"],
+    "usedResources": [{ "name": "web", "type": "hosting-bucket", "containerNames": [] }],
+    "usedResourceTypes": ["hosting-bucket"],
     "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-url-shortener",
-    "isWebsite": false,
-    "isSpaWebsite": false,
+    "githubLink": "https://github.com/stacktape/starter-vue-spa-vitejs",
+    "isWebsite": true,
+    "isSpaWebsite": true,
     "isStaticWebsite": false,
     "hasPrisma": false,
     "hasNextJs": false,
     "hasTypescript": true,
     "hasReact": false,
-    "isRestApi": true,
+    "isRestApi": false,
     "hasCognito": false,
-    "description": "URL shortener service with click tracking, built with Hono and DynamoDB.\nCreate short links, redirect visitors, and track click counts. Runs serverlessly in AWS Lambda.\n"
+    "description": "Single-page app with Vue and Vite, with two pages and a router.\nHosted on S3 and served by the CloudFront CDN (hosting bucket). No server runs, so it costs almost nothing.\nCan read values such as an API address at deploy time, so the same build works in every stage.\n"
   },
   {
     "name": "Webhook Ingestion",
@@ -1464,33 +1367,6 @@
     "priority": 100,
     "hasCognito": false,
     "description": "simple Lambda-based HTTP API using Go runtime.\nThe application runs in a Lambda function and uses\n  DynamoDb to store the data.\n"
-  },
-  {
-    "name": "GPU Batch Inference",
-    "tags": ["Python"],
-    "icon": "python.svg",
-    "priority": 100,
-    "starterProjectId": "gpu-inference-api",
-    "projectType": "python",
-    "usedResources": [
-      { "name": "inferenceJob", "type": "batch-job", "containerNames": [] },
-      { "name": "outputBucket", "type": "bucket", "containerNames": [] },
-      { "name": "triggerInference", "type": "function", "containerNames": [] },
-      { "name": "apiGateway", "type": "http-api-gateway", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["batch-job", "bucket", "function", "http-api-gateway"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-gpu-inference-api",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": false,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "GPU-accelerated batch inference using batch jobs with\n  NVIDIA GPUs.\nUpload data to S3, trigger an inference job, and get results. Uses spot instances for up to 90% cost savings.\nPerfect for ML inference, image processing, video transcoding, or any GPU-intensive workload.\n"
   },
   {
     "name": "Java lambda with DynamoDB",
@@ -1598,33 +1474,6 @@
     "description": "web link scraper implemented in Typescript using headless chrome -\n  Puppeteer.\nThe scraper runs in a Lambda function\n"
   },
   {
-    "name": "Python Lambda with MongoDb",
-    "tags": ["Python", "MongoDb", "REST API", "Lambda"],
-    "icon": "python.svg",
-    "starterProjectId": "python-lambda-api",
-    "projectType": "python",
-    "usedResources": [
-      { "name": "savePost", "type": "function", "containerNames": [] },
-      { "name": "getPosts", "type": "function", "containerNames": [] },
-      { "name": "mainApiGateway", "type": "http-api-gateway", "containerNames": [] },
-      { "name": "mongoDbCluster", "type": "mongo-db-atlas-cluster", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["function", "http-api-gateway", "mongo-db-atlas-cluster"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-python-lambda-api",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": false,
-    "hasReact": false,
-    "isRestApi": true,
-    "priority": 100,
-    "hasCognito": false,
-    "description": "simple Lambda-based HTTP API using Python runtime.\nThe application runs in a Lambda function and uses\n  DynamoDb to store the data. To simplify\n  the database access, this project uses PyMongo.\n"
-  },
-  {
     "name": "React SPA",
     "tags": ["website", "SPA website", "Typescript", "Vite.js", "React"],
     "hasOwnTsConfig": true,
@@ -1672,31 +1521,5 @@
     "priority": 100,
     "hasCognito": false,
     "description": "WebSocket API built with Socket.io and scaled across multiple containers.\nUses a Redis cache for session synchronization between\n  container instances, with an\n  Application Load Balancer for connection routing.\nRuns in a multi-container workload with\n  automatic scaling.\n"
-  },
-  {
-    "name": "GPU Batch Job (TensorFlow)",
-    "tags": ["Machine learning", "Tensorflow", "Python"],
-    "icon": "tensorflow.svg",
-    "priority": 100,
-    "starterProjectId": "tensorflow-image-classification",
-    "projectType": "python",
-    "usedResources": [
-      { "name": "classifierJob", "type": "batch-job", "containerNames": [] },
-      { "name": "inputBucket", "type": "bucket", "containerNames": [] },
-      { "name": "outputBucket", "type": "bucket", "containerNames": [] }
-    ],
-    "usedResourceTypes": ["batch-job", "bucket"],
-    "isServerSideRenderedWebsite": false,
-    "githubLink": "https://github.com/stacktape/starter-tensorflow-image-classification",
-    "isWebsite": false,
-    "isSpaWebsite": false,
-    "isStaticWebsite": false,
-    "hasPrisma": false,
-    "hasNextJs": false,
-    "hasTypescript": false,
-    "hasReact": false,
-    "isRestApi": false,
-    "hasCognito": false,
-    "description": "GPU-capable batch job for image classification using\n  TensorFlow.\nUpload a .zip of images to the input S3 bucket — the job automatically classifies them using a pre-trained\n  EfficientNet model and saves results to the output bucket.\nUses spot instances for up to 90% cost\n  savings. Perfect as a starting point for any ML batch processing workload.\n"
   }
 ]

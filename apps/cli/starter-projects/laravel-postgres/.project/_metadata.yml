@@ -1,0 +1,9 @@
+name: Laravel with Postgres
+tags:
+  - PHP
+  - Laravel
+  - website
+  - Server side rendered website
+  - Postgres
+icon: laravel.svg
+priority: 1

@@ -178,6 +178,8 @@ export const getStarterProjectMetadata = async ({
     projectType = 'go';
   } else if (metadata.tags.includes('.NET') || metadata.tags.includes('C#')) {
     projectType = 'dotnet';
+  } else if (metadata.tags.includes('PHP')) {
+    projectType = 'php';
   } else if (metadata.tags.includes('Elixir')) {
     projectType = 'elixir';
   } else if (metadata.tags.includes('Rust')) {

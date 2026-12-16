@@ -1,76 +1,104 @@
 import {
-  DynamoDbTable,
+  $Secret,
   HttpApiGateway,
   HttpApiIntegration,
   JsBundleLambdaPackaging,
   LambdaFunction,
-  defineConfig
+  LocalScript,
+  RdsEnginePostgres,
+  RelationalDatabase,
+  defineConfig,
 } from '../../__release-npm';
 
 export default defineConfig(() => {
   const apiGateway = new HttpApiGateway({
     cors: {
-      enabled: true
-    }
+      enabled: true,
+    },
   });
-  const chunks = new DynamoDbTable({
-    primaryKey: {
-      partitionKey: {
-        name: 'documentId',
-        type: 'string'
+  const database = new RelationalDatabase({
+    credentials: {
+      masterUserPassword: $Secret('database.password'),
+    },
+    engine: new RdsEnginePostgres({
+      version: '18',
+      primaryInstance: {
+        instanceSize: 'db.t4g.micro',
       },
-      sortKey: {
-        name: 'chunkId',
-        type: 'string'
-      }
-    }
+    }),
   });
   const ingest = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/ingest.ts'
+      entryfilePath: './src/ingest.ts',
     }),
     memory: 1024,
-    timeout: 120,
-    connectTo: [chunks],
+    timeout: 30,
+    connectTo: [database],
     iamRoleStatements: [
       {
         Resource: ['*'],
         Effect: 'Allow',
-        Action: ['bedrock:InvokeModel']
-      }
+        Action: ['bedrock:InvokeModel'],
+      },
     ],
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'apiGateway',
-        path: '/ingest',
-        method: 'POST'
-      })
-    ]
+        httpApiGatewayName: apiGateway,
+        path: '/documents',
+        method: 'POST',
+        payloadFormat: '2.0',
+      }),
+    ],
   });
   const ask = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/ask.ts'
+      entryfilePath: './src/ask.ts',
     }),
     memory: 1024,
-    timeout: 60,
-    connectTo: [chunks],
+    timeout: 30,
+    connectTo: [database],
+    environment: {
+      // The stronger `global.anthropic.claude-opus-5-5` has to be enabled in your AWS account first.
+      AI_MODEL: 'global.amazon.nova-2-lite-v1:0',
+    },
     iamRoleStatements: [
       {
         Resource: ['*'],
         Effect: 'Allow',
-        Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']
-      }
+        Action: ['bedrock:InvokeModel'],
+      },
     ],
     events: [
       new HttpApiIntegration({
-        httpApiGatewayName: 'apiGateway',
+        httpApiGatewayName: apiGateway,
         path: '/ask',
-        method: 'POST'
-      })
-    ]
+        method: 'POST',
+        payloadFormat: '2.0',
+      }),
+    ],
+  });
+
+  const setUpDatabase = new LocalScript({
+    executeCommand: 'node scripts/set-up-database.mjs',
+    connectTo: [database],
   });
 
   return {
-    resources: { apiGateway, chunks, ingest, ask }
+    resources: {
+      apiGateway,
+      database,
+      ingest,
+      ask,
+    },
+    scripts: {
+      setUpDatabase,
+    },
+    hooks: {
+      afterDeploy: [
+        {
+          scriptName: 'setUpDatabase',
+        },
+      ],
+    },
   };
 });

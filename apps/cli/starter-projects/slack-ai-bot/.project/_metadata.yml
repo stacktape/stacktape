@@ -1,0 +1,8 @@
+name: Slack AI Bot
+tags:
+  - Typescript
+  - AI
+  - Slack
+  - Lambda
+icon: typescript.svg
+priority: 0

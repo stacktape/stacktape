@@ -364,6 +364,7 @@ export const lanes: readonly Lane[] = [
     tier: 'change',
     tests: [
       'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'apps/cli/starter-projects/angular-spa/src/app/home-page.spec.ts',
       'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'
     ],
     requires: ['network'],
@@ -4956,7 +4957,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/template-preview/compile.spec.ts',
       'apps/cli/scripts/starter-projects/starters-mdx.spec.ts',
       'apps/cli/scripts/starter-projects/utils.spec.ts',
-      'apps/cli/scripts/qualification/run-starter-packaging.ts'
+      'apps/cli/scripts/qualification/run-starter-packaging.ts',
+      'apps/cli/starter-projects/angular-spa/src/app/home-page.spec.ts'
     ],
     lanes: [
       'tanstack-starter-materialization',
@@ -4969,7 +4971,8 @@ export const slices: readonly Slice[] = [
       'init-corpus-2',
       'init-corpus-3',
       'cli-test-real-aws-init-canary',
-      'cli-test-starter-projects'
+      'cli-test-starter-projects',
+      'starter-own-tests'
     ],
     contributors: ['S04', 'S05']
   },
