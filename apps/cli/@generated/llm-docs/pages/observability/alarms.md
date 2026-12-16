@@ -210,7 +210,7 @@ export default defineConfig(() => {
 
 ### Multiple alarms with notifications
 
-Adds an error-rate alarm with an inline Slack target and a P95 duration alarm:
+Adds an error-rate alarm that posts to a channel of your [connected Slack workspace](/observability/alert-channels#slack-stacktape-app) and a P95 duration alarm:
 
 
 Example (TypeScript):
@@ -222,8 +222,7 @@ import {
   JsBundleLambdaPackaging,
   LambdaErrorRateTrigger,
   LambdaDurationTrigger,
-  SlackIntegration,
-  $Secret
+  SlackAppIntegration
 } from 'stacktape';
 
 export default defineConfig(() => {
@@ -241,10 +240,7 @@ export default defineConfig(() => {
           breachedPeriods: 2
         },
         notificationChannels: [
-          new SlackIntegration({
-            conversationId: 'C01234ABCDE',
-            accessToken: $Secret('slack-bot-token')
-          })
+          new SlackAppIntegration({ channel: '#alerts' })
         ]
       },
       {
