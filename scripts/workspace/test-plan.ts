@@ -41,6 +41,7 @@ const databaseSuites: [flag: string, feature: RegExp, files?: string[], publicFe
       'error-contract-database.test.ts',
       'v3-cli-database.test.ts',
       'stage-deletion-database.test.ts',
+      'hash-legacy-api-keys-database.test.ts',
       'console-tenancy-database.test.ts',
       'console-member-scope-database.test.ts',
       'console-aws-connection-database.test.ts',
