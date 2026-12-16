@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 import { unified } from '@astrojs/markdown-remark';
 import mdx from '@astrojs/mdx';
 import react from '@astrojs/react';
@@ -36,6 +38,31 @@ const posthogSourceMapPlugin = posthogSourceMapsEnabled
       }
     })
   : null;
+
+/**
+ * The infographics draw the Console's resource icons, which come from `aws-react-icons`. Its ESM index imports files
+ * without extensions, which Node cannot load, so the development server takes the package's CommonJS index instead. Vite
+ * could pre-bundle the package, but then Astro 7.5 loads its own modules twice and every page fails.
+ */
+const awsIconsInDevelopment = () => {
+  const name = 'aws-react-icons';
+  const from = new URL('../../packages/ui-react/package.json', import.meta.url).href;
+  return {
+    name: 'stacktape:aws-icons-in-development',
+    apply: 'serve',
+    enforce: 'pre',
+    resolveId(id) {
+      if (id === name && this.environment.name !== 'client') return `\0${name}`;
+    },
+    load(id) {
+      if (id !== `\0${name}`) return;
+      const names = Object.keys(createRequire(from)(name));
+      return `import { createRequire } from 'node:module';
+const icons = createRequire(${JSON.stringify(from)})(${JSON.stringify(name)});
+export const { ${names.join(', ')} } = icons;`;
+    }
+  };
+};
 
 export default defineConfig({
   site: SITE_URL,
@@ -88,14 +115,15 @@ export default defineConfig({
     })
   ],
   vite: {
-    plugins: [apiReferenceDataPlugin(), tailwindcss(), ...(posthogSourceMapPlugin ? [posthogSourceMapPlugin] : [])],
+    plugins: [
+      apiReferenceDataPlugin(),
+      awsIconsInDevelopment(),
+      tailwindcss(),
+      ...(posthogSourceMapPlugin ? [posthogSourceMapPlugin] : [])
+    ],
     ssr: {
-      // The infographics draw the Console's resource icons, which come from `aws-react-icons`. Its ESM index imports
-      // files without extensions, which Node cannot load from an external package: Vite bundles it, pre-bundled
-      // through `@stacktape/ui-react` because pnpm links it only there. The website does the same. Loaded by Node,
-      // `morphicons/react` (the copy icon) would bring that package's own React, a second copy.
-      noExternal: ['aws-react-icons', 'morphicons'],
-      optimizeDeps: { include: ['@stacktape/ui-react > aws-react-icons'] }
+      // Loaded by Node, `morphicons/react` (the copy icon) would bring that package's own React, a second copy.
+      noExternal: ['aws-react-icons', 'morphicons']
     },
     resolve: {
       // Force a single React copy. Without this, a mid-session dep re-optimization can momentarily
