@@ -146,9 +146,9 @@
 @layer components {
   /* ── Pressed buttons ──────────────────────────────────────────────────────────────────────────
    * The loading dots run under the label instead of before it, so pressing a button changes neither its width nor the
-   * place of anything beside it. */
+   * place of anything beside it. A button as wide as its column has the room, so there they stand before the label. */
 
-  .stp-ui-button[aria-busy='true'] .stp-ui-button__spinner {
+  .stp-ui-button[aria-busy='true']:not(.w-deploy-button, .w-account-modal *) .stp-ui-button__spinner {
     --stp-ui-spinner-dot-size: 3px;
     position: absolute;
     top: 100%;

@@ -5,8 +5,73 @@ import type { SignInRequest, WizardSignIn } from '../session';
 import { signInAddressOf } from '../sign-in';
 import { closeSignInWindow, forgetBlockedWindow, reopenSignInWindow, useSignInWindow } from '../sign-in-window';
 
+type WindowSignIn = Extract<WizardSignIn, { step: 'window' }>;
+
 /** How the person would name where the window goes. */
-export const PROVIDER_LABEL = { google: 'Google', github: 'GitHub', console: 'the Console' } as const;
+export const PROVIDER_LABEL = {
+  google: 'Google',
+  github: 'GitHub',
+  console: 'the Console'
+} as const;
+
+/** Closes the window and tells the CLI the person changed their mind. */
+const useCancel = (onSignIn: (request: SignInRequest) => Promise<unknown>) => {
+  const [isCancelling, setIsCancelling] = useState(false);
+  const cancel = async () => {
+    setIsCancelling(true);
+    closeSignInWindow();
+    await onSignIn({ route: 'cancel' }).catch(() => {});
+    setIsCancelling(false);
+  };
+  return { isCancelling, cancel };
+};
+
+/**
+ * The same while the form stays on the screen (the account modal): the button that opened the window says what it waits
+ * for, and this one line beside it has the two ways out.
+ */
+export function WindowLine({
+  signIn,
+  onSignIn
+}: {
+  signIn: WindowSignIn;
+  onSignIn: (request: SignInRequest) => Promise<unknown>;
+}) {
+  const isBlocked = useSignInWindow() === 'blocked';
+  const { isCancelling, cancel } = useCancel(onSignIn);
+  const line = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    line.current?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true });
+  }, []);
+  const address = signInAddressOf(signIn);
+  return (
+    <div className="w-window-line" ref={line}>
+      <output>
+        {isBlocked ? (
+          'Your browser blocked the window.'
+        ) : (
+          <>
+            <span className="sr-only">{`Waiting for ${PROVIDER_LABEL[signIn.provider]}.`}</span>
+            {"Can't see the window?"}
+          </>
+        )}
+      </output>
+      {address !== undefined &&
+        (isBlocked ? (
+          <a className="w-link" href={address} onClick={forgetBlockedWindow} rel="noreferrer" target="_blank">
+            Open sign-in
+          </a>
+        ) : (
+          <button className="w-link" onClick={() => reopenSignInWindow(address)} type="button">
+            Open it again
+          </button>
+        ))}
+      <button className="w-link" disabled={isCancelling} onClick={() => void cancel()} type="button">
+        Cancel
+      </button>
+    </div>
+  );
+}
 
 /**
  * While a person signs in in the small window. It needs nothing from them here: the window comes back on its own. The
@@ -17,13 +82,13 @@ export function WindowStep({
   hasFocus = true,
   onSignIn
 }: {
-  signIn: Extract<WizardSignIn, { step: 'window' }>;
+  signIn: WindowSignIn;
   /** Takes the cursor as it appears. */
   hasFocus?: boolean;
   onSignIn: (request: SignInRequest) => Promise<unknown>;
 }) {
   const status = useSignInWindow();
-  const [isCancelling, setIsCancelling] = useState(false);
+  const { isCancelling, cancel } = useCancel(onSignIn);
   const first = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (hasFocus) first.current?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true });
@@ -33,12 +98,6 @@ export function WindowStep({
   const address = signInAddressOf(signIn);
   const isBlocked = status === 'blocked';
   const isClosed = status === 'closed';
-  const cancel = async () => {
-    setIsCancelling(true);
-    closeSignInWindow();
-    await onSignIn({ route: 'cancel' }).catch(() => {});
-    setIsCancelling(false);
-  };
 
   return (
     <div className="w-window-step">

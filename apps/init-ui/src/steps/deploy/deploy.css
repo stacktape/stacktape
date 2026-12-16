@@ -1037,7 +1037,7 @@
     white-space: normal;
   }
 
-  /* Wide enough for "Saving secrets…" and its dots, so the button stays where it is while it works. */
+  /* Wide enough for "Saving secrets" and its dots, so the button stays where it is while it works. */
   .w-bar.is-deploy .w-deploy-button {
     min-width: 184px;
   }

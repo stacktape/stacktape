@@ -62,6 +62,24 @@ const open = (address: string) => {
   watch();
 };
 
+/**
+ * What the window shows until the CLI has the address: the wizard's background, font and waiting dots, so it reads as a
+ * part of the setup and not as an empty window.
+ */
+const showOpening = ({ document: page }: Window, destination: string) => {
+  page.title = 'Stacktape';
+  const style = page.createElement('style');
+  style.textContent = `:root{color-scheme:dark}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;gap:12px;background:#141919;color:#d2d8d8;font:500 15px/24px Montserrat,Inter,system-ui,sans-serif}
+i{width:5px;height:5px;margin-right:-7px;border-radius:50%;background:currentColor;animation:wait 750ms ease-in-out infinite both}
+i:nth-of-type(2){animation-delay:120ms}i:nth-of-type(3){animation-delay:240ms;margin-right:0}
+@keyframes wait{0%,80%,100%{opacity:.35;transform:scale(.75)}40%{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){i{animation:none;opacity:.7}}`;
+  page.head.replaceChildren(style);
+  const dots = [1, 2, 3].map(() => page.createElement('i'));
+  page.body.replaceChildren(...dots, `Opening ${destination}`);
+};
+
 /** Closes the window, when there is one this page may close, and forgets it. */
 export const closeSignInWindow = () => {
   clearInterval(checks);
@@ -80,12 +98,7 @@ export const signInThroughWindow = async (
 ): Promise<void> => {
   open('');
   try {
-    if (opened !== null) {
-      opened.document.title = 'Stacktape';
-      opened.document.body.style.cssText =
-        'margin:0;display:grid;min-height:100vh;place-items:center;background:#141919;color:#d2d8d8;font:15px/1.5 system-ui,sans-serif';
-      opened.document.body.textContent = `Opening ${destination}…`;
-    }
+    if (opened !== null) showOpening(opened, destination);
   } catch {
     // The window of an earlier attempt, which is on another site already. It goes on to the new address.
   }

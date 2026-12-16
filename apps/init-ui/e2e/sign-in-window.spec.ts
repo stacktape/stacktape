@@ -69,9 +69,11 @@ test('Google signs in through a window that closes itself, and the deploy starts
   const popup = await openWindow(page, 'Continue with Google');
   await expect(popup.getByText('The real window shows Google here.')).toBeVisible();
   await expect(modal(page).getByRole('status')).toContainText('Waiting for Google');
-  // Nothing moved, and the form under the waiting state is out of reach.
+  await expect(button(page, 'Waiting for Google')).toBeDisabled();
+  // Nothing moved, and the form is in view but out of reach.
   expect(await skip.boundingBox()).toEqual(before);
-  await expect(email(page)).toBeHidden();
+  await expect(email(page)).toBeVisible();
+  await expect(modal(page).locator('[inert]')).toContainText('Password');
 
   const closed = popup.waitForEvent('close');
   await finish(popup, 'Signed in, one organization');
@@ -129,7 +131,7 @@ test('a blocked window is opened with a link instead', async ({ page, startWizar
     window.open = () => null;
   });
   await button(page, 'Continue with Google').click();
-  await expect(modal(page).getByRole('status')).toHaveText('Your browser blocked the sign-in window');
+  await expect(modal(page).getByRole('status')).toHaveText('Your browser blocked the window.');
   const opened = page.context().waitForEvent('page');
   await modal(page).getByRole('link', { name: 'Open sign-in' }).click();
   await finish(await opened, 'Signed in, one organization');
@@ -179,7 +181,9 @@ test('signing in that moves the deploy to a connected AWS account starts nothing
 }) => {
   await openModal(page, await startWizard({ ...SIGNED_OUT, connectedAccounts: ['acme-production'] }));
   await finish(await openWindow(page, 'Continue with Google'), 'Signed in, one organization');
-  await expect(page.locator('#deploy-aws')).toContainText('Connected to Acme in Stacktape', { timeout: 15_000 });
+  await expect(page.locator('#deploy-aws')).toContainText('Connected to Acme in Stacktape', {
+    timeout: 15_000
+  });
   const said = page.getByText('Nothing is deployed yet: signing in changed the AWS account to acme-production.');
   await expect(said.filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
   await expect(modal(page)).toHaveCount(0);
@@ -194,7 +198,9 @@ test('signing in to an organization with several connected AWS accounts asks whi
 }) => {
   await openModal(page, await startWizard({ ...SIGNED_OUT, connectedAccounts: ['acme-production', 'acme-staging'] }));
   await finish(await openWindow(page, 'Continue with Google'), 'Signed in, one organization');
-  await expect(page.getByRole('button', { name: 'choose an AWS account' }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'choose an AWS account' }).first()).toBeVisible({
+    timeout: 15_000
+  });
   await expect(modal(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
 });

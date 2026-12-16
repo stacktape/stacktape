@@ -1017,7 +1017,7 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
     reach: async () => {
       const release = await holdRequest(page, 'secret');
       await pressDeploy(page);
-      await page.getByRole('button', { name: 'Saving secrets…' }).filter({ visible: true }).waitFor();
+      await page.getByRole('button', { name: 'Saving secrets' }).filter({ visible: true }).waitFor();
       await page
         .getByRole('navigation', { name: 'Wizard steps' })
         .getByRole('button', { name: /Review/ })

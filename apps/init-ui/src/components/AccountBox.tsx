@@ -19,7 +19,7 @@ import { useMediaQuery } from '../workspace/use-media-query';
 import { Field } from './Field';
 import { InfoTip } from './InfoTip';
 import { CLI_UNREACHABLE, SignInPanel } from './SignInPanel';
-import { PROVIDER_LABEL, WindowStep } from './WindowStep';
+import { PROVIDER_LABEL, WindowLine, WindowStep } from './WindowStep';
 import './account-box.css';
 
 export type AccountActions = {
@@ -177,6 +177,14 @@ function SignedInLine({ account }: { account: NonNullable<WizardState['stacktape
 /** One row of fields, one field at a time where there is no room for that, or the fields under each other in the modal. */
 type FormLayout = 'row' | 'steps' | 'modal';
 
+/**
+ * In the modal, what goes on once the person has done their part, said by the main button. The step they finished stays
+ * on the screen under it, dimmed, until the deploy's own screen takes over.
+ */
+export type ModalProgress = 'signing-in' | 'starting' | undefined;
+
+const PROGRESS_LABEL = { 'signing-in': 'Signing in', starting: 'Starting deploy' } as const;
+
 type Send = (label: string, request: SignInRequest) => Promise<WizardSignIn | undefined>;
 
 /**
@@ -192,6 +200,7 @@ export function SignInSteps({
   switchLink,
   actionSlot = null,
   stage = '',
+  progress,
   isLocked,
   isRechecking,
   onSignIn,
@@ -205,6 +214,8 @@ export function SignInSteps({
   switchLink?: ReactNode;
   /** In the modal: the stage its buttons deploy to. */
   stage?: string;
+  /** In the modal: the step in `signIn` is done and this is what follows. */
+  progress?: ModalProgress;
   /** In the modal: where the step's main button goes, under the cards. Null: nowhere, the step is not chosen. */
   actionSlot?: HTMLElement | null;
   isLocked: boolean;
@@ -237,10 +248,15 @@ export function SignInSteps({
     }
   };
 
-  const isAway = (signIn?.step === 'window' && windowStatus !== 'closed') || (step === 'finishing' && cameFromWindow);
+  const isModal = layout === 'modal';
+  const isAway =
+    progress === undefined &&
+    ((signIn?.step === 'window' && windowStatus !== 'closed') || (step === 'finishing' && cameFromWindow));
+  /** The step is done: out of reach, with its place kept. */
+  const done = progress === undefined ? {} : ({ 'data-done': true, inert: true } as const);
   if (signIn?.step === 'signed-out' || signIn?.step === 'window' || isAway) {
     return (
-      <div className="w-account-stack">
+      <div className="w-account-stack" {...done}>
         <EmailForm
           actionSlot={actionSlot}
           email={email}
@@ -254,12 +270,15 @@ export function SignInSteps({
           }
           pending={pending}
           problem={requestFailure}
+          progress={progress}
           refused={signIn?.step === 'signed-out' ? signIn.error : undefined}
           send={send}
           stage={stage}
           switchLink={switchLink}
+          windowLine={isAway && signIn?.step === 'window' && <WindowLine onSignIn={onSignIn} signIn={signIn} />}
+          windowOf={isAway && signIn?.step === 'window' && windowStatus !== 'blocked' ? signIn.provider : undefined}
         />
-        {isAway && (
+        {isAway && !isModal && (
           <div className="w-account-away">
             {signIn?.step === 'window' ? <WindowStep onSignIn={onSignIn} signIn={signIn} /> : <SigningIn />}
           </div>
@@ -268,49 +287,50 @@ export function SignInSteps({
     );
   }
   if (signIn?.step === 'confirm-code') {
-    return (
+    const form = (
       <CodeForm
         actionSlot={actionSlot}
         // The modal shows the code step in place of the form, as a new step that takes the cursor.
-        isFocused={hasActed.current || layout === 'modal'}
+        isFocused={hasActed.current || isModal}
         isLocked={isLocked}
         layout={layout}
         pending={pending}
         problem={requestFailure}
+        progress={progress}
         send={send}
         signIn={signIn}
         stage={stage}
       />
     );
-  }
-  if (signIn?.step === 'finishing') {
-    return (
-      <>
-        <SigningIn />
-        {/* The deploy starts by itself once the sign-in is done. */}
-        {layout === 'modal' &&
-          actionSlot !== null &&
-          createPortal(
-            <Button disabled isLoading variant="primary">
-              {deployLabel(hasAccount, stage)}
-            </Button>,
-            actionSlot
-          )}
-      </>
+    return isModal ? (
+      <div className="w-account-stack" {...done}>
+        {form}
+      </div>
+    ) : (
+      form
     );
   }
+  if (signIn?.step === 'finishing') return <SigningIn />;
   return (
-    <div className="w-account-step">
+    <div className="w-account-step" {...done}>
       <SignInPanel
         connectsAws={false}
         hasFocus={hasActed.current}
         isFramed={false}
         isRechecking={isRechecking}
-        isTitled={layout !== 'modal'}
+        isTitled={!isModal}
         onRecheck={onRecheck}
         onSignIn={onSignIn}
         signIn={signIn}
       />
+      {progress !== undefined &&
+        actionSlot !== null &&
+        createPortal(
+          <Button isLoading variant="primary">
+            {PROGRESS_LABEL[progress]}
+          </Button>,
+          actionSlot
+        )}
     </div>
   );
 }
@@ -370,6 +390,9 @@ function EmailForm({
   refused,
   problem,
   pending,
+  progress,
+  windowOf,
+  windowLine,
   isLocked,
   onEmail,
   onWindow,
@@ -387,6 +410,11 @@ function EmailForm({
   refused: { code: string; message: string } | undefined;
   problem: string | undefined;
   pending: string | undefined;
+  progress: ModalProgress;
+  /** In the modal, the form stays in view while the person is in the window: whose window it is, for its button. */
+  windowOf: SignInProvider | undefined;
+  /** In the modal: the ways out of the window. */
+  windowLine: ReactNode;
   isLocked: boolean;
   onEmail: (email: string) => void;
   /** Signs in in the small window, started from this click. */
@@ -468,7 +496,11 @@ function EmailForm({
       askFor('password');
       return;
     }
-    const next = await send('submit', { route: hasAccount ? 'sign-in' : 'sign-up', email: typed, password });
+    const next = await send('submit', {
+      route: hasAccount ? 'sign-in' : 'sign-up',
+      email: typed,
+      password
+    });
     setWasEdited(false);
     if (next?.step === 'signed-out' && next.error?.code === 'email-refused') askFor('email');
   };
@@ -540,66 +572,68 @@ function EmailForm({
 
   if (layout === 'modal') {
     const isWindowProblem = refusal !== undefined && WINDOW_PROBLEMS.has(refusal.code);
+    const opening = windowOf ?? pending;
+    /** The rest of the form while the person is in the window: in view, out of reach. */
+    const rest = isAway ? ({ 'data-done': true, inert: true } as const) : {};
     return (
-      <form
-        {...away}
-        className="w-account-step is-modal"
-        id={formId}
-        noValidate
-        onSubmit={(event) => void submit(event)}
-      >
+      <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
         <div className="w-account-providers">
           {PROVIDERS.map(([provider, name, Icon]) => (
             <Button
-              disabled={isLocked || (isBusy && pending !== provider)}
+              disabled={isLocked || isAway || isBusy}
               icon={<Icon aria-hidden size={18} />}
-              isLoading={pending === provider}
+              isLoading={opening === provider}
               key={provider}
               onClick={() => void goToWindow(provider)}
               variant="secondary"
             >
-              {`Continue with ${name}`}
+              {opening === provider ? `Waiting for ${name}` : `Continue with ${name}`}
             </Button>
           ))}
         </div>
         {isWindowProblem && alertOf(otherProblem)}
-        <div className="w-account-divider">or</div>
-        <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
-        <Field
-          label="Password"
-          {...passwordProps}
-          {...(passwordProblem === undefined && !hasAccount
-            ? { message: `At least ${MIN_PASSWORD_LENGTH} characters` }
-            : messageOf(passwordProblem))}
-        />
-        {alertOf(problem ?? (isWindowProblem ? undefined : otherProblem))}
-        {continueInConsole}
-        <div className="w-account-ways">
-          {switchLink}
-          {hasAccount && !continueInConsole && (
-            <button
-              className="w-link w-small"
-              disabled={isLocked || isBusy}
-              onClick={() => void goToWindow('console')}
-              type="button"
-            >
-              Use SSO or a passkey
-            </button>
-          )}
+        {windowLine || <div className="w-account-divider">or</div>}
+        <div className="w-account-rest" {...rest}>
+          <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
+          <Field
+            label="Password"
+            {...passwordProps}
+            {...(passwordProblem === undefined && !hasAccount
+              ? { message: `At least ${MIN_PASSWORD_LENGTH} characters` }
+              : messageOf(passwordProblem))}
+          />
+          {alertOf(problem ?? (isWindowProblem ? undefined : otherProblem))}
+          {continueInConsole}
+          <div className="w-account-ways">
+            {switchLink}
+            {hasAccount && !continueInConsole && (
+              <button
+                className="w-link w-small"
+                disabled={isLocked || isBusy}
+                onClick={() => void goToWindow('console')}
+                type="button"
+              >
+                Use SSO or a passkey
+              </button>
+            )}
+          </div>
+          {!hasAccount && <Terms isShort />}
         </div>
-        {!hasAccount && <Terms lead="By creating an account, you agree to the" />}
         {actionSlot !== null &&
           createPortal(
             <Button
-              {...away}
               className="w-account-submit"
-              disabled={isLocked || (isBusy && pending !== 'submit')}
+              disabled={isLocked || isAway || (isBusy && pending !== 'submit')}
               form={formId}
-              isLoading={pending === 'submit'}
+              isLoading={progress !== undefined || pending === 'submit' || opening === 'console'}
               type="submit"
               variant="primary"
             >
-              {deployLabel(hasAccount, stage)}
+              {progress !== undefined
+                ? PROGRESS_LABEL[progress]
+                : opening === 'console'
+                  ? 'Waiting for the Console'
+                  : deployLabel(hasAccount, stage)}
             </Button>,
             actionSlot
           )}
@@ -663,12 +697,12 @@ function EmailForm({
   );
 }
 
-function Terms({ lead = 'By continuing, you agree to the' }: { lead?: string }) {
+function Terms({ isShort = false }: { /** One line in the modal's narrow column. */ isShort?: boolean }) {
   return (
     <p className="w-account-terms">
-      {lead}{' '}
+      {isShort ? 'By signing up, you agree to the' : 'By continuing, you agree to the'}{' '}
       <a className="w-link" href="https://stacktape.com/terms-of-use/" rel="noreferrer" target="_blank">
-        Terms of use
+        {isShort ? 'Terms' : 'Terms of use'}
       </a>{' '}
       and{' '}
       <a className="w-link" href="https://stacktape.com/privacy-policy/" rel="noreferrer" target="_blank">
@@ -689,6 +723,7 @@ function CodeForm({
   stage,
   problem,
   pending,
+  progress,
   isLocked,
   isFocused,
   send
@@ -699,6 +734,7 @@ function CodeForm({
   stage: string;
   problem: string | undefined;
   pending: string | undefined;
+  progress: ModalProgress;
   isLocked: boolean;
   /** The cursor goes to the field as it appears. */
   isFocused: boolean;
@@ -761,11 +797,11 @@ function CodeForm({
     <Button
       disabled={isLocked || (isBusy && pending !== 'code')}
       form={formId}
-      isLoading={pending === 'code'}
+      isLoading={progress !== undefined || pending === 'code'}
       type="submit"
       variant={isModal ? 'primary' : 'secondary'}
     >
-      {isModal ? `Confirm and deploy to ${stage}` : 'Confirm'}
+      {progress !== undefined ? PROGRESS_LABEL[progress] : isModal ? `Confirm and deploy to ${stage}` : 'Confirm'}
     </Button>
   );
   const problemLine = (

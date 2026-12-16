@@ -252,7 +252,10 @@ export function DeployStep({
       const read = await onLoadEnvironment().catch(() => ({ file: undefined }));
       if (!current) return;
       if (read.file !== undefined) {
-        setEnvironment({ file: read.file, values: new Map(read.values.map((entry) => [entry.name, entry.value])) });
+        setEnvironment({
+          file: read.file,
+          values: new Map(read.values.map((entry) => [entry.name, entry.value]))
+        });
       }
       setEnvironmentRead(true);
     })();
@@ -602,9 +605,20 @@ export function DeployStep({
       setChoosing(true);
     } else void press();
   };
-  const deployFromChoice = (withoutAccount: boolean) => {
+  /** Signed in from the modal, which stays open until the deploy it started has its own screen, or did not start. */
+  const [isModalFollowing, setModalFollowing] = useState(false);
+  useEffect(() => {
+    if (!isModalFollowing || isWorking) return;
+    setModalFollowing(false);
     setChoosing(false);
-    if (!withoutAccount) return setResumesFor(askedFrom);
+  }, [isModalFollowing, isWorking]);
+  const deployFromChoice = (withoutAccount: boolean) => {
+    if (!withoutAccount) {
+      setModalFollowing(true);
+      setResumesFor(askedFrom);
+      return;
+    }
+    setChoosing(false);
     kept.deploysWithoutAccount = true;
     void press();
   };
@@ -642,9 +656,9 @@ export function DeployStep({
       variant={isReady || isWorking ? 'primary' : 'secondary'}
     >
       {phase === 'saving'
-        ? 'Saving secrets…'
+        ? 'Saving secrets'
         : isWorking
-          ? 'Starting deploy…'
+          ? 'Starting deploy'
           : stage === ''
             ? 'Deploy'
             : `${verb} ${stage}`}
@@ -793,7 +807,11 @@ export function DeployStep({
       state={state}
       {...(offersConnection
         ? {
-            connection: { isOn: connectsAwsAccount, isLocked: isFormLocked, onToggle: toggleConnection }
+            connection: {
+              isOn: connectsAwsAccount,
+              isLocked: isFormLocked,
+              onToggle: toggleConnection
+            }
           }
         : {})}
       {...(inSide ? { action: deployButton('w-summary-button'), footnote: note } : {})}

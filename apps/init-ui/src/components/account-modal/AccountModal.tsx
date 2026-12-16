@@ -3,8 +3,8 @@ import { Dialog } from '@stacktape/ui-react/dialog';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useState } from 'react';
 import { GoQuestion } from 'react-icons/go';
-import type { WizardState } from '../../session';
-import { markOfferShown, SignInSteps, type AccountActions } from '../AccountBox';
+import type { WizardSignIn, WizardState } from '../../session';
+import { markOfferShown, SignInSteps, type AccountActions, type ModalProgress } from '../AccountBox';
 import '../account-box.css';
 import { groupedAccount } from '../TargetFacts';
 import './account-modal.css';
@@ -36,7 +36,8 @@ const connectTip = (accountId: string) =>
  * What a person who is not signed in to Stacktape sees when they press the Deploy step's button: the offer of an
  * optional account. Two columns: on the left what the account gives, as a table beside the way without one; on the
  * right the title, the sign-up (or sign-in) form, its main button and a quiet way to deploy without an account. The
- * table stays on every step, so the modal does not jump. Whichever way the sign-in finishes, it deploys. Closing it
+ * table stays on every step, so the modal does not jump. Whichever way the sign-in finishes, it deploys, and the modal
+ * stays with the step as it was, its main button saying what goes on, until the deploy's screen takes over. Closing it
  * starts nothing.
  */
 export function AccountModal(props: AccountModalProps) {
@@ -59,9 +60,15 @@ export function AccountModal(props: AccountModalProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the sign-in completes.
   }, [isOpen, isSignedIn]);
 
-  const step = state.signIn?.step;
+  /** The last step that asked something of the person: it stays on the screen while what it started finishes. */
+  const [lastStep, setLastStep] = useState<WizardSignIn>({ step: 'signed-out' });
+  const current = state.signIn;
+  const progress: ModalProgress = isSignedIn ? 'starting' : current?.step === 'finishing' ? 'signing-in' : undefined;
+  if (current !== undefined && progress === undefined && current !== lastStep) setLastStep(current);
+  const isStill = isLocked || progress !== undefined;
+  const { step } = lastStep;
   // The form is there under the window step too, so its link keeps its place.
-  const isAtForm = step === 'signed-out' || step === 'window' || step === 'finishing';
+  const isAtForm = step === 'signed-out' || step === 'window';
   const isAtCode = step === 'confirm-code';
   const title = isAtCode
     ? 'Confirm your email'
@@ -92,7 +99,8 @@ export function AccountModal(props: AccountModalProps) {
           layout="modal"
           onRecheck={onRecheck}
           onSignIn={onSignIn}
-          signIn={state.signIn}
+          progress={progress}
+          signIn={lastStep}
           stage={stage}
           switchLink={
             isAtForm && (
@@ -111,19 +119,19 @@ export function AccountModal(props: AccountModalProps) {
                 <GoQuestion aria-hidden size={14} />
               </button>
             </Tooltip>
-            <button className="w-link" disabled={isLocked} onClick={connection.onToggle} type="button">
+            <button className="w-link" disabled={isStill} onClick={connection.onToggle} type="button">
               {connection.isOn ? "Don't connect" : 'Connect'}
             </button>
           </p>
           {isAtCode ? (
-            <Button disabled={isLocked} onClick={() => onDeploy(true)} variant="secondary">
+            <Button disabled={isStill} onClick={() => onDeploy(true)} variant="secondary">
               {`Deploy to ${stage} and enter the code later`}
             </Button>
           ) : (
             // Deploys without an account, one click away and quieter than the main button; what it means is in its
             // help mark.
             <span className="w-modal-skip">
-              <button className="w-link" disabled={isLocked} onClick={() => onDeploy(true)} type="button">
+              <button className="w-link" disabled={isStill} onClick={() => onDeploy(true)} type="button">
                 Deploy without an account
               </button>
               <Tooltip content={SKIP_TIP} maxWidth={320} placement="top">

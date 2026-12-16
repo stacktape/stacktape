@@ -309,7 +309,10 @@
     font-weight: 600;
   }
 
-  .w-account-step.is-modal {
+  .w-account-step.is-modal,
+  .w-account-rest {
+    display: flex;
+    flex-direction: column;
     gap: 14px;
   }
 
@@ -323,12 +326,42 @@
     align-self: flex-start;
   }
 
+  /* What the person is done with, or cannot use while the sign-in window is open: in view, out of reach. */
+  .w-account [data-done] {
+    opacity: 0.45;
+  }
+
+  .w-account-modal :is(.w-account-stack, .w-account-step, .w-account-rest) {
+    transition: opacity var(--stp-motion-fast, 120ms) ease-out;
+  }
+
+  /* The one button that says what goes on reads at full strength. */
+  .w-account-modal .stp-ui-button[aria-busy='true'] {
+    opacity: 1;
+  }
+
+  /* In the divider's place and of its height, so the form does not move when the window opens. */
+  .w-window-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 12px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-window-line .w-link {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
   .w-account-step.is-modal .stp-ui-text-field__control[inputmode='numeric'] {
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.2em;
   }
 
-  .w-account-step.is-modal > .w-account-terms {
+  .w-account-rest > .w-account-terms {
     margin-top: -4px;
   }
 
@@ -345,7 +378,7 @@
     gap: 12px;
     color: var(--w-subtle);
     font-size: 12px;
-    line-height: 16px;
+    line-height: 20px;
   }
 
   .w-account-divider::before,
