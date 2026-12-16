@@ -6,14 +6,16 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync || echo ''"
   },
   "devDependencies": {
-    "@sveltejs/adapter-node": "^5.2.12",
-    "@sveltejs/kit": "^2.50.2",
-    "svelte": "^5.49.2",
+    "@sveltejs/adapter-node": "^6.0.7",
+    "@sveltejs/kit": "^3.5.2",
+    "svelte": "^5.57.1",
     "svelte-check": "^4.3.6",
-    "typescript": "^5.9.3",
-    "vite": "^8.0.0"
+    "typescript": "^6.0.3",
+    "vite": "^8.0.12",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0"
   }
 }

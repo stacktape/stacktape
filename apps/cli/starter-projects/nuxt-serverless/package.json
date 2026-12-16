@@ -10,5 +10,8 @@
   "devDependencies": {
     "nuxt": "^4.3.0",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
   }
 }
