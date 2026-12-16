@@ -1727,7 +1727,7 @@ test('closing the offer starts nothing and gives the focus back to the Deploy bu
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to dev' })).toBeVisible();
 });
 
-test('in a large window the account modal fits, takes a click and says what Stacktape costs for this app', async ({
+test('in a large window the account modal fits, takes a click and says what Stacktape costs', async ({
   page,
   startWizard
 }) => {
@@ -1748,14 +1748,14 @@ test('in a large window the account modal fits, takes a click and says what Stac
   expect(overflow).toEqual([0, 0]);
 
   const table = box.getByRole('table', { name: 'What you get with a Stacktape account and without one.' });
-  await expect(
-    table.getByRole('row', { name: /^Stacktape fee for this app About \$32 on AWS.*\$0, no card Free, no limit$/ })
-  ).toBeVisible();
   // This app runs in functions and has a database of its own.
-  await expect(table.getByRole('row', { name: /^Why a function failed .* Included Logs in terminal$/ })).toBeVisible();
   await expect(
-    table.getByRole('row', { name: /^Test copy per pull request .*own empty database.* Not included$/ })
+    table.getByRole('row', { name: /^New function errors, one list .* Included Logs in terminal$/ })
   ).toBeVisible();
+  await expect(
+    table.getByRole('row', { name: /^Preview app per pull request Own link and database.* Included Own pipeline$/ })
+  ).toBeVisible();
+  await expect(box.getByText(/^Free while your Stacktape apps cost under \$200 a month on AWS/)).toBeVisible();
 });
 
 test('on a phone the account modal shows five rows over the form until the table is opened', async ({
@@ -1773,6 +1773,7 @@ test('on a phone the account modal shows five rows over the form until the table
   const box = accountModal(page);
   const rows = box.getByRole('table').getByRole('rowheader');
   await expect(rows).toHaveCount(5);
+  await expect(box.getByText(/^Free while your Stacktape apps/)).toBeVisible();
   await expect(box.getByLabel('Email', { exact: true })).toBeInViewport({ ratio: 1 });
   await box.getByRole('button', { name: 'Show 2 more' }).click();
   await expect(rows).toHaveCount(7);

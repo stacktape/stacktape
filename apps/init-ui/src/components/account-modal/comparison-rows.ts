@@ -1,7 +1,5 @@
-import { feeBandFor, FREE_PLAN_MONTHLY_LIMIT_USD, flexibleFeeUsd } from '@stacktape/console-api/billing';
 import { resourcesOf } from '../../config-resources';
 import type { WizardState } from '../../session';
-import { estimateOf, money } from '../../steps/review-costs';
 
 /** A cell: a check mark (`true`), a dash (`false`) or at most three words. */
 export type Cell = boolean | string;
@@ -21,93 +19,79 @@ export type Row = RowText & {
   isStrongest: boolean;
 };
 
-/** The texts are for an app with a container and a database that stays in the Free plan; `variants` for the others. */
+/** The texts are for an app with a container and a database; `variants` for the others. */
 const ROWS: readonly (Row & { variants?: Record<string, RowText> })[] = [
+  {
+    key: 'preview',
+    isStrongest: true,
+    label: 'Preview app per pull request',
+    line: 'Own link and database. Sleeps when idle, deleted on merge.',
+    account: true,
+    without: 'Own pipeline',
+    variants: {
+      plain: {
+        label: 'Preview app per pull request',
+        line: 'Own link in the PR. Sleeps when idle, deleted on merge.',
+        account: true,
+        without: 'Own pipeline'
+      }
+    }
+  },
   {
     key: 'team',
     isStrongest: true,
-    label: 'Teammates deploy without you',
-    line: 'No AWS login needed. You choose who deploys what.',
+    label: 'Your whole team can deploy',
+    line: 'And read logs, no AWS logins. You set access per project.',
     account: true,
     without: 'Own AWS login'
   },
   {
     key: 'crash',
     isStrongest: true,
-    label: 'Why your app crashed',
+    label: 'Why your app or worker crashed',
     line: 'Plain reason, like out of memory, with the logs before it',
     account: true,
     without: 'Logs in terminal',
     variants: {
       functions: {
-        label: 'Why a function failed',
-        line: 'Stack trace, request logs, and the deploy it started with',
+        label: 'New function errors, one list',
+        line: 'Stack trace, logs of that run, the deploy it started with',
         account: true,
         without: 'Logs in terminal'
       }
     }
   },
   {
+    key: 'alert',
+    isStrongest: true,
+    label: 'Slack tells you what broke',
+    line: 'New errors or alarms, and which deploy was live',
+    account: true,
+    without: 'Your own alarms'
+  },
+  {
     key: 'rollback',
     isStrongest: true,
-    label: 'Undo a bad deploy',
-    line: 'See what will change back before you confirm. Data stays.',
-    account: 'One click',
-    without: 'Terminal rollback'
+    label: 'Roll back in browser or Slack',
+    line: 'See who deployed what, and what you undo. Data is kept.',
+    account: true,
+    without: 'In the terminal'
   },
   {
     key: 'costs',
     isStrongest: false,
     label: 'What each part really costs',
-    line: 'Actual AWS charges, updated daily for this app',
+    line: 'Each service and database, daily, next to last month',
     account: true,
     without: 'Monthly estimate'
   },
   {
-    key: 'preview',
+    key: 'push',
     isStrongest: false,
-    label: 'Test copy per pull request',
-    line: 'Gets its own empty database, deleted on merge or close',
+    label: 'Deploys when you merge',
+    line: 'Any branch to any stage. No pipeline file to maintain.',
     account: true,
-    without: false,
-    variants: {
-      plain: {
-        label: 'Test copy per pull request',
-        line: 'Updates on each push, deleted on merge or close',
-        account: true,
-        without: false
-      }
-    }
-  },
-  {
-    key: 'fee',
-    isStrongest: true,
-    label: 'Stacktape fee for this app',
-    line: 'About {monthly} on AWS. Above $200 a month, we add 29% or less.',
-    account: '$0, no card',
-    without: 'Free, no limit',
-    variants: {
-      over: {
-        label: 'Stacktape fee for this app',
-        line: '{rate} of {monthly} AWS cost, only if you upgrade. No card.',
-        account: '{fee}/month',
-        without: 'Free, no limit'
-      },
-      unknown: {
-        label: 'Stacktape fee',
-        line: 'Above $200 a month on AWS, we add 29% or less. No card.',
-        account: 'Free under $200',
-        without: 'Free, no limit'
-      }
-    }
-  },
-  {
-    key: 'access',
-    isStrongest: true,
-    label: 'Access to your AWS account',
-    line: 'The features above need an admin role. Remove it anytime.',
-    account: 'Admin if connected',
-    without: 'None'
+    without: 'Own pipeline file'
   }
 ];
 
@@ -120,25 +104,16 @@ const CONTAINERS = new Set([
 ]);
 const DATABASES = new Set(['relational-database', 'dynamo-db-table', 'mongo-db-atlas-cluster']);
 
-/** The rows for this app: what Stacktape costs for it, and what it runs. */
+/** The rows for this app, worded for what it runs. */
 export const comparisonRows = (state: WizardState): Row[] => {
   const types = Object.values(resourcesOf(state)).map(({ type }) => type);
-  const total = estimateOf(state)?.total;
   const variantOf: Record<string, string | undefined> = {
-    fee: total === undefined ? 'unknown' : total > FREE_PLAN_MONTHLY_LIMIT_USD ? 'over' : undefined,
     crash: types.some((type) => CONTAINERS.has(type)) ? undefined : 'functions',
     preview: types.some((type) => DATABASES.has(type)) ? undefined : 'plain'
   };
-  const fill = <T extends Cell>(text: T) =>
-    (typeof text === 'string' && total !== undefined
-      ? text
-          .replace('{monthly}', money(total))
-          .replace('{fee}', money(Math.round(flexibleFeeUsd(total))))
-          .replace('{rate}', `${feeBandFor(total).percentage}%`)
-      : text) as T;
   return ROWS.map(({ key, isStrongest, variants, ...own }) => {
     const { label, line, account, without } = variants?.[variantOf[key] ?? ''] ?? own;
-    return { key, isStrongest, label: fill(label), line: fill(line), account: fill(account), without: fill(without) };
+    return { key, isStrongest, label, line, account, without };
   });
 };
 
@@ -149,8 +124,9 @@ export const WORDS = {
   /** What a screen reader says for a check mark and a dash, after the column's head. */
   yes: 'Included',
   no: 'Not included',
+  /** What an account costs. */
   closing:
-    'Both deploy the same separate stack. Your other AWS resources stay untouched and never add to the fee.' as string,
+    'Free while your Stacktape apps cost under $200 a month on AWS. No card, no seat fee. Above that, 29% or less: $1,000 on AWS adds $290.',
   /** Over the form: opens the rows left out, and closes them again. */
   showMore: (count: number) => `Show ${count} more`,
   showFewer: 'Show fewer'

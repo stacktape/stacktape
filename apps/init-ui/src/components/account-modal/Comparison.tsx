@@ -30,8 +30,8 @@ function CellContent({ cell }: { cell: Cell }) {
 
 /**
  * What an account adds, as a table beside the way without one. Each row is a label, one quiet line that answers the
- * first question the label raises, and the cell of each way. The rows are this app's: what Stacktape costs for it, and
- * what it runs. Over the form (a phone, a narrow window) only the strongest rows show, without their lines, until the
+ * first question the label raises, and the cell of each way, worded for what this app runs. Under it, what an account
+ * costs. Over the form (a phone, a narrow window) only the strongest rows show, without their lines, until the
  * table is opened, so the form is not below a long table.
  */
 export function Comparison({ state }: { state: WizardState }) {
@@ -71,7 +71,7 @@ export function Comparison({ state }: { state: WizardState }) {
           ))}
         </tbody>
       </table>
-      {!isShort && WORDS.closing !== '' && <p className="w-compare-closing">{WORDS.closing}</p>}
+      <p className="w-compare-closing">{WORDS.closing}</p>
       {isStacked && (
         <button
           aria-controls={id}
