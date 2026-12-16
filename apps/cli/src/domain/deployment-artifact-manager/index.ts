@@ -9,6 +9,14 @@ import {
   STAGE_STATE_BACKUP_S3_KEY,
   STAGE_STATE_S3_KEY
 } from '@helper-lambdas/stage-runtime/contracts';
+import AdmZip from 'adm-zip';
+import {
+  addReplacedChunks,
+  findLayersWithoutRoom,
+  planCarriedLayers,
+  type SharedLayerUser,
+  unzippedBytes
+} from './carried-layer-chunks';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/cloud-map-drain';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -79,7 +87,8 @@ import {
   getTagValue,
   needsLayerRepublish,
   sharedLayerIdentity,
-  sharedLayerNumberOf
+  sharedLayerNumberOf,
+  type SharedLayerContent
 } from './shared-layers';
 import type { KeptFunctionCode } from './kept-function-code';
 import type { KeptImage } from './kept-image';
@@ -122,6 +131,9 @@ const LEGACY_HOTSWAP_VERSION = 'v000000';
 /** Stored with each successful fast release, which CloudFormation's deployment version output does not record. */
 const FAST_RELEASE_MARKER_NAME = 'fast-release';
 
+/** Estimates an unzipped size. Generous: JavaScript and native binaries unzip to three to four times their size. */
+const UNZIPPED_SIZE_FACTOR = 6;
+
 const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
@@ -163,6 +175,7 @@ class DeploymentArtifactManager {
     digest: string;
     s3Key: string;
     type: DeploymentBucketObjectType;
+    sizeBytes?: number;
   }[] = [];
 
   previousImages: { name: string; version: string; digest: string; tag: string; dockerDigest: string }[] = [];
@@ -593,14 +606,8 @@ class DeploymentArtifactManager {
     return runningDigest !== undefined && runningDigest !== digest;
   };
 
-  /** The shared layer content a deployed function runs, or `undefined` when CloudFormation gives it the layer anyway. */
-  #deployedSharedLayerIdentity = ({
-    functionLogicalName,
-    layerNumber
-  }: {
-    functionLogicalName: string;
-    layerNumber: number;
-  }) => {
+  /** The shared layer content each deployed function runs, or `undefined` for a function this release creates. */
+  #deployedSharedLayers = (functionLogicalName: string) => {
     const deployedResource = stackManager.existingStackResources.find(
       ({ LogicalResourceId }) => LogicalResourceId === functionLogicalName
     );
@@ -609,48 +616,206 @@ class DeploymentArtifactManager {
       tags: deployedResource.tags,
       deployedTemplate: templateManager.oldTemplate,
       functionLogicalName
-    }).get(layerNumber);
+    });
   };
 
-  #cfnSharedLayerIdentity = (layerNumber: number) => {
+  #cfnSharedLayerS3Key = (layerNumber: number) => {
     const s3Key = (
       templateManager.oldTemplate.Resources?.[cfLogicalNames.sharedChunkLayer(layerNumber)]?.Properties as
         | { Content?: { S3Key?: unknown } }
         | undefined
     )?.Content?.S3Key;
-    return typeof s3Key === 'string' ? sharedLayerIdentity(s3Key) : undefined;
+    return typeof s3Key === 'string' ? s3Key : undefined;
   };
 
-  /** Layer objects this deployment copies under a release key so that CloudFormation republishes them. */
+  #estimateUnzippedBytes = (s3Key: unknown) =>
+    (this.previousObjects.find((object) => object.s3Key === s3Key)?.sizeBytes ?? 0) * UNZIPPED_SIZE_FACTOR;
+
+  #functionCodeS3Key = (template: CloudFormationTemplate, functionLogicalName: string) =>
+    (template.Resources?.[functionLogicalName]?.Properties as { Code?: { S3Key?: unknown } } | undefined)?.Code?.S3Key;
+
+  /** The deployed functions this deployment updates, with the shared layers they run before and after it. */
+  #sharedLayerUsersOfDeployment = (): SharedLayerUser[] =>
+    configManager.allLambdasToUpload.flatMap((lambda) => {
+      if (!('cfLogicalName' in lambda)) return [];
+      const deployed = this.#deployedSharedLayers(lambda.cfLogicalName);
+      if (!deployed) return [];
+      const next = this.packagingSource.getLayerNumbersForLambda(lambda.name).flatMap((layerNumber) => {
+        const layer = this.packagingSource.getLayerArtifact(layerNumber);
+        return layer ? [[layerNumber, sharedLayerIdentity(layer.s3Key)] as const] : [];
+      });
+      return [
+        {
+          functionLogicalName: lambda.cfLogicalName,
+          deployed,
+          next: new Map(next),
+          functionBytes: Math.max(
+            this.#estimateUnzippedBytes(this.#functionCodeS3Key(templateManager.oldTemplate, lambda.cfLogicalName)),
+            (this.packagingSource.getPackagingOutputForJob(lambda.artifactName)?.size ?? 0) * 1024 * 1024
+          )
+        }
+      ];
+    });
+
+  /** The deployed functions the rollback `template` restores, with the shared layers they run before and after it. */
+  #sharedLayerUsersOfRollback = (template: CloudFormationTemplate): SharedLayerUser[] =>
+    Object.entries(template.Resources).flatMap(([functionLogicalName, { Type }]) => {
+      const deployed = Type === 'AWS::Lambda::Function' ? this.#deployedSharedLayers(functionLogicalName) : undefined;
+      if (!deployed) return [];
+      return [
+        {
+          functionLogicalName,
+          deployed,
+          next: getSharedLayersOfFunctionInTemplate(template, functionLogicalName),
+          functionBytes: Math.max(
+            ...[templateManager.oldTemplate, template].map((source) =>
+              this.#estimateUnzippedBytes(this.#functionCodeS3Key(source, functionLogicalName))
+            )
+          )
+        }
+      ];
+    });
+
+  /**
+   * Whether the release needs a copy of the layer under its own key: to also hold the chunks of the layer it replaces
+   * (`planCarriedLayers`), or to make CloudFormation publish it again (`needsLayerRepublish`).
+   */
+  #needsOwnLayerCopy = ({
+    layerNumber,
+    identity,
+    users
+  }: {
+    layerNumber: number;
+    identity: string;
+    users: SharedLayerUser[];
+  }) => {
+    const cfnS3Key = this.#cfnSharedLayerS3Key(layerNumber);
+    return (
+      planCarriedLayers(users).has(layerNumber) ||
+      needsLayerRepublish({
+        identity,
+        cfnIdentity: cfnS3Key && sharedLayerIdentity(cfnS3Key),
+        deployedIdentities: users
+          .filter(({ next }) => next.has(layerNumber))
+          .map(({ deployed }) => deployed.get(layerNumber))
+      })
+    );
+  };
+
+  /** Layer objects this deployment copies under a release key; see `#needsOwnLayerCopy`. */
   #republishedLayers = new Map<number, { sourceKey: string; targetKey: string }>();
 
   /**
-   * The S3 key the template gives a shared layer: the layer's own object, or a copy of it under this release when a
-   * function runs a version a fast deployment published and CloudFormation would otherwise leave it there (see
-   * `needsLayerRepublish`). The copy is made with the other uploads.
+   * The S3 key the template gives a shared layer: a copy under this release (`#needsOwnLayerCopy`), made with the
+   * other uploads; the key CloudFormation already has when the content is the same, so it leaves the layer alone; or
+   * the layer's own object.
    */
   getSharedLayerS3Key = ({ layerNumber, s3Key }: { layerNumber: number; s3Key: string }) => {
     const identity = sharedLayerIdentity(s3Key);
-    const deployedIdentities = configManager.allLambdasToUpload.flatMap((lambda) =>
-      'cfLogicalName' in lambda && this.packagingSource.getLayerNumbersForLambda(lambda.name).includes(layerNumber)
-        ? [this.#deployedSharedLayerIdentity({ functionLogicalName: lambda.cfLogicalName, layerNumber })]
-        : []
-    );
-    if (
-      !needsLayerRepublish({ identity, cfnIdentity: this.#cfnSharedLayerIdentity(layerNumber), deployedIdentities })
-    ) {
+    if (!this.#needsOwnLayerCopy({ layerNumber, identity, users: this.#sharedLayerUsersOfDeployment() })) {
       this.#republishedLayers.delete(layerNumber);
-      return s3Key;
+      const cfnS3Key = this.#cfnSharedLayerS3Key(layerNumber);
+      return cfnS3Key && sharedLayerIdentity(cfnS3Key) === identity ? cfnS3Key : s3Key;
     }
     const targetKey = buildRepublishedLayerS3Key(s3Key, stackManager.nextVersion);
     this.#republishedLayers.set(layerNumber, { sourceKey: s3Key, targetKey });
     return targetKey;
   };
 
-  #copyRepublishedLayers = async () => {
+  /** The stored object of deployed layer content: the layer's own object, or a copy a release made of it. */
+  #findStoredLayer = ({ layerNumber, identity }: SharedLayerContent) =>
+    this.previousObjects
+      .filter(({ name, version }) => name === `shared-layer-${layerNumber}` && version === identity)
+      .toSorted((left, right) => Number(Boolean(left.digest)) - Number(Boolean(right.digest)))[0]?.s3Key;
+
+  /** The unzipped size of the layers the template gives a function besides the shared ones; infinite when unknown. */
+  #userLayerBytes = async (template: CloudFormationTemplate, functionLogicalName: string) => {
+    const properties = template.Resources[functionLogicalName]?.Properties as { Layers?: unknown[] } | undefined;
+    const sizes = await Promise.all(
+      (properties?.Layers ?? []).map(async (layer) => {
+        const target = (layer as { 'Fn::GetAtt'?: unknown[] } | undefined)?.['Fn::GetAtt']?.[0];
+        if (typeof target === 'string' && sharedLayerNumberOf(target) !== undefined) return 0;
+        if (typeof layer !== 'string') return Infinity;
+        const version = await awsSdkManager.lambda.getLayerVersion({ arn: layer }).catch(() => undefined);
+        return (version?.Content?.CodeSize ?? Infinity) * UNZIPPED_SIZE_FACTOR;
+      })
+    );
+    return sizes.reduce((total, size) => total + size, 0);
+  };
+
+  /**
+   * Stores the release's own copies of shared layers. `users` are the functions CloudFormation is about to update to
+   * `template`: the copies then also hold the chunks those functions run now. Without them, the copies are exact.
+   */
+  #writeReleaseLayers = async ({
+    template,
+    layers,
+    releaseLayerKeys,
+    users
+  }: {
+    template: CloudFormationTemplate;
+    layers: Map<number, { sourceKey: string; targetKey: string }>;
+    /** The stored object of every shared layer of the release. */
+    releaseLayerKeys: Map<number, string>;
+    users: SharedLayerUser[];
+  }) => {
+    const bucketName = this.deploymentBucketName;
+    const readZip = async (s3Key: string) =>
+      new AdmZip(Buffer.from(await awsSdkManager.s3.getObjectBytes({ bucketName, s3Key })));
+    const merged = new Map<number, AdmZip>();
+    const replacedKeys = [...planCarriedLayers(users)].flatMap(([layerNumber, carried]) => {
+      const keys = carried.flatMap((content) => this.#findStoredLayer(content) ?? []);
+      return layers.has(layerNumber) && keys.length ? [[layerNumber, keys] as const] : [];
+    });
+    if (replacedKeys.length) {
+      const releaseZips = new Map(
+        await Promise.all([...releaseLayerKeys].map(async ([number, key]) => [number, await readZip(key)] as const))
+      );
+      for (const [layerNumber, keys] of replacedKeys) {
+        const otherLayers = [...releaseZips].filter(([number]) => number !== layerNumber).map(([, zip]) => zip);
+        const replaced = await Promise.all(keys.map(readZip));
+        merged.set(layerNumber, addReplacedChunks({ layer: releaseZips.get(layerNumber)!, replaced, otherLayers }));
+      }
+    }
+    const layerBytes = new Map(
+      [...new Set(users.flatMap(({ next }) => [...next]).map(([layerNumber]) => layerNumber))].map((layerNumber) => {
+        const zip = merged.get(layerNumber);
+        const stored = layers.get(layerNumber)?.sourceKey ?? this.#cfnSharedLayerS3Key(layerNumber);
+        return [
+          layerNumber,
+          zip
+            ? unzippedBytes(zip)
+            : (this.packagingSource.getLayerArtifact(layerNumber)?.sizeBytes ?? this.#estimateUnzippedBytes(stored))
+        ] as const;
+      })
+    );
+    const sizedUsers = merged.size
+      ? await Promise.all(
+          users.map(async (user) => ({
+            ...user,
+            functionBytes: user.functionBytes + (await this.#userLayerBytes(template, user.functionLogicalName))
+          }))
+        )
+      : users;
+    const withoutRoom = findLayersWithoutRoom({ users: sizedUsers, layerBytes, carryingLayers: merged.keys() });
+    if (withoutRoom.size) {
+      tuiManager.info(
+        'Functions that share code may fail for a few seconds while CloudFormation updates them: keeping their previous shared code available would exceed Lambda’s size limit.'
+      );
+    }
     await Promise.all(
-      [...this.#republishedLayers].map(async ([layerNumber, { sourceKey, targetKey }]) => {
-        await awsSdkManager.s3.copyObject({ bucketName: this.deploymentBucketName, sourceKey, targetKey });
+      [...layers].map(async ([layerNumber, { sourceKey, targetKey }]) => {
+        const zip = withoutRoom.has(layerNumber) ? undefined : merged.get(layerNumber);
+        if (zip) {
+          await awsSdkManager.s3.putObject({
+            bucketName,
+            s3Key: targetKey,
+            body: zip.toBuffer(),
+            contentType: 'application/zip'
+          });
+        } else {
+          await awsSdkManager.s3.copyObject({ bucketName, sourceKey, targetKey });
+        }
         this.successfullyCreatedObjects.push({ s3Key: targetKey, name: `shared-layer-${layerNumber}` });
       })
     );
@@ -1105,7 +1270,9 @@ class DeploymentArtifactManager {
     // Publish shared Lambda layer if one was built
     if (this.packagingSource.getPendingSharedLayer()) {
       // Make layer objects available first, so version publication can overlap the remaining uploads.
-      jobs.unshift(() => this.uploadSharedLayer({ onLayerUploaded: onSharedLayerUploaded }));
+      jobs.unshift(() =>
+        this.uploadSharedLayer({ onLayerUploaded: onSharedLayerUploaded, throughCloudFormation: includeTemplates })
+      );
     }
 
     if (jobs.length) {
@@ -1287,7 +1454,8 @@ class DeploymentArtifactManager {
         s3Key: object.Key,
         version,
         name,
-        type: getDeploymentBucketObjectType(name)
+        type: getDeploymentBucketObjectType(name),
+        sizeBytes: object.Size
       });
     });
   };
@@ -1469,7 +1637,13 @@ class DeploymentArtifactManager {
     return { jobName, imageTagWithUrl };
   };
 
-  uploadSharedLayer = async ({ onLayerUploaded }: { onLayerUploaded?: (layerNumber: number) => void } = {}) => {
+  uploadSharedLayer = async ({
+    onLayerUploaded,
+    throughCloudFormation = false
+  }: {
+    onLayerUploaded?: (layerNumber: number) => void;
+    throughCloudFormation?: boolean;
+  } = {}) => {
     // Skip if no pending layers
     const pendingLayer = this.packagingSource.getPendingSharedLayer();
     if (!pendingLayer) {
@@ -1480,6 +1654,16 @@ class DeploymentArtifactManager {
     if (layerArtifacts.length === 0) {
       return;
     }
+    // A fast deployment keeps the old chunks available itself; its release only needs the object its template names.
+    const writeReleaseLayers = () =>
+      this.#writeReleaseLayers({
+        template: templateManager.getTemplate(),
+        layers: this.#republishedLayers,
+        releaseLayerKeys: new Map(
+          layerArtifacts.flatMap(({ layerNumber, s3Key, chunks }) => (chunks.length ? [[layerNumber, s3Key]] : []))
+        ),
+        users: throughCloudFormation ? this.#sharedLayerUsersOfDeployment() : []
+      });
 
     // Check which layers already exist in S3 (content-hash based caching)
     const existingS3Keys = new Set(this.previousObjects.map((obj) => obj.s3Key));
@@ -1503,7 +1687,7 @@ class DeploymentArtifactManager {
 
     // If all layers are cached, skip upload entirely
     if (layersToUpload.length === 0) {
-      await this.#copyRepublishedLayers();
+      await writeReleaseLayers();
       return;
     }
 
@@ -1544,7 +1728,7 @@ class DeploymentArtifactManager {
       const failed = uploads.find((result) => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
 
-      await this.#copyRepublishedLayers();
+      await writeReleaseLayers();
       await uploadLogger.finishEvent({
         eventType: 'UPLOAD_SHARED_LAYER',
         finalMessage: `${layersToUpload.length} layer(s) uploaded${cachedLayers.length > 0 ? `, ${cachedLayers.length} cached` : ''}`
@@ -1663,6 +1847,10 @@ class DeploymentArtifactManager {
     // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
     keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
     const copies: Promise<unknown>[] = [];
+    // Read before the loop below gives the restored code and layers the keys of the new release.
+    const sharedLayerUsers = this.#sharedLayerUsersOfRollback(template);
+    const restoredLayers = new Map<number, { sourceKey: string; targetKey: string }>();
+    const restoredLayerKeys = new Map<number, string>();
     this.#restoredFunctionTags = [];
     for (const [logicalId, resource] of Object.entries(template.Resources)) {
       const properties = (resource.Properties ?? {}) as Record<string, any>;
@@ -1686,13 +1874,16 @@ class DeploymentArtifactManager {
       if (resource.Type === 'AWS::Lambda::LayerVersion') {
         const { Content: content } = properties;
         if (content?.S3Bucket === this.deploymentBucketName && typeof content.S3Key === 'string') {
-          content.S3Key = this.#republishLayerForRelease({
-            logicalId,
-            s3Key: content.S3Key,
-            template,
-            newVersion,
-            copies
-          });
+          const layerNumber = sharedLayerNumberOf(logicalId);
+          const sourceKey = content.S3Key;
+          if (layerNumber) restoredLayerKeys.set(layerNumber, sourceKey);
+          if (
+            layerNumber !== undefined &&
+            this.#needsOwnLayerCopy({ layerNumber, identity: sharedLayerIdentity(sourceKey), users: sharedLayerUsers })
+          ) {
+            content.S3Key = buildRepublishedLayerS3Key(sourceKey, newVersion);
+            restoredLayers.set(layerNumber, { sourceKey, targetKey: content.S3Key });
+          }
         }
       }
       if (resource.Type === 'AWS::ECS::TaskDefinition') {
@@ -1705,6 +1896,16 @@ class DeploymentArtifactManager {
       if (resource.Type === 'AWS::CloudFormation::CustomResource' && properties.publishLambdaVersion) {
         properties.restoredRelease = newVersion;
       }
+    }
+    if (restoredLayers.size) {
+      copies.push(
+        this.#writeReleaseLayers({
+          template,
+          layers: restoredLayers,
+          releaseLayerKeys: restoredLayerKeys,
+          users: sharedLayerUsers
+        })
+      );
     }
     await Promise.all(copies);
     if (template.Outputs?.[outputNames.deploymentVersion()]) {
@@ -1840,43 +2041,6 @@ class DeploymentArtifactManager {
     // Stacktape's own functions and shared layers never change without CloudFormation.
     if (!artifact?.digest || getDeploymentBucketObjectType(artifact.name) !== 'user-lambda') return s3Key;
     const targetKey = buildLambdaS3Key(artifact.name, newVersion, artifact.digest);
-    copies.push(awsSdkManager.s3.copyObject({ bucketName: this.deploymentBucketName, sourceKey: s3Key, targetKey }));
-    return targetKey;
-  };
-
-  /**
-   * The restored template's layer object, or a copy of it under the new release when a function that uses the layer
-   * runs a version a fast deployment published: CloudFormation then republishes the layer and gives the functions the
-   * new version with their restored code, instead of leaving them on the published version (`needsLayerRepublish`).
-   */
-  #republishLayerForRelease = ({
-    logicalId,
-    s3Key,
-    template,
-    newVersion,
-    copies
-  }: {
-    logicalId: string;
-    s3Key: string;
-    template: CloudFormationTemplate;
-    newVersion: string;
-    copies: Promise<unknown>[];
-  }) => {
-    const layerNumber = sharedLayerNumberOf(logicalId);
-    if (layerNumber === undefined) return s3Key;
-    const deployedIdentities = Object.entries(template.Resources).flatMap(([functionLogicalName, resource]) =>
-      resource.Type === 'AWS::Lambda::Function' &&
-      getSharedLayersOfFunctionInTemplate(template, functionLogicalName).has(layerNumber)
-        ? [this.#deployedSharedLayerIdentity({ functionLogicalName, layerNumber })]
-        : []
-    );
-    const identity = sharedLayerIdentity(s3Key);
-    if (
-      !needsLayerRepublish({ identity, cfnIdentity: this.#cfnSharedLayerIdentity(layerNumber), deployedIdentities })
-    ) {
-      return s3Key;
-    }
-    const targetKey = buildRepublishedLayerS3Key(s3Key, newVersion);
     copies.push(awsSdkManager.s3.copyObject({ bucketName: this.deploymentBucketName, sourceKey: s3Key, targetKey }));
     return targetKey;
   };

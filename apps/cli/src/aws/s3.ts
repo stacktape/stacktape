@@ -403,7 +403,7 @@ export class AwsS3 {
   }: {
     bucketName: string;
     s3Key: string;
-    body: string;
+    body: string | Uint8Array;
     contentType?: string;
     onlyIfMissing?: boolean;
   }) => {
