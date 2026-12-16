@@ -43,6 +43,23 @@ catalogs:
       specifier: 6.0.3
       version: 6.0.3
 
+overrides:
+  '@node-minify/terser>terser': 5.51.3
+  '@opentui/solid>@babel/core': 7.29.19
+  '@prisma/config>deepmerge-ts': 8.0.2
+  '@prisma/config>effect': 3.22.1
+  ansi-to-react>linkify-it: 5.0.2
+  better-auth>mysql2: 3.26.7
+  knip>smol-toml: 1.9.1
+  monaco-editor>dompurify: 3.5.1
+  monaco-editor-core>dompurify: 3.5.1
+  prisma>mysql2: 3.26.7
+  prosemirror-view: 1.42.3
+  satori>fflate: 0.7.5
+  solid-js>seroval: 1.6.10
+  solid-js>seroval-plugins: 1.6.10
+  stacktape>adm-zip: 0.6.1
+
 importers:
 
   .:
@@ -1211,8 +1228,8 @@ packages:
     resolution: {integrity: sha512-iOBWFgUX7caIZiuutICxVgX1SdxwAVFFKwt1EvMYYec/NWO5meOJ6K5uQxhrYBdQJne4KxiqZc+KptFOWFSI9w==}
     engines: {node: '>=18'}
 
-  smol-toml@1.7.0:
-    resolution: {integrity: sha512-aqVvWoyO21L23mb+drl4RmMXbf6N7FdHjAhTRA9ZBL7apWBgfWC16KjrASI+1p9GAroljyMHj6fK67i0UiTNvQ==}
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
     engines: {node: '>= 18'}
 
   string-argv@0.3.2:
@@ -2082,7 +2099,7 @@ snapshots:
       oxc-parser: 0.140.0
       oxc-resolver: 11.24.2
       picomatch: 4.0.5
-      smol-toml: 1.7.0
+      smol-toml: 1.9.1
       strip-json-comments: 5.0.3
       tinyglobby: 0.2.17
       unbash: 4.0.3
@@ -2322,7 +2339,7 @@ snapshots:
       ansi-styles: 6.2.3
       is-fullwidth-code-point: 5.1.0
 
-  smol-toml@1.7.0: {}
+  smol-toml@1.9.1: {}
 
   string-argv@0.3.2: {}
 
