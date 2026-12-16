@@ -36,29 +36,29 @@ const createFixture = (context: TestContext) => {
     git(fixture, 'init', '--initial-branch=main', remote);
     writeFileSync(path.join(remote, '.gitignore'), 'ignored\n');
     git(remote, 'add', '.gitignore');
-    commitFile(remote, 'code.txt', 'old\n');
+    commitFile(remote, 'code.txt', 'old');
   }
   git(publicRemote, 'submodule', 'add', consoleRemote, 'apps/console');
   git(publicRemote, 'commit', '-m', 'add console');
 
   const root = path.join(fixture, 'checkout');
   git(fixture, 'clone', '--recurse-submodules', publicRemote, root);
-  commitFile(consoleRemote, 'code.txt', 'latest\n');
-  commitFile(publicRemote, 'code.txt', 'latest\n');
+  commitFile(consoleRemote, 'code.txt', 'latest');
+  commitFile(publicRemote, 'code.txt', 'latest');
   return { root, consoleRoot: path.join(root, 'apps', 'console'), consoleRemote, publicRemote };
 };
 
 test('puts both repositories on the latest main and discards local work except ignored files', (context) => {
   const { root, consoleRoot, consoleRemote, publicRemote } = createFixture(context);
   git(root, 'switch', '-c', 'feature');
-  commitFile(root, 'feature.txt', 'kept on its branch\n');
+  commitFile(root, 'feature.txt', 'kept on its branch');
   // The submodule starts on a detached HEAD, where a commit belongs to no branch.
-  commitFile(consoleRoot, 'unpushed.txt', 'unpushed\n');
+  commitFile(consoleRoot, 'unpushed.txt', 'unpushed');
   const unpushed = git(consoleRoot, 'rev-parse', '--short', 'HEAD');
   for (const cwd of [root, consoleRoot]) {
-    writeFileSync(path.join(cwd, 'code.txt'), 'edited\n');
-    writeFileSync(path.join(cwd, 'untracked.txt'), 'untracked\n');
-    writeFileSync(path.join(cwd, 'ignored'), 'local settings\n');
+    writeFileSync(path.join(cwd, 'code.txt'), 'edited');
+    writeFileSync(path.join(cwd, 'untracked.txt'), 'untracked');
+    writeFileSync(path.join(cwd, 'ignored'), 'local settings');
   }
 
   const result = sync(root);
@@ -71,9 +71,9 @@ test('puts both repositories on the latest main and discards local work except i
     assert.equal(git(cwd, 'branch', '--show-current'), 'main');
     assert.equal(git(cwd, 'rev-parse', 'HEAD'), git(remote, 'rev-parse', 'main'));
     assert.equal(git(cwd, 'status', '--short', '--ignore-submodules=all'), '');
-    assert.equal(readFileSync(path.join(cwd, 'code.txt'), 'utf8'), 'latest\n');
+    assert.equal(readFileSync(path.join(cwd, 'code.txt'), 'utf8'), 'latest');
     assert.equal(existsSync(path.join(cwd, 'untracked.txt')), false);
-    assert.equal(readFileSync(path.join(cwd, 'ignored'), 'utf8'), 'local settings\n');
+    assert.equal(readFileSync(path.join(cwd, 'ignored'), 'utf8'), 'local settings');
   }
   assert.equal(git(root, 'show', 'feature:feature.txt'), 'kept on its branch');
   assert.match(result.stdout, new RegExp(`never pushed[^]*${unpushed} write unpushed.txt`));
@@ -83,22 +83,22 @@ test('puts both repositories on the latest main and discards local work except i
 test('keeps all local work when one repository cannot be fetched', (context) => {
   const { root, consoleRoot } = createFixture(context);
   git(consoleRoot, 'remote', 'set-url', 'origin', path.join(root, 'missing'));
-  writeFileSync(path.join(root, 'code.txt'), 'edited\n');
+  writeFileSync(path.join(root, 'code.txt'), 'edited');
 
   const result = sync(root);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /fetch .* failed in .*console/);
-  assert.equal(readFileSync(path.join(root, 'code.txt'), 'utf8'), 'edited\n');
+  assert.equal(readFileSync(path.join(root, 'code.txt'), 'utf8'), 'edited');
 });
 
 test('refuses to discard the work in a linked worktree', (context) => {
   const { root } = createFixture(context);
   const worktree = path.join(root, '..', 'worktree');
   git(root, 'worktree', 'add', '-b', 'task', worktree);
-  writeFileSync(path.join(worktree, 'code.txt'), 'edited\n');
+  writeFileSync(path.join(worktree, 'code.txt'), 'edited');
 
   const result = sync(worktree);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /linked worktree/);
-  assert.equal(readFileSync(path.join(worktree, 'code.txt'), 'utf8'), 'edited\n');
+  assert.equal(readFileSync(path.join(worktree, 'code.txt'), 'utf8'), 'edited');
 });
