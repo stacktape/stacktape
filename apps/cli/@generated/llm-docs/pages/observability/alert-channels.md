@@ -20,7 +20,7 @@ After saving, the Console hides webhook URLs, bot tokens, and signing secrets. L
 | Channel | Best for |
 |---|---|
 | **Slack (Stacktape app)** | Live-updating cards, in-Slack action buttons (acknowledge, mute, resolve, rollback, snooze), no bot token to manage |
-| **Slack (bot token)** | Teams required to operate their own Slack app (plain messages without live cards or buttons) |
+| **Slack (bot token)** | Channels created before the Stacktape app, and `type: slack` in a stack config without a Console account (plain messages without live cards or buttons) |
 | **Microsoft Teams** | Microsoft 365 teams via an incoming `webhookUrl` |
 | **Discord** | Teams on Discord via a channel `webhookUrl` |
 | **Email** | Comma-separated inbox recipients outside chat |
@@ -28,7 +28,7 @@ After saving, the Console hides webhook URLs, bot tokens, and signing secrets. L
 
 ### Slack (Stacktape app)
 
-Under the **Slack** tab in **New channel**, click **Connect Slack** to link your workspace, then select a channel. (To use your own bot token and `conversationId` instead, click **Use a bot token instead**.) Slack issues the app token, which Stacktape stores in AWS Secrets Manager in Stacktape's AWS account.
+Under the **Slack** tab in **New channel**, click **Connect Slack** to link your workspace, then select a channel. Slack issues the app token, which Stacktape stores in AWS Secrets Manager in Stacktape's AWS account.
 
 The app requests only permissions to post/edit messages, upload alarm graph images, list channels, and read member names/emails to match Slack users to Console accounts. It never reads message history. Public channels join automatically; for private channels, run `/invite @Stacktape` first.
 
