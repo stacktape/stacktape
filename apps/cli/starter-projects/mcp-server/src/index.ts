@@ -26,18 +26,19 @@ const createServer = () => {
     'calculate',
     {
       title: 'Calculate',
-      description: 'Evaluate a mathematical expression',
+      description: 'Add, subtract, multiply or divide two numbers',
       inputSchema: {
-        expression: z.string().describe('Mathematical expression to evaluate, e.g. "2 + 2"')
+        operation: z.enum(['add', 'subtract', 'multiply', 'divide']).describe('What to do with the two numbers'),
+        a: z.number().describe('First number'),
+        b: z.number().describe('Second number')
       }
     },
-    async ({ expression }) => {
-      try {
-        const result = Function(`"use strict"; return (${expression})`)();
-        return { content: [{ type: 'text', text: String(result) }] };
-      } catch {
-        return { content: [{ type: 'text', text: `Error evaluating: ${expression}` }], isError: true };
+    async ({ operation, a, b }) => {
+      if (operation === 'divide' && b === 0) {
+        return { content: [{ type: 'text', text: 'Cannot divide by zero' }], isError: true };
       }
+      const result = { add: a + b, subtract: a - b, multiply: a * b, divide: a / b }[operation];
+      return { content: [{ type: 'text', text: String(result) }] };
     }
   );
 

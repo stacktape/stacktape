@@ -6,10 +6,10 @@
     "build": "next build"
   },
   "dependencies": {
-    "next": "15.4.6",
+    "next": "^15.5.29",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "drizzle-orm": "^0.44.0",
+    "drizzle-orm": "^0.45.4",
     "postgres": "^3.4.5"
   },
   "devDependencies": {
@@ -18,5 +18,11 @@
     "@types/react-dom": "^18.3.1",
     "typescript": "^5.7.0",
     "drizzle-kit": "^0.31.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    },
+    "postcss": "^8.5.23"
   }
 }

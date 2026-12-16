@@ -16,9 +16,13 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@nestjs/cli": "^11.0.0",
+    "@nestjs/cli": "^12.0.15",
     "@nestjs/schematics": "^11.0.0",
     "@types/express": "^5.0.6",
     "prisma": "^6.0.0"
+  },
+  "overrides": {
+    "deepmerge-ts": "^8.0.0",
+    "effect": "^3.22.1"
   }
 }

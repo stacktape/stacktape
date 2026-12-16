@@ -1,8 +1,8 @@
-FROM tensorflow/tensorflow:2.8.0
+FROM tensorflow/tensorflow:2.21.0
 
 COPY requirements.txt requirements.txt
 
-RUN pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 WORKDIR /app/
 

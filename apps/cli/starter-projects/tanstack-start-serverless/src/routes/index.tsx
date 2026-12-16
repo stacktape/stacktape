@@ -1,8 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { createServerFn } from '@tanstack/react-start';
+
+const getRenderTime = createServerFn().handler(() => new Date().toISOString());
 
 export const Route = createFileRoute('/')({
   component: HomePage,
-  loader: () => ({ renderedAt: new Date().toISOString() })
+  loader: async () => ({ renderedAt: await getRenderTime() })
 });
 
 function HomePage() {

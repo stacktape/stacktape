@@ -41,7 +41,7 @@ domains, and edge TLS termination. Add a CDN resource to `stacktape.yml` and poi
 The starter includes example tools to demonstrate the MCP protocol:
 
 - **get-current-time** — returns the current UTC timestamp.
-- **calculate** — evaluates a mathematical expression.
+- **calculate** — adds, subtracts, multiplies or divides two numbers.
 - **server-info** — an MCP resource that exposes server metadata.
 
 Add your own tools, resources, and prompts in `src/index.ts` using the `server.registerTool()` /

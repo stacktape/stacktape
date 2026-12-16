@@ -1,4 +1,4 @@
-import tensorflow.keras as keras
+import tf_keras as keras
 import tensorflow_hub as hub
 import numpy as np
 import tensorflow as tf

@@ -4,10 +4,9 @@ import puppeteer from 'puppeteer-core';
 
 const handler: APIGatewayProxyHandlerV2 = async (event, _context) => {
   const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: chromium.defaultViewport,
+    args: await puppeteer.defaultArgs({ args: chromium.args, headless: 'shell' }),
     executablePath: await chromium.executablePath(),
-    headless: chromium.headless
+    headless: 'shell'
   });
 
   const { url } = event.pathParameters;
