@@ -1,3 +1,5 @@
+import { classifyStage } from './stages.js';
+
 export const CONSOLE_ROLES = ['OWNER', 'ADMIN', 'DEVELOPER', 'VIEWER', 'MEMBER'] as const;
 export type ConsoleRole = (typeof CONSOLE_ROLES)[number];
 
@@ -98,6 +100,13 @@ export const getPermissionsForRole = (role: ConsoleRole): ReadonlySet<Permission
 
 export const roleHasPermission = (role: ConsoleRole, permission: Permission): boolean =>
   getPermissionsForRole(role).has(permission);
+
+/**
+ * The permission that deleting a stage needs. The Console, its API and the CLI all decide with this one function, from
+ * the stage's own classification: what the deployed config declares, then the type chosen in the Console, then the name.
+ */
+export const getRequiredDeletePermission = (stage: Parameters<typeof classifyStage>[0]) =>
+  classifyStage(stage).isProduction ? 'deployments:delete-production' : 'deployments:delete-non-production';
 
 export const UNSCOPED_ROLES = ['OWNER', 'ADMIN'] as const satisfies readonly ConsoleRole[];
 const unscopedRoleSet: ReadonlySet<ConsoleRole> = new Set(UNSCOPED_ROLES);

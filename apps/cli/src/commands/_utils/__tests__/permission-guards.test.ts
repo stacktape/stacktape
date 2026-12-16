@@ -48,6 +48,40 @@ test('delete chooses the permission for the actual stage, including production a
   }
 });
 
+test('delete follows the stage type of the last deploy, then the one chosen in the Console, then the name', () => {
+  const projects = [
+    {
+      name: 'shop',
+      deployedStageTypes: { main: 'production', prod: 'non-production' },
+      consoleStageTypes: { main: 'non-production', blue: 'production', live: 'non-production' }
+    },
+    { name: 'billing', deployedStageTypes: { dev: 'production' } }
+  ];
+  for (const [stage, production] of [
+    ['main', true],
+    ['prod', false],
+    ['blue', true],
+    ['live', false],
+    ['production', true],
+    ['dev', false],
+    ['constructor', false]
+  ] as const) {
+    const call = () =>
+      assertCommandPermissions({
+        ...base,
+        projects,
+        command: 'delete',
+        stage,
+        permissions: ['deployments:delete-non-production']
+      });
+    if (production) {
+      checkError(call, 'CLI_PERMISSION_DENIED', `only an Owner or Admin can delete production stage "${stage}"`);
+    } else {
+      expect(call).not.toThrow();
+    }
+  }
+});
+
 test('deploy and delete require permission before admitting a scoped project', () => {
   for (const [command, permission] of [
     ['deploy', 'deployments:deploy'],
