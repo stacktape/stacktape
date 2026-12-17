@@ -65,6 +65,10 @@ the mark around a selected or pointed-at node along its tile's edge; by default 
 host that finds its resources one at a time (the wizard's scan) passes `resourceProgress` with `hidden` for those still
 to come: the layout is final from the start, and each node fades in at its place with its connectors.
 
+`connectorFlow="pointed-at"` (the init wizard, on every screen) keeps the picture still: larger arrowheads tell the
+direction, and the dots run only along the connectors of what the reader points at, never to or from a resource
+`resourceProgress` says is not there yet. Everywhere else the dots keep flowing (`always`, the default).
+
 A host whose frame is small for what it shows (the init wizard's review) can pass `minLabelSize`: when the picture is
 fitted below that size, names, type lines and chips are set larger and the layout is run again with room for them
 (`textScale`), while the shapes keep their size. A host that renders once without measuring (the docs' static pictures)

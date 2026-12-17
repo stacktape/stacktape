@@ -22,10 +22,13 @@ import { BiErrorCircle } from 'react-icons/bi';
 import { Diagram } from '../components/lazy-diagram';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
+import type { LoadEnvironment } from '../secret-drafts';
 import type { WizardState } from '../session';
 import { fileSleepOf } from '../stage-sleep';
 import type { ResourceStory } from '../workspace/resource-story';
 import { billOrder, estimateOf, optionPrice } from './review-costs';
+import { shortOrigin } from './review-origin';
+import { OriginDetails } from './ReviewOrigin';
 import {
   exposureOf,
   filenameFor,
@@ -44,6 +47,7 @@ import {
   type ExternalEntry,
   type ResourceEntry
 } from './ReviewBill';
+import { ReviewSecrets } from './ReviewSecrets';
 import { ResourceSettings, SettingRow } from './ReviewSettings';
 import './review.css';
 
@@ -62,6 +66,9 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   kafka: 'Kafka',
   email: 'Email service'
 };
+
+/** The secrets' line among the resources' ones. No resource of a file has a name with spaces in it. */
+const SECRETS_LINE = 'the secrets';
 
 /** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
 const LOOKED_AT = new Set<string>();
@@ -97,9 +104,10 @@ const useEntries = (
         name,
         resource,
         title: stories[name]?.plainName ?? resourceTitle(resource),
+        origin: shortOrigin(state, name, resource),
         settings: settingsForResource(resource, context)
       })),
-    [resources, stories, context]
+    [state, resources, stories, context]
   );
 };
 
@@ -276,7 +284,8 @@ export function ReviewBill({
   scan,
   isFound,
   onSetting,
-  onDecision
+  onDecision,
+  onLoadEnvironment
 }: {
   state: WizardState;
   /** What the file declares now: the edited text when it parses, the composition otherwise. */
@@ -296,6 +305,7 @@ export function ReviewBill({
   isFound: (resourceName: string) => boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
+  onLoadEnvironment: LoadEnvironment;
 }) {
   const isScanning = scan?.status === 'running';
   const price =
@@ -462,7 +472,14 @@ export function ReviewBill({
     if (element === null) lines.current.delete(name);
     else lines.current.set(name, element);
   }, []);
-  useSteadyList(focus.selected, list, lines);
+  // One line is open at a time, the secrets' too.
+  const [areSecretsOpen, setSecretsOpen] = useState(false);
+  if (areSecretsOpen && focus.selected !== undefined) setSecretsOpen(false);
+  const toggleSecrets = () => {
+    if (focus.selected !== undefined) focus.select(focus.selected);
+    setSecretsOpen(!areSecretsOpen);
+  };
+  useSteadyList(focus.selected ?? (areSecretsOpen ? SECRETS_LINE : undefined), list, lines);
 
   // The files fade out where they are, though the list over them grows at that moment.
   const files = useRef<HTMLDivElement>(null);
@@ -519,6 +536,7 @@ export function ReviewBill({
               price={price}
             >
               <ResourceSettings
+                about={<OriginDetails name={entry.name} resource={entry.resource} state={state} />}
                 filename={filename}
                 hasNoPrice={hasNoPrice}
                 isLocked={lockedReason !== undefined}
@@ -553,7 +571,25 @@ export function ReviewBill({
             </ResourceLine>
           ))}
           {!isScanning && (
-            <OtherLines estimate={estimate} external={external} untouched={tools === '' ? undefined : tools} />
+            <OtherLines
+              estimate={estimate}
+              external={external}
+              secrets={
+                <ReviewSecrets
+                  buttonRef={(element) => lineRef(SECRETS_LINE, element)}
+                  estimate={estimate}
+                  filename={filename}
+                  isLocked={lockedReason !== undefined}
+                  isOpen={areSecretsOpen}
+                  onLoadEnvironment={onLoadEnvironment}
+                  onToggle={toggleSecrets}
+                  resources={resources}
+                  state={state}
+                  stories={stories}
+                />
+              }
+              untouched={tools === '' ? undefined : tools}
+            />
           )}
         </ul>
         {!isScanning && (
@@ -686,6 +722,8 @@ export function ReviewPicture({
           <Diagram
             ariaLabel={'Diagram of the proposed AWS resources'}
             config={config}
+            // The picture stands still, its arrows tell the direction; what the reader points at shows its traffic.
+            connectorFlow="pointed-at"
             emptyState={
               <p className="rv-diagram-empty">Your AWS setup appears here as Stacktape reads your project.</p>
             }

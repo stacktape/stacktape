@@ -516,6 +516,7 @@ export function Workspace({
               draft.flush();
               onDecision(id, value);
             }}
+            onLoadEnvironment={session.readEnvironmentValues}
             onSetting={(change) => {
               draft.flush();
               onSetting(change);

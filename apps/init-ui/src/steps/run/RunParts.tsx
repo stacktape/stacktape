@@ -82,7 +82,8 @@ export function RunParts({
         }
       >
         <Diagram
-          animateConnectors={isLive}
+          // Only what AWS is creating now moves by itself, so the picture is calm once the app is live.
+          connectorFlow="pointed-at"
           ariaLabel={isLive ? 'Diagram of deployed resources' : 'Diagram of resources being deployed'}
           config={{ resources } as unknown as StacktapeConfig}
           hint=""

@@ -148,7 +148,7 @@ const toLayoutNode = ({
 }): LayoutNode => {
   // A declared resource or group can report a status; its pill hangs under the name tag.
   const status = statusLines && !node.implicit;
-  const tagWidth = Math.max(getNameTagWidthPx(node) * textScale, status ? STATUS_MIN_WIDTH_PX : 0);
+  const tagWidth = Math.max(getNameTagWidthPx(node), status ? STATUS_MIN_WIDTH_PX : 0) * textScale;
   const { shape } = getNodeAppearance(node.resourceType, { group: Boolean(node.memberIds) });
   const above = hasBadge({
     shape,
@@ -166,7 +166,7 @@ const toLayoutNode = ({
     lift: (SHAPE_HEIGHT_PX[shape] + above) / V_PX,
     tag: {
       halfWidth: tagWidth / 2 / U_PX,
-      height: (NAME_TAG_HEIGHT_PX * textScale + (status ? STATUS_LINE_HEIGHT_PX : 0)) / V_PX
+      height: ((NAME_TAG_HEIGHT_PX + (status ? STATUS_LINE_HEIGHT_PX : 0)) * textScale) / V_PX
     },
     rank: node.layer === 'external' ? 'first' : DATA_STORE_TYPES.has(node.resourceType) ? 'last' : undefined,
     zone

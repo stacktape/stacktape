@@ -324,7 +324,7 @@ test('Review lists resources dearest first, adds its lines up to the total, and 
   // As first priced: a setting changed later moves no line.
   const rows = resourceList(page);
   const names = rows.locator('.rv-row-toggle strong');
-  await expect(names).toHaveText(['Postgres database', 'Next.js site']);
+  await expect(names).toHaveText(['Postgres database', 'Next.js site', '3 secrets']);
   // The estimate is what the rows add up to, the stored secrets among them.
   await expect(rows).toContainText(/\d+ secrets?/);
   await expect(rows.locator('.rv-price').last()).toContainText(/\$\d/);
@@ -345,7 +345,7 @@ test('Review lists resources dearest first, adds its lines up to the total, and 
   // A change of price moves no line.
   await database.locator('label.stp-ui-radio', { hasText: 'db.t4g.micro' }).click();
   await expect.poll(() => configYaml(page)).toContain('instanceSize: db.t4g.micro');
-  await expect(names).toHaveText(['Postgres database', 'Next.js site']);
+  await expect(names).toHaveText(['Postgres database', 'Next.js site', '3 secrets']);
   // Escape closes the line, with the keyboard on it.
   await page.keyboard.press('Escape');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

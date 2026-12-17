@@ -43,9 +43,9 @@ export function RunStep({
   const deployment = state.deployment!;
   const isLive = deployment.status === 'succeeded';
   const resources = resourcesOf(state);
-  const context = { resources, services: state.facts?.services ?? [] };
   const names = Object.keys(resources);
   const update = isUpdate(state, model);
+  const context = { resources, services: state.facts?.services ?? [], isUpdate: update };
   const now = useNow(!isLive && !isStopped);
   const isFailing = deployment.status === 'repairing' || isRollingBack(model);
 
@@ -79,7 +79,14 @@ export function RunStep({
         .join(' ')}
       data-deploy-phase={isLive ? undefined : model.current?.id}
     >
-      <header className="w-run-head">
+      <header className={`w-run-head${isLive ? ' is-done' : ''}`}>
+        {/* The mark of a finished step in the header, as large as the head: done reads from across the room. */}
+        {isLive && (
+          <svg aria-hidden className="r-done-mark" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="12" />
+            <path d="M6.6 12.5l3.7 3.7 7.2-7.8" pathLength={1} />
+          </svg>
+        )}
         {isLive ? (
           <LiveTitle state={state} update={update} />
         ) : (

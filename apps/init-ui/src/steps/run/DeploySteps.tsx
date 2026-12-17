@@ -16,13 +16,17 @@ import {
   type StepStatus
 } from '../../deploy-model';
 import { Expand } from '../../components/Expand';
-import { partName } from '../../part-names';
+import { partName, resourceOrder } from '../../part-names';
 import { awsTypeDescription, awsTypeName } from './aws-types';
+import { phaseWork, type PartWork } from './phase-parts';
+import { partStatuses, PART_WORDS, type PartStatus } from './run-state';
 import { useNow } from './use-now';
 
 export type RunContext = {
   resources: ConfigResources;
   services: ReadonlyArray<{ name: string; framework?: string; language?: string }>;
+  /** The deploy changes an app that already runs. Without it, what AWS reports says so. */
+  isUpdate?: boolean;
 };
 
 const NONE: readonly string[] = [];
@@ -57,12 +61,8 @@ const timeText = (startedAt: number | undefined, endedAt: number | undefined, ru
 
 const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** "serverFunction" as words: "server function". */
-const spokenInstance = (instance: string) =>
-  instance
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replaceAll('-', ' ')
-    .toLowerCase();
+/** A job that is no part of the app, in words. */
+const JOB_NAMES: Readonly<Record<string, string>> = { 'shared-layer': 'Code your functions share' };
 
 /**
  * Every step of the deploy: the phases in order, each with what it did, and the AWS resources by the part of the app
@@ -153,7 +153,7 @@ export function DeploySteps({
                     phase={phase}
                   />
                 ) : (
-                  <StepList live={live} model={model} now={now} steps={phase.steps} />
+                  <PhaseBody context={context} live={live} model={model} now={now} phase={phase} />
                 )}
               </div>
             </Expand>
@@ -163,15 +163,6 @@ export function DeploySteps({
     </ol>
   );
 }
-
-/** The last lines a workload's build printed, while it runs: what it is doing, in its own words. */
-export const outputTail = (model: DeployModel, instance: string, count: number): string[] =>
-  model.log
-    .filter(
-      (entry) => entry.level === 'output' && entry.source !== undefined && entry.source.split('.')[0] === instance
-    )
-    .slice(-count)
-    .map((entry) => entry.text);
 
 function PhaseHeadContent({
   phase,
@@ -203,74 +194,115 @@ function PhaseHeadContent({
   );
 }
 
-function StepList({
-  steps,
+/** What a phase does: the parts of the app it works on, as one list that never changes shape, and its other steps. */
+function PhaseBody({
+  phase,
+  model,
+  context,
   live,
-  now,
-  model
+  now
 }: {
-  steps: readonly DeployStep[];
-  live: boolean;
-  now: number;
+  phase: DeployPhase;
   model: DeployModel;
-}) {
-  if (steps.length === 0) return <p className="r-empty">No steps recorded.</p>;
-  return (
-    <ul className="r-steps">
-      {steps.map((step) => (
-        <StepRow
-          key={step.key}
-          live={live}
-          now={now}
-          step={step}
-          tail={
-            live && step.status === 'running' && step.instance !== undefined ? outputTail(model, step.instance, 2) : []
-          }
-        />
-      ))}
-    </ul>
-  );
-}
-
-function StepRow({
-  step,
-  live,
-  now,
-  nested = false,
-  tail = NONE
-}: {
-  step: DeployStep;
+  context: RunContext;
   live: boolean;
   now: number;
-  nested?: boolean;
-  tail?: readonly string[];
 }) {
-  const isWorkload = step.instance !== undefined && !nested;
+  const { before, parts, after } = phaseWork(phase, model, context.resources);
+  if (before.length + parts.length + after.length === 0) return <p className="r-empty">No steps recorded.</p>;
   return (
-    <li className={`r-step is-${step.status}${nested ? ' is-nested' : ''}`}>
-      <div className="r-step-line">
-        <StatusMark size="small" status={step.status} />
-        <span className={`r-step-label${isWorkload ? ' is-code' : ''}`}>
-          {nested ? spokenInstance(step.label) : step.label}
-        </span>
-        <span className="r-step-detail" title={step.detail}>
-          {step.detail ?? ''}
-        </span>
-        <span className="r-time">{timeText(step.startedAt, step.endedAt, live && step.status === 'running', now)}</span>
-      </div>
-      {tail.length > 0 && (
-        <pre aria-label={`Latest output from ${step.label}`} className="r-step-tail">
-          {tail.join('\n')}
-        </pre>
-      )}
-      {step.children.length > 0 && (
-        <ul className="r-steps is-nested">
-          {step.children.map((child) => (
-            <StepRow key={child.key} live={live} nested now={now} step={child} />
+    <>
+      <StepList live={live} now={now} steps={before} />
+      {parts.length > 0 && (
+        <ul className="r-groups">
+          {parts.map((part) => (
+            <PartRow
+              context={context}
+              isUpload={phase.id === 'UPLOAD'}
+              key={part.name}
+              live={live}
+              now={now}
+              part={part}
+            />
           ))}
         </ul>
       )}
+      <StepList live={live} now={now} steps={after} />
+    </>
+  );
+}
+
+/** What is said of a part while it is built or uploaded, under its name: one line at any time, so no row moves. */
+const partText = (part: PartWork, isUpload: boolean): string => {
+  if (part.status === 'pending') return 'Waiting';
+  if (part.status === 'failed') return isUpload ? "Couldn't upload" : "Couldn't build";
+  if (part.status === 'running') return part.output ?? (isUpload ? 'Uploading' : 'Building');
+  if (isUpload) return 'Uploaded';
+  if (part.made !== undefined) return part.made;
+  const count = part.functions?.total ?? 0;
+  return count === 0 ? 'Built' : `Built · ${count} ${count === 1 ? 'function' : 'functions'}`;
+};
+
+/** One part of the app being built or uploaded, as the same card it is while AWS creates it. */
+function PartRow({
+  part,
+  context,
+  isUpload,
+  live,
+  now
+}: {
+  part: PartWork;
+  context: RunContext;
+  isUpload: boolean;
+  live: boolean;
+  now: number;
+}) {
+  const { title, icon } = partTitle(part.name, context);
+  const isOutput = part.status === 'running' && part.output !== undefined;
+  const text = partText(part, isUpload);
+  return (
+    <li className={`r-group is-${part.status}`}>
+      <div className="r-group-head is-static">
+        <span aria-hidden className="r-group-icon">
+          {icon}
+        </span>
+        <span className="r-group-title">
+          <span className="r-group-part">{title}</span>
+          <span className="r-group-name">{part.name}</span>
+        </span>
+        <span className="r-time">{timeText(part.startedAt, part.endedAt, live && part.status === 'running', now)}</span>
+        <span className="r-group-now">
+          <StatusMark size="small" status={part.status} />
+          <span className={`r-group-for${isOutput ? ' is-output' : ''}`} title={text}>
+            {text}
+          </span>
+        </span>
+      </div>
     </li>
+  );
+}
+
+function StepList({ steps, live, now }: { steps: readonly DeployStep[]; live: boolean; now: number }) {
+  if (steps.length === 0) return null;
+  return (
+    <ul className="r-steps">
+      {steps.map((step) => (
+        <li className={`r-step is-${step.status}`} key={step.key}>
+          <div className="r-step-line">
+            <StatusMark size="small" status={step.status} />
+            <span className={`r-step-label${step.instance === undefined || JOB_NAMES[step.label] ? '' : ' is-code'}`}>
+              {JOB_NAMES[step.label] ?? step.label}
+            </span>
+            <span className="r-step-detail" title={step.detail}>
+              {step.detail ?? ''}
+            </span>
+            <span className="r-time">
+              {timeText(step.startedAt, step.endedAt, live && step.status === 'running', now)}
+            </span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -291,7 +323,27 @@ function DeployPhaseBody({
   failedPart: string | undefined;
   now: number;
 }) {
-  const groups = groupResources(model.resources, Object.keys(context.resources));
+  // In the order every screen lists them. A new app's parts are all there from the start, each waiting in its place;
+  // an update lists only what it changes, which nobody knows before AWS says it.
+  const names = resourceOrder(context.resources).map(([name]) => name);
+  const isUpdate = context.isUpdate ?? model.cloudformation?.action === 'update';
+  const reported = groupResources(model.resources, names);
+  const isCreating = model.cloudformation === undefined || model.cloudformation.action === 'create';
+  const groups =
+    isUpdate || !isCreating
+      ? reported
+      : [...names, SHARED_GROUP].map(
+          (name): ResourceGroup =>
+            reported.find((group) => group.name === name) ?? {
+              name,
+              resources: [],
+              status: 'done',
+              done: 0,
+              running: 0
+            }
+        );
+  const statuses = partStatuses(model, context.resources, live || failed ? 'running' : 'succeeded', isUpdate);
+  const isOver = names.every((name) => statuses[name] !== 'creating' && statuses[name] !== 'waiting');
   // CloudFormation's own operation is the groups below; anything else the phase ran (a release command) is a step.
   const otherSteps = phase.steps.filter((step) => !step.key.startsWith('UPDATE_STACK::'));
   return (
@@ -313,22 +365,24 @@ function DeployPhaseBody({
               live={live}
               now={now}
               onlyPart={groups.length === 1}
+              // What the parts share is there once they all are: until then more of it may start.
+              status={group.name === SHARED_GROUP ? (isOver ? 'ready' : 'creating') : statuses[group.name]!}
             />
           ))}
         </div>
       )}
-      {otherSteps.length > 0 && <StepList live={live} model={model} now={now} steps={otherSteps} />}
+      {otherSteps.length > 0 && <StepList live={live} now={now} steps={otherSteps} />}
     </>
   );
 }
 
-const groupTitle = (group: ResourceGroup, context: RunContext): { title: string; icon: ReactNode } => {
-  const resource = context.resources[group.name];
-  if (group.name === SHARED_GROUP || resource === undefined) {
+const partTitle = (name: string, context: RunContext): { title: string; icon: ReactNode } => {
+  const resource = context.resources[name];
+  if (name === SHARED_GROUP || resource === undefined) {
     return { title: 'Shared resources', icon: <BiNetworkChart size={16} /> };
   }
   return {
-    title: capitalized(partName(group.name, resource, context.services)),
+    title: capitalized(partName(name, resource, context.services)),
     icon: <ResourceShape resourceType={resource.type} size={20} />
   };
 };
@@ -352,6 +406,31 @@ const slowestOf = (resources: readonly DeployResource[]): DeployResource | undef
     .filter((resource) => resource.status === 'in-progress')
     .toSorted((left, right) => (left.startedAt ?? '').localeCompare(right.startedAt ?? ''))[0];
 
+/** The line under a part's name while AWS creates it, its mark first. Always there, so no card changes its height. */
+const groupLine = ({
+  group,
+  status,
+  live,
+  isFailed
+}: {
+  group: ResourceGroup;
+  status: PartStatus;
+  live: boolean;
+  isFailed: boolean;
+}): { mark: StepStatus | 'removed'; text: string; waitsFor?: DeployResource } => {
+  const waitsFor = group.running > 0 && (live || isFailed) ? slowestOf(group.resources) : undefined;
+  if (waitsFor !== undefined) {
+    return { mark: isFailed ? 'failed' : 'running', text: awsTypeName(waitsFor.type), waitsFor };
+  }
+  if (status === 'removed') return { mark: 'removed', text: PART_WORDS.removed! };
+  if (status === 'ready' || status === 'updated' || status === 'untouched') {
+    return { mark: 'done', text: PART_WORDS[status] ?? PART_WORDS.ready! };
+  }
+  if (group.resources.length === 0) return { mark: 'pending', text: live ? 'Waiting' : 'Not started' };
+  // Its next resources need ones of other parts: a service waits for the network.
+  return live ? { mark: 'pending', text: 'Waiting for other parts' } : { mark: 'pending', text: 'Stopped' };
+};
+
 /**
  * One part of the app and the AWS resources it is made of: its name, and under it what it waits for and how far it is.
  * Both lines are always there, so a part that has nothing running for a moment does not move the ones below it. Opened,
@@ -359,6 +438,7 @@ const slowestOf = (resources: readonly DeployResource[]): DeployResource | undef
  */
 function GroupBlock({
   group,
+  status: partStatus,
   context,
   live,
   isFailed,
@@ -366,6 +446,8 @@ function GroupBlock({
   now
 }: {
   group: ResourceGroup;
+  /** How far the part is as a whole, as the picture shows it. */
+  status: PartStatus;
   context: RunContext;
   live: boolean;
   /** This part is the one that failed. */
@@ -376,7 +458,7 @@ function GroupBlock({
 }) {
   const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined);
   const isOpen = userOpen ?? (onlyPart && !live);
-  const { title, icon } = groupTitle(group, context);
+  const { title, icon } = partTitle(group.name, context);
   const deleted = group.resources.filter(({ action }) => action === 'DELETE');
   const removed = deleted.filter((resource) => resource.status === 'complete').length;
   const status = isFailed ? 'failed' : group.running === 0 ? 'done' : live ? 'running' : 'stopped';
@@ -385,10 +467,12 @@ function GroupBlock({
       ? live || group.running > 0
         ? `${removed} of ${group.resources.length} deleted`
         : `${removed} deleted`
-      : group.running === 0
-        ? `${group.done} done`
-        : `${group.done} of ${group.resources.length} done`;
-  const waitsFor = group.running > 0 && (live || isFailed) ? slowestOf(group.resources) : undefined;
+      : group.resources.length === 0
+        ? ''
+        : group.running === 0
+          ? `${group.done} done`
+          : `${group.done} of ${group.resources.length} done`;
+  const { mark, text, waitsFor } = groupLine({ group, status: partStatus, live, isFailed });
 
   return (
     <section
@@ -397,7 +481,13 @@ function GroupBlock({
       // How much of the part exists: a line along its foot while it is being made.
       style={{ ['--r-made' as string]: group.resources.length === 0 ? 0 : group.done / group.resources.length }}
     >
-      <button aria-expanded={isOpen} className="r-group-head" onClick={() => setUserOpen(!isOpen)} type="button">
+      <button
+        aria-expanded={group.resources.length === 0 ? undefined : isOpen}
+        className="r-group-head"
+        disabled={group.resources.length === 0}
+        onClick={() => setUserOpen(!isOpen)}
+        type="button"
+      >
         <span aria-hidden className="r-group-icon">
           {icon}
         </span>
@@ -407,16 +497,16 @@ function GroupBlock({
         </span>
         <span className="r-group-count">{count}</span>
         <span className="r-time">{timeText(group.startedAt, group.endedAt, live && group.running > 0, now)}</span>
-        <BiChevronRight aria-hidden className="r-chevron" size={18} />
-        {waitsFor !== undefined && (
-          <span className="r-group-now">
-            <StatusMark size="small" status={isFailed ? 'failed' : 'running'} />
-            <span className="r-group-for" title={waitsFor.id}>
-              {awsTypeName(waitsFor.type)}
-            </span>
-            <span className="r-group-since">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
+        {group.resources.length > 0 && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
+        <span className="r-group-now">
+          <StatusMark size="small" status={mark} />
+          <span className="r-group-for" title={waitsFor?.id}>
+            {text}
           </span>
-        )}
+          {waitsFor !== undefined && (
+            <span className="r-group-since">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
+          )}
+        </span>
       </button>
       <Expand isOpen={isOpen}>
         <ul aria-label={`AWS resources for ${title}`} className="r-resources">

@@ -251,3 +251,35 @@ describe('reading a deployment', () => {
     });
   });
 });
+
+/** How many connectors have a dot running along them. */
+const flows = (markup: string) => markup.match(/<animateMotion/g)?.length ?? 0;
+const arrow = (markup: string) => Number(markup.match(/<marker[^>]*markerWidth="([^"]+)"/)?.[1]);
+
+describe('connector flow', () => {
+  const config = parseFixtureConfig({ fixture: getFixtureById({ id: 'full-stack' }) });
+  const markupOf = (props: Partial<IsometricDiagramProps>) =>
+    quiet(() => renderToStaticMarkup(<IsometricDiagram config={config} {...props} />));
+  const names = Object.keys((config as unknown as { resources: Record<string, unknown> }).resources);
+  const pointedAt = (props: Partial<IsometricDiagramProps> = {}) =>
+    names.map((name) => flows(markupOf({ connectorFlow: 'pointed-at', hoveredResource: name, ...props })));
+
+  test('runs along every connector unless the host asks for a still picture', () => {
+    expect(flows(markupOf({}))).toBeGreaterThan(1);
+    expect(markupOf({ connectorFlow: 'always' })).toBe(markupOf({}));
+    expect(flows(markupOf({ connectorFlow: 'pointed-at' }))).toBe(0);
+  });
+
+  test('a still picture has larger arrowheads, and flows only along what the pointed-at resource connects to', () => {
+    expect(arrow(markupOf({ connectorFlow: 'pointed-at' }))).toBeGreaterThan(arrow(markupOf({})));
+    const all = flows(markupOf({}));
+    expect(Math.max(...pointedAt())).toBeGreaterThan(0);
+    for (const count of pointedAt()) expect(count).toBeLessThan(all);
+    expect(Math.max(...pointedAt({ animateConnectors: false }))).toBe(0);
+  });
+
+  test('nothing flows to or from a resource that is still being created', () => {
+    const creating = Object.fromEntries(names.map((name) => [name, 'creating' as const]));
+    expect(Math.max(...pointedAt({ resourceProgress: creating }))).toBe(0);
+  });
+});

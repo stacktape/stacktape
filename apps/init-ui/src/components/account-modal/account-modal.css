@@ -1,8 +1,8 @@
 /*
  * The account modal. With room for it, two columns: on the left, flush with the dialog's edges, the table of what an
- * account adds; on the right the title, the form, its main button and the quiet way without an account. The form's
- * column is as tall as the table's, its buttons at the bottom, so neither ends in empty space. Without the room, the
- * same three parts under each other: the title, which stays in view, the table's strongest rows, the form.
+ * account adds; on the right the title, the form, its main button and the one without an account. The form's column is
+ * as tall as the table's, its buttons at the bottom, so neither ends in empty space. Without the room, the same three
+ * parts under each other: the title, which stays in view, the table's strongest rows, the form.
  */
 
 @layer components {
@@ -49,34 +49,42 @@
     display: none;
   }
 
-  /* Under the main button, centred and quieter: the same words as a link, its meaning behind the mark. */
-  .w-modal-connects,
-  .w-modal-skip {
-    display: inline-flex;
-    align-items: center;
-    align-self: center;
-    gap: 6px;
+  /* What creating the account also does, over its button: the words at one edge, the way out of it at the other. */
+  .w-modal-connects {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+    margin: 0;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
   }
 
-  /* What the main button does besides: it belongs to the button, closer than the way past it. */
-  .w-modal-connects {
-    flex-wrap: wrap;
-    justify-content: center;
-    margin: -4px 0 0;
+  .w-modal-connects .w-info {
+    --w-info-space: 5px;
   }
 
-  .w-modal-connects > .w-link,
-  .w-modal-skip > .w-link {
+  .w-modal-connects > .w-link {
     color: var(--w-muted);
     text-decoration-color: rgba(255, 255, 255, 0.3);
   }
 
-  .w-modal-connects > .w-link:hover,
-  .w-modal-skip > .w-link:hover {
+  .w-modal-connects > .w-link:hover {
     color: var(--w-text);
+  }
+
+  /* The button without an account, as large as the main one, its help mark at its end. */
+  .w-modal-skip {
+    position: relative;
+  }
+
+  .w-modal-skip > .w-info {
+    position: absolute;
+    top: calc(50% - 12px);
+    right: 8px;
+    margin: 0;
   }
 
   /* Two columns. The width is also `STACKED` in `Comparison.tsx`. */
@@ -92,7 +100,7 @@
       grid-template-rows: auto 1fr;
       column-gap: 32px;
       /* The sign-up form's height, its tallest step, so that no step changes the modal's. */
-      min-height: 635px;
+      min-height: 647px;
       padding-left: 0;
     }
 

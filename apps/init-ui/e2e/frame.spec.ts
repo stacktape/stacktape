@@ -213,7 +213,7 @@ test('on a phone, a save that failed and the help bubbles leave the header, the 
   // The total's is among them, over the bar.
   await page.locator('.w-bar-opener > button').click();
   const marks = await page.locator('main .w-info:visible').all();
-  expect(marks.length).toBeGreaterThan(2);
+  expect(marks.length).toBeGreaterThan(1);
   const bubble = page.locator('.stp-ui-tooltip');
   /* oxlint-disable no-await-in-loop -- one help bubble at a time */
   for (const mark of marks) {

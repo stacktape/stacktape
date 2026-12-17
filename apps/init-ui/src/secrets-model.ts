@@ -425,3 +425,33 @@ export const secretFailure = (detail: string): { text: string; isPermission: boo
   /not authorized|AccessDenied|access denied/i.test(detail)
     ? { text: "Couldn't save secrets. This AWS profile doesn't have permission.", isPermission: true }
     : { text: detail, isPermission: false };
+
+/** Under "3 secrets" on Review: what is left for the person, then where the other values come from. */
+export const secretsSummary = ({
+  entries,
+  drafts,
+  inAws,
+  passwords,
+  environmentFile
+}: {
+  entries: readonly SecretEntry[];
+  drafts: Readonly<Record<string, SecretDraft | undefined>>;
+  inAws: ReadonlySet<string>;
+  /** The database passwords, which the deploy makes up. */
+  passwords: number;
+  environmentFile: string | undefined;
+}): string => {
+  const unsaved = entries.filter((entry) => !inAws.has(entry.name));
+  const missing = unsaved.filter((entry) => !hasUsableValue(entry, drafts[entry.name])).length;
+  const from = (origin: 'random' | 'env' | 'typed') =>
+    unsaved.filter((entry) => hasUsableValue(entry, drafts[entry.name]) && drafts[entry.name]?.origin === origin)
+      .length;
+  const parts: Array<[number, string]> = [
+    [missing, 'to enter'],
+    [from('typed'), 'entered'],
+    [from('random') + passwords, 'generated'],
+    [from('env'), `from ${environmentFile ?? '.env'}`],
+    [entries.length - unsaved.length, 'in AWS']
+  ];
+  return parts.flatMap(([count, text]) => (count === 0 ? [] : [`${count} ${text}`])).join(' · ');
+};

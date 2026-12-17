@@ -279,7 +279,8 @@ export const replayDeploy = async (
   );
   event('BUILD_AND_PACKAGE', 'PACKAGE_ARTIFACTS', 'started', 'Packaging workloads');
   const artifacts: Array<{ instanceId: string; image: boolean }> = [];
-  for (const [name, type] of workloads) {
+  // The CLI packages every workload at once, each at its own pace.
+  const packageWorkload = async ([name, type]: [string, string]) => {
     const child = (eventType: string, status: string, message: string, instanceId = name) =>
       event('BUILD_AND_PACKAGE', eventType, status, message, { instanceId, parentEventType: 'PACKAGE_ARTIFACTS' });
     if (type === 'nextjs-web') {
@@ -312,8 +313,13 @@ export const replayDeploy = async (
         output('BUILD_HOSTING_BUCKET', name, [line]);
       }
       child('BUILD_HOSTING_BUCKET', 'completed', 'Built 38 files · 1.9 MB');
+    } else if (type === 'function') {
+      child('BUILD_CODE', 'started', 'Building code');
+      await pause(4);
+      child('BUILD_CODE', 'completed', 'Lambda bundle · 2.1 MB (0.7 MB zipped)');
+      artifacts.push({ instanceId: name, image: false });
     } else {
-      const job = type === 'function' ? name : `${name.toLowerCase()}-service-container`;
+      const job = `${name.toLowerCase()}-service-container`;
       child('BUILD_CODE', 'started', 'Building code', job);
       await pause(1);
       child('BUILD_CODE', 'completed', 'Building code', job);
@@ -334,7 +340,8 @@ export const replayDeploy = async (
       child('BUILD_IMAGE', 'completed', 'Container image · 228.08 MB', job);
       artifacts.push({ instanceId: job, image: true });
     }
-  }
+  };
+  await Promise.all(workloads.map(packageWorkload));
   if (options.outcome === 'fail' && options.failsWhileBuilding === true) {
     log('error', options.failureMessage.result);
     emit({ type: 'result', ts: at(), ok: false, code: 'PACKAGING', message: options.failureMessage.result });
@@ -388,8 +395,8 @@ export const replayDeploy = async (
     log('warn', 'app runs one copy, so a new version briefly runs beside it while it starts.');
   }
   await holdAt('uploading');
-  for (const artifact of artifacts) {
-    await pause(artifact.image ? 5 : 1.4);
+  const uploadArtifact = async (artifact: (typeof artifacts)[number]) => {
+    await pause(artifact.image ? 9 : 4);
     event(
       'UPLOAD',
       artifact.image ? 'UPLOAD_IMAGE' : 'UPLOAD_PACKAGE',
@@ -397,12 +404,8 @@ export const replayDeploy = async (
       artifact.image ? 'Container image uploaded' : 'Artifact uploaded',
       { ...upload, instanceId: artifact.instanceId }
     );
-  }
-  if (resources.some(([, type]) => type === 'hosting-bucket')) {
-    event('UPLOAD', 'SYNC_BUCKET', 'started', 'Syncing directories into buckets');
-    await pause(2);
-    event('UPLOAD', 'SYNC_BUCKET', 'completed', 'Synced 38 files (1.9 MB)');
-  }
+  };
+  await Promise.all(artifacts.map(uploadArtifact));
   event('UPLOAD', 'UPLOAD_DEPLOYMENT_ARTIFACTS', 'completed', 'Deployment artifacts uploaded');
 
   // ── CloudFormation ─────────────────────────────────────────────────────────────────────────────
@@ -481,6 +484,11 @@ export const replayDeploy = async (
   await pause(0.6);
   await holdAt('finishing');
   event('POST_DEPLOY', 'REFETCH_STACK_DATA', 'completed', 'Stack data refreshed');
+  if (resources.some(([, type]) => type === 'hosting-bucket')) {
+    event('POST_DEPLOY', 'SYNC_BUCKET', 'started', 'Syncing directories into buckets');
+    await pause(2);
+    event('POST_DEPLOY', 'SYNC_BUCKET', 'completed', '1 directory synced into bucket');
+  }
   if (resources.some(([, type]) => type === 'nextjs-web' || type === 'hosting-bucket')) {
     event('POST_DEPLOY', 'INVALIDATE_CACHE', 'started', 'Invalidating CDN caches');
     await pause(1.2);
