@@ -468,6 +468,8 @@ export type ResourceSettingsProps = {
   pending: Readonly<Record<string, SettingValue>>;
   /** The setting a click on the picture pointed at. */
   markedSetting?: string | undefined;
+  /** Why the resource is there and how its code is built, before its settings. */
+  about: ReactNode;
   /** Settings of another resource that decide about this one (the database's network, for its access server). */
   related?: ReactNode;
   onSetting: (setting: string, value: SettingValue) => void;
@@ -489,6 +491,7 @@ export function ResourceSettings({
   filename,
   pending,
   markedSetting,
+  about,
   related,
   onSetting
 }: ResourceSettingsProps) {
@@ -559,6 +562,7 @@ export function ResourceSettings({
           {service !== undefined && <span> · {service}</span>}
         </p>
       )}
+      {isKnown && about}
       {groups(settings.filter((setting) => !setting.advanced))}
       {related}
       {settings.length === 0 && (

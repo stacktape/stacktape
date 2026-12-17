@@ -275,7 +275,11 @@ export const secretNamesIn = (configText: string | undefined): string[] => [
   ...new Set([...(configText ?? '').matchAll(/\$Secret\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1]!))
 ];
 
-/** Under "3 secrets", on Review and Deploy: the ones nobody is asked for. */
+/** The secrets this session's file reads, each stored in AWS once the app is deployed. */
+export const storedSecretsOf = (state: WizardState): string[] =>
+  secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml);
+
+/** Under "3 secrets", on Deploy: the ones nobody is asked for. */
 export const secretsDetail = ({ count, generated }: { count: number; generated: number }): string => {
   if (generated === 0) return 'AWS Secrets Manager';
   if (generated === 1) return count === 1 ? 'Database password' : 'Includes database password';
@@ -335,7 +339,7 @@ export const estimateOf = (state: WizardState, resourceNames?: readonly string[]
     );
   // The estimator leaves a resource out of `resourceFlat` when it cannot price its fixed part.
   const unpriced = names.filter((name) => price.resourceFlat?.[name] === undefined);
-  const secretNames = secretNamesIn(workingYamlOf(state) ?? state.composition?.configText?.yaml);
+  const secretNames = storedSecretsOf(state);
   const count = secretNames.length;
   const passwords = generatedSecrets(state.composition?.resources ?? {});
   const generated = secretNames.filter((name) => passwords.includes(name.split('.')[0]!)).length;

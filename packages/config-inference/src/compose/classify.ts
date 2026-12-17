@@ -35,11 +35,8 @@ export type ServiceResourceType =
 export type ServiceClassification = {
   resourceType: ServiceResourceType;
   /**
-   * Why, in the house voice.
-   *
-   * Written for the user, not for a log: it is shown in the wizard next to the resource and emitted
-   * as a comment in the generated configuration, so someone reading the file a year later can tell
-   * why it says what it says.
+   * Why, as a sentence or two for the user, not for a log: the wizard's Review shows it as it is when the resource is
+   * opened (see `Provenance.reason`).
    */
   reason: string;
   /** The observations that drove the choice, so the UI can link back into the user's own code. */
@@ -68,6 +65,11 @@ const FRAMEWORK_NAMES: Readonly<Record<string, string>> = {
   'tanstack-start': 'TanStack Start'
 };
 
+const frameworkWithArticle = (framework: string): string => {
+  const name = FRAMEWORK_NAMES[framework] ?? framework;
+  return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
+};
+
 const evidenceFor = (service: ServiceFact, fields: readonly string[]): Citation[] =>
   service.evidence.filter((citation) => citation.field !== undefined && fields.includes(citation.field)).slice(0, 3);
 
@@ -75,7 +77,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.functionEntrypoint !== undefined) {
     return {
       resourceType: 'function',
-      reason: 'This code exports a handler, so it runs only when called and costs nothing while idle.',
+      reason: 'This code exports a handler, so it runs only when something calls it and costs nothing in between.',
       evidence: evidenceFor(service, ['functionEntrypoint'])
     };
   }
@@ -91,7 +93,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (frameworkResource !== undefined) {
     return {
       resourceType: frameworkResource,
-      reason: `Stacktape has first-class support for ${FRAMEWORK_NAMES[service.framework ?? ''] ?? service.framework}, covering its build output, routing, and caching.`,
+      reason: `This is ${frameworkWithArticle(service.framework ?? '')} app. Stacktape sets up its pages, server code, and caching on AWS.`,
       evidence: service.evidence.slice(0, 2)
     };
   }
@@ -103,8 +105,8 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
       resourceType: 'hosting-bucket',
       reason:
         service.buildCommand === undefined
-          ? 'This folder has static files and no server, so it can be served from storage through a CDN.'
-          : 'This builds to static files with no server, so it can be served from storage through a CDN.',
+          ? 'These are static files with no server, so a CDN serves them from storage.'
+          : 'This builds to static files with no server, so a CDN serves them from storage.',
       evidence: service.evidence.slice(0, 2)
     };
   }
@@ -114,8 +116,8 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
       resourceType: 'batch-job',
       reason:
         service.executionModel === 'scheduled'
-          ? `This job runs on a schedule (${service.schedule ?? 'unspecified'}) and stops when done, so you only pay while it runs.`
-          : 'This job runs to completion and exits, so nothing stays running between runs.',
+          ? `This job runs on a schedule${service.schedule === undefined ? '' : ` (${service.schedule})`} and stops when it's done, so you only pay while it runs.`
+          : "This job stops when it's done, so you only pay while it runs.",
       evidence: evidenceFor(service, ['schedule', 'executionModel'])
     };
   }
@@ -123,8 +125,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (!service.exposesHttp) {
     return {
       resourceType: 'worker-service',
-      reason:
-        "This worker runs continuously and takes no HTTP requests, so it doesn't need a public address or load balancer.",
+      reason: 'This runs in the background all the time and takes no web requests, so it has no public address.',
       evidence: evidenceFor(service, ['executionModel'])
     };
   }
@@ -133,7 +134,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.internalOnly === true) {
     return {
       resourceType: 'private-service',
-      reason: 'Only your other services call this, so it stays private inside your stack with no public address.',
+      reason: 'Only your other services call this, so it has no public address.',
       evidence: service.evidence.slice(0, 2)
     };
   }
@@ -141,7 +142,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.longLivedConnections !== 'none') {
     return {
       resourceType: 'web-service',
-      reason: `This service holds ${service.longLivedConnections === 'websocket' ? 'WebSocket' : 'streaming'} connections open, so it runs behind a load balancer. AWS bills the load balancer by the hour instead of per request.`,
+      reason: `This service holds ${service.longLivedConnections === 'websocket' ? 'WebSocket' : 'streaming'} connections open, so it runs behind a load balancer.`,
       evidence: evidenceFor(service, ['longLivedConnections'])
     };
   }
@@ -149,14 +150,14 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.writesLocalFilesystem !== undefined) {
     return {
       resourceType: 'web-service',
-      reason: 'This service writes to local disk, so it runs in a container.',
+      reason: 'This server writes to its local disk, so it runs in a container.',
       evidence: evidenceFor(service, ['writesLocalFilesystem'])
     };
   }
 
   return {
     resourceType: 'web-service',
-    reason: 'This service runs your start command in a container with no code changes.',
+    reason: 'This is a server that answers web requests. It runs in a container, with no changes to your code.',
     evidence: service.evidence.slice(0, 2)
   };
 };

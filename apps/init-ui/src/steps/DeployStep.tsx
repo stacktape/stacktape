@@ -16,17 +16,14 @@ import { resourcesOf } from '../config-resources';
 import { cli, deletionProtectedResources, secretCommand, stackCommand } from '../deploy-commands';
 import { gapsToList, plainNote, type PlainNote } from '../gaps';
 import { isMigrationSetByFile } from '../migrations';
+import { useSecretDrafts, type LoadEnvironment } from '../secret-drafts';
 import {
   hasUsableValue,
-  initialDraft,
   isShownValue,
   leftOutSecrets,
   planSecrets,
-  startsOpen,
   valueSources,
-  type EnvironmentValues,
   type LeftOutSecret,
-  type SecretDraft,
   type SecretEntry
 } from '../secrets-model';
 import type { AwsSignInAction, AwsSsoRequest, WizardState } from '../session';
@@ -58,20 +55,15 @@ const SAVES_AT_ONCE = 3;
 /** How often the page looks again at a stack AWS is still working on. */
 const BUSY_STACK_MS = 10_000;
 
-/**
- * What was typed or filled in for each secret, for as long as the page is open: a look at Review and back must not
- * lose it. Only in this page's memory, per project.
- */
+/** What was decided on this step, for as long as the page is open: a look at Review and back must not lose it. */
 const kept: {
-  project: string | undefined;
-  drafts: Readonly<Record<string, SecretDraft | undefined>>;
   /** The customer left this step after Deploy was pressed and before the deploy began, which lets the deploy go. */
   isLetGo?: boolean;
   /** The customer chose to deploy without a Stacktape account, so the Deploy button does not ask again. */
   deploysWithoutAccount?: boolean;
   /** The customer switched off connecting the AWS account to their organization before the deploy. */
   connectsNot?: boolean;
-} = { project: undefined, drafts: {} };
+} = {};
 
 type Failure = { label: string; message: string };
 
@@ -141,9 +133,7 @@ export function DeployStep({
   /** Goes to the file on Review, to edit what a hand-edited one decides. */
   onEditFile: () => void;
   /** The project's `.env` values for the secrets, read once the secrets can be saved from here. */
-  onLoadEnvironment: () => Promise<
-    { file: string; values: Array<{ name: string; value: string }> } | { file: undefined }
-  >;
+  onLoadEnvironment: LoadEnvironment;
   accountActions: AccountActions;
 }) {
   const file = state.configFile;
@@ -231,65 +221,24 @@ export function DeployStep({
   const canSaveSecrets = state.secrets !== undefined;
   const inAws = new Set(state.secrets?.set ?? []);
   const areSavedByUser = state.secrets?.confirmed === true;
-  const [drafts, setDrafts] = useState(() => (kept.project === state.projectName ? kept.drafts : {}));
-  useEffect(() => {
-    kept.project = state.projectName;
-    kept.drafts = drafts;
-  }, [state.projectName, drafts]);
+  const {
+    drafts,
+    setDrafts,
+    environmentFile,
+    isSettled,
+    open: openRows,
+    filled: filledRows
+  } = useSecretDrafts({
+    project: state.projectName,
+    entries: plan.entries,
+    inAws,
+    canSave: canSaveSecrets,
+    isLookingUp: state.secrets?.lookup === 'checking',
+    onLoadEnvironment
+  });
   const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
   const [savedHere, setSavedHere] = useState<ReadonlyMap<string, string>>(new Map());
   const [pendingName, setPendingName] = useState<string | undefined>();
-
-  // What the project's `.env` sets for these, read once they can be saved from here and again if the variables change
-  // (a hand edit).
-  const [environment, setEnvironment] = useState<EnvironmentValues | undefined>();
-  const [isEnvironmentRead, setEnvironmentRead] = useState(false);
-  const variablesKey = plan.entries.map((entry) => entry.variable).join(',');
-  useEffect(() => {
-    if (!canSaveSecrets || variablesKey === '') return;
-    let current = true;
-    void (async () => {
-      const read = await onLoadEnvironment().catch(() => ({ file: undefined }));
-      if (!current) return;
-      if (read.file !== undefined) {
-        setEnvironment({
-          file: read.file,
-          values: new Map(read.values.map((entry) => [entry.name, entry.value]))
-        });
-      }
-      setEnvironmentRead(true);
-    })();
-    return () => {
-      current = false;
-    };
-  }, [canSaveSecrets, variablesKey, onLoadEnvironment]);
-
-  // Each row starts with a value where the page has one: a random one for a secret only the app uses, the `.env` value
-  // for the rest. Filled once per row, so what the user typed is never replaced. Which rows lead the list is settled
-  // then too: a row does not move while it is being filled in.
-  const [order, setOrder] = useState<Readonly<Record<string, 'open' | 'filled'>>>({});
-  const unsaved = plan.entries.filter((entry) => !inAws.has(entry.name));
-  const isSettled = isEnvironmentRead && state.secrets?.lookup !== 'checking';
-  const draftsKey = `${plan.entries.map((entry) => entry.name).join(',')}|${unsaved.length}|${environment?.file ?? ''}|${isSettled}`;
-  useEffect(() => {
-    if (!canSaveSecrets || !isEnvironmentRead) return;
-    const started: Record<string, SecretDraft | undefined> = {};
-    for (const entry of unsaved) {
-      started[entry.name] = drafts[entry.name] ?? initialDraft(entry, environment);
-    }
-    setDrafts((current) => ({ ...started, ...dropUndefined(current) }));
-    if (!isSettled) return;
-    setOrder((current) => {
-      const next = { ...current };
-      for (const entry of plan.entries) {
-        next[entry.name] ??= !inAws.has(entry.name) && startsOpen(started[entry.name]) ? 'open' : 'filled';
-      }
-      return next;
-    });
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `draftsKey` names what the rows hold.
-  }, [canSaveSecrets, isEnvironmentRead, draftsKey]);
-  const openRows = plan.entries.filter((entry) => order[entry.name] !== 'filled');
-  const filledRows = plan.entries.filter((entry) => order[entry.name] === 'filled');
 
   const missingSecrets = areSavedByUser
     ? []
@@ -945,7 +894,7 @@ export function DeployStep({
                           ? 'You marked these as already in AWS (not checked).'
                           : plan.entries.length === 0
                             ? `${leftOut.length} skipped: ${leftOut.map((secret) => secret.variable).join(', ')}.`
-                            : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} skipped`}.`}
+                            : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environmentFile))}${leftOut.length === 0 ? '' : `, ${leftOut.length} skipped`}.`}
                     </p>
                   }
                   title={hasSettings ? 'Secrets and settings' : 'Secrets'}
@@ -982,7 +931,7 @@ export function DeployStep({
                       <SecretsList
                         canLeaveOut={!isEdited}
                         drafts={drafts}
-                        environmentFile={environment?.file}
+                        environmentFile={environmentFile}
                         failures={state.secrets?.failures ?? {}}
                         filename={configPath}
                         filled={filledRows}
@@ -1155,9 +1104,6 @@ const failureText = (message: string | undefined) =>
   );
 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-
-const dropUndefined = <T,>(record: Readonly<Record<string, T | undefined>>): Record<string, T> =>
-  Object.fromEntries(Object.entries(record).filter((entry): entry is [string, T] => entry[1] !== undefined));
 
 /** The one migration the page asks about: the service's command, the decision that times it, and how it can run. */
 const migrationOf = (

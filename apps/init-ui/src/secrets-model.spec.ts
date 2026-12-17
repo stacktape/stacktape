@@ -10,6 +10,7 @@ import {
   leftOutSecrets,
   localValueReason,
   planSecrets,
+  secretsSummary,
   secretFailure,
   shortPath,
   startsOpen,
@@ -341,5 +342,41 @@ describe('the one list of secrets', () => {
       },
       { name: 'api_key', variable: 'API_KEY', reason: undefined }
     ]);
+  });
+});
+
+describe('secretsSummary', () => {
+  it('says what is left to enter first, then where the other values come from', () => {
+    expect(
+      secretsSummary({
+        entries: [
+          entry('stripe', 'secret'),
+          entry('auth', 'secret'),
+          entry('domain', 'secret'),
+          entry('typed', 'secret'),
+          entry('saved', 'secret')
+        ],
+        drafts: {
+          auth: { value: 'a1', origin: 'random' },
+          domain: { value: 'acme.io', origin: 'env' },
+          typed: { value: 'x', origin: 'typed' }
+        },
+        inAws: new Set(['saved']),
+        passwords: 1,
+        environmentFile: '.env'
+      })
+    ).toBe('1 to enter · 1 entered · 2 generated · 1 from .env · 1 in AWS');
+  });
+
+  it('counts an address AWS cannot reach as still to enter', () => {
+    expect(
+      secretsSummary({
+        entries: [entry('broker', 'outside')],
+        drafts: { broker: { value: 'amqp://localhost:5672', origin: 'env' } },
+        inAws: new Set(),
+        passwords: 0,
+        environmentFile: '.env'
+      })
+    ).toBe('1 to enter');
   });
 });
