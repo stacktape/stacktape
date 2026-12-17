@@ -125,6 +125,19 @@ test('a secret typed on Review is the same one on Deploy, and stays in the page 
   expect(sent).toEqual(['/api/secret']);
 });
 
+test('a value taken out of .env between Review and Deploy is not saved from here', async ({ page, startWizard }) => {
+  let values = [{ name: 'STRIPE_SECRET_KEY', value: 'sk_test_from_env' }];
+  await page.route('**/api/environment-values', (route) => route.fulfill({ json: { file: '.env', values } }));
+  const wizard = await startWizard({ project: 'saas-starter' });
+  await page.goto(wizard.url);
+  await toReview(page);
+  await expect(line(page, /^3 secrets$/)).toContainText('1 from .env');
+
+  values = [];
+  await toDeploy(page);
+  await expect(page.getByRole('textbox', { name: 'Value for STRIPE_SECRET_KEY' })).toHaveValue('');
+});
+
 test('empty secrets hold nothing up on Review', async ({ page, startWizard }) => {
   const wizard = await startWizard({ project: 'saas-starter' });
   await page.goto(wizard.url);

@@ -3,6 +3,7 @@ import { Spinner } from '@stacktape/ui-react/spinner';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiHide, BiShow } from 'react-icons/bi';
 import {
+  draftOf,
   generateSecretValue,
   isShownValue,
   isUnreachable,
@@ -92,7 +93,7 @@ export function SecretsList({
     filled.some(
       (entry) =>
         failures[entry.name] !== undefined ||
-        (showMissing && !inAws.has(entry.name) && (drafts[entry.name]?.value ?? '').trim() === '')
+        (showMissing && !inAws.has(entry.name) && (draftOf(drafts, entry.name)?.value ?? '').trim() === '')
     );
   // Skipping or adding one changes its row in place: it stays where it was, and the focus stays on it.
   const list = useRef<HTMLDivElement>(null);
@@ -124,7 +125,7 @@ export function SecretsList({
   const row = (entry: SecretEntry) => (
     <SecretRow
       canLeaveOut={canLeaveOut}
-      draft={drafts[entry.name]}
+      draft={draftOf(drafts, entry.name)}
       emptyText={emptyText}
       entry={entry}
       environmentFile={environmentFile}

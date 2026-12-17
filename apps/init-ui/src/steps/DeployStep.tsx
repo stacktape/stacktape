@@ -18,6 +18,7 @@ import { gapsToList, plainNote, type PlainNote } from '../gaps';
 import { isMigrationSetByFile } from '../migrations';
 import { useSecretDrafts, type LoadEnvironment } from '../secret-drafts';
 import {
+  draftOf,
   hasUsableValue,
   isShownValue,
   leftOutSecrets,
@@ -244,13 +245,14 @@ export function DeployStep({
     ? []
     : plan.entries.filter((entry) =>
         inAws.has(entry.name)
-          ? replacing.has(entry.name) && !hasUsableValue(entry, drafts[entry.name])
-          : !hasUsableValue(entry, drafts[entry.name])
+          ? replacing.has(entry.name) && !hasUsableValue(entry, draftOf(drafts, entry.name))
+          : !hasUsableValue(entry, draftOf(drafts, entry.name))
       );
   const toSave = areSavedByUser
     ? []
     : plan.entries.filter(
-        (entry) => (!inAws.has(entry.name) || replacing.has(entry.name)) && hasUsableValue(entry, drafts[entry.name])
+        (entry) =>
+          (!inAws.has(entry.name) || replacing.has(entry.name)) && hasUsableValue(entry, draftOf(drafts, entry.name))
       );
 
   // One a hand-edited file reads after all is in the list with the others.
@@ -289,7 +291,7 @@ export function DeployStep({
     const work = async () => {
       for (let entry = waiting.shift(); entry !== undefined && failed === undefined; entry = waiting.shift()) {
         const { name } = entry;
-        const value = drafts[name]?.value ?? '';
+        const value = draftOf(drafts, name)?.value ?? '';
         // oxlint-disable-next-line no-await-in-loop -- one worker's saves follow each other.
         const isSaved = await onSecret(name, value, replacing.has(name));
         if (!isSaved) {

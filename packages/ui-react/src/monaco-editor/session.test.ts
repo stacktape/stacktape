@@ -203,6 +203,17 @@ test('an earlier edit handed back after a later one does not take out what was t
   expect(session.getValue()).toBe('from the host');
 });
 
+test("a file's value is applied after a switch, also when it reads like an edit of the file before", () => {
+  const { session, models } = startSession();
+  models[0]!.setValue('');
+  models[0]!.setValue('draft for A');
+
+  session.setLanguage('yaml', 'file:///b.yaml');
+  session.applyValue('', 'reset');
+
+  expect(session.getValue()).toBe('');
+});
+
 test('applying the value the editor already holds does nothing', () => {
   const { session, log } = startSession();
 

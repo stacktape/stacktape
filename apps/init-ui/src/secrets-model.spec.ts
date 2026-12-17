@@ -281,6 +281,12 @@ describe('the one list of secrets', () => {
     expect(initialDraft(entry('SMTP_PASSWORD', 'secret'), undefined)).toBeUndefined();
   });
 
+  it('sums up a secret named like something every object has', () => {
+    const entries = [entry('constructor', 'secret')];
+    const summary = secretsSummary({ entries, drafts: {}, inAws: new Set(), passwords: 0, environmentFile: undefined });
+    expect(summary).toBe('1 to enter');
+  });
+
   it('leads with the rows that need the customer: empty, or with a value that looks like one for this machine', () => {
     expect(startsOpen(undefined)).toBe(true);
     expect(startsOpen({ value: ' ', origin: 'env' })).toBe(true);

@@ -290,6 +290,8 @@ export const createEditorSession = ({
       modelPath = replacementPath;
       hasExplicitModelPath = nextPathIsExplicit;
       model = replacementModel;
+      // What was typed belongs to the file that is gone: a value that looks like it is this file's own.
+      reported.length = 0;
       previousModel.dispose();
     },
 

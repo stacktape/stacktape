@@ -1,5 +1,12 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { initialDraft, startsOpen, type EnvironmentValues, type SecretDraft, type SecretEntry } from './secrets-model';
+import {
+  draftOf,
+  initialDraft,
+  startsOpen,
+  type EnvironmentValues,
+  type SecretDraft,
+  type SecretEntry
+} from './secrets-model';
 
 export type SecretDrafts = Readonly<Record<string, SecretDraft | undefined>>;
 
@@ -17,7 +24,8 @@ const kept: { project: string | undefined; drafts: SecretDrafts } = { project: u
 
 /**
  * The secrets' values and where they start: a random one for a secret only the app uses, the project's `.env` value
- * for the rest. Filled once per secret, so what the person typed is never replaced.
+ * for the rest. Filled once per secret, so what the person typed is never replaced. A value from `.env` follows the file
+ * instead: it is read again on each screen, and a value taken out of it is not saved from here.
  */
 export const useSecretDrafts = ({
   project,
@@ -66,9 +74,11 @@ export const useSecretDrafts = ({
     void (async () => {
       const read = await onLoadEnvironment().catch(() => ({ file: undefined }));
       if (!current) return;
-      if (read.file !== undefined) {
-        setEnvironment({ file: read.file, values: new Map(read.values.map((entry) => [entry.name, entry.value])) });
-      }
+      setEnvironment(
+        read.file === undefined
+          ? undefined
+          : { file: read.file, values: new Map(read.values.map((entry) => [entry.name, entry.value])) }
+      );
       setEnvironmentRead(true);
     })();
     return () => {
@@ -85,20 +95,21 @@ export const useSecretDrafts = ({
     if (!canSave || !isEnvironmentRead) return;
     const started: Record<string, SecretDraft> = {};
     for (const entry of unsaved) {
-      const draft = drafts[entry.name] ?? initialDraft(entry, environment);
+      const draft = draftOf(withoutEnvironment(drafts), entry.name) ?? initialDraft(entry, environment);
       if (draft !== undefined) started[entry.name] = draft;
     }
-    setDrafts((current) => ({ ...started, ...dropUndefined(current) }));
+    setDrafts((current) => ({ ...started, ...withoutEnvironment(current) }));
     if (!isSettled) return;
     setOrder((current) => {
       const next = { ...current };
       for (const entry of entries) {
-        next[entry.name] ??= !inAws.has(entry.name) && startsOpen(started[entry.name]) ? 'open' : 'filled';
+        if (Object.hasOwn(next, entry.name)) continue;
+        next[entry.name] = !inAws.has(entry.name) && startsOpen(draftOf(started, entry.name)) ? 'open' : 'filled';
       }
       return next;
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `rowsKey` names what the rows hold.
-  }, [canSave, isEnvironmentRead, rowsKey]);
+  }, [canSave, isEnvironmentRead, environment, rowsKey]);
 
   return {
     drafts,
@@ -111,5 +122,6 @@ export const useSecretDrafts = ({
   };
 };
 
-const dropUndefined = (drafts: SecretDrafts): SecretDrafts =>
-  Object.fromEntries(Object.entries(drafts).filter(([, draft]) => draft !== undefined));
+/** The drafts to keep when `.env` was read again: typed and generated ones. */
+export const withoutEnvironment = (drafts: SecretDrafts): SecretDrafts =>
+  Object.fromEntries(Object.entries(drafts).filter(([, draft]) => draft !== undefined && draft.origin !== 'env'));
