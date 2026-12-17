@@ -684,6 +684,8 @@ export function ReviewPicture({
           <Diagram
             ariaLabel={'Diagram of the proposed AWS resources'}
             config={config}
+            // The picture stands still, its arrows tell the direction; what the reader points at shows its traffic.
+            connectorFlow="pointed-at"
             emptyState={
               <p className="rv-diagram-empty">Your AWS setup appears here as Stacktape reads your project.</p>
             }
