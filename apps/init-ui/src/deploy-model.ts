@@ -247,7 +247,21 @@ const epoch = (iso: string | undefined): number | undefined => {
 /** "app.serverFunction" belongs to "app": a Next.js app's functions are parts of its build. */
 const rootInstance = (instance: string) => instance.split('.')[0]!;
 
-type MutableStep = DeployStep & { started?: string | undefined; kinds: string[] };
+type MutableStep = DeployStep & {
+  started?: string | undefined;
+  kinds: string[];
+  /** A build's last operation is over: what it makes exists. */
+  isMade: boolean;
+};
+
+/** The operations that end a build, and the words that do: bundling the code of a container is not the end of it. */
+const FINAL_OPERATIONS = new Set([
+  'BUILD_IMAGE',
+  'BUILD_HOSTING_BUCKET',
+  'BUNDLING_NEXTJS_FUNCTIONS',
+  'BUNDLING_SSR_WEB_FUNCTIONS'
+]);
+const FINAL_WORDS = /^(?:Unchanged|Container image|Lambda bundle|\d+ shared modules|Analyzed \d+)\b/;
 
 const stepOf = (key: string, label: string, time: number | undefined, instance?: string): MutableStep => ({
   key,
@@ -256,13 +270,9 @@ const stepOf = (key: string, label: string, time: number | undefined, instance?:
   ...(time === undefined ? {} : { startedAt: time }),
   ...(instance === undefined ? {} : { instance }),
   children: [],
-  kinds: []
+  kinds: [],
+  isMade: false
 });
-
-/** "BUILD_CODE" done, "BUILD_IMAGE" running: the step is as far as its least finished operation. */
-const settle = (step: MutableStep, open: Set<string>) => {
-  step.status = open.size > 0 ? 'running' : 'done';
-};
 
 export const buildDeployModel = (
   events: readonly DeployEvent[],
@@ -419,12 +429,16 @@ export const buildDeployModel = (
         const detail = usefulDetail(event.eventType, target.started, event.message);
         if (detail !== undefined) target.detail = detail;
         if (time !== undefined) target.endedAt = time;
+        if (FINAL_OPERATIONS.has(event.eventType) || FINAL_WORDS.test(event.message ?? '')) target.isMade = true;
       }
-      settle(target, openSet);
+      // A build is several operations with gaps between them ("BUILD_CODE", then "BUILD_IMAGE"), so it is done with its
+      // last one, not whenever none is running.
+      const isBuild = event.parentEventType === 'PACKAGE_ARTIFACTS';
+      target.status = openSet.size > 0 || (isBuild && !target.isMade) ? 'running' : 'done';
       if (target !== row) {
         const rowOpen = open.get(row.key) ?? new Set<string>();
         const childrenOpen = row.children.some((child) => child.status === 'running');
-        row.status = childrenOpen || rowOpen.size > 0 ? 'running' : 'done';
+        row.status = childrenOpen || rowOpen.size > 0 || (isBuild && !row.isMade) ? 'running' : 'done';
         if (!childrenOpen && time !== undefined) row.endedAt = Math.max(row.endedAt ?? 0, time);
       }
       continue;
@@ -544,7 +558,7 @@ export const buildDeployModel = (
 };
 
 const finishStep = (step: MutableStep, phaseStatus: StepStatus, phaseEnd: number | undefined): DeployStep => {
-  const { started: _started, kinds, ...rest } = step;
+  const { started: _started, kinds, isMade: _isMade, ...rest } = step;
   const status: DeployStep['status'] =
     rest.status === 'running' && phaseStatus === 'failed'
       ? 'failed'

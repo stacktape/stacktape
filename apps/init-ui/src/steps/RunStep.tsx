@@ -43,9 +43,9 @@ export function RunStep({
   const deployment = state.deployment!;
   const isLive = deployment.status === 'succeeded';
   const resources = resourcesOf(state);
-  const context = { resources, services: state.facts?.services ?? [] };
   const names = Object.keys(resources);
   const update = isUpdate(state, model);
+  const context = { resources, services: state.facts?.services ?? [], isUpdate: update };
   const now = useNow(!isLive && !isStopped);
   const isFailing = deployment.status === 'repairing' || isRollingBack(model);
 

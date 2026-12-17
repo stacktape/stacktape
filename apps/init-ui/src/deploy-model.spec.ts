@@ -13,6 +13,10 @@ import {
 const event = (overrides: Partial<DeployEvent>): DeployEvent => ({ type: 'event', status: 'started', ...overrides });
 const at = (seconds: number) => new Date(Date.parse('2026-11-20T10:00:00.000Z') + seconds * 1000).toISOString();
 
+/** The first build's status, with the deploy where these events leave it. */
+const statusAfter = (events: DeployEvent[]) =>
+  buildDeployModel(events, []).phases.find((phase) => phase.id === 'BUILD_AND_PACKAGE')!.steps[0]!.status;
+
 describe('the deploy phases', () => {
   it('lists every phase from the start, and marks one done only once the next one starts', () => {
     const model = buildDeployModel(
@@ -110,6 +114,8 @@ describe('the steps of a phase', () => {
         child('BUILD_NEXTJS_PROJECT', 'completed', 'Building Nextjs project', 'app', at(30)),
         child('BUILD_CODE', 'started', 'Identifying shared resources', 'app.serverFunction', at(31)),
         child('BUILD_CODE', 'completed', 'Lambda bundle · 9.8 MB (3.1 MB zipped)', 'app.serverFunction', at(35)),
+        child('BUNDLING_NEXTJS_FUNCTIONS', 'started', 'Bundling Nextjs functions', 'app', at(30)),
+        child('BUNDLING_NEXTJS_FUNCTIONS', 'completed', 'Bundling Nextjs functions', 'app', at(35)),
         child('BUILD_IMAGE', 'started', 'Building docker image', 'api-service-container', at(1)),
         event({
           phase: 'BUILD_AND_PACKAGE',
@@ -138,6 +144,38 @@ describe('the steps of a phase', () => {
       ['serverFunction', 'Lambda bundle · 9.8 MB (3.1 MB zipped)']
     ]);
     expect([steps[0]!.startedAt, steps[0]!.endedAt]).toEqual([Date.parse(at(0)), Date.parse(at(35))]);
+  });
+
+  it('does not call a build done between two of its operations', () => {
+    const child = (eventType: string, status: 'started' | 'completed', message: string) =>
+      event({
+        phase: 'BUILD_AND_PACKAGE',
+        eventType,
+        status,
+        message,
+        instanceId: 'api-service-container',
+        parentEventType: 'PACKAGE_ARTIFACTS'
+      });
+    const bundled = [
+      child('BUILD_CODE', 'started', 'Building code'),
+      child('BUILD_CODE', 'completed', 'Building code')
+    ];
+
+    expect(statusAfter(bundled)).toBe('running');
+    expect(
+      statusAfter([
+        ...bundled,
+        child('BUILD_IMAGE', 'started', 'Building docker image'),
+        child('BUILD_IMAGE', 'completed', 'Container image · 228 MB')
+      ])
+    ).toBe('done');
+    // Nothing follows a build that found nothing to do.
+    expect(
+      statusAfter([
+        child('CALCULATE_CHECKSUM', 'started', 'Calculating checksum'),
+        child('CALCULATE_CHECKSUM', 'completed', 'Unchanged (reused from previous deploy)')
+      ])
+    ).toBe('done');
   });
 
   it('keeps the CLI’s own words only when they add something', () => {

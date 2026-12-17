@@ -2,6 +2,7 @@ import type { ConfigResources } from '../../config-resources';
 import { groupResources, type DeployModel, type DeployResource } from '../../deploy-model';
 import { partName } from '../../part-names';
 import type { WizardState } from '../../session';
+import { phaseWork } from './phase-parts';
 
 /**
  * What a deploy in progress is doing, as the Deploying screen says it: how far each part of the app is, how full the
@@ -252,9 +253,11 @@ export const activeOperation = ({
     };
   }
   if (running.id !== 'DEPLOY') {
-    const step = running.steps.findLast((candidate) => candidate.status === 'running');
-    const verb = running.id === 'BUILD_AND_PACKAGE' ? 'Building' : running.id === 'UPLOAD' ? 'Uploading' : undefined;
-    const title = step?.instance !== undefined && verb !== undefined ? `${verb} ${step.instance}` : running.label;
+    const worked = phaseWork(running, model, resources)
+      .parts.filter((part) => part.status === 'running')
+      .map((part) => part.name);
+    const verb = running.id === 'UPLOAD' ? 'Uploading' : 'Building';
+    const title = worked.length > 0 ? `${verb} ${partsNamed(worked, resources, services)}` : running.label;
     const detail = PHASE_DETAILS[running.id];
     return { title, ...(detail === undefined ? {} : { detail }) };
   }

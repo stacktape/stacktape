@@ -606,12 +606,6 @@
     list-style: none;
   }
 
-  .r-steps.is-nested {
-    margin: 0 0 4px 7px;
-    padding-left: 17px;
-    border-left: 2px solid var(--w-line);
-  }
-
   .r-step-line {
     display: grid;
     grid-template-columns: 16px auto minmax(0, 1fr) auto;
@@ -632,10 +626,6 @@
     font-size: 12px;
   }
 
-  .r-step.is-nested .r-step-label {
-    color: var(--w-muted);
-  }
-
   .r-step-detail {
     overflow: hidden;
     color: var(--w-subtle);
@@ -643,22 +633,6 @@
     line-height: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  /* A running build's last lines, under its row. */
-  .r-step-tail {
-    margin: 2px 0 6px 26px;
-    padding: 6px 10px;
-    overflow: hidden;
-    border-left: 2px solid var(--w-line-strong);
-    color: var(--w-subtle);
-    font-family: var(--w-mono);
-    font-size: 12px;
-    line-height: 18px;
-    white-space: pre;
-    mask-image: linear-gradient(90deg, black 85%, transparent);
-    /* A long line is cut off here rather than making the row as wide as it is. */
-    contain: inline-size;
   }
 
   /* ── AWS resources, by part of the app ──────────────────────────────────────────────────── *
@@ -671,6 +645,8 @@
     flex-direction: column;
     gap: 8px;
     margin: 0 0 4px;
+    padding: 0;
+    list-style: none;
   }
 
   .r-group {
@@ -725,8 +701,20 @@
     cursor: pointer;
   }
 
-  .r-group-head:hover {
+  button.r-group-head:enabled:hover {
     background: var(--w-hover);
+  }
+
+  /* A part that is built or uploaded has nothing inside to open, so its time is at the card's edge. */
+  .r-group-head:is(.is-static, :disabled) {
+    cursor: default;
+  }
+
+  .r-group-head.is-static {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'icon title time'
+      '. now now';
   }
 
   /* An open part can be several screens long: its name and the way to close it stay in view. */
@@ -816,6 +804,13 @@
   .r-group-for {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* The build's own latest line. */
+  .r-group-for.is-output {
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 12px;
   }
 
   .r-group-since {
@@ -1632,16 +1627,28 @@
       overflow-wrap: anywhere;
     }
 
-    /* On a phone what the part waits for has the line's width, and its count goes under it. */
+    /* On a phone what the part waits for has the line's width. How many resources it has so far is left to its list:
+       as a third line it would come and go, and move the parts below. */
     .r-group-head {
       grid-template-columns: 16px minmax(0, 1fr) auto 16px;
       grid-template-areas:
         'icon title time chevron'
-        '. now now now'
-        '. count count count';
+        '. now now now';
     }
 
-    .r-group-now {
+    .r-group-count {
+      display: none;
+    }
+
+    .r-group-head.is-static {
+      grid-template-columns: 16px minmax(0, 1fr) auto;
+      grid-template-areas:
+        'icon title time'
+        '. now now';
+    }
+
+    /* A build's output changes line by line: it stays on one, so the cards keep their height. */
+    .r-group-now:not(:has(> .is-output)) {
       white-space: normal;
     }
 
