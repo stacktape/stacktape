@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BiChevronDown, BiChevronRight, BiFolder } from 'react-icons/bi';
+import { BiChevronDown, BiChevronRight } from 'react-icons/bi';
 import { FileIcon } from './FileIcon';
 import { fitTree, moreLabel, rowOf, type TreeDirectory, type TreeRow } from './file-tree';
 import { isEnvironmentFile } from './scan-activity';
@@ -18,16 +18,12 @@ const TREE_PADDING = 8;
  * own, or the folded folder it is in) is softly lit and kept in view.
  */
 export function TreeWindow({
-  title,
   tree,
   reading,
   isScanning,
   isAgentReading,
-  coveredRoom,
   reducedMotion
 }: {
-  /** The window's header: the project's folder name. */
-  title: string;
   /** Undefined while the file names load. */
   tree: TreeDirectory | undefined;
   /** The file being read right now. */
@@ -35,8 +31,6 @@ export function TreeWindow({
   isScanning: boolean;
   /** A coding agent reads, not Stacktape's own scan. */
   isAgentReading: boolean;
-  /** How much of the window's lower end is under something else. The file being read is kept above it. */
-  coveredRoom: number;
   reducedMotion: boolean;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -65,31 +59,24 @@ export function TreeWindow({
     const row = body?.querySelector<HTMLElement>('.ws-tree-row[data-reading]');
     if (!body || !row) return;
     const top = row.offsetTop;
-    // At least the first row, in a window that is hardly taller than what covers it.
-    const visible = Math.max(TREE_ROW + 16, body.clientHeight - coveredRoom);
+    const visible = body.clientHeight;
     if (top < body.scrollTop + 8 || top + row.offsetHeight > body.scrollTop + visible - 8) {
       // By whole rows, so none is cut at the top.
       const above = Math.round((visible * 0.35) / TREE_ROW) * TREE_ROW;
       body.scrollTo({ top: Math.max(0, top - above), behavior: reducedMotion ? 'auto' : 'smooth' });
     }
-  }, [readingRow, rows, coveredRoom, reducedMotion]);
+  }, [readingRow, rows, reducedMotion]);
 
   const sweepHeight =
     Math.max(1, Math.floor((Math.min(rows.length * TREE_ROW, bodyHeight) - TREE_PADDING) / TREE_ROW)) * TREE_ROW;
   // Only a tree that goes on below the window fades out there.
   const isCut = bodyHeight > 0 && rows.length * TREE_ROW + 2 * TREE_PADDING > bodyHeight;
 
-  // So the last row can be scrolled clear of what covers it, and the tree still stops at a whole row.
-  const roomBelow = coveredRoom + (Math.max(0, bodyHeight - coveredRoom) % TREE_ROW);
+  // So the tree stops at a whole row when it is scrolled to its end, with the last one clear of the fade.
+  const roomBelow = TREE_ROW + (bodyHeight % TREE_ROW);
 
   return (
     <div className="ws-window ws-tree-window">
-      <div className="ws-tree-head">
-        <span className="ws-tree-title">
-          <BiFolder aria-hidden size={15} />
-          <span className="ws-tree-title-text">{title}</span>
-        </span>
-      </div>
       <div
         className="ws-window-body ws-tree-body"
         ref={bodyRef}

@@ -4,9 +4,9 @@ import {
   agentFileCount,
   filesToShow,
   panelReader,
-  panelTime,
-  panelTitle,
+  scanLine,
   scannedFile,
+  scanTitle,
   tokenLabel
 } from './scan-panel';
 
@@ -24,8 +24,8 @@ describe('who reads the code', () => {
   it('says what came of it, and that an agent which was not needed did not run', () => {
     expect(panelReader({ ...read, stage: 'done', agentFiles: 1 })).toBe('Claude Code read 1 file');
     expect(panelReader({ ...read, stage: 'done' })).toBe('Claude Code filled the gaps');
-    expect(panelTitle('done', false)).toBe('Found what your app needs on AWS');
-    expect(panelTitle('done', true)).toBe('Found everything without AI');
+    expect(scanTitle('agent')).toBe('Finding what your app needs on AWS');
+    expect(scanTitle('done')).toBe('Found what your app needs on AWS');
     expect(panelReader({ ...read, stage: 'done', hasAgentRun: false })).toBe("Claude Code wasn't needed");
     expect(panelReader({ ...read, stage: 'done', agentLabel: undefined, hasAgentRun: false })).toBe(
       'Stacktape scanned 23 files without AI'
@@ -38,13 +38,14 @@ describe('who reads the code', () => {
   });
 });
 
-describe('the clock', () => {
-  it('is measured against what Start promised, says when that is broken, and ends with the analysis', () => {
-    expect(panelTime(24, { usesAgent: true, isOver: false })).toBe('usually about 1 min');
-    expect(panelTime(72, { usesAgent: true, isOver: false })).toBe('longer than usual');
-    expect(panelTime(2, { usesAgent: false, isOver: false })).toBe('takes a few seconds');
-    expect(panelTime(20, { usesAgent: false, isOver: false })).toBe('longer than usual');
-    expect(panelTime(72, { usesAgent: true, isOver: true })).toBe('done');
+describe('how long it takes', () => {
+  it('is what Start promised, says when that is broken, and is gone with the analysis', () => {
+    const unchanged = 'Your files and AWS account stay unchanged.';
+    expect(scanLine(24, { usesAgent: true, isOver: false })).toBe(`This usually takes about 1 min. ${unchanged}`);
+    expect(scanLine(72, { usesAgent: true, isOver: false })).toBe(`This is taking longer than usual. ${unchanged}`);
+    expect(scanLine(2, { usesAgent: false, isOver: false })).toBe(`This takes a few seconds. ${unchanged}`);
+    expect(scanLine(20, { usesAgent: false, isOver: false })).toBe(`This is taking longer than usual. ${unchanged}`);
+    expect(scanLine(72, { usesAgent: true, isOver: true })).toBe(unchanged);
   });
 });
 

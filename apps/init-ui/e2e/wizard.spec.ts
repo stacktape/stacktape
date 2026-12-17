@@ -616,7 +616,7 @@ test('the analysis fills Review over the project tree while it reads, then adds 
   const panel = page.getByRole('region', { name: 'Analysis' });
   await expect(panel).toContainText('Claude Code is reading your code');
   await expect(panel).toContainText(/\d:\d\d/);
-  await expect(panel).toContainText('usually about 1 min');
+  await expect(page.locator('.ws-head')).toContainText('This usually takes about 1 min.');
   const tree = page.getByRole('tree', { name: 'Project files' });
   const reading = tree.locator('.ws-tree-row[data-reading]');
   await expect(reading).toHaveCount(1);
@@ -625,8 +625,7 @@ test('the analysis fills Review over the project tree while it reads, then adds 
   await expect(reading).toHaveText('.env.example');
   await expect(reading).toHaveAttribute('title', '.env.example\nreading names only, no values');
   await expect(page.locator('main')).not.toContainText('POSTGRES_URL');
-  // The tree says nothing else: the folder's name on top, and no counts, notes or marks of what was read.
-  await expect(page.locator('.ws-tree-head')).toHaveText('saas-starter');
+  // The tree says nothing else: no counts, notes or marks of what was read.
   await expect(tree.locator('[data-kind="more"]').first()).toHaveText(/^\+\d+ (more|folders?)/);
   await expect(tree).not.toContainText(/reading|\bread\b|→/);
   // What the scan is sure of is on the bill and in the picture, where Review will have it; there is no file yet.
@@ -683,7 +682,7 @@ test('the analysis fills Review over the project tree while it reads, then adds 
   await expect(page.locator('.ws-tree-window')).toHaveCount(0);
 });
 
-test('on a phone the scan is the tree with its panel, the picture and the bill, and nothing is wider than the phone', async ({
+test('on a phone the scan is the tree with its line, the picture and the bill, and nothing is wider than the phone', async ({
   page,
   startWizard
 }) => {

@@ -15,7 +15,7 @@ import { useNow } from '../steps/run/use-now';
 import { buildTree } from './file-tree';
 import { revealPlan, storiesOf, type RevealPlan } from './resource-story';
 import { isOverdue } from './scan-activity';
-import { hasAgentRun, ScanFiles, scanToldAt } from './ScanFiles';
+import { hasAgentRun, ScanFiles, ScanHead, scanToldAt } from './ScanFiles';
 import { readingTime, tokenLabel } from './scan-panel';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
@@ -350,7 +350,6 @@ export function Workspace({
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId);
   const usesAgent = agent !== undefined && agent.id !== 'none';
-  const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const hasExisting = state.existingConfig !== undefined;
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
@@ -423,18 +422,9 @@ export function Workspace({
     wasStopped.current = true;
     onStop();
   };
-  const files = (
-    <ScanFiles
-      // Analyzed again, without the agent: another analysis, told from its start.
-      key={state.analysisStartedAt}
-      isReading={phase === 'scan'}
-      isStopped={isStopped}
-      reducedMotion={reducedMotion}
-      state={state}
-      title={treeTitle}
-      tree={tree}
-    />
-  );
+  const scan = { isReading: phase === 'scan', isStopped, reducedMotion, state };
+  // Analyzed again, without the agent: another analysis, told from its start.
+  const files = <ScanFiles key={state.analysisStartedAt} {...scan} tree={tree} />;
   const actions =
     phase === 'scan' ? (
       <ScanActions
@@ -473,10 +463,7 @@ export function Workspace({
             </>
           ) : (
             // The reveal keeps the scan's head: the resources the analysis added are joining the list.
-            <>
-              <h1 className="ws-title">Reading {state.projectName}</h1>
-              <p className="ws-head-line ws-status">Your files and AWS account stay unchanged.</p>
-            </>
+            <ScanHead key={state.analysisStartedAt} {...scan} />
           )}
           {!stacked && actions !== null && <div className="ws-head-actions">{actions}</div>}
         </header>

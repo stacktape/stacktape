@@ -157,11 +157,12 @@ test('an analysis can be stopped, and given up on for one without AI once it tak
 
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   const panel = page.getByRole('region', { name: 'Analysis' });
-  await expect(panel).toContainText('usually about 1 min');
+  const head = page.locator('.ws-head');
+  await expect(head).toContainText('This usually takes about 1 min.');
   const withoutAi = page.getByRole('button', { name: 'Analyze without AI instead' });
   await expect(withoutAi).toHaveCount(0);
   await page.clock.fastForward('01:05');
-  await expect(panel).toContainText('longer than usual');
+  await expect(head).toContainText('This is taking longer than usual.');
   await withoutAi.click();
   await expect(panel).toContainText(/Stacktape (is scanning your code|scanned)/);
   await expect(panel).not.toContainText('Claude Code');

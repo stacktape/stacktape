@@ -189,38 +189,6 @@
     overflow: hidden;
   }
 
-  .ws-tree-head {
-    display: flex;
-    flex: none;
-    align-items: center;
-    height: 40px;
-    padding: 0 var(--rv-x);
-  }
-
-  .ws-tree-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--w-muted);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 16px;
-    white-space: nowrap;
-  }
-
-  .ws-tree-title svg {
-    flex: none;
-    color: var(--w-faint);
-  }
-
-  .ws-tree-title-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .ws-window-body {
     position: relative;
     flex: 1;

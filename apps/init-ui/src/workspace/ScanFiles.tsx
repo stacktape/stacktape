@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BiCheck } from 'react-icons/bi';
+import { useEffect, useState } from 'react';
+import { BiCheck, BiSearch } from 'react-icons/bi';
 import type { WizardState } from '../session';
 import { useNow } from '../steps/run/use-now';
 import { FileIcon } from './FileIcon';
@@ -10,10 +10,10 @@ import {
   agentFileCount,
   filesToShow,
   panelReader,
-  panelTime,
-  panelTitle,
   readingTime,
+  scanLine,
   scannedFile,
+  scanTitle,
   tokenLabel,
   type PanelActivity,
   type ScanStage
@@ -44,23 +44,6 @@ const useIsPast = (moment: number): boolean => {
   return isPast;
 };
 
-/** How much of the tree's lower end the panel covers, from its upper edge down. */
-const useCoveredRoom = (panel: { current: HTMLElement | null }): number => {
-  const [room, setRoom] = useState(0);
-  useLayoutEffect(() => {
-    const element = panel.current;
-    const under = element?.offsetParent ?? null;
-    if (element === null || under === null) return;
-    const measure = () => setRoom(under.clientHeight - element.offsetTop);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(under);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [panel]);
-  return room;
-};
-
 /** One file after another, then the last one. */
 const useWalk = (opened: readonly string[] | undefined, isWalking: boolean, until: number): string | undefined => {
   const [walk, setWalk] = useState<{ files: readonly string[]; index: number } | undefined>(undefined);
@@ -82,28 +65,17 @@ const useWalk = (opened: readonly string[] | undefined, isWalking: boolean, unti
   return walk?.files[walk.index];
 };
 
-/**
- * The project's file tree while it is read, with a panel over it that says what is going on. The same panel from the
- * first moment to the result: only its words, its clock and the file change, never its place or its size.
- */
-export function ScanFiles({
-  state,
-  isReading,
-  isStopped,
-  tree,
-  title,
-  reducedMotion
-}: {
+type ScanProps = {
   state: WizardState;
   /** The analysis runs. Otherwise its result is here, and the page is still telling it. */
   isReading: boolean;
   /** The CLI has stopped: nothing goes on. */
   isStopped: boolean;
-  tree: TreeDirectory | undefined;
-  /** The project's folder name. */
-  title: string;
   reducedMotion: boolean;
-}) {
+};
+
+/** Where the analysis is, who does it, and for how long. The clock stops with the analysis, not with the telling. */
+const useScan = ({ state, isReading, isStopped, reducedMotion }: ScanProps) => {
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId && option.id !== 'none');
   const toldAt = scanToldAt(state);
   const isTold = useIsPast(toldAt) || reducedMotion;
@@ -119,56 +91,70 @@ export function ScanFiles({
       ? 'done'
       : 'scan';
 
-  const walked = useWalk(state.scan?.files, stage === 'scan' && !isStopped && !reducedMotion, toldAt);
-  const readByAgent =
-    stage === 'agent' && lastTool?.startsWith('read_file ') === true ? lastTool.slice('read_file '.length) : undefined;
-  const reading = stage === 'scan' ? walked : readByAgent;
-  const activity: PanelActivity =
-    stage === 'done'
-      ? { text: 'Opening Review…' }
-      : stage === 'agent'
-        ? agentActivity(lastTool, agent?.label ?? '')
-        : walked === undefined
-          ? { text: 'Opening your project files' }
-          : scannedFile(walked);
-
-  // The clock stops with the analysis, not with the telling.
   const now = useNow(isReading && !isStopped);
   const [openedAt] = useState(() => Date.now());
   const [endedAt, setEndedAt] = useState<number | undefined>(undefined);
   if (!isReading && endedAt === undefined) setEndedAt(Date.now());
   const elapsed = ((endedAt ?? now) - (analysisStart(state) || openedAt)) / 1000;
   const seconds = Math.max(0, isReading ? Math.round(elapsed) : Math.max(1, Math.round(elapsed)));
+  return { agent, agentRan, lastTool, seconds, stage, toldAt };
+};
 
-  const panel = useRef<HTMLElement>(null);
-  const coveredRoom = useCoveredRoom(panel);
+/** The page's head while the project is read: what for, and how long it takes. */
+export function ScanHead(props: ScanProps) {
+  const { agent, seconds, stage } = useScan(props);
+  return (
+    <>
+      <h1 className="ws-title">{scanTitle(stage)}</h1>
+      <p className="ws-head-line ws-status">
+        {scanLine(seconds, { usesAgent: agent !== undefined, isOver: !props.isReading })}
+      </p>
+    </>
+  );
+}
+
+/**
+ * The project's file tree while it is read, under a line of the resource list that says who reads it, which file, for
+ * how long and at what cost. The line is the files' own head, in the columns the resources above it have.
+ */
+export function ScanFiles({ tree, ...props }: ScanProps & { tree: TreeDirectory | undefined }) {
+  const { state, isReading, isStopped, reducedMotion } = props;
+  const { agent, agentRan, lastTool, seconds, stage, toldAt } = useScan(props);
+
+  const walked = useWalk(state.scan?.files, stage === 'scan' && !isStopped && !reducedMotion, toldAt);
+  const readByAgent =
+    stage === 'agent' && lastTool?.startsWith('read_file ') === true ? lastTool.slice('read_file '.length) : undefined;
+  const reading = stage === 'scan' ? walked : readByAgent;
+  const activity: PanelActivity =
+    stage === 'done'
+      ? { text: agent !== undefined && !agentRan ? 'Stacktape found everything without AI' : 'Opening Review…' }
+      : stage === 'agent'
+        ? agentActivity(lastTool, agent?.label ?? '')
+        : walked === undefined
+          ? { text: 'Opening your project files' }
+          : scannedFile(walked);
+
   const model = agent?.models.find((option) => option.id === state.choice?.modelId)?.label;
   const isAgentShown = stage === 'agent' || (stage === 'done' && agentRan);
 
   return (
     <div className="ws-scanned">
-      <TreeWindow
-        coveredRoom={coveredRoom}
-        isAgentReading={stage === 'agent'}
-        isScanning={stage !== 'done'}
-        reading={reading}
-        reducedMotion={reducedMotion}
-        title={title}
-        tree={tree}
-      />
-      <section aria-label="Analysis" className="ws-scan" data-stage={stage} ref={panel}>
-        <div className="ws-scan-row">
-          <p className="ws-scan-title">{panelTitle(stage, agent !== undefined && !agentRan)}</p>
-          <span className="ws-scan-clock">{clockTime(seconds)}</span>
-        </div>
-        <div className="ws-scan-row">
+      <section aria-label="Analysis" className="ws-scan" data-stage={stage}>
+        <span aria-hidden className="ws-scan-live">
+          {isReading && <span className="ws-pulse" />}
+        </span>
+        <span aria-hidden className="ws-scan-tile">
+          {stage === 'done' ? (
+            <BiCheck className="ws-scan-check" size={20} />
+          ) : 'path' in activity ? (
+            <FileIcon path={activity.path} size={16} />
+          ) : (
+            <BiSearch size={16} />
+          )}
+        </span>
+        <div className="ws-scan-text">
           <p className="ws-scan-reader">
-            {stage === 'done' ? (
-              <BiCheck aria-hidden className="ws-scan-check" size={18} />
-            ) : (
-              <span aria-hidden className="ws-pulse" />
-            )}
-            <span aria-live="polite">
+            <strong aria-live="polite">
               {panelReader({
                 stage,
                 agentLabel: agent?.label,
@@ -176,26 +162,30 @@ export function ScanFiles({
                 scannedFiles: state.scan?.fileCount,
                 agentFiles: agentFileCount(state.timeline)
               })}
-            </span>
+            </strong>
+            {isAgentShown && model !== undefined && <span className="ws-scan-model">{model}</span>}
           </p>
-          <span className="ws-scan-usual">
-            {panelTime(seconds, { usesAgent: agent !== undefined, isOver: !isReading })}
-          </span>
-        </div>
-        <div className="ws-scan-now">
           <Activity activity={activity} />
-          {isAgentShown && (
-            <span className="ws-scan-usage">
-              <span className="ws-scan-model">{model}</span>
-              {state.analysisTokens !== undefined && (
-                <span title="New tokens the model read or wrote. What it reads again from its cache isn't counted.">
-                  {tokenLabel(state.analysisTokens)}
-                </span>
-              )}
+        </div>
+        <div className="ws-scan-spent">
+          <span className="ws-scan-clock">{clockTime(seconds)}</span>
+          {isAgentShown && state.analysisTokens !== undefined && (
+            <span
+              className="ws-scan-tokens"
+              title="New tokens the model read or wrote. What it reads again from its cache isn't counted."
+            >
+              {tokenLabel(state.analysisTokens)}
             </span>
           )}
         </div>
       </section>
+      <TreeWindow
+        isAgentReading={stage === 'agent'}
+        isScanning={stage !== 'done'}
+        reading={reading}
+        reducedMotion={reducedMotion}
+        tree={tree}
+      />
     </div>
   );
 }
@@ -207,7 +197,6 @@ function Activity({ activity }: { activity: PanelActivity }) {
   const nameAt = path.lastIndexOf('/') + 1;
   return (
     <span className="ws-scan-file" title={path}>
-      <FileIcon path={path} size={14} />
       <span className="ws-scan-path">
         {nameAt > 0 && <span className="ws-scan-folder">{path.slice(0, nameAt)}</span>}
         <span className="ws-scan-name">{path.slice(nameAt)}</span>
