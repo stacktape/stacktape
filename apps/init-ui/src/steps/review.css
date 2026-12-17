@@ -157,9 +157,10 @@
     opacity: 1;
   }
 
+  /* At least the panel that says what is going on (`.ws-scan`), under a few files. */
   .rv-files {
     display: flex;
-    flex: 1 0 180px;
+    flex: 1 0 244px;
     flex-direction: column;
     min-height: 0;
   }

@@ -4408,6 +4408,7 @@ export const lanes: readonly Lane[] = [
     tests: [
       'apps/init-ui/e2e/wizard.spec.ts',
       'apps/init-ui/e2e/sign-in-window.spec.ts',
+      'apps/init-ui/e2e/start-scan.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
       'apps/init-ui/e2e/deploy-live.spec.ts'
     ],
@@ -5020,6 +5021,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/workspace/resource-story.spec.ts',
       'apps/init-ui/src/workspace/file-tree.spec.ts',
       'apps/init-ui/src/workspace/scan-activity.spec.ts',
+      'apps/init-ui/src/workspace/scan-panel.spec.ts',
       'apps/init-ui/src/components/AnimatedPrice.spec.tsx',
       'apps/init-ui/src/components/Field.spec.tsx',
       'apps/init-ui/src/components/RegionPicker.spec.ts',
@@ -5036,6 +5038,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/e2e/deploy-live.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
       'apps/init-ui/e2e/sign-in-window.spec.ts',
+      'apps/init-ui/e2e/start-scan.spec.ts',
       'apps/init-ui/e2e/wizard.spec.ts'
     ],
     lanes: ['init-ui-test', 'init-ui-browser', 'cli', 'cli-2', 'cli-3', 'init-e2e', 'init-ui-fast-rules'],

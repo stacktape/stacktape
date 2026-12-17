@@ -14,8 +14,9 @@ import { filenameFor, monthlySuffix, splitMonthly, summarise } from '../steps/re
 import { useNow } from '../steps/run/use-now';
 import { buildTree } from './file-tree';
 import { revealPlan, storiesOf, type RevealPlan } from './resource-story';
-import { isOverdue, scanTime } from './scan-activity';
-import { TreeWindow } from './TreeWindow';
+import { isOverdue } from './scan-activity';
+import { hasAgentRun, ScanFiles, scanToldAt } from './ScanFiles';
+import { readingTime, tokenLabel } from './scan-panel';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
 
@@ -24,8 +25,9 @@ type Phase = 'scan' | 'reveal' | 'review';
 
 /** The width at which the two panes stack (`.ws` in `workspace.css`). */
 const STACKED = '(max-width: 1020px)';
-/** Between two resources the scan found at once, so each is seen to arrive. */
+/** Between two resources the scan found at once, so each is seen to arrive: at least, and at most with time to read. */
 const FOUND_MS = 320;
+const FOUND_SLOWLY_MS = 700;
 /** How long the resources wait for the prices that order them. */
 const READY_MS = 800;
 /** The last resource found, before the files give way to the rest of the bill. */
@@ -44,11 +46,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * Analyze and Review as one screen, so the page never jumps between them.
  *
  * The analysis happens in Review's own frame, so the page never changes when it ends. One head row spans both panes:
- * the project is being read and for how long, then what the app is. On the left is the bill (`ReviewBill`): each
- * resource joins it when it is found, with its price, over the project's file tree (`TreeWindow`), which shows that the
- * project is being read. On the right is the picture (`ReviewPicture`): each resource is drawn when it is found, where
+ * that the project is being read, then what the app is. On the left is the bill (`ReviewBill`): each resource joins it
+ * when it is found, with its price, over the project's file tree and the panel that says who reads it and for how long
+ * (`ScanFiles`). On the right is the picture (`ReviewPicture`): each resource is drawn when it is found, where
  * it will stay. When the analysis is over, the resources it added join one at a time, lit in the list and in the
- * picture, over the tree standing still. Then the tree fades out, and the choices and the total come in.
+ * picture, over the tree standing still. The panel stays long enough to be read, however fast the analysis was
+ * (`readingTime`). Then the tree fades out, and the choices and the total come in.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -241,16 +244,20 @@ export function Workspace({
       while (performance.now() < deadline && !isReady()) await sleep(40);
       // In the order of the bill, which its prices decide.
       plan.current = revealPlan(stateRef.current) ?? plan.current!;
+      // The scan is told first. An agent that ran was told while it did, so only the result is left.
+      const doneAt = Math.max(Date.now(), hasAgentRun(stateRef.current) ? 0 : scanToldAt(stateRef.current));
+      const left = plan.current.steps.filter(({ name }) => !foundRef.current.has(name)).length;
+      const pace = Math.min(FOUND_SLOWLY_MS, Math.max(FOUND_MS, (doneAt - Date.now()) / Math.max(1, left)));
       for (const [index, story] of plan.current.steps.entries()) {
         if (run.cancelled) return;
         // What the scan showed already stays as it is; what the analysis added joins, lit, one after another.
         if (foundRef.current.has(story.name)) continue;
         setStep(index);
         find([story.name]);
-        await sleep(FOUND_MS);
+        await sleep(pace);
       }
       /* oxlint-enable no-await-in-loop */
-      await sleep(REST_MS);
+      await sleep(Math.max(REST_MS, doneAt + readingTime().done - Date.now()));
       if (!run.cancelled) finishReveal();
     })();
     return () => {
@@ -343,12 +350,6 @@ export function Workspace({
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId);
   const usesAgent = agent !== undefined && agent.id !== 'none';
-  const lastTool = state.timeline.findLast((entry) => entry.kind === 'tool');
-  // The file the agent is reading this moment: the last thing it did was open it.
-  const readingFile =
-    phase === 'scan' && lastTool?.label.startsWith('read_file ') === true
-      ? lastTool.label.slice('read_file '.length)
-      : undefined;
   const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
   const hasExisting = state.existingConfig !== undefined;
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
@@ -365,12 +366,11 @@ export function Workspace({
   }, [isContinuing, draft.gate]);
   // What happened before this screen: the project was analyzed, by an agent or by Stacktape's own scan, which needs no
   // agent when it finds everything itself.
-  const wasSkipped = state.timeline.some((entry) => entry.kind === 'note');
   const receipt = !usesAgent
     ? 'Analyzed without AI'
-    : wasSkipped
-      ? `Analyzed without AI. ${agent.label} didn't run.`
-      : `Analyzed by ${agent.label}`;
+    : !hasAgentRun(state)
+      ? `Analyzed without AI. ${agent.label} wasn't needed.`
+      : `Analyzed by ${agent.label}${state.analysisTokens === undefined ? '' : ` · ${tokenLabel(state.analysisTokens)}`}`;
   const goToProblem = () => {
     setView('file');
     setJump({ line: brokenLine });
@@ -423,8 +423,18 @@ export function Workspace({
     wasStopped.current = true;
     onStop();
   };
-  // Until the agent has something to do, the scan reads by itself.
-  const isAgentReading = usesAgent && (lastTool !== undefined || state.draft !== undefined);
+  const files = (
+    <ScanFiles
+      // Analyzed again, without the agent: another analysis, told from its start.
+      key={state.analysisStartedAt}
+      isReading={phase === 'scan'}
+      isStopped={isStopped}
+      reducedMotion={reducedMotion}
+      state={state}
+      title={treeTitle}
+      tree={tree}
+    />
+  );
   const actions =
     phase === 'scan' ? (
       <ScanActions
@@ -462,15 +472,10 @@ export function Workspace({
               </p>
             </>
           ) : (
-            // The reveal keeps the scan's head, its clock stopped: the resources the analysis added are joining the list.
+            // The reveal keeps the scan's head: the resources the analysis added are joining the list.
             <>
               <h1 className="ws-title">Reading {state.projectName}</h1>
-              <ScanStatus
-                agentLabel={isAgentReading ? agent.label : undefined}
-                isStopped={isStopped || phase === 'reveal'}
-                startedAt={state.analysisStartedAt}
-                usesAgent={usesAgent}
-              />
+              <p className="ws-head-line ws-status">Your files and AWS account stay unchanged.</p>
             </>
           )}
           {!stacked && actions !== null && <div className="ws-head-actions">{actions}</div>}
@@ -497,6 +502,8 @@ export function Workspace({
           />
         )}
 
+        {stacked && phase !== 'review' && <div className="ws-scan-block">{files}</div>}
+
         <div className="ws-left" hidden={!showLeft} ref={leftRef}>
           {stacked && picture}
           <ReviewBill
@@ -519,15 +526,7 @@ export function Workspace({
                 ? undefined
                 : {
                     status: phase === 'review' ? 'leaving' : 'running',
-                    files: (
-                      <TreeWindow
-                        isScanning={phase === 'scan'}
-                        reading={readingFile}
-                        reducedMotion={reducedMotion}
-                        title={treeTitle}
-                        tree={tree}
-                      />
-                    )
+                    files: stacked ? undefined : files
                   }
             }
             state={state}
@@ -622,35 +621,6 @@ const useElapsed = (startedAt: string | undefined, isRunning: boolean): number =
   const now = useNow(isRunning);
   return Math.max(0, Math.round((now - (startedAt === undefined ? mountedAt : Date.parse(startedAt))) / 1000));
 };
-
-/** Who reads the project, and for how long: that it is being read, not what is read. */
-function ScanStatus({
-  agentLabel,
-  usesAgent,
-  startedAt,
-  isStopped
-}: {
-  /** Absent while Stacktape reads by itself. */
-  agentLabel: string | undefined;
-  usesAgent: boolean;
-  startedAt: string | undefined;
-  isStopped: boolean;
-}) {
-  const elapsed = useElapsed(startedAt, !isStopped);
-  return (
-    <p className="ws-head-line ws-status">
-      <span aria-hidden className="ws-pulse" />
-      <span aria-live="polite" className="ws-status-text">
-        {agentLabel !== undefined
-          ? `${agentLabel} is analyzing your project`
-          : usesAgent
-            ? 'Stacktape is scanning your project'
-            : 'Stacktape is scanning without AI'}
-      </span>
-      <span className="ws-elapsed">{scanTime(elapsed, usesAgent)}</span>
-    </p>
-  );
-}
 
 /** The ways out of the wait: stopping it, and once it is longer than promised, going on without the agent. */
 function ScanActions({

@@ -34,15 +34,8 @@ export const scanActivity = (label: string): { text: string; subject?: string } 
 const USUAL_SECONDS = 60;
 export const USUAL_TIME = 'about 1 min';
 
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+/** "0:05", "1:12". */
+export const clockTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 /** Whether the analysis takes longer than Start said it would. Without an agent it is done in seconds. */
 export const isOverdue = (seconds: number): boolean => seconds > USUAL_SECONDS;
-
-/** "0:20 of about 1 min", then "1:12, longer than usual". */
-export const scanTime = (seconds: number, usesAgent: boolean): string =>
-  !usesAgent
-    ? clock(seconds)
-    : isOverdue(seconds)
-      ? `${clock(seconds)}, longer than usual`
-      : `${clock(seconds)} of ${USUAL_TIME}`;

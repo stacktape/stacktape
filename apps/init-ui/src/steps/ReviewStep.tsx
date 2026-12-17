@@ -473,10 +473,12 @@ export function ReviewBill({
   // A resource counts once its line is there to be read.
   const shownCount = useLater(bill.length, FOUND_MS);
   const lastFound = bill.at(-1)?.name;
-  // The resource being told is in view, however long the list, and so is the last one found.
+  // The resource being told is in view, however long the list, and so is the last one found. Only the list scrolls: a
+  // phone's page stays on the panel over it, which says what is going on.
   useEffect(() => {
     const name = focus.hovered ?? lastFound;
     if (!isScanning || name === undefined) return;
+    if (list.current === null || getComputedStyle(list.current).overflowY === 'visible') return;
     lines.current.get(name)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [isScanning, focus.hovered, lastFound, shownCount]);
   const below = useMoreBelow(list, bill.length + choices.length);

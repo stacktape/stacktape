@@ -591,10 +591,11 @@ test('the first screen offers every analyzer, and the one picked runs the analys
   const wizard = await startWizard({ project: 'saas-starter', agents: ['claude-code', 'codex'] });
   await page.goto(wizard.url);
   await expect(analyzer).toContainText('Claude Code');
+  await expect(analyzer).toContainText('Recommended');
   await expect(page.locator('.w-model-select')).toContainText('Opus 5.5');
   await pickAnalyzer(/^Codex/);
   await expect(page.locator('.w-model-select')).toContainText('GPT-6.2 Sol');
-  await expect(page.getByText('Codex helps if needed.')).toBeVisible();
+  await expect(page.getByText('Codex fills any gaps.')).toBeVisible();
   await page.getByRole('button', { name: 'Analyze my project' }).click();
   await expect(page.getByRole('heading', { name: / on AWS$|^Writing/ })).toBeVisible({ timeout: 15_000 });
   const choice = await page.evaluate(
@@ -612,8 +613,10 @@ test('the analysis fills Review over the project tree while it reads, then adds 
   await page.getByRole('button', { name: 'Analyze my project' }).click();
 
   // While the agent reads: who reads and for how long, and the project's own tree with the file being read lit.
-  await expect(page.locator('.ws-status')).toContainText('Claude Code is analyzing your project');
-  await expect(page.locator('.ws-elapsed')).toHaveText(/^\d:\d\d of about 1 min$/);
+  const panel = page.getByRole('region', { name: 'Analysis' });
+  await expect(panel).toContainText('Claude Code is reading your code');
+  await expect(panel).toContainText(/\d:\d\d/);
+  await expect(panel).toContainText('usually about 1 min');
   const tree = page.getByRole('tree', { name: 'Project files' });
   const reading = tree.locator('.ws-tree-row[data-reading]');
   await expect(reading).toHaveCount(1);
@@ -680,7 +683,7 @@ test('the analysis fills Review over the project tree while it reads, then adds 
   await expect(page.locator('.ws-tree-window')).toHaveCount(0);
 });
 
-test('on a phone the scan is the picture, the bill and the tree, and nothing is wider than the phone', async ({
+test('on a phone the scan is the tree with its panel, the picture and the bill, and nothing is wider than the phone', async ({
   page,
   startWizard
 }) => {

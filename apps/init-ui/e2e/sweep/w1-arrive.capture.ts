@@ -36,7 +36,7 @@ flow(
     });
     await shoot({
       title: 'Start, analyzer menu open',
-      note: 'They opened the Analyzer select. Claude Code is installed, Codex is not.',
+      note: 'They opened the Analyze with select. Claude Code is installed, Codex is not.',
       overlay: true,
       reach: () => openSelect(page, page.locator('.w-analyzer-select'))
     });
@@ -113,7 +113,7 @@ flow(
     await start();
     await shoot({
       title: 'Start with two agents, analyzer menu open',
-      note: 'Both Claude Code and Codex are installed. They opened the Analyzer select.',
+      note: 'Both Claude Code and Codex are installed. They opened the Analyze with select.',
       sizes: ['desktop', 'phone'],
       overlay: true,
       reach: () => openSelect(page, page.locator('.w-analyzer-select'))
@@ -139,7 +139,7 @@ flow(
     });
     await shoot({
       title: 'Start without a coding agent, analyzer menu open',
-      note: 'No coding agent installed. They opened the Analyzer select: the agents it could use are greyed out.',
+      note: 'No coding agent installed. They opened the Analyze with select: the agents it could use are greyed out.',
       overlay: true,
       reach: () => openSelect(page, page.locator('.w-analyzer-select'))
     });

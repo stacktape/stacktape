@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isEnvironmentFile, isOverdue, scanActivity, scanTime } from './scan-activity';
+import { clockTime, isEnvironmentFile, isOverdue, scanActivity } from './scan-activity';
 
 describe('what the agent is doing', () => {
   it('names the file it reads, and says that of an environment file it gets the names only', () => {
@@ -21,14 +21,8 @@ describe('environment files', () => {
 });
 
 describe('how long it takes', () => {
-  it('keeps the promise in sight, and says when it is broken', () => {
-    expect(scanTime(5, true)).toBe('0:05 of about 1 min');
-    expect(scanTime(60, true)).toBe('1:00 of about 1 min');
-    expect(scanTime(72, true)).toBe('1:12, longer than usual');
+  it('is overdue once it takes longer than Start promised', () => {
     expect([isOverdue(60), isOverdue(61)]).toEqual([false, true]);
-  });
-
-  it('promises nothing for a read without an agent', () => {
-    expect(scanTime(3, false)).toBe('0:03');
+    expect([clockTime(5), clockTime(72)]).toEqual(['0:05', '1:12']);
   });
 });

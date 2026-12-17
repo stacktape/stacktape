@@ -22,6 +22,8 @@ export function TreeWindow({
   tree,
   reading,
   isScanning,
+  isAgentReading,
+  coveredRoom,
   reducedMotion
 }: {
   /** The window's header: the project's folder name. */
@@ -31,6 +33,10 @@ export function TreeWindow({
   /** The file being read right now. */
   reading: string | undefined;
   isScanning: boolean;
+  /** A coding agent reads, not Stacktape's own scan. */
+  isAgentReading: boolean;
+  /** How much of the window's lower end is under something else. The file being read is kept above it. */
+  coveredRoom: number;
   reducedMotion: boolean;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -59,17 +65,22 @@ export function TreeWindow({
     const row = body?.querySelector<HTMLElement>('.ws-tree-row[data-reading]');
     if (!body || !row) return;
     const top = row.offsetTop;
-    if (top < body.scrollTop + 8 || top + row.offsetHeight > body.scrollTop + body.clientHeight - 8) {
+    // At least the first row, in a window that is hardly taller than what covers it.
+    const visible = Math.max(TREE_ROW + 16, body.clientHeight - coveredRoom);
+    if (top < body.scrollTop + 8 || top + row.offsetHeight > body.scrollTop + visible - 8) {
       // By whole rows, so none is cut at the top.
-      const above = Math.round((body.clientHeight * 0.35) / TREE_ROW) * TREE_ROW;
+      const above = Math.round((visible * 0.35) / TREE_ROW) * TREE_ROW;
       body.scrollTo({ top: Math.max(0, top - above), behavior: reducedMotion ? 'auto' : 'smooth' });
     }
-  }, [readingRow, rows, reducedMotion]);
+  }, [readingRow, rows, coveredRoom, reducedMotion]);
 
   const sweepHeight =
     Math.max(1, Math.floor((Math.min(rows.length * TREE_ROW, bodyHeight) - TREE_PADDING) / TREE_ROW)) * TREE_ROW;
   // Only a tree that goes on below the window fades out there.
   const isCut = bodyHeight > 0 && rows.length * TREE_ROW + 2 * TREE_PADDING > bodyHeight;
+
+  // So the last row can be scrolled clear of what covers it, and the tree still stops at a whole row.
+  const roomBelow = coveredRoom + (Math.max(0, bodyHeight - coveredRoom) % TREE_ROW);
 
   return (
     <div className="ws-window ws-tree-window">
@@ -94,9 +105,9 @@ export function TreeWindow({
         ) : tree.fileCount === 0 ? (
           <p className="ws-tree-empty">No files in this folder</p>
         ) : (
-          <div className="ws-tree" role="tree" aria-label="Project files">
+          <div className="ws-tree" role="tree" aria-label="Project files" style={{ paddingBottom: roomBelow }}>
             {rows.map((row) => (
-              <Row isReading={row.key === readingRow} key={row.key} row={row} />
+              <Row isAgentReading={isAgentReading} isReading={row.key === readingRow} key={row.key} row={row} />
             ))}
           </div>
         )}
@@ -107,7 +118,7 @@ export function TreeWindow({
   );
 }
 
-function Row({ row, isReading }: { row: TreeRow; isReading: boolean }) {
+function Row({ row, isReading, isAgentReading }: { row: TreeRow; isReading: boolean; isAgentReading: boolean }) {
   const shared = {
     className: 'ws-tree-row',
     'data-kind': row.kind,
@@ -139,7 +150,7 @@ function Row({ row, isReading }: { row: TreeRow; isReading: boolean }) {
       {...shared}
       data-path={row.path}
       // The agent asks for an environment file and gets the names of its variables, never their values.
-      title={isEnvironmentFile(row.path) ? `${row.path}\nreading names only, no values` : row.path}
+      title={isAgentReading && isEnvironmentFile(row.path) ? `${row.path}\nreading names only, no values` : row.path}
     >
       <FileIcon path={row.path} />
       <span className="ws-tree-name">{row.name}</span>

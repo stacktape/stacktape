@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import type { WizardState } from '../session';
 import { USUAL_TIME } from '../workspace/scan-activity';
 import { filenameFor } from './review-model';
-import { type AnalyzerChoice, AnalyzerPicker, useAnalyzerChoice } from './start/analyzer';
+import { type AnalyzerChoice, analyzerNote, AnalyzerPicker, useAnalyzerChoice } from './start/analyzer';
 
 type JourneyStep = { id: 'analyze' | 'review' | 'deploy' | 'live'; name: string; time: string; text: string };
 
@@ -14,9 +14,10 @@ const journey = (choice: AnalyzerChoice): JourneyStep[] => [
     name: 'Analyze',
     // Without an agent the analysis reads a handful of files and is done in seconds.
     time: choice.usesAi ? USUAL_TIME : 'a few seconds',
+    // The agent is asked only about what the scan leaves open, so it may not run at all.
     text: choice.usesAi
-      ? `Stacktape reads your files to draft a config. ${choice.agent?.label} helps if needed.`
-      : 'Stacktape reads your code and project files locally to draft a config.'
+      ? `Stacktape scans your code for what it needs on AWS. ${choice.agent?.label} fills any gaps.`
+      : 'Stacktape scans your code for what it needs on AWS.'
   },
   {
     id: 'review',
@@ -50,8 +51,8 @@ const awsNote = (state: WizardState): string | undefined =>
   state.awsIdentity === undefined || state.awsIdentity.available || state.awsIdentity.reason === 'choose-account'
     ? undefined
     : state.awsIdentity.reason === 'rejected'
-      ? 'AWS rejected the credentials on this machine. You can fix them on the Deploy step.'
-      : 'This machine has no AWS credentials yet. You can sign in to AWS on the Deploy step.';
+      ? 'AWS rejected the credentials on this computer. You can fix them on the Deploy step.'
+      : 'This computer has no AWS credentials yet. You can sign in to AWS on the Deploy step.';
 
 /** What the CLI reports about a run. Signed in, it belongs to the account; otherwise nothing in it names anyone. */
 const usageNote = (state: WizardState): string =>
@@ -128,6 +129,7 @@ export function StartStep({
             </Button>
           </div>
           <div className="w-start-notes">
+            {failure === undefined && <p className="w-start-analyzer">{analyzerNote(choice)}</p>}
             {failure === undefined ? (
               <p>
                 {isAgain

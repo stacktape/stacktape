@@ -69,8 +69,8 @@
   }
 
   /* ── The head: what is happening, across both panes ──────────────────────────────────────────── *
-   * The same two lines in every phase, so the panes under it never move: the title, then who reads the project and for
-   * how long, or what the app is. */
+   * The same two lines in every phase, so the panes under it never move: the title, then what reading it does not
+   * do, or what the app is. */
 
   .ws-head {
     display: grid;
@@ -368,15 +368,6 @@
     animation: ws-ghost 1.8s ease-in-out infinite alternate both;
   }
 
-  /* The status line's end: the time so far. */
-  .ws-elapsed {
-    flex: none;
-    margin-left: auto;
-    padding-left: 24px;
-    color: var(--w-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
   .ws-status {
     display: flex;
     grid-column: 1 / -1;
@@ -384,13 +375,6 @@
     color: var(--w-muted);
     font-size: 14px;
     line-height: 22px;
-  }
-
-  .ws-status-text {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .ws-pulse {
@@ -1187,11 +1171,6 @@
       overflow-wrap: anywhere;
     }
 
-    /* Who reads the project and for how long, on two lines. */
-    .ws-status {
-      min-height: 44px;
-    }
-
     /* What the app is on as many lines as it needs, then who read the project on its own. */
     .ws-head[data-phase='review'] .ws-summary {
       flex-direction: column;
@@ -1279,25 +1258,6 @@
     .ws-title {
       font-size: 24px;
       line-height: 30px;
-    }
-
-    /* What is read on one line, and the time under it: a longer name moves nothing. */
-    .ws-status {
-      flex-wrap: wrap;
-    }
-
-    .ws-status .ws-pulse {
-      flex: none;
-    }
-
-    .ws-status-text {
-      flex: 1;
-    }
-
-    .ws-elapsed {
-      flex-basis: 100%;
-      margin-left: 0;
-      padding-left: 23px;
     }
 
     /* The amount with its words wrapped beside it and the button, over what the button does. */

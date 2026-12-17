@@ -1188,8 +1188,27 @@
   }
 
   .w-analyzer-select {
-    flex: 0 1 300px;
+    flex: 0 1 372px;
     min-width: 0;
+  }
+
+  .w-analyzer-label.is-short {
+    display: none;
+  }
+
+  /* The agent's name with the badge beside it, in the control as in its list. */
+  .w-analyzer-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .w-analyzer-badge {
+    flex: none;
+    background-color: var(--w-brand-soft);
+    color: var(--w-brand-text);
+    font-size: 11px;
   }
 
   .w-model-select {
@@ -2697,6 +2716,20 @@
     .w-model-select {
       flex: none;
       width: 100%;
+    }
+
+    .w-analyzer-label {
+      display: none;
+    }
+
+    .w-analyzer-label.is-short {
+      display: inline;
+    }
+
+    /* The analyzer's line keeps the room of its longest wording, so the steps under it stay. */
+    .w-start-analyzer {
+      min-height: 66px;
+      text-wrap: pretty;
     }
 
     .w-start-notes {

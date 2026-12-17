@@ -139,8 +139,18 @@ const startScriptedWizard = async (
   };
 };
 
-export const test = base.extend<{ startWizard: (scenario: WizardScenario) => Promise<ScriptedWizard> }>({
-  startWizard: async ({ context }, use) => {
+export const test = base.extend<{
+  /** The scan stays on the page long enough to be read. Off in tests, where nobody reads along. */
+  hasReadingTime: boolean;
+  startWizard: (scenario: WizardScenario) => Promise<ScriptedWizard>;
+}>({
+  hasReadingTime: [false, { option: true }],
+  startWizard: async ({ context, hasReadingTime }, use) => {
+    if (!hasReadingTime) {
+      await context.addInitScript(() => {
+        Object.assign(window, { stacktapeSkipsReadingTime: true });
+      });
+    }
     const children: ChildProcessWithoutNullStreams[] = [];
     const allowedOrigins = new Set<string>();
     const unexpectedOrigins = new Set<string>();
