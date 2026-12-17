@@ -229,16 +229,21 @@ const IsoNodeBlock = ({
   ring: 'strong' | 'soft' | null;
   tightRing: boolean;
   status: NodeStatus | undefined;
-}) => (
-  <g>
-    {status && <NodeStatusRing node={node} tone={status.tone} halfWidth={HW} />}
-    {ring && <NodeRing node={node} strong={ring === 'strong'} tight={tightRing} />}
-    <NodeShape node={node} idBase={`${idPrefix}-n-${node.id}`} shadowFilterId={`${idPrefix}-iso-shadow-blur`} />
-    <NodeBadges node={node} />
-    <NodeNameTag node={node} />
-    {status && <NodeStatusPill node={node} status={status} tip={frontTip(node.tile.x, node.tile.y)} />}
-  </g>
-);
+}) => {
+  const labelScale = useContext(LabelScale);
+  return (
+    <g>
+      {status && <NodeStatusRing node={node} tone={status.tone} halfWidth={HW} />}
+      {ring && <NodeRing node={node} strong={ring === 'strong'} tight={tightRing} />}
+      <NodeShape node={node} idBase={`${idPrefix}-n-${node.id}`} shadowFilterId={`${idPrefix}-iso-shadow-blur`} />
+      <NodeBadges node={node} />
+      <NodeNameTag node={node} />
+      {status && (
+        <NodeStatusPill node={node} status={status} tip={frontTip(node.tile.x, node.tile.y)} scale={labelScale} />
+      )}
+    </g>
+  );
+};
 
 /**
  * The control on a collapsed group that draws its members one by one: a round "+" just off the deck's left corner, so

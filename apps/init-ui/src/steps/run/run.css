@@ -46,6 +46,35 @@
     line-height: 48px;
   }
 
+  /* The finished deploy's mark beside the title and what is under it, in the colour of the header's done stops. */
+  .w-run-head.is-done {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 20px;
+  }
+
+  .r-done-mark {
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: 64px;
+    height: 64px;
+    fill: var(--w-brand);
+  }
+
+  .r-done-mark path {
+    fill: none;
+    stroke: var(--w-chrome);
+    stroke-width: 2.6;
+    stroke-dasharray: 1;
+    animation: r-check-on 360ms 240ms var(--w-ease) backwards;
+  }
+
+  @keyframes r-check-on {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+
   .r-live-word {
     position: relative;
     z-index: 0;
@@ -74,7 +103,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .r-live-word::before {
+    .r-live-word::before,
+    .r-done-mark path {
       animation: none;
     }
   }
@@ -1532,8 +1562,23 @@
 
   @media (max-width: 760px) {
     .w-title.r-live-title {
-      font-size: 32px;
-      line-height: 40px;
+      font-size: 30px;
+      line-height: 38px;
+    }
+
+    .w-run-head.is-done {
+      column-gap: 12px;
+    }
+
+    .r-done-mark {
+      grid-row: 1;
+      width: 40px;
+      height: 40px;
+    }
+
+    .w-run-head.is-done > .w-lede {
+      grid-column: 1 / -1;
+      margin-top: 12px;
     }
 
     /* A line of the file wraps under itself instead of running out of the panel. */

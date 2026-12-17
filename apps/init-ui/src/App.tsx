@@ -10,7 +10,7 @@ import { setCrashScreen } from './crash-report';
 import { cli, stackCommand } from './deploy-commands';
 import { buildDeployModel, withConnectionPhase, type DeployEvent } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
-import { documentTitle } from './page-title';
+import { documentTitle, tabIcon } from './page-title';
 import {
   connect,
   LinkUsedError,
@@ -170,6 +170,10 @@ export function App() {
   useEffect(() => {
     document.title = title;
   }, [title]);
+  const icon = tabIcon(screen);
+  useEffect(() => {
+    document.querySelector('link[rel="icon"]')?.setAttribute('href', icon);
+  }, [icon]);
 
   if (failure !== undefined) {
     return (
