@@ -109,7 +109,7 @@ describe('how the code of a resource is built', () => {
       'a JavaScript entry file',
       container({ type: 'js-bundle', properties: { entryfilePath: 'web/src/server.js' } }),
       'web/src/server.js',
-      /^Bundled from `web\/src\/server\.js`.*No Dockerfile needed\.$/
+      /^Built from `web\/src\/server\.js`.*No Dockerfile needed\.$/
     ],
     [
       'a Python function',

@@ -188,7 +188,7 @@ export function ScanFiles({
             <span className="ws-scan-usage">
               <span className="ws-scan-model">{model}</span>
               {state.analysisTokens !== undefined && (
-                <span title="Everything new the model read or wrote. What it reads again from its cache isn't counted.">
+                <span title="New tokens the model read or wrote. What it reads again from its cache isn't counted.">
                   {tokenLabel(state.analysisTokens)}
                 </span>
               )}

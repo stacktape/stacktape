@@ -851,7 +851,7 @@ const composeDependency = (
             defaultUserPassword: secretReference(projectName, dependency.name)
           }
         },
-        reason: 'Your app uses Redis. On AWS it runs on Valkey, which works with the same clients.'
+        reason: 'Your app uses Redis. On AWS it runs on Valkey, a compatible version, so your code works unchanged.'
       };
     case 'object-storage':
       return {
@@ -875,7 +875,7 @@ const composeDependency = (
               : {})
           }
         },
-        reason: `Your app keeps files in object storage.${
+        reason: `Your app keeps files in cloud storage.${
           browserUploadMethods.length > 0
             ? ` Browsers upload to it directly, so it accepts their ${browserUploadMethods.join(' and ')} requests.`
             : ''
@@ -935,7 +935,7 @@ const composeDependency = (
               type: 'user-auth-pool',
               properties: userPoolProperties(dependency)
             },
-            reason: `Your app signs users in with Cognito. This creates the user pool your repository defines, and the app client for ${client}.`
+            reason: `Your app signs users in with Cognito. This creates the user pool your project defines, and the app client for ${client}.`
           }
         : {
             unsupported: `Stacktape didn't create a Cognito user pool for ${variables.join(' and ')}. Nothing in this repository creates that pool, so it likely already exists with users. Set ${variables.join(' and ')} to your pool's values before you deploy. If you want a new empty pool instead, add a user-auth-pool resource and set ${client} to $ResourceParam('<pool name>', 'clientId').`
@@ -1946,7 +1946,7 @@ export const composeConfig = ({
         persistentVolumeResources.set(volume.name, filesystemName);
         resources[filesystemName] = { type: 'efs-filesystem', properties: { backupEnabled: true } };
         provenance[filesystemName] = {
-          reason: `Your Compose file keeps files in the ${volume.name} volume. This disk does that on AWS, through deploys and restarts. It starts empty.`,
+          reason: `Your Compose file keeps files in the ${volume.name} volume. This disk keeps them on AWS across deploys and restarts. It starts empty.`,
           evidence: service.evidence.slice(0, 2)
         };
       }

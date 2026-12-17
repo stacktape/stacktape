@@ -30,7 +30,7 @@ test('Start offers the agent used most, says why, and says what is lost without 
   await page.getByRole('option', { name: /without AI/ }).click();
   await expect(analyzer).not.toContainText('Recommended');
   await expect(page.locator('.w-start-analyzer')).toContainText('Your code stays on this computer.');
-  await expect(page.locator('.w-start-analyzer')).toContainText("AI won't fix a failed deploy");
+  await expect(page.locator('.w-start-analyzer')).toContainText("AI won't suggest fixes if a deploy fails");
   expect(await places()).toEqual(before);
 });
 

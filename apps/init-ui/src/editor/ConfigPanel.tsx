@@ -449,7 +449,7 @@ function TemplateStatusRow({ status }: { status: TemplateStatus }) {
     <div className="ws-status-row">
       <span
         className="ws-statusbar-note"
-        title="stacktape init compiles this template on your machine. Nothing is sent to AWS."
+        title="stacktape init compiles this template on your computer. Nothing is sent to AWS."
       >
         {status === 'compiling' ? (
           <>

@@ -178,9 +178,9 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
     case 'failed':
       return `Couldn't finish sign-in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
     case 'exchange-failed':
-      return `You're signed in, but Stacktape couldn't create an API key for this machine${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
+      return `You're signed in, but Stacktape couldn't create an API key for this computer${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
     case 'save-failed':
-      return `You're signed in, but the wizard couldn't save the API key on this machine${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home folder is writable, then try again.`;
+      return `You're signed in, but the wizard couldn't save the API key on this computer${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home folder is writable, then try again.`;
     case 'not-confirmed':
       return `You're signed in, but the wizard couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again", or sign in again.`;
     case 'password-refused':

@@ -220,7 +220,7 @@ const partsNamed = (names: readonly string[], resources: ConfigResources, servic
 const PHASE_DETAILS: Readonly<Record<string, string>> = {
   CONNECT: 'Adding one IAM role in eu-west-1 for the Stacktape Console.',
   INITIALIZE: 'Stacktape is reading your config and checking your AWS account.',
-  BUILD_AND_PACKAGE: 'This build runs on your machine.',
+  BUILD_AND_PACKAGE: 'This build runs on your computer.',
   UPLOAD: 'Stacktape is uploading the build to your AWS account.',
   POST_DEPLOY: "Stacktape is reading your app's addresses."
 };

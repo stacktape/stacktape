@@ -26,7 +26,7 @@ export type LastCheck = { at: Date };
 const clock = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 const STILL: Record<AwsProblem, string> = {
-  missing: 'still not signed in to AWS on this machine.',
+  missing: 'still not signed in to AWS on this computer.',
   expired: 'AWS still says the session is expired.',
   invalid: "AWS still doesn't recognize this access key.",
   denied: 'AWS still denies access for this profile.',
@@ -132,7 +132,7 @@ export function AwsConnect({
     <>
       <p className="w-check-meta">
         {problem === 'missing' ? (
-          "Use an account with permission to create resources (AdministratorAccess on a personal account). Your credentials stay on this machine and aren't sent to Stacktape."
+          "Use an account with permission to create resources (AdministratorAccess on a personal account). Your credentials stay on this computer and aren't sent to Stacktape."
         ) : problem === 'expired' ? (
           <>
             Your AWS session for profile {profile} expired.
@@ -246,7 +246,7 @@ function AwsLoginChoices({
     <fieldset className="w-choice-cards" id={id}>
       <legend>{legend}</legend>
       <ChoiceCard
-        description="Open AWS's sign-in page (root or IAM user) to get temporary credentials on this machine."
+        description="Open AWS's sign-in page (root or IAM user) to get temporary credentials on this computer."
         isChecked={path === 'browser'}
         isDisabled={isLocked}
         label="Sign in with your browser"
@@ -332,7 +332,7 @@ export function AnotherAwsLogin({
         onPath={setPath}
         path={path}
       />
-      <p className="w-check-meta">Credentials stay on this machine and aren't sent to Stacktape.</p>
+      <p className="w-check-meta">Credentials stay on this computer and aren't sent to Stacktape.</p>
     </>
   );
 }
@@ -601,7 +601,7 @@ function KeysForm({
       </div>
       <p className="w-check-meta">
         Saved in <span className="w-code">~/.aws</span> as profile <span className="w-code">{keysProfile(state)}</span>.
-        Your key stays on this machine and isn't sent to Stacktape.{' '}
+        Your key stays on this computer and isn't sent to Stacktape.{' '}
         <a
           className="w-link inline-flex items-center gap-1"
           href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"

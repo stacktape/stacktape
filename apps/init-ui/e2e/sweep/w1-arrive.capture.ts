@@ -263,7 +263,7 @@ flow(
     const wizard = await start();
     await shoot({
       title: 'Analyzing without AI',
-      note: 'No coding agent on this machine: Stacktape reads the manifests itself. Normally this takes less than a second.',
+      note: 'No coding agent on this computer: Stacktape reads the manifests itself. Normally this takes less than a second.',
       moving: true,
       reach: async () => {
         await analyzeButton(page).click();

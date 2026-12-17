@@ -2558,7 +2558,7 @@ describe('signing in to Stacktape from the page', () => {
     expect(fake.savedKeys).toEqual([]);
   });
 
-  it('says when the credentials could not be saved on this machine', async () => {
+  it('says when the credentials could not be saved on this computer', async () => {
     const fake = await fakeStacktape();
     fake.failSavingWith(new Error('EACCES: permission denied'));
     const page = await open(fake);
@@ -3066,7 +3066,7 @@ describe('what the page sets besides choices', () => {
     expect(JSON.stringify(saved.state)).not.toContain('wJalrXUtnFEMI');
   });
 
-  it('switches to another AWS profile on this machine, and every AWS call after it uses that profile', async () => {
+  it('switches to another AWS profile on this computer, and every AWS call after it uses that profile', async () => {
     const asked: Array<string | undefined> = [];
     const secretProfiles: Array<string | undefined> = [];
     session = await startWizardSession({
@@ -3164,7 +3164,7 @@ describe('what the page sets besides choices', () => {
       return { post, state, used };
     };
 
-    it('uses the one connected account for every AWS call, without credentials on this machine', async () => {
+    it('uses the one connected account for every AWS call, without credentials on this computer', async () => {
       const { post, state, used } = await start(
         {
           awsProfiles: async () => [],

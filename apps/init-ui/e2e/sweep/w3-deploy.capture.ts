@@ -90,7 +90,7 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
   await targetChecked(page);
   await shoot({
     title: 'Deploy as it first opens',
-    note: 'The Next.js app needs two secrets and has database migrations. AWS works on this machine; nothing is deployed yet. They have done nothing on this step so far.'
+    note: 'The Next.js app needs two secrets and has database migrations. AWS works on this computer; nothing is deployed yet. They have done nothing on this step so far.'
   });
   await shoot({
     title: 'Deploy pressed with something missing',
@@ -416,7 +416,7 @@ flow('no Docker', { ...NEW_CUSTOMER, docker: false }, async (context) => {
   await toDeploy(page);
   await shoot({
     title: 'Migrations without Docker',
-    note: 'Docker is not running on this machine. They pressed Change beside Database migrations.',
+    note: 'Docker is not running on this computer. They pressed Change beside Database migrations.',
     reach: () => openMigrations(context)
   });
 });
@@ -429,7 +429,7 @@ flow('no AWS credentials', { ...NEW_CUSTOMER, aws: 'no-credentials' }, async (co
   await toDeploy(page);
   await shoot({
     title: 'No AWS credentials',
-    note: 'There is no AWS login on this machine. This is the Deploy step as it opens.'
+    note: 'There is no AWS login on this computer. This is the Deploy step as it opens.'
   });
   await shoot({
     title: 'Sign in to AWS pressed',
@@ -515,7 +515,7 @@ flow('company sign-in from the page', { ...NEW_CUSTOMER, aws: 'no-credentials', 
   await choose(page, /Through my company/);
   await shoot({
     title: 'Company start URL typed',
-    note: 'There is no AWS login on this machine. They chose to sign in through their company and typed its SSO start URL.',
+    note: 'There is no AWS login on this computer. They chose to sign in through their company and typed its SSO start URL.',
     reach: () => page.getByRole('textbox', { name: 'SSO start URL' }).fill('https://acme.awsapps.com/start')
   });
   await shoot({
@@ -624,7 +624,7 @@ flow('expired AWS session', { ...NEW_CUSTOMER, aws: 'rejected' }, async (context
   await toDeploy(page);
   await shoot({
     title: 'Expired AWS session',
-    note: 'The AWS session of the default profile expired. Two other profiles on this machine still work.'
+    note: 'The AWS session of the default profile expired. Two other profiles on this computer still work.'
   });
   await shoot({
     title: 'Expired session, another login opened',
@@ -672,7 +672,7 @@ flow('AWS key not valid', { ...NEW_CUSTOMER, aws: 'invalid', singleProfile: true
   await toDeploy(context.page);
   await context.shoot({
     title: 'AWS key not valid',
-    note: 'The AWS key on this machine was deleted in AWS: AWS answers that the token is invalid.'
+    note: 'The AWS key on this computer was deleted in AWS: AWS answers that the token is invalid.'
   });
 });
 

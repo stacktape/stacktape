@@ -12,12 +12,12 @@ const NEW_CUSTOMER: WizardScenario = {
   gitHost: 'github'
 };
 
-flow('nothing on this machine', { ...NEW_CUSTOMER, aws: 'no-credentials', awsBrowser: 'held' }, async (context) => {
+flow('nothing on this computer', { ...NEW_CUSTOMER, aws: 'no-credentials', awsBrowser: 'held' }, async (context) => {
   const { page, start, shoot } = context;
   await start();
   await shoot({
     title: 'Start screen without AWS credentials',
-    note: 'There is no AWS login on this machine. This is the first screen of stacktape init.',
+    note: 'There is no AWS login on this computer. This is the first screen of stacktape init.',
     reach: () => page.getByRole('button', { name: 'Analyze my project' }).waitFor()
   });
   await toDeploy(page);
@@ -178,7 +178,7 @@ flow('working AWS credentials', NEW_CUSTOMER, async (context) => {
   await targetChecked(page);
   await shoot({
     title: 'Use another account opened',
-    note: 'AWS works on this machine. They pressed "Use another account" under the AWS account.',
+    note: 'AWS works on this computer. They pressed "Use another account" under the AWS account.',
     reach: () => page.getByRole('button', { name: 'Use another account' }).click()
   });
 });
@@ -192,7 +192,7 @@ flow(
     await toDeploy(page);
     await shoot({
       title: 'Connected account, no AWS sign-in here',
-      note: 'They are signed in to Stacktape; their organization connected AWS account acme-production with Stacktape-managed access. There is no AWS login on this machine.',
+      note: 'They are signed in to Stacktape; their organization connected AWS account acme-production with Stacktape-managed access. There is no AWS login on this computer.',
       reach: async () => {
         await page.getByText('acme-production').first().waitFor();
         await targetChecked(page);
@@ -227,7 +227,7 @@ flow(
     await toDeploy(page);
     await shoot({
       title: 'Several connected accounts, none chosen',
-      note: 'They are signed in to Stacktape; two AWS accounts are connected with Stacktape-managed access. There is no AWS login on this machine.',
+      note: 'They are signed in to Stacktape; two AWS accounts are connected with Stacktape-managed access. There is no AWS login on this computer.',
       reach: () => page.locator('#deploy-aws').getByText('Choose an account', { exact: true }).waitFor()
     });
     await shoot({

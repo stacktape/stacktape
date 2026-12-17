@@ -198,7 +198,7 @@ export function DeployTarget({
         <>
           {connected === undefined
             ? 'Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from '
-            : 'This account gets the stack and the AWS bill. Accounts connected to Stacktape need no AWS credentials on this machine. AWS profiles come from '}
+            : 'This account gets the stack and the AWS bill. Accounts connected to Stacktape need no AWS credentials on this computer. AWS profiles come from '}
           <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
         </>
       )}

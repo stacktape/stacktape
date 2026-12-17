@@ -28,7 +28,7 @@ describe('chooseAgent', () => {
     expect(chooseAgent([agent('codex')])?.id).toBe('codex');
   });
 
-  it('takes the agent used most on this machine, when it can be driven', () => {
+  it('takes the agent used most on this computer, when it can be driven', () => {
     expect(chooseAgent([agent('claude-code'), agent('codex')], 'auto', 'codex')?.id).toBe('codex');
     // Its sessions are still there, but the agent is gone.
     expect(chooseAgent([agent('claude-code')], 'auto', 'codex')?.id).toBe('claude-code');
@@ -68,7 +68,7 @@ describe('chooseAgent', () => {
 });
 
 describe('agentOptions', () => {
-  it('offers the agents on this machine, then no agent, then the ones that are not installed', () => {
+  it('offers the agents on this computer, then no agent, then the ones that are not installed', () => {
     const options = agentOptions([agent('codex'), agent('copilot')], agent('codex'));
 
     expect(options.map(({ id, recommended, installed }) => ({ id, recommended, installed }))).toEqual([

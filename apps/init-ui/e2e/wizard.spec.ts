@@ -760,7 +760,7 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await openMigrations(page);
   await expect(page.getByRole('radio', { name: /Before each deploy goes live/ })).toBeDisabled();
   await expect(page.locator('#deploy-migrations')).toContainText(
-    "Docker isn't running on this machine. Start Docker to use this option."
+    "Docker isn't running on this computer. Start Docker to use this option."
   );
   await secretField(page, 'STRIPE_SECRET_KEY').fill('sk_test_123');
   await deployButton(page).click();
@@ -797,7 +797,7 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to AWS to deploy' })).toBeVisible();
   await expect(nextStep(page)).toContainText('Next: sign in to AWS');
   await expect(page.locator('#deploy-aws')).toContainText(
-    "Use an account with permission to create resources (AdministratorAccess on a personal account). Your credentials stay on this machine and aren't sent to Stacktape."
+    "Use an account with permission to create resources (AdministratorAccess on a personal account). Your credentials stay on this computer and aren't sent to Stacktape."
   );
   // Secrets are saved in the AWS account, so they wait for it.
   await expect(page.locator('#deploy-secrets')).toContainText('2 secrets to set up after you sign in to AWS');
@@ -833,7 +833,7 @@ test('without AWS credentials, pasted keys become a profile and the check contin
   ).toBeVisible();
   await choosePath(/With an access key/);
   await expect(page.locator('#deploy-aws')).toContainText(
-    "Saved in ~/.aws as profile default. Your key stays on this machine and isn't sent to Stacktape."
+    "Saved in ~/.aws as profile default. Your key stays on this computer and isn't sent to Stacktape."
   );
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
@@ -884,7 +884,7 @@ test('without AWS credentials, a company sign-in on the page becomes the profile
   await expect(accountControl(page)).toContainText('4815 1623 4200', { timeout: 10_000 });
 });
 
-test('without AWS credentials, signing in with the browser saves a profile on this machine and the check continues', async ({
+test('without AWS credentials, signing in with the browser saves a profile on this computer and the check continues', async ({
   page,
   startWizard
 }) => {
@@ -1055,7 +1055,7 @@ test('"Use another account" on a working AWS row offers the three ways in, and a
   const another = page.locator('#deploy-another-account');
   await expect(another.getByRole('group', { name: 'Sign in to another AWS account' })).toBeVisible();
   await expect(another.getByRole('radio')).toHaveCount(3);
-  await expect(another).toContainText("Credentials stay on this machine and aren't sent to Stacktape.");
+  await expect(another).toContainText("Credentials stay on this computer and aren't sent to Stacktape.");
   await expect(page.getByRole('button', { name: 'Refresh profiles' })).toHaveCount(0);
   await expect(another.getByText(/\baws (configure|sso|login)\b|AWS CLI/)).toHaveCount(0);
   await choose(page, /Sign in with your browser/);
@@ -1183,7 +1183,7 @@ test('an expired AWS session names the other profiles of this machine', async ({
   await waitForTarget(page);
 });
 
-test('signed in with one connected AWS account, the wizard deploys there without AWS credentials on this machine', async ({
+test('signed in with one connected AWS account, the wizard deploys there without AWS credentials on this computer', async ({
   page,
   startWizard
 }) => {

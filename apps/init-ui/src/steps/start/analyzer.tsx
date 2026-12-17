@@ -54,10 +54,10 @@ export const useAnalyzerChoice = (
 export const analyzerNote = ({ agent }: Pick<AnalyzerChoice, 'agent'>): string | undefined => {
   if (agent === undefined) return undefined;
   if (agent.id === 'none') {
-    return "Your code stays on this computer. You fill in what the scan can't work out, and AI won't fix a failed deploy.";
+    return "Your code stays on this computer. You fill in any scan gaps, and AI won't suggest fixes if a deploy fails.";
   }
   const found = `We found ${agent.label} on this computer${agent.mostUsed === true ? ', and you use it most' : ''}.`;
-  return `${found} It helps read your code, on your own plan.`;
+  return `${found} It runs only if needed, on your own plan.`;
 };
 
 /** The agent the CLI recommends. Working without one is what is left when there is none, not a recommendation. */

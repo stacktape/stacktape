@@ -87,7 +87,7 @@ test('a secret typed on Review is the same one on Deploy, and stays in the page 
   const stripe = page.locator('#secret-stripe_secret_key');
   await expect(stripe).toContainText('Read by Next.js site · lib/payments/stripe.ts:10');
   await expect(page.locator('#secret-auth_secret')).toContainText('Generated for you');
-  await expect(secrets).toContainText('Password of the Postgres database. Stacktape generates it when you deploy.');
+  await expect(secrets).toContainText('Postgres database password. Stacktape generates it when you deploy.');
   await expect(secrets).toContainText('Can wait. Only webhooks need this.');
 
   const field = page.getByRole('textbox', { name: 'Value for STRIPE_SECRET_KEY' });

@@ -170,7 +170,7 @@ export const buildOf = ({ type, properties }: Resource): Build | undefined => {
         ? undefined
         : {
             short: { text: 'built from', code: shortFile(entry.replace(/^\.\//, '')) },
-            about: `Bundled from \`${entry}\` and uploaded automatically ${EVERY_DEPLOY}. No Dockerfile needed.`
+            about: `Built from \`${entry}\` and uploaded automatically ${EVERY_DEPLOY}. No Dockerfile needed.`
           };
     case 'buildpack': {
       if (entry !== undefined) {
@@ -200,7 +200,7 @@ export const buildOf = ({ type, properties }: Resource): Build | undefined => {
         ? undefined
         : {
             short: { text: 'runs', code: image },
-            about: `Runs the published image \`${image}\`. There is nothing to build.`
+            about: `Runs \`${image}\` directly. There is nothing to build.`
           };
     }
     case 'custom-artifact': {

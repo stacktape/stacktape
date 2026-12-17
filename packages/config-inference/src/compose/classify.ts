@@ -77,7 +77,7 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
   if (service.functionEntrypoint !== undefined) {
     return {
       resourceType: 'function',
-      reason: 'This code exports a handler, so it runs only when something calls it and costs nothing in between.',
+      reason: 'This is a serverless function. It runs only when called, so you pay nothing while idle.',
       evidence: evidenceFor(service, ['functionEntrypoint'])
     };
   }
@@ -105,8 +105,8 @@ export const classifyService = (service: ServiceFact): ServiceClassification => 
       resourceType: 'hosting-bucket',
       reason:
         service.buildCommand === undefined
-          ? 'These are static files with no server, so a CDN serves them from storage.'
-          : 'This builds to static files with no server, so a CDN serves them from storage.',
+          ? 'These are static files with no server, so AWS hosts and caches them.'
+          : 'This builds to static files with no server, so AWS hosts and caches them.',
       evidence: service.evidence.slice(0, 2)
     };
   }

@@ -112,7 +112,7 @@ export const explainDeployFailure = (message: string): FailureExplanation[] =>
     ? [
         {
           id: 'docker-not-running',
-          cause: "Docker isn't running on this machine. Stacktape needs it to build your app's container image.",
+          cause: "Docker isn't running on this computer. Stacktape needs it to build your app's container image.",
           action: 'Start Docker and press Deploy again.'
         }
       ]

@@ -16,8 +16,8 @@ const journey = (choice: AnalyzerChoice): JourneyStep[] => [
     time: choice.usesAi ? USUAL_TIME : 'a few seconds',
     // The agent is asked only about what the scan leaves open, so it may not run at all.
     text: choice.usesAi
-      ? `Stacktape scans your code for what it needs on AWS. ${choice.agent?.label} fills any gaps.`
-      : 'Stacktape scans your code for what it needs on AWS.'
+      ? `Stacktape scans your code to plan your AWS setup. ${choice.agent?.label} fills any gaps.`
+      : 'Stacktape scans your code to plan your AWS setup.'
   },
   {
     id: 'review',

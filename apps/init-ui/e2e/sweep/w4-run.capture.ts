@@ -875,7 +875,7 @@ flow(
     await deployFromStart(page);
     await shoot({
       title: 'Live without a coding agent or Git host',
-      note: 'No coding agent on this machine, and the repository is not pushed anywhere yet.',
+      note: 'No coding agent on this computer, and the repository is not pushed anywhere yet.',
       reach: () => waitForLive(page)
     });
   }
