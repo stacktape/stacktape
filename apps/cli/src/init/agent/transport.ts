@@ -40,6 +40,8 @@ export type TokenUsage = {
 export type AgentEvent =
   | { type: 'tool-call'; name: string; summary: string }
   | { type: 'text'; text: string }
+  /** Tokens the run has used so far, as `token-count.ts` counts them. Only ever grows. */
+  | { type: 'tokens'; total: number }
   | { type: 'usage'; usage: TokenUsage };
 
 export type SessionRunInput = {

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { CliError } from '@utils/errors';
 import type { DetectedAgent } from './agent/detect';
-import { agentOptions, canOpenBrowser, chooseAgent, runInit, type InitOutcome } from './run-init';
+import { agentOptions, canOpenBrowser, chooseAgent, isChosenByUse, runInit, type InitOutcome } from './run-init';
 import type { WizardState } from './server/wizard-server';
 
 const agent = (id: DetectedAgent['id'], executable = id): DetectedAgent => ({
@@ -26,6 +26,20 @@ describe('chooseAgent', () => {
   it('takes the best drivable agent, in detection order', () => {
     expect(chooseAgent([agent('claude-code'), agent('codex')])?.id).toBe('claude-code');
     expect(chooseAgent([agent('codex')])?.id).toBe('codex');
+  });
+
+  it('takes the agent used most on this machine, when it can be driven', () => {
+    expect(chooseAgent([agent('claude-code'), agent('codex')], 'auto', 'codex')?.id).toBe('codex');
+    // Its sessions are still there, but the agent is gone.
+    expect(chooseAgent([agent('claude-code')], 'auto', 'codex')?.id).toBe('claude-code');
+    expect(chooseAgent([agent('claude-code'), agent('codex')], 'claude-code', 'codex')?.id).toBe('claude-code');
+  });
+
+  it('says the count decided only when there was something to decide', () => {
+    expect(isChosenByUse([agent('claude-code'), agent('codex')], 'auto', 'codex')).toBe(true);
+    expect(isChosenByUse([agent('claude-code'), agent('codex')], 'auto', undefined)).toBe(false);
+    expect(isChosenByUse([agent('claude-code'), agent('copilot')], 'auto', 'claude-code')).toBe(false);
+    expect(isChosenByUse([agent('claude-code'), agent('codex')], 'codex', 'codex')).toBe(false);
   });
 
   it('does not pick an agent we cannot yet drive as a session', () => {
@@ -64,6 +78,16 @@ describe('agentOptions', () => {
     ]);
     // Nothing can be started on an agent that is not there.
     expect(options.at(-1)?.models).toEqual([]);
+  });
+
+  it('puts the recommended agent first, and says when it is the one used most', () => {
+    const available = [agent('claude-code'), agent('codex')];
+    const [first, second] = agentOptions(available, agent('codex'), { isMostUsed: true });
+
+    expect(first).toMatchObject({ id: 'codex', recommended: true, mostUsed: true });
+    expect(second?.id).toBe('claude-code');
+    expect(second?.mostUsed).toBeUndefined();
+    expect(agentOptions(available, agent('claude-code'))[0]?.mostUsed).toBeUndefined();
   });
 
   it('recommends working without an agent when there is none', () => {

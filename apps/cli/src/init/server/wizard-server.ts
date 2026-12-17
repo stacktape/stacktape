@@ -63,6 +63,8 @@ export type WizardAgentOption = {
   description: string;
   models: Array<{ id: string; label: string; description: string }>;
   recommended?: boolean;
+  /** Recommended because it is the agent used most on this machine, out of several. */
+  mostUsed?: true;
   /** One Stacktape can drive that is not on this machine: listed so the page can say so, never started. */
   installed?: false;
 };
@@ -260,6 +262,10 @@ export type WizardState = {
    * services they run and, a moment later, their price. Absent once the analysis has ended.
    */
   draft?: unknown;
+  /** What the scan read before any agent ran: how many files, and the first of them by name. Set once it is done. */
+  scan?: { fileCount: number; files: string[] };
+  /** The tokens the agent has used in this analysis (`agent/token-count.ts`). Absent when it did not run or say. */
+  analysisTokens?: number;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */

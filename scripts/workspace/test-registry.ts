@@ -3303,7 +3303,9 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/template-manager/index.spec.ts',
       'apps/cli/src/domain/template-manager/log-group-class.spec.ts',
       'apps/cli/src/init/agent/models.spec.ts',
+      'apps/cli/src/init/agent/recent-use.spec.ts',
       'apps/cli/src/init/agent/session-runner.spec.ts',
+      'apps/cli/src/init/agent/token-count.spec.ts',
       'apps/cli/src/init/agent/transports/claude-cli.spec.ts',
       'apps/cli/src/init/agent/transports/codex-cli.spec.ts',
       'apps/cli/src/init/cicd/cicd.spec.ts',
@@ -4405,6 +4407,7 @@ export const lanes: readonly Lane[] = [
     tier: 'change',
     tests: [
       'apps/init-ui/e2e/wizard.spec.ts',
+      'apps/init-ui/e2e/sign-in-window.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
       'apps/init-ui/e2e/deploy-live.spec.ts'
     ],
@@ -5032,6 +5035,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/steps/run/target.spec.ts',
       'apps/init-ui/e2e/deploy-live.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
+      'apps/init-ui/e2e/sign-in-window.spec.ts',
       'apps/init-ui/e2e/wizard.spec.ts'
     ],
     lanes: ['init-ui-test', 'init-ui-browser', 'cli', 'cli-2', 'cli-3', 'init-e2e', 'init-ui-fast-rules'],
@@ -5053,7 +5057,9 @@ export const slices: readonly Slice[] = [
       'apps/cli/scripts/init-model-quality.ts',
       'apps/cli/src/init/eval/model-quality.spec.ts',
       'apps/cli/src/init/agent/models.spec.ts',
+      'apps/cli/src/init/agent/recent-use.spec.ts',
       'apps/cli/src/init/agent/session-runner.spec.ts',
+      'apps/cli/src/init/agent/token-count.spec.ts',
       'apps/cli/src/init/agent/transports/claude-cli.spec.ts',
       'apps/cli/src/init/agent/transports/codex-cli.spec.ts'
     ],

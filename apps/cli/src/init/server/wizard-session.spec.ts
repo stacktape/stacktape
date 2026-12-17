@@ -350,15 +350,19 @@ describe('startWizardSession', () => {
         signal: AbortSignal;
         report: (label: string) => void;
         draft: (name: string) => void;
+        scanned: (files: string[]) => void;
+        tokens: (total: number) => void;
         finish: (name: string) => void;
       };
       const runs: Run[] = [];
       const opened = await openSession(
-        (choice, onProgress, { signal, onDraft }) =>
+        (choice, onProgress, { signal, onDraft, onScanned, onTokens }) =>
           new Promise((resolve) => {
             runs.push({
               agentId: choice.agentId,
               signal,
+              scanned: onScanned,
+              tokens: onTokens,
               report: (label) => onProgress({ kind: 'tool', label }),
               draft: (name) => onDraft(factsWith({ services: [{ ...service, name }] })),
               finish: (name) => resolve(resultFor(factsWith({ services: [{ ...service, name }] })))
@@ -371,6 +375,8 @@ describe('startWizardSession', () => {
         timeline: Array<{ label: string }>;
         draft?: { resources: Record<string, unknown> };
         composition?: { resources: Record<string, unknown> };
+        scan?: { fileCount: number; files: string[] };
+        analysisTokens?: number;
       };
       const seen = async (): Promise<Seen> =>
         (await (
@@ -392,18 +398,29 @@ describe('startWizardSession', () => {
 
       await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });
       runs[0]!.report('read_file a.ts');
+      runs[0]!.scanned(Array.from({ length: 120 }, (_, index) => `src/file-${index}.ts`));
       runs[0]!.draft('web');
-      expect(Object.keys((await seen()).draft?.resources ?? {}).join(' ')).toContain('web');
+      runs[0]!.tokens(2400);
+      const running = await seen();
+      expect(Object.keys(running.draft?.resources ?? {}).join(' ')).toContain('web');
+      // Every file counts, and the page gets the first ones by name. Naming one does not show its contents.
+      expect(running.scan?.fileCount).toBe(120);
+      expect(running.scan?.files).toHaveLength(100);
+      expect(running.analysisTokens).toBe(2400);
 
       // Stopped: back to the first screen, as if it had never begun.
       const stopped = (await (await stop()).json()) as Seen;
       expect(runs[0]!.signal.aborted).toBe(true);
       expect(stopped).toMatchObject({ phase: 'ready', timeline: [] });
       expect(stopped.draft).toBeUndefined();
+      expect(stopped.scan).toBeUndefined();
+      expect(stopped.analysisTokens).toBeUndefined();
       runs[0]!.report('read_file late.ts');
+      runs[0]!.tokens(9000);
       runs[0]!.finish('late');
       await new Promise((settle) => setTimeout(settle, 30));
       expect(await seen()).toMatchObject({ phase: 'ready', timeline: [] });
+      expect((await seen()).analysisTokens).toBeUndefined();
 
       // A second click changes nothing; asking for another one drops the one that runs.
       await post(opened, { agentId: 'claude-code', modelId: 'claude-opus-5-5' });

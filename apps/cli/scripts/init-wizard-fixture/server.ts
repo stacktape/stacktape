@@ -34,6 +34,10 @@ export type WizardFixtureScenario = {
   project: string;
   /** Coding agents this machine offers besides "Files only". */
   agents?: Array<'claude-code' | 'codex'>;
+  /** The agent this computer used most lately, as if its session files said so. */
+  mostUsedAgent?: 'claude-code' | 'codex';
+  /** The scan finds everything by itself, so the chosen agent never runs. */
+  agentSkipped?: boolean;
   /**
    * `paced` (the default) reads one file after another, about 12 s in all, the way an agent run looks. `instant` reports
    * everything at once, for tests. `held` stays in progress until `scan` arrives on stdin; `fail` ends the way an agent
@@ -407,7 +411,7 @@ const main = async (
 
   const { startWizardSession } = await import('../../src/init/server/wizard-session');
   const { createWizardSignInDependencies } = await import('../../src/commands/init/wizard-sign-in');
-  const { agentOptions } = await import('../../src/init/run-init');
+  const { AGENT_SKIPPED_NOTE, agentOptions, chooseAgent, isChosenByUse } = await import('../../src/init/run-init');
   const { writeComposedConfig } = await import('../../src/init/write-config');
   const { writePipeline } = await import('../../src/init/cicd/write-pipeline');
   const { setUpPipelineAccess } = await import('../../src/init/cicd/pipeline-access');
@@ -550,21 +554,24 @@ const main = async (
     return weights.map((weight) => Math.round((weight / total) * PACED_SCAN_MS));
   };
 
-  const agents = agentOptions(
-    (scenario.agents ?? ['claude-code']).map((id) => ({
-      id,
-      executable: `/usr/local/bin/${id === 'claude-code' ? 'claude' : 'codex'}`,
-      version: AGENT_VERSIONS[id],
-      capabilities: {
-        canDisableBuiltInTools: true,
-        enforcesTurnLimit: true,
-        acceptsSystemPrompt: true,
-        emitsStructuredTranscript: true,
-        isolatedMcpConfig: true
-      }
-    })),
-    undefined
-  );
+  const detected = (scenario.agents ?? ['claude-code']).map((id) => ({
+    id,
+    executable: `/usr/local/bin/${id === 'claude-code' ? 'claude' : 'codex'}`,
+    version: AGENT_VERSIONS[id],
+    capabilities: {
+      canDisableBuiltInTools: true,
+      enforcesTurnLimit: true,
+      acceptsSystemPrompt: true,
+      emitsStructuredTranscript: true,
+      isolatedMcpConfig: true
+    }
+  }));
+  const agents = agentOptions(detected, chooseAgent(detected, 'auto', scenario.mostUsedAgent), {
+    isMostUsed: isChosenByUse(detected, 'auto', scenario.mostUsedAgent)
+  });
+
+  /** What each recorded tool call adds to the token count, roughly as a real run on a project of this size does. */
+  const TOKENS_PER_CALL = 2_350;
 
   let targetChecks = 0;
   let deployAttempts = 0;
@@ -575,27 +582,33 @@ const main = async (
     ...(scenario.existingConfig === true ? { existingConfig: 'stacktape.yml' } : {}),
     ...(scenario.cliCommand === undefined ? {} : { cliCommand: scenario.cliCommand }),
     ...(scenario.price === false ? { estimateCost: async () => undefined } : {}),
-    agents: agents.map((agent, index) =>
-      index === 0 ? { ...agent, recommended: true } : { ...agent, recommended: undefined }
-    ),
+    agents,
     timeline: [],
-    start: async (choice, onProgress, { onDraft }) => {
-      // Files only reads without an agent, so there are no tool calls to report.
-      const timeline = choice.agentId === 'none' ? [] : SCAN_TIMELINE;
+    start: async (choice, onProgress, { onDraft, onScanned, onTokens }) => {
+      // Without an agent there are no tool calls to report.
+      const isAgentRun = choice.agentId !== 'none' && scenario.agentSkipped !== true;
+      const timeline = isAgentRun ? SCAN_TIMELINE : [];
       const isPaced = (scenario.scan ?? 'paced') === 'paced';
       // Each entry is reported when the agent starts it, then takes its share of the scan.
       const delays = pacing(timeline);
       const report = async (from: number, to: number) => {
         for (let index = from; index < Math.min(to, timeline.length); index += 1) {
           onProgress(timeline[index]!);
+          // Claude Code says what it used on every message. Codex says it only at the end.
+          if (choice.agentId === 'claude-code') onTokens((index + 1) * TOKENS_PER_CALL + 137 * index);
           if (isPaced) await sleep(delays[index]!);
         }
       };
       // What the scan finds by itself is there at once; an agent then takes its time.
-      if (choice.agentId !== 'none') onDraft(facts);
+      onScanned(Object.keys(recordedFiles?.files ?? {}));
+      if (isAgentRun) onDraft(facts);
       await report(0, 3);
       if (scenario.scan === 'held') await waitFor('scan');
       await report(3, timeline.length);
+      if (isAgentRun && choice.agentId === 'codex') onTokens(41_280);
+      if (scenario.agentSkipped === true && choice.agentId !== 'none') {
+        onProgress({ kind: 'note', label: AGENT_SKIPPED_NOTE });
+      }
       if (isPaced && timeline.length === 0) await sleep(PACED_PROBE_MS);
       if (scenario.scan === 'fail') {
         throw new Error(

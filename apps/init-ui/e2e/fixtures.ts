@@ -11,6 +11,10 @@ import { test as base } from '@playwright/test';
 export type WizardScenario = {
   project: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'compose-app' | 'empty';
   agents?: Array<'claude-code' | 'codex'>;
+  /** The agent this computer used most lately. */
+  mostUsedAgent?: 'claude-code' | 'codex';
+  /** The scan finds everything by itself, so the chosen agent never runs. */
+  agentSkipped?: boolean;
   /** Tests read instantly unless they ask for `paced`, the twelve-second scan a person sees. */
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   existingConfig?: boolean;

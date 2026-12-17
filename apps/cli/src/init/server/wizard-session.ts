@@ -110,6 +110,9 @@ const PROGRESS_PUBLISH_INTERVAL_MS = 200;
 const MAX_DEPLOY_EVENTS = 600;
 const MAX_DEPLOY_LINES = 400;
 
+/** How many of the files the scan opened the page gets by name. It shows them for a few seconds, and counts them all. */
+const MAX_SCAN_FILES = 100;
+
 /**
  * How many times a deploy may be attempted in total.
  *
@@ -314,6 +317,10 @@ export const startWizardSession = async ({
       signal: AbortSignal;
       /** What the scan found by itself, while an agent still works on the rest. */
       onDraft: (draft: ProjectFacts) => void;
+      /** The files the scan opened, once it is done and before an agent starts. */
+      onScanned: (filesRead: readonly string[]) => void;
+      /** The tokens the agent has used so far. Never called when it does not say. */
+      onTokens: (total: number) => void;
     }
   ) => Promise<GreenfieldResult>;
   /**
@@ -990,6 +997,9 @@ export const startWizardSession = async ({
   let choice: { agentId: string; modelId: string } | undefined;
   /** The analysis that runs now: how to stop it, and how to put back what the page showed before it. */
   let analysis: { controller: AbortController; restore: () => void } | undefined;
+  /** What the scan read, and what the agent used so far. Both stay after the analysis, and belong to the last one. */
+  let scan: { fileCount: number; files: string[] } | undefined;
+  let analysisTokens: number | undefined;
   /** What the scan found by itself, while the agent still works on the rest. */
   let draft: WizardState['draft'];
   /** When the latest analysis began, so a page that reloads during it counts from there. */
@@ -1286,6 +1296,8 @@ export const startWizardSession = async ({
     ...(choice === undefined ? {} : { choice }),
     ...(analysisStartedAt === undefined ? {} : { analysisStartedAt }),
     ...(draft === undefined ? {} : { draft }),
+    ...(scan === undefined ? {} : { scan }),
+    ...(analysisTokens === undefined ? {} : { analysisTokens }),
     ...(configFile === undefined ? {} : { configFile }),
     region: declaredRegion(),
     ...(identity === undefined ? {} : { awsIdentity: identity }),
@@ -1936,7 +1948,7 @@ export const startWizardSession = async ({
 
         // The proposal on screen steps aside while the project is read again, and comes back if that fails.
         const before = { composition, untweaked, facts, configText, configFile, configEdit, deployTarget };
-        const beforeRun = { choice, analysisStartedAt, timeline: [...timeline] };
+        const beforeRun = { choice, analysisStartedAt, scan, analysisTokens, timeline: [...timeline] };
         composition = undefined;
         untweaked = undefined;
         facts = undefined;
@@ -1944,6 +1956,8 @@ export const startWizardSession = async ({
         configFile = undefined;
         configEdit = undefined;
         deployTarget = undefined;
+        scan = undefined;
+        analysisTokens = undefined;
         // This list is the state's own, so it is emptied in place.
         timeline.splice(0);
 
@@ -1955,7 +1969,7 @@ export const startWizardSession = async ({
           controller,
           restore: () => {
             ({ composition, untweaked, facts, configText, configFile, configEdit, deployTarget } = before);
-            ({ choice, analysisStartedAt } = beforeRun);
+            ({ choice, analysisStartedAt, scan, analysisTokens } = beforeRun);
             timeline.splice(0, timeline.length, ...beforeRun.timeline);
           }
         };
@@ -1982,6 +1996,16 @@ export const startWizardSession = async ({
           },
           {
             signal: controller.signal,
+            onScanned: (filesRead) => {
+              if (analysis !== run) return;
+              scan = { fileCount: filesRead.length, files: filesRead.slice(0, MAX_SCAN_FILES) };
+              publish(buildState());
+            },
+            onTokens: (total) => {
+              if (analysis !== run) return;
+              analysisTokens = total;
+              publish(buildState());
+            },
             onDraft: (found) => {
               if (analysis !== run) return;
               const drafted = compose(found);

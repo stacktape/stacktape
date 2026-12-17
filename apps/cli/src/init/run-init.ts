@@ -16,6 +16,7 @@ import { userInfo } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { detectAgents, type DetectedAgent } from './agent/detect';
 import { modelFlagFor, modelsFor } from './agent/models';
+import { findMostUsedAgent } from './agent/recent-use';
 import { CliError } from '@utils/errors';
 import { getStacktapeVersion } from '@utils/versioning';
 import { detectRepository } from './cicd/detect-host';
@@ -157,6 +158,8 @@ export type InitOptions = {
   configFormat?: ConfigFormat;
   /** Injected in tests. */
   detect?: typeof detectAgents;
+  /** Which agent is used most on this machine. Injected in tests. */
+  findMostUsed?: () => Promise<DetectedAgent['id'] | undefined>;
   /**
    * Overrides how an agent session is run.
    *
@@ -177,34 +180,50 @@ export type InitOptions = {
 /**
  * Which installed agent to drive.
  *
- * `detectAgents` already returns them best-first, so this is just "the first one that can actually
- * be driven as a session". Copilot is detected but not yet drivable, and picking it because it
+ * The one used most on this machine, when that is known. Otherwise `detectAgents` already returns them best-first, so
+ * this is just "the first one that can actually be driven as a session". Copilot is detected but not yet drivable, and picking it because it
  * happens to be installed would be worse than not offering it.
  */
 export const chooseAgent = (
   available: readonly DetectedAgent[],
-  requested: 'auto' | 'claude-code' | 'codex' | 'none' = 'auto'
+  requested: 'auto' | 'claude-code' | 'codex' | 'none' = 'auto',
+  mostUsed?: DetectedAgent['id']
 ): DetectedAgent | undefined => {
   if (requested === 'none') return undefined;
   const drivable = available.filter((agent) => agent.id === 'claude-code' || agent.id === 'codex');
-  return requested === 'auto' ? drivable[0] : drivable.find((agent) => agent.id === requested);
+  return requested === 'auto'
+    ? (drivable.find((agent) => agent.id === mostUsed) ?? drivable[0])
+    : drivable.find((agent) => agent.id === requested);
+};
+
+/**
+ * Whether the count decided which agent the page starts on. Only then may the page say that it is the one used most:
+ * with one agent to choose, or one asked for by name, there was nothing to decide.
+ */
+export const isChosenByUse = (
+  available: readonly DetectedAgent[],
+  requested: 'auto' | 'claude-code' | 'codex' | 'none',
+  mostUsed: DetectedAgent['id'] | undefined
+): boolean => {
+  const drivable = available.filter((agent) => AGENT_COPY[agent.id] !== undefined);
+  return requested === 'auto' && drivable.length > 1 && drivable.some((agent) => agent.id === mostUsed);
 };
 
 /** How each agent is described on the first screen. Ours to write, like every other word the wizard says. */
 const AGENT_COPY: Readonly<Record<string, { label: string; description: string }>> = {
   'claude-code': {
     label: 'Claude Code',
-    description: 'Claude Code sends the files it reads to Anthropic on your own plan.'
+    description: 'Sends the files it reads to Anthropic, on your own plan.'
   },
   codex: {
     label: 'Codex',
-    description: 'Codex sends the files it reads to OpenAI on your own plan.'
+    description: 'Sends the files it reads to OpenAI, on your own plan.'
   }
 };
 
 /**
- * The ways this project can be read, as the first screen offers them: the agents on this machine, then working
- * without one, then the agents Stacktape can drive that are not installed (so the page can say what else there is).
+ * The ways this project can be read, as the first screen offers them: the agents on this machine (the recommended one
+ * first), then working without one, then the agents Stacktape can drive that are not installed (so the page can say what else there is).
  *
  * Working without an agent is a real option rather than a fallback: it reads nothing but the files
  * the probes already look at, costs nothing, and produces a configuration that leans on defaults
@@ -212,22 +231,24 @@ const AGENT_COPY: Readonly<Record<string, { label: string; description: string }
  */
 export const agentOptions = (
   available: readonly DetectedAgent[],
-  recommended: DetectedAgent | undefined
+  recommended: DetectedAgent | undefined,
+  { isMostUsed = false }: { isMostUsed?: boolean } = {}
 ): WizardAgentOption[] => [
   ...available
     .filter((entry) => AGENT_COPY[entry.id] !== undefined)
+    .toSorted((a, b) => Number(b.id === recommended?.id) - Number(a.id === recommended?.id))
     .map((entry) => ({
       id: entry.id,
       label: AGENT_COPY[entry.id]!.label,
       version: entry.version,
       description: AGENT_COPY[entry.id]!.description,
       models: modelsFor(entry.id).map(({ id, label, description }) => ({ id, label, description })),
-      ...(entry.id === recommended?.id ? { recommended: true } : {})
+      ...(entry.id === recommended?.id ? { recommended: true, ...(isMostUsed ? { mostUsed: true as const } : {}) } : {})
     })),
   {
     id: 'none',
     label: 'Stacktape, without AI',
-    description: 'Stacktape scans locally at no cost. Your code stays on this machine.',
+    description: 'Free, and your code stays on this computer. You may have more to fill in yourself.',
     models: [{ id: 'default', label: 'None', description: 'No AI model is used.' }],
     ...(recommended === undefined ? { recommended: true } : {})
   },
@@ -236,14 +257,15 @@ export const agentOptions = (
     .map(([id, copy]) => ({
       id,
       label: copy.label,
-      description: 'Not installed on this machine',
+      description: 'Not installed on this computer',
       models: [],
       installed: false as const
     }))
 ];
 
 /** Said in both presentations, so naming the agent is never left implying that it read the code. */
-const AGENT_SKIPPED_NOTE = "The file scan found everything. Your coding agent didn't run, so no tokens were used.";
+export const AGENT_SKIPPED_NOTE =
+  "The file scan found everything. Your coding agent didn't run, so no tokens were used.";
 
 /** Every CI system sets one of these, and none of them has anyone looking at a screen. */
 export const isUnattended = (env: NodeJS.ProcessEnv = process.env): boolean =>
@@ -356,8 +378,15 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   const sayAll = (lines: readonly string[]) => lines.forEach((line) => say(line));
 
   const requested = options.codingAgent ?? 'auto';
-  const available = requested === 'none' ? [] : await (options.detect ?? detectAgents)();
-  const agent = chooseAgent(available, requested);
+  // Counted while the agents are asked for their versions, which takes longer.
+  const [available, mostUsed] =
+    requested === 'none'
+      ? [[], undefined]
+      : await Promise.all([
+          (options.detect ?? detectAgents)(),
+          requested === 'auto' ? (options.findMostUsed ?? findMostUsedAgent)() : undefined
+        ]);
+  const agent = chooseAgent(available, requested, mostUsed);
 
   if (agent === undefined && requested !== 'auto' && requested !== 'none') {
     // Asked for by name and not there. Falling back to something else would be doing a different
@@ -405,7 +434,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
   const runMission = (
     runAgent: AgentRunner | undefined,
     onEvent: (event: AgentEvent) => void,
-    { signal, onDraft }: Pick<RunGreenfieldOptions, 'signal' | 'onDraft'> = {}
+    { signal, onDraft, onScanned }: Pick<RunGreenfieldOptions, 'signal' | 'onDraft' | 'onScanned'> = {}
   ) =>
     runGreenfieldMission({
       repositoryRoot,
@@ -418,7 +447,8 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       planner: createRailpackPlanner(repositoryRoot),
       ...(runAgent === undefined ? {} : { runAgent }),
       ...(signal === undefined ? {} : { signal }),
-      ...(onDraft === undefined ? {} : { onDraft })
+      ...(onDraft === undefined ? {} : { onDraft }),
+      ...(onScanned === undefined ? {} : { onScanned })
     });
 
   if (presentation === 'terminal') {
@@ -582,12 +612,12 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     consoleUrl: new URL(stacktapeConsoleUrl()).origin,
     cliCommand: cliCommand(),
     hasPackageJson: existsSync(join(repositoryRoot, 'package.json')),
-    agents: agentOptions(available, agent),
+    agents: agentOptions(available, agent, { isMostUsed: isChosenByUse(available, requested, mostUsed) }),
     onPageCrash: reportPageCrash,
     ...(mode === undefined ? {} : { mode }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     timeline: [],
-    start: async (choice, onProgress, { signal, onDraft }) => {
+    start: async (choice, onProgress, { signal, onDraft, onScanned, onTokens }) => {
       const chosen = available.find((entry) => entry.id === choice.agentId);
       // Remembered for the repair loop: a failed deploy is investigated by the same agent and
       // model the user picked for the scan, not by whichever agent we happen to rank best.
@@ -598,10 +628,11 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
       const result = await runMission(
         runnerFor(chosen, chosen === undefined ? undefined : modelFlagFor(chosen.id, choice.modelId)),
         (event) => {
+          if (event.type === 'tokens') onTokens(event.total);
           const entry = toTimelineEntry(event);
           if (entry !== undefined) onProgress(entry);
         },
-        { signal, onDraft }
+        { signal, onDraft, onScanned }
       )
         .then((finished) => {
           // What the scan alone found is never passed off as the agent's answer: the page offers both ways on.
