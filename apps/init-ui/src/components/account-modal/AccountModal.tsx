@@ -35,10 +35,10 @@ const connectTip = (accountId: string) =>
 /**
  * What a person who is not signed in to Stacktape sees when they press the Deploy step's button: the offer of an
  * optional account. Two columns: on the left what the account gives, as a table beside the way without one; on the
- * right the title, the sign-up (or sign-in) form, its main button and a quiet way to deploy without an account. The
- * table stays on every step, so the modal does not jump. Whichever way the sign-in finishes, it deploys, and the modal
- * stays with the step as it was, its main button saying what goes on, until the deploy's screen takes over. Closing it
- * starts nothing.
+ * right the title, the sign-up (or sign-in) form, its main button and, under it at the same size, the one that deploys
+ * without an account. The table stays on every step, so the modal does not jump. Whichever way the sign-in finishes, it
+ * deploys, and the modal stays with the step as it was, its main button saying what goes on, until the deploy's screen
+ * takes over. Closing it starts nothing.
  */
 export function AccountModal(props: AccountModalProps) {
   const { state, stage, isOpen, isLocked, busy, connection, onShown, onDeploy, onSignIn, onRecheck } = props;
@@ -111,35 +111,38 @@ export function AccountModal(props: AccountModalProps) {
           }
         />
         <div className="w-modal-actions">
-          <div className="w-account-modal-slot" ref={setActionSlot} />
+          {/* What creating the account does besides: said before its button, which has the other way right under it. */}
           <p className="w-modal-connects">
-            {connection.isOn ? 'Also connects your AWS account' : "Won't connect your AWS account"}
-            <Tooltip content={connectTip(connection.accountId)} maxWidth={320} placement="top">
-              <button aria-label="About connecting your AWS account" className="w-info" type="button">
-                <GoQuestion aria-hidden size={14} />
-              </button>
-            </Tooltip>
+            <span>
+              {connection.isOn ? 'Also connects your AWS account' : "Won't connect your AWS account"}
+              <Tooltip content={connectTip(connection.accountId)} maxWidth={320} placement="top">
+                <button aria-label="About connecting your AWS account" className="w-info" type="button">
+                  <GoQuestion aria-hidden size={14} />
+                </button>
+              </Tooltip>
+            </span>
             <button className="w-link" disabled={isStill} onClick={connection.onToggle} type="button">
               {connection.isOn ? "Don't connect" : 'Connect'}
             </button>
           </p>
+          <div className="w-account-modal-slot" ref={setActionSlot} />
           {isAtCode ? (
             <Button disabled={isStill} onClick={() => onDeploy(true)} variant="secondary">
               {`Deploy to ${stage} and enter the code later`}
             </Button>
           ) : (
-            // Deploys without an account, one click away and quieter than the main button; what it means is in its
-            // help mark.
-            <span className="w-modal-skip">
-              <button className="w-link" disabled={isStill} onClick={() => onDeploy(true)} type="button">
+            // Deploying without an account is an equal choice: the same size as the main button, in the secondary style.
+            // What it means is in its help mark, on the button's end.
+            <div className="w-modal-skip">
+              <Button disabled={isStill} onClick={() => onDeploy(true)} variant="secondary">
                 Deploy without an account
-              </button>
+              </Button>
               <Tooltip content={SKIP_TIP} maxWidth={320} placement="top">
                 <button aria-label="About deploying without an account" className="w-info" type="button">
                   <GoQuestion aria-hidden size={14} />
                 </button>
               </Tooltip>
-            </span>
+            </div>
           )}
         </div>
       </div>
