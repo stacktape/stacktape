@@ -1,0 +1,46 @@
+---
+import Architecture from './kit/Architecture.astro';
+
+/*
+ * `stacktape dev`: containers, frontends and databases run on your machine (Docker and the framework's dev server), and
+ * the stage's other resources stay in your AWS account. A local container calls them with the role of the deployed
+ * one; a Lambda function runs in AWS and reaches a local database through the dev box, an EC2 relay whose encrypted SSM
+ * session your machine opened, so nothing listens on the internet.
+ *
+ * From `apps/docs/content/local-development/dev-mode-overview.mdx` ("How dev mode works") and
+ * `debugging-lambda-functions.mdx` ("Connecting to local databases", "AWS permissions").
+ *
+ * `stage` names the dev mode stage (Getting Started uses `local`, so `dev` stays for regular deploys).
+ */
+type Props = {
+  stage?: string;
+};
+
+const { stage = 'dev' } = Astro.props;
+---
+
+<Architecture
+  label={`stacktape dev --stage ${stage}. On your machine: the web frontend in its dev server, the api container and the mainDb Postgres database in Docker. In the ${stage} stage in your AWS account: the uploads bucket, the jobQueue queue and the reports Lambda function. api reads and writes mainDb locally, and uses the real uploads and jobQueue. jobQueue invokes reports in AWS, and reports reaches mainDb on your machine through the dev box.`}
+  zones={[
+    { id: 'machine', kind: 'place', name: 'Your machine' },
+    { id: 'aws', kind: 'account', name: 'Your AWS account', note: `stage ${stage}` }
+  ]}
+  nodes={[
+    { id: 'web', in: 'machine', type: 'hosting-bucket', name: 'web', mono: true, detail: 'Dev server' },
+    { id: 'api', in: 'machine', type: 'web-service', name: 'api', mono: true, detail: 'Docker' },
+    { id: 'db', in: 'machine', type: 'relational-database', name: 'mainDb', mono: true, detail: 'Docker', on: true },
+    { id: 'uploads', in: 'aws', type: 'bucket', name: 'uploads', mono: true, detail: 'S3 bucket' },
+    { id: 'queue', in: 'aws', type: 'sqs-queue', name: 'jobQueue', mono: true, detail: 'SQS queue' },
+    { id: 'reports', in: 'aws', type: 'function', name: 'reports', mono: true, detail: 'Lambda' },
+    { id: 'box', in: 'aws', type: 'bastion', name: 'Dev box', detail: 'Private relay' }
+  ]}
+  links={[
+    { from: 'web', to: 'api' },
+    { from: 'api', to: 'db' },
+    { from: 'api', to: 'uploads', tone: 'quiet' },
+    { from: 'api', to: 'queue' },
+    { from: 'queue', to: 'reports' },
+    { from: 'reports', to: 'box' },
+    { from: 'box', to: 'db', back: true }
+  ]}
+/>

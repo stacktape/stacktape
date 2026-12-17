@@ -1,5 +1,5 @@
-- Full-stack SaaS starter built with [Next.js](https://nextjs.org/), [Prisma](https://www.prisma.io/), and
-  [Cognito authentication](https://docs.stacktape.com/resources/user-auth-pools/).
-- Deployed serverlessly using the [nextjs-web resource](https://docs.stacktape.com/compute-resources/nextjs-web/) with a
-  PostgreSQL [database](https://docs.stacktape.com/resources/relational-databases/) and user authentication pool.
-- Includes database migrations via deploy hooks and a working CRUD API example.
+- SaaS base in [Next.js](https://nextjs.org/): sign-up, sign-in and a dashboard where every user sees only their own data.
+- Accounts are in your own Postgres through [Better Auth](https://www.better-auth.com/), so there is no separate auth service to
+  pay for. [Prisma](https://www.prisma.io/) reads and changes the data.
+- Runs serverlessly as a [Next.js web resource](https://docs.stacktape.com/resources/frontend/nextjs/) with a
+  [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/).

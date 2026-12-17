@@ -763,9 +763,9 @@ Examples:
   'query:sql': {
     description: `Execute read-only SQL queries against a deployed relational database.
 
-Use this first when you need to check a row, run a SELECT, or inspect a production PostgreSQL/MySQL database from the command line. Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN) are allowed.
+Run one read-only statement starting with SELECT, WITH, VALUES, SHOW, DESCRIBE, DESC, or EXPLAIN. The --timeout option applies only to PostgreSQL. MySQL ignores it.
 
-If the database is VPC-only, use --bastion-resource to tunnel through a bastion host for the duration of the query. Use bastion tunnel only when you need a persistent tunnel for a local database client.
+If you can't reach the database directly, use --bastion-resource to tunnel through a bastion host for the duration of the query. Use bastion tunnel only when you need a persistent tunnel for a local database client.
 
 Examples:
   stacktape query sql --stage prod --resource-name myDatabase --sql "SELECT * FROM users LIMIT 10"
@@ -913,7 +913,7 @@ You can also configure default executables for resolving Node.js directives.`,
   'script:run': {
     description: `Executes a script defined in your configuration.
 
-You can pass environment variables to the script using the \`--env\` option (e.g., \`--env MY_VAR=my_value\`).
+Use \`--env MY_VAR=my_value\` to pass a value to \`cliArgs.env\` in \`stacktape.ts\`. Map it to the script's \`environment\` to make it available to the script.
 
 To learn more, refer to the [scripts documentation](https://docs.stacktape.com/configuration/hooks-and-scripts/).`,
     args: {

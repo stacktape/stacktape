@@ -16,22 +16,39 @@ catalogs:
       specifier: 6.0.3
       version: 6.0.3
     zod:
-      specifier: 4.5.4
-      version: 4.5.4
+      specifier: 4.6.7
+      version: 4.6.7
+
+overrides:
+  '@node-minify/terser>terser': 5.51.3
+  '@opentui/solid>@babel/core': 7.29.19
+  '@prisma/config>deepmerge-ts': 8.0.2
+  '@prisma/config>effect': 3.22.1
+  ansi-to-react>linkify-it: 5.0.2
+  better-auth>mysql2: 3.26.7
+  knip>smol-toml: 1.9.1
+  monaco-editor>dompurify: 3.5.1
+  monaco-editor-core>dompurify: 3.5.1
+  prisma>mysql2: 3.26.7
+  prosemirror-view: 1.42.3
+  satori>fflate: 0.7.5
+  solid-js>seroval: 1.6.10
+  solid-js>seroval-plugins: 1.6.10
+  stacktape>adm-zip: 0.6.1
 
 importers:
 
   .:
     dependencies:
       smol-toml:
-        specifier: ^1.7.0
-        version: 1.8.0
+        specifier: ^1.9.1
+        version: 1.9.1
       yaml:
-        specifier: 1.10.2
-        version: 1.10.2
+        specifier: 1.10.3
+        version: 1.10.3
       zod:
         specifier: 'catalog:'
-        version: 4.5.4
+        version: 4.6.7
     devDependencies:
       '@stacktape/config':
         specifier: workspace:*
@@ -79,8 +96,8 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
-  smol-toml@1.8.0:
-    resolution: {integrity: sha512-kCZr2V3ch9i00x8zXRhjUNVcjG9ijES5dDudkXvUVCT5QlJNQWElSJdZqyPemffHoLNUYwOcou0Fy+ojN0uHSQ==}
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
     engines: {node: '>= 18'}
 
   typescript@6.0.3:
@@ -97,12 +114,12 @@ packages:
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
-  yaml@1.10.2:
-    resolution: {integrity: sha512-r3vXyErRCYJ7wg28yvBY5VSoAF8ZvlcW9/BwUzEtUsjvX/DKs24dIkuwjtuprwJJHsbyUbLApepYTR1BN4uHrg==}
+  yaml@1.10.3:
+    resolution: {integrity: sha512-vIYeF1u3CjlhAFekPPAk2h/Kv4T3mAkMox5OymRiJQB0spDP10LHvt+K7G9Ny6NuuMAb25/6n1qyUjAcGNf/AA==}
     engines: {node: '>= 6'}
 
-  zod@4.5.4:
-    resolution: {integrity: sha512-sC95tT5iHHH9gtpj6A81kh+NEaRAUFN+qlUPDUbRfOMvNf5QCBqsb3WgvnpVtK5Y+4UfA6KqufotuTvMGiTlsA==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
 
@@ -137,7 +154,7 @@ snapshots:
 
   punycode@2.3.1: {}
 
-  smol-toml@1.8.0: {}
+  smol-toml@1.9.1: {}
 
   typescript@6.0.3: {}
 
@@ -149,6 +166,6 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  yaml@1.10.2: {}
+  yaml@1.10.3: {}
 
-  zod@4.5.4: {}
+  zod@4.6.7: {}

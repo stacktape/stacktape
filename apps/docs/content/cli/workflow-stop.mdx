@@ -7,7 +7,9 @@ seoDescription: 'Stop a running or paused Stacktape durable workflow run from th
 
 # workflow stop
 
-The `workflow stop` command stops a running or paused run. The step in progress is not interrupted, but no further step starts. A stopped run cannot continue; start it again with [`workflow rerun`](/cli/workflow-rerun). On a production stage the command asks for confirmation; `--yes` confirms it.
+`stacktape workflow stop` stops a running or paused run. The step in progress finishes, and no further step starts. A stopped run cannot continue; start it again with [`workflow rerun`](/cli/workflow-rerun). On a production stage, the command asks for confirmation (`--yes` confirms).
+
+You can also stop a run in the Console: open the run under **Observability** → **Workflows** and click **Stop** (or **More actions** → **Stop run** when it is waiting on a callback).
 
 ## Usage
 

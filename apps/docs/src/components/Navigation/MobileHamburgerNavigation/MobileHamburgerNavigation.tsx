@@ -1,11 +1,11 @@
-import { useStore } from '@nanostores/react';
-import clsx from 'clsx';
-import { $mobileNavOpen } from '@/stores/mobile-nav';
-import { DocSearch } from '../../Search/DocSearch';
+import { ctaPlacement } from '@stacktape/analytics/marketing';
+import { ConsoleLinks } from '@/components/Header/Header';
 import { SidebarNavigation } from '../SidebarNavigation/Sidebar';
 import type { DocsVersion } from '@/site-config';
 import type { DocPage } from '@/utils/docs-data';
 
+// Search stays in the header, as an icon. The drawer holds the navigation and, below it, the header's links that a
+// phone's header has no room for.
 export function MobileHamburgerNavigation({
   allDocPages,
   pathname,
@@ -15,16 +15,12 @@ export function MobileHamburgerNavigation({
   pathname?: string;
   version?: DocsVersion;
 }) {
-  const isOpen = useStore($mobileNavOpen);
-
-  const mobileDividerClassName = 'border-none border-t border-t-border-light ml-[26px] mr-[26px]';
-
   return (
-    <div className={clsx('hidden basis-full flex-col', isOpen ? 'max-[795px]:!flex' : 'max-[795px]:!hidden')}>
-      <hr className={mobileDividerClassName} />
-      <DocSearch />
-      <hr className={mobileDividerClassName} />
+    <div className="docs-mobile-nav">
       <SidebarNavigation allDocPages={allDocPages} pathname={pathname} version={version} showOnSm />
+      <div {...ctaPlacement('docs_header')} className="docs-mobile-nav__links">
+        <ConsoleLinks />
+      </div>
     </div>
   );
 }

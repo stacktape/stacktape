@@ -1,0 +1,27 @@
+---
+import { BiHelpCircle } from 'react-icons/bi';
+import './console.css';
+
+/*
+ * The top of a Console page: its title with the `?` that explains it, a quiet line beside it, and the page's buttons
+ * at the right (the slot).
+ */
+type Props = {
+  title: string;
+  /** The `?` after the title. Most pages have one. */
+  help?: boolean;
+  /** A quiet note after the title or under it. */
+  note?: string;
+};
+
+const { title, help = true, note } = Astro.props;
+---
+
+<div class="cs-head">
+  <p class="cs-head__title">
+    <b>{title}</b>
+    {help ? <BiHelpCircle size={17} /> : null}
+  </p>
+  {note ? <p class="cs-head__note">{note}</p> : null}
+  {Astro.slots.has('default') ? <div class="cs-head__actions"><slot /></div> : null}
+</div>

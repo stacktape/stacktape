@@ -5,42 +5,42 @@ export default defineConfig(() => {
     primaryKey: {
       partitionKey: {
         name: 'conversationId',
-        type: 'string'
+        type: 'string',
       },
       sortKey: {
         name: 'timestamp',
-        type: 'string'
-      }
-    }
+        type: 'string',
+      },
+    },
   });
   const agent = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/index.ts'
+      entryfilePath: './src/index.ts',
     }),
     memory: 1024,
     timeout: 120,
     connectTo: [conversations],
-    environment: { AI_MODEL: 'anthropic.claude-3-7-sonnet-20250219-v1:0' },
+    environment: {
+      // The stronger `global.anthropic.claude-opus-5-5` has to be enabled in your AWS account first.
+      AI_MODEL: 'global.amazon.nova-2-lite-v1:0',
+    },
     iamRoleStatements: [
       {
         Resource: ['*'],
         Effect: 'Allow',
-        Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']
-      }
+        Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+      },
     ],
     url: {
       enabled: true,
       responseStreamEnabled: true,
-      cors: {
-        enabled: true,
-        allowedOrigins: ['*'],
-        allowedMethods: ['*'],
-        allowedHeaders: ['*']
-      }
-    }
+    },
   });
 
   return {
-    resources: { conversations, agent }
+    resources: {
+      agent,
+      conversations,
+    },
   };
 });

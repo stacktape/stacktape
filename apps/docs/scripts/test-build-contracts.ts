@@ -93,7 +93,7 @@ try {
   }
   const examplePage = join(output, 'index.html');
   const originalExample = await readFile(examplePage, 'utf8');
-  // Change the actual serialized code prop consumed by the shipped CodeBlock island.
+  // Change the actual full source consumed by the copy button.
   const brokenExample = originalExample.replace('new DynamoDbTable({', 'new J12UnknownResource({');
   assert(brokenExample !== originalExample, 'Fault must reach a complete rendered config');
   await writeFile(examplePage, brokenExample);
@@ -116,9 +116,9 @@ try {
     },
     {
       name: 'a broken config import',
-      // Astro escapes quotes in the serialized code prop's HTML attribute.
-      from: 'from &#39;stacktape&#39;',
-      to: 'from &#39;j12-missing-stacktape&#39;',
+      // React escapes quotes in the code panel's HTML attribute.
+      from: 'from &#x27;stacktape&#x27;',
+      to: 'from &#x27;j12-missing-stacktape&#x27;',
       diagnostic: /TS2307 Cannot find module 'j12-missing-stacktape'/
     },
     {

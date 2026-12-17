@@ -17,6 +17,12 @@ This package is the styling-system-neutral source of truth shared by Console (Em
 - `interactive.*` colours belong to emphasized actions and selected states. Generic input/select focus stays neutral and
   uses `field.*`; do not infer a focus colour from a token named `primary` or from the brand colour.
 
+`brand/` is the brand layer of the public sites (website and docs): `brand.css` (the `--brand-*` palette and scale, the
+tape clip, square corners under `html.brand`), `fonts.css` (the self-hosted Montserrat, Geist and Geist Mono faces with
+the website's `swap` loading; the docs declare the same files as `optional`), `controls.css` (brand buttons, links and
+tape tabs over `@stacktape/ui-react`) and `tape.css` (the tape label). It is hand-written CSS, not generated. Change it
+only with a screenshot check of both sites; the font files keep their OFL licences beside them.
+
 Run:
 
 ```sh

@@ -1,46 +1,41 @@
 ---
 title: 'Redis'
-order: 48
+order: 203
 seoTitle: 'Redis and Valkey (ElastiCache) | Stacktape Docs'
-seoDescription: 'Deploy managed Redis-compatible caches on AWS ElastiCache with Stacktape: Valkey Serverless that scales automatically, or node-based Valkey with replicas, sharding and automatic failover.'
+seoDescription: 'Deploy managed ElastiCache Valkey Serverless or node-based Valkey/Redis on AWS with Stacktape. Automatic scaling, replicas, sharding, and failover.'
 ---
 
 # Redis
 
-A Stacktape `redis` resource is a managed, Redis-compatible in-memory store on AWS ElastiCache. It delivers sub-millisecond reads and writes for caching, session storage, rate limiting, queues and pub/sub. Traffic is encrypted in transit, and the cache runs inside your stack's VPC with no public endpoint.
-
-The cache runs **Valkey**, the open-source continuation of Redis that AWS maintains. Valkey speaks the Redis protocol, so Redis client libraries (ioredis, node-redis, redis-py, Jedis and others) work unchanged.
+A `Redis` (`redis`) resource deploys a managed, Redis-compatible in-memory store on AWS ElastiCache inside your stack's VPC (no public endpoint, TLS always on). Choose Valkey or Redis OSS with `engine`. Both speak the Redis protocol.
 
 ## When to use
 
-Redis is the right choice when your workload needs **fast, ephemeral or semi-persistent data access** that would be too slow or too expensive to serve from a relational database or DynamoDB.
-
-- **Application caching** — cache database query results, API responses, or computed values to cut latency and reduce load on your primary database.
-- **Session storage** — store user sessions with automatic expiration, shared across multiple container instances or Lambda functions.
-- **Rate limiting and counters** — atomic increments with TTL make Redis ideal for request throttling and real-time counters.
-- **Queues and pub/sub** — use Redis lists, streams or pub/sub channels for lightweight inter-service messaging.
-- **Rich data structures** — lists, sets, sorted sets, hashes, and streams beyond simple key-value.
+- **Application caching:** cache query results or API responses to cut latency and database load.
+- **Session storage:** store expiring user sessions shared across containers or Lambda functions.
+- **Rate limiting and counters:** atomic increments with key expiration.
+- **Queues, pub/sub, and rich data structures:** lists, sets, sorted sets, hashes, and streams.
 
 ## When NOT to use
 
-- **You need a persistent primary database.** Redis is an in-memory store. While backups are available, it is not designed to be your system of record. Use a [relational database](/resources/databases/relational-database) or [DynamoDB](/resources/databases/dynamodb) instead.
-- **You need access from outside AWS without a VPC.** The cache has no public endpoint. [Upstash Redis](/resources/databases/upstash-redis) is reachable over the internet and over HTTPS.
+- **Primary persistent database:** Redis is an in-memory store, not a system of record. Use a [relational database](/resources/databases/relational-database) or [DynamoDB](/resources/databases/dynamodb).
+- **Direct access outside AWS without a VPC:** ElastiCache has no public endpoint. Use [Upstash Redis](/resources/databases/upstash-redis) for internet/HTTPS access.
 
 ## Choose an engine
 
-`engine.type` decides which software runs the cache and how AWS runs it. There is no default: the choice changes cost and which command patterns work.
+`engine` has no default because it changes billing, scaling, and multi-key command behavior.
 
 | | `valkey-serverless` | `valkey` | `redis` |
 |---|---|---|---|
-| How it runs | Serverless, scales automatically | Fixed-size nodes | Fixed-size Redis OSS nodes |
+| How it runs | Serverless, auto-scales | Fixed-size nodes | Fixed-size Redis OSS nodes |
 | Billing | Per GB stored + per request | Per node-hour | Per node-hour (25% more than Valkey) |
-| Smallest cost | ~$6/month idle (100 MB minimum) | ~$9.40/month (`cache.t4g.micro`) | ~$11.70/month (`cache.t4g.micro`) |
-| High availability | Built in, across Availability Zones | Add replicas + automatic failover | Add replicas + automatic failover |
-| Cache creation | About 2 minutes | About 5 minutes | About 5 minutes |
-| Multi-key commands | Keys must share a hash slot | Unrestricted | Unrestricted |
-| Use for | New caches with small or spiky data | Large datasets, any client pattern | Existing caches only |
+| Smallest cost (`us-east-1`) | ~$6/month idle (100 MB min) | ~$9.40/month (`cache.t4g.micro`) | ~$11.70/month (`cache.t4g.micro`) |
+| High availability | Built in, across AZs | Add replicas + automatic failover | Add replicas + automatic failover |
+| Creation time | ~2 minutes | ~5 minutes | ~5 minutes |
+| Multi-key commands | Keys must share a hash slot | Same slot if sharded | Same slot if sharded |
+| Use for | New caches with small/spiky data | Larger datasets or unsharded multi-key commands | Existing caches only |
 
-Prices are approximate for us-east-1.
+Store `defaultUserPassword` on the **Secrets** page in the Console (**New secret**) or with [`stacktape secret set`](/cli/secret-set), then reference it with `$Secret()`.
 
 ### Valkey Serverless
 
@@ -50,17 +45,19 @@ Prices are approximate for us-east-1.
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' }
+    engine: new ValkeyServerlessEngine()
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -68,14 +65,13 @@ export default defineConfig(() => {
   ]}
 />
 
-There are no instances to size. The cache stores up to 5,000 GB and is billed for the data it holds (minimum 100 MB) plus ElastiCache Processing Units (ECPUs) for requests. A `GET` or `SET` of up to 1 KB uses 1 ECPU. Storage costs about $61 per GB-month, so above roughly 150 MB of data a small `valkey` node costs less.
+No instances to size. Stores up to 5,000 GB, billed by stored data (100 MB minimum, ~$61/GB-month) plus ElastiCache Processing Units (1 ECPU per `GET`/`SET` up to 1 KB). Above ~150 MB of data, a small `valkey` node costs less.
 
-**Compatibility.** A serverless cache always runs in cluster mode with all keys behind one endpoint. Standard (non-cluster) clients connect unchanged. Commands that touch several keys — `MGET`, `MSET`, transactions, and Lua scripts — fail with a `CROSSSLOT` error unless all their keys share a hash slot. Put a common hash tag in the key names, such as `{user:42}:cart` and `{user:42}:profile`. Queue libraries need the same: for BullMQ, use a prefix with braces, for example `prefix: '{bull}'`. Keyspace notifications are not supported.
+<RedisCostPicture />
 
-**Cost limits.** Two optional limits cap the bill:
-
-- `maxDataGb` caps stored data. At the limit, Valkey evicts the least recently used keys **that have a TTL**; if no key has a TTL, writes fail with an out-of-memory error. Set TTLs on cached keys when you use it.
-- `maxEcpuPerSecond` caps request throughput (minimum 1,000). Requests above it are throttled.
+- **Cluster mode required:** AWS [requires a cluster-capable client](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html). Multi-key commands (`MGET`, `MSET`, transactions, Lua scripts) fail with `CROSSSLOT` unless keys share a hash tag (for example, `{user:42}:cart` and `{user:42}:profile`, or `prefix: '{bull}'` for BullMQ). Keyspace notifications are not supported.
+- **Ports:** `6379` for reads/writes; `6380` (`reader*` parameters) for lower-latency eventually consistent reads with `READONLY`.
+- **Cost caps:** `maxDataGb` evicts LRU keys **that have a TTL** at the limit (if no keys have TTLs, writes fail OOM); `maxEcpuPerSecond` (min 1,000) throttles excess requests.
 
 <CodeBlock
   intellisense
@@ -83,31 +79,28 @@ There are no instances to size. The cache stores up to 5,000 GB and is billed fo
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey-serverless',
-      properties: {
-        maxDataGb: 2,
-        maxEcpuPerSecond: 5000
-      }
-    }
+    engine: new ValkeyServerlessEngine({
+      maxDataGb: 2,
+      maxEcpuPerSecond: 5000
+    })
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
     }
   ]}
 />
-
-Clients connect on port 6379. Port 6380 serves lower-latency, eventually consistent reads to clients that send `READONLY`; its connection details are the `reader*` parameters.
 
 ### Node-based Valkey
 
@@ -117,20 +110,19 @@ Clients connect on port 6379. Port 6380 serves lower-latency, eventually consist
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: { instanceSize: 'cache.t4g.micro' }
-    }
+    engine: new ValkeyEngine({ instanceSize: 'cache.t4g.micro' })
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -138,11 +130,11 @@ export default defineConfig(() => {
   ]}
 />
 
-This creates a single node running the latest Valkey version. It works with every Redis client and command pattern. Slow-query logging is enabled by default and sent to CloudWatch.
+Creates a single node on the latest Valkey version with CloudWatch slow-query logging enabled. With sharding off, multi-key commands work across any keys.
 
 ### Redis OSS (existing caches)
 
-AWS publishes no Redis OSS versions after 7.1, so new caches must use Valkey. `engine.type: redis` keeps caches created before Valkey support running on the version they have:
+AWS publishes no Redis OSS versions after 7.1, so use Valkey for new caches. Use `RedisOssEngine` with the current version of an existing cache.
 
 <CodeBlock
   intellisense
@@ -150,20 +142,19 @@ AWS publishes no Redis OSS versions after 7.1, so new caches must use Valkey. `e
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, RedisOssEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'redis',
-      properties: { instanceSize: 'cache.t4g.micro', version: '6.2' }
-    }
+    engine: new RedisOssEngine({ instanceSize: 'cache.t4g.micro', version: '6.2' })
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -171,118 +162,71 @@ export default defineConfig(() => {
   ]}
 />
 
-**Switching to Valkey.** Change `engine.type` from `redis` to `valkey`. AWS migrates the cache in place, which took about 20 minutes for a single `cache.t4g.micro` node: the endpoint and data stay, writes pause for a few seconds during a failover (longer when the cache has no replicas), and the switch cannot be reversed.
+To migrate in place, replace `RedisOssEngine` with `ValkeyEngine` and omit the Redis OSS version. The switch takes about 20 minutes on a single `cache.t4g.micro` and cannot be reversed. The endpoint and data stay the same, but writes pause briefly.
 
 ### Changing engines later
 
 | Change | Result |
 |---|---|
-| `redis` → `valkey` | In place; brief write pause; cannot be reversed |
+| `redis` → `valkey` | In place; brief write pause; irreversible |
 | `valkey` → `redis` | Not supported |
-| Serverless ↔ node-based | Not allowed: AWS would replace the cache, with a new endpoint and no data |
-| Version upgrade | In place |
-| Version downgrade | Not supported |
-
-To move between serverless and node-based, create a new resource with a different name, move your application to it, then remove the old one.
+| Serverless ↔ node-based | Not allowed (would replace the cache with no data); create a new resource, switch apps, then remove the old one |
+| Version upgrade / downgrade | Upgrade in place; downgrade not supported |
 
 ## Versions
 
-Without `engine.properties.version`, a new cache gets the latest version and an existing cache keeps the version it runs. A Stacktape update never upgrades a cache on its own.
+Without an explicit `version` on the engine, new caches get the latest version and existing caches stay on theirs (Stacktape never auto-upgrades).
 
-- `valkey-serverless`: major versions `9`, `8`, `7`.
-- `valkey`: `9.1`, `9.0`, `8.2`, `8.1`, `8.0`, `7.2`.
-- `redis`: `7.1`, `7.0`, `6.2`, `6.0` (required).
+- `valkey-serverless`: `9`, `8`, `7`
+- `valkey`: `9.1`, `9.0`, `8.2`, `8.1`, `8.0`, `7.2`
+- `redis`: `7.1`, `7.0`, `6.2`, `6.0` (required)
 
 ## Instance sizing
 
-For `valkey` and `redis`, `engine.properties.instanceSize` determines the memory, CPU, and cost of every node (primary and replicas). You can change it after creation without data loss.
+For `valkey` and `redis`, the engine's `instanceSize` sets memory, CPU, and cost for every node (primary and replicas) and can be resized without data loss. Prefer Graviton (`g`) instances for better price-performance.
 
 | Instance | Family | Memory | Approx. Valkey cost | Best for |
 |---|---|---|---|---|
-| `cache.t4g.micro` | Burstable (Graviton) | 0.5 GB | ~$0.013/hr | Dev/test, low-traffic apps |
-| `cache.t4g.small` | Burstable (Graviton) | 1.37 GB | ~$0.026/hr | Small production, session stores |
-| `cache.m7g.large` | General purpose (Graviton) | 6.38 GB | ~$0.12/hr | Moderate production workloads |
-| `cache.r7g.large` | Memory-optimized (Graviton) | 13.07 GB | ~$0.16/hr | Large datasets, heavy caching |
-
-- **`t` (burstable)** — cheapest, variable CPU performance. Good for development and intermittent traffic.
-- **`m` (general purpose)** — consistent CPU performance for production workloads.
-- **`r` (memory-optimized)** — highest memory-to-CPU ratio for large datasets.
-- **Graviton suffix (`g`)** — ARM-based instances with better price-performance. Prefer `t4g`/`m7g`/`r7g`.
+| `cache.t4g.micro` | Burstable (`t`) | 0.5 GB | ~$0.013/hr | Dev/test, low traffic |
+| `cache.t4g.small` | Burstable (`t`) | 1.37 GB | ~$0.026/hr | Small production, sessions |
+| `cache.m7g.large` | General purpose (`m`) | 6.38 GB | ~$0.12/hr | Steady production workloads |
+| `cache.r7g.large` | Memory-optimized (`r`) | 13.07 GB | ~$0.16/hr | Large datasets, heavy caching |
 
 ## High availability (node-based)
 
-Serverless caches replicate across Availability Zones automatically. Node-based caches have a single primary node by default.
+Serverless caches replicate across AZs automatically; node-based caches start as a single primary node.
 
 ### Read replicas and automatic failover
 
-Set `numReplicaNodes` to add read replicas, and `enableAutomaticFailover` to promote a replica when the primary fails.
-
-<CodeBlock
-  intellisense
-  tabs={[
-    {
-      label: 'TypeScript',
-      lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
-
-// [!code focus-start]
-export default defineConfig(() => {
-  const cache = new Redis({
-    defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.m7g.large',
-        numReplicaNodes: 2,
-        enableAutomaticFailover: true
-      }
-    }
-  });
-
-  return {
-    resources: { cache }
-  };
-});
-// [!code focus-end]`
-    }
-  ]}
-/>
-
-Each replica runs the same instance size as the primary, so two replicas triple the cost. Failover causes a brief connectivity interruption; clients should reconnect and retry.
+Set `numReplicaNodes` for read replicas and `enableAutomaticFailover: true` to promote a replica if the primary fails. Each replica matches the primary's instance size (two replicas triple cost), and failover causes a brief disconnect so clients should reconnect.
 
 <Warning>
 Deploy replicas first, then enable `enableAutomaticFailover` in a separate deployment.
 </Warning>
 
-### Sharding
-
-`enableSharding` splits the key space across `numShards` shards, each with its own primary and replicas. Clients must support cluster mode. Sharding requires `numReplicaNodes >= 1` and must be set when the cache is created.
-
 <CodeBlock
   intellisense
   tabs={[
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: {
-      type: 'valkey',
-      properties: {
-        instanceSize: 'cache.r7g.large',
-        enableSharding: true,
-        numShards: 3,
-        numReplicaNodes: 1
-      }
-    }
+    engine: new ValkeyEngine({
+      instanceSize: 'cache.m7g.large',
+      numReplicaNodes: 2,
+      enableAutomaticFailover: true
+    })
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -290,14 +234,9 @@ export default defineConfig(() => {
   ]}
 />
 
-Most teams don't need sharding: add replicas to scale reads, or use `valkey-serverless`, which scales without sharding decisions.
+### Sharding
 
-## Networking
-
-Caches run inside your stack's VPC and have no public IP addresses.
-
-- **`vpc` (default)** — any resource in the same VPC can connect: container workloads, batch jobs, and Lambda functions with `joinDefaultVpc: true`.
-- **`scoping-workloads-in-vpc`** — only resources that list this cache in their `connectTo` can connect.
+`enableSharding: true` splits keys across `numShards` shards (requires `numReplicaNodes >= 1`, a cluster-capable client, and must be set at creation). Most teams do not need sharding; add replicas for reads or use `valkey-serverless`.
 
 <CodeBlock
   intellisense
@@ -305,20 +244,60 @@ Caches run inside your stack's VPC and have no public IP addresses.
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' },
+    engine: new ValkeyEngine({
+      instanceSize: 'cache.r7g.large',
+      enableSharding: true,
+      numShards: 3,
+      numReplicaNodes: 1
+    })
+  });
+
+  return {
+    resources: {
+      cache
+    }
+  };
+});
+// [!code focus-end]`
+    }
+  ]}
+/>
+
+## Networking
+
+Caches run inside your VPC with no public IPs:
+
+- **`vpc` (default):** reachable from containers, batch jobs, and Lambda functions with `joinDefaultVpc: true`.
+- **`scoping-workloads-in-vpc`:** reachable only from workloads that list this cache in `connectTo`.
+
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
+
+// [!code focus-start]
+export default defineConfig(() => {
+  const cache = new Redis({
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine(),
     accessibility: {
       accessibilityMode: 'scoping-workloads-in-vpc'
     }
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -326,11 +305,13 @@ export default defineConfig(() => {
   ]}
 />
 
-To connect from your local machine, deploy a [bastion host](/resources/security/bastion-host) and use [`stacktape bastion tunnel`](/cli/bastion-tunnel) or [`stacktape query redis`](/cli/query-redis).
+To connect from your laptop, open the cache in the Console and click **Connect** (switch to **From your laptop** or **Run one query** for exact tunnel and query commands). You need a [bastion host](/resources/security/bastion-host) in the stack to use [`stacktape bastion tunnel`](/cli/bastion-tunnel) or [`stacktape query redis`](/cli/query-redis).
+
+<ConnectDialogPicture />
 
 ## Connecting from workloads
 
-Use [`connectTo`](/configuration/connecting-resources) to grant a workload access. Stacktape opens the security group rules and injects connection details as environment variables, for example `STP_CACHE_HOST` and `STP_CACHE_PORT` for a resource named `cache`. To pass a complete connection URL, use the `connectionString` [referenceable parameter](/configuration/referenceable-parameters):
+Add the cache to [`connectTo`](/configuration/connecting-resources) to open security groups (in `scoping-workloads-in-vpc` mode) and inject `STP_CACHE_HOST`, `STP_CACHE_PORT`, and `STP_CACHE_CONNECTION_STRING` (or set a custom variable like `REDIS_URL: cache.connectionString`). Lambda functions must also set `joinDefaultVpc: true`; containers and batch jobs are already in the VPC.
 
 <CodeBlock
   intellisense
@@ -341,17 +322,17 @@ Use [`connectTo`](/configuration/connecting-resources) to grant a workload acces
       code: `import {
   defineConfig,
   Redis,
+  ValkeyServerlessEngine,
   LambdaFunction,
-  $Secret,
-  $ResourceParam,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' }
+    engine: new ValkeyServerlessEngine()
   });
 
   const api = new LambdaFunction({
@@ -360,21 +341,20 @@ export default defineConfig(() => {
     }),
     joinDefaultVpc: true,
     connectTo: [cache],
-    environment: { REDIS_URL: $ResourceParam('cache', 'connectionString') }
+    environment: { REDIS_URL: cache.connectionString }
   });
 
   return {
-    resources: { cache, api }
+    resources: {
+      cache,
+      api
+    }
   };
 });
 // [!code focus-end]`
     }
   ]}
 />
-
-<Info>
-Lambda functions must set `joinDefaultVpc: true` to reach the cache. Container workloads and batch jobs are already in the VPC.
-</Info>
 
 ### Example handler
 
@@ -391,11 +371,11 @@ export const handler = async () => {
 };
 ```
 
-The connection string uses `rediss://` (TLS) and the `default` user. All traffic is encrypted in transit, so the client library must support TLS.
+The connection string uses `rediss://` (TLS) with the `default` user, so your client must support TLS.
 
 ## Backups
 
-Set `automatedBackupRetentionDays` to keep daily snapshots for that many days (maximum 35 for serverless caches). `0` (the default) disables backups.
+Set `automatedBackupRetentionDays` (default `0`, disabled; max `35` for serverless) to keep daily snapshots.
 
 <CodeBlock
   intellisense
@@ -403,18 +383,20 @@ Set `automatedBackupRetentionDays` to keep daily snapshots for that many days (m
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' },
+    engine: new ValkeyServerlessEngine(),
     automatedBackupRetentionDays: 7
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -424,11 +406,13 @@ export default defineConfig(() => {
 
 ## Logging (node-based)
 
-Node-based caches send slow-query logs to CloudWatch by default, retained for 30 days. View them with [`stacktape logs`](/cli/logs). Customize them with `engine.properties.logging` (`format`, `retentionDays`, `disabled`, and [log forwarding](/observability/log-forwarding)). Serverless caches have no slow-query log.
+Track cache health, memory, and evictions on the resource's **Metrics** tab in the Console (or with [`stacktape metrics`](/cli/metrics)).
+
+Node-based caches also send slow-query logs to CloudWatch (30-day default retention); view them with [`stacktape logs`](/cli/logs) and customize via `logging` on the engine (`format`, `retentionDays`, `disabled`, [log forwarding](/observability/log-forwarding)). Serverless caches have no slow-query log.
 
 ## Dev mode
 
-During [`stacktape dev`](/local-development/dev-mode-overview), the cache runs locally in Docker: Valkey for `valkey` and `valkey-serverless`, Redis for `redis`. For `valkey-serverless`, the local container runs in cluster mode, so `CROSSSLOT` errors show up locally the same way they do in AWS. Keyspace notifications still work locally; set `dev.remote: true` to test against the deployed cache.
+During [`stacktape dev`](/local-development/dev-mode-overview), the cache runs locally in Docker (Valkey for `valkey`/`valkey-serverless`, Redis for `redis`). `valkey-serverless` runs locally in cluster mode so `CROSSSLOT` errors surface before deploy; keyspace notifications still work locally, so set `dev.remote: true` to test against the deployed cache.
 
 <CodeBlock
   intellisense
@@ -436,20 +420,22 @@ During [`stacktape dev`](/local-development/dev-mode-overview), the cache runs l
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis, $Secret } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
     defaultUserPassword: $Secret('redis', 'password'),
-    engine: { type: 'valkey-serverless' },
+    engine: new ValkeyServerlessEngine(),
     dev: {
       remote: true
     }
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -459,29 +445,38 @@ export default defineConfig(() => {
 
 ## Migrating from `redis-cluster`
 
-Stacktape v4 renamed `redis-cluster` to `redis` and moved node settings under `engine.properties`. To keep a deployed cache unchanged, set `engine.type: redis` with the version it runs (`6.2` if `engineVersion` was not set):
+Stacktape v4 renamed `redis-cluster` to `redis`. To keep the same endpoint and data, keep the resource name and password, move `instanceSize` to `RedisOssEngine`, and set `version` to the running Redis OSS version. If you omitted `engineVersion` in v3, use `6.2`. You can switch to `ValkeyEngine` in a separate deploy.
 
-```yaml
-# Stacktape v3
-cache:
-  type: redis-cluster
-  properties:
-    defaultUserPassword: $Secret('redis', 'password')
-    instanceSize: cache.t4g.micro
+For example, a v3 cache named `cache` with `instanceSize: cache.t4g.micro` and no `engineVersion` becomes the following v4 config.
 
-# Stacktape v4
-cache:
-  type: redis
-  properties:
-    defaultUserPassword: $Secret('redis', 'password')
-    engine:
-      type: redis
-      properties:
-        instanceSize: cache.t4g.micro
-        version: '6.2'
-```
+<CodeBlock
+  intellisense
+  tabs={[
+    {
+      label: 'TypeScript',
+      lang: 'typescript',
+      code: `import { defineConfig, Redis, RedisOssEngine, $Secret } from 'stacktape';
 
-The cache keeps its endpoint and data. Switch it to Valkey afterwards by changing `engine.type` to `valkey`.
+export default defineConfig(() => {
+  // [!code focus-start]
+  const cache = new Redis({
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new RedisOssEngine({
+      instanceSize: 'cache.t4g.micro',
+      version: '6.2'
+    })
+  });
+  // [!code focus-end]
+
+  return {
+    resources: {
+      cache
+    }
+  };
+});`
+    }
+  ]}
+/>
 
 ## Referenceable parameters
 
@@ -495,20 +490,12 @@ The cache keeps its endpoint and data. Switch it to Valkey afterwards by changin
 
 ### Which engine should I choose?
 
-Use `valkey-serverless` for new caches with small or variable data when your code does not run multi-key commands across unrelated keys, or when you can add hash tags. Use `valkey` when you store more than a few hundred MB, need predictable hourly pricing, or use libraries that send multi-key commands you cannot change.
-
-### Is Valkey compatible with my Redis client?
-
-Yes. Valkey is a fork of Redis 7.2 and speaks the same protocol and commands. ioredis, node-redis, redis-py, Jedis, Lettuce and go-redis work without changes.
+Use `valkey-serverless` for new caches with small or spiky data (under ~150 MB) when multi-key commands can use hash tags. Use node-based `valkey` for larger datasets, predictable hourly pricing, or libraries that run unsharded multi-key commands.
 
 ### Can I connect to the cache from my local machine?
 
-The cache runs inside your VPC with no public endpoint. Deploy a [bastion host](/resources/security/bastion-host) and use [`stacktape bastion tunnel`](/cli/bastion-tunnel) or [`stacktape query redis`](/cli/query-redis). During [dev mode](/local-development/dev-mode-overview), the cache runs locally in Docker.
-
-### What's the difference between Stacktape Redis and Upstash Redis?
-
-A Stacktape `redis` resource is an AWS ElastiCache cache inside your VPC. [Upstash Redis](/resources/databases/upstash-redis) is a third-party serverless service reachable over the internet, with per-request pricing.
+Deploy a [bastion host](/resources/security/bastion-host), then open the cache in the Console and click **Connect** (or run [`stacktape bastion tunnel`](/cli/bastion-tunnel) / [`stacktape query redis`](/cli/query-redis)). During [dev mode](/local-development/dev-mode-overview), the cache runs locally in Docker.
 
 ### Why can't my Lambda function reach the cache?
 
-The cache lives inside the VPC, so a Lambda must set `joinDefaultVpc: true`; without it, connections time out. With `valkey-serverless`, the security group must allow both ports 6379 and 6380, which Stacktape configures for you.
+The cache runs inside your VPC, so the Lambda must set `joinDefaultVpc: true` or connections time out. With `valkey-serverless`, Stacktape automatically opens both ports `6379` and `6380` on the security group.

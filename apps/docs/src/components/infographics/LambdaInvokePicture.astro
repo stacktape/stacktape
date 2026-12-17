@@ -1,0 +1,66 @@
+---
+import Code from './kit/Code.astro';
+import Button from './kit/console/Button.astro';
+import Field from './kit/console/Field.astro';
+import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Invoke tab of a function in the Console (`ui/src/pages/ProjectsPage/StageDetails/Invoke/FunctionInvokeView.tsx`,
+ * tabs from `Overview/resource-tabs.ts`): a test request (its route, method and path, Request or Raw event, Send
+ * request), then the response with the facts the Console reads from the invocation's REPORT line: Status, Took, Billed,
+ * Memory "<used> of <size> MB" and Cold start. The numbers are an example; 1024 MB is the default memory.
+ */
+const facts = ['Status 200', 'Took 84 ms', 'Billed 85 ms', 'Memory 92 of 1024 MB', 'Cold start 212 ms'];
+---
+
+<Figure
+  label="The Invoke tab of the function orders in the Console: a test GET request to /orders/42 with the Send request button, and under it the response with status 200, took 84 ms, billed 85 ms, memory 92 of 1024 MB and a cold start of 212 ms."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'orders']} tabs={PAGE_TABS.function} tab="Invoke" open>
+    <Panel title="Test request" padded>
+      <Button slot="actions" text="Save request" kind="plain" />
+      <div class="invoke__request">
+        <Field value="GET" kind="select" class="invoke__method" />
+        <Field value="/orders/42" class="invoke__path" />
+        <Button text="Send request" kind="primary" />
+      </div>
+      <Segments items={['Request', 'Raw event']} active="Request" />
+      <p class="invoke__note">A GET request has no body.</p>
+    </Panel>
+    <Panel title="Response" padded>
+      <p class="invoke__facts">{facts.map((fact) => <span>{fact}</span>)}</p>
+      <Code lines={['{', '  "id": 42,', '  "status": "shipped"', '}']} />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.invoke__request,
+.invoke__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+}
+
+.invoke__request > :global(.invoke__method) {
+  flex: 0 0 6.75rem;
+}
+
+.invoke__request > :global(.invoke__path) {
+  flex: 1 1 8rem;
+}
+
+.invoke__note {
+  padding-block-start: 0.625rem;
+  color: var(--cs-subtle);
+}
+
+.invoke__facts {
+  gap: 0.25rem 1rem;
+}
+</style>

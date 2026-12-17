@@ -1,0 +1,10 @@
+name: Vue SPA
+tags:
+  - website
+  - SPA website
+  - Typescript
+  - Vite.js
+  - Vue
+hasOwnTsConfig: true
+icon: vue.svg
+priority: 1

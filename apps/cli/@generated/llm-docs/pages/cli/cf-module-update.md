@@ -1,6 +1,6 @@
 # stack update-modules
 
-The `stack update-modules` command updates CloudFormation infrastructure module private types in your AWS account to the latest compatible version. Stacktape currently offers updates for `atlasMongo`, `upstashRedis`, and `ecsBlueGreen` CloudFormation private types. Run this command when an upstream API change for one of these modules requires the registration in your account to be updated, or when an error message or Stacktape support explicitly tells you to update a module.
+`stacktape stack update-modules` registers the latest compatible CloudFormation private module types in your AWS account for one region. Run it when an upstream API change requires updating `atlasMongo`, `upstashRedis`, or `ecsBlueGreen`, or when a deploy error asks you to update a module.
 
 ## Usage
 
@@ -8,17 +8,13 @@ The `stack update-modules` command updates CloudFormation infrastructure module 
 stacktape stack update-modules --region eu-west-1
 ```
 
-The command is interactive — after running it, you select which module to update from a prompt. There is no CLI flag to specify the module directly, so the command requires interactive terminal input. The three available modules are:
+The command prompts interactively to pick one of:
 
 - `atlasMongo`
 - `upstashRedis`
 - `ecsBlueGreen`
 
-Once you select a module, Stacktape initializes the CloudFormation registry, loads private types and packages for the selected module, and registers the newest available private type version.
-
-
-> **Info:** This command updates the CloudFormation private type registration in your AWS account for a specific region. If you use the same module in multiple regions, run the command once per region.
-
+There is no non-interactive flag to pass the module name. Module registrations are per AWS region, so run the command once for each region where you use that module.
 
 ## Arguments reference
 
@@ -37,19 +33,19 @@ Once you select a module, Stacktape initializes the CloudFormation registry, loa
 
 ## Examples
 
-Update modules in `us-east-1`.
+Update a module in `us-east-1`:
 
 ```bash
 stacktape stack update-modules --region us-east-1
 ```
 
-Specify an AWS profile with the `--profile` argument.
+Use a specific local AWS profile:
 
 ```bash
 stacktape stack update-modules --region eu-west-1 --profile my-aws-profile
 ```
 
-Enable debug logging to troubleshoot registration failures.
+Enable debug logging to troubleshoot registration failures:
 
 ```bash
 stacktape stack update-modules --region eu-west-1 --debug
@@ -57,6 +53,6 @@ stacktape stack update-modules --region eu-west-1 --debug
 
 ## Related commands
 
-- [`deploy`](/cli/deploy) — deploy your stack, which uses the module types registered in your account
-- [`stack recover`](/cli/cf-rollback) — roll back a CloudFormation stack to the last known good state if an update fails
-- [`synth`](/cli/synth) — compile your Stacktape config into a CloudFormation template before deployment
+- [`deploy`](/cli/deploy): deploy your stack using the registered module types.
+- [`stack recover`](/cli/cf-rollback): recover a CloudFormation stack stuck in `UPDATE_FAILED` or `UPDATE_ROLLBACK_FAILED`.
+- [`synth`](/cli/synth): compile your Stacktape config into a CloudFormation template without deploying.

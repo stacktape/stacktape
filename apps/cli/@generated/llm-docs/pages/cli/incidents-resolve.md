@@ -1,8 +1,10 @@
 # incident resolve
 
-The `incident resolve` command resolves an incident manually. Use it after you deployed and verified a fix for signals that cannot observe their own recovery, such as production error groups: no new error is not proof that the defect is gone, so Stacktape leaves that judgement to you. A recurring signal reopens the incident automatically, so a wrong resolution is caught rather than hidden.
+Resolves an incident manually. Use it after deploying and verifying a fix for signals that cannot detect their own recovery, such as production error groups. A recurring signal reopens the incident automatically.
 
-Stateful signals (uptime checks, synthetic tests, alarms) resolve on their own once their recovery criteria are met, and the incident resolves automatically when all of its stateful signals have recovered. Prefer that path; use manual resolution only when a signal cannot recover by itself.
+Stateful signals (uptime checks, synthetic tests, alarms) recover on their own, and the incident resolves automatically once every stateful signal recovers. Prefer automatic recovery when available.
+
+You can also resolve an incident in the Console under **Incidents** by opening it and clicking **Resolve**.
 
 ## Usage
 
@@ -10,7 +12,7 @@ Stateful signals (uptime checks, synthetic tests, alarms) resolve on their own o
 stacktape incident resolve <incident-id>
 ```
 
-You need the incident ID. Use [`incident list`](/cli/incidents) to find it. Resolving an incident that is already resolved changes nothing and reports so.
+Find incident IDs with [`incident list`](/cli/incidents). Resolving an already-resolved incident changes nothing and reports so.
 
 ## Flags reference
 
@@ -38,7 +40,7 @@ stacktape incident watch inc_abc123def456
 
 ## Related commands
 
-- [`incident list`](/cli/incidents) — list incidents and find their IDs
-- [`incident show`](/cli/incidents-show) — print the incident's handoff bundle
-- [`incident watch`](/cli/incidents-watch) — wait until the incident stays resolved
-- [`incident ack`](/cli/incidents-ack) — record that someone is working on the incident
+- [`incident list`](/cli/incidents): list incidents and find their IDs.
+- [`incident show`](/cli/incidents-show): print the incident's handoff bundle.
+- [`incident watch`](/cli/incidents-watch): wait until the incident stays resolved.
+- [`incident ack`](/cli/incidents-ack): record that someone is working on the incident.

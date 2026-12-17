@@ -13,12 +13,13 @@ const nativeArchive = process.arch === 'arm64' ? 'windows-arm.zip' : 'windows.zi
 /**
  * A home, a local release whose archive holds `executable` as stacktape.exe, and `run`, which runs the installer as a
  * file with the given arguments, or the documented `iex "& { $(irm ...) } init --projectDirectory 'my app'"` form.
+ * `powershell` is PowerShell 7 where it exists, otherwise Windows PowerShell 5.1.
  */
 const windowsFixture = async (
   executable: { content: string; mode?: number },
-  extraFiles: Record<string, string> = {}
+  extraFiles: Record<string, string> = {},
+  powershell = Bun.which('pwsh') ?? Bun.which('powershell')
 ) => {
-  const powershell = Bun.which('pwsh') ?? Bun.which('powershell');
   if (!powershell) throw new Error('The Windows installer lane requires PowerShell (pwsh or powershell) on PATH.');
   const root = await mkdtemp(join(tmpdir(), 'stacktape-windows-installer-'));
   try {
@@ -68,7 +69,8 @@ if ($env:INSTALLER_EXECUTION_POLICY) {
   function Get-ExecutionPolicy { $env:INSTALLER_EXECUTION_POLICY }
 }
 # PowerShell outside Windows has no registry. Answer the installer's architecture read the way this machine's would.
-if (-not $IsWindows) {
+# Windows PowerShell 5.1 has no $IsWindows.
+if ($PSVersionTable.PSEdition -eq 'Core' -and -not $IsWindows) {
   function Get-ItemProperty {
     param([string] $Path)
     if ($Path -ne 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment') { throw "Unexpected registry read: $Path" }
@@ -92,7 +94,7 @@ if ($env:INSTALLER_MODE -eq 'iex') {
       env = {}
     }: { args?: string[]; mode?: 'file' | 'iex'; env?: Record<string, string> } = {}) =>
       Bun.spawnSync({
-        cmd: [powershell, '-NoProfile', '-File', wrapper, ...args],
+        cmd: [powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', wrapper, ...args],
         env: {
           PATH: process.env.PATH,
           INSTALLER_HOME: home,
@@ -154,6 +156,29 @@ test(`the installer installs ${nativeArchive} on this machine, rejects tampering
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+// `stacktape upgrade` typed in PowerShell 7 starts Windows PowerShell 5.1, which inherits PowerShell 7's module path.
+test.skipIf(process.platform !== 'win32')(
+  "Windows PowerShell 5.1 installs when it inherits PowerShell 7's module path",
+  async () => {
+    const powershell7 = Bun.which('pwsh');
+    if (!powershell7) throw new Error('This test needs PowerShell 7 (pwsh) next to Windows PowerShell 5.1.');
+    const { root, bin, run } = await windowsFixture(
+      { content: 'candidate binary bytes' },
+      { 'completions/powershell.ps1': '# completions' },
+      Bun.which('powershell')
+    );
+    try {
+      const modulePath = Bun.spawnSync([powershell7, '-NoProfile', '-Command', '$env:PSModulePath']).stdout;
+      const installed = run({ env: { PSModulePath: modulePath.toString().trim() } });
+      expect(installed.exitCode, installed.stdout.toString() + installed.stderr.toString()).toBe(0);
+      expect(await readFile(join(bin, 'stacktape.exe'), 'utf8')).toBe('candidate binary bytes');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000
+);
 
 // The fake stacktape.exe is a shell script, so this runs only where PowerShell runs outside Windows.
 test.skipIf(process.platform === 'win32')(

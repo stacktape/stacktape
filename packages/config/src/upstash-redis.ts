@@ -1,10 +1,9 @@
 import type { ResourceOverrides } from './shared';
 /**
- * #### Serverless Redis by Upstash — pay-per-request with no idle costs.
+ * #### Serverless Redis by Upstash. On paid plans, stored data can incur charges even when the database is idle.
  *
  * ---
  *
- * Perfect for Lambda-based apps where a traditional Redis cluster would be wasteful.
  * Accessible over HTTPS (REST API) or standard Redis protocol. Great for caching, sessions, rate limiting.
  */
 export interface UpstashRedis {

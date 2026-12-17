@@ -1,16 +1,15 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CopyButton, CopyIconButton, CopyStateIcon } from './CopyButton.tsx';
+import { COPY_ICON_PATH } from './copy-feedback.ts';
 
-test('the icon draws all three glyphs and shows the one for its state', () => {
+test('the icon is one outline, drawn for its state before any script runs', () => {
   const idle = renderToStaticMarkup(<CopyStateIcon state="idle" />);
-  expect(idle.match(/<svg/g)).toHaveLength(3);
-  expect(idle.match(/data-shown="true"/g)).toHaveLength(1);
+  expect(idle.match(/<path/g)).toHaveLength(1);
+  expect(idle).toContain(`d="${COPY_ICON_PATH.idle}"`);
   expect(idle).toContain('data-copy-state="idle"');
 
-  const copied = renderToStaticMarkup(<CopyStateIcon state="copied" />);
-  // The check mark is the second glyph.
-  expect(copied.indexOf('data-shown')).toBeGreaterThan(copied.indexOf('<svg', copied.indexOf('<svg') + 1));
+  expect(renderToStaticMarkup(<CopyStateIcon state="copied" />)).toContain(`d="${COPY_ICON_PATH.copied}"`);
 });
 
 test('a labelled button reserves the other label, so it keeps its width', () => {

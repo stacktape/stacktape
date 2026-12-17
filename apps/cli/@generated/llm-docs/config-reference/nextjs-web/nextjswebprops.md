@@ -30,7 +30,7 @@ type NextjsWebProps = {
   releaseCommand?: NextjsWebReleaseCommand;
   /** Customize the SSR Lambda function (memory, timeout, VPC, logging). */
   serverLambda?: NextjsServerLambdaProperties;
-  /** Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default). */
+  /** Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB. */
   streamingEnabled?: boolean;
   /** Run SSR at CloudFront edge locations for lower latency worldwide. */
   useEdgeLambda?: boolean;
@@ -43,7 +43,7 @@ type NextjsWebProps = {
 /** Union choices used by the properties above. */
 type NextjsWebReleaseCommand =
   | ReleaseCommand
-  | "option-2";
+  | string;
 ```
 
 ## Property: `appDirectory`
@@ -157,7 +157,7 @@ accessing AWS services directly (e.g., Rekognition, Textract, Bedrock).
 ## Property: `releaseCommand`
 
 - Required: no
-- Type: `ReleaseCommand | option-2`
+- Type: `ReleaseCommand | string`
 
 Run a command once on each deploy, inside the VPC, before any workload gets the new code.
 
@@ -175,7 +175,7 @@ reverses what the command changed.
 
 Choices:
 - `ReleaseCommand` (`ReleaseCommand`) — A command that runs once on each deploy, before any workload gets the new code.. Properties: `command: string`, `runWhenChanged?: Array<string>`, `timeout?: number`, `container?: string`.
-- `option-2`
+- `string`
 
 ## Property: `serverLambda`
 
@@ -190,7 +190,7 @@ Customize the SSR Lambda function (memory, timeout, VPC, logging).
 - Type: `boolean`
 - Default: `false`
 
-Stream SSR responses for faster Time to First Byte and up to 20 MB response size (vs 6 MB default).
+Stream HTML as it renders. Lambda supports streamed responses up to 200 MB and buffered responses up to 6 MB.
 
 Not compatible with `useEdgeLambda: true`.
 

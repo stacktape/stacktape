@@ -1,0 +1,36 @@
+{
+  "name": "nextjs-ai-chat",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@ai-sdk/amazon-bedrock": "^5.0.160",
+    "@ai-sdk/react": "^4.0.200",
+    "@aws-sdk/client-dynamodb": "^3.946.0",
+    "@aws-sdk/credential-providers": "^3.946.0",
+    "@aws-sdk/lib-dynamodb": "^3.946.0",
+    "ai": "^7.1.5",
+    "next": "~16.4.6",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-markdown": "^10.1.0",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.18",
+    "@tailwindcss/typography": "^0.5.19",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.13",
+    "@types/react-dom": "^19.2.3",
+    "postcss": "^8.5.23",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "postcss": "^8.5.23",
+    "postcss-selector-parser": "^6.1.5"
+  }
+}

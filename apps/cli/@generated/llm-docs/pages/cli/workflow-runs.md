@@ -1,6 +1,8 @@
 # workflow runs
 
-The `workflow runs` command lists the runs of a deployed durable workflow, newest first: run ID, status, start time, duration and the code version the run is pinned to.
+`stacktape workflow runs` lists runs of a deployed durable workflow, newest first: run ID, status, start time, duration, and pinned code version.
+
+You can also browse and filter runs in the Console under **Observability** → **Workflows** → open a workflow's **Runs** tab.
 
 ## Usage
 

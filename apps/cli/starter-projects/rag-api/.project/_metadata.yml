@@ -3,5 +3,6 @@ tags:
   - Typescript
   - Lambda
   - AI
+  - Postgres
 icon: typescript.svg
 priority: 0

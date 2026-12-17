@@ -13,7 +13,9 @@ export const sourceMapKeyForArtifact = (s3Key: string): string | undefined => {
   if (!artifact || artifact.extension !== 'zip' || getDeploymentBucketObjectType(artifact.name) !== 'user-lambda') {
     return undefined;
   }
-  return sourceMapObjectKey({ artifactName: artifact.name, digest: artifact.digest ?? artifact.version });
+  // A release's own copy of a layer is named `<content hash>-<release>`, so a layer's content hash comes first.
+  const digest = artifact.name.startsWith('shared-layer-') ? artifact.version : (artifact.digest ?? artifact.version);
+  return sourceMapObjectKey({ artifactName: artifact.name, digest });
 };
 
 /**

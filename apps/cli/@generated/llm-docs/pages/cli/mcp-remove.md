@@ -39,5 +39,5 @@ stacktape mcp remove --coding-agents cursor
 
 ## Related commands
 
-- [`mcp add`](/cli/mcp-add) — Connects coding agents to Stacktape.
-- [`mcp`](/cli/mcp) — The MCP server process.
+- [`mcp add`](/cli/mcp-add): connect coding agents to Stacktape.
+- [`mcp`](/cli/mcp): the stdio MCP server process.

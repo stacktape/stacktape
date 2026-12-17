@@ -161,7 +161,7 @@ const getGithubActionsDeployMdx = () => {
 <br />
 
 1. If you don't have one, create a new repository at https://github.com/new
-2. Create Github repository secrets: https://docs.stacktape.com/user-guides/ci-cd/#2-create-github-repository-secrets
+2. Create Github repository secrets: https://docs.stacktape.com/getting-started/ci-cd/#2-create-github-repository-secrets
 3. Replace \`<<stage>>\` and \`<<region>>\` in the .github/workflows/deploy.yml file.
 4. \`git init --initial-branch=main\`
 5. \`git add .\`
@@ -190,7 +190,7 @@ const getGitlabCiDeployMdx = () => {
 <br />
 
 1. If you don't have one, create a new repository at https://gitlab.com/projects/new
-2. Create Gitlab repository secrets: https://docs.stacktape.com/user-guides/ci-cd/#2-create-gitlab-repository-secrets
+2. Create Gitlab repository secrets: https://docs.stacktape.com/getting-started/ci-cd/#2-create-gitlab-repository-secrets
 3. replace \`<<stage>>\` and \`<<region>>\` in the .gitlab-ci.yml file.
 4. \`git init --initial-branch=main\`
 5. \`git add .\`

@@ -1,0 +1,30 @@
+---
+import Share from './kit/Share.astro';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, loadBalancerMonth, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * What the default `Convex` resource costs a month without traffic (`buildConvexNestedResources` in
+ * `apps/cli/src/domain/config-manager/utils/convex.ts`): the load balancer, the backend task (0.5 vCPU, 1 GB), the
+ * dashboard task (0.25 vCPU, 512 MB), and a db.t4g.micro Postgres in one zone with 20 GB. Both tasks are in public
+ * subnets, so each has a public address, like the load balancer in its three zones.
+ */
+const backend = fargateTaskMonth({ cpu: 0.5, memoryGb: 1 });
+const dashboard = fargateTaskMonth({ cpu: 0.25, memoryGb: 0.5 });
+const database = PRICES.postgresT4gMicroHour * HOURS_A_MONTH + 20 * PRICES.postgresGp3GbMonth;
+const total = loadBalancerMonth + backend + dashboard + database;
+---
+
+<Share
+  label={`The default Convex resource costs about ${dollars(total)} a month without traffic: the load balancer ${dollars(loadBalancerMonth)}, the backend container ${dollars(backend)}, the Postgres database ${dollars(database)} and the dashboard container ${dollars(dashboard)}.`}
+  title="What the defaults cost without traffic"
+  meta="Estimate a month"
+  total={`${dollars(total)} a month`}
+  unit="$"
+  parts={[
+    { name: 'Load balancer', value: loadBalancerMonth, text: dollars(loadBalancerMonth), detail: 'With 3 public addresses' },
+    { name: 'Backend', value: backend, text: dollars(backend), detail: '0.5 vCPU, 1 GB' },
+    { name: 'Postgres', value: database, text: dollars(database), detail: 'db.t4g.micro' },
+    { name: 'Dashboard', value: dashboard, text: dollars(dashboard), detail: 'You can turn it off' }
+  ]}
+  source={`S3 storage and requests are extra. ${PRICE_SOURCE}`}
+/>

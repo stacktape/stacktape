@@ -1,6 +1,8 @@
 # org list
 
-The `org list` command displays all organizations accessible with your current Stacktape API key. Use it to see which organizations you belong to, your role in each, and which one is currently active for CLI operations.
+Lists every organization accessible to your user, along with your role, connected AWS account count, and which organization is active for your current CLI session.
+
+You can also view and switch organizations from the organization menu in the Console header.
 
 ## Usage
 
@@ -8,31 +10,22 @@ The `org list` command displays all organizations accessible with your current S
 stacktape org list
 ```
 
-When organizations are found, the command prints a table with the following columns. If you have no organizations, it prints "No organizations found for this user."
+No flags are required. In a terminal, prints a table (or `"No organizations found for this user."` if empty):
 
 | Column | Description |
 |--------|-------------|
-| Organization | The organization name |
-| Role | Your organization role, such as Owner, Admin, Developer, or Viewer. Unrecognized roles are displayed as returned by Stacktape |
+| Organization | Organization name |
+| Role | Your role (`Owner`, `Admin`, `Developer`, `Viewer`, or the raw role string if unrecognized) |
 | Connected AWS | Number of AWS accounts connected to the organization |
-| Current | Whether this organization is the active one for your API key |
-| ID | The organization's unique identifier |
-
-No flags are required. The command uses the API key configured via [`stacktape login`](/cli/login) to authenticate and fetch your organization list.
+| Current | Whether this organization is active for your CLI session |
+| ID | Organization unique identifier |
 
 ## Output formats
 
-When Stacktape detects an interactive terminal (TTY), `org list` renders a table. In CI or other non-TTY contexts, the output format is auto-detected. Use `--json` or `--agent` for machine-readable output.
-
-Machine-readable JSONL output:
+In non-TTY contexts output format is auto-detected. Pass `--json` or `--agent` for NDJSON output:
 
 ```bash
 stacktape org list --json
-```
-
-Agent mode (JSONL output with no interactive UI):
-
-```bash
 stacktape org list --agent
 ```
 
@@ -50,21 +43,15 @@ stacktape org list --agent
 
 ## Examples
 
-List all organizations with debug-level logging:
+List organizations with debug logging:
 
 ```bash
 stacktape org list --debug
 ```
 
-Pipe organization data into another tool:
-
-```bash
-stacktape org list --json
-```
-
 ## Related commands
 
-- [`org create`](/cli/org-create) — create a new organization
-- [`org delete`](/cli/org-delete) — delete the organization of your API key (owner-only, requires no other users or connected AWS accounts)
-- [`whoami`](/cli/info-whoami) — verify your current user, organization, and connected accounts
-- [`login`](/cli/login) — configure your Stacktape API key
+- [`org create`](/cli/org-create): create a new organization.
+- [`org delete`](/cli/org-delete): delete the organization of your API key (requires the Owner role, no other non-service users, and no active connected AWS accounts).
+- [`whoami`](/cli/info-whoami): check your current user, organization, and connected AWS accounts.
+- [`login`](/cli/login): sign in to the Console or switch organizations.

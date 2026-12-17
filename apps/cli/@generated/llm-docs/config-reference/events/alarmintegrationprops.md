@@ -4,7 +4,7 @@
 
 ```typescript
 type AlarmIntegrationProps = {
-  /** The name of the alarm (defined in the `alarms` section) that will trigger the function. */
+  /** The alarm path in this stack. Use `api.alarms.0` for the first inline alarm on `api`. */
   alarmName: string;
 };
 ```
@@ -14,4 +14,8 @@ type AlarmIntegrationProps = {
 - Required: yes
 - Type: `string`
 
-The name of the alarm (defined in the `alarms` section) that will trigger the function.
+The alarm path in this stack. Use `api.alarms.0` for the first inline alarm on `api`.
+
+Include the child resource for nested alarms, for example `api.loadBalancer.alarms.0`.
+For an organization-wide alarm, replace the index with its name. For a built-in workflow alarm,
+use `workflowName.alarms.built-in.triggerType`.

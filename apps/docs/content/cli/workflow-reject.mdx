@@ -7,7 +7,9 @@ seoDescription: 'Reject a Stacktape durable workflow run that waits for an answe
 
 # workflow reject
 
-The `workflow reject` command answers a run that waits for a callback with a failure. The workflow's wait throws an error with your reason, and the workflow code decides what happens next.
+`stacktape workflow reject` answers a run waiting on a callback with a failure. The workflow's wait throws an error with your `--reason`, and the workflow code decides what happens next.
+
+You can also reject a waiting run in the Console: open the run under **Observability** → **Workflows** and click **Reject**.
 
 ## Usage
 
@@ -15,7 +17,8 @@ The `workflow reject` command answers a run that waits for a callback with a fai
 stacktape workflow reject <workflow> <run-id> --stage <stage> --region <region> --reason '<why>'
 ```
 
-When the run waits for more than one answer at a time, choose the step with `--step` (its step ID or name). On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+- When a run waits on more than one callback, choose the step with `--step` (step ID or name).
+- On a production stage, the command asks for confirmation (`--yes` confirms; required with `--agent`).
 
 ## Flags reference
 

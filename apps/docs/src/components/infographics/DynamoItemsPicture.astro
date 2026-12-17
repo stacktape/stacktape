@@ -1,0 +1,76 @@
+---
+import Code from './kit/Code.astro';
+import Button from './kit/console/Button.astro';
+import Field from './kit/console/Field.astro';
+import { PAGE_TABS } from './kit/console/navigation';
+import Panel from './kit/console/Panel.astro';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A DynamoDB table's Items tab in the Console, querying one user's orders since a date. Words from
+ * `ui/src/pages/ProjectsPage/StageDetails/Items/TableItemsView.tsx`: "Read from" (Table or an index, shown when the
+ * table has indexes), the partition key field, "How to match <sort key>" with "At least", "<sort key> (optional)",
+ * Find and Add item; a row opens to its item as JSON with Edit. Tabs of a table: `Overview/resource-tabs.ts`.
+ * The table is the page's example (`ordersTable`, `userId`, `createdAt`).
+ */
+const columns = [{ label: 'userId', width: '5rem' }, { label: 'createdAt' }, { label: 'total', width: '4rem', align: 'end' }] as const;
+const found = [
+  { cells: ['u_17', '2026-12-01', '42'], on: true },
+  ['u_17', '2026-12-09', '7'],
+  ['u_17', '2026-12-12', '64']
+];
+---
+
+<Figure
+  label="The Items tab of ordersTable in the Console: Read from Table, userId u_17, createdAt at least 2026-12-01, then Find. Three orders match; the first is open as JSON with an Edit button. Add item adds a new one."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'ordersTable']} tabs={PAGE_TABS.table} tab="Items" open>
+    <Panel padded>
+      <div class="items__query">
+        <Field label="Read from" value="Table" kind="select" />
+        <Field label="userId" value="u_17" />
+        <Field label="How to match createdAt" value="At least" kind="select" />
+        <Field label="createdAt (optional)" value="2026-12-01" />
+        <p class="items__buttons"><Button text="Find" kind="primary" /><Button text="Add item" /></p>
+      </div>
+    </Panel>
+    <Panel>
+      <Table columns={columns} rows={found} />
+      <div class="items__open">
+        <Code
+          lines={['{', '  "userId": "u_17",', '  "createdAt": "2026-12-01",', '  "total": 42,', '  "status": "paid"', '}']}
+        />
+        <Button text="Edit" />
+      </div>
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.items__query {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.items__buttons {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+}
+
+/* The chosen item, opened under the list. */
+.items__open {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.items__open > :global(.ig-code) {
+  justify-self: stretch;
+}
+</style>

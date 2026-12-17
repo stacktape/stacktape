@@ -20,7 +20,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
 
 const DEBUG_ID_COMMENT = /\/\/# debugId=[0-9A-Fa-f]+/;
@@ -87,51 +87,55 @@ const contentChunkName = (code: string) =>
 
 const readJson = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
 
-/**
- * Stamps `javascriptPath` and its map, when it has one, with the bundle's content-derived debug ID. A bundle Bun
- * built without a debug-ID comment (no source map) is left alone.
- */
-export const stampDebugId = async (javascriptPath: string) => {
-  const code = await readFile(javascriptPath, 'utf8');
-  if (!DEBUG_ID_COMMENT.test(code)) return;
-  const debugId = deterministicDebugId(code);
-  await writeFile(javascriptPath, code.replace(DEBUG_ID_COMMENT, `//# debugId=${debugId}`));
-  const mapPath = `${javascriptPath}.map`;
-  if (existsSync(mapPath)) {
-    const map = await readJson(mapPath);
-    if (typeof map.debugId === 'string') await writeFile(mapPath, JSON.stringify({ ...map, debugId }));
-  }
-};
-
-/** Rewrites the map of `javascriptPath`, when it has one, with `sources` relative to the project root. */
-export const rebaseMapSourcesToProject = async ({
-  javascriptPath,
-  projectRoot,
-  resolveFrom = dirname(javascriptPath)
-}: {
-  javascriptPath: string;
-  projectRoot: string;
-  /** The folder the map's current `sources` are relative to; the map's own folder unless said otherwise. */
-  resolveFrom?: string;
-}) => {
-  const mapPath = `${javascriptPath}.map`;
-  if (!existsSync(mapPath)) return;
-  const map = await readJson(mapPath);
-  if (!Array.isArray(map.sources)) return;
-  const { sourceRoot, ...rest } = map;
-  const root = typeof sourceRoot === 'string' ? sourceRoot : '';
-  await writeFile(
-    mapPath,
-    JSON.stringify({
-      ...rest,
-      sources: map.sources.map((source) =>
-        typeof source === 'string' && !/^[a-z][a-z\d+.-]*:\/\//i.test(source)
-          ? projectRelativeSource(
-              resolveBunOutputPath(resolveFrom, root === '' ? source : `${root}/${source}`),
-              projectRoot
-            )
-          : source
-      )
+/** Rebase sources and stamp the final code's ID in the same pass that renames the map's file. */
+const normalizeOutputs = async (
+  codes: Map<string, string>,
+  projectRoot: string,
+  resolveFrom: string,
+  renames: Map<string, string>
+) => {
+  const rewrite = (text: string) => text.replace(CHUNK_NAME, (name) => renames.get(name) ?? name);
+  // A normalized name can be another chunk's original name. Read all inputs before replacing any of them.
+  const outputs = await Promise.all(
+    [...codes].map(async ([path, original]) => {
+      const nextName = renames.get(basename(path, '.js'));
+      const destination = nextName ? join(dirname(path), `${nextName}.js`) : path;
+      const code = rewrite(original);
+      const debugId = DEBUG_ID_COMMENT.test(code) ? deterministicDebugId(code) : undefined;
+      const javascript = debugId ? code.replace(DEBUG_ID_COMMENT, `//# debugId=${debugId}`) : code;
+      let sourceMap: string | undefined;
+      if (existsSync(`${path}.map`)) {
+        const map = await readJson(`${path}.map`);
+        if (typeof map.file === 'string') map.file = rewrite(map.file);
+        if (debugId && typeof map.debugId === 'string') map.debugId = debugId;
+        if (Array.isArray(map.sources)) {
+          const root = typeof map.sourceRoot === 'string' ? map.sourceRoot : '';
+          delete map.sourceRoot;
+          map.sources = map.sources.map((source) =>
+            typeof source === 'string' && !/^[a-z][a-z\d+.-]*:\/\//i.test(source)
+              ? projectRelativeSource(
+                  resolveBunOutputPath(resolveFrom, root ? `${root}/${source}` : source),
+                  projectRoot
+                )
+              : source
+          );
+        }
+        sourceMap = JSON.stringify(map);
+      }
+      return { path, destination, javascript, sourceMap };
+    })
+  );
+  await Promise.all(
+    outputs.map(async ({ path, destination, sourceMap }) => {
+      if (path === destination) return;
+      await rm(path);
+      if (sourceMap !== undefined) await rm(`${path}.map`);
+    })
+  );
+  await Promise.all(
+    outputs.map(async ({ destination, javascript, sourceMap }) => {
+      await writeFile(destination, javascript);
+      if (sourceMap !== undefined) await writeFile(`${destination}.map`, sourceMap);
     })
   );
 };
@@ -221,31 +225,7 @@ export const normalizeSplitBuildIdentity = async ({
     targets.add(next);
     if (next !== name) renames.set(name, next);
   }
-  const rewrite = (text: string) => text.replace(CHUNK_NAME, (name) => renames.get(name) ?? name);
-  const finalPaths = await Promise.all(
-    [...codes].map(async ([path, code]) => {
-      const name = basename(path, '.js');
-      const nextPath = renames.has(name) ? join(dirname(path), `${renames.get(name)!}.js`) : path;
-      await writeFile(path, rewrite(code));
-      const mapPath = `${path}.map`;
-      if (existsSync(mapPath)) {
-        const map = await readJson(mapPath);
-        await writeFile(
-          mapPath,
-          JSON.stringify(typeof map.file === 'string' ? { ...map, file: rewrite(map.file) } : map)
-        );
-        if (nextPath !== path) await rename(mapPath, `${nextPath}.map`);
-      }
-      if (nextPath !== path) await rename(path, nextPath);
-      return nextPath;
-    })
-  );
-  await Promise.all(
-    finalPaths.map(async (path) => {
-      await rebaseMapSourcesToProject({ javascriptPath: path, projectRoot, resolveFrom: sourcesResolveFrom });
-      await stampDebugId(path);
-    })
-  );
+  await normalizeOutputs(codes, projectRoot, sourcesResolveFrom, renames);
   return renames;
 };
 
@@ -262,7 +242,5 @@ export const normalizeBundleIdentity = async ({
 }) => {
   const code = await readFile(javascriptPath, 'utf8');
   const rewritten = rewritePathComments(code, sourcesResolveFrom, projectRoot);
-  if (rewritten !== code) await writeFile(javascriptPath, rewritten);
-  await rebaseMapSourcesToProject({ javascriptPath, projectRoot, resolveFrom: sourcesResolveFrom });
-  await stampDebugId(javascriptPath);
+  await normalizeOutputs(new Map([[javascriptPath, rewritten]]), projectRoot, sourcesResolveFrom, new Map());
 };

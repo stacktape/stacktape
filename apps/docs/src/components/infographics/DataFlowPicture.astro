@@ -1,0 +1,29 @@
+---
+import Lanes from './kit/Lanes.astro';
+
+/*
+ * What stays in the customer's AWS account and what crosses to the Console. Errors are masked in the account before
+ * they leave (`observability/error-tracking.mdx`), alarm events and uptime results are sent by functions in the account
+ * (`observability/alarms.mdx`, `observability/uptime-checks.mdx`), and the Console copies the AWS Cost and Usage Reports.
+ * AI runs need a key or sign-in of the customer (`observability/incident-ai.mdx`).
+ */
+---
+
+<Lanes
+  label="What leaves your AWS account. Databases and files, secrets, full logs, traces, builds and container images stay in it. These go to the Console in Stacktape's account in Ireland: errors from your logs, masked first; alarm events; uptime results; copies of the AWS cost reports; and the history of your deploys with their security findings. Your Git provider sends it commit messages and authors. Incident AI sends evidence and source code to your AI provider, only with your key."
+  from={{ name: 'Your AWS account', account: true }}
+  to={{ name: 'The Console', note: "Stacktape's account, Ireland" }}
+  lanes={[
+    { name: 'Databases and files', type: 'relational-database', label: 'Stays' },
+    { name: 'Secrets', type: 'construct', label: 'Stays' },
+    { name: 'Full logs and traces', type: 'efs-filesystem', label: 'Stays' },
+    { name: 'Builds and images', type: 'bucket', label: 'Stays' },
+    { name: 'Errors in your logs', type: 'web-service', label: 'Masked first', to: 'Masked errors', toDetail: 'Message, stack trace, one log line' },
+    { name: 'Alarms', type: 'sns-topic', to: 'Alarm events', toDetail: 'Name, resource, state, time' },
+    { name: 'Uptime checks', type: 'function', to: 'Results', toDetail: 'Up or down, timings' },
+    { name: 'AWS cost reports', type: 'bucket', to: 'Copies of the reports', toDetail: 'And the cost figures made from them' },
+    { name: 'Deploys', type: 'bastion', to: 'Deploy history', toDetail: 'Commit, outcome, security findings' },
+    { name: 'Your Git provider', type: 'code', to: 'Git events', toDetail: 'Commit messages and authors', outside: true },
+    { name: 'Incident AI', type: 'agentcore-runtime', label: 'Only with your key', to: 'Your AI provider', toDetail: 'Evidence and source code', outside: true, elsewhere: true, dashed: true }
+  ]}
+/>

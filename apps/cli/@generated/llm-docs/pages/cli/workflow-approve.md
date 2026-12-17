@@ -1,6 +1,8 @@
 # workflow approve
 
-The `workflow approve` command answers a run that waits in `waitForCallback` or `createCallback`. The workflow continues with the result you pass with `--result` (JSON).
+`stacktape workflow approve` answers a run waiting in `waitForCallback` or `createCallback` so it continues with the JSON value passed in `--result`.
+
+You can also approve a waiting run in the Console: open the run under **Observability** → **Workflows** and click **Approve**.
 
 ## Usage
 
@@ -8,9 +10,9 @@ The `workflow approve` command answers a run that waits in `waitForCallback` or 
 stacktape workflow approve <workflow> <run-id> --stage <stage> --region <region> --result '<json>'
 ```
 
-When the run waits for more than one answer at a time, choose the step with `--step` (its step ID or name). [`workflow show`](/cli/workflow-show) lists the waiting steps. The CLI never prints a callback ID: anyone with it and the IAM permission can answer the run. To reject instead, use [`workflow reject`](/cli/workflow-reject).
-
-On a production stage the command asks for confirmation; `--yes` confirms it. In agent mode `--yes` is required.
+- When a run waits on more than one callback, select the step with `--step` (step ID or name, listed by [`workflow show`](/cli/workflow-show)). The CLI never prints callback IDs.
+- To reject instead, use [`workflow reject`](/cli/workflow-reject).
+- On a production stage, the command asks for confirmation (`--yes` confirms; required with `--agent`).
 
 ## Flags reference
 

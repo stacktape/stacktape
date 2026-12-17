@@ -1,61 +1,14 @@
-### 1.1 Next.js Web
+### 1.1 Web
 
-The app runs serverlessly using the `nextjs-web` resource. It connects to the database and auth pool using `connectTo`,
-which automatically injects connection details as environment variables.
+A [Next.js web resource](https://docs.stacktape.com/resources/frontend/nextjs/): Lambda functions behind the CloudFront CDN. `connectTo` passes the
+database's address in `STP_DATABASE_CONNECTION_STRING`.
 
-```yml
-resources:
-  web:
-    type: nextjs-web
-    properties:
-      appDirectory: ./
-      connectTo:
-        - database
-        - authPool
-```
+### 1.2 Database
 
-### 1.2 Postgres Database
+A [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/). It holds the accounts, the sessions and your own data.
 
-Aurora-compatible PostgreSQL database for storing application data. Prisma ORM simplifies database access.
+### 1.3 Scripts
 
-```yml
-database:
-  type: relational-database
-  properties:
-    credentials:
-      masterUserPassword: my_secret_password
-    engine:
-      type: postgres
-      properties:
-        version: "18"
-        primaryInstance:
-          instanceSize: db.t3.micro
-```
-
-### 1.3 User Auth Pool
-
-Cognito user pool for handling user registration, login, and email verification.
-
-```yml
-authPool:
-  type: user-auth-pool
-  properties:
-    allowEmailAsUserName: true
-    userVerificationType: email-code
-    passwordPolicy:
-      minimumLength: 8
-      requireLowercase: true
-      requireUppercase: true
-      requireNumbers: true
-      requireSymbols: false
-```
-
-## 2. Database migration hooks
-
-### 2.1 Generate Prisma Client
-
-Before each deploy, the Prisma client is generated from the schema.
-
-### 2.2 Database Migration
-
-After deploy, `prisma db push` applies schema changes to the database.
+`prisma generate` runs before each deploy. `prisma db push` runs after it and changes the tables to match
+`prisma/schema.prisma`. When you have data you cannot lose, switch to
+[Prisma migrations](https://www.prisma.io/docs/orm/prisma-migrate).

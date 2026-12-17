@@ -1,0 +1,14 @@
+# Create the Slack app from this file: https://api.slack.com/apps > Create New App > From a manifest.
+display_information:
+  name: AI Assistant
+features:
+  bot_user:
+    display_name: AI Assistant
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - channels:history
+      - groups:history
+      - chat:write

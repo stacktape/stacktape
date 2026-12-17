@@ -1,0 +1,5 @@
+boto3>=1.40
+fastapi>=0.115
+httpx>=0.28
+pydantic-ai-slim[bedrock]>=2.80
+uvicorn>=0.34

@@ -1,0 +1,207 @@
+---
+import Architecture from '@/components/infographics/kit/Architecture.astro';
+import Bars from '@/components/infographics/kit/Bars.astro';
+import Compare from '@/components/infographics/kit/Compare.astro';
+import Decision from '@/components/infographics/kit/Decision.astro';
+import Lanes from '@/components/infographics/kit/Lanes.astro';
+import Limits from '@/components/infographics/kit/Limits.astro';
+import LineChart from '@/components/infographics/kit/LineChart.astro';
+import Scale from '@/components/infographics/kit/Scale.astro';
+import Sequence from '@/components/infographics/kit/Sequence.astro';
+import Share from '@/components/infographics/kit/Share.astro';
+import Timeline from '@/components/infographics/kit/Timeline.astro';
+
+/*
+ * One example of every kit part a page can use by itself, to copy from. The numbers are made up, and every example says
+ * so: never copy a number from here.
+ */
+const example = 'Example data.';
+---
+
+<h3>Architecture</h3>
+<Architecture
+  label="A visitor reaches the api web service through a load balancer. The service reads a cache and a database in the same VPC, and puts a job it cannot finish into a queue."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account', note: 'eu-west-1' },
+    { id: 'vpc', in: 'aws', kind: 'vpc', name: 'VPC' }
+  ]}
+  nodes={[
+    { id: 'user', type: 'user', name: 'Visitors' },
+    { id: 'lb', in: 'aws', type: 'application-load-balancer', name: 'Load balancer' },
+    { id: 'api', in: 'vpc', type: 'web-service', name: 'api', mono: true, copies: 2, upTo: 4, on: true },
+    { id: 'db', in: 'vpc', type: 'relational-database', name: 'mainDb', mono: true },
+    { id: 'cache', in: 'vpc', type: 'redis', name: 'cache', mono: true },
+    { id: 'jobs', in: 'aws', type: 'sqs-queue', name: 'jobs', mono: true }
+  ]}
+  links={[
+    { from: 'user', to: 'lb', step: 1 },
+    { from: 'lb', to: 'api', step: 2 },
+    { from: 'api', to: 'db', step: 3 },
+    { from: 'api', to: 'cache', tone: 'quiet' },
+    { from: 'api', to: 'jobs', tone: 'bad', label: 'Fails' }
+  ]}
+/>
+
+<h3>Sequence</h3>
+<Sequence
+  label="A browser sends an order to the api function, which stores it and answers. The payment provider later calls the function with the result."
+  title="An order with a payment"
+  actors={[
+    { id: 'browser', name: 'Browser', type: 'computer' },
+    { id: 'api', name: 'api', type: 'function', mono: true },
+    { id: 'db', name: 'mainDb', type: 'relational-database', mono: true },
+    { id: 'pay', name: 'Payments', type: 'internet', detail: 'Another company' }
+  ]}
+  messages={[
+    { from: 'browser', to: 'api', text: 'POST /orders', mono: true },
+    { from: 'api', to: 'db', text: 'Stores the order' },
+    { from: 'api', to: 'browser', text: '201 Created', mono: true, tone: 'reply' },
+    { pause: 'A minute later' },
+    { from: 'pay', to: 'api', text: 'Sends the webhook', tone: 'on' },
+    { from: 'api', to: 'api', text: 'Checks the signature' },
+    { from: 'api', to: 'pay', text: '401 if it is wrong', tone: 'bad' }
+  ]}
+  source={example}
+/>
+
+<h3>Decision</h3>
+<Decision
+  label="Use a queue when one service does the work. Use a topic when several services each need the message. Otherwise use an event bus."
+  questions={[
+    { ask: 'Does one service do the work?', yes: { name: 'SQS queue', type: 'sqs-queue', detail: 'Keeps it until it is done' } },
+    { ask: 'Does every service need each message?', yes: { name: 'SNS topic', type: 'sns-topic', detail: 'Sends a copy to each' } }
+  ]}
+  otherwise={{ name: 'Event bus', type: 'event-bus', detail: 'Rules pick who gets what' }}
+/>
+
+<h3>Compare</h3>
+<Compare
+  label="Two options with the same three facts each. The first one is the one to start with."
+  facts={['Price', 'Scales by itself', 'Longest run']}
+  options={[
+    { name: 'Function', type: 'function', text: 'Short requests with quiet hours.', facts: ['Per request', true, '30 minutes'], on: true },
+    { name: 'Web service', type: 'web-service', text: 'Steady traffic.', facts: ['Per hour', true, 'No limit'] },
+    { name: 'Batch job', type: 'batch-job', text: 'Long work with an end.', facts: ['Per run', false, 'No limit'] }
+  ]}
+/>
+
+<h3>Lanes</h3>
+<Lanes
+  label="A deploy from CI is approved and checked by guardrails. A deploy from a laptop is only checked by guardrails."
+  to={{ name: 'Production', account: true, type: 'web-service' }}
+  gates={[{ name: 'Approval', detail: 'Your CI' }, { name: 'Guardrails', detail: 'Stacktape CLI' }]}
+  lanes={[
+    { name: 'CI pipeline', type: 'code', checks: [true, true] },
+    { name: 'Laptop', type: 'computer', checks: [false, true] }
+  ]}
+/>
+
+<h3>Bars, stacked</h3>
+<Bars
+  label="Example bars in three parts."
+  title="Where the time goes"
+  meta="Seconds"
+  unit="s"
+  series={['Build', 'Upload', 'Deploy']}
+  bars={[
+    { label: 'First deploy', parts: [40, 12, 180] },
+    { label: 'Second deploy', detail: 'with the cache', parts: [9, 4, 60] },
+    { label: 'Code only', parts: [9, 4, 6] }
+  ]}
+  source={example}
+/>
+
+<h3>LineChart, stacked</h3>
+<LineChart
+  label="Example lines that add up to a total over six months."
+  title="Cost by resource"
+  meta="A month"
+  unit="$"
+  stacked
+  series={[
+    { name: 'Database', values: [40, 42, 44, 60, 62, 64] },
+    { name: 'Containers', values: [20, 24, 30, 34, 44, 52] },
+    { name: 'Network', values: [6, 8, 8, 9, 12, 14] }
+  ]}
+  x={{
+    to: 5,
+    ticks: [
+      { at: 0, label: 'July' },
+      { at: 2, label: 'September' },
+      { at: 5, label: 'December' }
+    ]
+  }}
+  source={example}
+/>
+
+<h3>LineChart, steps and a limit</h3>
+<LineChart
+  label="Example instances over a day, against a limit of 10."
+  title="Instances through the day"
+  series={[{ name: 'Instances', values: [2, 2, 2, 4, 7, 8, 8, 6, 4, 3, 2, 2], step: true }]}
+  limit={{ value: 10, label: 'maxInstances: 10' }}
+  x={{
+    to: 11,
+    ticks: [
+      { at: 0, label: '0:00' },
+      { at: 5.5, label: '12:00' },
+      { at: 11, label: '24:00' }
+    ]
+  }}
+  marks={[{ at: 4, label: 'Campaign starts' }]}
+  source={example}
+/>
+
+<h3>Timeline</h3>
+<Timeline
+  label="Example deploy phases: build, upload and deploy, with the health check waiting at the end."
+  title="One deploy"
+  scale={90}
+  rows={[
+    { label: 'Build', spans: [{ from: 0, to: 32, text: 'Image', tone: 'off' }] },
+    { label: 'Upload', spans: [{ from: 32, to: 40, tone: 'off' }] },
+    { label: 'api', type: 'web-service', mono: true, detail: 'Web service', spans: [{ from: 40, to: 62, text: 'New version', tone: 'on' }, { from: 62, to: 90, text: 'Health checks', tone: 'wait' }] }
+  ]}
+  ticks={[
+    { at: 0, label: '0 s' },
+    { at: 30, label: '30 s' },
+    { at: 60, label: '60 s' },
+    { at: 90, label: '90 s' }
+  ]}
+  source={example}
+/>
+
+<h3>Share</h3>
+<Share
+  label="Example bill split into its resources."
+  title="What the bill is made of"
+  unit="$"
+  total="$120 a month"
+  parts={[
+    { name: 'Database', value: 62, detail: 'db.t4g.medium' },
+    { name: 'Containers', value: 41, detail: '2 tasks' },
+    { name: 'Other', value: 17, rest: true }
+  ]}
+  source={example}
+/>
+
+<h3>Limits</h3>
+<Limits
+  label="Example limits."
+  limits={[
+    { name: 'timeout', value: '30', unit: 'min', set: 0.05, detail: '20 seconds by default' },
+    { name: 'memory', value: '10,240', unit: 'MB', set: 0.1, detail: '1,024 MB by default' }
+  ]}
+/>
+
+<h3>Scale</h3>
+<Scale
+  label="Example of a web service that runs one task at night, three during the day and eight at a peak."
+  type="web-service"
+  unit="task"
+  steps={[
+    { load: 'Night', copies: 1 },
+    { load: 'Day', copies: 3 },
+    { load: 'Peak', copies: 8, detail: 'maxInstances: 8', on: true }
+  ]}
+/>

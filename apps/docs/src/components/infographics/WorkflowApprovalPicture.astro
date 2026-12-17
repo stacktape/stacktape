@@ -1,0 +1,127 @@
+---
+import Button from './kit/console/Button.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+
+/*
+ * A durable workflow run waiting for an approval, as its page in the Console shows it: the run's state in a sentence
+ * with Approve and Reject beside it, who may answer and the deadline under it, then the run's steps. The run is the
+ * guide's example (`content/resources/orchestration/durable-workflows-guide.mdx`): `waitForCallback('manager-approval',
+ * …, { timeout: { days: 7 } })` after `load-user` and `send-welcome`.
+ *
+ * The words are the Console's (`ui/src/pages/ProjectsPage/StageDetails/Workflows/` in the Console repository): the
+ * crumb `Runs / <run>`, the sentence "Waiting for approval at <step> for <time>" and the line under it, the Approve and
+ * Reject buttons (`RunPage.tsx`); the steps list's title "Steps", "needs approval" on the
+ * waiting approval and "<time> so far" as its time (`RunSteps.tsx`, `run-lines.ts`); durations as
+ * `workflow-format.ts` writes them.
+ */
+---
+
+<Figure
+  label="The run's page in the Stacktape Console: Waiting for approval at manager-approval for 2 h, with Approve and Reject buttons. A Developer, Admin or Owner can approve or reject it; without an answer within 7 days the step fails. Steps load-user and send-welcome succeeded before it."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'onboarding']} title="signup-u_1842">
+    <div class="approval__state">
+      <p class="approval__sentence">
+        <span class="approval__dot brand-round" aria-hidden="true"></span>
+        <span>Waiting for approval at <code>manager-approval</code> for 2 h</span>
+      </p>
+      <div class="approval__buttons"><Button text="Approve" kind="primary" small /><Button text="Reject" small /></div>
+      <p class="approval__next">
+        A Developer, Admin or Owner can approve or reject it. Without an answer by Mon, Dec 21, 09:14, the step fails.
+      </p>
+    </div>
+    <div class="approval__steps">
+      <p class="approval__title">Steps</p>
+      <Rows
+        rows={[
+          { name: 'load-user', mono: true, detail: 'succeeded', value: '240 ms', quiet: true },
+          { name: 'send-welcome', mono: true, detail: 'succeeded', value: '1.2 s', quiet: true },
+          { name: 'manager-approval', mono: true, detail: 'needs approval', value: '2 h so far' }
+        ]}
+      />
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.approval__state {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem;
+}
+
+.approval__sentence {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--ig-text);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.approval__sentence code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ig-text);
+  font-family: var(--brand-font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* A run that waits for a person is amber, as the Console draws it. */
+.approval__dot {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  margin-block-start: 0.375rem;
+  border-radius: 50%;
+  background: var(--ig-amber);
+}
+
+.approval__buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.approval__next {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-inline-start: 1rem;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.approval__steps {
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.approval__title {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.25rem;
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+@container ig (max-width: 34rem) {
+  .approval__state {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .approval__buttons {
+    grid-row: 2;
+  }
+
+  /* On a phone the Console puts the buttons under the sentence, before the line about who may answer. */
+  .approval__next {
+    grid-row: 3;
+    padding-inline-start: 0;
+  }
+}
+</style>

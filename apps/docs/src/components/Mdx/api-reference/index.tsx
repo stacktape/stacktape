@@ -1,409 +1,285 @@
 /**
- * `<ApiReference />` — recursive tree nav (dominant) + focused leaf detail (sidebar).
- *
- * Layout: dual-pane. The nav IS the schema view — every property and its inline type live in
- * the tree, so the right pane no longer renders a `<CodeBlockNew />` of the containing type
- * (that just duplicated information already visible in the nav). Instead the right pane is a
- * compact detail card for whichever leaf the user clicked: name, required indicator, type,
- * default, then the full description (short + long markdown).
- *
- * Right-pane focus rules:
- *   - No selection (initial)        → friendly hint pointing the user at the tree
- *   - Selection on a primitive leaf → that leaf's detail card
- *
- * Branches and union/reference properties never become the "selection" because the tree only
- * selects leaves. They expand in place. The breadcrumb at the top of the detail pane lets the
- * user jump back up the path quickly.
+ * `<ApiReference />`: every property of a config type. The tree on the left is the whole schema, opened in place; the
+ * right side says what the chosen property does. A short type with nothing to open is a plain list instead.
  */
 import clsx from 'clsx';
-import { useState, type ReactNode } from 'react';
+import { kebabCase } from 'change-case';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, Search } from 'react-feather';
 import type { ApiProperty } from '@/utils/api-reference-dto';
-import {
-  PropertyDescription,
-  TypeView,
-  UnknownDefinition,
-  VariantShell,
-  VariantShellHeader,
-  getDefinition,
-  getPropertyChildren,
-  isDiscriminatedUnion,
-  narrowScrollbar,
-  tokens,
-  unwrapToUnion,
-  type SharedRenderProps
-} from './shared';
 import { sanitizeHtml, stripHtml } from '@/utils/api-reference-text';
 import {
-  TreeNav,
+  counted,
+  getDefinition,
+  getPropertyChildren,
+  hasValues,
+  isDiscriminatedUnion,
+  PropertyDescription,
+  PropertyEntry,
+  ReferencePanel,
+  Required,
+  sortRequiredFirst,
+  TypeInFull,
+  TypeInRow,
+  TypeValues,
+  unwrapToUnion
+} from './shared';
+import {
+  BranchName,
   pathKey,
   resolveSelection,
+  TreeNav,
   useAutoOpenAncestors,
   type ResolvedNode,
   type SelectionPath
 } from './tree-nav';
 
-/* --------------------------------------------------------------------------------------------
- * Breadcrumb — surfaces the current path back through the tree without the user
- * having to scroll the nav. Each crumb is clickable.
- * -------------------------------------------------------------------------------------------- */
+/** Up to here a type without anything to open is written out whole. */
+const LIST_MAX = 6;
 
-function Breadcrumb({
-  rootName,
-  resolved,
-  onNavigate
-}: {
-  rootName: string;
-  resolved: ResolvedNode | null;
-  onNavigate: (path: SelectionPath) => void;
-}) {
-  if (!resolved) return null;
+function Crumbs({ resolved, onNavigate }: { resolved: ResolvedNode; onNavigate: (path: SelectionPath) => void }) {
+  const parents = resolved.breadcrumb.slice(0, -1);
+  if (!parents.length) return null;
   return (
-    <div className="font-sans flex flex-wrap items-center gap-[5px] mb-[14px] text-[11.5px]">
-      <button type="button" onClick={() => onNavigate([])} className={crumbClass(false)}>
-        {rootName}
-      </button>
-      {resolved.breadcrumb.map((crumb, idx) => {
-        const isLast = idx === resolved.breadcrumb.length - 1;
-        return (
-          <span key={pathKey(crumb.path)} className="inline-flex items-center gap-[5px]">
-            <span style={{ color: tokens.fadedText }}>›</span>
-            <button type="button" onClick={() => onNavigate(crumb.path)} className={crumbClass(isLast)}>
-              {crumb.kind === 'property' ? crumb.name : crumb.isDiscriminated ? `"${crumb.label}"` : crumb.label}
-            </button>
-          </span>
-        );
-      })}
-    </div>
+    <nav className="api-ref__crumbs" aria-label="Where the property stands">
+      {parents.map((crumb) => (
+        <span key={pathKey(crumb.path)}>
+          <button type="button" onClick={() => onNavigate(crumb.path)}>
+            {crumb.kind === 'property' ? crumb.name : crumb.label}
+          </button>{' '}
+          /
+        </span>
+      ))}
+    </nav>
   );
 }
 
-const crumbClass = (isLast: boolean) =>
-  clsx(
-    'bg-transparent border-none font-mono text-[11.5px] cursor-pointer p-0 hover:text-[rgb(54_190_190)]',
-    // Base color is a class (not inline style) so the :hover utility above can win.
-    isLast ? 'font-semibold text-fc-primary' : 'font-medium text-[rgba(255,255,255,0.62)]'
-  );
-
-/* --------------------------------------------------------------------------------------------
- * Nested items — shown when the focused node has children (referenced type's properties,
- * union branches, or a branch's own properties). Each row is clickable and navigates the tree
- * to the corresponding nested node, so users can drill in without scrubbing the left rail.
- * -------------------------------------------------------------------------------------------- */
-
-function NestedPropertyRow({ property, onClick }: { property: ApiProperty; onClick: () => void }) {
-  const description = stripHtml(property.shortDescription);
+function Facts({ property }: { property: ApiProperty }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="font-sans block w-full text-left bg-transparent border-none rounded-[6px] px-[10px] py-2 cursor-pointer transition-[background] duration-[140ms] ease-[ease] hover:bg-[rgba(255,255,255,0.04)]"
-      style={{ color: tokens.text }}
-    >
-      <div className="flex flex-wrap items-baseline min-w-0">
-        <code className="font-mono text-[13px] font-medium flex-shrink-0" style={{ color: tokens.syntax.property }}>
-          {property.name}
-        </code>
-        <span className="font-mono flex-shrink-0 mr-2" style={{ color: tokens.syntax.punct }}>
-          :
-        </span>
-        {property.required && (
-          <span className="text-[10.5px] font-semibold flex-shrink-0 mr-2" style={{ color: tokens.required }}>
-            req
-          </span>
-        )}
-        <span className="min-w-0 text-[12.5px]">
-          <TypeView typeInfo={property.typeInfo} />
-        </span>
+    <dl className="api-ref__facts">
+      <div>
+        <dt>Type</dt>
+        <dd>
+          <TypeInFull typeInfo={property.typeInfo} />
+        </dd>
       </div>
-      {description && (
-        <div className="mt-1 text-[12.5px] leading-[1.55]" style={{ color: tokens.mutedText }}>
-          {description}
+      {hasValues(property) && (
+        <div>
+          <dt>Values</dt>
+          <dd>
+            <TypeValues property={property} />
+          </dd>
         </div>
       )}
-    </button>
+      {property.defaultValue !== undefined && (
+        <div>
+          <dt>Default</dt>
+          <dd>
+            <code className="api-ref__type font-mono">{property.defaultValue}</code>
+          </dd>
+        </div>
+      )}
+    </dl>
   );
 }
 
-function NestedBranchRow({
-  branch,
-  isDiscriminated,
+function Item({
+  name,
+  meta,
+  description,
   onClick
 }: {
-  branch: import('@/utils/api-reference-dto').ApiUnionBranch;
-  isDiscriminated: boolean;
+  name: ReactNode;
+  meta: ReactNode;
+  description?: string;
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="font-sans block w-full text-left bg-transparent border-none rounded-[6px] px-[10px] py-2 cursor-pointer transition-[background] duration-[140ms] ease-[ease] hover:bg-[rgba(255,255,255,0.04)]"
-      style={{ color: tokens.text }}
-    >
-      <div className="flex flex-wrap items-baseline gap-2 min-w-0">
-        {isDiscriminated ? (
-          <span className="inline-flex items-baseline gap-[6px]">
-            <code className="font-mono text-[12.5px]" style={{ color: tokens.syntax.property }}>
-              type
-            </code>
-            <code className="font-mono text-[13px] font-semibold" style={{ color: tokens.syntax.string }}>
-              &quot;{branch.label}&quot;
-            </code>
-          </span>
-        ) : (
-          <code className="font-mono text-[13px] font-semibold" style={{ color: tokens.syntax.type }}>
-            {branch.typeName ?? branch.label}
-          </code>
-        )}
-        <span className="text-[11.5px] flex-shrink-0" style={{ color: tokens.dimText }}>
-          {branch.properties.length} prop{branch.properties.length === 1 ? '' : 's'}
-        </span>
-      </div>
-      {branch.shortDescription && (
-        <div
-          className="mt-1 text-[12.5px] leading-[1.55]"
-          style={{ color: tokens.mutedText }}
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(branch.shortDescription) }}
-        />
-      )}
+    <button type="button" className="api-ref__item" onClick={onClick}>
+      <span className="api-ref__item-name">
+        {name}
+        <span>{meta}</span>
+      </span>
+      <span>{stripHtml(description)}</span>
+      <ChevronRight size={14} />
     </button>
   );
 }
 
-function NestedSection({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="mt-[18px]">
-      <div className="font-sans text-[11.5px] mb-1 pl-[10px]" style={{ color: tokens.dimText }}>
-        {label}
+/** What stands inside the chosen property: its type's properties, or the types to choose from. */
+function Inside({ resolved, onNavigate }: { resolved: ResolvedNode; onNavigate: (path: SelectionPath) => void }) {
+  const { path } = resolved.breadcrumb[resolved.breadcrumb.length - 1];
+  const union = resolved.kind === 'property' ? unwrapToUnion(resolved.property.typeInfo) : null;
+  if (union) {
+    const isDiscriminated = union.discriminator !== null;
+    return (
+      <div className="api-ref__inside">
+        <h4>{isDiscriminated ? 'Types to choose from' : 'One of'}</h4>
+        <div>
+          {union.branches.map((branch) => (
+            <Item
+              key={branch.label}
+              name={<BranchName branch={branch} isDiscriminated={isDiscriminated} />}
+              meta={branch.properties.length > 0 && counted(branch.properties.length, 'property')}
+              description={branch.shortDescription}
+              onClick={() => onNavigate([...path, { kind: 'branch', label: branch.label }])}
+            />
+          ))}
+        </div>
       </div>
-      <div className="flex flex-col gap-[2px]">{children}</div>
+    );
+  }
+  const children = resolved.kind === 'branch' ? null : getPropertyChildren(resolved.property.typeInfo);
+  const properties =
+    resolved.kind === 'branch'
+      ? resolved.branch.properties
+      : children?.kind === 'type-properties'
+        ? children.properties
+        : [];
+  if (!properties.length) return null;
+  return (
+    <div className="api-ref__inside">
+      <h4>Properties</h4>
+      <div>
+        {sortRequiredFirst(properties).map((property) => (
+          <Item
+            key={property.name}
+            name={<code className="font-mono">{property.name}</code>}
+            meta={property.required ? <Required /> : <TypeInRow typeInfo={property.typeInfo} />}
+            description={property.shortDescription}
+            onClick={() => onNavigate([...path, { kind: 'property', name: property.name }])}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
-function NestedItems({ resolved, onNavigate }: { resolved: ResolvedNode; onNavigate: (path: SelectionPath) => void }) {
-  const lastPath = resolved.breadcrumb[resolved.breadcrumb.length - 1].path;
-
-  const propertyList = (label: string, properties: ApiProperty[]) => (
-    <NestedSection label={label}>
-      {properties.map((sub) => (
-        <NestedPropertyRow
-          key={sub.name}
-          property={sub}
-          onClick={() => onNavigate([...lastPath, { kind: 'property', name: sub.name }])}
-        />
-      ))}
-    </NestedSection>
-  );
-
-  if (resolved.kind === 'branch') {
-    if (resolved.branch.properties.length === 0) return null;
-    return propertyList('properties', resolved.branch.properties);
-  }
-
-  // resolved.kind === 'property'
-  const union = unwrapToUnion(resolved.property.typeInfo);
-  if (union) {
-    const isDisc = isDiscriminatedUnion(resolved.property.typeInfo);
-    return (
-      <NestedSection label={isDisc ? 'pick a type' : 'pick an option'}>
-        {union.branches.map((branch) => (
-          <NestedBranchRow
-            key={branch.label}
-            branch={branch}
-            isDiscriminated={isDisc}
-            onClick={() => onNavigate([...lastPath, { kind: 'branch', label: branch.label }])}
+function Detail({ resolved, onNavigate }: { resolved: ResolvedNode; onNavigate: (path: SelectionPath) => void }) {
+  const { property } = resolved;
+  return (
+    <>
+      <Crumbs resolved={resolved} onNavigate={onNavigate} />
+      <div className="api-ref__title">
+        {resolved.kind === 'branch' ? (
+          <BranchName branch={resolved.branch} isDiscriminated={isDiscriminatedUnion(property.typeInfo)} />
+        ) : (
+          <>
+            <code className="font-mono">{property.name}</code>
+            {property.required && <Required />}
+          </>
+        )}
+      </div>
+      {resolved.kind === 'branch' ? (
+        resolved.branch.shortDescription && (
+          <div
+            className="api-ref__text"
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(resolved.branch.shortDescription) }}
           />
-        ))}
-      </NestedSection>
+        )
+      ) : (
+        <>
+          <Facts property={property} />
+          <PropertyDescription property={property} />
+        </>
+      )}
+      <Inside resolved={resolved} onNavigate={onNavigate} />
+    </>
+  );
+}
+
+export function ApiReference({ definitionName }: { definitionName: string }) {
+  const definition = getDefinition(definitionName);
+  // Opens on the first property of the tree, so the right side is never an empty box.
+  const [selectionPath, setSelectionPath] = useState<SelectionPath>(() => {
+    const first = definition && sortRequiredFirst(definition.properties)[0];
+    return first ? [{ kind: 'property', name: first.name }] : [];
+  });
+  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
+  const [searchQuery, setSearchQuery] = useState('');
+  const tree = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+
+  useAutoOpenAncestors(selectionPath, setOpenKeys);
+  // Another property starts at its own top, and its row is in sight when it was chosen on the right.
+  useEffect(() => {
+    detail.current?.scrollTo({ top: 0 });
+    const frame = requestAnimationFrame(() => {
+      const row = tree.current?.querySelector('.is-active');
+      if (!tree.current || !row) return;
+      const list = tree.current.getBoundingClientRect();
+      const { top, bottom } = row.getBoundingClientRect();
+      if (top < list.top || bottom > list.bottom) tree.current.scrollBy({ top: top - list.top - list.height / 3 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectionPath]);
+
+  if (!definition)
+    throw new Error(`API reference definition "${definitionName}" was not found. Regenerate CLI artifacts.`);
+
+  const { properties } = definition;
+  const id = `api-ref_${kebabCase(definitionName)}`;
+  const count = counted(properties.length, 'property');
+
+  if (properties.length <= LIST_MAX && properties.every(({ typeInfo }) => !getPropertyChildren(typeInfo))) {
+    return (
+      <ReferencePanel id={id} name={definitionName} count={count}>
+        <div className="api-ref__list">
+          {sortRequiredFirst(properties).map((property) => (
+            <PropertyEntry key={property.name} property={property} />
+          ))}
+        </div>
+      </ReferencePanel>
     );
   }
 
-  const childInfo = getPropertyChildren(resolved.property.typeInfo);
-  if (childInfo?.kind === 'type-properties') {
-    return propertyList(`properties of ${childInfo.typeName}`, childInfo.properties);
-  }
-
-  return null;
-}
-
-/* --------------------------------------------------------------------------------------------
- * Leaf detail — the focused view for any property selection. Shows name, type, default,
- * description, and (when the property has children) a clickable list of nested items.
- * -------------------------------------------------------------------------------------------- */
-
-function LeafDetail({ property }: { property: ApiProperty }) {
+  const resolved = resolveSelection(properties, definitionName, selectionPath);
   return (
-    <div className="font-sans text-[13px] leading-[1.65]">
-      {/* Header row: property name + required marker (only when required — never show "optional"). */}
-      <div className="flex flex-wrap items-baseline gap-2">
-        <code className="font-mono text-[17px] font-semibold leading-[1.3] break-words" style={{ color: tokens.text }}>
-          {property.name}
-        </code>
-        {property.required && (
-          <span className="text-[10.5px] font-semibold" style={{ color: tokens.required }}>
-            req
-          </span>
-        )}
-      </div>
-
-      {/* Type + default — plain inline labels, no surrounding box. */}
-      <div className="mt-[10px] flex flex-col gap-1 text-[13px]" style={{ color: tokens.text }}>
-        <div className="flex flex-wrap items-baseline gap-2">
-          <span className="flex-shrink-0" style={{ color: tokens.dimText }}>
-            type
-          </span>
-          <span className="min-w-0 leading-[1.6]">
-            <TypeView typeInfo={property.typeInfo} mode="pretty" />
-          </span>
-        </div>
-        {property.defaultValue !== undefined && (
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="flex-shrink-0" style={{ color: tokens.dimText }}>
-              default
-            </span>
-            <code className="font-mono" style={{ color: tokens.syntax.string }}>
-              {property.defaultValue}
-            </code>
-          </div>
-        )}
-      </div>
-
-      {/* Description — short + long, full markdown rendering. Same body size as the rest. */}
-      {(stripHtml(property.shortDescription) || property.longDescription) && (
-        <div className="mt-[14px]">
-          <PropertyDescription property={property} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * Branch detail — shown when the selection ends on a discriminated/non-discriminated branch.
- * Mirrors `LeafDetail`'s shape so the right pane stays visually consistent.
- */
-function BranchDetail({
-  property,
-  branch,
-  isDiscriminated
-}: {
-  property: ApiProperty;
-  branch: import('@/utils/api-reference-dto').ApiUnionBranch;
-  isDiscriminated: boolean;
-}) {
-  const branchTypeName = branch.typeName ?? branch.label;
-  return (
-    <div className="font-sans text-[13px] leading-[1.65]">
-      <div className="flex flex-wrap items-baseline gap-[10px]">
-        <code
-          className="font-mono text-[17px] font-semibold leading-[1.3] break-words"
-          style={{ color: tokens.syntax.type }}
-        >
-          {branchTypeName}
-        </code>
-        {isDiscriminated && (
-          <span className="inline-flex items-baseline gap-[6px]">
-            <code className="font-mono text-[12.5px]" style={{ color: tokens.syntax.property }}>
-              {property.name}.type
-            </code>
-            <code className="font-mono text-[12.5px] font-semibold" style={{ color: tokens.syntax.string }}>
-              &quot;{branch.label}&quot;
-            </code>
-          </span>
-        )}
-      </div>
-
-      {branch.shortDescription && (
-        <div
-          className="mt-3 text-[13px] leading-[1.65]"
-          style={{ color: tokens.text }}
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(branch.shortDescription) }}
-        />
-      )}
-    </div>
-  );
-}
-
-function EmptyHint() {
-  return (
-    <div className="font-sans text-[13px] leading-[1.6] px-1 py-5" style={{ color: tokens.dimText }}>
-      Click a property in the tree to see its description, default value, and full type.
-    </div>
-  );
-}
-
-/* --------------------------------------------------------------------------------------------
- * Main component.
- * -------------------------------------------------------------------------------------------- */
-
-export function ApiReference({ definitionName }: SharedRenderProps) {
-  const definition = getDefinition(definitionName);
-  const [selectionPath, setSelectionPath] = useState<SelectionPath>([]);
-  const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
-  const [searchQuery, setSearchQuery] = useState('');
-
-  useAutoOpenAncestors(selectionPath, setOpenKeys);
-
-  if (!definition) return <UnknownDefinition name={definitionName} />;
-
-  const resolved = resolveSelection(definition.properties, definition.definitionName, selectionPath);
-
-  return (
-    <VariantShell definitionName={definition.definitionName}>
-      <VariantShellHeader
-        definitionName={definition.definitionName}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-      />
-      <div
-        // Nav 55% / property info 45%. Nav shows the schema inline + needs the room.
-        className="grid [grid-template-columns:11fr_9fr] min-h-[600px] max-[795px]:[grid-template-columns:1fr] max-[795px]:min-h-0"
-      >
-        <div
-          className={clsx(
-            'border-r border-solid max-h-[720px] overflow-y-auto',
-            'max-[795px]:border-r-0 max-[795px]:border-b max-[795px]:max-h-[380px]',
-            narrowScrollbar
-          )}
-          style={{ borderColor: tokens.subtleBorder, background: tokens.surfaceSunken }}
-        >
-          <TreeNav
-            properties={definition.properties}
-            selectionPath={selectionPath}
-            openKeys={openKeys}
-            searchQuery={searchQuery}
-            onToggleOpen={(key) =>
-              setOpenKeys((prev) => {
-                const next = new Set(prev);
-                if (next.has(key)) next.delete(key);
-                else next.add(key);
-                return next;
-              })
-            }
-            onSelect={setSelectionPath}
+    <ReferencePanel
+      id={id}
+      name={definitionName}
+      count={count}
+      action={
+        <label className="api-ref__search">
+          <Search size={14} />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Find a property"
+            aria-label="Find a property"
           />
+        </label>
+      }
+    >
+      <div
+        className={clsx(
+          'api-ref__body',
+          properties.length > 12 ? 'api-ref__body--large' : properties.length > 5 && 'api-ref__body--medium'
+        )}
+      >
+        <div className="api-ref__tree">
+          <div ref={tree} className="api-ref__scroll">
+            <TreeNav
+              properties={properties}
+              selectionPath={selectionPath}
+              openKeys={openKeys}
+              searchQuery={searchQuery}
+              onSelect={setSelectionPath}
+              onToggleOpen={(key) =>
+                setOpenKeys((open) => {
+                  const next = new Set(open);
+                  if (!next.delete(key)) next.add(key);
+                  return next;
+                })
+              }
+            />
+          </div>
         </div>
-        <div className={clsx('px-[22px] py-5 max-h-[720px] overflow-y-auto', narrowScrollbar)}>
-          <Breadcrumb rootName={definition.definitionName} resolved={resolved} onNavigate={setSelectionPath} />
-          {!resolved ? (
-            <EmptyHint />
-          ) : (
-            <>
-              {resolved.kind === 'branch' ? (
-                <BranchDetail
-                  property={resolved.property}
-                  branch={resolved.branch}
-                  isDiscriminated={resolved.isDiscriminated}
-                />
-              ) : (
-                <LeafDetail property={resolved.property} />
-              )}
-              <NestedItems resolved={resolved} onNavigate={setSelectionPath} />
-            </>
-          )}
+        <div ref={detail} className="api-ref__detail api-ref__scroll">
+          {resolved && <Detail resolved={resolved} onNavigate={setSelectionPath} />}
         </div>
       </div>
-    </VariantShell>
+    </ReferencePanel>
   );
 }

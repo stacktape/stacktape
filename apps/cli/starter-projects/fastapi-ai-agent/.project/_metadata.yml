@@ -1,0 +1,9 @@
+name: FastAPI AI Agent
+tags:
+  - Python
+  - AI
+  - FastAPI
+  - Pydantic AI
+  - DynamoDB
+icon: python.svg
+priority: 0

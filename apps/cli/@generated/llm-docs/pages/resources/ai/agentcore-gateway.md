@@ -1,26 +1,21 @@
 # AgentCore Gateway
 
-A Stacktape AgentCore Gateway is a managed MCP tool gateway on AWS Bedrock AgentCore. It defines Lambda-backed tools behind a single endpoint, each referencing a Lambda function using either `function` (Stacktape resource name) or `lambdaArn` (full ARN). An [AgentCore runtime](/resources/ai/agentcore-runtime) can reference the gateway via its `useGateway` property. Every gateway chooses its authentication: a JWT authorizer, or explicitly none.
+AgentCore Gateway provisions a managed MCP tool gateway (`AWS::BedrockAgentCore::Gateway`) on AWS Bedrock AgentCore. Each tool maps JSON input/output schemas to a [Lambda function](/resources/compute/lambda-function) (`function` or `lambdaArn`), and Stacktape grants the gateway `lambda:InvokeFunction` automatically. Attach it to an [AgentCore runtime](/resources/ai/agentcore-runtime) with `useGateway` to inject `STP_AGENTCORE_GATEWAY_URL`.
+
+Every gateway requires an `authorizer`. Choose `AgentCoreGatewayJwtAuthorizer` for JWT authentication or `AgentCoreGatewayNoAuthorizer` for unauthenticated access.
+
+
+> Picture: An AgentCore runtime and any other MCP client call the gateway toolGateway over MCP. With a JWT authorizer the gateway checks the caller's token against your identity provider. It then invokes the Lambda function of the tool: orderFn for orders, inventoryFn for inventory.
+
 
 ## When to use
 
-Use an AgentCore Gateway when your AI agent needs to call external tools — database lookups, API calls, internal business logic — through a centralized, schema-defined interface. The gateway acts as a tool registry: each tool declares its input/output schema and maps to a [Lambda function](/resources/compute/lambda-function) that handles the execution.
-
-Common scenarios:
-
-- **Multi-tool agents** that need a single, discoverable endpoint for all their tools instead of hard-coding Lambda ARNs.
-- **Secure tool access** where you need JWT-based authorization so only authenticated agents or users can invoke tools.
-- **Team-maintained toolkits** where tools are defined centrally and shared across multiple agent runtimes.
-
-## When NOT to use
-
-- **Direct Lambda invocation** — If your agent only calls one or two Lambda functions and doesn't need schema-based tool discovery, invoke them directly from your runtime code using the standard Stacktape [resource access model](/configuration/connecting-resources). The gateway adds a layer of indirection that's only worth it when you have multiple tools or need the MCP discovery protocol.
-- **Non-Lambda backends** — Gateway tools must be backed by Lambda functions. If your tool logic runs in a container service or external API, you'll need a Lambda wrapper or a different approach.
-- **General-purpose API gateway** — For HTTP APIs serving web or mobile clients, use an [HTTP API Gateway](/resources/networking/http-api-gateway) or [Application Load Balancer](/resources/networking/application-load-balancer) instead.
+- **Use AgentCore Gateway** to expose multiple Lambda-backed tools through one discoverable MCP endpoint, enforce OIDC JWT auth before tool execution, or share a toolkit across multiple agent runtimes.
+- **Skip it** for one or two direct Lambda calls in the same stack (use [`connectTo`](/configuration/connecting-resources)), non-Lambda backends (wrap them in a Lambda first), or regular web/mobile APIs (use [HTTP API Gateway](/resources/networking/http-api-gateway) or [ALB](/resources/networking/application-load-balancer)).
 
 ## Basic example
 
-This example creates a gateway with one tool that looks up customer orders. The tool is backed by a Lambda function defined in the same stack.
+This example uses `new AgentCoreGatewayNoAuthorizer()`, which lets anyone who reaches the URL invoke `orderLookupFn`. Use test data or add [JWT authorization](#jwt-authorization) before connecting real data:
 
 
 Example (TypeScript):
@@ -30,8 +25,10 @@ import {
   defineConfig,
   AgentCoreGateway,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const orderLookupFn = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -42,13 +39,13 @@ export default defineConfig(() => {
   });
 
   const toolGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Tool gateway for customer support agent',
     tools: [
       {
         name: 'orderLookup',
         description: 'Look up customer orders by ID',
-        function: 'orderLookupFn',
+        function: orderLookupFn,
         toolSchema: [
           {
             name: 'lookupOrder',
@@ -67,19 +64,22 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderLookupFn, toolGateway }
+    resources: {
+      orderLookupFn,
+      toolGateway
+    }
   };
 });
 ```
 
 
-The `function` property references the Lambda function by its Stacktape resource name (the key used in the `resources` object).
+Pass the Lambda function as `function`. Stacktape grants the gateway `lambda:InvokeFunction` automatically.
 
 ## Examples
 
 ### Multi-tool gateway with JWT authorization
 
-A realistic e-commerce agent gateway with two tools — order management and inventory checks — protected by a JWT authorizer. Each tool references a separate Lambda function.
+Two Lambda-backed tools behind a JWT authorizer (one tool entry can declare multiple operations in `toolSchema`, as `orders` does for `getOrder` and `cancelOrder`):
 
 
 Example (TypeScript):
@@ -89,8 +89,10 @@ import {
   defineConfig,
   AgentCoreGateway,
   LambdaFunction,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  AgentCoreGatewayJwtAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const orderFn = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({ entryfilePath: './src/orders.ts' }),
@@ -106,19 +108,16 @@ export default defineConfig(() => {
 
   const toolGateway = new AgentCoreGateway({
     description: 'E-commerce agent tools',
-    authorizer: {
-      type: 'jwt',
-      properties: {
-        discoveryUrl:
-          'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
-        allowedAudience: ['my-app-client-id']
-      }
-    },
+    authorizer: new AgentCoreGatewayJwtAuthorizer({
+      discoveryUrl:
+        'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
+      allowedAudience: ['my-app-client-id']
+    }),
     tools: [
       {
         name: 'orders',
         description: 'Order management operations',
-        function: 'orderFn',
+        function: orderFn,
         toolSchema: [
           {
             name: 'getOrder',
@@ -132,9 +131,13 @@ export default defineConfig(() => {
             },
             outputSchema: {
               type: 'object',
+              description: 'Order details for the requested ID',
               properties: {
-                status: { type: 'string' },
-                items: { type: 'array', items: { type: 'object' } }
+                status: { type: 'string', description: 'Current order status' },
+                items: {
+                  type: 'array',
+                  items: { type: 'object', description: 'A line item in the order' }
+                }
               }
             }
           },
@@ -144,8 +147,8 @@ export default defineConfig(() => {
             inputSchema: {
               type: 'object',
               properties: {
-                orderId: { type: 'string' },
-                reason: { type: 'string' }
+                orderId: { type: 'string', description: 'ID of the order to cancel' },
+                reason: { type: 'string', description: 'Reason for cancellation' }
               },
               required: ['orderId']
             }
@@ -155,14 +158,14 @@ export default defineConfig(() => {
       {
         name: 'inventory',
         description: 'Check product stock levels',
-        function: 'inventoryFn',
+        function: inventoryFn,
         toolSchema: [
           {
             name: 'checkStock',
             inputSchema: {
               type: 'object',
               properties: {
-                productId: { type: 'string' }
+                productId: { type: 'string', description: 'ID of the product to check' }
               },
               required: ['productId']
             }
@@ -173,17 +176,19 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { orderFn, inventoryFn, toolGateway }
+    resources: {
+      orderFn,
+      inventoryFn,
+      toolGateway
+    }
   };
 });
 ```
 
 
-A single tool can expose multiple operations via its `toolSchema` — for example, the `orders` tool above exposes both `getOrder` and `cancelOrder`, both backed by the same Lambda function.
-
 ### Full stack: gateway with AgentCore runtime
 
-A complete customer support agent setup with a gateway, backing Lambda functions, and an AgentCore runtime that references the gateway. `AgentCoreRuntimeProps` exposes a `useGateway?: string` property that accepts a gateway resource name. The gateway exposes `url` as a referenceable parameter — use `$ResourceParam('supportGateway', 'url')` in an `environment` entry to pass the endpoint to your runtime code.
+Two tool Lambdas, a gateway, and an [AgentCore runtime](/resources/ai/agentcore-runtime) attached via `useGateway` (which injects `STP_AGENTCORE_GATEWAY_URL`, alongside an optional custom `GATEWAY_URL` via `supportGateway.url`):
 
 
 Example (TypeScript):
@@ -195,8 +200,10 @@ import {
   AgentCoreRuntime,
   LambdaFunction,
   JsBundleLambdaPackaging,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const getCustomerProfile = new LambdaFunction({
     packaging: new JsBundleLambdaPackaging({
@@ -215,14 +222,14 @@ export default defineConfig(() => {
   });
 
   const supportGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Governed tool gateway for customer support operations',
     instructions: 'Use these tools only for customer support lookup and ticket workflows.',
     tools: [
       {
         name: 'customerProfile',
         description: "Looks up a customer's support tier and account status",
-        function: 'getCustomerProfile',
+        function: getCustomerProfile,
         toolSchema: [
           {
             name: 'get_customer_profile',
@@ -240,7 +247,7 @@ export default defineConfig(() => {
       {
         name: 'supportTicket',
         description: 'Creates a support ticket for follow-up',
-        function: 'createSupportTicket',
+        function: createSupportTicket,
         toolSchema: [
           {
             name: 'create_support_ticket',
@@ -248,9 +255,9 @@ export default defineConfig(() => {
             inputSchema: {
               type: 'object',
               properties: {
-                customerId: { type: 'string' },
-                priority: { type: 'string' },
-                summary: { type: 'string' }
+                customerId: { type: 'string', description: 'Customer account identifier' },
+                priority: { type: 'string', description: 'Urgency of the support request' },
+                summary: { type: 'string', description: 'Brief description of the issue' }
               },
               required: ['customerId', 'priority', 'summary']
             }
@@ -263,90 +270,81 @@ export default defineConfig(() => {
   const supportAgent = new AgentCoreRuntime({
     description: 'Customer support agent with governed business tools',
     packaging: new DockerfilePackaging({ buildContextPath: './agent' }),
-    useGateway: 'supportGateway',
+    useGateway: supportGateway,
     environment: {
       AI_MODEL: 'eu.amazon.nova-micro-v1:0',
       AGENT_NAME: 'customer-support',
-      GATEWAY_URL: "$ResourceParam('supportGateway', 'url')"
+      GATEWAY_URL: supportGateway.url
     }
   });
 
   return {
-    resources: { getCustomerProfile, createSupportTicket, supportGateway, supportAgent }
+    resources: {
+      getCustomerProfile,
+      createSupportTicket,
+      supportGateway,
+      supportAgent
+    }
   };
 });
 ```
 
 
-Inside the runtime container, read the `GATEWAY_URL` environment variable configured above to get the gateway endpoint. The `$ResourceParam('supportGateway', 'url')` directive resolves to the gateway's URL at deploy time.
-
 ## Tools
 
-Each tool in the gateway maps to a Lambda function and declares one or more operations via `toolSchema`. Each `AgentCoreGatewayTool` defines a `name`, optional `description`, a Lambda reference through `function` or `lambdaArn`, and a required `toolSchema` array describing available operations. A tool can reference a Lambda by Stacktape resource name with `function`, or by ARN with `lambdaArn`. The source exposes both as optional fields — use one clear target per tool.
+Each entry in `tools` creates an `AWS::BedrockAgentCore::GatewayTarget` targeting a Lambda function:
 
-### Referencing Lambda functions
-
-There are two ways to point a tool at its backing Lambda — provide exactly one per tool:
-
-- **`function`** — Reference a Lambda function defined in the same Stacktape stack by its resource name (the key in the `resources` object).
-- **`lambdaArn`** — Provide the full ARN of any Lambda function. Use this for Lambda functions in other stacks or AWS accounts.
+- **`function`:** a [Lambda function](/resources/compute/lambda-function) in the same stack.
+- **`lambdaArn`:** full ARN of a Lambda in another stack or account (cross-account Lambdas also need a resource-based policy allowing this gateway's role).
 
 ### Tool schema
 
-Every tool has a `toolSchema` array. Each entry describes an operation:
-
 | Property | Required | Description |
 |---|---|---|
-| `name` | Yes | Operation name (e.g. `lookupOrder`, `createTicket`) |
-| `description` | No | Human-readable description of what the operation does |
-| `inputSchema` | Yes | JSON Schema object describing the expected input |
-| `outputSchema` | No | JSON Schema object describing the response shape |
+| `name` | Yes | Operation name (`lookupOrder`, `createTicket`) |
+| `description` | No | Shown to the agent (defaults to `name`) |
+| `inputSchema` | Yes | JSON Schema object for expected input |
+| `outputSchema` | No | JSON Schema object for response shape |
 
-Stacktape types `inputSchema` and `outputSchema` as `any`, so the config layer does not constrain the schema object. Validate the final schema shape against AWS Bedrock AgentCore requirements. In practice, keeping schemas simple (`type`, `properties`, `required`, `items`, `description`) ensures broad compatibility.
+Only five JSON Schema keys pass through to CloudFormation: `type`, `properties`, `required`, `items`, and `description`. Other keywords (such as `enum` or `minimum`) are stripped during synthesis.
 
 ## JWT authorization
 
-The gateway accepts a JWT authorizer configuration with an OIDC discovery URL and optional audience, client, and scope allow-lists. OIDC discovery URLs are the expected shape — verify provider-specific compatibility with AWS Bedrock AgentCore.
-
-The `authorizer` property is required, because a gateway exposes every tool it lists. Use `type: 'jwt'` to accept only callers with a valid token. Use `type: 'none'` only for a gateway whose tools are safe for anyone who can reach its endpoint; the other examples on this page use it to stay short.
+`authorizer` is required because a gateway exposes every configured tool to callers. Use `AgentCoreGatewayJwtAuthorizer` for authenticated access. Only use `AgentCoreGatewayNoAuthorizer` when every tool is safe to expose publicly.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, AgentCoreGateway } from 'stacktape';
+import { defineConfig, AgentCoreGateway, AgentCoreGatewayJwtAuthorizer } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
     description: 'Secured tool gateway',
-    authorizer: {
-      type: 'jwt',
-      properties: {
-        discoveryUrl:
-          'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
-        allowedAudience: ['my-app-client-id'],
-        allowedClients: ['agent-client-id'],
-        allowedScopes: ['tools:read', 'tools:execute']
-      }
-    },
+    authorizer: new AgentCoreGatewayJwtAuthorizer({
+      discoveryUrl:
+        'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_ABC123/.well-known/openid-configuration',
+      allowedAudience: ['my-app-client-id'],
+      allowedClients: ['agent-client-id'],
+      allowedScopes: ['tools:read', 'tools:execute']
+    }),
     tools: []
   });
 
   return {
-    resources: { toolGateway }
+    resources: {
+      toolGateway
+    }
   };
 });
 ```
 
 
-Under `properties`, the `discoveryUrl` is required — it must point to the `.well-known/openid-configuration` endpoint of your identity provider. `allowedAudience`, `allowedClients`, and `allowedScopes` configure optional allow-lists for the JWT authorizer.
-
-
-> **Tip:** If you're using a [Stacktape user auth pool](/resources/security/user-auth-pool) (Amazon Cognito), construct the discovery URL from your User Pool ID: `https://cognito-idp.{region}.amazonaws.com/{userPoolId}/.well-known/openid-configuration`.
-
+`discoveryUrl` points to your OIDC provider's `.well-known/openid-configuration` (for [User Auth Pool](/resources/security/user-auth-pool) / Cognito: `https://cognito-idp.{region}.amazonaws.com/{userPoolId}/.well-known/openid-configuration`). `allowedAudience`, `allowedClients`, and `allowedScopes` are optional allow-lists.
 
 ## Connecting to an AgentCore runtime
 
-The gateway is designed to be consumed by an [AgentCore runtime](/resources/ai/agentcore-runtime). `AgentCoreRuntimeProps` exposes a `useGateway?: string` property that accepts the gateway's resource name. The gateway exposes `url` as a referenceable parameter — use `$ResourceParam('toolGateway', 'url')` in an `environment` entry to pass the endpoint to your runtime container.
+Set `useGateway` on an [AgentCore runtime](/resources/ai/agentcore-runtime) to inject `STP_AGENTCORE_GATEWAY_URL` automatically (works regardless of the runtime's own `protocol`):
 
 
 Example (TypeScript):
@@ -356,11 +354,13 @@ import {
   defineConfig,
   AgentCoreGateway,
   AgentCoreRuntime,
-  DockerfilePackaging
+  DockerfilePackaging,
+  AgentCoreGatewayNoAuthorizer
 } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Agent tools',
     tools: []
   });
@@ -370,48 +370,50 @@ export default defineConfig(() => {
       buildContextPath: './agent'
     }),
     protocol: 'MCP',
-    useGateway: 'toolGateway',
-    environment: { GATEWAY_URL: "$ResourceParam('toolGateway', 'url')" }
+    useGateway: toolGateway,
+    environment: { GATEWAY_URL: toolGateway.url }
   });
 
   return {
-    resources: { toolGateway, agentRuntime }
+    resources: {
+      toolGateway,
+      agentRuntime
+    }
   };
 });
 ```
 
 
-Inside the runtime container, read the `GATEWAY_URL` environment variable configured above to get the gateway endpoint. The `$ResourceParam('toolGateway', 'url')` directive resolves to the gateway's URL at deploy time.
-
 ## MCP protocol configuration
 
-AgentCore Gateway exposes MCP-related configuration through three optional properties. Unlike [AgentCore runtime](/resources/ai/agentcore-runtime), the gateway does not expose a configurable `protocol` property.
+AgentCore Gateway always uses `ProtocolType: 'MCP'` and supports three optional fields:
 
-- **`instructions`** — Natural-language instructions describing the gateway's purpose and how agents should use its tools. Useful when you want to guide agent behavior — for example, telling the agent to prefer one tool over another for certain query types.
-- **`supportedVersions`** — List of MCP protocol version strings the gateway accepts.
-- **`searchType`** — Controls how the gateway matches tool search queries from agents.
-
-Most deployments can leave these unset. The `instructions` property is the most commonly used of the three — it provides context to the agent at discovery time without modifying tool schemas.
+- **`instructions`:** guidance shown to agents during tool discovery.
+- **`supportedVersions`:** allowed MCP protocol version strings.
+- **`searchType`:** set to `'SEMANTIC'` for semantic tool search.
 
 ## Debugging
 
-Set `exceptionLevel` to `'DEBUG'` to get detailed error information in gateway responses. This is useful during development. Consider disabling it for production stages if the additional error detail could expose internal implementation details.
+Set `exceptionLevel: 'DEBUG'` in development to return detailed gateway errors. Omit it in production so internal error details aren't exposed to callers.
 
 
 Example (TypeScript):
 
 ```typescript
-import { defineConfig, AgentCoreGateway } from 'stacktape';
+import { defineConfig, AgentCoreGateway, AgentCoreGatewayNoAuthorizer } from 'stacktape';
+
 export default defineConfig(() => {
   const toolGateway = new AgentCoreGateway({
-    authorizer: { type: 'none' },
+    authorizer: new AgentCoreGatewayNoAuthorizer(),
     description: 'Dev gateway with debug logging',
     exceptionLevel: 'DEBUG',
     tools: []
   });
 
   return {
-    resources: { toolGateway }
+    resources: {
+      toolGateway
+    }
   };
 });
 ```
@@ -419,7 +421,7 @@ export default defineConfig(() => {
 
 ## Overrides
 
-Like all Stacktape resources, the AgentCore Gateway supports [CloudFormation overrides](/configuration/overrides-and-escape-hatches) for advanced customization. Use [`stacktape status`](/cli/info-stack) to inspect stack details before writing overrides.
+Use [overrides](/configuration/overrides-and-escape-hatches) to modify the generated `AWS::BedrockAgentCore::Gateway`, its `GatewayTarget` resources, or its IAM role. Inspect logical IDs with [`stacktape synth`](/cli/synth).
 
 ## API Reference
 
@@ -442,36 +444,24 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 
 ## Referenceable parameters
 
-The following parameters are available via the [`$ResourceParam` directive](/configuration/directives). For example, to reference the gateway URL in an environment variable: `$ResourceParam('toolGateway', 'url')`.
+In YAML, use [`$ResourceParam()`](/configuration/directives) to read these parameters.
 
-| Parameter | Usage |
+| Parameter | TypeScript |
 |---|---|
-| `id` | `$ResourceParam('toolGateway', 'id')` |
-| `arn` | `$ResourceParam('toolGateway', 'arn')` |
-| `url` | `$ResourceParam('toolGateway', 'url')` |
+| `id` | `toolGateway.id` |
+| `arn` | `toolGateway.arn` |
+| `url` | `toolGateway.url` |
 
 ## FAQ
 
-### How does the gateway relate to the AgentCore runtime?
-
-The gateway defines tools; the [AgentCore runtime](/resources/ai/agentcore-runtime) references it. `AgentCoreRuntimeProps` exposes `useGateway?: string`, which accepts a gateway resource name — for example, `useGateway: 'myGateway'`. The gateway URL is available via `$ResourceParam('myGateway', 'url')` — pass it as an environment variable so your runtime code can reach the gateway endpoint.
-
 ### Which identity providers work with the JWT authorizer?
 
-Set `authorizer.properties.discoveryUrl` to any provider that exposes a `.well-known/openid-configuration` endpoint, and optionally restrict accepted tokens by audience, client, and scope. OIDC discovery URLs are the expected shape — verify provider-specific compatibility with AWS Bedrock AgentCore.
+Any OIDC provider exposing a `.well-known/openid-configuration` URL supported by AWS Bedrock AgentCore (Amazon Cognito, Auth0, etc.). You can further restrict tokens with `allowedAudience`, `allowedClients`, and `allowedScopes`.
 
-### Can a single tool expose multiple operations?
+### Can I target a Lambda in another stack or AWS account?
 
-Yes. Each tool's `toolSchema` is an array of operation definitions, so a single tool maps one Lambda function to several operations. For example, an `orders` tool can expose both `getOrder` and `cancelOrder` from the same backing function — see the multi-tool example above.
-
-### How do I reference a Lambda function in another stack or AWS account?
-
-Use the `lambdaArn` property instead of `function`. Provide the full ARN of the Lambda function (e.g., `arn:aws:lambda:us-east-1:123456789012:function:my-tool-handler`). If the Lambda is in a different AWS account, ensure its resource-based policy allows cross-account invocation.
-
-### When should I use a gateway versus direct Lambda invocation?
-
-Use a gateway when you have multiple tools, need schema-based tool discovery (the MCP protocol), or want a centralized authorization layer in front of your tools. For simpler setups with one or two Lambda functions, invoke them directly from your [AgentCore runtime](/resources/ai/agentcore-runtime) code using the standard resource access model — the gateway's indirection adds complexity that isn't justified for small tool sets.
+Yes. Set `lambdaArn` instead of `function`. Stacktape adds `lambda:InvokeFunction` to the gateway role; for cross-account Lambdas, also allow that role in the Lambda's resource-based policy.
 
 ### How much does an AgentCore Gateway cost?
 
-The gateway is a managed AWS Bedrock AgentCore resource. Check the AWS Bedrock AgentCore pricing page for current rates, as pricing may vary by region and usage tier. You will also pay standard Lambda invocation and compute costs for each backing function that tools invoke.
+See [AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for gateway rates in your region, plus standard AWS Lambda charges for each tool invocation.

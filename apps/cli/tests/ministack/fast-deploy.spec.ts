@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import {
   DeleteFunctionCommand,
+  type FunctionConfiguration,
   GetFunctionCommand,
   GetFunctionConfigurationCommand,
   GetLayerVersionByArnCommand,
@@ -14,7 +15,8 @@ import {
   LambdaClient,
   ListLayerVersionsCommand,
   ListTagsCommand,
-  TagResourceCommand
+  TagResourceCommand,
+  waitUntilFunctionUpdatedV2
 } from '@aws-sdk/client-lambda';
 import { ensureLambdaImage, extractZip, invokeInLambdaRuntime } from '../../scripts/packaging-archives/lambda-runtime';
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
@@ -329,6 +331,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
   let uploadTimeouts = 0;
   const layerPublications: string[] = [];
   let inlinePublications = 0;
+  let updateTrace: { functionName: string; status: 'InProgress' | 'Successful'; events: string[] } | undefined;
   let failCodeUpdate = false;
   let rejectedCodeUpdates = 0;
   let collectProofReads = false;
@@ -400,7 +403,16 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         headers,
         ...(body.byteLength ? { body } : {})
       });
-      const target = url.pathname.match(/\/functions\/([^/]+)\/(?:code|configuration)$/);
+      const target = url.pathname.match(/\/functions\/([^/]+)\/(code|configuration)$/);
+      // Ignore reads used to plan the deployment. Once Lambda accepts a write, a GetFunction checks its status.
+      if (
+        updateTrace?.events.length &&
+        request.method === 'GET' &&
+        url.pathname.endsWith(`/functions/${updateTrace.functionName}`)
+      ) {
+        const { Configuration } = (await response.clone().json()) as { Configuration?: FunctionConfiguration };
+        updateTrace.events.push(Configuration?.LastUpdateStatus ?? 'unknown');
+      }
       if (collectProofReads && response.ok && request.method === 'GET' && /\/functions\/[^/]+$/.test(url.pathname)) {
         const result = (await response.clone().json()) as { Configuration?: { Layers?: { Arn?: string }[] } };
         functionReads.push((result.Configuration?.Layers ?? []).flatMap(({ Arn }) => (Arn ? [Arn] : [])));
@@ -436,6 +448,18 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         )
           missingImports.push('Unresolved module binding after update');
         observedUpdates++;
+        if (updateTrace && decodeURIComponent(target[1]!) === updateTrace.functionName) {
+          updateTrace.events.push(target[2]!);
+          // Simulate a synchronous update only once MiniStack really permits the next write.
+          if (updateTrace.status === 'Successful') {
+            await waitUntilFunctionUpdatedV2(
+              { client: lambda, maxWaitTime: 30 },
+              { FunctionName: updateTrace.functionName }
+            );
+          }
+          const configuration = (await response.json()) as FunctionConfiguration;
+          return Response.json({ ...configuration, LastUpdateStatus: updateTrace.status });
+        }
       }
       return response;
     }
@@ -494,7 +518,17 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       return tag!.slice(2);
     };
     /** Runs the function's uploaded ZIP with the layer ZIP of the given content in the official runtime image. */
-    const runInRuntime = async ({ prefix, code, identity }: { prefix: string; code: string; identity: string }) => {
+    const runInRuntime = async ({
+      prefix,
+      code,
+      identity,
+      layerKey = `shared-layer-1/${identity}.zip`
+    }: {
+      prefix: string;
+      code: string;
+      identity?: string;
+      layerKey?: string;
+    }) => {
       const objects =
         (await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: `${prefix}/` }))).Contents ?? [];
       const bodies = await Promise.all(
@@ -508,9 +542,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       const functionZip = bodies.find(({ bytes }) => createHash('sha256').update(bytes).digest('base64') === code);
       expect(functionZip, `${prefix} must run an uploaded ZIP`).toBeDefined();
       const layerZip = Buffer.from(
-        await (
-          await s3.send(new GetObjectCommand({ Bucket: bucket, Key: `shared-layer-1/${identity}.zip` }))
-        ).Body!.transformToByteArray()
+        await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: layerKey }))).Body!.transformToByteArray()
       );
       const directory = await mkdtemp(join(tmpdir(), 'stp-fast-deploy-runtime-'));
       extracted.push(directory);
@@ -581,7 +613,8 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     const recordedTemplate = await (
       await s3.send(new GetObjectCommand({ Bucket: bucket, Key: 'cf-template/v000002.yml' }))
     ).Body!.transformToString();
-    expect(recordedTemplate).toContain(`shared-layer-1/${identity2}.zip`);
+    // The release names its own copy of the layer, which a rollback to it restores.
+    expect(recordedTemplate).toContain(`shared-layer-1/${identity2}-v000002.zip`);
     // The code each function now runs imports from the layer content it was given.
     expect(await runInRuntime({ prefix: 'first', code: afterShared[0]!.code, identity: identity2 })).toBe(
       `first-v1:s2:${sharedPayload.length}`
@@ -769,6 +802,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     const mixedCodeBefore = codeUpdates;
     const mixedLayersBefore = layerUpdates;
     await writeProjectFiles(project, { [sharedModule]: sharedSource('s6'), 'first.ts': splitHandler('first', 'v3') });
+    updateTrace = { functionName: functionNames[0]!, status: 'InProgress', events: [] };
     const mixed = await runSourceCli({
       project,
       step: 'update',
@@ -776,6 +810,13 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       logName: 'mixed-shared-entry'
     });
     expect(mixed.exitCode, mixed.tail).toBe(0);
+    expect(updateTrace.events.filter((event) => event !== 'InProgress')).toEqual([
+      'configuration',
+      'Successful',
+      'code',
+      'Successful'
+    ]);
+    updateTrace = undefined;
     expect(heldUploads).toBeGreaterThan(0);
     expect(uploadTimeouts).toBe(0);
     expect(missingImports).toEqual([]);
@@ -824,6 +865,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     collectProofReads = true;
     const retryLayersBefore = layerUpdates;
     const retryPublicationsBefore = layerPublications.length;
+    updateTrace = { functionName: functionNames[0]!, status: 'Successful', events: [] };
     const retriedCode = await runSourceCli({
       project,
       step: 'update',
@@ -831,6 +873,8 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       logName: 'retry-layer-first-code'
     });
     expect(retriedCode.exitCode, retriedCode.tail).toBe(0);
+    expect(updateTrace.events).toEqual(['configuration', 'code']);
+    updateTrace = undefined;
     expect(functionReads).toEqual([interrupted[0]!.layers]);
     const mountedArn = interrupted[0]!.layers[0]!;
     expect(layerReads.filter((arn) => arn === mountedArn)).toHaveLength(1);
@@ -902,6 +946,65 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     expect(
       await runInRuntime({ prefix: 'first', code: afterExport[0]!.code, identity: identityOf(afterExport[0]!.tag) })
     ).toBe(`first-v4:new-export:s7:${sharedPayload.length}`);
+
+    // CloudFormation gives a function its new layer seconds before its new code, so environments starting in between
+    // run the old code with the new layer. Dropping an export the old code imports makes the two incompatible: the
+    // layer CloudFormation publishes must also hold the old chunks.
+    const cloudFormationLayerKey = async () => {
+      const key = (await getStackTemplate(cloudFormation, project.stackName)).match(/shared-layer-1\/[\w-]+\.zip/)?.[0];
+      expect(key).toBeDefined();
+      return key!;
+    };
+    const versionBeforeDrop = (await releaseTemplates()).at(-1)!.match(/v\d+/)![0];
+    await writeProjectFiles(project, {
+      [sharedModule]: sharedSource('s8'),
+      'first.ts': splitHandler('first', 'v5'),
+      'second.ts': splitHandler('second', 'v3')
+    });
+    const droppedExport = await runSourceCli({
+      project,
+      step: 'update',
+      ministack,
+      logName: 'full-deploy-dropped-export',
+      extraArgs: ['--fullDeploy']
+    });
+    expect(droppedExport.exitCode, droppedExport.tail).toBe(0);
+    const afterDrop = await state();
+    const droppedLayerKey = await cloudFormationLayerKey();
+    expect(droppedLayerKey).toStartWith(`shared-layer-1/${identityOf(afterDrop[0]!.tag)}-v`);
+    const newCode = { prefix: 'first', code: afterDrop[0]!.code };
+    const oldCode = { prefix: 'first', code: afterExport[0]!.code };
+    expect(await runInRuntime({ ...newCode, layerKey: droppedLayerKey })).toBe(`first-v5:s8:${sharedPayload.length}`);
+    expect(await runInRuntime({ ...oldCode, layerKey: droppedLayerKey })).toBe(
+      `first-v4:new-export:s7:${sharedPayload.length}`
+    );
+    // The same code again leaves CloudFormation's layer alone, although it is named after the earlier release.
+    const unchangedDrop = await runSourceCli({
+      project,
+      step: 'unchanged',
+      ministack,
+      logName: 'full-deploy-unchanged-layer',
+      extraArgs: ['--fullDeploy']
+    });
+    expect(unchangedDrop.exitCode, unchangedDrop.tail).toBe(0);
+    expect(await cloudFormationLayerKey()).toBe(droppedLayerKey);
+    expect(await state()).toEqual(afterDrop);
+
+    // A rollback has the same two steps, in the other direction.
+    const restored = await runSourceCli({
+      project,
+      step: 'rollback',
+      ministack,
+      logName: 'rollback-across-dropped-export',
+      rollbackTarget: ['--targetVersion', versionBeforeDrop]
+    });
+    expect(restored.exitCode, restored.tail).toBe(0);
+    expect((await state()).map(({ code }) => code)).toEqual(afterExport.map(({ code }) => code));
+    const restoredLayerKey = await cloudFormationLayerKey();
+    expect(await runInRuntime({ ...oldCode, layerKey: restoredLayerKey })).toBe(
+      `first-v4:new-export:s7:${sharedPayload.length}`
+    );
+    expect(await runInRuntime({ ...newCode, layerKey: restoredLayerKey })).toBe(`first-v5:s8:${sharedPayload.length}`);
   } finally {
     try {
       if (deployed) {

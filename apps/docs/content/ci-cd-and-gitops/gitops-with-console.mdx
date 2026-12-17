@@ -2,247 +2,239 @@
 title: 'GitOps with Console'
 order: 112
 seoTitle: 'GitOps with Console – Auto-Deploy on Push & PR Previews | Stacktape'
-seoDescription: 'Deploy on every push and create pull request previews from GitHub, GitLab or Bitbucket with Stacktape Console. No pipeline files: deployments run on a runner in your AWS account.'
+seoDescription: 'Auto-deploy branches and PR previews from GitHub, GitLab, or Bitbucket with Stacktape Console, running on a build runner in your AWS account.'
 ---
 
 # GitOps with Console
 
-Stacktape Console can deploy a stage whenever someone pushes to a branch, and create a preview stage for every pull
-request. It works with GitHub, GitLab and Bitbucket. You connect the Git provider once, link a project to its
-repository and choose which branches deploy which stages. There is no pipeline file to maintain. Deployments run on a
-[runner](/ci-cd-and-gitops/build-runners) in your own AWS account.
+Stacktape Console deploys a stage automatically when someone pushes to a branch, and creates an isolated preview stage for every pull request. It works with GitHub, GitLab, and Bitbucket with no pipeline files to maintain. Deployments run on a dedicated [build runner](/ci-cd-and-gitops/build-runners) in your AWS account.
 
-In the Console, these rules are called **Git deployments**. There are two kinds:
+In the Console, these rules are called **Git deployments**:
 
-- **Push to branch** deploys a fixed stage, such as `production`, on every push to one branch.
-- **Pull request opened** deploys a preview stage named `pr-<number>` for every pull request (merge request on GitLab)
-  into one branch, redeploys it when new commits arrive, and can delete it when the pull request closes.
+- **Push to a branch:** deploys a fixed stage (such as `production`) on every push to one branch.
+- **Pull request opened:** deploys a `pr-<number>` preview stage for every pull request (merge request on GitLab) into one branch, redeploys on new commits, and deletes it when the pull request closes by default.
+
+<Architecture
+  label="GitHub sends a webhook to Stacktape for every push and pull request. Stacktape starts the project's build runner in your AWS account, which deploys two stages there: production from a push to main, and pr-42 from pull request 42."
+  zones={[
+    { id: 'aws', kind: 'account', name: 'Your AWS account' },
+    { id: 'prod', in: 'aws', kind: 'place', name: 'production' },
+    { id: 'pr', in: 'aws', kind: 'place', name: 'pr-42' }
+  ]}
+  nodes={[
+    { id: 'git', type: 'code', name: 'GitHub' },
+    { id: 'stp', type: 'api', name: 'Stacktape' },
+    { id: 'runner', in: 'aws', type: 'computer', name: 'Runner', detail: 'EC2', on: true },
+    { id: 'api1', in: 'prod', type: 'web-service', name: 'api', mono: true, copies: 2 },
+    { id: 'api2', in: 'pr', type: 'web-service', name: 'api', mono: true }
+  ]}
+  links={[
+    { from: 'git', to: 'stp', label: 'Webhook' },
+    { from: 'stp', to: 'runner', label: 'Starts' },
+    { from: 'runner', to: 'api1', label: 'Push' },
+    { from: 'runner', to: 'api2', label: 'Pull request' }
+  ]}
+/>
 
 ## When to use
 
-Use Git deployments when you want push-to-deploy and pull request previews without writing CI configuration.
+Use Git deployments for push-to-deploy and pull request previews without maintaining CI config files.
 
-Use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) instead when you need tests, approval gates or other steps to run
-before the deploy, when your repository is on another Git host, or when you deploy only occasionally. You can also
-keep tests in your provider's CI and use branch protection, so only tested code reaches a branch that deploys.
+Use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) when you need tests, approval gates, or custom steps before deploying, or when your code lives on another Git host. You can also keep tests in your provider's CI and use branch protection so only tested code merges into a deploying branch.
 
 ## Before you start
 
-You need:
-
-1. **An AWS account connected** to your Stacktape organization. See
-   [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-2. **A Git connection** for the provider that hosts the repository. An organization owner or admin creates it; the
-   steps for each provider are below.
-3. **A project linked to its repository.** Owners, admins and developers can link a repository and manage Git
-   deployments.
+- An organization **Owner** or **Admin** connects the Git provider once under **Configuration → Git connections**.
+- **Owners**, **Admins**, and **Developers** can link a project to a repository and manage Git deployments.
 
 ## Connect your Git provider
 
-Open the profile menu in the Console header and choose **Git connections**. Click **Connect Git provider** and pick
-the provider. Each connection appears in the list with a status. **Connected** means pushes are received.
-**Needs attention** on a GitLab or Bitbucket connection means Stacktape cannot use it, and pushes are not deployed
-until an owner or admin clicks **Reconnect**. On a GitHub connection it means the GitHub App's repository write
-permissions are not approved yet; deployments keep working, and approving the permissions in GitHub clears it.
+In the Console sidebar, open **Configuration → Git connections**. Click **Connect Git provider** (or pick a provider button on an empty page).
+
+Each connection shows one of three statuses:
+
+| Status | What it means |
+|--------|---------------|
+| **Connected** | Stacktape receives pushes and can deploy. |
+| **Not deploying** | GitLab or Bitbucket revoked or expired Stacktape's access. Pushes stop deploying until an Owner or Admin clicks **Reconnect**; running stages aren't affected. |
+| **Needs approval** | GitHub write access for security-fix pull requests isn't approved yet. Pushes still deploy; approving the permissions in GitHub clears it. |
 
 ### GitHub
 
-1. Choose **GitHub**. GitHub opens the installation page of the Stacktape GitHub App.
-2. Choose the GitHub account or organization, and select the repositories Stacktape can access.
-3. GitHub asks you to authorize Stacktape. This confirms that you installed the app; Stacktape removes the temporary
-   authorization afterwards.
+1. Choose **GitHub**, then click **Continue to GitHub** to open the Stacktape GitHub App installation page.
+2. Pick the GitHub account or organization and choose which repositories Stacktape can access.
+3. Authorize Stacktape to confirm the installation (Stacktape removes this temporary authorization afterwards).
 
-You are returned to the Console, and the connection appears in the list. One GitHub App installation can be connected
-to only one Stacktape organization. Disconnecting GitHub in the Console also uninstalls the Stacktape GitHub App from
-that GitHub account.
+One GitHub App installation connects to one Stacktape organization. Disconnecting GitHub in the Console also uninstalls the Stacktape GitHub App from that GitHub account.
 
 ### GitLab
 
-GitLab connections work with groups on gitlab.com.
+GitLab connections work with top-level groups on `gitlab.com` that you own (repositories in subgroups are included).
 
-1. Choose **GitLab** and sign in to GitLab. Approve the access Stacktape requests (the `api` scope).
-2. In **Choose a GitLab group**, select the group and click **Connect group**. Only groups you own are listed.
-   Repositories in its subgroups are included.
+1. Choose **GitLab**, click **Continue to GitLab**, sign in, and approve the `api` scope.
+2. In **Choose a GitLab group**, select the group and click **Connect group**.
 
-Stacktape keeps the connection's credentials up to date. Runners clone repositories with a read-only group deploy
-token named `Stacktape read-only …`, which Stacktape replaces before it expires. If the group owner revokes Stacktape's
-access, the connection shows **Needs attention**; reconnect it.
+Runners clone repositories with a read-only group deploy token (`Stacktape read-only …`) that Stacktape rotates automatically before it expires. If the group owner revokes access, the connection shows **Not deploying** until reconnected.
 
 ### Bitbucket
 
-Bitbucket connects through the Stacktape app for Bitbucket Cloud. A workspace admin installs it.
+Bitbucket connects through the Stacktape Forge app for Bitbucket Cloud (installed by a workspace admin).
 
-1. Choose **Bitbucket**. Atlassian opens the installation page of the app. Install it in your workspace and approve
-   the permissions it requests.
-2. In Bitbucket, open **Workspace settings**. Under **Forge Apps**, select **Stacktape deployments** and click
-   **Continue to Stacktape**.
-3. In the Console, choose the Stacktape organization and click **Connect workspace**. A Stacktape owner or admin must
-   finish this step.
+1. Choose **Bitbucket**, click **Continue to Bitbucket**, install the app in your workspace, and approve its permissions.
+2. In Bitbucket, open **Workspace settings → Forge Apps → Stacktape deployments** and click **Continue to Stacktape**.
+3. Back in the Console, choose your Stacktape organization and click **Connect workspace** (requires Owner or Admin).
 
-If the Console says the connection link has expired, repeat step 2. A Bitbucket workspace can be connected to only one
-Stacktape organization. Disconnecting Bitbucket in the Console does not remove the app from Bitbucket; uninstall
-Stacktape in your workspace settings to do that.
+If the pairing link expires, repeat step 2. One Bitbucket workspace connects to one Stacktape organization. Disconnecting Bitbucket in the Console does not remove the app from Bitbucket; uninstall it in Bitbucket workspace settings if you want to revoke access there too.
 
 ### Connections from Stacktape v3
 
-GitLab connections made with a personal or group access token, and Bitbucket connections made with the older
-Bitbucket OAuth flow, are removed in v4. Projects that used them are no longer linked to a Git connection, so their
-pushes do not deploy. Connect GitLab or Bitbucket again with the steps above. If an existing project still does not
-deploy on push after you reconnect, email [support@stacktape.com](mailto:support@stacktape.com). GitHub App connections continue to work.
+v3 GitLab token connections and legacy Bitbucket OAuth connections are removed in v4, so projects that used them stop deploying on push until reconnected with the steps above. GitHub App connections keep working. If a project still does not deploy after reconnecting, email [support@stacktape.com](mailto:support@stacktape.com).
 
 ## Link a project to its repository
 
-A project created by `stacktape deploy` from your machine has no repository yet. Open the project and click
-**Connect** next to "No Git repository". Choose the repository from your Git connections and click **Connect**.
-Deployments use the Stacktape config committed in the repository.
+Projects created from the CLI have no linked repository yet. Open the project in the Console, click **Connect** next to **No Git repository**, select the repository, and click **Connect and set up**. Deployments use the Stacktape config committed in that repository.
 
-After the first successful deploy of a new stage from an interactive terminal, the CLI also offers to set this up. It
-asks whether to set up automatic deployments on pushes to your current branch, opens the browser to connect the provider if needed, and
-creates a **Push to branch** Git deployment for that stage.
+After the first successful `stacktape deploy` of a new stage in an interactive terminal, the CLI also offers to link the repository and create a **Push to a branch** Git deployment for your current branch.
 
 ## Create a Git deployment
 
-1. Open the project, click the gear icon next to its name and choose **Configure Git deployments**.
-2. Click **New Git deployment**.
-3. Choose the **Deployment trigger**: **Push to branch** or **Pull request opened**.
-4. Fill in the form:
+1. Open the project, click the gear icon (**Project settings**) next to its name, and choose **Configure Git deployments**.
+2. Click **New Git deployment** (or click **Set up** on a suggested rule if none exist yet).
+3. Select **Push to a branch** or **Pull request opened**.
+4. Fill in the fields:
 
 | Field | What it does |
 |-------|--------------|
-| **Trigger on push to branch** / **Trigger on pull requests to branch** | The branch to watch. For pull requests, this is the branch the pull request merges into. The name must match exactly; patterns are not supported. |
-| **Deploy to stage** | The stage to deploy, such as `production` or `staging`. Shown only for **Push to branch**. Pull request previews always use `pr-<number>`. |
-| **Deploy to AWS account** | The connected AWS account. |
-| **Deploy to region** | The AWS region. |
-| **Config path** | The Stacktape config file in the repository. |
-| **Delete the preview when the pull request closes** | Shown only for **Pull request opened**. Starts deleting the preview stack when the pull request closes. |
+| **Branch** / **Pull requests into** | Exact branch name to watch (for pull requests, the target branch they merge into). Patterns are not supported. |
+| **Deploys stage** | Stage to deploy (for example `production` or `staging`). Shown only for **Push to a branch**; previews always use `pr-<number>`. |
+| **Delete preview stage when the pull request closes** | Shown only for **Pull request opened** (on by default). Deletes the preview stack when the pull request closes or merges. |
+| **Stacktape config** | Shown when the branch contains more than one Stacktape config file. |
+| **Deploys to** | Defaults to the project's newest stage's AWS account and region. Click **Change** to pick another connected account or region. |
 
 5. Click **Create Git deployment**.
 
-The **Git deployments** page lists each rule with its trigger, branch, stage, region and AWS account. To change a rule,
-delete it and create a new one. Deleting a Git deployment stops future automatic deploys; stages it already deployed
-keep running. To remove a stage, delete it in the Console or run [`stacktape delete`](/cli/delete).
+The **Git deployments** page lists each rule with its trigger, target stage, AWS account and region, and recent deploy outcomes. You can **Edit** a rule's trigger, branch, stage, config file, or preview cleanup setting from its row menu. To deploy to a different AWS account or region, create a new rule and delete the old one.
+
+Deleting a Git deployment stops future automatic deploys; stages it already deployed keep running. To remove a stage, open its **Settings** tab in the Console and click **Delete stage**, or run [`stacktape delete`](/cli/delete).
 
 ## What triggers a deployment
 
 | Event | Result |
 |-------|--------|
-| Push to a branch with a **Push to branch** rule | Deploys the rule's stage with the pushed commit. Creates the stage if it does not exist. |
-| Pull request opened (or reopened) into a branch with a **Pull request opened** rule | Deploys the preview stage `pr-<number>`. |
+| Push to a branch with a **Push to a branch** rule | Deploys that rule's stage with the pushed commit (creates the stage if it doesn't exist). |
+| Pull request opened or reopened into a watched branch | Deploys `pr-<number>`. |
 | New commits pushed to that pull request | Redeploys `pr-<number>` with the latest commit. |
-| Pull request merged or closed | Starts deleting `pr-<number>` if the rule deletes previews. Otherwise the stage keeps running. |
+| Pull request merged or closed | Deletes `pr-<number>` if cleanup is enabled; otherwise the stage keeps running. |
 
-If the preview uses a database with deletion protection, [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close) before cleanup.
+A preview costs little while nobody looks at it: it [goes to sleep after 30 minutes without use](/ci-cd-and-gitops/stacks-per-git-branch-pattern#sleep-and-spot-for-previews) and wakes on the next visit.
 
-These events do not deploy anything:
+<Timeline
+  label="An example pull request. It opens on Monday at 9:00 and Stacktape deploys the stage pr-42. The stage is awake while people use it, asleep over lunch and overnight, and awake again on Tuesday morning. When the pull request is merged on Tuesday at 13:00, Stacktape deletes pr-42 and production gets the new version."
+  title="An example pull request"
+  scale={32}
+  rows={[
+    {
+      label: 'pr-42',
+      detail: 'Preview stage',
+      mono: true,
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 3 },
+        { from: 3, to: 5, tone: 'off' },
+        { from: 5, to: 8.5, text: 'Awake' },
+        { from: 8.5, to: 24, text: 'Asleep', tone: 'off' },
+        { from: 24, to: 28, text: 'Awake' }
+      ]
+    },
+    {
+      label: 'production',
+      detail: 'Deploys from main',
+      mono: true,
+      type: 'web-service',
+      spans: [
+        { from: 0, to: 28, text: 'Old version', tone: 'off' },
+        { from: 28, to: 32 }
+      ]
+    }
+  ]}
+  ticks={[
+    { at: 0, label: 'Mon 9:00' },
+    { at: 12, label: '21:00' },
+    { at: 24, label: 'Tue 9:00' }
+  ]}
+  marks={[{ at: 28, label: 'Merged' }]}
+/>
 
-- pushes of tags, and branch deletions;
-- pull requests from forks, so code from outside the repository never runs with your project's credentials;
-- on GitLab, merge request changes that do not add commits, such as a new title or reviewer.
+If a preview includes a database with `deletionProtection: true`, cleanup fails until you [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close).
 
-On Bitbucket, any update to an open pull request, including a title change, redeploys its preview.
+Ignored events:
 
-On GitHub, pull requests that Stacktape opens from `stacktape/fix-` branches do not get previews.
+- Tag pushes and branch deletions.
+- Pull requests from forks (so external code never runs with your project's credentials).
+- On GitLab, merge request edits that don't add commits (such as title or reviewer changes).
+- On GitHub, pull requests opened by Stacktape from `stacktape/fix-` branches.
+
+On Bitbucket, any update to an open pull request (including a title change) redeploys its preview.
 
 ### Several rules and several pushes
 
-- One event can match several rules. For example, two **Push to branch** rules for `main` can deploy to two regions or
-  two AWS accounts. Each matching rule starts its own deployment at the same time.
-- Each project has one runner per AWS account and region. It runs up to two deployments at once. More deployments wait
-  until a slot is free.
-- Two operations never run on the same stage at the same time. If you push again while a stage is deploying, the new
-  deployment waits for the current one to finish.
+- **Multiple matching rules:** one push can trigger several rules at once (for example, deploying `main` to two regions or two AWS accounts).
+- **Concurrency:** each project has one runner per AWS account and region with two deployment slots; extra deploys wait for a free slot.
+- **Same-stage locking:** two operations never run on the same stage simultaneously; a second push waits for the active deploy to finish.
 
 ## Following a deployment
 
-Git deployments appear in the Console with their logs, like any other deployment.
+Every Git deployment appears in the stage's **Activity** tab with live logs, just like a manual deploy.
 
-- **Pull request previews:** Stacktape comments on the pull request (merge request on GitLab) when the preview deploy
-  starts and updates the comment with the result. It comments the same way when a preview is deleted.
-- **GitHub:** each deployment also appears in the repository's **Deployments**, marked successful or failed.
-- **Alerts:** to get an alert in Slack, email or another channel, create a
-  [notification rule](/observability/notifications) for the **Git deployments** events (preview deploy and Git push
-  deploy, succeeded or failed).
-
-If a preview deployment cannot start, for example because the AWS account is no longer connected, Stacktape updates
-the pull request comment to say that it failed.
+- **Pull request comments:** Stacktape comments on the pull request (merge request on GitLab) when a preview starts, updates the comment with the outcome or failure reason, and comments again when deleted.
+- **GitHub Deployments:** each deploy also appears in the repository's **Deployments** view with its pass/fail status.
+- **Alerts:** add a [notification rule](/observability/notifications) for **Git deployments** events (preview deploy and Git push deploy, succeeded or failed) to send updates to Slack, email, or another channel.
 
 ## Runner cost
 
-Creating the first Git deployment for an AWS account and region prepares a runner in the background. The runner starts
-its installed tools, then stops until the first push arrives. It does not clone your repository or install project
-dependencies during this preparation. A push that arrives during preparation uses the same runner. If you set the
-runner to keep running when idle, it stays running instead.
+Creating the first Git deployment for an AWS account and region prepares a runner in the background, then stops it until the first push arrives (unless you set it to stay running).
 
-Stopped runners have no EC2 compute charge, but their disks remain billable. The default 50 GiB root disk and 50 GiB
-cache disk cost about **$8.80/month in Ireland**, using gp3's included IOPS and throughput. Prices vary by region, and
-a growing cache costs more. Preparing a runner also incurs a short, one-time EC2 charge. The Console's **Runners** page
-shows regional cost estimates. See [AWS EBS pricing](https://aws.amazon.com/ebs/pricing/).
-
-The disks are billed until the runner is removed. Stacktape removes the runner, with its disks, build cache and IAM
-role, when you delete the project or the last Git deployment that uses its AWS account and region. A deployment that is
-already running finishes first. If the project's GitHub Actions runner uses the same account and region, the runner
-stays.
-
-Pull request previews also cost whatever their AWS resources cost, until the preview stage is deleted. Turn on
-**Delete the preview when the pull request closes** unless you need previews after merge, for example for
-post-merge QA.
+- **Compute:** you pay AWS for EC2 compute only while the runner is active (including brief initial setup).
+- **Storage:** stopped runners still bill EBS disks: about **$8.80/month in Ireland** (`eu-west-1`) for the default 50 GiB root + 50 GiB gp3 cache disks. Prices vary by region and cache size; check **Configuration → Runners** for regional estimates.
+- **Cleanup:** deleting the project or the last Git deployment in that account and region removes the runner, its disks, cache, and IAM role once active work finishes (unless self-hosted GitHub Actions uses the same runner).
+- **Previews:** each live preview stage bills AWS for its own resources until deleted. Keep **Delete preview stage when the pull request closes** checked unless you need previews after merge.
 
 ## Provider permissions for security fix pull requests
 
-When you ask Stacktape to prepare a security fix, it creates a `stacktape/*` branch, commits the selected file changes
-and opens a pull request. It never force-pushes, writes directly to the repository's default branch, closes pull
-requests or sets commit statuses. The Console requires `security:manage` access to that project before it can start these
-writes.
+When you ask Stacktape to prepare a security fix (`security:manage` permission required), Stacktape creates a `stacktape/*` branch, commits the changes, and opens a pull request. It never force-pushes, writes directly to the default branch, closes PRs, or sets commit statuses.
 
-The provider connection must allow these writes:
-
-- **GitHub:** the app needs read and write access to repository Contents and Pull requests. If your installation
-  hasn't approved them yet, a GitHub account owner must approve them on the existing installation. Until then, the
-  connection shows **Needs attention** with a **Reconnect** action.
-- **GitLab:** the group connection's `api` scope covers the branch, commit and merge request. The read-only deploy
-  token is used only for cloning. Reconnect the group if its access has expired or been revoked.
-- **Bitbucket:** the app needs read and write access to repositories and pull requests. When the app's permissions
-  change, a workspace admin must approve the app upgrade in Bitbucket.
-
-Deployments keep working while new permissions wait for approval, but Stacktape cannot open a security fix pull request
-until they are approved.
+| Provider | Write access required | If not yet approved |
+|----------|-----------------------|---------------------|
+| **GitHub** | Read/write on repository **Contents** and **Pull requests** | Connection shows **Needs approval** until a GitHub account owner approves the permissions; deploys keep working |
+| **GitLab** | Covered by the group connection's `api` scope (deploy token stays read-only) | Reconnect the group if access expired or was revoked |
+| **Bitbucket** | Read/write on repositories and pull requests | A workspace admin approves the app upgrade in Bitbucket; deploys keep working meanwhile |
 
 ## Typical setup
 
 | Rule | Trigger | Branch | Stage | Purpose |
 |------|---------|--------|-------|---------|
-| Production | Push to branch | `main` | `production` | Deploys every merge to `main` |
-| Staging | Push to branch | `develop` | `staging` | Deploys every push to `develop` |
-| Previews | Pull request opened | `main` | `pr-<number>` | A preview for every pull request into `main`, deleted when it closes |
+| Production | Push to a branch | `main` | `production` | Deploys every merge to `main` |
+| Staging | Push to a branch | `develop` | `staging` | Deploys every push to `develop` |
+| Previews | Pull request opened | `main` | `pr-<number>` | Preview per PR into `main`, deleted on close |
 
-For naming, cost and cleanup advice for preview stages, see
-[Stacks per Git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern).
+See [Stacks per Git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for preview naming, sleep/Spot defaults, and cleanup tips.
 
 ## FAQ
 
 ### How is this different from custom CI/CD?
 
-Git deployments need no pipeline file: you configure them in the Console, and Stacktape deploys on the runner in your
-AWS account. [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) means you write the pipeline yourself (GitHub Actions,
-GitLab CI, Bitbucket Pipelines or another system) and call the Stacktape CLI as a step. Custom CI/CD gives you control
-over tests, approvals and extra build steps.
+Git deployments need no pipeline file: you configure rules in the Console and Stacktape runs them on your AWS runner. [Custom CI/CD](/ci-cd-and-gitops/custom-ci-cd) lets you run tests, manual approvals, and custom steps in GitHub Actions, GitLab CI, or another CI tool before calling the Stacktape CLI.
 
 ### Can I run tests before deploying?
 
-Not inside a Git deployment. It deploys on every matching event. Run tests in your provider's CI and require them to
-pass before merging, or use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
-
-### Can one push deploy to several accounts or regions?
-
-Yes. Create one **Push to branch** rule for each AWS account and region, all watching the same branch. A push starts
-all of them at once.
+Not inside a Git deployment. Run tests in your Git provider's CI and require passing checks via branch protection before merging, or use [custom CI/CD](/ci-cd-and-gitops/custom-ci-cd).
 
 ### A push did not deploy. What should I check?
 
-1. In **Git connections**, the connection shows **Connected**, not **Needs attention**.
-2. The project page shows the repository, not "No Git repository".
-3. A Git deployment of the project watches exactly the branch you pushed to, or, for previews, the branch the pull
-   request merges into.
-4. The event is one that deploys: not a tag, a branch deletion or a pull request from a fork.
-5. On GitHub, the Stacktape GitHub App has access to the repository. Check the app's repository access in your GitHub
-   account or organization settings.
+Check these five things in order:
+
+1. Under **Configuration → Git connections**, the connection shows **Connected** (not **Not deploying**).
+2. The project header shows the repository rather than **No Git repository**.
+3. A Git deployment rule watches the exact branch name you pushed to (or merged into, for previews).
+4. The event isn't a tag push, branch deletion, or pull request from a fork.
+5. On GitHub, the Stacktape GitHub App has access to that repository in your GitHub account or organization settings.

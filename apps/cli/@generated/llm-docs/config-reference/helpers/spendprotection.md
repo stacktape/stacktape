@@ -36,13 +36,13 @@ stop ends by itself after at most 24 hours, earlier for a queue whose messages w
 /** Union choices used by the properties above. */
 type SpendProtectionAlarmChoices =
   | SpendProtectionAlarm
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `alarm`
 
 - Required: no
-- Type: `SpendProtectionAlarm | option-2`
+- Type: `SpendProtectionAlarm | boolean`
 - Default: `true`
 
 When to alert.
@@ -55,7 +55,7 @@ resource spends more than `minimumUsdPerHour`. After that, it alerts when the re
 
 Choices:
 - `SpendProtectionAlarm` (`SpendProtectionAlarm`). Properties: `timesNormal?: number`, `minimumUsdPerHour?: number`.
-- `option-2`
+- `boolean`
 
 ## Property: `stop`
 

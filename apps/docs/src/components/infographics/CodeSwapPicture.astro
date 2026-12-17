@@ -1,0 +1,31 @@
+---
+import Sequence from './kit/Sequence.astro';
+
+/*
+ * An in-place code swap inside one running Fargate task: the supervisor (which owns the HTTP port) checks the memory,
+ * starts the new process and checks it answers, sends new requests to it, and lets the old process finish its requests
+ * for up to 65 seconds before it exits. A failed check keeps the old process, and the deploy uses a new image instead.
+ *
+ * Every number is from `apps/docs/content/deployment-and-lifecycle/code-swap.mdx` ("Memory and request failures",
+ * "Completion and fallback").
+ */
+---
+
+<Sequence
+  label="Inside one running task of the web service api. 1: the supervisor checks that the task has memory for two processes. 2: it starts the new process. 3: the new process answers. 4: every new request goes to the new process. 5: the old process finishes its open requests, for up to 65 seconds. 6: it exits. If a step fails, the old process keeps running and the deploy uses a new image instead."
+  title="Inside one running task"
+  actors={[
+    { id: 'old', name: 'Old process', type: 'code', detail: 'Your code before' },
+    { id: 'supervisor', name: 'Supervisor', type: 'web-service', detail: 'Owns the HTTP port' },
+    { id: 'new', name: 'New process', type: 'code', detail: 'Your code after' }
+  ]}
+  messages={[
+    { from: 'supervisor', to: 'supervisor', text: 'Is there memory for both?' },
+    { from: 'supervisor', to: 'new', text: 'Starts it' },
+    { from: 'new', to: 'supervisor', text: 'Answers', detail: 'Any response, or your health check', tone: 'reply' },
+    { from: 'supervisor', to: 'new', text: 'Every new request', tone: 'on' },
+    { from: 'old', to: 'old', text: 'Finishes open requests', detail: 'Up to 65 seconds' },
+    { from: 'supervisor', to: 'old', text: 'SIGTERM', mono: true }
+  ]}
+  note="If a step fails, the old process keeps serving and the deploy uses a new image instead."
+/>

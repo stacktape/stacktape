@@ -1,0 +1,286 @@
+/*
+ * The architecture drawing (`Architecture.astro`). Sizes of text and solids are the ones `layout.ts` reserved room for:
+ * change them together.
+ */
+.ar {
+  position: relative;
+  margin-inline: auto;
+}
+
+.ar--phone {
+  display: none;
+}
+
+@container ig (max-width: 46rem) {
+  .ar--wide {
+    display: none;
+  }
+
+  .ar--phone {
+    display: block;
+  }
+}
+
+/* Zones: floors laid on the stage, each a step above the one that holds it, lit along its upper edge. */
+.ar-zone {
+  --zone: 160 172 172;
+
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid rgb(var(--zone) / 34%);
+  background: linear-gradient(180deg, rgb(var(--zone) / 9%), rgb(var(--zone) / 4%));
+}
+
+.ar-zone--account {
+  border-color: rgb(255 255 255 / 9%);
+  background: linear-gradient(180deg, #1b2121, #161b1b);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 7%),
+    0 18px 32px -18px rgb(0 0 0 / 80%);
+}
+
+.ar-zone--region {
+  --zone: 0 164 166;
+
+  border-style: dashed;
+}
+
+.ar-zone--vpc {
+  --zone: 150 104 255;
+}
+
+.ar-zone--public {
+  --zone: 122 161 22;
+}
+
+.ar-zone--private {
+  --zone: 0 164 200;
+}
+
+.ar-zone--zone,
+.ar-zone--place {
+  border-style: dashed;
+}
+
+.ar-name {
+  display: flex;
+  position: absolute;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  margin: 4px;
+  padding: 6px 7px;
+  background: #191f1f;
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.ar--phone .ar-name {
+  margin: 3px;
+  padding: 4px 5px;
+}
+
+.ar-name svg {
+  flex: none;
+}
+
+.ar-name b {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.ar-name span {
+  color: var(--ig-quiet);
+}
+
+/* The names' grounds match the floor they lie on. */
+.ar-name--vpc {
+  background: #221f30;
+}
+
+.ar-name--public {
+  background: #24291f;
+}
+
+.ar-name--private {
+  background: #1c2a33;
+}
+
+/* Links */
+.ar__links {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.ar-link {
+  --link: #2fa5a4;
+
+  fill: none;
+}
+
+.ar-link--quiet {
+  --link: #5c6767;
+}
+
+.ar-link--bad {
+  --link: #d8605f;
+}
+
+.ar-link__line {
+  stroke: var(--link);
+  stroke-width: 1.75;
+}
+
+.ar-link--dashed .ar-link__line {
+  stroke-dasharray: 5 4;
+}
+
+.ar-arrow {
+  fill: #36bebe;
+}
+
+.ar-arrow--quiet {
+  fill: #6f7b7b;
+}
+
+.ar-arrow--bad {
+  fill: #eb6161;
+}
+
+/* Light running along the line. The stretch between two lights is one turn of the animation, so it never jumps. */
+.ar-link__traffic {
+  stroke: #c9fbf8;
+  stroke-width: 2.5;
+  stroke-dasharray: 7 57;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ar-link__traffic {
+    opacity: 0.9;
+    animation: ar-traffic 2.2s linear infinite;
+  }
+}
+
+@keyframes ar-traffic {
+  from {
+    stroke-dashoffset: 64;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ar-label {
+  position: absolute;
+  display: flex;
+  box-sizing: border-box;
+  background: #0c1111;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 10%);
+  color: var(--ig-soft);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.ar-label > span {
+  flex: 1;
+  text-align: center;
+}
+
+.ar-label > b {
+  flex: none;
+  inline-size: 20px;
+  background: var(--brand-primary);
+  box-shadow: var(--brand-edge-primary);
+  color: #fff;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ar-label--bad {
+  box-shadow: 0 0 0 1px rgb(235 97 97 / 45%);
+  color: #f3a5a2;
+}
+
+/* Resources. A solid's drawing is wider than its body and may reach past the box, which is as wide as body and text. */
+.ar-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ar-node__solid {
+  flex: none;
+}
+
+/* The resource the picture is about stands on a lit tile. */
+.ar-node--on::before {
+  position: absolute;
+  inset-block-start: var(--tile-top, -2px);
+  inset-inline-start: 50%;
+  inline-size: 150px;
+  block-size: 112px;
+  content: '';
+  background: radial-gradient(closest-side, rgb(54 190 190 / 26%), rgb(54 190 190 / 0%));
+  translate: -50% 0;
+}
+
+.ar-node--on .ar-node__solid {
+  position: relative;
+}
+
+.ar-node--quiet .ar-node__solid {
+  filter: saturate(0.35) brightness(0.8);
+}
+
+.ar-node__text {
+  display: grid;
+  position: relative;
+  margin: 0;
+  text-align: center;
+  white-space: pre;
+}
+
+.ar-node__text b {
+  color: var(--ig-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.ar-node__text .ar-node__mono {
+  font-family: var(--brand-font-mono);
+  font-weight: 500;
+}
+
+.ar-node__text span {
+  color: var(--ig-quiet);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ar-node--row {
+  flex-direction: row;
+  gap: 10px;
+}
+
+.ar-node--row .ar-node__solid {
+  margin: 0;
+}
+
+.ar-node--row .ar-node__text {
+  text-align: start;
+}
+
+.ar-node--row.ar-node--on::before {
+  inset-block-start: -12px;
+  inset-inline-start: 34px;
+  inline-size: 110px;
+  block-size: 84px;
+}

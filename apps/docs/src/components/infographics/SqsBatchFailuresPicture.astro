@@ -1,0 +1,58 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+import type { Row } from './kit/types';
+
+/*
+ * One batch of four SQS messages where the third fails, handled two ways. By default the handler throws, the batch
+ * fails as a whole and all four messages return to the queue, including the three already processed. With
+ * `reportBatchItemFailures: true` the handler returns the failed message's ID in `batchItemFailures`, only that one
+ * returns and the rest are deleted.
+ *
+ * Behaviour and the return shape: `SqsIntegrationProps.reportBatchItemFailures` in `packages/config/src/events.ts` and
+ * the "Handling failures" section of `content/resources/triggers/sqs-events.mdx`.
+ */
+const back = { tone: 'warn', text: 'Back in queue' } as const;
+const deleted = { tone: 'ok', text: 'Deleted' } as const;
+const batch = (failed: Row['status'], done: Row['status']): Row[] => [
+  { name: 'msg-1', mono: true, detail: 'Processed', status: done },
+  { name: 'msg-2', mono: true, detail: 'Processed', status: done },
+  { name: 'msg-3', mono: true, detail: 'Failed', status: failed },
+  { name: 'msg-4', mono: true, detail: 'Processed', status: done }
+];
+---
+
+<Figure
+  label="A batch of four messages where msg-3 fails. By default the handler throws and all four messages go back to the queue, the three processed ones too. With reportBatchItemFailures: true the handler returns msg-3 in batchItemFailures: only msg-3 goes back to the queue and the other three are deleted."
+>
+  <Split before="Default" after="reportBatchItemFailures: true">
+    <Fragment slot="before">
+      <Sheet title="A batch of 4 messages" meta="handler throws">
+        <div class="sqs__code"><Code lines={["throw new Error('msg-3 failed');"]} /></div>
+        <Rows rows={batch(back, back)} />
+      </Sheet>
+    </Fragment>
+    <Fragment slot="after">
+      <Sheet title="A batch of 4 messages" meta="handler reports" tone="on">
+        <div class="sqs__code"><Code lines={["return { batchItemFailures: [{ itemIdentifier: 'msg-3' }] };"]} /></div>
+        <Rows rows={batch(back, deleted)} />
+      </Sheet>
+    </Fragment>
+  </Split>
+</Figure>
+
+<style>
+/* Both halves keep their code the same height, so their rows line up side by side. */
+.sqs__code {
+  background: var(--ig-inset);
+}
+
+@container ig (min-width: 34rem) {
+  .sqs__code {
+    min-block-size: 3.5rem;
+  }
+}
+</style>

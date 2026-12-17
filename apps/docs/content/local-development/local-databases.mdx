@@ -2,59 +2,54 @@
 title: 'Local Databases'
 order: 118
 seoTitle: 'Local Databases in Dev Mode | Stacktape Docs'
-seoDescription: 'Run relational databases, Redis, DynamoDB, and OpenSearch locally in Docker during Stacktape dev mode. Persistent data and automatic connection strings for local clients and deployed workloads.'
+seoDescription: 'Run PostgreSQL, MySQL, MariaDB, Redis, Valkey, DynamoDB, and OpenSearch locally in Docker with stacktape dev. Persistent data and automatic connection info.'
 ---
 
 # Local Databases
 
-Stacktape [dev mode](/local-development/dev-mode-overview) runs supported databases locally in Docker, avoiding the corresponding AWS database service. Dev-stack resources and the [dev network](/local-development/debugging-lambda-functions#the-dev-network) can still incur AWS charges. Data persists between sessions and workloads receive connection settings automatically. Use `dev.remote: true` to connect to the deployed database instead.
+[`stacktape dev`](/local-development/dev-mode-overview) runs supported databases locally in Docker with persistent storage and automatic connection info. You don't need an AWS database for day-to-day work, though dev-stack resources and the [dev network](/local-development/debugging-lambda-functions#the-dev-network) can still incur AWS charges.
 
-## When to use local databases
-
-Local databases are the default for day-to-day development and isolate each developer's data. Local clients connect on your machine. Lambda and Batch clients in AWS reach them through the dev network and incur a cloud-to-machine round trip. Use local databases for application logic, migrations and prototypes; test cloud-specific behavior against deployed resources.
-
-## When NOT to use local databases
-
-Switch to [remote (deployed) databases](#using-remote-databases) when your work depends on behavior that local emulation cannot replicate — Aurora multi-AZ failover, DynamoDB Streams, OpenSearch security plugins, or engine-specific query plan differences. Also prefer remote databases when you need to test against a realistic data volume or share state across a team. Set `dev.remote: true` on the resource to connect to the deployed AWS resource instead.
+Docker must be running to start local database containers. Set `dev.remote: true` on any resource to use its deployed AWS database instead.
 
 ## Supported databases
 
-Dev mode can run the following database resource types locally. Each runs as a Docker container, with data persisted to a host directory mounted into the container.
+Each supported database runs in a Docker container with a host directory mounted for persistence:
 
 | Resource type | Local emulation |
 |---|---|
-| [Relational database](/resources/databases/relational-database) (PostgreSQL, MySQL, MariaDB) | Docker container |
-| RDS Aurora (PostgreSQL, MySQL — including Serverless v2) | Mapped to standard PostgreSQL or MySQL container |
-| RDS Oracle, RDS SQL Server | Not supported — set `dev.remote: true` |
-| [Redis](/resources/databases/redis) | Docker container |
-| [DynamoDB table](/resources/databases/dynamodb) | `amazon/dynamodb-local` container |
-| [OpenSearch domain](/resources/databases/opensearch) | Docker container |
-| [MongoDB Atlas](/resources/databases/mongodb-atlas) | Not supported — third-party managed service |
-| [Upstash Redis](/resources/databases/upstash-redis) | Not supported — third-party managed service |
+| [Relational database](/resources/databases/relational-database) (PostgreSQL, MySQL, MariaDB) | Official PostgreSQL, MySQL, or MariaDB container |
+| RDS Aurora (PostgreSQL, MySQL, Serverless v2) | Mapped to a standard PostgreSQL or MySQL container |
+| RDS Oracle, RDS SQL Server | Not supported; set `dev.remote: true` |
+| [Aurora DSQL](/resources/databases/dsql) | Not supported; uses the deployed AWS cluster |
+| [Redis](/resources/databases/redis) (`valkey-serverless`, `valkey`, `redis`) | `valkey/valkey` or `redis` container (`valkey-serverless` runs in single-node cluster mode) |
+| [DynamoDB table](/resources/databases/dynamodb) | Shared `amazon/dynamodb-local` container |
+| [OpenSearch domain](/resources/databases/opensearch) | Single-node `opensearchproject/opensearch` container |
+| [MongoDB Atlas](/resources/databases/mongodb-atlas) | Not supported; uses the deployed MongoDB Atlas cluster |
+| [Upstash Redis](/resources/databases/upstash-redis) | Not supported; uses the deployed Upstash instance |
 
-For [relational databases](/resources/databases/relational-database), local containers use the literal credentials from your config. Locally, `credentials.masterUserName` defaults to `postgres` for PostgreSQL and `root` for MySQL/MariaDB. Local databases never use the deployed database's secret: when `credentials.masterUserPassword` is not set or reads a value with a directive such as `$Secret('db', 'password')`, dev mode generates a random password for each local database and stores it in `.stacktape/dev-data/<stage>/<resourceName>/password`, readable only by your user. Every worktree or copy of the project on your machine gives new local data the same password for a stage, so moving the stage between worktrees does not have to update the dev stack. A Redis `defaultUserPassword` read from a directive gets a generated password the same way, and Redis without a password runs without authentication. The container, deployed dev functions and local workloads all receive the same password through the injected connection information. Properties like `instanceSize` only apply to the deployed AWS resource and are ignored locally.
+Credentials and settings locally:
 
-Aurora engine types — Aurora PostgreSQL, Aurora MySQL and Aurora Serverless v2 — are mapped to standard PostgreSQL or MySQL containers locally. Aurora-specific features (multi-AZ replication, serverless ACU scaling, reader endpoints) are not available in the local emulation. For most application-level SQL access, the local container provides the same kind of SQL endpoint and connection-string shape. Test Aurora-specific behavior against a deployed stage.
-
-<Info>
-Dev mode needs Docker to start local database containers. If Docker is not running, dev mode cannot proceed with local databases.
-</Info>
+- **Relational databases:** literal credentials from your config are used as-is. `credentials.masterUserName` defaults to `postgres` for PostgreSQL and `root` for MySQL and MariaDB. When `credentials.masterUserPassword` is omitted or uses a directive like `$Secret('db', 'password')`, dev mode generates a local password without fetching the deployed secret and stores it in `.stacktape/dev-data/<stage>/<resourceName>/password` (readable only by your user). New data for the same project, stage, and resource reuses that password across Git worktrees so switching worktrees doesn't require updating the dev stack.
+- **Redis:** a `defaultUserPassword` set via a directive gets a generated password the same way; Redis without a password runs without authentication.
+- **Injected connection info:** local workloads and deployed dev functions receive the same credentials automatically. Deploy-only settings like `instanceSize` are ignored locally.
 
 ## How it works
 
-When you run [`stacktape dev`](/cli/dev), Stacktape identifies database resources in your config and starts Docker containers for each one.
+When you run [`stacktape dev`](/cli/dev), Stacktape:
 
-1. **Container naming** — each container is named after the project, stage, resource and a short hash of the project directory, so multiple stages, projects and Git worktrees of one project can run in parallel without sharing or stopping each other's containers.
-2. **Port allocation** — dev mode finds an available host port for each container, avoiding conflicts when several sessions run in parallel. The port is published on `127.0.0.1` only, so other machines on your network cannot reach the database. The selected port is reflected in the injected connection information.
-3. **Data persistence** — dev mode mounts a local data directory into the container, so data survives dev mode restarts.
-4. **Readiness checks** — Stacktape polls the container until it responds, then marks the resource ready for your workloads.
-5. **Connection information** — referenceable parameters (host, port, connectionString, etc.) are resolved locally so they can be used via `$ResourceParam()`. Workloads that list the database in their `connectTo` receive the documented environment variables following the `STP_[RESOURCE_NAME]_[PARAM]` pattern described in [Connecting resources](/configuration/connecting-resources).
+1. **Names containers uniquely** using the project, stage, resource, and a short hash of the project directory, so multiple stages, projects, and Git worktrees can run in parallel.
+2. **Binds a free port on `127.0.0.1` only**, keeping local databases unreachable from other machines on your network.
+3. **Mounts a host data directory** so data survives restarts.
+4. **Polls readiness** until each container accepts connections before starting workloads.
+5. **Resolves connection info** for `$ResourceParam()` (`host`, `port`, `connectionString`, and others) and injects `STP_[RESOURCE_NAME]_[PARAM]` environment variables into workloads that list the database in [`connectTo`](/configuration/connecting-resources).
+
+Local clients connect directly on your machine; Lambda and Batch clients in AWS reach local containers through the dev network with a cloud-to-machine round trip.
 
 ## Relational databases
 
 ### PostgreSQL
 
-In dev mode, Stacktape runs a local PostgreSQL container using the configured engine version as the Docker image tag. The container uses the configured credentials and the engine `dbName` when set.
+Runs a `postgres` container tagged with your configured engine version, using your configured credentials and `dbName` (default `postgres`).
 
 <CodeBlock
   intellisense
@@ -62,13 +57,13 @@ In dev mode, Stacktape runs a local PostgreSQL container using the configured en
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+      code: `import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('db', 'password')"
+      masterUserPassword: $Secret('db', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -79,7 +74,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 // [!code focus-end]`
@@ -87,11 +84,11 @@ export default defineConfig(() => {
   ]}
 />
 
-In dev mode, this starts a PostgreSQL container using image tag `16`. The `instanceSize` only applies to the deployed AWS resource — it is ignored locally. Referenceable parameters available for the database include `host`, `port`, `dbName`, `connectionString`, and `jdbcConnectionString`, accessible via `$ResourceParam()`. When the database is listed in a workload's `connectTo`, the documented environment variables are injected following the pattern described in [Connecting resources](/configuration/connecting-resources).
+Starts `postgres:16`. Local referenceable parameters: `host`, `port`, `dbName`, `connectionString`, and `jdbcConnectionString`.
 
 ### MySQL and MariaDB
 
-In dev mode, Stacktape runs a local MySQL container for the `mysql` engine and a MariaDB container for the `mariadb` engine, using the configured engine version as the Docker image tag.
+Runs `mysql` or `mariadb` tagged with your configured engine version. Without `dbName`, the database defaults to `mysql` for `root` or `app` for a non-root `masterUserName`.
 
 <CodeBlock
   intellisense
@@ -99,13 +96,13 @@ In dev mode, Stacktape runs a local MySQL container for the `mysql` engine and a
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, RelationalDatabase, RdsEngineMysql } from 'stacktape';
+      code: `import { defineConfig, RelationalDatabase, RdsEngineMysql, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const appDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('db', 'password')"
+      masterUserPassword: $Secret('db', 'password')
     },
     engine: new RdsEngineMysql({
       version: '8.4',
@@ -116,7 +113,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { appDb }
+    resources: {
+      appDb
+    }
   };
 });
 // [!code focus-end]`
@@ -124,26 +123,30 @@ export default defineConfig(() => {
   ]}
 />
 
-Referenceable parameters available for MySQL and MariaDB include `host`, `port`, `dbName`, `connectionString`, and `jdbcConnectionString`.
+Local referenceable parameters: `host`, `port`, `dbName`, `connectionString`, and `jdbcConnectionString`.
 
 ### Aurora engines
 
-All Aurora engine types — Aurora PostgreSQL, Aurora MySQL, Aurora Serverless v2 — are mapped to standard PostgreSQL or MySQL containers locally. The mapping is:
+Aurora engines map to standard containers locally:
 
 | Aurora engine type | Local container |
 |---|---|
 | `aurora-postgresql`, `aurora-postgresql-serverless-v2` | PostgreSQL |
 | `aurora-mysql`, `aurora-mysql-serverless-v2` | MySQL |
 
-This is a pragmatic tradeoff: the SQL interface, schema behavior, and connection string format match the deployed database, which is sufficient for application development. Aurora-specific behavior — ACU scaling, multi-AZ replication, reader endpoints, pause-after-inactivity — is only available on the deployed AWS resource. Test these features against a deployed stage using `dev.remote: true`.
+Use `dev.remote: true` to test Aurora-specific features such as ACU scaling, multi-AZ failover, reader endpoints, and automatic pause.
 
 ### Oracle and SQL Server
 
-RDS Oracle (`oracle-ee`, `oracle-se2`) and SQL Server (`sqlserver-ee`, `sqlserver-se`, `sqlserver-ex`, `sqlserver-web`) engines do not have local emulation. If your config includes an Oracle or SQL Server database, use `dev.remote: true` to connect to the deployed AWS resource during development.
+RDS Oracle (`oracle-ee`, `oracle-se2`) and SQL Server (`sqlserver-ee`, `sqlserver-se`, `sqlserver-ex`, `sqlserver-web`) have no local container emulation. Set `dev.remote: true` to use the deployed RDS instance.
 
 ## Redis
 
-In dev mode, Stacktape runs a local Redis container using the configured `engineVersion` as the Docker image tag. Redis runs as a single node locally — cluster-mode features such as hash slots and multi-node failover are not available.
+Dev mode runs `valkey/valkey` for `valkey` and `valkey-serverless`, and `redis` for `redis`, tagged with `engine.properties.version`. Valkey defaults to the latest supported version for the selected engine; Redis OSS requires an explicit version. Two ElastiCache versions map to compatible images: Redis `7.1` uses `7.2`, and Valkey `8.2` uses `8.1`.
+
+- `valkey-serverless` runs in single-node cluster mode (`--cluster-enabled yes`, all 16,384 hash slots on one node), so multi-slot commands fail with `CROSSSLOT` locally as they do on AWS. Multi-node failover isn't emulated.
+- Standalone `valkey` and `redis` run without cluster mode.
+- Local connections use plain `redis://` (no TLS).
 
 <CodeBlock
   intellisense
@@ -151,17 +154,19 @@ In dev mode, Stacktape runs a local Redis container using the configured `engine
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, Redis } from 'stacktape';
+      code: `import { defineConfig, Redis, ValkeyServerlessEngine, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const cache = new Redis({
-    defaultUserPassword: "$Secret('redis', 'password')",
-    engine: { type: 'valkey-serverless' }
+    defaultUserPassword: $Secret('redis', 'password'),
+    engine: new ValkeyServerlessEngine({})
   });
 
   return {
-    resources: { cache }
+    resources: {
+      cache
+    }
   };
 });
 // [!code focus-end]`
@@ -169,13 +174,11 @@ export default defineConfig(() => {
   ]}
 />
 
-Use the Redis connection information exposed by dev mode and by the resource's [referenceable parameters](/configuration/referenceable-parameters).
+Local [referenceable parameters](/configuration/referenceable-parameters): `host`, `port`, `connectionString`, `sharding` (`disabled`), and `username` (`default`, when a password is set).
 
 ## DynamoDB
 
-Stacktape uses the `amazon/dynamodb-local` image with the `-sharedDb` flag, meaning all tables share a single underlying database file. Tables are automatically created from your config if a `primaryKey` is defined — you do not need to create them manually.
-
-Container readiness is checked by making an HTTP `ListTables` request, polling every 300 ms with a 30-second timeout.
+All local DynamoDB tables in a stage share one `amazon/dynamodb-local` container (`-sharedDb`). Tables with a `primaryKey` are created automatically on startup; readiness is checked with an HTTP `ListTables` request every 300 ms, up to 30 seconds.
 
 <CodeBlock
   intellisense
@@ -195,7 +198,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { tasks }
+    resources: {
+      tasks
+    }
   };
 });
 // [!code focus-end]`
@@ -203,35 +208,31 @@ export default defineConfig(() => {
   ]}
 />
 
-Referenceable parameters available for the local table include `endpoint` (e.g. `http://localhost:<port>`), `name` (the table name), and `arn` (a synthetic local ARN in the format `arn:aws:dynamodb:local:000000000000:table/<name>`). Your application code should use the `endpoint` parameter to configure the AWS SDK DynamoDB client for local access.
+Local referenceable parameters: `endpoint` (`http://127.0.0.1:<port>`), `name`, and `arn` (`arn:aws:dynamodb:local:000000000000:table/<name>`). Pass `endpoint` to your AWS SDK DynamoDB client for local access.
 
-<Warning>
-The `amazon/dynamodb-local` image does not include DynamoDB Streams, Global Tables, TTL, or on-demand backups. Use `dev.remote: true` if your application depends on these features.
-</Warning>
+Dev mode creates the table with its primary key only. Set `dev.remote: true` to test Streams, Global Tables, TTL, or on-demand backups against AWS.
 
 ## OpenSearch
 
-In dev mode, Stacktape runs a local OpenSearch container as a single-node cluster. Cluster-level features (sharding across nodes, dedicated master nodes) are not available locally.
+Runs `opensearchproject/opensearch:2.17.0` as a single node with the security plugin disabled and a 512 MB JVM heap. Set `dev.remote: true` to test the deployed domain's version, multi-node behavior, or security settings.
 
-Referenceable parameters available for the local domain include `domainEndpoint` and `arn`.
+Local referenceable parameters: `domainEndpoint` (`http://127.0.0.1:<port>`) and `arn` (`arn:aws:es:local:000000000000:domain/local-opensearch`).
 
 ## Using remote databases
 
-By default, supported databases run locally. To connect to the real deployed AWS resource instead, set `dev.remote: true` on the resource in your config, or use the `--remote-resources` CLI flag at runtime without editing config.
+Switch to deployed AWS databases when you need AWS-only behavior (Aurora failover or ACU scaling, DynamoDB Streams, Global Tables, TTL, backups, OpenSearch security plugins), realistic data volumes, or shared state across a team.
 
-To switch a single resource to remote at runtime:
+For a single session, pass `--remote-resources` (comma-separated for multiple):
 
 ```bash
 stacktape dev --stage local --region eu-west-1 --remote-resources mainDb
 ```
 
-To switch multiple resources, separate names with commas:
-
 ```bash
 stacktape dev --stage local --region eu-west-1 --remote-resources mainDb,cache
 ```
 
-Alternatively, set `dev.remote: true` on the resource in your config for a persistent setting:
+For a persistent setting, add `dev.remote: true` in your config:
 
 <CodeBlock
   intellisense
@@ -239,13 +240,13 @@ Alternatively, set `dev.remote: true` on the resource in your config for a persi
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, RelationalDatabase, RdsEnginePostgres } from 'stacktape';
+      code: `import { defineConfig, RelationalDatabase, RdsEnginePostgres, $Secret } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const mainDb = new RelationalDatabase({
     credentials: {
-      masterUserPassword: "$Secret('db', 'password')"
+      masterUserPassword: $Secret('db', 'password')
     },
     engine: new RdsEnginePostgres({
       version: '16',
@@ -259,7 +260,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { mainDb }
+    resources: {
+      mainDb
+    }
   };
 });
 // [!code focus-end]`
@@ -267,75 +270,40 @@ export default defineConfig(() => {
   ]}
 />
 
-### When to use remote databases
-
-- **Testing against real data** — when you need to reproduce a production issue with actual records.
-- **Aurora-specific behavior** — to test failover, reader endpoints, or serverless ACU scaling.
-- **DynamoDB advanced features** — Streams, Global Tables, TTL, and backups are only available on the deployed resource.
-- **Shared development database** — when multiple developers need to see the same state.
-
-Local emulation avoids AWS database service charges and isolates test data. Deployed clients still use the dev network, with its network latency and AWS costs.
-
 ## Resetting local data
 
-Data persists across sessions in host directories mounted into the containers. Use `--fresh-db` to reset databases that startup prepares:
+Data persists across sessions under `.stacktape/dev-data/<stage>/`. Add `.stacktape/` to your `.gitignore` so local database files aren't committed.
+
+To wipe and recreate databases prepared during startup, run:
 
 ```bash
 stacktape dev --stage local --region eu-west-1 --fresh-db
 ```
 
-`--fresh-db` deletes data, schema and local password/identity files when startup prepares a database. This includes selected databases and databases prepared for deployed-workload relay connections, which can include unselected resources. Databases never prepared are untouched; this is not a stage-wide wipe. The stage password can be reused, so it does not promise a new password.
+Know what `--fresh-db` deletes before running it:
 
-Relational databases, Redis and OpenSearch store data under `.stacktape/dev-data/<stage>/<resourceName>/data/`. Stop dev mode before manually removing one of these data directories.
-
-All DynamoDB Local tables share `.stacktape/dev-data/<stage>/dynamodb-local/data/`. Preparing any local DynamoDB table with `--fresh-db` removes every persisted table in that storage, even tables not selected this time. For a table-specific item reset that preserves schema, use the [local reset endpoint](/using-with-ai/agent-mode-in-dev#reset-and-seed-local-databases) or MCP `reset_db` with the table's `resource` name and `confirm: true`.
-
-<Tip>
-Add `.stacktape/` to your `.gitignore` to avoid committing local database data to version control.
-</Tip>
-
-## Databases without local emulation
-
-Not all Stacktape database resources support local emulation:
-
-| Resource | Local support | Alternative |
-|---|---|---|
-| RDS Oracle / SQL Server | No | Set `dev.remote: true` to use the deployed RDS instance |
-| [MongoDB Atlas](/resources/databases/mongodb-atlas) | No | Stacktape dev mode does not provide local emulation for MongoDB Atlas. Use a deployed cluster during development. |
-| [Upstash Redis](/resources/databases/upstash-redis) | No | Stacktape dev mode does not provide local emulation for Upstash Redis. Use a deployed Upstash instance during development. |
-
-Oracle and SQL Server engines are not mapped to a local container type. MongoDB Atlas and Upstash Redis are third-party managed services without local emulation in dev mode.
+- **Scope:** deletes data, schema, and local credential/identity files for every database prepared at startup, including databases prepared for deployed-workload relay connections (which can include unselected resources). Unprepared databases are untouched, and stage passwords can still be reused.
+- **DynamoDB Local shares one storage directory:** `.stacktape/dev-data/<stage>/dynamodb-local/data/`. Preparing any local DynamoDB table with `--fresh-db` wipes every persisted table in that directory, even unselected ones. To clear items from one table while keeping its schema, use the [local reset endpoint](/using-with-ai/agent-mode-in-dev#reset-and-seed-local-databases) or MCP `reset_db` with the table's `resource` name and `confirm: true`.
+- **Manual cleanup:** relational databases, Redis, and OpenSearch store data under `.stacktape/dev-data/<stage>/<resourceName>/data/`. Stop dev mode before deleting those directories by hand.
 
 ## FAQ
 
 ### Does local database data persist when I restart dev mode?
 
-Yes. Local data survives restarts. `--fresh-db` resets databases prepared during startup, including relay dependencies, and removes their local credential/identity files. DynamoDB Local tables share storage, so resetting it removes every persisted table there. See [reset scope](#resetting-local-data).
+Yes. Data stays in `.stacktape/dev-data/<stage>/` across restarts until you pass `--fresh-db` or delete the directory manually. See [Resetting local data](#resetting-local-data) for `--fresh-db` scope and shared DynamoDB Local storage.
 
 ### Can I run multiple stages locally at the same time?
 
-Yes. Each stage gets its own container name and its own non-conflicting port assignment, so two developers or two stages on the same machine do not collide. You can run `stacktape dev --stage dev-alice` and `stacktape dev --stage dev-bob` in parallel. Two Git worktrees of the same project can also run the same stage in parallel: each worktree has its own data directory, containers and ports. When the stage's deployed Lambda functions use local databases, only one session can receive their connections, so the second session refuses to start unless you pass [`--take-over`](/cli/dev#--take-over).
+Yes. Each stage and Git worktree gets its own container names, data directory, and host ports, so `stacktape dev --stage dev-alice` and `stacktape dev --stage dev-bob` run side by side. If deployed Lambda functions in the same stage connect to local databases, only one session can receive their traffic unless you pass [`--take-over`](/cli/dev#--take-over).
 
 ### Why does dev mode warn that my database keeps the password `localdevpassword`?
 
-Earlier Stacktape versions gave every local database without a configured password the fixed password `localdevpassword`, and a database with a `$Secret` password got the directive text itself as its password. A database stores its password in its data, so a data directory created then keeps working with that password, and dev mode warns about it. To switch to a generated password, start dev mode once with `--fresh-db`. This deletes the database's local data.
+Older Stacktape versions used the fixed password `localdevpassword` (or the literal `$Secret(...)` directive text), which the database stored inside its data directory. Start dev mode once with `--fresh-db` to switch to a generated password (this deletes the database's local data).
 
 ### How do I connect to the local database with a GUI tool?
 
-Use the host `localhost` and the port from the injected connection string or referenceable parameters. For PostgreSQL, the local username defaults to `postgres`; for MySQL/MariaDB it defaults to `root`. If your config sets no literal password, read the generated one from `.stacktape/dev-data/<stage>/<resourceName>/password`. For Redis, use the injected connection string. DynamoDB Local and OpenSearch use HTTP endpoints.
-
-### Does local DynamoDB support Streams and Global Tables?
-
-No. The `amazon/dynamodb-local` image used by dev mode does not include Streams, Global Tables, Time to Live (TTL), or on-demand backups. If your application depends on these features, set `dev.remote: true` on the [DynamoDB table](/resources/databases/dynamodb) resource to connect to the deployed AWS resource.
-
-### How does Stacktape handle Aurora Serverless locally?
-
-Aurora Serverless v2 engine types are mapped to standard PostgreSQL or MySQL containers locally. Serverless scaling (ACU-based) and automatic failover are AWS-only features. For most application-level SQL access, the local container provides the same kind of SQL endpoint and connection-string shape. Test Aurora-specific behavior against a deployed stage.
+Connect to `127.0.0.1` on the port from the injected `connectTo` environment variables or referenceable parameters. Use `postgres` (PostgreSQL) or `root` (MySQL/MariaDB) as the default user, and read any generated password from `.stacktape/dev-data/<stage>/<resourceName>/password`.
 
 ### Can I use the local database for running migrations?
 
-Yes. Workloads that list the database in `connectTo` receive the connection string as an environment variable, so migration tools that read the connection string from the environment work without changes. Run migrations from your application startup code, a local migration command (e.g. `npx prisma migrate dev`), or manually via a database client connected to `localhost:<port>`. Schema changes persist across dev sessions because the data directory is mounted from the host.
-
-### Where can I find the actual port a local database is using?
-
-Dev mode finds an available host port for each container, so the actual port may differ from the database's default. The assigned port is reflected in the referenceable parameters and in the connection information provided to workloads via `connectTo`, so your application code does not need to handle port differences.
+Yes. Point your migration tool (such as `npx prisma migrate dev`) at the injected connection string or `localhost:<port>`, and schema changes persist in the mounted data directory.

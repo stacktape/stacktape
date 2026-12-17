@@ -1,80 +1,66 @@
 # Custom CI/CD
 
-Stacktape integrates with any CI/CD system that can run shell commands — GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or custom scripts. Give the pipeline AWS credentials, or a Stacktape API key if you use the Console, then run [`deploy`](/cli/deploy) or [`delete`](/cli/delete) as a pipeline step to deploy and manage your AWS infrastructure from existing workflows.
+Stacktape runs in any CI/CD system that executes shell commands: GitHub Actions, GitLab CI, CircleCI, Bitbucket Pipelines, Jenkins, or custom scripts. Pass your `STACKTAPE_API_KEY` as a CI secret, then call [`deploy`](/cli/deploy) or [`delete`](/cli/delete) in your pipeline.
 
 ## When to use custom CI/CD
 
-Choose custom CI/CD when your deployment workflow needs steps beyond "push triggers deploy." Typical reasons:
+Choose custom CI/CD when you need steps around the deployment itself:
 
-- **Pre-deploy validation** — run tests, type checks, or lint before allowing a deployment
-- **Approval gates** — require manual approval or status checks before production deploys
-- **Multi-step pipelines** — build artifacts, run integration tests, deploy staging, run smoke tests, then deploy production
-- **Notifications and reporting** — post deploy status to Slack, update issue trackers, or trigger downstream jobs
-- **Non-git triggers** — deploy on schedule, on a webhook from another system, or from a monorepo filter
-
-Custom CI/CD gives you full control over what happens before, during, and after a Stacktape deployment.
+- **Pre-deploy validation:** run tests, type checks, or lint before deploying.
+- **Approval gates:** require manual approval or status checks before production deploys.
+- **Multi-step pipelines:** deploy staging, run smoke tests, then promote to production.
+- **Custom notifications:** post status to Slack, update issue trackers, or trigger downstream jobs.
+- **Non-git triggers:** deploy on a schedule, from an external webhook, or with monorepo path filters.
 
 ## When NOT to use custom CI/CD
 
-If you want push-to-deploy with zero pipeline code, use [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) instead. GitOps handles branch pushes and PR previews automatically — no workflow files to write or maintain. Writing a CI pipeline purely to call `stacktape deploy` on every push adds maintenance for no benefit.
-
-You can combine both: GitOps for staging and PR previews, custom CI for production where you need test gates.
+If you only want push-to-deploy and pull request previews, use [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) instead. You can also combine both: GitOps for staging and PR previews, custom CI for production.
 
 ## Authentication
 
-### Without a Stacktape account
+Create an API key in the Console under **Organization → API keys** (see [API keys](/stacktape-console/api-keys)) and store it as a masked secret in your CI provider. Use a dedicated organization API key for team CI so you can rotate it independently of personal keys.
 
-The open-source CLI deploys with the AWS credentials the job has. Set them before running Stacktape, for example with `aws-actions/configure-aws-credentials` and an IAM role that trusts GitHub's OIDC provider, and don't set `STACKTAPE_API_KEY`. Deploys go to the AWS account the credentials belong to. Console features such as deploy history and alert channels are not available in this mode. See [CI/CD without an account](/getting-started/open-source-cli#cicd-without-an-account) for an example workflow.
+Pass the key to the CLI in either of two ways:
 
-### With the Console
+- **Environment variable (preferred):** set `STACKTAPE_API_KEY` on the job so the key never appears in command arguments.
+- **Login step:** run [`stacktape login --api-key <key>`](/cli/login) before deploying to verify and store the key for subsequent steps.
 
-Create an API key in the Stacktape Console under [API keys](/stacktape-console/api-keys) and store it as a secret in your CI provider. You can authenticate the CLI in two ways:
-
-- **Explicit login step** — run [`stacktape login --api-key <key>`](/cli/login) as a pipeline step before deploying. The login command verifies the key and saves it for subsequent CLI commands.
-- **Environment variable** — set `STACKTAPE_API_KEY` as an environment variable in your CI runner. The examples that use the Console set this variable.
-
-If the pipeline also sets AWS credentials, for example with `aws-actions/configure-aws-credentials`, Stacktape deploys to the connected account they belong to. Pass `--aws-account <name>` to choose the account explicitly; the AWS credentials must then belong to it. See [Choosing the account for a CLI command](/stacktape-console/connecting-your-aws-account#choosing-the-account-for-a-cli-command).
-
-| Provider | Where to store the secret |
-|----------|--------------------------|
+| Provider | Where to store `STACKTAPE_API_KEY` |
+|----------|------------------------------------|
 | GitHub Actions | Repository Settings → Secrets and variables → Actions |
 | GitLab CI | Settings → CI/CD → Variables (masked) |
 | Bitbucket Pipelines | Repository Settings → Pipeline → Repository variables |
 | CircleCI | Project Settings → Environment Variables |
 
-
-> **Tip:** For team CI/CD, create a dedicated organization API key. You can rotate it independently of developers’ keys.
-
+If the CI job also sets AWS credentials (for example via `aws-actions/configure-aws-credentials`), Stacktape deploys to the connected account they belong to. With more than one connected account, pass `--aws-account <name>` (any AWS credentials present must match it). Deploying without a Stacktape account uses AWS credentials directly instead of `STACKTAPE_API_KEY`: see [Without a Stacktape account](/without-an-account/overview).
 
 ## Essential CLI flags for CI
 
 ### --yes
 
-The [`deploy`](/cli/deploy) and [`delete`](/cli/delete) commands can prompt for confirmation before modifying infrastructure. The `--yes` flag skips these prompts. Always include this flag in automated pipelines — without it, the CLI may wait for confirmation before modifying infrastructure, which is unsuitable for automated CI jobs. See the [`deploy` CLI reference](/cli/deploy) for details.
+[`delete`](/cli/delete) asks before removing a stack, and [`deploy`](/cli/deploy) can prompt when an update risks deleting data, ending workflow runs, or creating a Console project. In CI without a terminal, those prompts fail with `CONFIRMATION_REQUIRED`. Pass `--yes` when the job should approve automatically.
 
 ### --stage and --region
 
-CI commands should pass `--stage` and `--region` explicitly so the deployment target is unambiguous. Set the stage to match your environment (e.g. `production`, `staging`, or a dynamic PR name). If the combined project name and stage name produces a stack name that's too long, Stacktape warns that some AWS resource names will be obfuscated to stay within CloudFormation naming limits — keep stage names short when deriving them from PR numbers or branch names.
+Pass `--stage` and `--region` explicitly in CI so the target is unambiguous. Stage names use lowercase letters, numbers, and dashes (`[a-z0-9-]+`), at least 2 characters, and `{projectName}-{stage}` cannot exceed 128 characters.
 
-A full deploy command in CI:
+Deploy in CI:
 
 ```bash
 npx stacktape deploy --stage production --region us-east-1 --yes
 ```
 
-A delete command (for PR cleanup):
+Delete a PR stage:
 
 ```bash
 npx stacktape delete --stage pr-42 --region us-east-1 --yes
 ```
 
-
-> **Info:** If your CI pipeline deploys more than one Stacktape project, make the project selection explicit — set the project name in each configuration file or pass it as a CLI argument.
-
+If one pipeline deploys multiple projects, set `projectName` in each config file or pass `--project` explicitly.
 
 ### --full
 
-When only code changed, `stacktape deploy` updates the changed [Lambda functions](/resources/compute/lambda-function) and container workloads directly, without CloudFormation (see [Fast deployments](/cli/deploy#fast-deployments)). The `--full` flag deploys every change through CloudFormation instead.
+When only application code changed, `stacktape deploy` updates changed [Lambda functions](/resources/compute/lambda-function) and container workloads directly without CloudFormation (see [Fast deployments](/cli/deploy#fast-deployments)). Pass `--full` to deploy every change through CloudFormation instead:
 
 ```bash
 npx stacktape deploy --stage staging --region us-east-1 --full --yes
@@ -82,17 +68,17 @@ npx stacktape deploy --stage staging --region us-east-1 --full --yes
 
 ### --auto-rollback
 
-By default, a failed deployment keeps what it created or updated, and the next pipeline run continues from the failure. The `--auto-rollback` flag makes CloudFormation undo a failed deployment instead, so the stack returns to the last successful deployment (or, for a first deployment, is deleted). When a deploy is rolled back (outside of stack-monitoring errors, where the actual stack outcome is unknown), Stacktape removes deployment artifacts from the rolled-back attempt. See the [`deploy` CLI reference](/cli/deploy) for details.
+By default, a failed CloudFormation deployment keeps what it created or updated. With `--auto-rollback`, a failed first deploy deletes the stack and a failed update rolls back to the last working state.
 
 ```bash
 npx stacktape deploy --stage production --region us-east-1 --auto-rollback --yes
 ```
 
-Use automatic rollback for production pipelines that must never leave a stack between two versions. To set it for every deployment of a stage, use `deploymentConfig.autoRollback` with `$Stage()`.
+Rollback also turns on automatically when `deploymentConfig.triggerRollbackOnAlarms` lists an alarm, `deploymentConfig.monitoringTimeAfterDeploymentInMinutes` is greater than zero, or an update may replace resources. When continuing a stack already in `CREATE_FAILED` or `UPDATE_FAILED`, CloudFormation requires rollback to be off. For `--runner ec2`, set `deploymentConfig.autoRollback` in your config instead (the runner rejects the CLI flag).
 
 ## GitHub Actions
 
-A GitHub Actions workflow can run the Stacktape CLI from a Node.js runner with a single `run` step. Create `.github/workflows/deploy.yml` in your repository:
+Create `.github/workflows/deploy.yml`:
 
 ```yaml
 name: Deploy
@@ -112,8 +98,6 @@ jobs:
           STACKTAPE_API_KEY: ${{ secrets.STACKTAPE_API_KEY }}
         run: npx stacktape deploy --stage production --region us-east-1 --yes
 ```
-
-Store `STACKTAPE_API_KEY` in your repository's Actions secrets. The `npx stacktape` invocation downloads and caches the CLI on first run.
 
 ### Adding tests before deploy
 
@@ -146,13 +130,9 @@ jobs:
         run: npx stacktape deploy --stage production --region us-east-1 --yes
 ```
 
-The `needs: test` dependency ensures the deploy only runs when tests pass.
-
 ### PR preview environments
 
-Deploy a separate stack for each pull request from a branch in your repository and tear it down on close. Both jobs skip pull requests from forks. Each PR stage creates real AWS resources for whatever your Stacktape config defines — delete preview stages promptly to avoid accumulating unused infrastructure.
-
-The jobs use GitHub OIDC for AWS credentials. Set the repository variable `AWS_PREVIEW_ROLE_ARN` to an IAM role that trusts your repository’s [pull-request OIDC subject](https://docs.github.com/en/actions/reference/security/oidc#filtering-for-pull_request-events) and can deploy and delete preview stacks. Replace `my-project` with your project name in both jobs. Both workflows use the same [concurrency group](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency) per pull request. Each job checks the current PR state so a delayed run can skip a stale open or close event.
+If you don't need custom CI steps, [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) handles PR previews and cleanup automatically without workflow files. To run previews in GitHub Actions instead, use these two workflows (replace `my-project` with your project name). Both skip forks, share a per-PR concurrency group, and verify the PR's current state so delayed runs don't redeploy a closed PR:
 
 ```yaml
 name: PR Preview
@@ -168,7 +148,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
       pull-requests: read
     steps:
       - uses: actions/checkout@v4
@@ -177,14 +156,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
-          aws-region: us-east-1
       - name: Deploy PR preview
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          STACKTAPE_API_KEY: ${{ secrets.STACKTAPE_API_KEY }}
         run: |
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq 'select(.state == "open") | .head.sha')
           checkout=$(git rev-parse HEAD)
@@ -193,7 +169,7 @@ jobs:
           fi
 ```
 
-Add a cleanup workflow that runs when the PR is closed. Both jobs check out the PR's head commit so cleanup can load delete hooks defined on that branch.
+Pair it with a cleanup workflow on PR close (checks out the PR head commit so delete hooks from that branch run):
 
 ```yaml
 name: Cleanup PR Preview
@@ -209,7 +185,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
       pull-requests: read
     steps:
       - uses: actions/checkout@v4
@@ -218,14 +193,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.AWS_PREVIEW_ROLE_ARN }}
-          aws-region: us-east-1
       - name: Delete PR preview
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          STACKTAPE_API_KEY: ${{ secrets.STACKTAPE_API_KEY }}
         run: |
           state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)
           if [ "$state" = closed ]; then
@@ -239,18 +211,14 @@ jobs:
 ```
 
 
-> **Warning:** Delete preview stages on PR close to avoid unused infrastructure and costs. Each preview stage provisions the full set of resources defined in your config — databases, functions, containers, and networking — all of which incur AWS charges while running.
-
-If GitHub skips cleanup because the PR has merge conflicts, use the preview's AWS credentials and run `stacktape delete --project my-project --stage pr-<n> --region us-east-1 --yes` with the PR number in place of `<n>`.
-
-If the preview uses a database with deletion protection, [turn off protection for that stage](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close) before cleanup.
+> **Warning:** Each preview stage bills AWS for all resources in your config until deleted. If GitHub skips cleanup due to merge conflicts, delete the stage from its **Settings** tab in the Console or run `stacktape delete --project my-project --stage pr-<n> --region us-east-1 --yes`. If a database has deletion protection enabled, [turn it off for preview stages](/ci-cd-and-gitops/stacks-per-git-branch-pattern#auto-delete-on-pr-close).
 
 
-For more on the branch-to-stage mapping pattern, see [stacks per git branch](/ci-cd-and-gitops/stacks-per-git-branch-pattern).
+See [Stacks per Git branch pattern](/ci-cd-and-gitops/stacks-per-git-branch-pattern) for naming and `--preview` sleep/Spot defaults.
 
 ### Concurrency control
 
-Stacktape deploys use CloudFormation, which serializes updates to a single stack. If two CI runs deploy to the same stage simultaneously, one fails because the stack is in an `UPDATE_IN_PROGRESS` state. Add a concurrency group to prevent parallel deploys:
+Stacktape runs one deploy, rollback, or delete at a time per stage. Add a `concurrency` group so queued jobs don't hold GitHub Actions runners idle while waiting for the lock:
 
 ```yaml
 concurrency:
@@ -258,11 +226,11 @@ concurrency:
   cancel-in-progress: false
 ```
 
-Place this at the job level in your GitHub Actions workflow. The `cancel-in-progress: false` setting queues new runs instead of cancelling them, so no deploy is silently dropped.
+`cancel-in-progress: false` lets the active deploy finish. GitHub keeps at most one pending job in the group (newer pushes replace the pending job) and doesn't guarantee commit order.
 
 ## GitLab CI
 
-A GitLab CI pipeline can run the Stacktape CLI from a Node.js Docker image. Add to `.gitlab-ci.yml`:
+Add to `.gitlab-ci.yml` (store `STACKTAPE_API_KEY` as a masked CI/CD variable):
 
 ```yaml
 deploy:
@@ -275,8 +243,6 @@ deploy:
   variables:
     STACKTAPE_API_KEY: $STACKTAPE_API_KEY
 ```
-
-Store `STACKTAPE_API_KEY` as a masked CI/CD variable in your GitLab project settings.
 
 ### Multi-stage pipeline with tests
 
@@ -314,11 +280,11 @@ deploy-production:
   when: manual
 ```
 
-The `when: manual` on production requires a developer to click "Run" in the GitLab UI — an approval gate without additional tooling. Use GitLab resource groups if you need to prevent parallel deploys to the same stage.
+`when: manual` requires clicking **Run** in GitLab before deploying production. Use GitLab resource groups to serialize deploys to the same stage.
 
 ## Bitbucket Pipelines
 
-Add to `bitbucket-pipelines.yml`:
+Add to `bitbucket-pipelines.yml` (store `STACKTAPE_API_KEY` as a repository variable):
 
 ```yaml
 image: node:20
@@ -332,11 +298,9 @@ pipelines:
             - npx stacktape deploy --stage production --region us-east-1 --yes
 ```
 
-Store `STACKTAPE_API_KEY` as a repository variable in Bitbucket Pipeline settings.
-
 ## CircleCI
 
-Add to `.circleci/config.yml`:
+Add to `.circleci/config.yml` (store `STACKTAPE_API_KEY` as a project environment variable):
 
 ```yaml
 version: 2.1
@@ -358,90 +322,69 @@ workflows:
               only: main
 ```
 
-Store `STACKTAPE_API_KEY` as a project environment variable in CircleCI.
-
 ## Choosing CI runner capacity
 
-| Scenario | Recommended command |
-|----------|-------------------|
-| Small to medium project, CI runner has enough CPU/RAM | `stacktape deploy` (default `--runner local`) |
-| Large dependencies or container builds | [`deploy`](/cli/deploy) on a larger CI worker |
-| Need a consistent build environment | Pin the CI image and tool versions |
-| Need AWS-hosted GitHub Actions compute | [`deploy`](/cli/deploy) on a [self-hosted runner](/ci-cd-and-gitops/self-hosted-github-actions-runners) |
-| Want fastest possible deploy from CI | `stacktape deploy` with caching |
+By default (`--runner local`), `deploy` builds on your CI worker. Configure worker CPU, memory, Docker support, and package caches in your CI provider, or use Stacktape's [self-hosted GitHub Actions runners](/ci-cd-and-gitops/self-hosted-github-actions-runners) to build on EC2 in your AWS account.
 
-The default `deploy` command runs the build and deployment on your CI worker. Configure CPU, memory, disk, Docker support, and dependency caches in the CI provider. For GitHub Actions, Stacktape can manage an EC2-based [self-hosted runner](/ci-cd-and-gitops/self-hosted-github-actions-runners) in your AWS account.
+| Scenario | Recommended setup |
+|----------|-------------------|
+| Small to medium project | `stacktape deploy` (default `--runner local`) |
+| Large dependencies or container builds | Larger CI worker with Docker/package caching |
+| Heavy GitHub Actions builds on AWS | [Self-hosted GitHub Actions runner](/ci-cd-and-gitops/self-hosted-github-actions-runners) |
+| Consistent build environment | Pin the CI Docker image and runtime versions |
 
 ## Multi-environment patterns
 
-A common pattern maps branches to stages:
+Map branches to stages with one config file, changing only `--stage` per environment:
 
 | Branch | Stage | Region | Trigger |
 |--------|-------|--------|---------|
 | `main` | `production` | `us-east-1` | Push (after tests pass) |
 | `develop` | `staging` | `us-east-1` | Push |
-| PR branch | `pr-{number}` | `us-east-1` | PR opened/updated |
-
-Implement this with separate workflow triggers or CI stages. The core command stays the same — only the `--stage` value changes.
+| PR branch | `pr-{number}` | `us-east-1` | PR opened or updated |
 
 ### Passing config-level variables per environment
 
-Stacktape supports deploy-time parameterization so you can keep one configuration file across all environments while varying database sizes, instance counts, or feature flags. See [deploy-time parameters](/deployment-and-lifecycle/deploy-time-parameters) and [directives](/configuration/directives) for the available patterns.
+Vary database sizes, instance counts, or feature flags per stage with [deploy-time parameters](/deployment-and-lifecycle/deploy-time-parameters) and [directives](/configuration/directives).
 
 ## Previewing changes before deploying
 
-In workflows with approval gates, use [`diff`](/cli/diff) as an earlier pipeline step to inspect what a deployment would change before approving it. This gives reviewers a chance to see the planned infrastructure diff without actually applying changes.
+In pipelines with approval gates, run [`diff`](/cli/diff) in an earlier step so reviewers can inspect infrastructure changes before approving:
 
 ```bash
 npx stacktape diff --stage production --region us-east-1
 ```
 
-This is useful in production pipelines where a reviewer needs to see the infrastructure diff before approving. Pair it with a manual approval step so the team can review changes before the deploy job runs. See the [`diff` CLI reference](/cli/diff) for details on its output.
-
 ## Troubleshooting
 
-### CLI hangs or throws an error waiting for input
+### CLI fails with `CONFIRMATION_REQUIRED`
 
-Add `--yes` to your [`deploy`](/cli/deploy) or [`delete`](/cli/delete) command. Without this flag, the CLI may wait for confirmation before modifying infrastructure, which is unsuitable for automated CI jobs.
+Pass `--yes` to [`deploy`](/cli/deploy) or [`delete`](/cli/delete). Without an interactive terminal, commands that need confirmation exit with `CONFIRMATION_REQUIRED` instead of hanging.
 
 ### Authentication fails
 
-Without a Stacktape account, check that the job has AWS credentials before the Stacktape step runs and that they have not expired.
+Verify that `STACKTAPE_API_KEY` (case-sensitive) is set on the job (or that [`stacktape login --api-key <key>`](/cli/login) ran earlier), and check under **Organization → API keys** that the key hasn't expired or been revoked.
 
-With the Console, verify that you have authenticated — either by setting the `STACKTAPE_API_KEY` environment variable (case-sensitive) or by running [`stacktape login --api-key <key>`](/cli/login) before the deploy step. Check that the API key hasn't been revoked in the Console under [API keys](/stacktape-console/api-keys), and rotate it if necessary.
+### Stack name too long or resource names shortened
 
-### Stack name too long or resource names obfuscated
-
-If the combined project name and stage name produces a stack name that exceeds CloudFormation naming limits, Stacktape warns that some AWS resource names will be obfuscated. When deriving stage names from PR numbers or branch names, keep them short — `pr-42` is fine, but a long descriptive name combined with a long project name may trigger obfuscation.
+Stacktape rejects `{projectName}-{stage}` longer than 128 characters; shorten `--stage` and retry. When only a generated AWS resource name exceeds its AWS limit, Stacktape warns and shortens it with a hash.
 
 ### Concurrent deploys to the same stage
 
-A stack runs one deploy, rollback or delete at a time. If two CI runs deploy to the same stage simultaneously, the second waits for the first to finish, names it while it waits, and then deploys on top of what the first one deployed. If a CI job is killed, its lock expires within two minutes and the waiting deploy continues. If the killed job was running a [release command](/deployment-and-lifecycle/release-commands), the waiting deploy also waits for that command to finish. Runs wait in no particular order, so a run of an older commit can finish last. To always end on the newest commit, use CI concurrency controls (a GitHub Actions `concurrency` group or a GitLab resource group), which also save the runner time spent waiting.
+A stack runs one deploy, rollback, or delete at a time. A second deploy to an existing stage waits for the stack lock (even for fast deployments), and a dead job's lock expires within two minutes unless a [release command](/deployment-and-lifecycle/release-commands) is still running. Waiting runs have no ordering guarantee, so use CI concurrency controls to avoid stale commits winning or tying up workers.
 
-The first deploy of a new stage is the exception: until the stage exists, it has nowhere to keep the lock. If two first deploys of the same stage run at once, the second stops without changing anything; run it again.
+The first deploy of a brand-new stage has nowhere to store a lock yet: if two first deploys race, one stops without changing anything and must be retried.
 
 ## FAQ
 
 ### How do I authenticate Stacktape in a CI pipeline?
 
-Without a Stacktape account, give the job AWS credentials; nothing else is needed. With the Console, run [`stacktape login --api-key <key>`](/cli/login) as a pipeline step before deploying — the login command verifies the key and saves it for subsequent CLI commands. Alternatively, set `STACKTAPE_API_KEY` as an environment variable in your CI runner. Create API keys in the Stacktape Console under [API keys](/stacktape-console/api-keys). Use a dedicated organization key for team CI so you can rotate it independently of developers’ keys.
+Create an API key under **Organization → API keys** in the Console and set `STACKTAPE_API_KEY` as a masked CI secret (or run [`stacktape login --api-key <key>`](/cli/login)). Use a dedicated organization key for team CI so you can rotate it separately from personal keys. If you deploy without a Stacktape account, give the job AWS credentials instead (see [Without a Stacktape account](/without-an-account/overview)).
 
 ### When should I use custom CI/CD vs GitOps?
 
-Use [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) when you want zero-maintenance push-to-deploy with PR previews and no workflow files. Use custom CI/CD when you need pre-deploy test gates, manual approval steps, multi-step pipelines, or non-git triggers. You can combine both — GitOps for staging branches and custom CI for production.
-
-### Where does the deployment build run?
-
-The standard [`deploy`](/cli/deploy) command builds on the CI worker that invokes it. Size that worker for your workload and configure provider-level caches for package managers and Docker. If you use Stacktape's self-hosted GitHub Actions integration, the workflow runs on the project's EC2 runner in your AWS account.
-
-### What happens when a deploy fails in CI?
-
-By default, the stack keeps what the failed deployment created or updated and stays in `CREATE_FAILED` or `UPDATE_FAILED`. Fix the issue and run the pipeline again; the deploy continues from the failure. With `--auto-rollback` or `deploymentConfig.autoRollback`, CloudFormation rolls the deployment back instead, and Stacktape removes deployment artifacts from the rolled-back attempt (except after stack-monitoring errors, where the actual stack outcome is unknown). See [Rollbacks](/deployment-and-lifecycle/rollbacks) for the full options.
+Use [GitOps with Console](/ci-cd-and-gitops/gitops-with-console) for push-to-deploy and PR previews with no workflow files. Use custom CI/CD when you need pre-deploy tests, manual approval gates, multi-step promotion, or non-git triggers.
 
 ### How do I deploy to multiple AWS regions from CI?
 
-Run the deploy command once per region with the same stage name but different `--region` values. Each region creates an independent stack. You can run these as parallel jobs in your CI pipeline. See [multi-region deployments](/deployment-and-lifecycle/multi-region-deployments) for patterns and considerations.
-
-### What happens when two deploys to the same stage run at once?
-
-A stack runs one deploy, rollback or delete at a time, including deploys that skip CloudFormation. The second deploy waits for the first to finish and then deploys on top of its result. A killed run blocks the next one for at most two minutes. To control the order of runs, use a GitHub Actions `concurrency` group (with `cancel-in-progress: false` to queue rather than drop runs) or a GitLab resource group.
+Run `stacktape deploy` once per region with the same `--stage` and different `--region` flags. Each region is an independent CloudFormation stack, so those jobs can run in parallel (see [multi-region deployments](/deployment-and-lifecycle/multi-region-deployments)).

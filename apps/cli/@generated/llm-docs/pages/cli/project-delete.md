@@ -1,14 +1,10 @@
 # project delete
 
-The `project delete` command deletes a project from the current Stacktape organization. The Console removes the
-project with its deploy history, stage settings and build runner. Use it to clean up projects you no longer need, such
-as test projects created by automation.
+Deletes a project from your active organization, removing its deploy history, stage settings, and build runner. Requires the `projects:delete` permission on the project (Owners and Admins have it).
 
-The command never deletes AWS stacks. If the project still has deployed stages in a connected AWS account, it refuses,
-lists the stages and prints the [`stacktape delete`](/cli/delete) command for each of them. Delete those stages first,
-then run `project delete` again.
+You can also delete a project in the Console from **Projects → `<project>` → Project settings → Delete project**.
 
-You need the `projects:delete` permission on the project. Owners and Admins have it.
+`project delete` never deletes AWS stacks. If the project still has deployed stages, it fails with `PROJECT_HAS_DEPLOYED_STAGES`, lists them, and prints the [`stacktape delete`](/cli/delete) command for each. Delete those stages first, then run `project delete` again.
 
 ## Usage
 
@@ -64,6 +60,6 @@ With `--agent`, the result's `data.deployedStages` lists the same stages.
 
 ## Related commands
 
-- [`delete`](/cli/delete) — Delete a deployed stage and its AWS resources.
-- [`project list`](/cli/project-list) — List projects with their deployed stages.
-- [`project create`](/cli/project-create) — Create an empty project.
+- [`delete`](/cli/delete): delete a deployed stage and its AWS resources.
+- [`project list`](/cli/project-list): list projects with their deployed stages.
+- [`project create`](/cli/project-create): create an empty project.

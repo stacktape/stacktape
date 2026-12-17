@@ -2,12 +2,14 @@
 title: 'error ignore'
 order: 192
 seoTitle: 'error ignore CLI Command | Stacktape Docs'
-seoDescription: 'Mark a runtime issue as ignored with stacktape error ignore. Ignored issues won''t reopen on new occurrences or generate alerts. CLI reference and usage examples.'
+seoDescription: 'Mark a runtime issue as ignored with stacktape error ignore. Ignored issues stay silent on new occurrences and stop generating alerts.'
 ---
 
 # error ignore
 
-The `error ignore` command marks a runtime issue as ignored. Ignored issues will not reopen on new occurrences and will not generate alerts. You can reopen an ignored issue at any time with [`error reopen`](/cli/errors-reopen). Use this for errors you've reviewed and decided are not actionable, rather than [`error resolve`](/cli/errors-resolve) which will automatically reopen if the same error recurs.
+Marks a tracked runtime issue as `IGNORED`. Ignored issues do not reopen on new occurrences and do not trigger alerts; reopen one later with [`error reopen`](/cli/errors-reopen).
+
+You can also ignore an issue in the Console under **Observability → Error tracking** by opening it and clicking **Ignore**.
 
 ## Usage
 
@@ -15,7 +17,7 @@ The `error ignore` command marks a runtime issue as ignored. Ignored issues will
 stacktape error ignore <issue-id>
 ```
 
-You can find issue IDs by running [`error list`](/cli/errors-list). This command requires a Stacktape API key — run [`login`](/cli/login) first if this machine is not yet authenticated.
+Run [`error list`](/cli/errors-list) to find issue IDs.
 
 ## Flags Reference
 
@@ -37,12 +39,12 @@ stacktape error ignore clx9r4w1m000008l8d3g7k2p5 --agent
 
 ## When to Ignore vs Resolve
 
-Use `error ignore` for errors you've reviewed and determined are not actionable — for example, recurring runtime errors that you've investigated and confirmed don't require a code fix. Ignored issues stay silent until you explicitly reopen them with [`error reopen`](/cli/errors-reopen).
+Use `error ignore` for recurring errors you have reviewed and decided not to fix. Ignored issues stay silent until you reopen them with [`error reopen`](/cli/errors-reopen).
 
-Use [`error resolve`](/cli/errors-resolve) when you've fixed the root cause. A resolved issue will automatically reopen if the same error recurs, keeping you informed of regressions.
+Use [`error resolve`](/cli/errors-resolve) after shipping a fix. Resolved issues reopen automatically if the same error happens again.
 
 ## Related Commands
 
-- [`error list`](/cli/errors-list) — list detected runtime issues with filtering by status, project, or stage
-- [`error resolve`](/cli/errors-resolve) — mark an issue as resolved (will reopen on recurrence)
-- [`error reopen`](/cli/errors-reopen) — reopen a previously resolved or ignored issue
+- [`error list`](/cli/errors-list): list detected runtime issues, filtered by status, project, or stage.
+- [`error resolve`](/cli/errors-resolve): mark an issue as resolved (reopens automatically on recurrence).
+- [`error reopen`](/cli/errors-reopen): set a resolved or ignored issue back to `OPEN`.

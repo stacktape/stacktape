@@ -17,7 +17,7 @@ type StageSleep = {
 /** Union choices used by the properties above. */
 type StageSleepWhenIdleChoices =
   | StageSleepWhenIdle
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `awakeHours`
@@ -44,7 +44,7 @@ stays up.
 ## Property: `whenIdle`
 
 - Required: no
-- Type: `StageSleepWhenIdle | option-2`
+- Type: `StageSleepWhenIdle | boolean`
 
 Puts the stage to sleep when nobody uses it, and wakes it when someone opens it or work arrives.
 
@@ -76,4 +76,4 @@ each HTTP API, load balancer, function URL and CDN of the stage, and twice that 
 
 Choices:
 - `StageSleepWhenIdle` (`StageSleepWhenIdle`). Properties: `afterMinutes?: number`.
-- `option-2`
+- `boolean`

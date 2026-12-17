@@ -1,0 +1,60 @@
+---
+import { Drawing } from './architecture/Drawing';
+import { layoutForPhone } from './architecture/layout';
+import type { Link, Node, Zone } from './architecture/types';
+import './architecture/drawing.css';
+import { drawIsometric, type IsometricOptions } from './isometric';
+
+/*
+ * The isometric diagram of a config, as the init wizard and the Console draw it: the resource icons of the kit. Give it
+ * the normalized config of the resources the picture is about (two to five read best) and, if the names are terse,
+ * `resourceTitles` in plain words ("Postgres database"). It draws at build time, with no script.
+ *
+ * Its names are SVG text, so they shrink with the drawing: give it the stage's whole width, not a column of a flow.
+ * A phone is too narrow for it at any size, so `phone` says the same stack as an `Architecture` drawing, which takes
+ * its place there.
+ */
+type Props = IsometricOptions & {
+  phone: {
+    nodes: Node[];
+    zones?: Zone[];
+    links: Link[];
+    /** The width the phone's drawing has, in CSS pixels, when it stands inside something with its own padding. */
+    room?: number;
+  };
+};
+
+const { phone, ...options } = Astro.props;
+const { nodes, zones = [], links, room } = phone;
+const layout = await layoutForPhone({ nodes, zones, links, room });
+
+/** The drawing with its natural width (its viewBox's, in CSS pixels) as its `width`, which it never exceeds. */
+const scene = drawIsometric(options, 1.4, 'ig-iso__svg');
+const width = Number(scene.match(/viewBox="[^ ]+ [^ ]+ ([\d.]+)/)?.[1]);
+if (!width) throw new Error(`Isometric ${options.id}: the diagram has no viewBox`);
+const svg = scene.replace('<svg ', `<svg width="${Math.round(width)}" `);
+---
+
+<div class="ig-iso ar--wide" set:html={svg} />
+<Drawing
+  nodes={nodes}
+  zones={zones}
+  id={`${options.id}-phone`}
+  layout={layout}
+  shape={layout.shape}
+  className="ar--phone"
+/>
+
+<style>
+.ig-iso {
+  min-inline-size: 0;
+}
+
+.ig-iso :global(.ig-iso__svg) {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-inline: auto;
+  overflow: visible;
+}
+</style>

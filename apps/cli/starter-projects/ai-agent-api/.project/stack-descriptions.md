@@ -1,61 +1,10 @@
-### 1.1 Agent Function
+### 1.1 Agent
 
-The AI agent runs in a Lambda function with
-[Lambda URL](https://docs.stacktape.com/compute-resources/lambda-functions/#lambda-url) and response streaming enabled.
-This allows token-by-token streaming directly to the browser without buffering.
+A [Lambda function](https://docs.stacktape.com/resources/compute/lambda-function/) with its own URL. `responseStreamEnabled` sends the answer to the
+browser while the model writes it. `iamRoleStatements` lets the function call models in Amazon Bedrock, and `connectTo`
+gives it access to the table and passes the table's name in `STP_CONVERSATIONS_NAME`.
 
-- **Memory** is set to 1024 MB for AI inference performance.
-- **Timeout** is set to 120 seconds to allow for multi-step tool calling.
-- **Response streaming** is enabled via `url.responseStreamEnabled: true`.
-- **IAM permissions** allow invoking Amazon Bedrock models (including streaming).
-- The AI model is configurable via the `AI_MODEL` secret/environment variable.
-- **connectTo** automatically injects DynamoDB table credentials into the function environment.
+### 1.2 Conversations
 
-```yml
-resources:
-  agent:
-    type: function
-    properties:
-      packaging:
-        type: js-bundle
-        properties:
-          entryfilePath: ./src/index.ts
-      memory: 1024
-      timeout: 120
-      connectTo:
-        - conversations
-      url:
-        enabled: true
-        responseStreamEnabled: true
-      iamRoleStatements:
-        - Resource:
-            - "*"
-          Effect: "Allow"
-          Action:
-            - "bedrock:InvokeModel"
-            - "bedrock:InvokeModelWithResponseStream"
-```
-
-### 1.2 Conversations Table
-
-A [DynamoDB table](https://docs.stacktape.com/resources/dynamo-db-tables/) stores conversation history so the agent
-remembers context across requests.
-
-- **Partition key** (`conversationId`) groups messages by conversation.
-- **Sort key** (`timestamp`) keeps messages in chronological order.
-- The function accesses the table via `connectTo`, which automatically grants permissions and injects the table name as
-  an environment variable.
-
-```yml
-resources:
-  conversations:
-    type: dynamo-db-table
-    properties:
-      primaryKey:
-        partitionKey:
-          name: conversationId
-          type: string
-        sortKey:
-          name: timestamp
-          type: string
-```
+A [DynamoDB table](https://docs.stacktape.com/resources/databases/dynamodb/) with one item for each message. You pay only for the requests and the storage
+you use.

@@ -1,10 +1,23 @@
 ---
-import DocsCodeBlock, { type DocsCodeBlockProps } from '@/components/Mdx/DocsCodeBlock';
+import { commandTabs, renderCodeTabs, type CodeBlockProps } from '@/build/code-block';
+import DocsCodeBlock from '@/components/Mdx/DocsCodeBlock';
+import { DocsCommand, DocsCommandTabs } from '@/components/Mdx/DocsCommand';
 
-// Bridges MDX → the hydrated CodeBlock island. Fenced blocks arrive as base64 (decoded here so the
-// React island gets a verbatim string prop); explicit <CodeBlock tabs={[...]}> passes through.
-const { codeBase64, code: codeProp, ...rest } = Astro.props as DocsCodeBlockProps & { codeBase64?: string };
-const code = codeProp ?? (codeBase64 ? Buffer.from(codeBase64, 'base64').toString('utf-8') : undefined);
+// A command a reader types is drawn as the Console draws one; everything else is a highlighted code block. Only a
+// command with tabs (npm, pnpm, bun, installers) needs its component in the browser.
+const props = Astro.props as CodeBlockProps;
+const commands = commandTabs(props);
+const tabs = commands ? undefined : await renderCodeTabs(props);
 ---
 
-<DocsCodeBlock client:visible code={code} {...rest} />
+{commands?.length === 1 ? (
+    <DocsCommand command={commands[0].command} shell={commands[0].shell} />
+  ) : commands ? (
+    <DocsCommandTabs client:visible tabs={commands} />
+  ) : (
+    <DocsCodeBlock
+      tabs={tabs!}
+      configExample={props.configExample}
+      intellisense={props.intellisense}
+    />
+  )}

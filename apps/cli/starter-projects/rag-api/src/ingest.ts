@@ -1,54 +1,28 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
-import { getEmbedding } from './embeddings';
+import type { APIGatewayProxyEventV2 } from 'aws-lambda';
+import { embedMany } from 'ai';
+import { splitIntoChunks } from './chunks';
+import { sql, toVector } from './database';
+import { json, readJson } from './http';
+import { embeddingModel } from './models';
 
-const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-const tableName = process.env.STP_CHUNKS_NAME!;
-
-const splitIntoChunks = (text: string, chunkSize: number, overlap: number): string[] => {
-  const chunks: string[] = [];
-  for (let i = 0; i < text.length; i += chunkSize - overlap) {
-    chunks.push(text.slice(i, i + chunkSize));
-    if (i + chunkSize >= text.length) break;
+/** `POST /documents` stores a document. Sending the same `id` again replaces it. */
+export const handler = async (event: APIGatewayProxyEventV2) => {
+  const { id, text } = readJson(event);
+  if (typeof id !== 'string' || !id || typeof text !== 'string' || !text.trim()) {
+    return json(400, { error: 'Send JSON with an "id" and a "text".' });
   }
-  return chunks;
+
+  const chunks = splitIntoChunks(text);
+  const { embeddings } = await embedMany({ model: embeddingModel, values: chunks, maxParallelCalls: 10 });
+
+  await sql.begin(async (transaction) => {
+    await transaction`DELETE FROM chunks WHERE document_id = ${id}`;
+    for (const [position, content] of chunks.entries()) {
+      await transaction`
+        INSERT INTO chunks (document_id, position, content, embedding)
+        VALUES (${id}, ${position}, ${content}, ${toVector(embeddings[position]!)}::vector)`;
+    }
+  });
+
+  return json(201, { id, chunks: chunks.length });
 };
-
-const handler = async (event: { body: string }) => {
-  const { text, documentId } = JSON.parse(event.body);
-
-  if (!text || !documentId) {
-    return {
-      statusCode: 400,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ error: 'Missing text or documentId' })
-    };
-  }
-
-  // Split text into ~500 char chunks with 50 char overlap
-  const chunks = splitIntoChunks(text, 500, 50);
-
-  // Generate embeddings and store each chunk
-  for (let i = 0; i < chunks.length; i++) {
-    const embedding = await getEmbedding(chunks[i]);
-    await client.send(
-      new PutCommand({
-        TableName: tableName,
-        Item: {
-          documentId,
-          chunkId: `chunk-${i}`,
-          text: chunks[i],
-          embedding: JSON.stringify(embedding)
-        }
-      })
-    );
-  }
-
-  return {
-    statusCode: 200,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: `Ingested ${chunks.length} chunks from document ${documentId}` })
-  };
-};
-
-export default handler;

@@ -7,9 +7,11 @@ seoDescription: 'Wake a sleeping Stacktape stage from the CLI and wait until its
 
 # stage wake
 
-The `stage wake` command wakes a sleeping stage now and waits until its databases run and its containers are healthy. See [Sleeping stages](/managing-costs/sleeping-stages) for what a sleep stops.
+`stacktape stage wake` wakes a sleeping stage now and waits until its databases run and its containers are healthy. See [Sleeping stages](/managing-costs/sleeping-stages) for what sleep stops.
 
-After a wake by hand the stage stays awake for 2 hours, whatever its `awakeHours` say. After that it follows the hours again. Run the command again to stay awake for another 2 hours.
+You can also wake a stage in the Console under **Costs** → **Savings** → **Sleeping stages** (or the stage's **Costs** tab) using **Wake**.
+
+After a manual wake, the stage stays awake for 2 hours regardless of `awakeHours`, then follows its schedule again. Run the command again to extend for another 2 hours.
 
 ## Usage
 

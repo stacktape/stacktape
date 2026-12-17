@@ -1,0 +1,24 @@
+---
+import Bars from './kit/Bars.astro';
+
+/*
+ * What two resources in a config become in CloudFormation, counted in the template the CLI compiles
+ * (`compileTemplatePreview` in `apps/cli/src/init/template-preview`) for the web service and the private Postgres database
+ * of "Configure your stack", in a stage with its own VPC: 46 resources. `api` 15 and `mainDb` 5 by their owner there; of the
+ * stack's own 26, the 16 below are the VPC, three public subnets with their routes, and the private DNS namespace, and the
+ * other 10 are the roles, the helper Lambda function and what triggers it. Count again when the resolvers change.
+ */
+---
+
+<Bars
+  label="Two resources in your config, the web service api and the Postgres database mainDb, become 46 CloudFormation resources: 15 for api, 5 for mainDb, 16 for the network they share and 10 for roles and Stacktape's helper function."
+  title="Two resources in your config, 46 in CloudFormation"
+  bars={[
+    { label: 'api', mono: true, type: 'web-service', detail: 'Service, HTTP API, logs', value: 15, on: true },
+    { label: 'mainDb', mono: true, type: 'relational-database', detail: 'Instance, firewall, logs', value: 5, on: true },
+    { label: 'The network', type: 'nat-gateway', detail: 'VPC, subnets, routes', value: 16 },
+    { label: 'Shared helpers', type: 'function', detail: 'Roles, a function', value: 10 }
+  ]}
+  axis={false}
+  source="Counted in the template of a production stage, which has its own VPC."
+/>

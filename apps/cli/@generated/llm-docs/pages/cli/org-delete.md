@@ -1,8 +1,10 @@
 # org delete
 
-The `stacktape org delete` command deletes the organization your API key belongs to. Use it when you no longer need an organization you own. The command enforces two safety constraints before proceeding: all other non-service users must already be removed, and all AWS accounts must be disconnected from the organization. Deleting the organization revokes its API keys, including the one you used.
+Deletes the organization that your current CLI session or API key belongs to. Deletion cannot be undone and immediately revokes all API keys in that organization, including the one you used. Any unpaid Flexible plan month is still billed on the 7th of the following month.
 
-An API key acts in one organization, so the command can delete only that organization. To delete another organization you own, run [`login`](/cli/login) with an API key of that organization first.
+You can also delete an organization in the Console from the organization menu → **Organization settings** → **Delete organization**.
+
+Because a CLI session acts in one organization, `org delete` deletes only that organization. To delete a different organization you own, run [`login`](/cli/login) for that organization first.
 
 ## Usage
 
@@ -22,20 +24,14 @@ stacktape org delete "org_abc123" --agent --yes
 
 Before you can delete an organization:
 
-1. Remove all non-service users (other team members must be removed first).
-2. Disconnect all AWS accounts from the organization.
+1. Remove all other non-service users.
+2. Disconnect all active AWS accounts from the organization.
 3. You must be the organization OWNER.
 4. You must be a member of at least one other organization.
 
-If any of these conditions are not met, the operation will fail.
-
-
-> **Warning:** Deleting the organization cannot be undone. Make sure you have another way to access anything you still need before continuing.
-
+If any of these conditions are not met, the command fails without deleting anything.
 
 ## Flags reference
-
-The `org delete` command accepts the following flags. None are required in interactive mode; agent mode requires the organization ID and `--yes`.
 
 
 ## CLI Options: `stacktape org delete`
@@ -69,9 +65,7 @@ stacktape org delete "org_abc123" --agent --yes
 
 ## Related commands
 
-Other organization management commands and the whoami command for verifying your current context.
-
-- [`org create`](/cli/org-create) — create a new organization
-- [`org list`](/cli/org-list) — list all organizations accessible to your user
-- [`login`](/cli/login) — switch to an API key of another organization
-- [`whoami`](/cli/info-whoami) — verify your current user, organization, and access
+- [`org create`](/cli/org-create): create a new organization.
+- [`org list`](/cli/org-list): list all organizations accessible to your user.
+- [`login`](/cli/login): switch to an API key of another organization.
+- [`whoami`](/cli/info-whoami): check your active user, organization, and access.

@@ -1,58 +1,55 @@
 ---
 title: 'Custom Resources'
-order: 67
+order: 1102
 seoTitle: 'Custom Resources - Lambda Provisioning Logic | Stacktape Docs'
-seoDescription: 'Define Lambda-backed custom resources in Stacktape to provision third-party APIs and external infrastructure during stack create, update, and delete operations.'
+seoDescription: 'Run Lambda-backed custom resources in Stacktape to create, update, and delete external APIs or SaaS resources during CloudFormation stack operations.'
 ---
 
 # Custom Resources
 
-A Stacktape custom resource runs a Lambda function during stack create, update, and delete operations to provision infrastructure or services that Stacktape and CloudFormation don't natively support. Use custom resources to integrate third-party APIs, SaaS platforms, or custom provisioning logic into your deployment lifecycle — paired as a definition (the backing Lambda) and one or more instances (the invocations).
+A Stacktape custom resource runs a Lambda function during CloudFormation create, update, and delete operations to manage external resources that CloudFormation doesn't support natively. You pair one `CustomResourceDefinition` (the backing Lambda) with one or more `CustomResourceInstance` resources (the invocations).
 
 ## When to use
 
-Custom resources are the right choice when you need to manage an external resource's lifecycle in sync with your Stacktape stack. Common scenarios:
+Use custom resources when an external resource should be created, updated, and deleted in lockstep with your stack: third-party webhooks or API keys (Stripe, PagerDuty, Cloudflare), SaaS monitors or flags (Datadog, LaunchDarkly), or non-Route53 DNS records. Handlers run during rollbacks too, so make them idempotent.
 
-- **Third-party API setup** — creating webhooks, API keys, or accounts in external services (Stripe, PagerDuty, Cloudflare) that should be torn down when you delete the stack.
-- **SaaS service provisioning** — managing resources in external SaaS platforms (Datadog monitors, LaunchDarkly flags, PlanetScale databases) tied to your stack lifecycle.
-- **Custom infrastructure** — provisioning infrastructure that CloudFormation doesn't support natively, such as DNS records in non-Route53 providers or certificates in external CAs.
-- **External database provisioning** — creating databases or schemas in services outside AWS that need lifecycle management.
+Skip custom resources when a simpler option fits:
 
-Custom resource handlers receive Create, Update, and Delete events as part of CloudFormation stack operations. Because custom resources participate in CloudFormation stack operations, design Create, Update, and Delete handlers to be idempotent and rollback-tolerant. This makes custom resources safer than one-off scripts for managing external state that should stay in sync with your stack.
-
-## When NOT to use
-
-**Use a [deployment script](/resources/advanced/deployment-scripts) instead** if you need to run a command before or after deployment — database migrations, cache warming, or notification sends. Deployment scripts are simpler and don't require implementing the CloudFormation response protocol.
-
-**Use [raw CloudFormation resources](/resources/advanced/raw-cloudformation-resources) instead** if the resource you need is a standard AWS resource type that Stacktape doesn't wrap. Raw CloudFormation is declarative and requires no Lambda code.
-
-**Use an [AWS CDK construct](/resources/advanced/aws-cdk-constructs) instead** if you want to compose multiple AWS resources with higher-level abstractions. CDK constructs generate CloudFormation at build time and don't require runtime Lambda logic.
-
-| | Custom resource | Deployment script | Raw CloudFormation | CDK construct |
+| | Custom resource | [Deployment script](/resources/advanced/deployment-scripts) | [Raw CloudFormation](/resources/advanced/raw-cloudformation-resources) | [CDK construct](/resources/advanced/aws-cdk-constructs) |
 |---|---|---|---|---|
-| Runs code during deploy | Yes (Lambda) | Yes (Lambda) | No | No (build-time only) |
-| Manages external services | Yes | Yes | No | No |
-| Stack-aware lifecycle | Create / Update / Delete | After deploy / before delete | Declarative | Declarative |
-| CloudFormation response protocol | Required | Not needed | N/A | N/A |
+| Best for | External resources tied to stack lifecycle | One-shot tasks (migrations, seeding, warming) | Standalone AWS resources | Multi-resource AWS patterns |
+| Runs Lambda during deploy | Yes | Yes | No | No (synthesizes at build time) |
+| Lifecycle hooks | Create / Update / Delete | After deploy / before delete | Declarative | Declarative |
+| CloudFormation `ResponseURL` protocol | Required | Not needed | N/A | N/A |
 
 ## How it works
 
-Stacktape custom resources use a two-part model:
+- **`CustomResourceDefinition`** configures the backing Lambda (packaging, timeout, memory, environment, permissions). On its own, it never runs.
+- **`CustomResourceInstance`** points to a definition by name and passes `resourceProperties` to it. Each instance creates an `AWS::CloudFormation::CustomResource` that invokes the Lambda with `RequestType` set to `Create`, `Update`, or `Delete`. Multiple instances can share one definition.
 
-**Custom resource definition** (`CustomResourceDefinition`) — configures a backing Lambda function with its packaging, timeout, memory, and resource access. The definition itself doesn't provision anything — it defines the code that runs when instances are created, updated, or deleted.
-
-**Custom resource instance** (`CustomResourceInstance`) — references a definition by name and passes `resourceProperties` to the backing Lambda. Each instance is an independent CloudFormation resource. When the stack is created, updated, or deleted, CloudFormation invokes the backing Lambda with the instance's properties and a `RequestType` of `Create`, `Update`, or `Delete`.
-
-You can create multiple instances from a single definition, each with different properties. For example, one definition that manages DNS records could have separate instances for `api.example.com` and `app.example.com`.
-
-1. **Deploy starts** — CloudFormation processes the stack and encounters a custom resource instance.
-2. **Lambda invoked** — CloudFormation invokes the backing Lambda with RequestType and ResourceProperties from the instance.
-3. **Handler runs** — Your code creates, updates, or deletes the external resource based on RequestType.
-4. **Response sent** — The handler sends SUCCESS or FAILED back to CloudFormation via a pre-signed URL provided in the event. On failure, the stack operation fails.
+<Sequence
+  label="During a deploy CloudFormation invokes the Lambda function webhookProvider with RequestType Create, your resourceProperties and a ResponseURL. The function creates the webhook with the external API, then sends SUCCESS, the webhook's ID and its Data to the ResponseURL. CloudFormation waits for that answer. When resourceProperties change it sends Update, and when the instance is removed, Delete."
+  actors={[
+    { id: 'cf', name: 'CloudFormation', type: 'cloudformation', detail: 'Deploys your stack' },
+    { id: 'fn', name: 'webhookProvider', type: 'custom-resource-definition', mono: true, detail: 'Your Lambda function' },
+    { id: 'api', name: 'External API', type: 'internet' }
+  ]}
+  messages={[
+    { from: 'cf', to: 'fn', text: "RequestType: 'Create'", mono: true, detail: 'With a ResponseURL' },
+    { from: 'fn', to: 'api', text: 'POST /webhooks', mono: true },
+    { from: 'api', to: 'fn', text: 'The webhook ID', tone: 'reply' },
+    { from: 'fn', to: 'cf', text: 'PUT ResponseURL', mono: true, detail: 'The deploy waits for this', tone: 'on' },
+    { pause: 'When resourceProperties change' },
+    { from: 'cf', to: 'fn', text: "RequestType: 'Update'", mono: true },
+    { pause: 'When you remove the instance or the stack' },
+    { from: 'cf', to: 'fn', text: "RequestType: 'Delete'", mono: true }
+  ]}
+  note="Every request needs its own answer on ResponseURL."
+/>
 
 ## Basic example
 
-This example defines a custom resource definition that manages webhooks with an external service, and an instance that invokes it during stack operations. Both the definition and at least one instance are required — the definition alone doesn't provision anything.
+This config defines a backing Lambda for external webhooks and one instance registering a callback URL.
 
 **Stacktape configuration:**
 
@@ -66,28 +63,33 @@ This example defines a custom resource definition that manages webhooks with an 
   defineConfig,
   CustomResourceDefinition,
   CustomResourceInstance,
-  JsBundleLambdaPackaging
+  JsBundleLambdaPackaging,
+  $Secret
 } from 'stacktape';
 
 // [!code focus-start]
 export default defineConfig(() => {
   const webhookProvider = new CustomResourceDefinition({
     packaging: new JsBundleLambdaPackaging({
-      entryfilePath: './src/webhook-provider.ts'
+      entryfilePath: './src/webhook-provider.ts',
+      handlerFunction: 'handler'
     }),
     timeout: 30,
-    environment: { EXTERNAL_API_KEY: '$Secret(external-api-key)' }
+    environment: { EXTERNAL_API_KEY: $Secret('external-api-key') }
   });
 
   const apiWebhook = new CustomResourceInstance({
-    definitionName: 'webhookProvider',
+    definitionName: webhookProvider,
     resourceProperties: {
       callbackUrl: 'https://myapp.example.com/webhook'
     }
   });
 
   return {
-    resources: { webhookProvider, apiWebhook }
+    resources: {
+      webhookProvider,
+      apiWebhook
+    }
   };
 });
 // [!code focus-end]
@@ -96,7 +98,7 @@ export default defineConfig(() => {
   ]}
 />
 
-The `webhookProvider` definition configures the backing Lambda. The `timeout` property controls the maximum execution time in seconds — the default is 10, but here it's set to 30 to allow time for the external API call. The `environment` property injects a secret using the [`$Secret` directive](/configuration/directives). The `apiWebhook` instance references the definition by its resource name (`'webhookProvider'`) and passes `resourceProperties` that the Lambda receives as `event.ResourceProperties`.
+`handlerFunction` selects the named `handler` export below. [Lambda defaults](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-function.html) to a 3-second timeout and 128 MB memory, so set `timeout` explicitly for external API calls.
 
 **Lambda handler** (`src/webhook-provider.ts`):
 
@@ -167,29 +169,27 @@ export const handler = async (event: any) => {
 ```
 
 <Warning>
-As part of the AWS CloudFormation custom resource protocol, the Lambda **must** send a response to the pre-signed URL from the event. Always wrap your logic in try/catch and send a response in both success and failure paths.
+Always PUT a response to `ResponseURL` on both success and failure, or CloudFormation stalls until its own timeout. In production code, check `response.ok` after each `fetch` because `fetch` does not throw on HTTP 4xx/5xx responses.
 </Warning>
 
 ## Writing the handler
 
-The backing Lambda receives a CloudFormation custom resource event. As part of the AWS CloudFormation custom resource protocol, your handler must process the event and send a JSON response to a pre-signed S3 URL provided in the event. The response tells CloudFormation whether the operation succeeded or failed.
+CloudFormation invokes your Lambda with this event shape and expects a JSON PUT to `ResponseURL`:
 
 ### Event fields
 
 | Field | Description |
 |---|---|
-| `RequestType` | `Create`, `Update`, or `Delete` — the stack operation that triggered this invocation |
-| `ResourceProperties` | The `resourceProperties` key-value pairs from the custom resource instance config |
-| `OldResourceProperties` | Previous properties (only present on `Update`) |
-| `PhysicalResourceId` | Identifier returned by the previous Create or Update (not present on initial Create) |
-| `ResponseURL` | Pre-signed S3 URL where you must PUT the response |
-| `StackId` | CloudFormation stack ARN |
-| `RequestId` | Unique request identifier |
-| `LogicalResourceId` | The resource's logical name in the CloudFormation template |
+| `RequestType` | `Create`, `Update`, or `Delete` |
+| `ResourceProperties` | The `resourceProperties` object from `CustomResourceInstance` |
+| `OldResourceProperties` | Previous `resourceProperties` (present only on `Update`) |
+| `PhysicalResourceId` | ID returned by the previous Create or Update (omitted on initial Create) |
+| `ResponseURL` | Pre-signed S3 URL where your handler must PUT the response |
+| `StackId` / `RequestId` / `LogicalResourceId` | Stack ARN, request ID, and instance logical ID (echo these back) |
 
 ### Response format
 
-Your handler must PUT a JSON response to `ResponseURL`:
+PUT this JSON body to `ResponseURL`:
 
 ```json
 {
@@ -203,23 +203,16 @@ Your handler must PUT a JSON response to `ResponseURL`:
 }
 ```
 
-### Handler best practices
+### Handler rules that prevent stuck stacks
 
-- **Always respond.** As part of the AWS CloudFormation custom resource protocol, a missing response causes CloudFormation to wait until its internal timeout and then fail the stack operation.
-- **Return a stable `PhysicalResourceId`.** Per CloudFormation behavior, if you return a different physical ID on an Update, CloudFormation interprets this as a resource replacement and sends a separate Delete event for the old physical ID.
-- **Handle Delete gracefully.** The Delete handler may run during rollbacks. If the resource was never fully created, your Delete handler should succeed silently rather than throw.
-- **Keep the `Data` object small.** AWS CloudFormation imposes a 4,096-byte limit on the custom resource response body.
+- **Always respond:** missing the PUT to `ResponseURL` stalls CloudFormation until its internal timeout.
+- **Keep `PhysicalResourceId` stable on `Update`:** returning a new ID tells CloudFormation the resource was replaced, triggering a separate `Delete` for the old ID.
+- **Handle `Delete` defensively:** during a rollback, `Delete` can run for a resource that never finished creating. Return `SUCCESS` if the external resource is already gone, or the stack can end up in `DELETE_FAILED`.
+- **Stay under 4,096 bytes:** the entire JSON response (including `Data`) must fit within [CloudFormation's 4,096-byte limit](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/crpg-ref.html).
 
 ## Instances
 
-A `CustomResourceInstance` references a definition by name and forwards its `resourceProperties` to the backing Lambda during stack operations. Each instance is an independent CloudFormation resource with its own Create/Update/Delete lifecycle.
-
-| Property | Type | Description |
-|---|---|---|
-| `definitionName` | `string` | Name of the `CustomResourceDefinition` resource in your config that provides the backing Lambda |
-| `resourceProperties` | `{ [name: string]: any }` | Key-value pairs passed to the Lambda as `event.ResourceProperties` during create, update, and delete events |
-
-Multiple instances can share one definition. This is useful when provisioning several similar external resources — DNS records for different subdomains, webhook registrations for different endpoints, or API configurations for different services. Each instance gets its own `PhysicalResourceId` and lifecycle.
+Each `CustomResourceInstance` references a `definitionName` and passes `resourceProperties` to that Lambda. Share one definition across multiple instances when managing several similar external resources (for example, multiple DNS records or webhooks):
 
 <CodeBlock
   intellisense
@@ -244,7 +237,7 @@ export default defineConfig(() => {
   });
 
   const apiDns = new CustomResourceInstance({
-    definitionName: 'dnsProvider',
+    definitionName: dnsProvider,
     resourceProperties: {
       subdomain: 'api',
       domain: 'example.com',
@@ -253,7 +246,7 @@ export default defineConfig(() => {
   });
 
   const appDns = new CustomResourceInstance({
-    definitionName: 'dnsProvider',
+    definitionName: dnsProvider,
     resourceProperties: {
       subdomain: 'app',
       domain: 'example.com',
@@ -262,7 +255,11 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { dnsProvider, apiDns, appDns }
+    resources: {
+      dnsProvider,
+      apiDns,
+      appDns
+    }
   };
 });
 // [!code focus-end]
@@ -271,19 +268,13 @@ export default defineConfig(() => {
   ]}
 />
 
-In this example, `dnsProvider` defines the Lambda that manages DNS records. The `timeout` is set to 60 seconds — the default is 10. Increase it when external API calls or multi-step provisioning logic may need more time. Two instances — `apiDns` and `appDns` — each pass different `resourceProperties` to create records for different subdomains. Removing either instance from the config triggers a Delete event for that specific record.
+Changing any field in `resourceProperties` sends an `Update` event; removing an instance sends a `Delete` event for that instance only.
 
-<Info>
-When a value in `resourceProperties` changes between deployments, CloudFormation sends an `Update` event to the backing Lambda with both the new `ResourceProperties` and `OldResourceProperties`. When an instance is removed from the config, CloudFormation sends a `Delete` event.
-</Info>
+## Packaging and runtime
 
-## Packaging
-
-The `packaging` property on `CustomResourceDefinition` configures how the backing Lambda code is built and deployed. Custom resources use the same three [Lambda packaging](/packaging/overview) types as functions: `js-bundle`, `buildpack` and `custom-artifact`.
+`CustomResourceDefinition` uses the three [Lambda packaging](/packaging/overview) types. With [`js-bundle`](/packaging/function/js-bundle) (JS/TS) or [`buildpack`](/packaging/function/buildpack) (Python, Java, Go, Ruby, .NET, Rust), Stacktape infers `runtime` from the entry file extension unless you pin it explicitly.
 
 ### Building from source
-
-[`js-bundle`](/packaging/function/js-bundle) bundles a JavaScript or TypeScript handler. [`buildpack`](/packaging/function/buildpack) builds Python, Java, Go, Ruby, .NET and Rust handlers. Point either one at your handler file and Stacktape handles bundling, dependency installation and upload. You have less control over the exact contents of the deployment package. Use them unless you have a pre-existing build pipeline or need precise control over the deployment artifact.
 
 <CodeBlock
   intellisense
@@ -307,7 +298,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 // [!code focus-end]
@@ -316,11 +309,9 @@ export default defineConfig(() => {
   ]}
 />
 
-The `timeout` is set to 60 seconds here — the default is 10 seconds. Increase it when external API calls or multi-step provisioning logic may need more time.
-
 ### Custom artifact
 
-The [custom artifact](/packaging/function/custom-artifact) mode lets you provide a pre-built zip or directory. Stacktape uploads it as-is (zipping directories automatically). This works with any Lambda runtime since you provide the complete deployment package — unlike `js-bundle` and `buildpack`, which handle only the languages listed above. Use custom artifact when you have a custom build pipeline, need dependencies that source-based packaging doesn't handle well, or want precise control over the deployment package contents. The tradeoff is that you are responsible for maintaining the build process, dependency resolution, and artifact structure yourself.
+Supply a pre-built zip, file, or directory with [`custom-artifact`](/packaging/function/custom-artifact) (Stacktape zips directories and non-zip files automatically). Both `handler` (`filepath:functionName`, or native format for Java/.NET) and `runtime` are required.
 
 <CodeBlock
   intellisense
@@ -337,12 +328,15 @@ export default defineConfig(() => {
       packagePath: './dist/custom-resource.zip',
       handler: 'index.js:handler'
     }),
+    runtime: 'nodejs22.x',
     timeout: 60,
     memory: 256
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 // [!code focus-end]`
@@ -350,15 +344,11 @@ export default defineConfig(() => {
   ]}
 />
 
-The `handler` property specifies the entry point in `filepath:functionName` format (e.g., `index.js:handler`). The `timeout` is set to 60 seconds — the default is 10. The `memory` property sets Lambda memory in MB (128–10,240). CPU scales proportionally — 1,769 MB equals 1 vCPU. If your custom resource handler does CPU-intensive work like data transformation, increase memory to get more CPU. See the [Lambda function packaging docs](/packaging/function/custom-artifact) for details on artifact structure and handler format.
-
-## Runtime
-
-The `runtime` property sets the Lambda runtime to a supported AWS Lambda runtime identifier. When using [`js-bundle`](/packaging/function/js-bundle) or [`buildpack`](/packaging/function/buildpack), the runtime is auto-detected from the entry file extension, so you rarely need to set this explicitly. Set `runtime` manually when using [custom artifact](/packaging/function/custom-artifact) packaging (since there is no entry file for Stacktape to detect from) or when you need to pin a specific runtime version. See the API reference below for the full list of supported runtime values, and the [Lambda buildpack docs](/packaging/function/buildpack#runtime-and-language-versions) for how `runtime` selects the language version.
+`memory` defaults to 128 MB, and CPU scales proportionally (1 vCPU at 1,769 MB).
 
 ## Connecting to resources
 
-`CustomResourceDefinitionProps` extends `ResourceAccessProps`, so a custom resource definition can use [`connectTo`](/configuration/connecting-resources) to grant IAM access, security-group access where applicable, and documented `STP_[RESOURCE_NAME]_[PARAM]` environment variables. This is useful when your provisioning logic needs to read from a database, write to a bucket, or interact with queues.
+Use [`connectTo`](/configuration/connecting-resources) on `CustomResourceDefinition` to grant IAM permissions and inject `STP_[RESOURCE_NAME]_[PARAM]` environment variables. `CustomResourceDefinition` has no `joinDefaultVpc` setting; use a [deployment script](/resources/advanced/deployment-scripts) for deploy-time work inside a VPC.
 
 <CodeBlock
   intellisense
@@ -383,16 +373,20 @@ export default defineConfig(() => {
       entryfilePath: './src/setup-provider.ts'
     }),
     timeout: 60,
-    connectTo: ['configBucket']
+    connectTo: [configBucket]
   });
 
   const setupInstance = new CustomResourceInstance({
-    definitionName: 'setupProvider',
+    definitionName: setupProvider,
     resourceProperties: { configKey: 'defaults.json' }
   });
 
   return {
-    resources: { configBucket, setupProvider, setupInstance }
+    resources: {
+      configBucket,
+      setupProvider,
+      setupInstance
+    }
   };
 });
 // [!code focus-end]
@@ -401,9 +395,9 @@ export default defineConfig(() => {
   ]}
 />
 
-The backing Lambda receives `STP_CONFIG_BUCKET_NAME` and `STP_CONFIG_BUCKET_ARN` as environment variables, and Stacktape grants read/write/delete object permissions to the bucket. The `timeout` is set to 60 seconds — the default is 10.
+The Lambda receives `STP_CONFIG_BUCKET_NAME`, `STP_CONFIG_BUCKET_ARN`, and read/write/delete permissions on `configBucket`.
 
-Use `iamRoleStatements` for direct access to AWS services such as Rekognition, Textract, or Bedrock when `connectTo` does not cover the permission you need:
+For AWS services outside `connectTo` (Rekognition, Textract, Bedrock), add `iamRoleStatements`:
 
 <CodeBlock
   intellisense
@@ -434,7 +428,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { provider }
+    resources: {
+      provider
+    }
   };
 });
 // [!code focus-end]
@@ -443,11 +439,9 @@ export default defineConfig(() => {
   ]}
 />
 
-The `iamRoleStatements` property adds raw IAM policy statements to the Lambda's execution role. This gives you fine-grained control over permissions for any AWS service.
-
 ## Outputs
 
-Custom resources are not listed among Stacktape [referenceable parameters](/configuration/referenceable-parameters). You cannot use `$ResourceParam()` to reference custom resource outputs. If you need to wire values returned by a custom resource's `Data` response field into other resources in your stack, you can use the [overrides escape hatch](/configuration/overrides-and-escape-hatches) to work at the CloudFormation layer directly. This is an advanced pattern — use it sparingly and only when you are comfortable working with raw CloudFormation.
+`$ResourceParam()` does not support custom resources. If another resource needs a key from the handler's `Data` response, reference it with CloudFormation `Fn::GetAtt` through [overrides](/configuration/overrides-and-escape-hatches).
 
 ## API Reference
 
@@ -461,30 +455,18 @@ Custom resources are not listed among Stacktape [referenceable parameters](/conf
 
 ## FAQ
 
-### Can I use connectTo with custom resources?
+### What happens if my custom resource Lambda fails or rolls back?
 
-Yes. `CustomResourceDefinitionProps` extends `ResourceAccessProps`, so a custom resource definition can use `connectTo` to grant IAM permissions, security-group access where applicable, and inject `STP_[RESOURCE_NAME]_[PARAM]` environment variables into the backing Lambda. Your custom resource handler can then interact with databases, buckets, queues, and other stack resources during provisioning. See [connecting resources](/configuration/connecting-resources) for the full list of injected variables per resource type.
-
-### What happens if my custom resource Lambda fails or the stack rolls back?
-
-If the Lambda sends a `FAILED` response or fails to respond before the timeout, CloudFormation marks the resource as failed and initiates rollback. During rollback, your Delete handler may run against a resource that was never fully created — so write it defensively: check whether the external resource exists before deleting it, and succeed silently if it's already gone. A Delete handler that throws here can leave the resource in a `DELETE_FAILED` state that requires manual cleanup.
+Sending `FAILED` fails the stack operation; timing out without responding stalls CloudFormation until its own timeout first. On rollback, CloudFormation may invoke `Delete` for a resource that never finished creating, so return `SUCCESS` if the external resource does not exist.
 
 ### How long can a custom resource Lambda run?
 
-The maximum `timeout` is 900 seconds (15 minutes), matching the standard AWS Lambda limit. The default in Stacktape is 10 seconds. If your provisioning logic involves slow external APIs or multi-step setup, increase the timeout accordingly.
+[Lambda timeout](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-function.html#cfn-lambda-function-timeout) defaults to 3 seconds and can be set up to 1,800 seconds (30 minutes). Leave margin for the final PUT to `ResponseURL`.
 
 ### When should I use a custom resource vs a deployment script?
 
-Use a **custom resource** when the external resource's lifecycle should be tied to your stack — created on deploy, updated on redeploy, deleted on stack delete. Custom resources participate in CloudFormation's lifecycle and rollback behavior. Use a **[deployment script](/resources/advanced/deployment-scripts)** for one-shot tasks that don't need lifecycle management: database migrations, cache warming, data seeding, or notifications. Deployment scripts don't require the CloudFormation response protocol and are simpler to write.
-
-### Can I create multiple instances from one definition?
-
-Yes. The `CustomResourceDefinition` defines the Lambda code once. You can create multiple `CustomResourceInstance` resources that reference the same definition by name, each passing different `resourceProperties`. Each instance is an independent CloudFormation resource with its own Create/Update/Delete lifecycle. This avoids duplicating Lambda code when provisioning multiple similar external resources — like DNS records for different subdomains or webhook registrations for different endpoints.
-
-### Can custom resources return values for use elsewhere in the stack?
-
-Custom resources can return data in the `Data` field of their CloudFormation response. However, custom resources are not listed among Stacktape [referenceable parameters](/configuration/referenceable-parameters), so you cannot use `$ResourceParam()` to reference their outputs. For CloudFormation-level output wiring, use the [overrides escape hatch](/configuration/overrides-and-escape-hatches) if you are comfortable working at the CloudFormation layer.
+Use a custom resource when an external resource should be created, updated, and deleted with your stack. Use a [deployment script](/resources/advanced/deployment-scripts) for one-shot tasks like database migrations or seeding without implementing `ResponseURL`.
 
 ### Does AWS charge for custom resource Lambda invocations?
 
-Custom resource Lambda invocations follow standard AWS Lambda pricing: per-request fee plus duration-based charges proportional to memory allocation. Since the Lambda only runs during stack operations (deploy, update, delete), costs are negligible for most teams — typically a few invocations per deployment. The Lambda is not invoked between deployments, so there is no ongoing compute cost.
+Yes, at standard AWS Lambda rates (per request plus GB-seconds). Because the Lambda only runs during stack create, update, and delete, idle cost between deploys is zero.

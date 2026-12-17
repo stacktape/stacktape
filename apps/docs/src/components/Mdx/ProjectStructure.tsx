@@ -1,0 +1,67 @@
+import clsx from 'clsx';
+import { colors } from '@/styles/variables';
+
+type FileNode = {
+  name: string;
+  type?: 'file' | 'folder';
+  children?: FileNode[];
+  description?: string;
+};
+
+const folderIcon = (
+  <svg className="w-4 h-4 mr-2 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
+const fileIcon = (
+  <svg className="w-4 h-4 mr-2 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+  </svg>
+);
+
+function FileNodeComponent({ node, isLast, depth }: { node: FileNode; isLast: boolean; depth: number }) {
+  const isFolder = node.type === 'folder' || (node.children && node.children.length > 0);
+
+  return (
+    <div className={depth > 0 ? 'ml-5' : undefined}>
+      <div
+        className={clsx(
+          'flex items-center py-1 text-[0.875rem] font-mono relative',
+          isFolder ? 'text-[var(--brand-text)]' : 'text-fc-primary',
+          depth > 0 && 'before:absolute before:left-[-20px] before:text-light-gray',
+          depth > 0 && (isLast ? "before:content-['└─']" : "before:content-['├─']")
+        )}
+      >
+        {isFolder ? folderIcon : fileIcon}
+        <span className={isFolder ? 'font-semibold' : 'font-normal'}>{node.name}</span>
+        {node.description && (
+          <span className="ml-3 text-light-gray text-[0.8rem] font-[inherit]">{node.description}</span>
+        )}
+      </div>
+      {node.children && node.children.length > 0 && (
+        <div className="border-l ml-2" style={{ borderLeftColor: colors.line }}>
+          {node.children.map((child, index) => (
+            <FileNodeComponent
+              key={child.name}
+              node={child}
+              isLast={index === node.children!.length - 1}
+              depth={depth + 1}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ProjectStructure({ files }: { files: FileNode[] }) {
+  return (
+    <div className="stp-box my-6 px-5 py-4">
+      {files.map((file, index) => (
+        <FileNodeComponent key={file.name} node={file} isLast={index === files.length - 1} depth={0} />
+      ))}
+    </div>
+  );
+}

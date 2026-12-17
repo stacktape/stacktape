@@ -1,0 +1,20 @@
+---
+import './parts/lanes.css';
+import { type FrameProps, frameOf } from './charts/frame';
+import Framed from './Framed.astro';
+import { Lanes, type LanesProps } from './parts/Lanes';
+
+/*
+ * Several ways from one place to another, one under the other, with what stands across them: the data that leaves an
+ * AWS account and the data that stays, or the checks a change meets on each way to production. Give every lane one
+ * `checks` per gate, or a `to` for what arrives; a lane with neither stops at the edge of `from`. Order the lanes as
+ * they are read: those that stay, those that cross, those that start `outside`, those that end `elsewhere`.
+ */
+type Props = LanesProps & FrameProps;
+
+const { lanes, from, to, gates } = Astro.props;
+---
+
+<Framed {...frameOf(Astro.props)}>
+  <Lanes lanes={lanes} from={from} to={to} gates={gates} />
+</Framed>

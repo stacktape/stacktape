@@ -1,0 +1,33 @@
+---
+import Bars from './kit/Bars.astro';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * What each stage costs a month with the `tiers` of "Multi-tier environments" in `configuration/stages-and-environments`:
+ * the web service `app` (0.5 vCPU, 1 GB) at its `minInstances`, and the Postgres database with the 20 GB Stacktape gives
+ * it by default. A Multi-AZ database bills a second instance and a second copy of the storage.
+ */
+const stage = (label: string, detail: string, tasks: number, instanceHour: number, zones: number) => {
+  const parts = [
+    fargateTaskMonth({ cpu: 0.5, memoryGb: 1 }) * tasks,
+    instanceHour * HOURS_A_MONTH * zones,
+    PRICES.postgresGp3GbMonth * 20 * zones
+  ];
+  return { label, mono: true, detail, parts, text: dollars(parts.reduce((sum, part) => sum + part, 0)) };
+};
+const bars = [
+  stage('dev', '1 task, db.t4g.micro', 1, PRICES.postgresT4gMicroHour, 1),
+  stage('staging', '1 task, db.t4g.small', 1, PRICES.postgresT4gSmallHour, 1),
+  stage('production', '2 tasks, db.t4g.medium, two zones', 2, PRICES.postgresT4gMediumHour, 2)
+];
+---
+
+<Bars
+  label={`What each stage of this config costs a month with nobody using it: dev ${bars[0]!.text}, staging ${bars[1]!.text}, production ${bars[2]!.text}. Most of the difference is production's database, which runs in two zones.`}
+  title="What each stage costs"
+  meta="Estimate a month, at the least it runs"
+  unit="$"
+  series={['Containers', 'Database', 'Database storage']}
+  bars={bars}
+  source={`The web service at minInstances and a 20 GB database. ${PRICE_SOURCE}`}
+/>

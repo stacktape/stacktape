@@ -1,0 +1,49 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+
+/*
+ * A DynamoDB primary key two ways (the "Primary key" section of `content/resources/databases/dynamodb.mdx`): with only
+ * a partition key, a key value finds one item; with a sort key, the items of one partition key value are kept sorted by
+ * it, so one query reads a range of them, such as one user's orders since a date. `ordersTable`, `userId` and
+ * `createdAt` are the page's own example; `usersTable` is the simple-key case the page names (`userId`).
+ */
+---
+
+<Figure
+  label="With only a partition key, userId u_17 finds exactly one item. With userId as the partition key and createdAt as the sort key, all of u_17's orders are kept sorted by date, and one query reads those created since 1 December."
+>
+  <Split before="partitionKey only" after="partitionKey + sortKey">
+    <Fragment slot="before">
+      <Sheet title="usersTable" mono meta="one item per userId">
+        <Code lines={["userId = 'u_17'"]} />
+        <Rows
+          head={['userId', '']}
+          rows={[
+            { name: 'u_17', mono: true, detail: 'Ana · pro plan' },
+            { name: 'u_42', mono: true, detail: 'Ben · free plan', quiet: true },
+            { name: 'u_88', mono: true, detail: 'Cleo · pro plan', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Fragment>
+    <Fragment slot="after">
+      <Sheet title="ordersTable" mono meta="sorted by createdAt" tone="on">
+        <Code lines={["userId = 'u_17'", { text: "createdAt >= '2026-12-01'", kind: 'on' }]} />
+        <Rows
+          head={['userId · createdAt', 'total']}
+          rows={[
+            { name: 'u_17 · 2026-11-14', mono: true, value: '$18', quiet: true },
+            { name: 'u_17 · 2026-12-01', mono: true, value: '$42' },
+            { name: 'u_17 · 2026-12-09', mono: true, value: '$7' },
+            { name: 'u_17 · 2026-12-12', mono: true, value: '$64' },
+            { name: 'u_42 · 2026-12-03', mono: true, value: '$12', quiet: true }
+          ]}
+        />
+      </Sheet>
+    </Fragment>
+  </Split>
+</Figure>

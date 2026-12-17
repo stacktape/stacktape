@@ -623,7 +623,7 @@ describe('reporting failed cleanup deletions', () => {
     });
     const put = spyOn(awsSdkManager.s3, 'putObject').mockImplementation(async ({ bucketName, s3Key, body }) => {
       putCount++;
-      objects.set(`${bucketName}/${s3Key}`, body);
+      objects.set(`${bucketName}/${s3Key}`, body as string);
       return {} as Awaited<ReturnType<typeof awsSdkManager.s3.putObject>>;
     });
     try {

@@ -1,0 +1,35 @@
+---
+import Bars from './kit/Bars.astro';
+import { dollars, HOURS_A_MONTH, PRICE_SOURCE, PRICES } from './list-prices';
+
+/*
+ * What one task of a web service costs a month by its size, split into what AWS bills: vCPU, memory and the public
+ * address each task has in a public subnet. Every size has twice as much memory in GB as vCPU, which Fargate allows
+ * from 0.25 to 4 vCPU (`packages/config/src/multi-container-workloads.ts`). x86_64, running all month.
+ */
+const size = (cpu: number) => {
+  const memory = cpu * 2;
+  const parts = [
+    cpu * PRICES.fargateCpuHour * HOURS_A_MONTH,
+    memory * PRICES.fargateGbHour * HOURS_A_MONTH,
+    PRICES.publicIpHour * HOURS_A_MONTH
+  ];
+  return {
+    label: `${cpu} vCPU`,
+    detail: memory < 1 ? `${memory * 1024} MB` : `${memory} GB`,
+    parts,
+    text: dollars(parts.reduce((sum, part) => sum + part, 0))
+  };
+};
+const bars = [size(0.25), size(0.5), size(1), size(2), size(4)];
+---
+
+<Bars
+  label={`What one task of a web service costs a month by size: ${bars.map((bar) => `${bar.label} with ${bar.detail}, ${bar.text}`).join('; ')}. vCPU is the largest part of each.`}
+  title="What one task costs a month"
+  meta="Every task you add costs the same again"
+  unit="$"
+  series={['vCPU', 'Memory', 'Public address']}
+  bars={bars}
+  source={`Fargate on x86_64, running all month; arm64 is about 20% less. ${PRICE_SOURCE}`}
+/>

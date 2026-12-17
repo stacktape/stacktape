@@ -1,8 +1,9 @@
 import { parseStageType } from '@stacktape/console-api/stages';
 
 type StageTypes = Record<string, string> | null;
+export type ProjectWithStageTypes = { name: string; consoleStageTypes?: StageTypes; deployedStageTypes?: StageTypes };
 type ProjectStage = {
-  projects: { name: string; consoleStageTypes?: StageTypes; deployedStageTypes?: StageTypes }[] | undefined;
+  projects: ProjectWithStageTypes[] | undefined;
   projectName: string;
   stage: string;
 };

@@ -1,0 +1,207 @@
+.line {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+:is(.ig-sheet, .cs-panel__body:not(.cs-panel__body--padded)) .line {
+  padding: 0.875rem 0.75rem 0.75rem;
+}
+
+.line__plot {
+  position: relative;
+  block-size: var(--plot-height);
+  margin-inline: var(--plot-start) var(--plot-end);
+  margin-block: 0.5rem 0.125rem;
+}
+
+.line__plot svg {
+  display: block;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+}
+
+.line__plot:has(.line__mark) {
+  margin-block-start: 2.25rem;
+}
+
+.line--plain .line__plot {
+  border-block-end: 1px solid rgb(255 255 255 / 18%);
+}
+
+.line__grid {
+  position: absolute;
+  inset-inline: 0;
+  margin: 0;
+  border-block-start: 1px solid var(--chart-grid);
+}
+
+.line__grid--base {
+  border-color: rgb(255 255 255 / 22%);
+}
+
+.line__grid span {
+  position: absolute;
+  inset-block-start: -0.5625rem;
+  inset-inline-end: calc(100% + 0.5rem);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+
+.line__line {
+  fill: none;
+  stroke: var(--mark);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.line__line--dashed {
+  stroke-dasharray: 2 6;
+}
+
+/* The fill fades to the axis. A gradient inside each copy of the SVG would need an ID, so the fade is a mask. */
+.line__area {
+  fill: var(--mark);
+  opacity: 0.16;
+}
+
+.line__area--stacked {
+  opacity: 0.5;
+}
+
+.line__end {
+  position: absolute;
+  inline-size: 13px;
+  block-size: 13px;
+  /* A true circle with a ring of the page around it; the brand squares every border radius. */
+  background: radial-gradient(circle, var(--mark) 4px, #101616 4.75px, #101616 6px, transparent 6.5px);
+  translate: -50% -50%;
+}
+
+.line--plain .line__end {
+  inline-size: 11px;
+  block-size: 11px;
+}
+
+.line__name {
+  display: grid;
+  position: absolute;
+  inset-inline-start: calc(100% + 0.875rem);
+  margin: 0;
+  line-height: 1.0625rem;
+  translate: 0 -50%;
+  white-space: nowrap;
+}
+
+.line__name b {
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.line__name span {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.line__limit {
+  position: absolute;
+  inset-inline: 0;
+  margin: 0;
+  border-block-start: 1px dashed color-mix(in srgb, var(--ig-red), transparent 20%);
+}
+
+.line__limit span {
+  position: absolute;
+  inset-block-end: 0.1875rem;
+  inset-inline-start: 0;
+  color: color-mix(in srgb, var(--ig-red), white 30%);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.line__mark {
+  position: absolute;
+  inset-block: -2rem 0;
+  margin: 0;
+  border-inline-start: 1px dashed rgb(255 255 255 / 38%);
+}
+
+.line__mark--teal {
+  border-inline-start: 1px solid var(--ig-teal);
+}
+
+.line__mark--bad {
+  border-color: var(--ig-red);
+}
+
+.line__mark span {
+  position: absolute;
+  inset-block-start: -0.125rem;
+  inset-inline-start: 0.4375rem;
+  color: var(--ig-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.line__mark--before span {
+  inset-inline: auto 0.4375rem;
+}
+
+.line__axis {
+  position: relative;
+  block-size: 1.125rem;
+  margin-block: 0;
+  margin-inline: var(--plot-start) var(--plot-end);
+}
+
+.line__axis span {
+  position: absolute;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.line__axis .line__tick--first {
+  translate: 0;
+}
+
+.line__axis .line__tick--last {
+  translate: -100% 0;
+}
+
+.line__title {
+  margin: 0;
+  margin-inline: var(--plot-start) var(--plot-end);
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.line__ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+/* A phone leaves out the ticks whose labels would run into each other. */
+@container ig (max-width: 34rem) {
+  .line__axis .line__tick--wide {
+    display: none;
+  }
+}

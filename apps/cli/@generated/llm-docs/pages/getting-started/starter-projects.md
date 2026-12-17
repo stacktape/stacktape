@@ -1,23 +1,15 @@
-# Starter Projects
+# Starter projects
 
-Starter projects are complete, production-ready stacks you can deploy in minutes. Each one ships with
-application code, a `stacktape.yml` config and all the infrastructure it needs — pick the one closest to
-what you're building, deploy it to your own AWS account, and start iterating.
+Each starter includes working source code and a TypeScript or YAML config. Pick a starter from the **New project** page in the Console (**Pick a starter**), run the interactive CLI picker below, or copy a card's `--starter-id` command.
 
-There are two ways to use a starter:
-
-- **Deploy in Console** — open the project in the [Stacktape Console](https://console.stacktape.com) and
-  deploy it to your AWS account with a guided flow.
-- **Scaffold locally with the CLI** — bootstrap the project into your working directory and deploy it
-  yourself:
+Use a new or empty folder — confirming **Delete all files and continue?** removes everything in it, including hidden files.
 
 ```bash
-stacktape init --starter-id <starter-id>
+npx stacktape init --starter-project
 ```
 
 
-> **Info:** The `<starter-id>` matches the project's GitHub repository slug shown on each card (for example
-`hono-api` or `nextjs-saas`).
+Browse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `npx stacktape init --starter-id <starter-id>`.
 
 
-Browse the current starter projects at https://docs.stacktape.com/getting-started/starter-projects or scaffold one with `stacktape init --starter-id <starter-id>`.
+Downloading a starter creates no AWS resources. In the folder the CLI prints, install dependencies and run any secret commands it lists. Both `dev` and `deploy` can incur AWS charges. See the [Hono example](/getting-started/quickstart#try-a-sample-app-instead) to pass the target folder and config format on the command line.

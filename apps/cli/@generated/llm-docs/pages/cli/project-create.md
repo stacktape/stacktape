@@ -1,6 +1,8 @@
 # project create
 
-The `project create` command creates a new project in the current Stacktape organization. Use it before deploying stages under a new project name, or in automation when you need to create the project non-interactively. You must be logged in with a valid API key before running this command.
+Creates a new project in your active organization and prints its project name and ID.
+
+You can also create a project in the Console with **New project**.
 
 ## Usage
 
@@ -8,13 +10,11 @@ The `project create` command creates a new project in the current Stacktape orga
 stacktape project create
 ```
 
-In interactive mode, you are prompted for the project name. Project names must use lowercase letters, numbers, and dashes only. To skip the prompt, pass the name directly.
+In a terminal, you are prompted for the project name (lowercase letters, numbers, and dashes only). Pass the name directly to skip the prompt (required with `--agent`):
 
 ```bash
 stacktape project create my-api
 ```
-
-In agent mode (`--agent`), you must provide the project name as an argument (`project create <project>`). You can also pass an optional `--region` when creating the project.
 
 ## CLI reference
 
@@ -32,18 +32,6 @@ In agent mode (`--agent`), you must provide the project name as an argument (`pr
 
 ## Examples
 
-Create a project interactively (you will be prompted for the name):
-
-```bash
-stacktape project create
-```
-
-Create a project non-interactively:
-
-```bash
-stacktape project create payments-service
-```
-
 Create a project with a region and machine-readable output:
 
 ```bash
@@ -52,6 +40,6 @@ stacktape project create payments-service --region eu-west-1 --agent
 
 ## Related commands
 
-- [`project list`](/cli/project-list) — List all projects in your organization with their stages and costs.
-- [`org create`](/cli/org-create) — Create a new organization (projects live inside organizations).
-- [`deploy`](/cli/deploy) — Deploy a stage to a project.
+- [`project list`](/cli/project-list): list all projects in your organization with their stages and costs.
+- [`org create`](/cli/org-create): create a new organization (projects live inside organizations).
+- [`deploy`](/cli/deploy): deploy a stage to a project.

@@ -2,10 +2,8 @@ import config, { type DocsVersion, type SidebarIcon } from '@/site-config';
 import type { DocPage } from '@/utils/docs-data';
 
 /** localStorage key used to persist the user's explicit collapse/expand toggles. */
-export const NAV_STATE_STORAGE_KEY = 'stacktape-docs-nav-state-v1';
-
 /** Map of nav-key → user toggle. Only contains entries the user has explicitly clicked.
- *  Items without an entry fall back to default behavior (config defaultOpen + active branch). */
+ *  Items without an entry fall back to the default: open only along the active page's branch. */
 export type NavUserOverrides = Record<string, boolean>;
 
 export type NavItem = {
@@ -32,13 +30,12 @@ export type NavGroup = {
   title: string;
   icon: SidebarIcon | null;
   order: number;
-  defaultOpen: boolean;
   children: NavItem[];
 };
 
 // Words that should keep their canonical casing in virtual subgroup labels (instead of being
 // title-cased like "Cli" or "Aws"). Add as needed.
-const acronyms = new Set(['cli', 'aws', 'api', 'sdk', 'mcp', 'cdn', 'cdk', 'sql', 'efs', 'sns', 'sqs', 'waf']);
+const acronyms = new Set(['ai', 'cli', 'aws', 'api', 'sdk', 'mcp', 'cdn', 'cdk', 'sql', 'efs', 'sns', 'sqs', 'waf']);
 
 const capitalizeSegment = (segment: string) =>
   segment
@@ -89,7 +86,6 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
       title: g.title,
       icon: g.icon,
       order: g.order,
-      defaultOpen: ('defaultOpen' in g && g.defaultOpen) || false,
       children: []
     });
     for (const sub of 'subgroups' in g ? (g.subgroups ?? []) : []) {
@@ -103,7 +99,6 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
     title: '',
     icon: null,
     order: -1,
-    defaultOpen: true,
     children: []
   };
 
@@ -235,13 +230,10 @@ export const getNavigationTree = (allDocPages: DocPage[], version: DocsVersion =
 /**
  * Compute the expansion state of every group/item.
  *
- * Three-layer rule:
- *   1. Defaults — group `defaultOpen` flags from config + the configured `defaultOpenPaths` for
- *      virtual subgroups + auto-open of any ancestor of the currently active page.
- *   2. User overrides — explicit toggles from the persisted store. These trump defaults so a user
- *      can collapse a section that's also the active branch (and have it stay collapsed across
- *      navigation).
- *   3. The merged result is what the renderer reads.
+ *   1. Defaults — only the ancestors of the active page are open, so the page is always in view and
+ *      nothing unrelated pushes it down. A page outside the tree (the 404 page) opens nothing.
+ *   2. User overrides — the reader's toggles in this visit. The store drops them for the active
+ *      branch on navigation, so the page a reader lands on is never inside a collapsed section.
  */
 export const computeExpandedState = ({
   groups,
@@ -254,7 +246,6 @@ export const computeExpandedState = ({
 }): Record<string, boolean> => {
   const expanded: Record<string, boolean> = {};
   const normalizedPath = pathname.split('?')[0].replace(/\/$/, '') || '/';
-  const defaultOpenPaths = new Set<string>(config.sidebar.defaultOpenPaths);
 
   const isActiveOrAncestor = (item: NavItem): boolean => {
     if (item.url !== null && normalizedPath === item.url) return true;
@@ -263,14 +254,12 @@ export const computeExpandedState = ({
 
   for (const group of groups) {
     const groupKey = `group:${group.id}`;
-    const containsActive = group.children.some((child) => isActiveOrAncestor(child));
-    const defaultExpanded = group.defaultOpen || containsActive;
-    expanded[groupKey] = userOverrides[groupKey] ?? defaultExpanded;
+    expanded[groupKey] = userOverrides[groupKey] ?? group.children.some((child) => isActiveOrAncestor(child));
 
     const walk = (items: NavItem[]) => {
       for (const item of items) {
         if (item.children.length === 0) continue;
-        const itemDefault = defaultOpenPaths.has(item.key) || isActiveOrAncestor(item);
+        const itemDefault = isActiveOrAncestor(item);
         expanded[item.key] = userOverrides[item.key] ?? itemDefault;
         walk(item.children);
       }
@@ -280,3 +269,16 @@ export const computeExpandedState = ({
 
   return expanded;
 };
+
+/** A page as the sidebar places it: the labels above it, from its group down, and the icon nearest to it. */
+export type NavPage = { url: string; title: string; trail: string[]; icon: SidebarIcon | null };
+
+const pagesOf = (items: NavItem[], trail: string[], icon: SidebarIcon | null): NavPage[] =>
+  items.flatMap((item) => [
+    ...(item.url === null ? [] : [{ url: item.url, title: item.title, trail, icon }]),
+    ...pagesOf(item.children, [...trail, item.title], item.icon ?? icon)
+  ]);
+
+/** Every page in the order the sidebar lists them: `['Resources', 'Compute']` leads to the Lambda function page. */
+export const getNavigationPages = (groups: NavGroup[]): NavPage[] =>
+  groups.flatMap((group) => pagesOf(group.children, group.title ? [group.title] : [], group.icon));

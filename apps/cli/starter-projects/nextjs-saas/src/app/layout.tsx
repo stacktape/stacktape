@@ -1,16 +1,16 @@
 import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Next.js SaaS Starter',
-  description: 'Full-stack SaaS with authentication and database'
+  title: 'My SaaS',
+  description: 'A SaaS application with accounts and a database'
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 640, margin: '2rem auto', padding: '0 1rem' }}>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

@@ -1,0 +1,1 @@
+- Open the **URL** printed to the terminal. The pages are in `src/app`.

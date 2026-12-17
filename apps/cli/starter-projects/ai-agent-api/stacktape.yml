@@ -11,8 +11,10 @@ resources:
       connectTo:
         - conversations
       environment:
+        # Any chat model in Amazon Bedrock works. The stronger `global.anthropic.claude-opus-5-5`
+        # has to be enabled in your AWS account first.
         - name: AI_MODEL
-          value: anthropic.claude-3-7-sonnet-20250219-v1:0
+          value: global.amazon.nova-2-lite-v1:0
       iamRoleStatements:
         - Resource:
             - '*'
@@ -23,14 +25,6 @@ resources:
       url:
         enabled: true
         responseStreamEnabled: true
-        cors:
-          enabled: true
-          allowedOrigins:
-            - '*'
-          allowedMethods:
-            - '*'
-          allowedHeaders:
-            - '*'
 
   conversations:
     type: dynamo-db-table

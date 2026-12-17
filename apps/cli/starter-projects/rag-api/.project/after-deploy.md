@@ -1,14 +1,13 @@
-- Before deploying, enable **Amazon Titan Embed** and **Claude** models in
-  [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
-- Ingest a document:
+- Add a document:
   ```bash
-  curl -X POST <API_GATEWAY_URL>/ingest \
-    -H "Content-Type: application/json" \
-    -d '{"text": "Stacktape is a developer tool for deploying apps to AWS. It supports Lambda, containers, databases, and more.", "documentId": "doc-1"}'
+  curl <API_GATEWAY_URL>/documents -H 'content-type: application/json' \
+    -d '{"id": "refunds", "text": "Customers can return a product within 30 days. The refund takes five working days."}'
   ```
 - Ask a question:
   ```bash
-  curl -X POST <API_GATEWAY_URL>/ask \
-    -H "Content-Type: application/json" \
-    -d '{"question": "What does Stacktape support?"}'
+  curl <API_GATEWAY_URL>/ask -H 'content-type: application/json' -d '{"question": "How long does a refund take?"}'
   ```
+- The model is Amazon Nova 2 Lite, which works in every AWS account. For harder questions, set `AI_MODEL` to
+  `global.anthropic.claude-opus-5-5`. Open Claude once in the
+  [Bedrock console](https://console.aws.amazon.com/bedrock/home#/model-catalog) first, so that AWS enables it for your account.
+- Anyone with the URL can add documents and ask questions. Add sign-in before you store real documents.

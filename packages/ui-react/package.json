@@ -34,6 +34,10 @@
       "types": "./dist/copy-button/CopyButton.d.ts",
       "default": "./dist/copy-button/CopyButton.js"
     },
+    "./copy-button/feedback": {
+      "types": "./dist/copy-button/copy-feedback.d.ts",
+      "default": "./dist/copy-button/copy-feedback.js"
+    },
     "./dialog": {
       "types": "./dist/dialog/Dialog.d.ts",
       "default": "./dist/dialog/Dialog.js"
@@ -57,6 +61,10 @@
     "./isometric-diagram": {
       "types": "./dist/isometric-diagram/IsometricDiagram.d.ts",
       "default": "./dist/isometric-diagram/IsometricDiagram.js"
+    },
+    "./isometric-diagram/resource-solid": {
+      "types": "./dist/isometric-diagram/ResourceSolid.d.ts",
+      "default": "./dist/isometric-diagram/ResourceSolid.js"
     },
     "./isometric-diagram.css": "./src/isometric-diagram/isometric-diagram.css",
     "./isometric-diagram/fixtures": {
@@ -107,6 +115,10 @@
       "types": "./dist/resource-icon/catalog.d.ts",
       "default": "./dist/resource-icon/catalog.js"
     },
+    "./resource-icon/aws-zone-icon": {
+      "types": "./dist/resource-icon/AwsZoneIcon.d.ts",
+      "default": "./dist/resource-icon/AwsZoneIcon.js"
+    },
     "./resource-shape": {
       "types": "./dist/resource-shape/ResourceShape.d.ts",
       "default": "./dist/resource-shape/ResourceShape.js"
@@ -131,6 +143,10 @@
     "./switch": {
       "types": "./dist/switch/Switch.d.ts",
       "default": "./dist/switch/Switch.js"
+    },
+    "./steps": {
+      "types": "./dist/steps/Steps.d.ts",
+      "default": "./dist/steps/Steps.js"
     },
     "./tabs": {
       "types": "./dist/tabs/Tabs.d.ts",
@@ -166,6 +182,7 @@
     "aws-react-icons": "^3.3.0",
     "monaco-types": "^0.1.0",
     "monaco-yaml": "5.5.1",
+    "morphicons": "2.0.0",
     "react-icons": "^5.7.0",
     "react-select": "^5.10.2",
     "thinking-orbs": "0.2.0",
@@ -180,7 +197,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "typescript": "catalog:",
-    "vite": "^8.2.2",
+    "vite": "^8.4.2",
     "yaml": "^2.8.0"
   },
   "peerDependencies": {

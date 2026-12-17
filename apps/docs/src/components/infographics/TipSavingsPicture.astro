@@ -1,0 +1,63 @@
+---
+import Bars from './kit/Bars.astro';
+import { dollars, fargateTaskMonth, HOURS_A_MONTH, loadBalancerMonth, PRICE_SOURCE, PRICES } from './list-prices';
+import { AWAKE_HOURS } from './sleep-week';
+
+/*
+ * What the page's tips save a month, each on one small resource: what still bills after the change, and what the change
+ * takes off. The stage, its size and its awake hours are those of `SleepCostPicture`: one task (1 vCPU, 2 GB) and a
+ * db.t4g.micro Postgres with 20 GB.
+ *
+ * - NAT: a gateway in each of two zones against one t4g.nano, each with its public address, without traffic
+ *   (`stackConfig.nat`; the gateway's price per GB comes on top).
+ * - `multiAz` doubles the instance and its storage (RDS bills the standby like the primary).
+ */
+const month = (hourly: number) => hourly * HOURS_A_MONTH;
+const task = fargateTaskMonth({ cpu: 1, memoryGb: 2 });
+const armTask = month(PRICES.fargateArmCpuHour + 2 * PRICES.fargateArmGbHour + PRICES.publicIpHour);
+const storage = 20 * PRICES.postgresGp3GbMonth;
+const stage = task + month(PRICES.postgresT4gMicroHour) + storage;
+const medium = month(PRICES.postgresT4gMediumHour);
+const changes = [
+  {
+    label: 'One NAT instance',
+    detail: 'was a gateway in 2 zones',
+    before: 2 * month(PRICES.natGatewayHour + PRICES.publicIpHour),
+    after: month(PRICES.t4gNanoHour + PRICES.publicIpHour)
+  },
+  { label: 'multiAz off', detail: 'on a staging database', before: 2 * (medium + storage), after: medium + storage },
+  { label: 'Delete a preview', detail: 'nobody closed', before: stage, after: 0 },
+  {
+    label: 'Staging sleeps',
+    detail: 'nights and weekends',
+    before: stage,
+    after: ((stage - storage) * AWAKE_HOURS) / 168 + storage
+  },
+  {
+    label: 'Database a size down',
+    detail: 't4g.medium to t4g.small',
+    before: medium,
+    after: month(PRICES.postgresT4gSmallHour)
+  },
+  { label: 'No load balancer', detail: 'HTTP API instead', before: loadBalancerMonth, after: 0 },
+  { label: 'arm64', detail: 'one container', before: task, after: armTask }
+].toSorted((a, b) => b.before - b.after - (a.before - a.after));
+const bars = changes.map(({ label, detail, before, after }) => ({
+  label,
+  detail,
+  parts: [before - after, after],
+  text: `saves ${dollars(before - after)}`
+}));
+const told = changes.map(({ label, detail, before, after }) => `${label} (${detail}): ${dollars(before)} to ${dollars(after)}`);
+---
+
+<Bars
+  label={`What each change takes off a monthly AWS bill, on one small resource. ${told.join('. ')}.`}
+  title="What each change saves"
+  meta="A month, on one small resource"
+  unit="$"
+  series={['Saved', 'Still billed']}
+  bars={bars}
+  axis={false}
+  source={`Staging and preview: one task (1 vCPU, 2 GB) and a db.t4g.micro Postgres. Without traffic. ${PRICE_SOURCE}`}
+/>

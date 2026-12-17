@@ -8,7 +8,7 @@ Dev server configuration shared by all SSR web resources
 type SsrWebDevConfig = {
   /** Override the default dev server command (e.g., `npm run dev`). */
   command?: string;
-  /** Working directory for the dev command, relative to project root. */
+  /** Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`. */
   workingDirectory?: string;
 };
 ```
@@ -25,4 +25,4 @@ Override the default dev server command (e.g., `npm run dev`).
 - Required: no
 - Type: `string`
 
-Working directory for the dev command, relative to project root.
+Stacktape runs the SSR dev command in `appDirectory` and ignores `dev.workingDirectory`.

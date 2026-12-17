@@ -1,148 +1,198 @@
 ---
 title: 'Observability Overview'
 order: 92
-seoTitle: 'Observability Overview — Logs, Metrics, Alarms & Error Tracking | Stacktape'
-seoDescription: 'Monitor your AWS stack with Stacktape: CloudWatch logs, metrics, threshold alarms, automated error detection, alert channels, deployment notifications, and log forwarding to external platforms.'
+seoTitle: 'Observability Overview | Stacktape Docs'
+seoDescription: 'Monitor AWS stacks with Stacktape: logs, metrics, alarms, tracing, uptime checks, synthetic tests, error tracking, incidents, alerts, and log forwarding.'
 ---
 
 # Observability Overview
 
-Stacktape surfaces logs, metrics, alarms, and issues through the CLI and Console — reading from the same AWS CloudWatch data your stack produces. In the Stacktape Console, each alert channel has rules that choose which events it receives, and Sent alerts records what was sent. Error tracking (the Console's Error tracking page) is on for every stage by default and is wired into each stack during deployment.
+The CLI reads CloudWatch logs, metrics, and alarm states directly from your AWS account. You don't need a Stacktape account for those commands. The Stacktape Console also shows X-Ray traces and synthetic test results, groups related problems into incidents, and routes alerts to your team. Deploying with a Console connection enables error tracking by default.
+
+## Which one do I need?
+
+Four of these tell you that something broke. Error tracking is on by default when you deploy with the Console; you add the others where they pay off:
+
+<Decision
+  label="Which monitor to add. If a whole flow such as sign-in or checkout has to work, add a synthetic test. If one public address has to answer, add an uptime check. If a number has to stay under a limit, such as the error rate or the database's CPU, add an alarm. Otherwise error tracking, which is on by default, reports what your code throws."
+  readable
+  questions={[
+    {
+      ask: 'Does a whole flow have to work?',
+      detail: 'Sign-in, checkout',
+      yes: { name: 'Synthetic test', type: 'computer', detail: 'A browser or API script on a schedule', href: '/observability/synthetic-tests/' }
+    },
+    {
+      ask: 'Does one public address have to answer?',
+      detail: 'A site, an API, a webhook',
+      yes: { name: 'Uptime check', type: 'internet', detail: 'Every minute, from three regions', href: '/observability/uptime-checks/' }
+    },
+    {
+      ask: 'Does a number have to stay in bounds?',
+      detail: 'Error rate, latency, database CPU',
+      yes: { name: 'Alarm', type: 'schedule', detail: 'Watches a CloudWatch metric', href: '/observability/alarms/' }
+    }
+  ]}
+  otherwise={{ name: 'Error tracking', type: 'code', detail: 'On by default: what your code throws', href: '/observability/error-tracking/' }}
+/>
 
 ## Observability surfaces
 
-Stacktape provides multiple observability surfaces for supported workloads and AWS resources in your stack. Each surface is accessible from the CLI, the Console, or through your Stacktape configuration — depending on the feature.
-
 | Surface | CLI | Console | Config |
 |---------|-----|---------|--------|
-| [Logs](/observability/logs) | [`stacktape logs`](/cli/logs) | See [Logs](/observability/logs) | — |
-| [Metrics](/observability/metrics) | [`stacktape metrics`](/cli/metrics) | See [Metrics](/observability/metrics) | — |
-| [Tracing](/observability/tracing) | — | Trace search and waterfall views | See [Tracing](/observability/tracing) |
-| [Uptime checks](/observability/uptime-checks) | — | Live status, availability history, incidents | See [Uptime checks](/observability/uptime-checks) |
-| [Synthetic tests](/observability/synthetic-tests) | — | Run history with screenshots | See [Synthetic tests](/observability/synthetic-tests) |
-| [Alarms](/observability/alarms) | [`stacktape alarm list`](/cli/alarms) | Alarm state and history | See [Alarms](/observability/alarms) |
-| [Incidents](/observability/incidents) | [`stacktape incident list`](/cli/incidents) and lifecycle commands | Correlated incident queue and evidence | — |
-| [Error tracking](/observability/error-tracking) | [`stacktape error list`](/cli/errors-list), [`error resolve`](/cli/errors-resolve), [`error ignore`](/cli/errors-ignore), [`error reopen`](/cli/errors-reopen) | Error inbox with grouping and occurrence counts | On by default; `deploymentConfig.errorTracking` turns it off or limits stages |
-| [Alert channels](/observability/alert-channels) | — | Create and manage channels | See [Alert channels](/observability/alert-channels) |
-| [Notification rules](/observability/notifications) | — | Which events each alert channel receives | — |
-| [Alert history](/observability/alert-history) | — | Unified log of all delivered alerts | — |
-| [Log forwarding](/observability/log-forwarding) | — | — | See [Log forwarding](/observability/log-forwarding) |
+| [Logs](/observability/logs) | [`stacktape logs`](/cli/logs) | Paginated log viewer with filter patterns | `logging` (`retentionDays`, `logClass`, `disabled`) |
+| [Metrics](/observability/metrics) | [`stacktape metrics`](/cli/metrics) | Charts for 9 metric categories | — |
+| [Tracing](/observability/tracing) | — | Trace search and waterfall views | `stackConfig.tracing` and per-resource `tracing` |
+| [Uptime checks](/observability/uptime-checks) | — | Live status, availability history, incidents | `uptime-check` resource (requires Console) |
+| [Synthetic tests](/observability/synthetic-tests) | — | Run history with screenshots and step timing | `synthetic-test` resource |
+| [Alarms](/observability/alarms) | [`stacktape alarm list`](/cli/alarms), `stacktape alarm export` | Alarm state and CloudWatch history | `alarms` on supported resources |
+| [Incidents](/observability/incidents) | [`stacktape incident list`](/cli/incidents), `show`, `ack`, `resolve`, `watch` | Correlated incident queue, evidence, and [AI assessment](/observability/incident-ai) | — |
+| [Error tracking](/observability/error-tracking) | [`stacktape error list`](/cli/errors-list), [`resolve`](/cli/errors-resolve), [`ignore`](/cli/errors-ignore), [`reopen`](/cli/errors-reopen) | Error inbox with grouping and occurrence counts | On by default with Console; `deploymentConfig.errorTracking` |
+| [Alert channels](/observability/alert-channels) | — | Create and manage Slack, Teams, Discord, Email, and Webhook channels | `console-channel` or `slack-app` in `notificationChannels` |
+| [Notification rules](/observability/notifications) | — | Which Stacktape events each channel receives | — |
+| [Sent alerts](/observability/alert-history) | — | Delivery status for alerts sent by the Console | — |
+| [Log forwarding](/observability/log-forwarding) | — | — | `logging.logForwarding` (`datadog`, `highlight`, `http-endpoint`) |
 
 ## Logs
 
-Stacktape has a logs surface for inspecting CloudWatch Logs produced by your stack. Use [`stacktape logs`](/cli/logs) for ad-hoc log queries and live tailing from the terminal — filter by resource, time range, or keyword. The Console provides a persistent log viewer for browsing logs across resources and stages without leaving the browser. For full CLI options and details, see [Logs](/observability/logs).
+Lambda functions, container workloads, and batch jobs stream `stdout` and `stderr` to CloudWatch Logs by default. Use [`stacktape logs`](/cli/logs) to filter by resource, time range, or keyword and follow new log lines in your terminal, or open the Console log viewer to browse logs across resources and stages with filter patterns and preset or custom time windows.
+
+For rarely inspected logs on a new resource or stage, set `logging.logClass: 'infrequent-access'` to lower CloudWatch ingestion cost. Infrequent Access log groups do not support live tail, error tracking, or log forwarding; Stacktape reads them through bounded Logs Insights snapshots. See [Logs](/observability/logs).
 
 ## Metrics
 
-Stacktape provides a metrics surface for viewing AWS CloudWatch metrics produced by your resources. Use [`stacktape metrics`](/cli/metrics) for quick terminal-based metric checks — useful during active debugging or in CI/CD scripts. The Console provides metric dashboards for ongoing monitoring across your stack. For full CLI options and details, see [Metrics](/observability/metrics).
+AWS emits infrastructure metrics (invocations, errors, duration, CPU, memory, latency, connections) with no instrumentation. The Console can chart nine categories of metrics: Lambda, ECS, RDS, API Gateway, DynamoDB, S3, CloudFront, Cognito, and Redis. [`stacktape metrics`](/cli/metrics) prints terminal sparklines for Lambda functions, ECS services (web, private, worker, and multi-container workloads), relational databases, and HTTP API Gateways. See [Metrics](/observability/metrics).
+
+## Tracing
+
+Enable OpenTelemetry distributed tracing stack-wide with `stackConfig.tracing: { enabled: true }` (and override or opt out per resource with `tracing`). Stacktape automatically instruments supported Node.js, Python, Java, and .NET Lambda runtimes. For containers, Stacktape adds a collector sidecar. Your app needs an OpenTelemetry SDK to send traces to it. Traces stay in your AWS account via AWS X-Ray Transaction Search and can be inspected as waterfalls on the Console's **Traces** page. See [Tracing](/observability/tracing).
+
+## Uptime checks and synthetic tests
+
+- **[Uptime checks](/observability/uptime-checks)** deploy small prober Lambdas in your own AWS account (three regions by default) to check a public HTTP endpoint. By default, 2xx and 3xx responses pass. You can also check the response body. Uptime checks require the Console.
+- **[Synthetic tests](/observability/synthetic-tests)** run scheduled Playwright browser scripts or multi-step API scripts on AWS CloudWatch Synthetics to test flows such as sign-in or checkout, with run artifacts stored in your deployment bucket. Browser tests can include screenshots.
 
 ## Alarms
 
-Alarms monitor CloudWatch metrics and fire when a threshold is breached. Define alarms per resource in your stack configuration and deploy to apply them. The Console shows their state and history. For the authoritative list of resource types that support config-time alarms, trigger types, and evaluation windows, see [Alarms](/observability/alarms).
+Alarms watch CloudWatch metrics and fire when a threshold is breached. Define them directly in stack config under `alarms` on supported resources (Lambda functions, web services, relational databases, HTTP API Gateways, Application Load Balancers, SQS queues, durable workflows, and Convex) so thresholds live in version control and deploy with your code. A firing alarm can notify its configured `notificationChannels`. If the stack reports the alarm to the Console, it can also open or join an [incident](/observability/incidents).
 
-**Config-time definition** — use the `alarms` property on supported resources to define threshold-based alarms directly in your Stacktape configuration. These alarms are version-controlled and deploy with your stack. For the full property reference and supported trigger types, see [Alarms](/observability/alarms).
+- **Inspect from the CLI:** run [`stacktape alarm list`](/cli/alarms) to check current alarm states in a stack.
+- **Legacy Console rules:** existing rules remain visible under **Legacy alarm rules** in the Console, which no longer creates or edits rules. Run `stacktape alarm export` to print the rules as config entries. When you add one to a resource, include the old rule's name in `disabledGlobalAlarms` to avoid duplicate alarms.
 
-**Legacy Console rules** — existing rules remain visible under **Legacy alarm rules**. Use `stacktape alarm export` to move them into stack configuration. The Console no longer creates or edits alarm rules.
+See [Alarms](/observability/alarms) for supported triggers, defaults, and evaluation windows.
 
-**From the CLI**, use [`stacktape alarm list`](/cli/alarms) to inspect alarm state in a stack.
+## Incidents
+
+Stacktape correlates firing alarms, failing uptime checks and synthetic tests, production runtime error groups, unhealthy CloudFormation stacks, and expiring certificates into [incidents](/observability/incidents) using project, stage, region, resource, release, and time. Triage incidents from the Console or the CLI (`incident list`, `ack`, `show`, `resolve`, `watch`). `stacktape incident show` prints a read-only handoff bundle for coding agents.
+
+Connect an Anthropic, OpenAI, or xAI API key in the Console for automatic incident briefings. You can also start **Investigate with AI** or **Fix with AI** on your project's runner using an organization key or your own subscription. A fix needs a GitHub repository connected through the Stacktape GitHub App and a recorded release commit. See [AI assessment, investigation and fixes](/observability/incident-ai) for permissions and setup.
+
+From the first error to the fix, one incident collects everything:
+
+<Sequence
+  label="One incident from the first error to the fix. 1: production throws a TypeError, and Stacktape opens an incident without an alert. 2: the alarm api-5xx fires and joins the same incident. 3: your team gets one alert in Slack. 4: someone acknowledges it. 5: they click Fix with AI. 6: Stacktape opens a draft pull request. 7: they merge it, which deploys production. 8: the alarm recovers. 9: they resolve the error, and the incident closes."
+  title="From the first error to the fix"
+  actors={[
+    { id: 'api', name: 'api', type: 'function', mono: true, detail: 'In production' },
+    { id: 'stacktape', name: 'Stacktape', type: 'computer' },
+    { id: 'team', name: 'Your team', type: 'user', detail: 'In Slack' },
+    { id: 'github', name: 'GitHub', type: 'code' }
+  ]}
+  messages={[
+    { from: 'api', to: 'stacktape', text: 'TypeError', detail: 'Incident opens, no alert', tone: 'bad' },
+    { from: 'api', to: 'stacktape', text: 'api-5xx fires', detail: 'Joins the same incident', tone: 'bad' },
+    { from: 'stacktape', to: 'team', text: 'One alert', detail: 'With both signals', tone: 'on' },
+    { from: 'team', to: 'stacktape', text: 'Acknowledge' },
+    { from: 'team', to: 'stacktape', text: 'Fix with AI' },
+    { from: 'stacktape', to: 'github', text: 'Opens a draft pull request' },
+    { from: 'team', to: 'github', text: 'Merge' },
+    { from: 'github', to: 'api', text: 'Push to deploy' },
+    { from: 'api', to: 'stacktape', text: 'api-5xx is OK again', tone: 'reply' },
+    { from: 'team', to: 'stacktape', text: 'Resolve the error', detail: 'Closes the incident' }
+  ]}
+/>
 
 ## Error tracking
 
-Error tracking is an error inbox for your deployed workloads, shown on the **Error tracking** page in the Console. Use `error list` to inspect errors from the CLI and `deploymentConfig.errorTracking` to control capture. Instead of manually searching logs for exceptions, Stacktape detects common runtime error patterns, groups repeated occurrences into a single item, and surfaces them with the error message, stack trace, originating resource, project, stage, and occurrence count.
+Error tracking is a built-in error inbox on the Console's **Error tracking** page and in the CLI ([`error list`](/cli/errors-list), [`error resolve`](/cli/errors-resolve), [`error ignore`](/cli/errors-ignore), [`error reopen`](/cli/errors-reopen)). When you deploy with the Console, it is on by default for every stage. Without the Console, it defaults to off; enabling `deploymentConfig.errorTracking` without a Console connection stops the deploy with `CONFIG_NEEDS_CONSOLE`.
 
-**How detection works** — on deployment, Stacktape adds CloudWatch Logs subscription filters to supported Stacktape-managed Lambda functions and `js-bundle` containers. Matching log events are sent to the Stacktape service Lambda in your stack, parsed, fingerprinted, and reported to the Console. Issues are grouped by fingerprint, project, and stage.
+**How detection works:** During deployment, Stacktape attaches CloudWatch Logs subscription filters to supported Lambda functions (`js-bundle`, or `buildpack` for Python, Go, Java, .NET, and Ruby) and `js-bundle` containers. The stack's service Lambda masks known sensitive patterns before sending the error message, stack frames, and up to 4,000 characters of matching log context to the Console. See [what leaves your AWS account](/observability/error-tracking#what-leaves-your-aws-account) for the full list of fields. The Console groups errors with the same fingerprint in each project and stage. Each group shows the affected resource and occurrence count.
 
-Detection is log-pattern based. It looks for common runtime error markers: Lambda invoke errors, unhandled promise rejections, exceptions, tracebacks, panics, fatal errors, and stack-trace lines for TypeScript/JavaScript, Python, Go, Java, .NET, Ruby, and PHP.
+A new production error opens or joins an incident. An incident with only new errors normally starts notifying channels when an error reaches 20 occurrences or a resolved error recurs. See [how you get alerted](/observability/error-tracking#how-you-get-alerted) for channel rules and exceptions.
 
-**Turning it off or limiting stages**: error tracking is on for every stage of every stack by default. A stack turns it off or limits it to some stages with `deploymentConfig.errorTracking`; the change takes effect at the stack's next deployment. Organization owners and admins can also turn it off for every stack in **Error tracking settings** (the **Settings** button on the Error tracking page).
+**Turning it off or limiting stages:** Configure `deploymentConfig.errorTracking` (`enabled: false` or a `stages` list) and redeploy. Organization owners and admins can also disable recording across all stacks in **Error tracking settings** (**Settings** on the Error tracking page).
 
-**From the CLI**, manage issues using [`stacktape error list`](/cli/errors-list), [`error resolve`](/cli/errors-resolve), [`error ignore`](/cli/errors-ignore), and [`error reopen`](/cli/errors-reopen). See the CLI reference pages for available options.
+The detector skips log lines older than 10 minutes. Per invocation, it reports up to 20 distinct errors and looks up context up to 5 times. The Console keeps the newest 100 occurrence samples per issue. Counts include reported occurrences without a stored sample, but a burst of distinct errors can be undercounted.
 
-**High-volume protection** — Stacktape includes built-in safety limits. Stale log batches are ignored, each detector invocation handles a bounded number of matching errors, context lookups are capped, and the Console stores only recent occurrence examples while keeping the full occurrence count.
-
-**Limitations** — Because detection starts from log messages, it can miss errors that don't match the recognized patterns and can also pick up application logs that merely look like errors. It is best for recurring runtime failures, not a complete observability or tracing system. On the next deployment, Stacktape skips issue detection for workloads with Stacktape log forwarding configured, user-managed packaging, edge functions, unsupported languages, and disabled projects or stages.
-
-For setup, detection scope, and limitations, see [Error tracking](/observability/error-tracking).
+**Limitations:** Because detection matches log patterns, it can miss custom error formats or pick up logs that only resemble errors. Stacktape skips error tracking on workloads with `logging.disabled: true`, `logging.logForwarding`, `logging.logClass: 'infrequent-access'`, `buildpack` containers, user-managed packaging (`dockerfile`, `prebuilt-image`, `custom-artifact`), edge functions, batch jobs, unsupported languages, or stages excluded by `deploymentConfig.errorTracking`. See [Error tracking](/observability/error-tracking).
 
 ## Alert channels
 
-Alert channels are the destinations where alarm and notification alerts get delivered. You create channels in the Stacktape Console, then use them in notification rules and budget alerts, or reference them from config alarms with `console-channel`.
+Alert channels are reusable Console destinations for incidents, notification rules, budget alerts, and config alarms. Stacktape supports six channel types: **Slack (Stacktape app)**, **Slack** (your own bot token), **Microsoft Teams**, **Discord**, **Email**, and **Webhook**.
 
-Channels deliver alerts to destinations such as Slack, email, or a webhook. For deployment and incident notifications, select a pre-created channel. For alarms in config, use a `console-channel` reference or configure the integration directly on the alarm.
-
-For supported integration types, setup instructions, and authentication details, see [Alert channels](/observability/alert-channels).
+Config alarms can reference Console channels via `console-channel` or `slack-app`, or define inline channels (`slack`, `ms-teams`, `discord`, `email`, `webhook`) directly in the stack config so they deliver without the Console. See [Alert channels](/observability/alert-channels).
 
 ## Notification rules
 
-Notification rules alert you when deployment lifecycle events happen — a deploy succeeds, fails, or is canceled. Each rule specifies which events to watch and which channel to deliver the alert to.
+Notification rules control which Stacktape events each alert channel receives: deployments (started, succeeded, failed, rolled back), deletions, rollbacks, Git push and preview deployments, script runs, secret and SSM parameter changes, incidents (opened, escalated, resolved), and new critical or high security findings.
 
-Notification rules are managed in the Stacktape Console, on the page of the alert channel they send to.
-
-For event types and scoping, see [Notification rules](/observability/notifications).
+Manage rules on each channel's page in the Console. You can limit rules to specific projects and stages. Secret and SSM parameter changes apply to the whole organization. See [Notification rules](/observability/notifications).
 
 ## Sent alerts
 
-The Console keeps one log of the alerts it sends: incidents, deploy and change notifications, and budget alerts. Use [Sent alerts](/observability/alert-history) to see every alert your organization was sent and whether it reached its channels.
+**Sent alerts** shows which alerts the Console sent and whether each provider accepted them. It includes incidents, deploy and change notifications, alarms sent to Console channels, and budget alerts.
 
-Stacktape also maintains separate focused histories:
+- **Alarm history:** CloudWatch state changes (when an alarm fired and recovered), opened from an alarm on the Alarms page.
+- **Budget history:** budget threshold alerts under **Budgets → History**.
 
-- **Alarm history**: an alarm's state changes in CloudWatch (when it fired and recovered), opened from an alarm on the Alarms page
-- **Budget history**: budget threshold alerts, under **Budgets → History**
-
-Notification rule alerts are listed in [Alert history](/observability/alert-history) itself; the old `/notifications/history` address redirects there.
+Notification rule deliveries appear in [Sent alerts](/observability/alert-history); the old `/notifications/history` URL opens it filtered to deploys and changes.
 
 ## Log forwarding
 
-Log forwarding streams logs from your workloads to an external observability platform using AWS Kinesis Data Firehose. Three destination types are supported: Datadog, Highlight.io, and custom HTTPS endpoint — see [Log forwarding](/observability/log-forwarding) for details on each. Failed deliveries are backed up to an S3 bucket automatically. For cost details, see [Managing costs](/managing-costs/overview).
+Log forwarding streams workload logs to an external platform through AWS Kinesis Data Firehose, with failed deliveries backed up to S3. Use `datadog` or `highlight` for those integrations. For a custom HTTPS endpoint that accepts Firehose deliveries, use `http-endpoint`.
 
-When log forwarding is configured on a workload, Stacktape skips issue detection for that workload — both features use a CloudWatch Logs subscription filter slot, and each log group has a limited number of slots.
-
-For supported targets, configuration details, and provider-specific setup, see [Log forwarding](/observability/log-forwarding).
+Because AWS limits each CloudWatch log group to two subscription filters, Stacktape skips error tracking on any workload with `logForwarding` configured. AWS also does not support subscription filters on Infrequent Access log groups, so Stacktape rejects combining `logging.logClass: 'infrequent-access'` with `logForwarding`. See [Log forwarding](/observability/log-forwarding) for setup and [Firehose costs](/observability/log-forwarding#how-much-does-kinesis-data-firehose-cost) for pricing.
 
 ## CLI vs Console
 
-The CLI debug commands are designed for ad-hoc investigation — you're debugging a problem right now and want quick answers in your terminal. The Console is designed for ongoing monitoring — persistent views, alarm state and history, and team-wide visibility.
+`stacktape logs`, `stacktape metrics`, and `stacktape alarm list` query AWS directly and work with or without a Stacktape account. Incidents, error tracking, uptime checks, managed alert channels, notification rules, and Sent alerts require the Console.
 
 **Use the CLI when:**
-- You're actively debugging a failing deployment or runtime error
-- You want a quick metric check without leaving your terminal
-- You need to query or filter logs
-- You're scripting observability checks in CI/CD
+- You are debugging a failing deployment or runtime error from your terminal.
+- You want a quick metric check or live log tail without opening a browser.
+- You are scripting checks in CI/CD or handing an incident bundle (`stacktape incident show`) to a coding agent.
 
 **Use the Console when:**
-- You need to monitor alarm state across your organization
-- You want to manage issues as a team
-- You need a record of sent alerts and whether they were delivered
-- You're setting up notification routing for deployment events
-
-Both work against the same underlying CloudWatch data and Stacktape issue store. They're complementary, not competing.
+- You need metric dashboards, trace waterfalls, or uptime status across projects and stages.
+- Your team triages incidents and runtime errors together.
+- You want alert channels, notification rules, and a delivery log under **Sent alerts**.
 
 ## FAQ
 
 ### Can I use Datadog or another external platform instead of CloudWatch?
 
-Yes. Stacktape's [log forwarding](/observability/log-forwarding) streams logs to external platforms via Kinesis Data Firehose — three destination types are available (`datadog`, `highlight`, and `http-endpoint`). See the [Log forwarding](/observability/log-forwarding) page for supported targets and setup. CloudWatch metrics and alarms remain AWS-native — Stacktape doesn't replace CloudWatch, but you can forward the raw log data to your preferred platform for analysis and search.
+You can use Datadog, Highlight.io, or a custom HTTPS endpoint to search and analyze logs. [Log forwarding](/observability/log-forwarding) still reads from CloudWatch Logs and sends a copy through Kinesis Data Firehose. Metrics and alarms stay in CloudWatch.
 
 ### Do I need to instrument my code to get logs and metrics?
 
-No. Lambda functions and container workloads write stdout/stderr to CloudWatch Logs automatically. AWS provides infrastructure metrics (invocations, errors, CPU, memory, latency) without code changes. For application-level metrics beyond what AWS provides, consult the [AWS CloudWatch documentation on publishing custom metrics](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/publishingMetrics.html).
+No. Lambda functions and container workloads send `stdout` and `stderr` to CloudWatch Logs automatically, and AWS emits infrastructure metrics (invocations, errors, CPU, memory, latency) without code changes. For application-specific metrics, publish custom metrics directly using the [AWS CloudWatch custom metrics documentation](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/publishingMetrics.html).
 
 ### Where do I configure alarms?
 
-Define alarms on each resource in your stack configuration and deploy. The Console displays deployed alarm state and history. Export existing legacy Console rules with `stacktape alarm export` before moving them into configuration. See [Alarms](/observability/alarms#migrating-legacy-console-alarm-rules).
+Define `alarms` on each resource in your stack configuration and deploy. The Console displays deployed alarm state and history. Export legacy Console rules with `stacktape alarm export` before moving them into config. See [Alarms](/observability/alarms#migrating-legacy-console-alarm-rules).
 
 ### How does issue detection differ from log monitoring?
 
-[Error tracking](/observability/error-tracking) is an automated error inbox. It detects, groups, and tracks recurring runtime errors with no setup, because it is on by default. Log monitoring (via [`stacktape logs`](/cli/logs) or the Console) gives you raw access to all log output. Issues answer "what's broken across my stack?" while logs answer "what happened at this specific time?"
+[Error tracking](/observability/error-tracking) is an error inbox that detects, groups, and counts recurring runtime errors automatically (on by default when deploying with the Console). Log monitoring via [`stacktape logs`](/cli/logs) or the Console gives you raw log lines. Error tracking answers what is broken across your stack; logs answer what happened during a specific request.
 
 ### Why isn't issue detection picking up my errors?
 
-Detection is log-pattern based and only recognizes common runtime error markers (unhandled exceptions, tracebacks, panics, fatal errors) for TypeScript/JavaScript, Python, Go, Java, .NET, Ruby, and PHP — errors that don't match these patterns are missed. It is also skipped entirely for workloads with Stacktape log forwarding configured, user-managed packaging, edge functions, unsupported languages, and disabled projects or stages. The log subscriptions are added during deployment, so a stack reports only after it has been deployed with Stacktape v4; **Error tracking settings** lists which deployed stacks are wired.
+Detection matches common runtime error patterns (unhandled exceptions, tracebacks, panics, fatal errors) for TypeScript/JavaScript, Python, Go, Java, .NET, and Ruby, so custom error formats can be missed. Check the [packaging and logging requirements](#error-tracking). Stacktape adds subscriptions when you deploy with a Console connection, so deploy the stack with v4 after changing these settings. **Error tracking settings** lists which deployed stacks have subscriptions.
 
 ### Why does enabling log forwarding disable issue detection on a workload?
 
-Both features rely on a CloudWatch Logs subscription filter, and each log group has a limited number of filter slots. When [log forwarding](/observability/log-forwarding) is configured on a workload, Stacktape skips issue detection there to avoid exhausting those slots. If you need automated error grouping for a workload, leave log forwarding off for it.
+Both features attach a CloudWatch Logs subscription filter, and AWS allows at most two subscription filters per log group. When [log forwarding](/observability/log-forwarding) is enabled on a workload, Stacktape skips error tracking there to avoid hitting that limit. Leave log forwarding off on a workload if you want Stacktape error tracking for it.
 
 ### How much does observability cost on AWS?
 
-For details on CloudWatch, Kinesis Data Firehose, and overall AWS spend management, see [Managing costs](/managing-costs/overview).
+AWS charges depend on how much you log, which alarms you create, and how much data you forward. See [Firehose costs](/observability/log-forwarding#how-much-does-kinesis-data-firehose-cost) for forwarding charges and [Managing costs](/managing-costs/overview) for tracking and limiting spend.

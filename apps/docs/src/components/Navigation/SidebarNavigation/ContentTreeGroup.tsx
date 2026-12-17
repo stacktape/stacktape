@@ -1,6 +1,5 @@
 import { createElement, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'react-feather';
-import { colors } from '@/styles/variables';
 import { ContentTreeNode } from './ContentTreeNode';
 import { useExpandedMap, useExpansionToggle, useIsExpanded } from './expansion-store';
 import { buildGuidePath, flattenVisibleItems } from './guide-path';
@@ -134,7 +133,7 @@ export function ContentTreeGroup({ group }: { group: NavGroup }) {
         onClick={() => toggle(groupKey)}
         className="stp-nav-group-header"
       >
-        {group.icon && createElement(group.icon, { size: 16 })}
+        {group.icon && createElement(group.icon, { size: 15 })}
         <span className="flex-1">{group.title}</span>
         <ChevronRight
           size={14}
@@ -144,6 +143,7 @@ export function ContentTreeGroup({ group }: { group: NavGroup }) {
       </button>
       <div
         aria-hidden={!isExpanded}
+        inert={!isExpanded}
         className="grid [transition:grid-template-rows_220ms_ease]"
         style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr' }}
       >
@@ -154,7 +154,7 @@ export function ContentTreeGroup({ group }: { group: NavGroup }) {
               height={guide.height}
               className="absolute left-0 top-0 pointer-events-none overflow-visible"
             >
-              <path d={guide.d} stroke={colors.borderColorLight} strokeWidth={1} fill="none" />
+              <path d={guide.d} style={{ stroke: 'var(--docs-line)' }} strokeWidth={1} fill="none" />
             </svg>
           )}
           {group.children.map((child) => (

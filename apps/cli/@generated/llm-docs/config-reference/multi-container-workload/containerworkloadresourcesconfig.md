@@ -25,7 +25,7 @@ type ContainerWorkloadResourcesConfig = {
 /** Union choices used by the properties above. */
 type ContainerWorkloadResourcesConfigUseSpotInstances =
   | ContainerWorkloadSpotInstances
-  | "option-2";
+  | boolean;
 ```
 
 ## Property: `architecture`
@@ -74,7 +74,7 @@ For EC2: auto-detected from instance type if omitted.
 ## Property: `useSpotInstances`
 
 - Required: no
-- Type: `ContainerWorkloadSpotInstances | option-2`
+- Type: `ContainerWorkloadSpotInstances | boolean`
 - Default: `false`
 
 Run instances on Fargate Spot: spare AWS capacity at a lower price, which AWS can take back at any time.
@@ -101,4 +101,4 @@ A preview deploy (`stacktape deploy --preview`, and every pull-request deploy of
 
 Choices:
 - `ContainerWorkloadSpotInstances` (`ContainerWorkloadSpotInstances`). Properties: `onDemandInstances: number`.
-- `option-2`
+- `boolean`

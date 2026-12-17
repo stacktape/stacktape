@@ -1,0 +1,33 @@
+---
+import Sequence from './kit/Sequence.astro';
+
+/*
+ * How "Fix with AI" runs, and who holds which key when (`api/src/services/incident-fix.ts` in the Console, and "How a
+ * fix runs" on the page): the runner checks out the live release's commit, the agent works in that checkout with no
+ * AWS or Git credentials of its own, and only after it has exited does Stacktape give the runner a token for the one
+ * repository. The runner pushes the branch; Stacktape opens the pull request.
+ */
+---
+
+<Sequence
+  label="How Fix with AI runs. 1: Stacktape starts the run on your runner. 2: the runner checks out the commit that is live. 3: it starts the agent. 4: the agent reads AWS state through Stacktape, read-only and with secrets masked. 5: it edits the code and runs the tests. Once the agent has exited, 6: Stacktape gives the runner a token for this one repository. 7: the runner pushes the branch stacktape/fix. 8: Stacktape opens a draft pull request. Nothing is merged or deployed."
+  title="The agent never holds a Git token"
+  actors={[
+    { id: 'stacktape', name: 'Stacktape', type: 'computer' },
+    { id: 'runner', name: 'Runner', type: 'worker-service', detail: 'In your AWS account' },
+    { id: 'agent', name: 'Agent', type: 'agentcore-runtime', detail: 'On the runner' },
+    { id: 'github', name: 'GitHub', type: 'code', detail: 'Your repository' }
+  ]}
+  messages={[
+    { from: 'stacktape', to: 'runner', text: 'Starts the run' },
+    { from: 'github', to: 'runner', text: 'The commit that is live', tone: 'reply' },
+    { from: 'runner', to: 'agent', text: 'Starts the agent' },
+    { from: 'agent', to: 'stacktape', text: 'Asks about AWS', detail: 'Read-only, secrets masked' },
+    { from: 'agent', to: 'agent', text: 'Edits code, runs tests' },
+    { pause: 'The agent has exited' },
+    { from: 'stacktape', to: 'runner', text: 'A token for this repository', detail: 'Read once, then deleted', tone: 'on' },
+    { from: 'runner', to: 'github', text: 'Pushes stacktape/fix-…' },
+    { from: 'stacktape', to: 'github', text: 'Opens a draft pull request' }
+  ]}
+  note="Nothing is merged or deployed. An investigation ends after step 5 and discards its edits."
+/>

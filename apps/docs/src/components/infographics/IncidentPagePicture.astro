@@ -1,0 +1,130 @@
+---
+import Button from './kit/console/Button.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { SectionTabs } from './kit/console/SectionTabs';
+import { StatusRows } from './kit/console/StatusRows';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * One incident's page in the Console (`ui/src/pages/IncidentsPage/IncidentDetailPage.tsx`): the title with its severity
+ * and stage, Acknowledge and Resolve, the four tabs, the rows that say where it stands, when each signal failed
+ * (`IncidentUnfolding.tsx`) and where the error is thrown. The incident is the docs' example; the times are made up.
+ */
+const START = 47;
+const NOW = 66;
+const at = (minute: number) => `${(((minute - START) / (NOW - START)) * 100).toFixed(1)}%`;
+const lanes = [
+  { name: "TypeError: Cannot read properties of undefined (reading 'id')", from: 47 },
+  { name: 'api-5xx', from: 49 },
+  { name: 'Uptime check "apiHealth"', from: 51 }
+].map(({ name, from }) => ({ name, bar: `inset-inline-start: ${at(from)}` }));
+const ticks = [
+  { text: '13:50', minute: 50 },
+  { text: '13:55', minute: 55 },
+  { text: '14:00', minute: 60 }
+].map(({ text, minute }) => ({ text, at: `inset-inline-start: ${at(minute)}` }));
+const answers = [
+  {
+    tone: 'error',
+    title: 'Still failing',
+    text: 'for 19m · 3 of 3 signals failing · last failure 1m ago',
+    aside: 'Not acknowledged'
+  },
+  {
+    tone: 'warn',
+    title: 'Likely cause',
+    text: 'Orders without a customer reach charge(), which reads customer.id.',
+    action: 'View assessment'
+  },
+  {
+    tone: 'ok',
+    title: 'Draft fix ready',
+    text: 'Skip the charge when the order has no customer, in pull request #143.',
+    action: 'View fix'
+  }
+] as const;
+---
+
+<Figure
+  label="An incident's page in the Console: Alarm api-5xx triggered, critical, in acme-shop production. Acknowledge and Resolve are at the top. The Overview tab says the incident is still failing for 19 minutes with 3 of 3 signals failing, names the likely cause, and links to a draft fix in pull request 143. A chart shows when each signal began to fail: the TypeError first, the alarm api-5xx two minutes later, then the uptime check apiHealth."
+>
+  <ConsoleWindow crumbs={['Incidents']} open>
+    <PageHead title={'Alarm "api-5xx" triggered'} help={false} note="Critical · acme-shop / production">
+      <Button text="Acknowledge" kind="primary" />
+      <Button text="Resolve" />
+    </PageHead>
+    <SectionTabs tabs={['Overview', 'Signals', 'AI assessment', 'Timeline']} active="Overview" />
+    <Panel><StatusRows rows={answers} /></Panel>
+    <Panel>
+      <div class="incident__lanes">
+        {lanes.map(({ name, bar }) => <p><span>{name}</span><i><b style={bar} /></i></p>)}
+        <p class="incident__ticks">
+          <span></span>
+          <i>{ticks.map((tick) => <small style={tick.at}>{tick.text}</small>)}<small>now</small></i>
+        </p>
+      </div>
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.incident__lanes {
+  display: grid;
+  row-gap: 0.5rem;
+  padding: 0.875rem 1rem 0.625rem;
+}
+
+.incident__lanes p {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  column-gap: 1rem;
+}
+
+.incident__lanes span {
+  overflow: hidden;
+  color: var(--cs-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.incident__lanes i {
+  position: relative;
+  block-size: 0.5rem;
+  background: rgb(255 255 255 / 7%);
+}
+
+.incident__lanes b {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  background: var(--cs-error);
+}
+
+.incident__ticks i {
+  block-size: 1rem;
+  background: none;
+}
+
+.incident__ticks small {
+  position: absolute;
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+  font-style: normal;
+  translate: -50%;
+}
+
+.incident__ticks small:last-child {
+  inset-inline-end: 0;
+  translate: none;
+}
+
+@container ig (max-width: 34rem) {
+  .incident__lanes p {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+}
+</style>

@@ -1,0 +1,122 @@
+---
+import { BiWorld } from 'react-icons/bi';
+import Button from './kit/console/Button.astro';
+import { Metric } from './kit/console/Metric';
+import Panel from './kit/console/Panel.astro';
+import { SectionTabs } from './kit/console/SectionTabs';
+import StageBar from './kit/console/StageBar.astro';
+import { Table } from './kit/console/Table';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A project's stage page in the Console (`/projects/{project}/{stage}/overview`): the project with its repository, the
+ * row of stages with New stage, the stage's tabs with Deploy stage (`ProjectOverview/StageDetailsHeader.tsx`,
+ * `StageNavigation.tsx`), then the deployed version with the last 24 hours, and the stage's resources with their
+ * state, traffic and cost. Labels and columns are the page's own; the numbers are an example.
+ */
+const requests = [9, 8, 8, 9, 8, 9, 10, 9, 10, 11, 12, 14, 15, 17, 19, 21, 23, 24, 26, 25, 27, 25, 24, 22, 20, 18, 17, 15];
+const failed = [0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+const latency = [24, 22, 25, 23, 24, 22, 23, 25, 23, 24, 23, 25, 24, 23, 25, 23, 24, 26, 24, 23, 25, 24, 23, 25, 23, 24, 23, 24];
+const stages = [
+  { text: 'production', dot: 'ok' },
+  { text: 'staging', dot: 'ok' },
+  { text: 'pr-142', dot: 'busy' }
+] as const;
+const columns = [
+  { label: 'Resource', width: 'minmax(5.75rem, 1fr)' },
+  { label: 'Status', width: '7rem', phoneWidth: 'minmax(0, 1fr)' },
+  { label: 'Type', width: 'minmax(0, 1fr)', wide: true },
+  { label: 'Requests', width: '3.75rem', align: 'end', wide: true },
+  { label: 'This month', width: '4.5rem', align: 'end', wide: true }
+] as const;
+const rows = [
+  [{ icon: 'web-service', text: 'api', strong: true }, { status: { tone: 'ok', text: '2 of 2 running' } }, 'Web service', '130K', '$21.40'],
+  [{ icon: 'function', text: 'worker', strong: true }, { status: { tone: 'ok', text: 'Serving' } }, 'Function', '4.2K', '$0.31'],
+  [{ icon: 'relational-database', text: 'mainDb', strong: true }, { status: { tone: 'ok', text: 'Available' } }, 'SQL database', '', '$31.10'],
+  [{ icon: 'sqs-queue', text: 'orders', strong: true }, { status: { tone: 'ok', text: 'No backlog' } }, 'SQS queue', '', '$0.02'],
+  [{ icon: 'bucket', text: 'uploads', strong: true }, { status: { tone: 'ok', text: 'Private' } }, 'Bucket', '', '$0.84']
+] as const;
+---
+
+<Figure
+  label="The Console's page of the stage production in the project acme-shop. At the top are the repository acme/shop, the stages production, staging and pr-142 with New stage, and the stage's tabs with the Deploy stage button. Below, the deployed version with the commit and its address, the last 24 hours of requests, failures and latency with the deploy marked on each chart, and a table of the stage's resources with their state, requests and cost this month."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production']} open cut>
+    <StageBar project="acme-shop" repo="acme/shop" stages={stages} active="production" where="eu-west-1" />
+    <SectionTabs tabs={['Overview', 'Activity', 'Costs', 'Configuration', 'Diagram', 'Settings']} active="Overview">
+      <Button text="Deploy stage" kind="primary" />
+    </SectionTabs>
+    <Panel>
+      <div class="stage__version">
+        <i class="cs-dot cs-dot--ok brand-round"></i>
+        <div>
+          <p><b>Deployed version</b> Show the delivery date in the cart</p>
+          <p class="stage__commit">
+            <code>7f98c4d</code> on main · Deployed 5h ago by Dana Okafor
+          </p>
+        </div>
+        <p class="stage__url"><BiWorld size={16} /><u>shop.acme.dev</u></p>
+      </div>
+      <div class="cs-metrics stage__metrics">
+        <Metric label="Incoming requests" value="130K" values={requests} deployAt={0.79} />
+        <Metric label="Failed" value="0.02%" values={failed} tone="error" deployAt={0.79} />
+        <Metric label="Latency" value="121 ms" values={latency} deployAt={0.79} />
+      </div>
+    </Panel>
+    <Panel title="Resources" note="Traffic from the last 24 hours">
+      <u slot="actions" class="stage__link">Open diagram</u>
+      <Table columns={columns} rows={rows} />
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.stage__version {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  padding: 0.75rem 1rem;
+}
+
+.stage__commit {
+  padding-block-start: 0.25rem;
+  color: var(--cs-subtle);
+}
+
+/* A commit is a label torn from grey tape, as in the Console. */
+.stage__commit code {
+  display: inline-block;
+  margin-inline-end: 0.25rem;
+  padding: 0 0.5em;
+  border: 0;
+  background: rgb(255 255 255 / 9%);
+  clip-path: var(--brand-tape-clip);
+  color: var(--cs-muted);
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+}
+
+.stage__url {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--cs-text);
+}
+
+.stage__metrics {
+  border-block-start: 1px solid var(--cs-rule);
+}
+
+.stage__link {
+  padding-inline-end: 0.5rem;
+  color: var(--cs-text);
+}
+
+@container ig (max-width: 34rem) {
+  .stage__url {
+    grid-column: 2;
+  }
+}
+</style>

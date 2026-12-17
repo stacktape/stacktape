@@ -33,10 +33,11 @@ DevOps-free cloud development framework with the community!
 - **Built-in CI/CD**: Supports both Push-to-deploy and Preview deployments.
 - **Development Mode**: Run services locally while connected to cloud resources
 - **Smart Builds**: Zero-config, optimized parallel builds with advanced caching
-- **Security Built-in**: Secret management, least privilege permissions, private networking
+- **Security Built-in**: Secret management, a separate IAM role for each workload, and optional private networking
 - **Cost Optimization**: Detailed cost breakdown across all stacks and accounts
 - **Easy Debugging**: Connect to running containers, access logs and metrics instantly
-- **Production-grade**: Configured according to all of the AWS well-architected best practices
+- **Production-grade**: Sensible defaults for production, with settings for private networking, backups and deletion
+  protection
 
 ## Quick Start
 
@@ -357,7 +358,7 @@ and is free up to $200/month of managed AWS spend.
 
 Deploying, updating, rolling back and deleting stacks, dev mode, logs and secrets use the standard AWS credential chain
 and go directly to AWS. The CLI sends anonymous usage telemetry, which you can turn off. See
-[Use the CLI without an account](https://docs.stacktape.com/getting-started/open-source-cli).
+[Use the CLI without an account](https://docs.stacktape.com/without-an-account/overview).
 
 The Console adds what a team shares: deploy history, costs, alerts, error tracking, Git deployments and access control.
 It is free up to $200 a month of managed AWS spend. `stacktape connect` adds your existing stacks to it without a
@@ -415,7 +416,7 @@ Console (the private `apps/console` submodule and the hosted service) is proprie
 
 **Ready to simplify your AWS deployments?**
 
-[Get Started](https://docs.stacktape.com/getting-started/basics) •
+[Get Started](https://docs.stacktape.com/getting-started/quickstart) •
 [Join Slack](https://join.slack.com/t/stacktape-community/shared_invite/zt-16st4nmgl-B8adf0YnZWSMEbuz9Ih6vg) •
 [Examples](https://docs.stacktape.com/starter-projects/)
 

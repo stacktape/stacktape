@@ -1,0 +1,51 @@
+---
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import GuardrailRulesPictureRow from './GuardrailRulesPictureRow.astro';
+
+/*
+ * The Console's Guardrails page (Security → Guardrails) with four rules on: what each checks, what it is set to, its
+ * stages and its switch. One of them would stop a stack now.
+ *
+ * Every word is the Console's: the navigation (`components/Navigation/Navigation.tsx`), the tabs and the impact lines
+ * (`pages/GuardrailsPage/GuardrailsPage.tsx`), the rule titles, descriptions and field labels
+ * (`guardrails-schema.tsx`, `GUARDRAIL_TITLES` in `packages/console-api`).
+ */
+const PRODUCTION = 'Production stages';
+const rules = [
+  {
+    title: 'Region restriction',
+    description: 'Checks the AWS region against the list you supply.',
+    value: 'eu-west-1, eu-central-1'
+  },
+  {
+    title: 'Command restriction',
+    description: 'Stops the CLI commands you pick, such as delete. Diff and validate still work.',
+    value: 'delete',
+    scope: PRODUCTION
+  },
+  {
+    title: 'Protect databases from deletion',
+    description: "Checks that the config turns on SQL database deletion protection. It doesn't replace backups.",
+    value: PRODUCTION,
+    impact: 'No reported violations for production stages.'
+  },
+  {
+    title: 'Function memory limit',
+    description: 'Checks the configured memory of each Lambda function.',
+    value: '3008 MB',
+    focus: true,
+    blocking: true,
+    impact: 'Based on last reported values, the CLI check would fail for acme-shop-production.'
+  }
+];
+const tabs = [{ text: 'On', count: 4 }, { text: 'All rules', count: 18 }];
+---
+
+<Figure
+  label="The Guardrails page of the Stacktape Console with four rules on: Region restriction set to eu-west-1 and eu-central-1, Command restriction blocking delete on production stages, Protect databases from deletion on production stages, and Function memory limit set to 3008 MB, which says that the CLI check would fail for acme-shop-production."
+>
+  <ConsoleWindow crumbs={['Guardrails']} title="Guardrails" tabs={tabs} tab="On">
+    {rules.map((rule) => <GuardrailRulesPictureRow {...rule} />)}
+  </ConsoleWindow>
+</Figure>

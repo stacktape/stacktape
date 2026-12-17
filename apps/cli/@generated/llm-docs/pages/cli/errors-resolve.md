@@ -1,6 +1,8 @@
 # error resolve
 
-The `error resolve` command marks a runtime issue as resolved. Stacktape marks the issue as resolved, and if the same error occurs again in your deployed functions or containers, Stacktape reopens it automatically — acting as a regression detector. Resolve an issue after deploying a fix to keep your issues list focused on unresolved problems. If you want new occurrences to stay ignored and stop generating alerts, use [`error ignore`](/cli/errors-ignore) instead.
+Marks a tracked runtime issue as `RESOLVED`. If the same error occurs again in your deployed functions or containers, Stacktape reopens the issue automatically. To silence new occurrences until you reopen manually, use [`error ignore`](/cli/errors-ignore).
+
+You can also resolve an issue in the Console under **Observability → Error tracking** by opening it and clicking **Resolve**.
 
 ## Usage
 
@@ -8,11 +10,9 @@ The `error resolve` command marks a runtime issue as resolved. Stacktape marks t
 stacktape error resolve clx9r4w1m000008l8d3g7k2p5
 ```
 
-You need the issue ID. Use [`error list`](/cli/errors-list) to list detected runtime issues before resolving one.
+Find issue IDs with [`error list`](/cli/errors-list).
 
 ## Flags reference
-
-The only required argument is the issue ID. Use [`error list`](/cli/errors-list) to find the ID of the issue you want to resolve.
 
 
 ## CLI Options: `stacktape error resolve`
@@ -35,6 +35,6 @@ stacktape error resolve clx9r4w1m000008l8d3g7k2p5 --agent
 
 ## Related commands
 
-- [`error list`](/cli/errors-list) — list all detected runtime issues with their status and occurrence count
-- [`error ignore`](/cli/errors-ignore) — mark an issue as ignored so new occurrences do not reopen it or generate alerts
-- [`error reopen`](/cli/errors-reopen) — reopen a resolved or ignored issue, setting its status back to open
+- [`error list`](/cli/errors-list): list detected runtime issues with their status and occurrence count.
+- [`error ignore`](/cli/errors-ignore): mark an issue as ignored so new occurrences do not reopen it or send alerts.
+- [`error reopen`](/cli/errors-reopen): set a resolved or ignored issue back to `OPEN`.

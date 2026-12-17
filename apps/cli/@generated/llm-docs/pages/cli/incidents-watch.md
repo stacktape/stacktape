@@ -1,6 +1,6 @@
 # incident watch
 
-The `incident watch` command waits for an incident to recover and stay recovered. It exits successfully only after the incident has remained `RESOLVED` for the stability window; if a signal recurs and reopens the incident, the window resets. Use it after deploying a fix to prove the fix worked, in CI scripts, or at the end of a coding-agent workflow.
+Waits until an incident stays `RESOLVED` for the stability window, then exits successfully. If a signal recurs and reopens the incident, the stability timer resets. You can also track recovery in the Console under **Incidents**.
 
 ## Usage
 
@@ -8,7 +8,7 @@ The `incident watch` command waits for an incident to recover and stay recovered
 stacktape incident watch <incident-id>
 ```
 
-By default the command waits up to 900 seconds for the incident to stay resolved for 30 continuous seconds. Recovery time the Console already recorded before the command started counts toward the window.
+By default, the command waits up to 900 seconds (`--timeout`) for the incident to stay resolved for 30 continuous seconds (`--stable-for`). Recovery time already recorded before the command started counts toward the window. `--stable-for` cannot exceed `--timeout` (fails with `INCIDENT_WATCH_INVALID_WINDOW`).
 
 ## Flags reference
 
@@ -49,8 +49,8 @@ The command exits with the error code `INCIDENT_WATCH_TIMEOUT` if sustained reco
 
 ## Related commands
 
-- [`incident show`](/cli/incidents-show) — inspect the current evidence when the watch times out
-- [`incident resolve`](/cli/incidents-resolve) — resolve error-only incidents manually before watching for a recurrence
-- [`incident list`](/cli/incidents) — list incidents and find their IDs
+- [`incident show`](/cli/incidents-show): inspect the current evidence when the watch times out.
+- [`incident resolve`](/cli/incidents-resolve): resolve error-only incidents manually before watching for a recurrence.
+- [`incident list`](/cli/incidents): list incidents and find their IDs.
 
-See [Incidents](/observability/incidents) for the recommended triage and verification workflow.
+See [Incidents](/observability/incidents) for the triage and verification workflow.

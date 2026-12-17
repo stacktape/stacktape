@@ -4,6 +4,16 @@ import { htmlToMarkdownText } from './html-to-markdown';
 
 const stripHtml = (value = '') => htmlToMarkdownText(value).replaceAll('--stp-required--', '').trim();
 
+/** The members of a union. Members without a type name carry their type as the label, an object by its first key. */
+const unionMembers = ({ branches, discriminator }: Extract<NormalizedTypeInfo, { kind: 'union' }>) => [
+  ...new Set(
+    branches.map(
+      ({ typeName, label }) =>
+        typeName || (discriminator ? JSON.stringify(label) : /^(object|\{)/.test(label) ? 'object' : label)
+    )
+  )
+];
+
 const typeInfoToTypescript = (
   typeInfo: NormalizedTypeInfo,
   aliases = new Map<NormalizedTypeInfo, string>()
@@ -13,10 +23,7 @@ const typeInfoToTypescript = (
   if (typeInfo.kind === 'array') return `Array<${typeInfoToTypescript(typeInfo.itemType, aliases)}>`;
   if (typeInfo.kind === 'reference') return typeInfo.typeName;
   if (typeInfo.kind === 'union') {
-    return typeInfo.branches
-      .map((branch) => branch.typeName || JSON.stringify(branch.label))
-      .filter(Boolean)
-      .join(' | ');
+    return unionMembers(typeInfo).join(' | ');
   }
   if (typeInfo.kind === 'primitive') {
     if (typeInfo.constValue !== undefined) return JSON.stringify(typeInfo.constValue);
@@ -102,9 +109,7 @@ export const buildApiReferenceTypeDeclaration = (definition: NormalizedDefinitio
     lines.push('/** Union choices used by the properties above. */');
     for (const [typeInfo, aliasName] of aliases.entries()) {
       if (typeInfo.kind !== 'union') continue;
-      const members = typeInfo.branches
-        .map((branch) => branch.typeName || JSON.stringify(branch.label))
-        .filter(Boolean);
+      const members = unionMembers(typeInfo);
       lines.push(`type ${aliasName} =`);
       members.forEach((member) => lines.push(`  | ${member}`));
       lines[lines.length - 1] += ';';

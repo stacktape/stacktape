@@ -1,0 +1,44 @@
+---
+import Button from './kit/console/Button.astro';
+import Setting from './kit/console/Setting.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Sleeping stages tab of Savings: how many stages sleep now and what sleeping saved in the last 7 days, then a row
+ * per stage that uses `sleep` with its state, its hours asleep and its button: Wake for the one asleep, Sleep now for
+ * the one awake.
+ *
+ * The words are the Console's: the tabs (`SavingsPage/SavingsPage.tsx`), the summary (`sleepSummary`), the states, the
+ * hours asleep and the estimated saving (`savings-model.ts`), the buttons (`SleepButton` in `savings-parts.tsx`).
+ */
+---
+
+<Figure
+  label="The Sleeping stages tab of Savings: 1 of 2 stages asleep at last report and $38 estimated saving in the last 7 days. acme-shop staging is asleep, asleep 98 hours in the last 7 days, with a Wake button. acme-shop pr-142 is awake, with a Sleep now button."
+>
+  <ConsoleWindow
+    crumbs={['Savings']}
+    title="Savings"
+    tabs={['Suggestions', 'Sleeping stages', 'History']}
+    tab="Sleeping stages"
+  >
+    <p class="cs-intro">
+      <b>1</b> of <b>2</b> stages asleep at last report, <b>$38</b> estimated saving in the last 7 days
+    </p>
+    <Setting
+      label="acme-shop / staging"
+      status={{ tone: 'off', text: 'Asleep' }}
+      detail="Asleep 98 h in the last 7 days · about $27 estimated saving, at list prices"
+    >
+      <Button text="Wake" />
+    </Setting>
+    <Setting
+      label="acme-shop / pr-142"
+      status={{ tone: 'ok', text: 'Awake' }}
+      detail="Asleep 41 h in the last 7 days · about $11 estimated saving, at list prices"
+    >
+      <Button text="Sleep now" />
+    </Setting>
+  </ConsoleWindow>
+</Figure>

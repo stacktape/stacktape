@@ -1,0 +1,18 @@
+---
+import './console.css';
+
+/*
+ * A Console checkbox with its label, and an optional line under the label that says what it covers. `select` is the
+ * choice at the row's end, such as the stages an alert covers. Several in a `.cs-panel` make a list.
+ */
+type Props = { label: string; detail?: string; checked?: boolean; select?: string };
+
+const { label, detail, checked = false, select } = Astro.props;
+const css = ['cs-check', !checked && 'cs-check--off'];
+---
+
+<div class:list={css}>
+  <i class:list={['cs-check__box', checked && 'cs-check__box--on']}></i>
+  <p><span>{label}</span>{detail ? <small>{detail}</small> : null}</p>
+  {select ? <p class="cs-field__box"><span class="cs-field__text">{select}</span><i class="cs-caret"></i></p> : null}
+</div>

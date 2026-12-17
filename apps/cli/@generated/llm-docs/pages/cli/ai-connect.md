@@ -1,6 +1,8 @@
 # ai connect
 
-The `stacktape ai connect` command connects your own AI subscription to Stacktape for the hosted AI incident runs you request ([Investigate with AI and Fix with AI](/observability/incident-ai)). It first asks which provider to connect (unless you pass `--ai-provider`) and explains what will happen, then, in a terminal, waits for your confirmation. It stores the sign-in with Stacktape under your user and the organization of your API key, and never prints it. Only runs you request use it, and they run the provider's coding agent.
+`stacktape ai connect` stores your personal AI subscription in Stacktape so you can fund hosted AI incident runs ([Investigate with AI and Fix with AI](/observability/incident-ai)). You can view your connected subscriptions and disconnect them anytime under **Configuration → AI settings** (**My agent connections**) in the Console.
+
+To connect a shared Anthropic, OpenAI, or xAI API key for the whole organization instead, an Owner or Admin adds it under **Configuration → AI settings → Organization API keys**.
 
 ## Usage
 
@@ -9,36 +11,32 @@ stacktape ai connect
 stacktape ai connect codex
 ```
 
-This command needs a valid API key for your own user (run [`stacktape login`](/cli/login) first) and the provider's own CLI on your `PATH`. Without it, the command stops and tells you how to install it.
+Requires a signed-in user API key ([`stacktape login`](/cli/login)) and the provider's CLI installed on your `PATH`. When `<ai-provider>` is omitted in a terminal, the command prompts you to pick one and confirm before storing credentials. Credentials are stored under your user for the active organization and never printed.
 
 ## Providers
 
-| `<ai-provider>` | Connects | For | How |
+| `<ai-provider>` | Connects | Agent | How it works |
 |---|---|---|---|
-| `claude` | Your Claude subscription (Anthropic) | Claude Code | Runs `claude setup-token`, which signs you in to Claude in your browser and prints a long-lived token, and stores that token. |
-| `codex` | Your ChatGPT plan (OpenAI) | Codex | Uses the ChatGPT sign-in of your Codex CLI: runs `codex login` first when Codex is not signed in with ChatGPT, then stores the tokens Codex keeps in `~/.codex/auth.json`. |
-| `grok` | Your Grok sign-in (xAI) | Grok | Uses the sign-in of your Grok CLI: runs `grok login` first when there is none it can use (with a device code when the terminal cannot open a browser), then stores the sign-in Grok keeps in `~/.grok/auth.json`, without your name, email and picture. |
-| `opencode` | What your OpenCode CLI is signed in to | OpenCode | Uses what `opencode auth login` connected: plans such as ChatGPT, GitHub Copilot or OpenCode Go, and provider API keys you gave OpenCode. Runs `opencode auth login` first when there is none, then stores `~/.local/share/opencode/auth.json`. |
+| `claude` | Claude subscription (Anthropic) | Claude Code | Runs `claude setup-token` in a browser sign-in and stores the long-lived token. |
+| `codex` | ChatGPT plan (OpenAI) | Codex | Uses `~/.codex/auth.json` (runs `codex login` first if needed). Refuses OpenAI API keys. |
+| `grok` | Grok sign-in (xAI) | Grok | Uses `~/.grok/auth.json` (runs `grok login` first if needed, using a device code without a browser), stripping name, email, and picture. |
+| `opencode` | OpenCode CLI sign-ins | OpenCode | Uses `~/.local/share/opencode/auth.json` (runs `opencode auth login` first if needed), covering plans like ChatGPT, GitHub Copilot, OpenCode Go, and provider keys configured in OpenCode. |
 
-For Claude, the sign-in always needs an interactive terminal. On Linux and macOS it runs inside a recorded pseudo-terminal, so the token is captured for you; on Windows it runs on your terminal and you paste the token it printed when asked.
-
-For Codex, Grok and OpenCode, a sign-in the CLI already keeps connects without a terminal, for example in a script. Signing in needs a terminal. If your Codex keeps its sign-in in the system keyring instead of `~/.codex/auth.json`, the command says how to switch it to the file.
-
-A Codex signed in with an OpenAI API key is refused: an API key is not a subscription. An Admin or Owner connects an OpenAI API key once for the whole organization, on an incident page in the Stacktape Console. The same holds for Anthropic and xAI API keys.
+- **Claude** always needs an interactive terminal: Linux and macOS capture the token automatically in a pseudo-terminal; on Windows you paste the printed token when prompted.
+- **Codex, Grok, and OpenCode** can connect non-interactively if the provider CLI is already signed in locally (signing in from scratch needs a terminal). If Codex stores credentials in the system keyring instead of `~/.codex/auth.json`, the command prints how to switch it to file storage.
 
 ## What it connects
 
-- **Your subscription, for your runs.** A run you fund with your own sign-in on an incident page uses it. One member's sign-in never funds another member's run, and Stacktape never switches a run to one of the organization's API keys.
-- **Your organization only.** The sign-in is stored for the organization of the API key you are logged in with. Run the command again after switching organizations to connect it there too.
-- **Replaceable.** Running the command again replaces it. Remove it with [`stacktape ai disconnect`](/cli/ai-disconnect).
-
-The subscription is your own arrangement with the provider, under the provider's terms. Stacktape does not check the plan or promise that its limits cover a run; a run whose sign-in is expired, rejected or out of quota fails and says so.
+- **Personal scope:** only runs you explicitly request use your sign-in. One member's subscription never funds another member's run, and Stacktape never falls back to organization API keys.
+- **Per organization:** stored for the organization tied to your active login. Run the command again after switching organizations to connect it there too.
+- **Replaceable:** re-running `ai connect` replaces the stored sign-in; remove it with [`stacktape ai disconnect`](/cli/ai-disconnect) or in **Configuration → AI settings**.
+- **Provider limits:** Stacktape doesn't check plan quotas; expired, rejected, or quota-limited runs fail and report the provider's error.
 
 ## Sign-ins that refresh
 
-A Codex, Grok or OpenCode sign-in holds a refresh token, and Stacktape stores a copy. A run can refresh its copy, and your own CLI refreshes its copy. When either refreshes, the provider may replace the refresh token, and the other copy then stops working: your CLI asks you to sign in again, or a run fails saying the provider did not accept the sign-in. Run `stacktape ai connect` again to connect a fresh one. Stacktape never writes a refreshed sign-in back.
+Codex, Grok, and OpenCode store refresh tokens, and Stacktape keeps a copy without writing refreshed tokens back to your machine. If either a hosted run or your local CLI rotates the refresh token, the other copy stops working and asks you to re-authenticate (re-run `stacktape ai connect` to replace it).
 
-To keep the runs' sign-in apart from your own CLI's, sign in once more in a separate home for the agent, for example:
+To isolate Stacktape's copy from your local CLI, sign in with a separate home directory:
 
 ```bash
 CODEX_HOME=~/.codex-stacktape stacktape ai connect codex
@@ -46,12 +44,12 @@ GROK_HOME=~/.grok-stacktape stacktape ai connect grok
 XDG_DATA_HOME=~/.local/share/opencode-stacktape stacktape ai connect opencode
 ```
 
-A Claude token from `claude setup-token` does not refresh, so this does not apply to it.
+Claude tokens from `claude setup-token` do not refresh, so this doesn't apply to Claude.
 
 ## Flags reference
 
 | Flag | Description |
 |---|---|
-| `<ai-provider>` | Positional argument. The provider whose subscription to connect: `claude`, `codex`, `grok` or `opencode`. When omitted in a terminal, the command asks; a non-interactive run must pass it. |
-| `--output-format` | `jsonl`, `plain` or `tty`. Auto-detected when omitted. |
+| `<ai-provider>` | Positional argument: `claude`, `codex`, `grok`, or `opencode`. Prompted interactively when omitted; required in non-interactive runs. |
+| `--output-format` | `jsonl`, `plain`, or `tty`. Auto-detected when omitted. |
 | `--log-level` | Log verbosity. |

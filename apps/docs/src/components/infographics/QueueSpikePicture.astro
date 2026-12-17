@@ -1,0 +1,33 @@
+---
+import LineChart from './kit/LineChart.astro';
+
+/*
+ * What a queue does to a spike, computed from an example: 100 messages a second arrive for one minute, and the function
+ * of the page's example handles a batch of 10 in 2 seconds. With `maximumConcurrency: 5` it takes 25 messages a second
+ * until the queue is empty, so both shapes hold the same 6,000 messages.
+ */
+const arriving = 100;
+const spike = 60;
+const [instances, batch, seconds] = [5, 10, 2];
+const handled = (instances * batch) / seconds;
+const messages = arriving * spike;
+const drained = messages / handled / 60;
+---
+
+<LineChart
+  label={`An example of a spike. ${arriving} messages a second arrive for one minute, ${messages.toLocaleString('en-US')} in all. With maximumConcurrency: ${instances}, the function handles ${handled} a second for ${drained} minutes, and the rest waits in the queue.`}
+  title={`A one-minute spike, handled over ${drained} minutes`}
+  meta="Messages a second, an example"
+  area
+  height={180}
+  x={{
+    to: drained,
+    title: 'Minutes since the first message',
+    ticks: [0, 1, 2, 3, 4].map((minute) => ({ at: minute, label: String(minute) }))
+  }}
+  series={[
+    { name: 'Handled', points: [[0, handled], [drained, handled]], text: `${handled} a second` },
+    { name: 'Arrived', points: [[0, arriving], [spike / 60, 0], [drained, 0]], text: `${arriving} a second`, step: true, color: 'grey' }
+  ]}
+  source={`${messages.toLocaleString('en-US')} messages. maximumConcurrency: ${instances}, batches of ${batch}, ${seconds} seconds a batch.`}
+/>

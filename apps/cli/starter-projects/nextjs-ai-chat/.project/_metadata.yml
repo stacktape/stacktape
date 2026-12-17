@@ -1,0 +1,13 @@
+name: Next.js AI Chat
+tags:
+  - website
+  - Server side rendered website
+  - Typescript
+  - AI
+  - Next.js
+  - React
+  - DynamoDB
+  - Lambda
+icon: nextjs-circle.svg
+priority: 0
+hasOwnTsConfig: true

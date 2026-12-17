@@ -1,6 +1,4 @@
-- AI agent with tool calling and conversation memory, built with the [Vercel AI SDK](https://sdk.vercel.ai/) and
-  [Amazon Bedrock](https://aws.amazon.com/bedrock/) (Claude).
-- Runs serverlessly in [AWS Lambda](https://docs.stacktape.com/compute-resources/lambda-functions/) with
-  [Lambda URL](https://docs.stacktape.com/compute-resources/lambda-functions/#lambda-url) and response streaming.
-- Conversation history is persisted in [DynamoDB](https://docs.stacktape.com/resources/dynamo-db-tables/) so the agent
-  remembers context across requests.
+- AI agent that calls tools, remembers the conversation and streams its answers. It includes a chat page.
+- Built with the [AI SDK](https://ai-sdk.dev/) and a model in [Amazon Bedrock](https://aws.amazon.com/bedrock/). The
+  function signs in with its IAM role, so there is no API key.
+- Runs in a [Lambda function](https://docs.stacktape.com/resources/compute/lambda-function/) and keeps conversations in [DynamoDB](https://docs.stacktape.com/resources/databases/dynamodb/).

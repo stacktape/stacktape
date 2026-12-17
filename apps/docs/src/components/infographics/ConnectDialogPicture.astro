@@ -1,0 +1,40 @@
+---
+import Button from './kit/console/Button.astro';
+import Dialog from './kit/console/Dialog.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { Segments } from './kit/console/Segments';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import Terminal from './kit/Terminal.astro';
+
+/*
+ * The Console's Connect dialog of a database-like resource, opened from its page: three tabs (From your app, From your
+ * laptop, Run one query) and the one the picture is about. Words and commands from
+ * `ui/src/pages/ProjectsPage/StageDetails/Overview/ConnectDialog.tsx`: the title "Connect to <name>", the tab labels,
+ * the text of each case and the Stacktape command with the npm runner (`npx stacktape …`, `components/Misc/CommandLine.tsx`).
+ *
+ * A cache in the default `vpc` access: the laptop tab says a connection string would time out and offers a bastion tunnel
+ * (the stage has a bastion).
+ */
+const name = 'cache';
+const tab = 'From your laptop';
+const text =
+  'This Redis cluster accepts connections only from inside its network, so a connection string would time out from your laptop. Open a tunnel through a bastion instead:';
+const command = `npx stacktape bastion tunnel ${name} --stage production --region eu-west-1`;
+const tabs = ['From your app', tab, 'Run one query'];
+---
+
+<Figure
+  label={`The Console's Connect dialog for ${name}, with the tabs From your app, From your laptop and Run one query. ${tab} is open: ${text} ${command}`}
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', name]} open>
+    <PageHead title={name} help={false}><Button text="Connect" /></PageHead>
+    <Panel />
+    <Dialog slot="dialog" title={`Connect to ${name}`}>
+      <Segments items={tabs} active={tab} />
+      <p>{text}</p>
+      <Terminal command={command} />
+    </Dialog>
+  </ConsoleWindow>
+</Figure>

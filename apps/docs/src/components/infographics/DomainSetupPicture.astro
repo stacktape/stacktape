@@ -1,0 +1,56 @@
+---
+import Code from './kit/Code.astro';
+import Figure from './kit/Figure.astro';
+import Rows from './kit/Rows.astro';
+import Sheet from './kit/Sheet.astro';
+import Split from './kit/Split.astro';
+
+/*
+ * The two ways to connect a custom domain (`resources/networking/custom-domains.mdx`): move DNS to Route 53 from the
+ * Console's Configuration > Domains (Add domain, Move DNS to Route 53; the setup steps Review DNS records, Change the
+ * nameservers and HTTPS certificates are in `ui/src/pages/DomainsPage/DomainSetup.tsx`), after which the config needs
+ * only `domainName`; or keep DNS at the current provider, with your own ACM certificate and
+ * `disableDnsRecordCreation: true`, pointing a CNAME at the AWS hostname yourself.
+ */
+---
+
+<Figure
+  label="Keep DNS where it is: request an ACM certificate, add its validation record at your DNS provider, set domainName, customCertificateArn and disableDnsRecordCreation in the config, and after the deploy point a CNAME at the AWS hostname. Move DNS to Route 53: add the domain in the Console, change the nameservers and request certificates once; then the config needs only domainName and Stacktape creates the records."
+>
+  <Split before="Keep DNS where it is" after="Move DNS to Route 53">
+    <Fragment slot="before">
+      <Sheet title="You do, per hostname">
+        <Rows
+          rows={[
+            { name: '1  Request an ACM certificate', detail: 'In the region the resource needs' },
+            { name: '2  Add its validation CNAME', detail: 'At your DNS provider, wait for Issued' },
+            { name: '3  CNAME to the AWS hostname', detail: 'After the deploy, at your DNS provider' }
+          ]}
+        />
+      </Sheet>
+      <Sheet title="stacktape.ts" mono>
+        <Code
+          lines={[
+            "domainName: 'app.example.com',",
+            "customCertificateArn: 'arn:aws:acm:…',",
+            'disableDnsRecordCreation: true'
+          ]}
+        />
+      </Sheet>
+    </Fragment>
+    <Fragment slot="after">
+      <Sheet title="You do, once per domain" meta="Configuration → Domains">
+        <Rows
+          rows={[
+            { name: '1  Add domain', detail: 'Stacktape creates the Route 53 zone' },
+            { name: '2  Change the nameservers', detail: 'At your registrar, then Check now' },
+            { name: '3  Request certificates', detail: 'For example.com and *.example.com' }
+          ]}
+        />
+      </Sheet>
+      <Sheet title="stacktape.ts" mono tone="on" meta="Stacktape creates the DNS records">
+        <Code lines={[{ text: "domainName: 'app.example.com'", kind: 'on' }]} />
+      </Sheet>
+    </Fragment>
+  </Split>
+</Figure>

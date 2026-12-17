@@ -1,0 +1,73 @@
+---
+import Code from './kit/Code.astro';
+import Button from './kit/console/Button.astro';
+import Dialog from './kit/console/Dialog.astro';
+import Field from './kit/console/Field.astro';
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * The Console's Send event dialog on an event bus, as the reader fills it in: Source, Detail type, Detail, and the line
+ * under them that says, before anything is sent, which rules match the event and which targets they send it to. On a
+ * production stage the dialog warns that the event is live.
+ *
+ * Every word is the Console's (`ui/src/pages/ProjectsPage/StageDetails/EventBus/SendEventDialog.tsx`: the title
+ * `Send an event to <resource> on <stage>`, the field labels, "1 rule matches. Targets: … Delivery is not
+ * guaranteed.", "This sends a live event on <stage>.", Cancel and Send event; the dialog opens from the Send event
+ * button on the bus, `Overview/ResourceTypeAction.tsx`). The rule and names are the docs page's
+ * (`resources/triggers/event-bus-events.mdx`).
+ */
+---
+
+<Figure
+  label="The Console's Send event dialog for the event bus orderBus on production. The source is my-app.orders, the detail type OrderPlaced, the detail an order ID. Before sending, it says: 1 rule matches. Targets: orderProcessor. The dialog ends with Cancel and Send event."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'orderBus']} open>
+    <PageHead title="orderBus" help={false}><Button text="Send event" /></PageHead>
+    <Panel />
+    <Dialog slot="dialog" title="Send an event to orderBus on production">
+      <Field label="Source" value="my-app.orders" mono />
+      <Field label="Detail type" value="OrderPlaced" mono />
+      <div class="sendevent__detail">
+        <p><b>Detail</b></p>
+        <Code lines={['{', '  "orderId": 1042', '}']} />
+      </div>
+      <p><strong>1 rule matches.</strong> Targets: <u>orderProcessor</u>. Delivery is not guaranteed.</p>
+      <p slot="footer" class="sendevent__live">This sends a live event on production.</p>
+      <Fragment slot="footer">
+        <Button text="Cancel" />
+        <Button text="Send event" kind="primary" />
+      </Fragment>
+    </Dialog>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.sendevent__detail {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.sendevent__detail :global(.ig-code) {
+  border: 1px solid var(--cs-field-line);
+}
+
+.sendevent__live {
+  flex: 1;
+  align-self: center;
+}
+
+/* On a phone the warning takes its own line over the buttons, as in the Console's dialog. */
+@container ig (max-width: 34rem) {
+  .sendevent__live {
+    flex-basis: 100%;
+  }
+}
+
+strong {
+  color: var(--cs-strong);
+  font-weight: 600;
+}
+</style>

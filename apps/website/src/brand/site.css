@@ -1,4 +1,5 @@
-@import './controls.css';
+@import '@stacktape/design-tokens/brand/fonts.css';
+@import '@stacktape/design-tokens/brand/controls.css';
 
 /*
  * The room between the window's edge and the page's frame, on every page. It grows with the window, so a laptop

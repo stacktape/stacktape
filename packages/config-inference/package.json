@@ -59,8 +59,8 @@
     "typecheck": "bun check -p tsconfig.json"
   },
   "dependencies": {
-    "smol-toml": "^1.7.0",
-    "yaml": "1.10.2",
+    "smol-toml": "^1.9.1",
+    "yaml": "1.10.3",
     "zod": "catalog:"
   },
   "devDependencies": {

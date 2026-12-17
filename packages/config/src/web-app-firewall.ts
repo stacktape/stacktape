@@ -4,8 +4,8 @@ import type { ResourceOverrides } from './shared';
  *
  * ---
  *
- * Attach to an HTTP API Gateway, Application Load Balancer, or CDN. Comes with AWS-managed rule sets
- * by default. Costs ~$5/month base + $1/million requests inspected.
+ * Attach to an Application Load Balancer, a Cognito user pool or a CloudFront distribution.
+ * To protect an HTTP API Gateway, attach the firewall to its CDN.
  */
 export interface WebAppFirewall {
   type: 'web-app-firewall';
@@ -16,7 +16,7 @@ export interface WebAppFirewall {
 
 export interface WebAppFirewallProps {
   /**
-   * #### `cdn` for CloudFront-attached resources, `regional` for ALBs, User Pools, or direct API Gateways.
+   * #### Use `cdn` for CloudFront and `regional` for ALBs or user pools. A scope mismatch can fail during deployment.
    */
   scope: 'regional' | 'cdn';
   /**
@@ -39,7 +39,7 @@ export interface WebAppFirewallProps {
    */
   rules?: (ManagedRuleGroup | CustomRuleGroup | RateBasedStatement)[];
   /**
-   * #### Custom response bodies for `Block` actions. Map of key → content type + body.
+   * #### Stacktape ignores custom response bodies when creating or updating the web ACL.
    */
   customResponseBodies?: CustomResponseBodies;
   /**
@@ -55,7 +55,7 @@ export interface WebAppFirewallProps {
    */
   challengeImmunityTime?: number;
   /**
-   * #### Domains accepted in WAF tokens. Enables token sharing across multiple protected websites.
+   * #### Stacktape ignores token domains when creating or updating the web ACL.
    */
   tokenDomains?: string[];
   /**
@@ -67,7 +67,7 @@ export interface WebAppFirewallProps {
   /**
    * #### Save samples of matched requests for inspection in the AWS WAF console.
    *
-   * @default false
+   * @default true
    */
   sampledRequestsEnabled?: boolean;
 }
@@ -138,7 +138,7 @@ export interface CustomRuleGroupProps extends CommonRuleProps {
    */
   arn: string;
   /**
-   * #### `None` = apply normally, `Count` = log matches without blocking (dry-run mode).
+   * #### Set this explicitly for a custom rule group. Use `None` to apply the rules or `Count` to count matches without blocking.
    */
   overrideAction?: 'None' | 'Count';
 }
@@ -153,11 +153,11 @@ export interface RateBasedStatement {
 
 export interface RateBasedStatementProps extends CommonRuleProps {
   /**
-   * #### Max requests per IP in a 5-minute window. Range: 100–20,000,000. Exceeding triggers the `action`.
+   * #### Request limit per IP over five minutes, from 10 to 2,000,000,000.
    */
   limit: number;
   /**
-   * #### `IP` = direct client IP, `FORWARDED_IP` = IP from a header (e.g., `X-Forwarded-For` behind a proxy).
+   * #### Set this explicitly. AWS WAF requires `IP` for the direct client address or `FORWARDED_IP` for the first address in a header.
    */
   aggregateBasedOn?: 'IP' | 'FORWARDED_IP';
   /**
@@ -165,7 +165,7 @@ export interface RateBasedStatementProps extends CommonRuleProps {
    */
   forwardedIPConfig?: ForwardedIPConfig;
   /**
-   * #### What to do when the rate limit is exceeded.
+   * #### Action when the rate limit is exceeded. AWS WAF rejects `Allow` for rate-based rules.
    *
    * ---
    *
@@ -181,7 +181,7 @@ export interface RateBasedStatementProps extends CommonRuleProps {
 
 export interface ForwardedIPConfig {
   /**
-   * #### What to do when the header is missing. `MATCH` = apply rule action, `NO_MATCH` = skip.
+   * #### How to treat a malformed IP address. If the header is missing, AWS WAF skips the rule.
    */
   fallbackBehavior: 'MATCH' | 'NO_MATCH';
   /**

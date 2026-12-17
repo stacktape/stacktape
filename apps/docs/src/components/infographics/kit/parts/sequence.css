@@ -1,0 +1,303 @@
+.seq {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.seq .chart-note {
+  margin-block-start: 0.5rem;
+}
+
+.seq__actors {
+  display: grid;
+  grid-template-columns: repeat(var(--seq-actors), minmax(0, 1fr));
+  align-items: end;
+}
+
+.seq__actor {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+
+.seq__actor p {
+  display: grid;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.seq__actor b {
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.seq :is(b, span).seq__mono {
+  font-family: var(--brand-font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.seq__actor small {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.seq__body {
+  position: relative;
+  padding-block: 0.875rem 0.5rem;
+}
+
+/* Each actor's line runs down from it, fading out where the story ends. */
+.seq__lines {
+  display: grid;
+  position: absolute;
+  inset: 0.375rem 0 0;
+  grid-template-columns: repeat(var(--seq-actors), minmax(0, 1fr));
+}
+
+.seq__lines i {
+  justify-self: center;
+  inline-size: 1px;
+  background: linear-gradient(rgb(255 255 255 / 30%), rgb(255 255 255 / 12%) 90%, transparent);
+}
+
+.seq__steps {
+  display: grid;
+  position: relative;
+  gap: 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seq__steps > li {
+  margin: 0;
+  padding: 0;
+}
+
+.seq__steps > li::before {
+  content: none;
+}
+
+.seq__route {
+  display: none;
+}
+
+.seq__message {
+  --seq-color: #7d8989;
+
+  display: grid;
+  box-sizing: border-box;
+  inline-size: var(--width);
+  gap: 0.375rem;
+  margin-inline-start: var(--left);
+  padding-inline: 0.625rem;
+}
+
+.seq__step--on .seq__message {
+  --seq-color: var(--ig-teal);
+}
+
+.seq__step--bad .seq__message {
+  --seq-color: var(--ig-red);
+}
+
+.seq__text {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.seq__text .tape {
+  flex: none;
+}
+
+.seq__text > span:last-child {
+  display: grid;
+  min-inline-size: 0;
+  /* The words cross the lines of the actors between the two ends. */
+  background: radial-gradient(closest-side, #0e1313 70%, transparent);
+}
+
+.seq__text b {
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.seq__text small {
+  color: var(--ig-quiet);
+  font-size: 0.75rem;
+}
+
+.seq__step--reply .seq__text b {
+  color: var(--ig-soft);
+}
+
+.seq__step--bad .seq__text b {
+  color: #f3a5a2;
+}
+
+/* The arrow runs from one line to the other, over the padding that keeps the words off them. */
+.seq__arrow {
+  position: relative;
+  block-size: 0;
+  margin-inline: calc(-0.625rem + 1px);
+  border-block-start: 1.75px solid var(--seq-color);
+}
+
+.seq__step--reply .seq__arrow {
+  border-block-start-style: dashed;
+}
+
+.seq__arrow::after {
+  position: absolute;
+  inset-block-start: calc(-0.25rem - 0.875px);
+  inset-inline-end: 0;
+  inline-size: 0.5625rem;
+  block-size: 0.5rem;
+  background: var(--seq-color);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  content: '';
+}
+
+.seq__step--back .seq__arrow::after {
+  inset-inline: 0 auto;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+/* What an actor does by itself: a small panel on its line. */
+.seq__step--self .seq__message {
+  position: relative;
+  padding-inline: 0.75rem 0;
+}
+
+.seq__step--self .seq__text {
+  justify-self: start;
+  padding: 0.375rem 0.625rem 0.375rem 0.5rem;
+  background: var(--ig-panel);
+  box-shadow: var(--ig-shadow);
+}
+
+.seq__step--self .seq__text > span:last-child {
+  background: none;
+}
+
+.seq__step--self .seq__message::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -3px;
+  inline-size: 5px;
+  background: var(--chart-lit), var(--seq-color);
+  content: '';
+}
+
+.seq__step--before .seq__message {
+  padding-inline: 0 0.75rem;
+}
+
+.seq__step--before .seq__text {
+  justify-self: end;
+}
+
+.seq__step--before .seq__message::before {
+  inset-inline: auto -2px;
+}
+
+.seq__pause {
+  position: relative;
+  text-align: center;
+}
+
+.seq__pause span {
+  display: inline-block;
+  position: relative;
+  padding: 0.1875rem 0.75rem;
+  background: #0e1313;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 10%);
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+}
+
+.seq__pause::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: 0;
+  z-index: 0;
+  border-block-start: 1px dashed rgb(255 255 255 / 14%);
+  content: '';
+}
+
+.seq__pause span {
+  z-index: 1;
+}
+
+/* A phone: the same steps as a list, each naming who talks to whom. */
+@container ig (max-width: 34rem) {
+  .seq__lines,
+  .seq__arrow,
+  .seq__step--self .seq__message::before {
+    display: none;
+  }
+
+  .seq__actors {
+    row-gap: 0.5rem;
+  }
+
+  .seq__actor svg {
+    inline-size: 3.5rem;
+    block-size: auto;
+  }
+
+  .seq__steps {
+    gap: 0.5rem;
+  }
+
+  .seq__step {
+    display: grid;
+    gap: 0.1875rem;
+    padding: 0.5rem 0.625rem !important;
+    background: var(--ig-panel);
+    box-shadow: var(--ig-shadow);
+  }
+
+  .seq__route {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    margin: 0;
+    padding-inline-start: 2rem;
+    color: var(--ig-quiet);
+    font-size: 0.75rem;
+  }
+
+  .seq__route i {
+    inline-size: 0.875rem;
+    block-size: 0.4375rem;
+    background: var(--ig-quiet);
+    clip-path: polygon(0 42%, 60% 42%, 60% 0, 100% 50%, 60% 100%, 60% 58%, 0 58%);
+  }
+
+  .seq__message,
+  .seq__step--self .seq__message {
+    inline-size: auto;
+    margin: 0;
+    padding: 0;
+  }
+
+  .seq__text,
+  .seq__step--self .seq__text {
+    justify-content: flex-start;
+    justify-self: start;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .seq__text > span:last-child {
+    background: none;
+  }
+}

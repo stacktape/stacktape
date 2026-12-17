@@ -1,0 +1,66 @@
+---
+import { BiSearch } from 'react-icons/bi';
+import { LuChevronDown } from 'react-icons/lu';
+import PageHead from './console/PageHead.astro';
+import Panel from './console/Panel.astro';
+import { Rail } from './console/Rail';
+import { SectionTabs } from './console/SectionTabs';
+
+/*
+ * A Stacktape Console window: the header with the logo and where you are, the navigation with the page you are on, and
+ * the page itself. Sizes, colours, icons and words are the Console's own (`console/console.css`, `console/navigation.ts`).
+ *
+ * The window looks at its own width, not the screen's: with room it has the navigation and the search field, in a
+ * narrow column only the logo mark and the breadcrumbs, and on a phone the page keeps the whole width.
+ *
+ * The slot goes into one panel under the title. `tabs` puts the page's tabs above the panel. A page with several panels sets `open` and places
+ * its own `Panel`s. A `Dialog` in the `dialog` slot lies over the dimmed page. `cut` tears the window off at the bottom, for a page that goes on below the part you show.
+ */
+type Props = {
+  /** Where you are, as the header says it: `['acme-shop', 'production']`, or `['Savings']`. */
+  crumbs: string[];
+  /** The navigation's open page, when the breadcrumbs do not say it. */
+  active?: string;
+  /** The page's title, over its content. */
+  title?: string;
+  /** A quiet note beside the title, such as a time or a count. */
+  meta?: string;
+  /** The page's tabs, between the title and the panel, and the open one. */
+  tabs?: ReadonlyArray<string | { text: string; count: number }>;
+  tab?: string;
+  /** The slot places its own panels. */
+  open?: boolean;
+  cut?: boolean;
+  /** Leave the navigation out even where there is room: two windows side by side, or a close-up. */
+  bare?: boolean;
+  class?: string;
+};
+
+const { crumbs, active, title, meta, tabs, tab = '', open = false, cut = false, bare = false, class: className } = Astro.props;
+const here = crumbs.length - 1;
+const crumbItems = crumbs.map((text, index) => ({ text, css: index === here ? 'cs-top__here' : undefined }));
+---
+
+<div class:list={['cs-frame', cut && 'cs-frame--cut', className]}>
+  <div class:list={['cs-window', bare && 'cs-window--bare']}>
+    <div class="cs-top">
+      <span class="cs-top__logo">
+        <img class="cs-top__wordmark" src="/brand/logo-wordmark.svg" alt="Stacktape" width="103" height="25" />
+        <img class="cs-top__mark" src="/favicon.svg" alt="Stacktape" width="20" height="20" />
+      </span>
+      <p class="cs-top__crumbs">
+        <span class="cs-top__org">Acme <LuChevronDown size={13} /></span>
+        {crumbItems.map((crumb) => <span class={crumb.css}>{crumb.text}</span>)}
+      </p>
+      <p class="cs-top__find"><BiSearch size={15} />Find<kbd>Ctrl K</kbd></p>
+      <span class="cs-top__me brand-round">DO</span>
+    </div>
+    {bare ? null : <Rail crumbs={active ? [active] : crumbs} />}
+    <div class="cs-page">
+      {title ? <PageHead title={title} note={meta} help={false} /> : null}
+      {tabs ? <SectionTabs tabs={tabs} active={tab} /> : null}
+      {open ? <slot /> : <Panel><slot /></Panel>}
+    </div>
+    {Astro.slots.has('dialog') ? <div class="cs-over"><slot name="dialog" /></div> : null}
+  </div>
+</div>

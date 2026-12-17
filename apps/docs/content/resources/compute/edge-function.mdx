@@ -1,35 +1,35 @@
 ---
 title: 'Edge Function'
-order: 36
+order: 107
 seoTitle: 'Edge Functions | Stacktape Docs'
 seoDescription: 'Run Lambda code at CloudFront edge locations with Stacktape. Package request and response logic, set edge limits, and manage IAM access.'
 ---
 
 # Edge Function
 
-A Stacktape edge function is an `EdgeLambdaFunction` resource that packages Lambda code for CloudFront edge events such as viewer request and origin request. Use it to make small request or response decisions close to users: rewrite URLs, adjust headers, run A/B routing, or add lightweight authorization checks before traffic reaches an origin.
+An `EdgeLambdaFunction` deploys AWS Lambda@Edge code (created in `us-east-1` and replicated to CloudFront edge locations) to run on CloudFront viewer or origin events. Use it for small request and response decisions close to users: URL rewrites, header changes, A/B routing, or rejecting invalid requests before traffic hits your origin.
 
 ## When to use
 
-An edge function is the right choice when the request decision belongs at the CDN layer rather than inside your origin application. Common use cases:
-
-- **Header changes** — add, remove, or normalize request and response headers before CloudFront forwards traffic.
-- **URL rewrites** — route legacy paths, locale prefixes, or experiment paths without changing the origin application.
-- **A/B routing** — choose an origin path or variant at the edge before the request reaches your backend.
-- **Lightweight authorization checks** — reject clearly invalid requests before they consume origin capacity.
+- **Header changes:** add, remove, or normalize request and response headers before CloudFront forwards traffic.
+- **URL rewrites:** route legacy paths, locale prefixes, or experiment paths without touching your origin app.
+- **A/B routing:** pick an origin path or variant at the edge before the request reaches your backend.
+- **Lightweight auth checks:** reject invalid requests before they use origin capacity.
 
 ## When NOT to use
 
-An edge function is the wrong tool when the logic needs normal application runtime features, VPC networking, or environment-variable configuration. Use a regular [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), or CDN configuration instead when the work does not have to run on CloudFront edge events.
+Lambda@Edge does not support environment variables or VPC access. Use another option when work does not need custom code on CloudFront events:
 
-- **General API logic** — use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service) for business logic, database access, and larger handlers.
-- **VPC resource access** — edge functions cannot connect to VPC resources, so do not use them for direct relational database or Redis access.
-- **Environment-based configuration** — edge functions cannot use environment variables; keep configuration in code or choose another compute resource.
-- **Static caching rules** — use a [CDN](/resources/networking/cdn) when routing or caching can be expressed without code.
+| Need | Use instead |
+|---|---|
+| Business logic, database access, larger handlers | [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service) |
+| Access to VPC databases, Redis, or VPC OpenSearch | Regional [Lambda function](/resources/compute/lambda-function) or [private service](/resources/compute/private-service) |
+| Environment-based configuration | Regional compute resource (Lambda@Edge has no env vars) |
+| Static caching or routing rules without custom code | [CDN](/resources/networking/cdn) configuration |
 
 ## Basic example
 
-This example defines an edge function packaged from a TypeScript entry file. The function is a standalone Stacktape resource, referenced from CDN `edgeFunctions` configuration on a [CDN](/resources/networking/cdn) resource.
+Define the edge function as a standalone resource, then attach it through `edgeFunctions` on a [CDN](/resources/networking/cdn) or [static hosting](/resources/frontend/static-hosting) bucket.
 
 <CodeBlock
   intellisense
@@ -50,7 +50,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { edgeAuth }
+    resources: {
+      edgeAuth
+    }
   };
 });
 // [!code focus-end]`
@@ -58,19 +60,41 @@ export default defineConfig(() => {
   ]}
 />
 
-`runtime` is optional because Stacktape can auto-detect the Lambda runtime from the file extension. Set it explicitly when you want to pin a supported runtime; edge functions support Node.js (`nodejs24.x`, `nodejs22.x`, `nodejs20.x`, `nodejs18.x`) and Python (`python3.13` through `python3.8`).
+`runtime` is optional with source packaging because Stacktape detects it from the file extension. `EdgeLambdaFunction` accepts Node.js (`nodejs24.x`, `nodejs22.x`, `nodejs20.x`, `nodejs18.x`) and Python (`python3.14` through `python3.8`). At deploy time, Stacktape caps Node.js edge functions at `nodejs22.x` (even when `nodejs24.x` is set or auto-detected) to avoid Node.js 24 CommonJS export issues on Lambda@Edge.
 
 ## CDN attachment
 
-An `EdgeLambdaFunction` resource is designed to be attached from CDN `edgeFunctions` configuration. Define the edge function in `resources`, then attach it from the CDN where you choose the CloudFront event that should invoke the function. The edge event matters because viewer events and origin events have different memory and timeout ceilings.
+Reference the resource name under `edgeFunctions` on your [CDN](/resources/networking/cdn) (`onRequest`, `onResponse`, `onOriginRequest`, `onOriginResponse`). Keep cache rules, origins, and custom domains on the CDN resource.
 
-The source for this resource defines the edge function and its limits, but the CDN attachment shape belongs to the [CDN](/resources/networking/cdn) resource. Keep the edge function focused on request and response manipulation, and put cache behavior, origins, and domain concerns on the CDN.
+The viewer hooks run on every request. The origin hooks run only when CloudFront has no cached copy:
+
+<Sequence
+  label="The first visitor requests /pricing. onRequest runs, CloudFront has no copy, onOriginRequest runs before the request goes to the origin, onOriginResponse before the response is cached, and onResponse before the visitor gets it. The next visitor requests the same page: onRequest runs, CloudFront answers from its cache, and onResponse runs. The origin hooks do not run."
+  actors={[
+    { id: 'visitor', name: 'Visitor', type: 'user' },
+    { id: 'cdn', name: 'CloudFront', type: 'cloudfront', detail: 'Cache' },
+    { id: 'origin', name: 'Origin', type: 'bucket', detail: 'A bucket, API or service' }
+  ]}
+  messages={[
+    { pause: 'The first visitor: no cached copy' },
+    { from: 'visitor', to: 'cdn', text: 'onRequest', mono: true, detail: 'Before the cache lookup', tone: 'on' },
+    { from: 'cdn', to: 'origin', text: 'onOriginRequest', mono: true, detail: 'Before the origin', tone: 'on' },
+    { from: 'origin', to: 'cdn', text: 'onOriginResponse', mono: true, detail: 'Before it is cached', tone: 'on' },
+    { from: 'cdn', to: 'visitor', text: 'onResponse', mono: true, detail: 'Before the visitor gets it', tone: 'on' },
+    { pause: 'The next visitor: cached' },
+    { from: 'visitor', to: 'cdn', text: 'onRequest', mono: true, tone: 'on' },
+    { from: 'cdn', to: 'visitor', text: 'onResponse', mono: true, tone: 'on' }
+  ]}
+/>
 
 ## Runtime limits
 
-Edge function memory and timeout limits depend on the CloudFront event type that invokes the function. Stacktape defaults to `128` MB of memory and `3` seconds of timeout. Viewer events are limited to `128` MB and `5` seconds; origin events can use up to `10,240` MB and `30` seconds.
+Stacktape defaults to `128` MB of memory and a `3`-second timeout. The CloudFront event you attach to determines the memory ceiling under [Lambda@Edge limits](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions-choosing.html):
 
-Use the viewer-event shape for lightweight request decisions that only need headers or the URL. Use an origin-event attachment only when the edge logic genuinely needs more memory or runtime before CloudFront talks to the origin. If the function starts looking like application logic, use a regional compute resource instead.
+| Event hook | When it runs | Default | Max memory | Max timeout |
+|---|---|---|---|---|
+| `onRequest` / `onResponse` (viewer) | Every request/response, before/after cache | 128 MB, 3s | 128 MB | 30s |
+| `onOriginRequest` / `onOriginResponse` (origin) | Cache misses only, before/after origin | 128 MB, 3s | 10,240 MB | 30s |
 
 <CodeBlock
   intellisense
@@ -92,25 +116,27 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });`
     }
   ]}
 />
 
-`memory: 128` and `timeout: 3` match the documented Stacktape defaults. Leaving the properties unset is fine for viewer-event functions; set them explicitly when you want the config to document the chosen edge budget or when an origin-event function needs a larger allowance.
-
 ## Packaging
 
-Edge functions use Lambda packaging, not container packaging. Edge functions run Node.js or Python, so two source-based packaging types apply: `js-bundle` for JavaScript and TypeScript and `buildpack` for Python. `custom-artifact` takes a pre-built deployment package. Most teams should start with source-based packaging and switch only when they already own a separate build pipeline.
+Edge functions support three Lambda packaging types for Node.js and Python:
 
 | Type | When to use |
-|------|-------------|
+|---|---|
 | [`js-bundle`](/packaging/function/js-bundle) | Bundle a JavaScript or TypeScript entry file |
 | [`buildpack`](/packaging/function/buildpack) | Package a Python entry file and its dependencies |
-| [`custom-artifact`](/packaging/function/custom-artifact) | Provide a pre-built Lambda zip, directory, or file from your own build process |
+| [`custom-artifact`](/packaging/function/custom-artifact) | Upload a pre-built Lambda zip, directory, or file from your own build |
 
-`js-bundle` is the default choice for most teams. Point `entryfilePath` at your source file and optionally set `handlerFunction` to name the exported handler. Stacktape bundles and uploads the package automatically.
+With `js-bundle`, point `entryfilePath` at your source file and set `handlerFunction` if the export is not the default name.
 
 <CodeBlock
   intellisense
@@ -130,13 +156,17 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });`
     }
   ]}
 />
 
-The custom-artifact mode (`CustomArtifactLambdaPackaging`) is useful when a monorepo build already emits the exact Lambda package you want to deploy. `packagePath` points to the artifact, and `handler` uses the `{{filepath}}:{{functionName}}` syntax documented by the packaging type.
+With `CustomArtifactLambdaPackaging`, point `packagePath` at your zip or directory, set `handler` as `filepath:functionName`, and set `runtime` explicitly because there is no source file to inspect.
 
 <CodeBlock
   intellisense
@@ -149,6 +179,7 @@ The custom-artifact mode (`CustomArtifactLambdaPackaging`) is useful when a mono
 export default defineConfig(() => {
   const edgeRewrite = new EdgeLambdaFunction({
     // [!code focus-start]
+    runtime: 'nodejs22.x',
     packaging: new CustomArtifactLambdaPackaging({
       packagePath: './dist/edge-rewrite.zip',
       handler: 'index.js:handler'
@@ -156,7 +187,11 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { edgeRewrite } };
+  return {
+    resources: {
+      edgeRewrite
+    }
+  };
 });`
     }
   ]}
@@ -164,7 +199,9 @@ export default defineConfig(() => {
 
 ## Permissions
 
-`connectTo` on an edge function grants IAM permissions only. Unlike regional Lambda functions and container workloads, an edge function cannot use environment variables and cannot connect to VPC resources. Use `connectTo` for IAM-only access where the edge function type supports it; the source examples name S3 bucket access, DynamoDB, and SES. Use `iamRoleStatements` for AWS permissions that are not covered by `connectTo`.
+`connectTo` on an edge function grants IAM permissions only. It does not inject environment variables and cannot open VPC security-group rules. Stacktape rejects connecting an edge function to MongoDB Atlas or any VPC-backed resource that requires security-group rules (such as relational databases or Redis).
+
+Use `connectTo` for IAM-authorized resources (S3 buckets, DynamoDB tables, SES) and `iamRoleStatements` for other AWS actions.
 
 <CodeBlock
   intellisense
@@ -188,7 +225,7 @@ export default defineConfig(() => {
       handlerFunction: 'handler'
     }),
     // [!code focus-start]
-    connectTo: ['assets'],
+    connectTo: [assets],
     iamRoleStatements: [
       {
         Action: ['ses:SendEmail'],
@@ -198,45 +235,40 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { assets, edgeRewrite } };
+  return {
+    resources: {
+      assets,
+      edgeRewrite
+    }
+  };
 });`
     }
   ]}
 />
 
-The `assets` connection gives the edge function IAM access to the bucket. Edge Lambda functions cannot use environment variables, so `connectTo` on an edge function is IAM-only. Code that needs connection strings or VPC security-group access should run in a regional [Lambda function](/resources/compute/lambda-function) or container resource.
-
 ## Logging
 
-Edge function logs are sent to CloudWatch Logs in the AWS region where the function executed, not necessarily the AWS region where your Stacktape stack was deployed. That matters during incident response: a user request served from a different edge location can produce logs outside the stack region you normally inspect.
+Lambda@Edge writes logs in the AWS region where each request ran, not necessarily your stack's region. By default, Stacktape creates regional CloudWatch log groups with `180` days of retention. Configure `logging.retentionDays`, `logging.logClass`, or `logging.disabled` on the resource (AWS does not allow changing the log class of an existing group).
 
-Use [`stacktape logs`](/cli/logs) for CLI log inspection, and remember that CloudWatch log location follows execution region for edge functions. The `logging` property lets you configure logging for the edge function, while the API reference carries the full option shape.
+To read logs in the Console, open the edge function, go to its **Logs** tab, and pick the execution region from the **Source** selector (switch between **History** and **Live tail**).
+
+From the CLI, `stacktape logs` skips edge functions. Run [`stacktape status --agent`](/cli/info-stack) for the regional `logs-<region>` CloudWatch links, or check `/aws/lambda/us-east-1.<function-name>` in CloudWatch Logs in the execution region.
+
+CloudFront replicas can linger for a few hours after you delete a distribution. If AWS refuses to delete the function because replicas remain, Stacktape deletes its log groups and IAM role so stack deletion completes; a later deploy with the same stack and function names can reuse the function.
 
 ## FAQ
 
-### How do I attach an edge function to CloudFront?
-
-Define the `EdgeLambdaFunction` resource in `resources`, then reference it from CDN `edgeFunctions` configuration, where you choose the CloudFront event (viewer or origin) that invokes it. The choice of event matters: it determines the function's memory and timeout ceilings. Keep origins, caching, and domains on the [CDN](/resources/networking/cdn) resource itself.
-
 ### Why can't my edge function use environment variables or reach my database?
 
-Edge functions run on CloudFront edge events and have two hard limitations: they cannot use environment variables, and they cannot connect to VPC resources (so no direct relational database or Redis access). `connectTo` on an edge function only grants IAM permissions. If your code needs injected config values or VPC-backed services, move that logic to a regional [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), or [private service](/resources/compute/private-service).
-
-### Which runtimes can Stacktape edge functions use?
-
-Edge functions support Node.js (`nodejs24.x`, `nodejs22.x`, `nodejs20.x`, `nodejs18.x`) and Python (`python3.13` through `python3.8`). For broader Lambda runtime coverage, use a regional [Lambda function](/resources/compute/lambda-function).
+Lambda@Edge does not support environment variables or VPC attachment, so `connectTo` grants IAM permissions only and cannot reach VPC-only databases or Redis. Move code that needs injected config or VPC access to a regional [Lambda function](/resources/compute/lambda-function), [web service](/resources/compute/web-service), or [private service](/resources/compute/private-service).
 
 ### What are the memory and timeout limits for an edge function?
 
-Limits depend on the CloudFront event the function is attached to, and the defaults are `128` MB memory and `3` second timeout. Viewer events are capped at `128` MB and `5` seconds; origin events can use up to `10,240` MB and `30` seconds. Use viewer events for lightweight header/URL decisions, and an origin event only when the logic genuinely needs the larger budget. If a handler outgrows these limits, move the work behind the CDN into a [web service](/resources/compute/web-service) or [Lambda function](/resources/compute/lambda-function).
+Stacktape defaults to `128` MB and `3` seconds. Both viewer and origin hooks support timeouts up to `30` seconds; viewer hooks cap memory at `128` MB while origin hooks allow up to `10,240` MB.
 
 ### Why can't I find my edge function's logs in my stack's region?
 
-Edge function logs go to CloudWatch Logs in the AWS region where the request was served, not necessarily the region where your stack was deployed. A request handled at a different edge location produces logs outside the region you normally inspect. Use [`stacktape logs`](/cli/logs) and remember the log location follows the execution region.
-
-### Edge function vs Lambda function vs CDN config: which should I use?
-
-Start with [CDN](/resources/networking/cdn) configuration when caching, origin routing, or domain behavior can be expressed declaratively without code. Use an edge function when request or response manipulation requires code at the CloudFront layer (conditional rewrites, custom header logic, A/B routing). Use a regional [Lambda function](/resources/compute/lambda-function) for everything else: application logic, environment variables, broader integrations, or VPC access.
+Lambda@Edge writes logs in the region closest to the user who made the request. Open the function's **Logs** tab in the Console and pick that region in the **Source** selector, or get the regional CloudWatch links from [`stacktape status --agent`](/cli/info-stack).
 
 ## API Reference
 
@@ -244,6 +276,6 @@ Start with [CDN](/resources/networking/cdn) configuration when caching, origin r
 
 ## Referenceable parameters
 
-Edge functions expose `arn`, the Lambda function ARN. Access it with `$ResourceParam('edgeAuth', 'arn')` where `edgeAuth` is the resource name in your config.
+Edge functions expose `arn`, the published Lambda@Edge version ARN. Reference it with `edgeAuth.arn`.
 
 <ReferenceableParams resource="edge-lambda-function" />

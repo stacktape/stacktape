@@ -165,6 +165,13 @@ To package helpers for a runtime without an AWS SDK, run
 release packaging leave SDK imports external. Rebuild with `pnpm --filter @stacktape/cli build:dev-artifacts` after
 emulator testing to restore normal development artifacts.
 
+## Read the latest main
+
+`bun sync` puts the main checkout on the latest `origin/main`, and the Console submodule on its own latest
+`origin/main`. It discards uncommitted changes and untracked files in both without asking, and keeps ignored files such
+as `node_modules` and `.env.local`. It refuses to run in a linked worktree. Git then shows `apps/console` as modified
+whenever the Console's `main` is newer than the pointer recorded in the public repository.
+
 ## Worktrees and Console
 
 Let Codex or Claude Code create worktrees. Public-only tasks can leave `apps/console` uninitialized. A Console task

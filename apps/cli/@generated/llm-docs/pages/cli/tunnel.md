@@ -2,7 +2,7 @@
 
 `stacktape tunnel` gives an app that runs on your machine a public HTTPS address. Anyone with the address can open it, and their requests reach your app on `localhost` while the command runs. Use it to receive webhooks from Stripe or GitHub, to show work in progress to someone, or to open your app on a phone.
 
-The address belongs to your AWS account: it is a Lambda function URL, and the requests travel through an SQS queue and a DynamoDB table that the command creates for it. Nothing runs on a server of ours, and you need no Stacktape account, only AWS credentials.
+The address belongs to your AWS account: it is a Lambda function URL backed by an SQS queue and a DynamoDB table that the command creates. Nothing runs on Stacktape's servers.
 
 ## Usage
 
@@ -12,7 +12,7 @@ stacktape tunnel --port 5173 --region eu-west-1
 
 The command prints the name it uses, the address, and then a line for each request:
 
-```
+```text
 Tunnel name: shop (from the directory name; choose another with --name).
 Creating the public address of shop in eu-west-1. This takes about a minute and happens only once.
   5 of 8 resources ready (27 s)
@@ -21,7 +21,7 @@ Creating the public address of shop in eu-west-1. This takes about a minute and 
 │ https://abcdefghijklmnopqrstuvwxyz234567.lambda-url.eu-west-1.on.aws/        │
 │ → localhost:5173                                                             │
 │                                                                              │
-│ The address stays the same until `stacktape tunnel delete`. Press Ctrl+C to  │
+│ The address stays the same until stacktape tunnel delete. Press Ctrl+C to    │
 │ stop.                                                                        │
 └──────────────────────────────────────────────────────────────────────────────┘
 GET    / 200 48 ms

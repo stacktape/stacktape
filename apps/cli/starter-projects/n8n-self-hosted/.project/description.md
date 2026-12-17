@@ -1,4 +1,3 @@
-- Self-hosted [n8n](https://n8n.io/) workflow automation platform on AWS.
-- Runs as a [web service](https://docs.stacktape.com/compute-resources/web-services/) using the official n8n Docker
-  image with a [PostgreSQL database](https://docs.stacktape.com/resources/relational-databases/) for persistence.
-- Build AI agents, automate workflows, and connect 400+ integrations — all on your own infrastructure.
+- [n8n](https://n8n.io/) on your own AWS account: workflow automation and AI agents with more than 400 integrations.
+- Runs the official image as a [web service](https://docs.stacktape.com/resources/compute/web-service/).
+- Workflows, credentials and their history are in a [Postgres database](https://docs.stacktape.com/resources/databases/relational-database/).

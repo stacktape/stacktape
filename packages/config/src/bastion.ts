@@ -68,7 +68,7 @@ export interface BastionLogging extends LogForwardingBase {
    */
   disabled?: boolean;
   /**
-   * #### Days to keep logs in CloudWatch before automatic deletion.
+   * #### Any explicit value sets CloudWatch retention to 365 days. Omit it for the log type’s default.
    */
   retentionDays?: 1 | 3 | 5 | 7 | 14 | 30 | 60 | 90 | 120 | 150 | 180 | 365 | 400 | 545 | 731 | 1827 | 3653;
 }

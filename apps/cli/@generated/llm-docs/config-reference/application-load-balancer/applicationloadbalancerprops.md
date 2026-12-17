@@ -26,8 +26,8 @@ type ApplicationLoadBalancerProps = {
 
 /** Union choices used by the properties above. */
 type ApplicationLoadBalancerCustomDomains =
-  | "option-1"
-  | "option-2";
+  | string[]
+  | DomainConfiguration[];
 ```
 
 ## Property: `alarms`
@@ -47,7 +47,7 @@ Put a CDN (CloudFront) in front of this load balancer for caching and lower late
 ## Property: `customDomains`
 
 - Required: no
-- Type: `option-1 | option-2`
+- Type: `string[] | DomainConfiguration[]`
 
 Custom domains.
 
@@ -57,8 +57,8 @@ If you manage DNS yourself, set `disableDnsRecordCreation` and provide `customCe
 Backward compatible format `string[]` is still supported.
 
 Choices:
-- `option-1`
-- `option-2`
+- `string[]`
+- `DomainConfiguration[]`
 
 ## Property: `disabledGlobalAlarms`
 

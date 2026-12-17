@@ -1,0 +1,28 @@
+---
+import './console.css';
+
+/*
+ * A Console panel: the raised surface every list, chart and form sits on. With a `title` it has the panel's heading
+ * row; `note` is the quiet text beside it, the `actions` slot the buttons at its end.
+ */
+type Props = {
+  title?: string;
+  note?: string;
+  /** Padding around the content. Leave it out for tables and rows, which have their own. */
+  padded?: boolean;
+  class?: string;
+};
+
+const { title, note, padded = false, class: className } = Astro.props;
+const hasHead = Boolean(title ?? note) || Astro.slots.has('actions');
+---
+
+<div class:list={['cs-panel', className]}>
+  <div class="cs-panel__head" hidden={!hasHead}>
+    <p>{title ? <b>{title}</b> : null}{note ? <span>{note}</span> : null}</p>
+    <div class="cs-panel__actions"><slot name="actions" /></div>
+  </div>
+  <div class:list={['cs-panel__body', padded && 'cs-panel__body--padded']}>
+    <slot />
+  </div>
+</div>

@@ -1,0 +1,24 @@
+---
+import Bars from './kit/Bars.astro';
+
+/*
+ * The largest memory peak an app may have had for the next code swap to be allowed, from the check on the page:
+ * 2 × 1.25 × peak + 64 MiB ≤ 0.9 × memory limit (`packages/code-swap`, "Memory and request failures" in
+ * `deployment-and-lifecycle/code-swap.mdx`).
+ */
+const largestPeak = (limit: number) => Math.floor((0.9 * limit - 64) / 2.5);
+const bars = [512, 1024, 2048].map((limit) => ({
+  label: `memory: ${limit}`,
+  mono: true,
+  value: largestPeak(limit),
+  on: limit === 1024
+}));
+---
+
+<Bars
+  label={`The largest memory peak that still allows a code swap: ${largestPeak(512)} MiB in a task with 512 MiB, ${largestPeak(1024)} MiB with 1,024 MiB and ${largestPeak(2048)} MiB with 2,048 MiB.`}
+  title="Largest peak that still swaps"
+  unit="MiB"
+  bars={bars}
+  source="Computed from the check above."
+/>

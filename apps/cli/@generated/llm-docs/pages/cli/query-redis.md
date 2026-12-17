@@ -1,6 +1,6 @@
 # query redis
 
-The `query redis` command lets you inspect a deployed [Redis cache](/resources/databases/redis) directly from the command line. It supports five read-only operations — `keys`, `get`, `ttl`, `info`, and `type` — so you can check cached values, list keys by pattern, or view server stats without setting up a local Redis client or tunnel.
+Inspects a deployed [Redis cache](/resources/databases/redis) from the command line using five read-only operations: `keys`, `get`, `ttl`, `info`, and `type`.
 
 ## Usage
 
@@ -8,7 +8,7 @@ The `query redis` command lets you inspect a deployed [Redis cache](/resources/d
 stacktape query redis myRedis --stage prod --region eu-west-1 --operation info
 ```
 
-The resource name argument must refer to a `redis` resource defined in your Stacktape configuration. The command resolves the cluster's connection details (host, port, password) from the deployed stack automatically.
+Pass the Redis resource name. Without a local Stacktape config file, use `--project` to identify the project. Stacktape reads the host and port (default `6379`) from the deployed resource. If the connection string in SSM contains a password, the CLI extracts it and enables TLS.
 
 ## Operations
 
@@ -17,7 +17,7 @@ The `--operation` flag selects what to do. If omitted, it defaults to `info`.
 | Operation | What it does | Required flags |
 |-----------|-------------|----------------|
 | `info` | Returns Redis server information (memory, clients, stats). Optionally filter with `--section`. | — |
-| `keys` | Lists keys matching a glob pattern. `--pattern` is optional and defaults to `*`. | — |
+| `keys` | Lists keys matching a glob pattern (`--pattern` defaults to `*`, `--limit` defaults to `100`). | — |
 | `get` | Returns the value stored at a specific key. | `--key` |
 | `ttl` | Returns the remaining time-to-live (in seconds) for a key. | `--key` |
 | `type` | Returns the data type of a key (string, list, set, hash, zset, etc.). | `--key` |
@@ -26,7 +26,7 @@ All operations are read-only. You cannot write, delete, or modify data through t
 
 ## Accessing VPC-only clusters
 
-Redis caches deployed inside a VPC are not publicly accessible. To reach them from your local machine, pass `--bastion-resource` to tunnel through a [bastion host](/resources/security/bastion-host) in your stack. When `--bastion-resource` resolves a tunnel target, the command starts an SSM port-forwarding session, uses localhost for the query, and closes the tunnel after the query.
+Pass `--bastion-resource` to tunnel through a [bastion host](/resources/security/bastion-host) in your stack. When the CLI finds a tunnel target, it opens an SSM port-forwarding session, runs the query over localhost, and closes the tunnel afterward. For TLS, it sends the Redis hostname as the server name. If stage sleep stopped the bastion, the command offers to wake the stage in a terminal or fails with `STAGE_ASLEEP` non-interactively.
 
 ```bash
 stacktape query redis myRedis --stage prod --region eu-west-1 --bastion-resource myBastion --operation keys --pattern "session:*"
@@ -52,7 +52,7 @@ stacktape query redis myRedis --stage prod --region eu-west-1 --operation info -
 
 ### List keys by pattern
 
-Lists keys matching a glob pattern. The `--pattern` flag is optional and defaults to `*` (all keys). Use `--limit` to cap the number of returned keys.
+Lists keys matching a glob pattern. `--pattern` defaults to `*` (all keys) and `--limit` defaults to `100`.
 
 ```bash
 stacktape query redis myRedis --stage prod --region eu-west-1 --operation keys --pattern "user:*" --limit 20
@@ -78,17 +78,9 @@ stacktape query redis myRedis --stage prod --region eu-west-1 --operation ttl --
 stacktape query redis myRedis --stage prod --region eu-west-1 --operation type --key "user:42"
 ```
 
-### Query through a bastion tunnel
-
-When your Redis cache is VPC-only, pass `--bastion-resource` to route the connection through a bastion host.
-
-```bash
-stacktape query redis myRedis --stage prod --region eu-west-1 --bastion-resource myBastion --operation get --key "config:feature-flags"
-```
-
 ## Agent mode
 
-When running inside an AI coding agent or CI pipeline, pass `--agent` to switch to agent-oriented output. In agent mode, `query redis` prints the Redis result as a JSON object containing `ok`, `resource`, `operation`, and the operation-specific result fields. Agent mode also disables interactive terminal UI.
+Pass `--agent` to disable the interactive UI. The CLI writes the Redis response as JSON text in the `message` of an NDJSON `log` record. It contains `ok`, `resource`, `operation`, and the operation-specific fields. The final `result` record has `data.result` set to `null`.
 
 ```bash
 stacktape query redis myRedis --stage prod --region eu-west-1 --operation get --key "session:abc123" --agent
@@ -122,6 +114,6 @@ stacktape query redis myRedis --stage prod --region eu-west-1 --operation get --
 
 ## Related commands
 
-- [`query dynamodb`](/cli/query-dynamodb) — query, scan, or inspect DynamoDB tables.
-- [`query opensearch`](/cli/query-opensearch) — search, count, or inspect OpenSearch indices.
-- [`bastion tunnel`](/cli/bastion-tunnel) — open a persistent tunnel through a bastion host for use with a local Redis client (e.g., `redis-cli`). Use `query redis` for quick one-off lookups; use [`bastion tunnel`](/cli/bastion-tunnel) when you need an ongoing local session.
+- [`query dynamodb`](/cli/query-dynamodb): query, scan, or inspect DynamoDB tables.
+- [`query opensearch`](/cli/query-opensearch): search, count, or inspect OpenSearch indices.
+- [`bastion tunnel`](/cli/bastion-tunnel): open a persistent tunnel through a bastion host for a local client such as `redis-cli`. Use `query redis` for one-off lookups and `bastion tunnel` for an interactive session.

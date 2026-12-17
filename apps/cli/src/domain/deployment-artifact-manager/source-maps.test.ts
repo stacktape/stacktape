@@ -57,6 +57,7 @@ describe('which stored maps describe each deployed function', () => {
     expect(sourceMapKeyForArtifact('api/v000009-d1.zip')).toBe(sourceMapKeyForArtifact('api/v000003-d1.zip'));
     expect(sourceMapKeyForArtifact('api/v000003-d1.zip')).toBe('source-maps/api/d1.json');
     expect(sourceMapKeyForArtifact('shared-layer-1/h1.zip')).toBe('source-maps/shared-layer-1/h1.json');
+    expect(sourceMapKeyForArtifact('shared-layer-1/h1-v000007.zip')).toBe('source-maps/shared-layer-1/h1.json');
     expect(sourceMapKeyForArtifact('cf-template/v000003.yml')).toBeUndefined();
     expect(sourceMapKeyForArtifact('stacktapeServiceLambda/v000001-h.zip')).toBeUndefined();
   });

@@ -13,6 +13,23 @@ catalogs:
       specifier: 6.0.3
       version: 6.0.3
 
+overrides:
+  '@node-minify/terser>terser': 5.51.3
+  '@opentui/solid>@babel/core': 7.29.19
+  '@prisma/config>deepmerge-ts': 8.0.2
+  '@prisma/config>effect': 3.22.1
+  ansi-to-react>linkify-it: 5.0.2
+  better-auth>mysql2: 3.26.7
+  knip>smol-toml: 1.9.1
+  monaco-editor>dompurify: 3.5.1
+  monaco-editor-core>dompurify: 3.5.1
+  prisma>mysql2: 3.26.7
+  prosemirror-view: 1.42.3
+  satori>fflate: 0.7.5
+  solid-js>seroval: 1.6.10
+  solid-js>seroval-plugins: 1.6.10
+  stacktape>adm-zip: 0.6.1
+
 importers:
 
   .:
@@ -30,8 +47,8 @@ importers:
         specifier: workspace:*
         version: link:../naming
       yaml:
-        specifier: 1.10.2
-        version: 1.10.2
+        specifier: 1.10.3
+        version: 1.10.3
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'
@@ -59,8 +76,8 @@ packages:
   undici-types@8.3.0:
     resolution: {integrity: sha512-j375ScV60dom+YkPFIfTLcOiPxkN/buHz5GobjLhixFuANaNs3C9l4GmrWqejgXWJ7BbJcFYpTEUkS1Ge8bpZQ==}
 
-  yaml@1.10.2:
-    resolution: {integrity: sha512-r3vXyErRCYJ7wg28yvBY5VSoAF8ZvlcW9/BwUzEtUsjvX/DKs24dIkuwjtuprwJJHsbyUbLApepYTR1BN4uHrg==}
+  yaml@1.10.3:
+    resolution: {integrity: sha512-vIYeF1u3CjlhAFekPPAk2h/Kv4T3mAkMox5OymRiJQB0spDP10LHvt+K7G9Ny6NuuMAb25/6n1qyUjAcGNf/AA==}
     engines: {node: '>= 6'}
 
 snapshots:
@@ -81,4 +98,4 @@ snapshots:
 
   undici-types@8.3.0: {}
 
-  yaml@1.10.2: {}
+  yaml@1.10.3: {}

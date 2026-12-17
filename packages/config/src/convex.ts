@@ -204,14 +204,7 @@ export interface ConvexProps {
    */
   storage?: ConvexStorageConfig;
   /**
-   * #### Dev mode: runs the convex-backend locally in Docker by default with SQLite + local
-   * filesystem storage.
-   *
-   * ---
-   *
-   * Set `remote: true` to point `stacktape dev` at the deployed AWS backend instead. Local mode
-   * is recommended because Convex's save-push-reload loop is noticeably faster over loopback than
-   * across the WAN, and avoids 24/7 Fargate + RDS cost per developer.
+   * #### `stacktape dev` ignores `dev.remote` on the Convex resource. The dev stack can still create AWS resources.
    */
   dev?: DevModeConfig;
   /**

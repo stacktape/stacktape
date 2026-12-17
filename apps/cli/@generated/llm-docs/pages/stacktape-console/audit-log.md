@@ -1,166 +1,93 @@
 # Audit Log
 
-The **Audit log** page answers "who changed what" for your organization. It shows three kinds of rows in one table,
-newest first:
+Open **Audit log** (`/audit-log`) under **Organization** in the sidebar to see who changed what across your organization and connected AWS accounts, newest first. Available on every plan to **Owners and Admins** (Developers and Viewers do not see it).
 
-- **Stacktape events**: changes made through Stacktape, such as a member invited, an API key revoked or an AWS account
-  connected.
-- **Stack operations**: deploys, deletes and the other CLI operations that the Activity page lists, with who ran them.
-- **AWS events**: what AWS CloudTrail recorded in your connected AWS accounts, read live from those accounts.
+It merges three streams into one table:
 
-Open it from **Audit log** in the Organization group of the sidebar. It is available on every plan.
+- **Stacktape events**: changes to members, API keys, AWS connections, settings, secrets, guardrails, and SSO/SCIM.
+- **Stack operations**: deploys, deletes, rollbacks, and other CLI/Console operations with who ran them.
+- **AWS events**: CloudTrail management events read live from your connected AWS accounts.
 
-## Who can see it
-
-Owners and Admins. Developers and Viewers do not see the page in the sidebar, and opening its address tells them that
-only Owners and Admins can see the audit log.
 
 ## What Stacktape records
 
-Stacktape records an event for every change that affects access, credentials, integrations or settings, including:
+Stacktape logs every change affecting access, credentials, integrations, or settings:
 
-- members invited, removed, or given another role or other projects and AWS accounts
-- API keys created or revoked, deployment tokens created, and CLI logins (`stacktape login`) and logouts
-- AWS accounts connected and disconnected
-- projects, stages, secrets and SSM parameters created, changed or deleted (names only, never values)
-- Git, Slack and AI provider connections
-- runner settings and runner terminal sessions
-- guardrails, budgets, alert channels and notification rules
-- organization settings, such as the two-factor requirement, and single sign-on and SCIM changes
-- exports of the audit log itself
+- Members invited, removed, or updated (roles, projects, AWS accounts)
+- API keys created/revoked, deployment tokens created, and CLI logins/logouts
+- AWS accounts, Git providers, Slack, and AI providers connected or disconnected
+- Projects, stages, secrets, and SSM parameters created, changed, or deleted (names only—never values)
+- Build runner settings and terminal sessions
+- Guardrails, budgets, alert channels, notification rules, organization settings, two-step requirement, and SSO/SCIM changes
+- Audit log exports
 
-Changes people make to their own sign-in appear in every organization they belong to: password changed, authenticator
-app turned on or off, passkey added or removed, Google or GitHub connected or disconnected, and sessions ended.
-Sign-ins themselves are not recorded.
+Personal sign-in security changes (password, authenticator app, passkeys, Google/GitHub links, ended sessions) appear in every organization the user belongs to; sign-ins themselves are not logged. Refused attempts to change members, API keys, AWS connections, two-step verification, or SSO appear with outcome **Denied**.
 
-Refused attempts to change members, API keys, AWS connections, the two-factor requirement and single sign-on are
-recorded too, with the outcome **Denied**.
+## Reading the table and filters
 
-## Reading the table
+The table shows 25 rows per page and five columns: **Time**, **Actor**, **Action** (including the AWS service and call name on AWS rows, or folded AWS call counts on deploys), **Target** (with the AWS account and region underneath), and **Outcome** (**Succeeded**, **Denied**, **Failed**, **Partly done**, **In progress**, or **Unknown**).
 
-| Column | What it shows |
+Click any row to open its full record, jump to deploy logs, inspect folded **AWS calls**, open the event directly in AWS CloudTrail (**Open this event in CloudTrail**), or expand **Technical details** for the raw CloudTrail JSON.
+
+Filters are stored in the URL so you can share any view:
+
+| Filter | Options |
 |---|---|
-| Time | When it happened. Hover for the exact time. |
-| Source | **Stacktape** or **AWS** |
-| Actor | Who did it, and how: in the Console, from the CLI, with an API key, or through Stacktape in AWS |
-| Action | For example `member.removed` or an AWS API call such as `DeleteBucket` |
-| Target | What it changed |
-| AWS account · region | Where it happened, when it happened in AWS |
-| Outcome | **Succeeded**, **Denied**, **Failed**, **In progress** or **Unknown** |
+| **Search** | Free-text match on action, target, or details |
+| **Source** | **All changes** (default), **Stacktape**, **AWS changes**, **AWS changes and reads** (adds `Get*`/`List*`/`Describe*`), or **Made directly in AWS** (AWS changes outside Stacktape) |
+| **Person or key** | **Everyone**, a member, or an organization key (labeled `(organization key)`) |
+| **AWS account** | **All accounts** or one connected account |
+| **Outcome** | **All outcomes** or a specific outcome |
+| **Time range** | **Last 24 hours** to **Last 400 days** (default **Last 7 days**) |
 
-Click a row to see all its fields. For an AWS event, the panel also shows the event record as CloudTrail returned it and
-links to the event in the AWS console.
+## Live CloudTrail reads and retention
 
-The table shows 50 rows at a time. **Load more** continues further back.
+Stacktape does not copy CloudTrail events into its own storage. When you open or filter the page, Stacktape reads management events live through each account's connection role across:
 
-## Filters
+- Every connected AWS account (or the one selected),
+- Every region where your organization has run Stacktape operations, plus `us-east-1` (IAM, CloudFront, Route 53). Data events (such as S3 object reads or Lambda invocations) aren't included; check CloudTrail in AWS for other regions or data events.
 
-- **Time range**: from **Last 24 hours** to **Last 400 days**. The default is **Last 7 days**.
-- **Source**: **All sources**, **Stacktape** or **AWS**.
-- **Person**: everyone, or one member. Organization keys are listed with "(organization key)".
-- **AWS account**: one connected account. It keeps that account's AWS events, the stack operations in it, and the
-  Stacktape events that changed it.
-- **Read-only AWS events**: off by default, so AWS rows show only changes. Turn it on to include reads, such as
-  `Describe*` and `List*` calls.
+| Rows | Kept for | Stored in |
+|---|---|---|
+| Stacktape events | 400 days (even after organization deletion) | Stacktape |
+| Stack operations | Until you ask us to delete them; removing a stage that failed to deploy also deletes its failed operations. This page shows the last 400 days | Stacktape |
+| AWS events | 90 days (CloudTrail event history) | Your AWS account |
 
-The filters are part of the page address, so you can share a filtered view by copying the link.
-
-## AWS events are read live
-
-Stacktape does not copy your CloudTrail events into its own storage. When you open or filter the page, Stacktape reads
-them from your AWS accounts through each account's connection role.
-
-Stacktape reads:
-
-- every connected AWS account, or the one you filtered on;
-- the regions where your organization has run Stacktape operations in that account, plus `us-east-1`, where AWS records
-  global services such as IAM, CloudFront and Route 53;
-- management events only. Data events, such as S3 object reads or Lambda invocations, are not available here.
-
-For an event in another region, use CloudTrail in the AWS console.
-
-The line above the table says which accounts and regions were read and which time they cover. AWS limits how fast
-CloudTrail can be read, so on a busy account the line can say "Complete back to" a time; **Load more** reads further.
-When an account cannot be read, the line names it and the reason: access denied, region not enabled, throttled by AWS,
-or could not be read.
-
-The **Person** filter works on AWS events after they are read. The line above the table says so when it applies.
+The coverage line above the table shows which accounts and regions were read, how far back reads are complete (AWS throttles CloudTrail reads on busy accounts; the next pages read further back), and any account errors (access denied, region not enabled, or throttled). For ranges beyond 90 days, older rows are Stacktape events only. Set up a CloudTrail trail to S3 in AWS if you need longer AWS retention.
 
 ## Who did it in AWS
 
-For an AWS event, the **Actor** column names the person when Stacktape can tell:
+When Stacktape can attribute an AWS event, the **Actor** column labels how it happened:
 
-- **"through Stacktape (purpose)"**: a member caused Stacktape to act in AWS, for example by creating a budget or
-  deleting a project in the Console. The purpose says what for, such as "budget" or "project delete".
-- **Stacktape, "background work (purpose)"**: Stacktape's own scheduled or background work.
-- **"with their own AWS credentials"**: the event used AWS access keys that a member's recorded Stacktape operation also
-  used, for example when they ran `stacktape deploy` with their own AWS profile.
-- Otherwise the AWS principal as AWS reports it, such as a role or an IAM user.
+- **"through Stacktape (purpose)"**: a member triggered Stacktape to act in AWS (for example creating a budget or deleting a project).
+- **Stacktape, "background work (purpose)"**: scheduled or background Stacktape work.
+- **"with their own AWS credentials"**: the event used access keys matching a recorded Stacktape operation.
+- **Directly in AWS**: an AWS principal (IAM role or user) that acted outside Stacktape.
 
-AWS events name only current members. Someone who has left shows as an unknown Stacktape user there. Stacktape events
-keep naming the person after they leave.
+AWS events name only current members (former members appear as an unknown Stacktape user); Stacktape events keep the person's name after they leave.
 
 ### Older AWS account connections
 
-AWS account connections created from an older connection template need an update so that AWS records the person
-behind each action everywhere. Until then, Stacktape names the person only for actions the connection role makes directly; actions made
-through further roles show the AWS principal instead.
-
-The **AWS accounts** page shows **Update the connection** for these accounts to members who manage AWS accounts. It
-opens AWS CloudFormation to update the connection stack. See
-[Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
-
-## How long events are kept
-
-| Rows | Kept for | Where |
-|---|---|---|
-| Stacktape events | 400 days, also after the organization is deleted | Stacktape |
-| AWS events | 90 days, CloudTrail's event history | Your AWS account |
-
-The page shows at most the last 400 days. When a time range reaches further back than 90 days, AWS events cover only the
-last 90 days and older rows are Stacktape events only; the line above the table says so. To keep AWS events longer, set
-up a CloudTrail trail that delivers them to an S3 bucket in your AWS account.
+Older connection templates attribute only direct calls from the connection role, not calls carried through further roles from the Console. On **AWS accounts** (`/aws-accounts`), Owners and Admins can click **Update available** to update the CloudFormation template (or **Allow deploys** on read-only connections). See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
 ## Export
 
-Click **Export** and choose **Stacktape events as CSV** or **Stacktape events as JSON**.
+Click **Export** and choose **CSV file** or **JSON file** (available when **Source** is **All changes** or **Stacktape**).
 
-- The file has the Stacktape events and stack operations of the selected time range, narrowed by the **Person** and
-  **AWS account** filters. The **Source** and **Read-only AWS events** filters do not apply.
-- AWS events are not exported: you already have them in your AWS account.
-- One export holds at most 50,000 rows, the newest ones. When there are more, the Console says so; narrow the time range
-  to export the rest.
-- The columns are `time`, `type` (`event` or `stack operation`), `actor`, `actorEmail`, `action`, `targetType`,
-  `target`, `awsAccountId`, `region`, `outcome`, `details` and `id`. In the CSV file, `details` is a JSON object.
-- In the CSV file, a value that starts with `=`, `+`, `-` or `@` gets a leading apostrophe, so a spreadsheet does not run
-  it as a formula.
-
-Each export is itself recorded in the audit log, with its format, time range and filters.
+- Exports include Stacktape events and stack operations matching your current time range, **Person or key**, **AWS account**, **Outcome**, and **Search** filters. AWS CloudTrail events aren't exported (export them directly from AWS CloudTrail).
+- Maximum 50,000 newest rows per export; narrow the time range if the Console warns the export was capped.
+- Columns: `time`, `type` (`event` or `stack operation`), `actor`, `actorEmail`, `action`, `targetType`, `target`, `awsAccountId`, `region`, `outcome`, `details` (JSON in CSV), and `id`. CSV cells starting with `=`, `+`, `-`, or `@` are prefixed with `'` to prevent spreadsheet formula injection.
+- Every export is recorded in the audit log.
 
 ## Troubleshooting
 
-### There are no AWS events
-
-Check that the **Source** filter is not **Stacktape**, that the time range ends within the last 90 days, and that the
-organization has a connected AWS account. Events from regions where your organization never ran a Stacktape operation
-are not read, except `us-east-1`.
-
-### An account shows "access denied"
-
-Stacktape could not use the account's connection role. Check the account's state on the **AWS accounts** page.
-
-### An account shows "throttled by AWS"
-
-AWS limited the reads. Try again in a minute.
-
-### An AWS event shows a role instead of a person
-
-The action did not go through Stacktape, or it went through further roles in an account whose connection has not been
-updated. See [Older AWS account connections](#older-aws-account-connections).
+- **No AWS events**: check that **Source** isn't **Stacktape**, the time range overlaps the last 90 days, and an AWS account is connected. Regions where you never ran a Stacktape operation (other than `us-east-1`) aren't queried.
+- **"Access denied" on an account**: check the account's status on **AWS accounts** (`/aws-accounts`).
+- **"Throttled by AWS"**: wait a minute and click **Try again**.
+- **AWS event shows a role instead of a person**: the call didn't go through Stacktape, or the account uses an older connection template (see [Older AWS account connections](#older-aws-account-connections)).
 
 ## Related features
 
-- [Team and access control](/stacktape-console/team-and-access-control): members, roles and organization keys
-- [Single sign-on](/stacktape-console/single-sign-on): SSO and SCIM changes appear in the audit log
-- [Connecting your AWS account](/stacktape-console/connecting-your-aws-account): the connection role the AWS events are
-  read through
+- [Team and access control](/stacktape-console/team-and-access-control)
+- [Single sign-on](/stacktape-console/single-sign-on)
+- [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)

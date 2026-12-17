@@ -18,6 +18,9 @@
 
 function Install-Stacktape {
     $ErrorActionPreference = 'Stop'
+    # Windows PowerShell 5.1 started by a program that runs in PowerShell 7, such as `stacktape upgrade`, inherits
+    # PowerShell 7's module path and then cannot load its own Get-FileHash. Look in its own modules first.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { $env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath" }
     # Arguments after the installer's own run the installed CLI.
     $CliArgs = $args
 

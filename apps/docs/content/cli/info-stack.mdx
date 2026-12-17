@@ -2,12 +2,14 @@
 title: 'status'
 order: 187
 seoTitle: 'status CLI Command | Stacktape Docs'
-seoDescription: 'Use stacktape status to view deployed stack details — outputs, endpoints, and AWS resources. Supports JSON output for CI pipelines and scripting.'
+seoDescription: 'Inspect a deployed stack with stacktape status: outputs, endpoints, resource map, and CloudFormation resources. Supports JSONL output for CI.'
 ---
 
 # status
 
-The `status` command displays detailed information about a deployed stack, including its outputs (URLs, endpoints, resource identifiers) and the list of AWS resources in the stack. Use it after [deploying](/cli/deploy) to discover endpoints, verify resource creation, or feed stack data into scripts and CI pipelines.
+Displays details of a deployed stack: stack outputs (URLs, endpoints, resource identifiers), Stacktape resource properties, and CloudFormation resources.
+
+You can also inspect a deployed stage's resources and URLs in the Console under **Projects → `<project>` → `<stage>` → Overview**.
 
 ## Usage
 
@@ -15,17 +17,15 @@ The `status` command displays detailed information about a deployed stack, inclu
 stacktape status --region eu-west-1 --project my-project --stage prod
 ```
 
-Alternatively, pass the stack name directly.
+Or pass the stack name directly:
 
 ```bash
 stacktape status --region eu-west-1 --stack-name my-project-prod
 ```
 
-The `--region` flag is the only required argument. You identify the target stack in one of two ways: provide `--stack-name` directly (formatted as `projectName-stage`), or provide both `--project` and `--stage` together. If neither combination is supplied, the command exits with an error: *"Provide either --stack-name OR both --project and --stage"*.
+`--region` is required, plus either `--stack-name` (`<project>-<stage>`) or both `--project` and `--stage`. Otherwise the command fails with `CLI_STACK_TARGET_REQUIRED`. Use `--aws-account` to pick a specific [connected AWS account](/stacktape-console/connecting-your-aws-account).
 
-With `--agent`, `status` skips the interactive stack-details view and uses the CLI's JSONL protocol. The final `result` event contains a versioned `stacktape.info-stack.v1` document at `data.result`, including the resolved stack name, region, outputs, Stacktape resource map, and CloudFormation resources. Read the final result event rather than parsing informational log messages.
-
-The `--aws-account` flag selects which connected AWS account to query. The account must first be connected in the [Stacktape Console](/stacktape-console/connecting-your-aws-account). Omit it when the default account selection is sufficient.
+Human-readable output hides internal `stp*` outputs and lists up to 20 CloudFormation resources (showing how many remain). `--agent` emits a versioned `stacktape.info-stack.v1` object at `data.result` in the final JSONL `result` event, containing outputs, resource map, and CloudFormation resources (or sets `data.truncated` if serialized output exceeds 512,000 characters).
 
 ## Command reference
 
@@ -79,7 +79,7 @@ stacktape status --region us-west-2 --project payments --stage prod --aws-accoun
 
 ## Related commands
 
-- [`stack list`](/cli/info-stacks) — List all stacks deployed in a region. Use this to discover stack names before drilling into one with `status`.
-- [`stack history`](/cli/info-operations) — View recent deployment operations and their success/failure status for a project or stage.
-- [`deploy`](/cli/deploy) — Deploy or update a stack. After deploying, use `status` to retrieve the resulting outputs and endpoints.
-- [`param get`](/cli/param-get) — Retrieve a single parameter value from a resource in a deployed stack, rather than the full stack overview.
+- [`stack list`](/cli/info-stacks): list all CloudFormation stacks deployed in a region.
+- [`stack history`](/cli/info-operations): view recent deployment operations and their status for a project or stage.
+- [`deploy`](/cli/deploy): deploy or update a stack.
+- [`param get`](/cli/param-get): read a single referenceable parameter from a deployed resource.

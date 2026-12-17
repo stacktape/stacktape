@@ -49,7 +49,8 @@ export type NormalizedTypeInfo =
 export type NormalizedUnionBranch = {
   /** What the user picks in the selector. For discriminated unions: the discriminator value
    *  (e.g. "js-bundle"). For non-discriminated unions: a derived label from
-   *  the underlying type name (e.g. "EsLanguageSpecificConfig" → "Es"). */
+   *  the underlying type name (e.g. "EsLanguageSpecificConfig" → "Es"), or the type itself where it has no name
+   *  (`boolean`). */
   label: string;
   /** The underlying type name, if this branch resolves to a single named type. */
   typeName?: string;
@@ -247,6 +248,22 @@ const buildTypeInfo = (
   return { kind: 'unknown' };
 };
 
+/** A branch without a type name, as TypeScript would write it: `boolean`, `false`, `string[]`, `{ topicName, … }`. */
+const unnamedTypeText = (schema: RawSchema): string => {
+  if (schema.$ref) return refToName(schema.$ref);
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  if (Array.isArray(schema.enum)) return schema.enum.map((value) => JSON.stringify(value)).join(' | ');
+  if (schema.type === 'array' && schema.items) return `${unnamedTypeText(schema.items)}[]`;
+  if (isPrimitive(schema)) {
+    return primitiveTypesOf(schema)
+      .map((type) => (type === 'integer' ? 'number' : type))
+      .join(' | ');
+  }
+  const [firstKey, ...otherKeys] = Object.keys(schema.properties ?? {});
+  if (!firstKey) return 'object';
+  return otherKeys.length ? `{ ${firstKey}, … }` : `{ ${firstKey} }`;
+};
+
 const buildUnionTypeInfo = (
   branches: RawSchema[],
   definitions: Definitions,
@@ -258,6 +275,14 @@ const buildUnionTypeInfo = (
   const allDiscriminated = discriminatorValues.every((v) => typeof v === 'string');
   const allUnique = allDiscriminated && new Set(discriminatorValues).size === discriminatorValues.length;
   const isDiscriminated = allDiscriminated && allUnique;
+
+  const typeTexts = branches.map((branch) => unnamedTypeText(branch));
+  // A label tells the branches of one union apart, so a repeated text is numbered.
+  const unnamedLabels = typeTexts.map((text, i) =>
+    typeTexts.indexOf(text) === i
+      ? text
+      : `${text} ${typeTexts.slice(0, i + 1).filter((other) => other === text).length}`
+  );
 
   const normalizedBranches: NormalizedUnionBranch[] = branches.map((branch, i) => {
     const branchInfo = resolveBranchProperties(branch, definitions, visited);
@@ -271,7 +296,7 @@ const buildUnionTypeInfo = (
       };
     }
     return {
-      label: branchInfo.typeName ? labelFromTypeName(branchInfo.typeName) : `option-${i + 1}`,
+      label: branchInfo.typeName ? labelFromTypeName(branchInfo.typeName) : unnamedLabels[i],
       typeName: branchInfo.typeName,
       shortDescription: branchInfo.shortDescription,
       properties: branchInfo.properties

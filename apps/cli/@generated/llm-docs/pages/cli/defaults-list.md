@@ -1,6 +1,6 @@
 # defaults list
 
-The `defaults list` command prints all system-wide Stacktape defaults configured on your machine. Stacktape uses these defaults as fallback values for commands that accept the corresponding arguments, so you don't need to pass common flags like `--region` or `--stage` each time.
+`stacktape defaults list` prints the CLI defaults saved for your local user across projects.
 
 ## Usage
 
@@ -8,7 +8,7 @@ The `defaults list` command prints all system-wide Stacktape defaults configured
 stacktape defaults list
 ```
 
-This command takes no arguments. It reads stored defaults and prints each configured key-value pair. If no defaults are set, it suggests running [`defaults set`](/cli/defaults-configure).
+Takes no arguments. A fresh install may show built-in defaults; if no settings are saved, the CLI suggests running [`defaults set`](/cli/defaults-configure).
 
 ## Command reference
 
@@ -24,24 +24,18 @@ This command takes no arguments. It reads stored defaults and prints each config
 
 ## What gets displayed
 
-The output shows all defaults you've previously set with [`defaults set`](/cli/defaults-configure). Configurable defaults include:
+Prints each saved setting as `key: value`:
 
-- `region` — AWS region used for deployments
-- `stage` — default stage name
-- `awsProfile` — AWS credentials profile
-- `projectName` — default project name
-- `awsAccount` — AWS account identifier
-
-`defaults list` also prints other stored defaults, such as default executables for resolving Node.js directives, when configured.
-
-Each default appears as a `key: value` pair. Stacktape uses these values as fallback arguments for commands that accept the corresponding options.
-
-
-> **Info:** This command does not require a Stacktape API key. You can run it without being logged in.
-
+- `region`: default AWS region
+- `stage`: default stage name
+- `projectName`: default project name
+- `awsAccount`: default Console-connected AWS account
+- `profile`: default local AWS credentials profile
+- `executablePython`, `executableJavascript`: default Python and Node.js executables
+- `apiKey`: printed as `[REDACTED]` when set
 
 ## Related commands
 
-- [`defaults set`](/cli/defaults-configure) — set or update system-wide defaults
-- [`whoami`](/cli/info-whoami) — verify your current user, organization, and connected accounts
-- [`login`](/cli/login) — configure your Stacktape API key
+- [`defaults set`](/cli/defaults-configure): set or update defaults across projects.
+- [`whoami`](/cli/info-whoami): show the current user, organization, and connected AWS accounts.
+- [`login`](/cli/login): sign in to Stacktape Console.

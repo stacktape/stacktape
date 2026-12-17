@@ -1,0 +1,3 @@
+- [Laravel](https://laravel.com/) 13 with Postgres and a small page that adds, lists and deletes posts.
+- Runs on PHP 8.5 and [FrankenPHP](https://frankenphp.dev/) in a [container](https://docs.stacktape.com/resources/compute/web-service/).
+- Each deploy runs the migrations before the new version gets traffic. A failed migration stops the deploy.

@@ -2,12 +2,12 @@
 title: 'aws-profile delete'
 order: 147
 seoTitle: 'aws-profile delete CLI Command | Stacktape Docs'
-seoDescription: 'Delete an AWS profile from your system using the Stacktape CLI. Interactively select and remove unused profiles from your local AWS credentials and config files.'
+seoDescription: 'Delete a local AWS profile from ~/.aws/credentials and ~/.aws/config interactively using the Stacktape CLI.'
 ---
 
 # aws-profile delete
 
-The `aws-profile delete` command removes an AWS profile from your system. It reads profiles from both the AWS credentials file (`~/.aws/credentials`) and the AWS config file (`~/.aws/config`), deduplicates them, presents them in an interactive selector, and deletes the chosen profile. Use this when you need to clean up stale or unused AWS profiles from your local machine. If no profiles exist, the command exits with an error.
+`stacktape aws-profile delete` removes a local AWS profile from `~/.aws/credentials` and `~/.aws/config`. This removes the profile for Stacktape and any other AWS tool on your machine; it does not affect AWS accounts connected in the Console under **Configuration → AWS accounts**.
 
 ## Usage
 
@@ -15,11 +15,7 @@ The `aws-profile delete` command removes an AWS profile from your system. It rea
 stacktape aws-profile delete
 ```
 
-The command is fully interactive — it reads all profiles configured in your AWS credentials and config files, then prompts you to select which one to delete. No flags are required.
-
-<Warning>
-This command modifies your local AWS profile configuration by deleting the selected profile. The deleted profile will no longer be available to Stacktape or any other AWS tooling on your system.
-</Warning>
+The command runs interactively, merging profile names from `~/.aws/credentials` and `~/.aws/config` so you can pick one to remove. If no profiles exist, it exits with an error.
 
 ## Arguments reference
 
@@ -27,7 +23,7 @@ This command modifies your local AWS profile configuration by deleting the selec
 
 ## Examples
 
-Delete a profile with debug logging enabled:
+Delete a profile with debug logging:
 
 ```bash
 stacktape aws-profile delete --debug
@@ -35,6 +31,6 @@ stacktape aws-profile delete --debug
 
 ## Related commands
 
-- [`aws-profile create`](/cli/aws-profile-create) — create a new AWS profile on your system.
-- [`aws-profile update`](/cli/aws-profile-update) — update credentials for an existing AWS profile.
-- [`aws-profile list`](/cli/aws-profile-list) — list all AWS profiles configured on your system.
+- [`aws-profile create`](/cli/aws-profile-create): create a new local AWS profile.
+- [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
+- [`aws-profile list`](/cli/aws-profile-list): list profiles stored in `~/.aws/credentials`.

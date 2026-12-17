@@ -6618,7 +6618,7 @@
       },
       {
         "name": "sql",
-        "description": "#### SQL Query\n---\nSQL query to execute. Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN) are allowed.",
+        "description": "#### SQL Query\n---\nOne read-only statement starting with SELECT, WITH, VALUES, SHOW, DESCRIBE, DESC, or EXPLAIN.",
         "required": true,
         "allowedTypes": [
           "string"
@@ -6736,7 +6736,7 @@
       },
       {
         "name": "timeout",
-        "description": "#### Query Timeout\n---\nMaximum time to wait for query execution in milliseconds (default: 30000).",
+        "description": "#### Query Timeout\n---\nTime in milliseconds to wait for a PostgreSQL query (default 30000). MySQL ignores this option.",
         "required": false,
         "allowedTypes": [
           "number"
@@ -6976,7 +6976,7 @@
       },
       {
         "name": "env",
-        "description": "#### Environment Variables\n---\nA list of environment variables for the script, in the format `name=value`. To add multiple variables, use this option multiple times.",
+        "description": "#### Environment Variables\n---\nRepeat this option to add `NAME=value` strings to `cliArgs.env`. Your config must map them to the script's `environment`.",
         "required": false,
         "allowedTypes": [
           "array"

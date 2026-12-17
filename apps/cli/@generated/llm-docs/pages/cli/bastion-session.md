@@ -1,6 +1,6 @@
 # bastion shell
 
-The `bastion shell` command starts an interactive shell on a deployed [bastion host](/resources/security/bastion-host). The session is established over SSM, so no SSH keys or open inbound ports are required.
+`stacktape bastion shell` opens an interactive shell on a deployed [bastion host](/resources/security/bastion-host) over AWS SSM Session Manager, with no SSH keys or open inbound ports required. No local Stacktape config file is needed.
 
 ## Usage
 
@@ -8,21 +8,11 @@ The `bastion shell` command starts an interactive shell on a deployed [bastion h
 stacktape bastion shell --stage production --region eu-west-1
 ```
 
-Your stack must contain at least one `bastion` resource. The `--bastion-resource` flag is optional — use it when the deployed stack has multiple bastions and you need to choose which one to connect to.
+By default, Stacktape picks the first `bastion` resource in the deployed stack. Pass `--bastion-resource` to pick another:
 
 ```bash
 stacktape bastion shell --stage production --region eu-west-1 --bastion-resource myBastion
 ```
-
-The command does not modify your stack and does not require a Stacktape configuration file.
-
-## How it works
-
-When you run `bastion shell`, Stacktape initializes stack services, resolves the bastion EC2 instance ID from the deployed stack overview, and starts an SSM shell session in the selected region. Your terminal becomes an interactive shell on the bastion host.
-
-
-> **Info:** The `bastion shell` command resolves the bastion EC2 instance ID from the deployed stack overview and starts an SSM shell session in the target region. If Stacktape cannot resolve the instance ID, verify that the target stack includes the selected bastion resource.
-
 
 ## CLI reference
 
@@ -46,23 +36,19 @@ When you run `bastion shell`, Stacktape initializes stack services, resolves the
 
 ## Examples
 
-### Connect to the only bastion in a stack
-
-When your stack has a single bastion resource, you can omit `--bastion-resource`.
+Connect to the stack's bastion:
 
 ```bash
 stacktape bastion shell --stage dev --region us-east-1
 ```
 
-### Connect to a specific bastion by name
-
-When your configuration defines more than one bastion, specify which one to connect to.
+Connect to a specific bastion by name:
 
 ```bash
 stacktape bastion shell --stage production --region eu-west-1 --bastion-resource vpnBastion
 ```
 
-### Use a specific AWS profile
+Use a specific local AWS profile:
 
 ```bash
 stacktape bastion shell --stage staging --region eu-central-1 --profile my-aws-profile
@@ -70,12 +56,11 @@ stacktape bastion shell --stage staging --region eu-central-1 --profile my-aws-p
 
 ## Troubleshooting
 
-The command requires a deployed `bastion` resource in the target stack. If Stacktape cannot resolve a bastion resource from the deployed stack, the command fails. Ensure you have deployed a stack that includes at least one bastion before running this command.
-
-When using `--bastion-resource`, the value must match the name of a bastion resource in your configuration. If the name does not match any bastion in the deployed stack, the command reports an error.
+- **Bastion not found:** confirm the stack has a deployed `bastion` resource and `--bastion-resource` matches its config key.
+- **Bastion stopped by stage sleep:** accept the interactive prompt to wake the stage, or run [`stage wake`](/cli/stage-wake) if you hit `STAGE_ASLEEP`.
 
 ## Related commands
 
-- [`bastion tunnel`](/cli/bastion-tunnel) — create a secure tunnel through a bastion to reach a private resource (database, Redis, OpenSearch) from your local machine.
-- [`query sql`](/cli/query-sql) — run read-only SQL queries against a deployed database. Supports `--bastion-resource` to tunnel through a bastion when the database is VPC-only.
-- [`query redis`](/cli/query-redis) — query a deployed Redis cache. Also supports `--bastion-resource` for VPC-only clusters.
+- [`bastion tunnel`](/cli/bastion-tunnel): forward local ports through a bastion to a private database, Redis cache, load balancer, or private service.
+- [`query sql`](/cli/query-sql): run read-only SQL queries against a deployed database (supports `--bastion-resource`).
+- [`query redis`](/cli/query-redis): query a deployed Redis cache (supports `--bastion-resource`).

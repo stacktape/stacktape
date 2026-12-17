@@ -1,11 +1,13 @@
 import type { NavItem } from './navigation-data';
 
-// Sits ~14px to the left of the row's text (text starts at `pill-margin(8) + ROW_BASE_INDENT(10) +
-// depth*DEPTH_STEP(12)`, so for the first nested depth that's x=30; we anchor the guide at 16 to
-// leave a ToC-like gap between the curve and the label).
-const GUIDE_X_BASE = 16;
-const GUIDE_INDENT_STEP = 12;
-const GUIDE_TRANSITION_ZONE = 8;
+// Sits 8px left of the row (rows start at `ROW_OUTER_MARGIN_X + depth * DEPTH_STEP` in ContentTreeNode), so the active
+// row's tape never touches the rail.
+const GUIDE_X_BASE = 15;
+const GUIDE_INDENT_STEP = 15;
+/** How far above and below the middle of two rows the rail starts and ends its bend. */
+const BEND = 12;
+/** Straight pieces a bend is measured in, for the rail's length. */
+const BEND_SAMPLES = 12;
 
 type FlatGuideItem = { depth: number };
 
@@ -24,38 +26,62 @@ export const flattenVisibleItems = (
   return out;
 };
 
-// Builds the curved guide path from a flat list of items paired with their measured y-centers.
-// Each entry is `{ depth, centerY }`; depth determines x, centerY anchors the path to the actual
-// row in the DOM. Mirrors the ToC's curve: vertical L-segments between same-depth items,
-// cubic-bezier S-curves through the row midpoint when depth changes. Extends up to y=0 and down
-// past the last row so the line never starts or ends mid-row.
-export const buildGuidePath = (flat: { depth: number; centerY: number }[], totalHeight: number) => {
+/**
+ * The rail beside a nested list, in the sidebar and in "On this page": straight beside rows of one level, and a smooth
+ * bend halfway between two rows whose levels differ. Each entry is `{ depth, centerY }`: the depth sets the rail's x,
+ * the measured centre its y. It starts at the list's top and ends at its bottom, never in the middle of a row.
+ *
+ * `lengthAt` gives the distance travelled along the rail at a height, which is what a piece of the same path moved with
+ * `stroke-dasharray` needs to follow the bends.
+ */
+export const buildGuidePath = (
+  flat: { depth: number; centerY: number }[],
+  totalHeight: number,
+  { xBase = GUIDE_X_BASE, step = GUIDE_INDENT_STEP }: { xBase?: number; step?: number } = {}
+) => {
   if (flat.length === 0) return null;
 
   const minDepth = Math.min(...flat.map((f) => f.depth));
   const maxDepth = Math.max(...flat.map((f) => f.depth));
-  const depthToX = (d: number) => GUIDE_X_BASE + (d - minDepth) * GUIDE_INDENT_STEP;
+  const points = flat.map((it) => ({ x: xBase + (it.depth - minDepth) * step, y: it.centerY }));
 
-  const pts = flat.map((it) => ({ x: depthToX(it.depth), y: it.centerY }));
+  let d = `M ${points[0].x} 0`;
+  let length = 0;
+  const marks = [{ y: 0, length }];
+  let at = { x: points[0].x, y: 0 };
+  const measureTo = (x: number, y: number) => {
+    length += Math.hypot(x - at.x, y - at.y);
+    at = { x, y };
+    marks.push({ y, length });
+  };
+  const lineTo = (x: number, y: number) => {
+    d += ` L ${x} ${y}`;
+    measureTo(x, y);
+  };
 
-  let d = `M ${pts[0].x} 0 L ${pts[0].x} ${pts[0].y}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const cur = pts[i];
-    const next = pts[i + 1];
-    if (next.x === cur.x) {
-      d += ` L ${next.x} ${next.y}`;
-    } else {
-      const midY = (cur.y + next.y) / 2;
-      d += ` L ${cur.x} ${midY - GUIDE_TRANSITION_ZONE}`;
-      d += ` C ${cur.x} ${midY}, ${next.x} ${midY}, ${next.x} ${midY + GUIDE_TRANSITION_ZONE}`;
-      d += ` L ${next.x} ${next.y}`;
+  for (let index = 1; index < points.length; index += 1) {
+    const { x } = at;
+    const next = points[index];
+    if (next.x === x) continue;
+    const middle = (points[index - 1].y + next.y) / 2;
+    lineTo(x, middle - BEND);
+    d += ` C ${x} ${middle}, ${next.x} ${middle}, ${next.x} ${middle + BEND}`;
+    // The curve's points, from its Bézier with both control points at the middle height.
+    for (let sample = 1; sample <= BEND_SAMPLES; sample += 1) {
+      const t = sample / BEND_SAMPLES;
+      const rest = 1 - t;
+      measureTo(x + (next.x - x) * t ** 2 * (3 * rest + t), middle + BEND * (t ** 3 - rest ** 3));
     }
   }
-  d += ` L ${pts[pts.length - 1].x} ${totalHeight}`;
+  lineTo(at.x, totalHeight);
 
-  return {
-    d,
-    width: depthToX(maxDepth) + 4,
-    height: totalHeight
+  const lengthAt = (y: number) => {
+    const next = marks.findIndex((mark) => mark.y >= y);
+    if (next === 0) return 0;
+    if (next < 0) return length;
+    const [from, to] = [marks[next - 1], marks[next]];
+    return from.length + ((to.length - from.length) * (y - from.y)) / (to.y - from.y || 1);
   };
+
+  return { d, width: xBase + (maxDepth - minDepth) * step + 4, height: totalHeight, lengthAt };
 };

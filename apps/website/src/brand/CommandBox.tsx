@@ -5,7 +5,7 @@ import { MorphIcon } from 'morphicons/react';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { trackCopiedCode } from '../analytics';
 import './command-box.css';
-import './controls.css';
+import '@stacktape/design-tokens/brand/controls.css';
 import { COPY_ICON, copyCommand } from './copy-command';
 import { COMMAND_HINT, COMMANDS } from './install-commands';
 

@@ -1,0 +1,66 @@
+---
+import PageHead from './kit/console/PageHead.astro';
+import Panel from './kit/console/Panel.astro';
+import { StatusRows } from './kit/console/StatusRows';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+import TracingPictureStep from './TracingPictureStep.astro';
+
+/*
+ * One request's trace in the Console (`ui/src/pages/TracesPage/TraceDetailPage.tsx`): the entry span as the title, the
+ * row that says where the time went, as `describeLongestStep` words it, and the steps on one time scale. A bar starts
+ * and ends at its share of the request; the names are what `stepTitle` makes of the spans.
+ */
+const TOTAL = 412;
+const steps = [
+  { name: 'POST /orders', from: 0, took: TOTAL },
+  { name: 'PostgreSQL SELECT orders', from: 16, took: 41, inner: true },
+  { name: 'POST api.stripe.com', detail: '/v1/payment_intents', from: 70, took: 309, inner: true, slow: true },
+  { name: 'PostgreSQL INSERT payments', from: 384, took: 20, inner: true }
+];
+const slowest = `POST api.stripe.com took the longest: 309 ms, ${Math.round((309 / TOTAL) * 100)}% of ${TOTAL} ms.`;
+const answers = [
+  { tone: 'ok', title: 'Where the time went', text: slowest, action: 'Logs for this request' }
+] as const;
+---
+
+<Figure
+  label="One request in the Console's Traces: POST /orders on api in acme-shop production, 412 ms in 4 steps on one time scale. The page says where the time went: the call to api.stripe.com took the longest, 309 ms, 75% of the request. A SELECT took 41 ms and an INSERT 20 ms."
+>
+  <ConsoleWindow crumbs={['Traces']} open>
+    <PageHead title="POST /orders" help={false} note="api · acme-shop / production" />
+    <Panel><StatusRows rows={answers} /></Panel>
+    <Panel title="4 steps" note="412 ms total · started 14:05:07">
+      <p class="trace__scale"><span></span><i><small>0</small><small>206 ms</small><small>412 ms</small></i></p>
+      {steps.map((step) => <TracingPictureStep {...step} total={TOTAL} />)}
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+/* The columns are those of `TracingPictureStep`. */
+.trace__scale {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr) 3.25rem;
+  column-gap: 0.875rem;
+  padding: 0.25rem 1rem;
+  border-block-end: 1px solid var(--cs-rule);
+}
+
+.trace__scale i {
+  display: flex;
+  justify-content: space-between;
+  font-style: normal;
+}
+
+.trace__scale small {
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+}
+
+@container ig (max-width: 34rem) {
+  .trace__scale {
+    display: none;
+  }
+}
+</style>

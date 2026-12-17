@@ -1,0 +1,73 @@
+---
+import Panel from './kit/console/Panel.astro';
+import Setting from './kit/console/Setting.astro';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A runner's Settings tab in the Console: Machine (instance size, when idle, build cache limit), GitHub Actions (the
+ * switch that runs jobs on this runner and the workflow label) and Setup commands. Machine is what the page is about; the
+ * others step back.
+ *
+ * Every word is the Console's (`pages/RunnersPage/RunnersPage.tsx`: `SettingsTab`, `RUNNER_TABS`, the instance and
+ * idle options).
+ */
+---
+
+<Figure
+  label="The Console's Settings tab of acme-shop's runner. Under Machine: Instance size Automatic; When idle, Stop after 15 minutes idle; Build cache limit 200 GiB. Below are the GitHub Actions section, with Run jobs on this runner and the workflow label runs-on: [self-hosted, stacktape], and the Setup commands section."
+>
+  <ConsoleWindow
+    crumbs={['Runners', 'acme-shop']}
+    tabs={['Overview', 'Metrics', 'Settings', 'Terminal']}
+    tab="Settings"
+    open
+    cut
+  >
+    <Panel title="Machine">
+      <p class="cs-intro">Applies to every runner of acme-shop, in each AWS account and region it deploys to.</p>
+      <Setting
+        label="Instance size"
+        detail="More CPU and memory build faster and cost more per hour."
+        value="Automatic"
+      />
+      <Setting
+        label="When idle"
+        detail="Stopping saves compute charges; the next job waits while it starts."
+        value="Stop after 15 minutes idle"
+      />
+      <Setting
+        label="Build cache limit"
+        detail="Docker layers and package downloads kept between deployments. Files unused for 14 days are removed."
+      >
+        <p class="cs-field__box"><span class="cs-field__text">200</span>GiB</p>
+      </Setting>
+    </Panel>
+    <Panel title="GitHub Actions" class="runset__back">
+      <p class="cs-intro">
+        Runs jobs of the connected private repository. Public repositories, forks and <code
+        >pull_request_target</code>{' '}
+        jobs are rejected.
+      </p>
+      <Setting label="Run jobs on this runner" detail="Jobs with the label below run here." on />
+      <Setting label="Workflow label" detail="Add it to a job in your workflow file.">
+        <p class="cs-mono runset__label">runs-on: [self-hosted, stacktape]</p>
+      </Setting>
+    </Panel>
+    <Panel title="Setup commands" class="runset__back">
+      <p class="cs-intro">Shell commands each deployment runs in a fresh copy of the code before it builds.</p>
+    </Panel>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+/* The section the page is not about steps back. */
+:global(.runset__back) {
+  opacity: 0.55;
+}
+
+.runset__label {
+  color: var(--cs-text);
+  font-size: 0.75rem;
+}
+</style>

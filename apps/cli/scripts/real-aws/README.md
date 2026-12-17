@@ -759,7 +759,7 @@ pnpm --filter @stacktape/cli run test:real-aws-spend-protection-canary
 
 `test:real-aws-v3-upgrade` (scenario `v3-upgrade-customer-shapes`) proves that stacks created by the released 3.x CLIs
 the customers run upgrade to the current CLI as the
-[upgrade guide](../../../docs/content/getting-started/upgrading-from-v3.mdx) says. It runs two fixtures from
+[upgrade guide](../../../docs/content/deployment-and-lifecycle/upgrading-from-v3.mdx) says. It runs two fixtures from
 `_test-stacks/v3-upgrade` in parallel, shaped like the paying customers' stacks: `agency` (YAML, eu-central-1: a PHP
 container on EC2 behind a CDN with a firewall and an edge function, MySQL, a Nixpacks site, DynamoDB, a function with an
 alarm, an afterDeploy migration) and `saas` (TypeScript with the `stacktape` npm package, us-east-1: a container

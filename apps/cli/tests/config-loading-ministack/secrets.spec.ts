@@ -13,9 +13,10 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { ensureMissingSecretsCreated, findMissingSecrets } from '../../src/commands/_utils/secret-preflight';
 import {
   escapeCloudformationSecretDynamicReference,
-  locallyResolveSensitiveValue
+  locallyResolveSensitiveValue,
+  locallyResolveSensitiveValues
 } from '@utils/stack-info-map-sensitive-values';
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -168,6 +169,22 @@ test('local directives read current values after rotation while deployed referen
     expect(await locallyResolveSensitiveValue({ ssmParameterName: '/app/dollar-connection' })).toBe(
       "postgres://app:pa$$w$&rd$'@database.example/app"
     );
+    // A deployed stack can reference the same parameter twice and a missing one alongside valid values.
+    const batch = await locallyResolveSensitiveValues([
+      '/app/token',
+      '/app/dollar-connection',
+      '/app/absent',
+      '/app/deployed-connection',
+      '/app/token',
+      '/app/host'
+    ]);
+    expect(Object.fromEntries(batch)).toEqual({
+      '/app/deployed-connection': 'postgres://app:synthetic-first@database.example/app',
+      '/app/dollar-connection': "postgres://app:pa$$w$&rd$'@database.example/app",
+      '/app/absent': '<<UNABLE_TO_RESOLVE>>',
+      '/app/host': 'new-database.internal',
+      '/app/token': 'synthetic-new-token'
+    });
     expect(outputs[getStackOutputName('database', 'CurrentSecretVersionId')].Value).toBe(first.VersionId);
     const nextDeployment = await loadConfig(account, inputs);
     expect(await nextDeployment.resolve(false)).toEqual({
@@ -181,6 +198,28 @@ test('local directives read current values after rotation while deployed referen
     ssm.destroy();
   }
 }, 30_000);
+
+test('stack outputs keep distinct SSM versions and fall back when the role only allows individual reads', async () => {
+  awsSdkManager.init({ ...ministack.clientConfig(ministack.account()), region: 'eu-west-1' });
+  const store = awsSdkManager.parameterStore;
+  await store.put({ name: '/app/host', value: 'old.internal', encrypted: true });
+  await store.put({ name: '/app/host', value: 'current.internal', encrypted: true });
+  await store.put({ name: '/app/port', value: '5432', encrypted: false });
+
+  const batch = spyOn(store, 'getMany').mockRejectedValue(new Error('AccessDeniedException'));
+  try {
+    const values = await locallyResolveSensitiveValues(['/app/host', '/app/host:1', '/app/host:2', '/app/port']);
+    expect(batch).toHaveBeenCalledWith({ names: ['/app/host', '/app/port'] });
+    expect(Object.fromEntries(values)).toEqual({
+      '/app/host': 'current.internal',
+      '/app/host:1': 'old.internal',
+      '/app/host:2': 'current.internal',
+      '/app/port': '5432'
+    });
+  } finally {
+    batch.mockRestore();
+  }
+});
 
 test('container secrets resolve to version-pinned selectors and require SecureString parameters', async () => {
   const account = ministack.account();

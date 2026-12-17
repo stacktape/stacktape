@@ -18,7 +18,7 @@ export default function Home() {
             API Route →
           </a>
           <a
-            href="https://docs.stacktape.com/compute-resources/nextjs-web/"
+            href="https://docs.stacktape.com/resources/frontend/nextjs/"
             target="_blank"
             rel="noopener noreferrer"
             className="px-4 py-2 border border-gray-700 rounded-lg text-sm hover:bg-gray-900 transition"

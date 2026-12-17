@@ -20,7 +20,7 @@ type CustomResourceDefinitionProps = {
   memory?: number;
   /** Lambda runtime. Auto-detected from file extension if not specified. */
   runtime?: "dotnet10" | "dotnet6" | "dotnet7" | "dotnet8" | "java11" | "java17" | "java21" | "java25" | "java8" | "java8.al2" | "nodejs18.x" | "nodejs20.x" | "nodejs22.x" | "nodejs24.x" | "nodejs26.x" | "provided.al2" | "provided.al2023" | "python3.10" | "python3.11" | "python3.12" | "python3.13" | "python3.14" | "python3.8" | "python3.9" | "ruby3.3" | "ruby3.4" | "ruby4.0";
-  /** Max execution time in seconds. Max: 900. */
+  /** Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation. */
   timeout?: number;
 };
 
@@ -125,6 +125,6 @@ Lambda runtime. Auto-detected from file extension if not specified.
 
 - Required: no
 - Type: `number`
-- Default: `10`
+- Default: `3`
 
-Max execution time in seconds. Max: 900.
+Lambda timeout in seconds, up to 1,800. Allow time to send the response to CloudFormation.

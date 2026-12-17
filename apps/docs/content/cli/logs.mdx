@@ -2,18 +2,16 @@
 title: 'logs'
 order: 158
 seoTitle: 'stacktape logs — Fetch & Filter Logs | Stacktape CLI'
-seoDescription: 'Fetch and filter logs from deployed Lambda functions and containers with stacktape logs. Filter by pattern, run CloudWatch Insights queries, and get structured JSON output.'
+seoDescription: 'Fetch, live-tail, and filter CloudWatch logs from deployed Stacktape resources, or run CloudWatch Logs Insights queries from the CLI.'
 ---
 
 # logs
 
-The `stacktape logs` command fetches logs from a deployed resource's CloudWatch log group. It operates in two modes: standard mode retrieves recent log events with optional start-time and pattern filtering, while Insights mode runs a CloudWatch Logs Insights query for aggregation and structured analysis. The command requires a Stacktape configuration file and a deployed stack.
+Fetches CloudWatch logs from a deployed resource. In an interactive terminal, it shows recent events and live-tails new ones; pass `--query` to run a CloudWatch Logs Insights query instead. Needs a config file in the current directory (or via `--config`).
 
-If the resource uses `logging.logClass: infrequent-access`, the ordinary command automatically runs a bounded Logs Insights snapshot and preserves the usual formatted or JSON event shape. CloudWatch does not support live tail or filter-pattern reads for this class, so the command exits after the snapshot. Use `--query` instead of `--filter` when you need to narrow an Infrequent Access group.
+You can also browse, filter, and tail logs in the Console under **Observability → Logs**.
 
-<Info>
-This command requires a Stacktape configuration file (set via `--config` or auto-detected in the working directory). The configuration is used to resolve the deployed stack and locate the correct CloudWatch log group for the specified resource.
-</Info>
+For `logging.logClass: infrequent-access`, the CLI takes a bounded Logs Insights snapshot and exits (no live tail). `--filter` fails with `CLI_LOG_FILTER_UNSUPPORTED_FOR_INFREQUENT_ACCESS` on those groups; use `--query` instead.
 
 ## Usage
 
@@ -61,12 +59,12 @@ In Insights mode, non-agent output prints each result row with a highlighted tim
 
 ## Important flags
 
-### startTime
+### since
 
-Controls how far back to fetch logs. Accepts two formats:
+Controls how far back to fetch logs (`--since`). Accepts two formats:
 
-- **Relative shorthand** — a number followed by a unit: `1h` (1 hour), `30m` (30 minutes), `1d` (1 day), `5s` (5 seconds). This counts back from `--until`, or now when it is omitted.
-- **Absolute date** — any string the JavaScript `Date` constructor accepts, such as `2026-05-28T14:00:00Z`.
+- **Relative shorthand:** a number followed by a unit: `1h` (1 hour), `30m` (30 minutes), `1d` (1 day), `5s` (5 seconds). This counts back from `--until`, or now when omitted.
+- **Absolute date:** any string the JavaScript `Date` constructor accepts, such as `2026-05-28T14:00:00Z`.
 
 When omitted, defaults to 1 hour ago.
 
@@ -92,7 +90,7 @@ stacktape logs myApi --stage prod --region eu-west-1 --filter "{ $.level = \"err
 
 ### query
 
-A CloudWatch Logs Insights query string. When provided, the command switches to Insights mode. Insights queries support aggregation (`stats count(*)`), pattern matching (`parse`), and field extraction — useful for understanding error rates, latency distributions, or any structured analysis across large volumes of logs.
+A CloudWatch Logs Insights query string. When provided, the command switches to Insights mode. Insights queries support aggregation (`stats count(*)`), pattern matching (`parse`), and field extraction for error rates, latency distributions, and structured analysis across large log volumes.
 
 ```bash
 stacktape logs myApi --stage prod --region eu-west-1 --query "stats count(*) by bin(5m) as period"
@@ -165,9 +163,7 @@ In Insights mode with `--agent`, the log record's JSON message payload includes 
 }
 ```
 
-<Tip>
-If no log streams exist for the resource, the command prints an empty result. In agent mode, a log record's `message` contains `{"logGroup": "...", "events": []}`; the final result remains separate.
-</Tip>
+For a one-time read of a Standard log group with no streams, the command prints `No log streams found for <logGroupName>.` (or `{"logGroup": "...", "events": []}` inside a `type: "log"` record's `message` in agent mode, with the final result record separate).
 
 ## How log group resolution works
 
@@ -226,33 +222,25 @@ stacktape logs myApi --stage prod --region eu-west-1 --agent --since "30m" --fil
 
 ## Related commands
 
-- [`stacktape metrics`](/cli/metrics) — fetch CloudWatch metrics (invocations, CPU, memory, errors) for a deployed resource.
-- [`stacktape alarm list`](/cli/alarms) — view CloudWatch alarm states for resources in your stack.
-- [`stacktape container exec`](/cli/container-exec) — run a command inside a deployed container for live debugging.
-- [`stacktape query sql`](/cli/query-sql) — run read-only SQL queries against a deployed database from the command line.
+- [`stacktape metrics`](/cli/metrics): fetch CloudWatch metrics (invocations, CPU, memory, errors) for a deployed resource.
+- [`stacktape alarm list`](/cli/alarms): view CloudWatch alarm states for resources in your stack.
+- [`stacktape container exec`](/cli/container-exec): run a command inside a deployed container for live debugging.
+- [`stacktape query sql`](/cli/query-sql): run read-only SQL queries against a deployed database from the command line.
 
 ## FAQ
 
-### How do I filter logs for errors only?
-
-Use `--filter "ERROR"` for simple text matching, or `--filter '{ $.level = "error" }'` for structured JSON logs. The filter runs server-side in CloudWatch, so only matching events are returned — faster and cheaper than fetching all logs and filtering locally. See the [AWS filter pattern syntax](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/FilterAndPatternSyntax.html) for the full query language. The `--filter` flag applies in standard mode only; for Insights mode, use filter clauses inside the `--query` string.
-
 ### What is the difference between --filter and --query?
 
-The `--filter` flag applies a CloudWatch Logs filter pattern in standard mode — it returns individual log events that match the pattern. The `--query` flag runs a CloudWatch Logs Insights query, which supports aggregation, sorting, field extraction, and statistical analysis across your logs. Use `--filter` for quick searches like "show me lines containing ERROR". Use `--query` when you need to compute counts, percentiles, group results by time window, or extract fields from structured logs.
+`--filter` applies a CloudWatch Logs filter pattern in standard mode and returns matching log events. `--query` runs a CloudWatch Logs Insights query for aggregations, sorting, field extraction, and percentiles (and is required for filtering Infrequent Access log groups).
 
 ### How far back can I fetch logs?
 
-The `--since` flag controls how far back the command looks — there is no hard limit in the CLI itself, only what CloudWatch has retained for the log group's retention period. When omitted, `--since` defaults to 1 hour ago. It accepts relative shorthand (`1h`, `30m`, `1d`, `5s`) or any string the JavaScript `Date` constructor parses, such as `2026-05-28T14:00:00Z`.
-
-### Does stacktape logs live-tail?
-
-Yes. In a terminal, `stacktape logs` shows the newest events and then prints new ones as they arrive until you press Ctrl+C. Without a terminal it prints the events once, unless you pass `--follow`. For log viewing in the browser, see [Logs](/observability/logs).
+As far back as CloudWatch retains the log group. `--since` defaults to one hour before `--until` (or now) and accepts relative units (`1h`, `30m`, `1d`, `5s`) or any JavaScript `Date` string such as `2026-05-28T14:00:00Z`.
 
 ### How much does CloudWatch Logs cost?
 
-CloudWatch Logs pricing depends on ingestion, storage, retrieval, and query/analysis usage. Logs Insights queries (via `--query`) charge per GB of data scanned. For most development workloads, costs are minimal. High-throughput production services should consider setting log retention limits or using [log forwarding](/observability/log-forwarding) to cheaper storage. Check the [AWS CloudWatch pricing page](https://aws.amazon.com/cloudwatch/pricing/) for current rates.
+CloudWatch charges for ingestion, storage, retrieval, and Logs Insights queries (per GB scanned via `--query`). For high-volume services, set log retention limits or use [log forwarding](/observability/log-forwarding); see [AWS CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/).
 
 ### What is the difference between --raw and --agent?
 
-`--raw` prints the standard `logGroup`/`events` payload as JSON. `--agent` without `--follow` wraps that payload as JSON text inside a log record's `message` in the CLI NDJSON protocol, followed by a separate result record. Parse both layers, or use MCP `stacktape_cli`. With `--agent --follow`, each batch of new events arrives as its own log record with the same payload. In Insights mode, `--raw` is not honored; use `--agent` to receive the `logGroup`, `query` and `results` payload inside that protocol.
+`--raw` prints the standard `logGroup`/`events` JSON directly (ignored in Insights mode). `--agent` wraps the JSON payload as text inside a `type: "log"` NDJSON record followed by a `type: "result"` record, supporting both standard mode (including `--follow`) and Insights mode.

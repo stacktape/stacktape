@@ -6,7 +6,7 @@ import type { CloudWatchLogGroupOptions } from './log-forwarding';
  * ---
  *
  * Full-text search, log analytics, and real-time dashboards. Use for search features in your app,
- * centralized logging, or time-series data analysis. Costs start at ~$50/month (single small node).
+ * centralized logging, or time-series data analysis.
  */
 export interface OpenSearchDomain {
   type: 'open-search-domain'; // open-search?
@@ -17,7 +17,7 @@ export interface OpenSearchDomain {
 
 export interface OpenSearchDomainProps {
   /**
-   * #### OpenSearch engine version. Pin this to avoid surprises when the default changes.
+   * #### Version for EBS compatibility checks. Stacktape omits `EngineVersion` from the domain, so this setting does not pin the deployed version.
    *
    * @default "2.17"
    */
@@ -39,11 +39,16 @@ export interface OpenSearchDomainProps {
    */
   storage?: OpenSearchStorage;
   /**
-   * #### Name of a `user-pool` resource in your config. Enables login to OpenSearch Dashboards via Cognito.
+   * #### Name of a `user-auth-pool` for OpenSearch Dashboards.
+   *
+   * ---
+   *
+   * To enable sign-in, override `CognitoOptions` with an identity pool ID and an IAM role ARN.
+   * Stacktape omits the identity pool and supplies a policy ARN for the role.
    */
   userPool?: string;
   /**
-   * #### Error logs, search slow logs, and indexing slow logs. Sent to CloudWatch automatically.
+   * #### Stacktape creates a CloudWatch log group for each enabled type but publishes only one. Error logs take precedence over search slow logs, then indexing slow logs.
    */
   logging?: OpenSearchLogConfiguration;
   /**

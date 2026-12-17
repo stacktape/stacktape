@@ -205,6 +205,7 @@ export const lanes: readonly Lane[] = [
       'scripts/workspace/public-workspace.test.ts',
       'scripts/workspace/verify-console-pointer.test.ts',
       'scripts/workspace/session-freshness.test.ts',
+      'scripts/workspace/sync-main.test.ts',
       'scripts/workspace/console-dev-reservation.test.ts',
       'scripts/workspace/check-architecture.test.ts',
       'scripts/workspace/check-docs.test.ts',
@@ -364,6 +365,7 @@ export const lanes: readonly Lane[] = [
     tier: 'change',
     tests: [
       'apps/cli/scripts/starter-projects/run-starter-tests.ts',
+      'apps/cli/starter-projects/angular-spa/src/app/home-page.spec.ts',
       'apps/cli/starter-projects/durable-workflow-onboarding/src/workflows/onboarding.test.ts'
     ],
     requires: ['network'],
@@ -660,6 +662,7 @@ export const lanes: readonly Lane[] = [
       'src/domain/deployed-stack-overview-manager/hotswap-utils.spec.ts',
       'src/domain/deployment-artifact-manager/shared-layers.spec.ts',
       'src/domain/deployment-artifact-manager/shared-layer-transition.test.ts',
+      'src/domain/deployment-artifact-manager/carried-layer-chunks.test.ts',
       'src/domain/deployment-artifact-manager/shared-layer-compatibility.test.ts',
       'src/domain/deployment-artifact-manager/kept-function-code.test.ts',
       'src/domain/deployment-artifact-manager/kept-image.test.ts',
@@ -693,6 +696,7 @@ export const lanes: readonly Lane[] = [
       'apps/cli/src/domain/deployed-stack-overview-manager/hotswap-utils.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layers.spec.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-transition.test.ts',
+      'apps/cli/src/domain/deployment-artifact-manager/carried-layer-chunks.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-compatibility.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/kept-function-code.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/kept-image.test.ts',
@@ -2252,6 +2256,8 @@ export const lanes: readonly Lane[] = [
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
+      'apps/console/api/scripts/stage-deletion-database.test.ts',
+      'apps/console/api/scripts/hash-legacy-api-keys-database.test.ts',
       'apps/console/api/scripts/console-tenancy-database.test.ts',
       'apps/console/api/scripts/auth-audit-database.test.ts',
       'apps/console/api/scripts/audit-coverage-database.test.ts',
@@ -2325,7 +2331,10 @@ export const lanes: readonly Lane[] = [
     command: ['pnpm', '--filter', '@stacktape/console-api-app', 'test:db', '--alerts'],
     level: 'api-db',
     tier: 'change',
-    tests: ['apps/console/api/scripts/alerts-database.test.ts'],
+    tests: [
+      'apps/console/api/scripts/alerts-database.test.ts',
+      'apps/console/api/scripts/remove-stored-alert-credentials-database.test.ts'
+    ],
     requires: ['console', 'docker', 'network'],
     release: 'every-candidate',
     proves:
@@ -3675,7 +3684,9 @@ export const lanes: readonly Lane[] = [
       'apps/docs/tests/cdn-redirects.test.ts',
       'apps/docs/tests/cli-command-examples.test.ts',
       'apps/docs/tests/config-conversion.test.ts',
+      'apps/docs/tests/config-examples.test.ts',
       'apps/docs/tests/mdx-components.test.ts',
+      'apps/docs/tests/rehype-lists.test.ts',
       'apps/docs/tests/routes.test.ts',
       'apps/docs/tests/twoslash-types.test.ts',
       'apps/docs/tests/v3-archive.test.ts',
@@ -3818,6 +3829,7 @@ export const lanes: readonly Lane[] = [
       'packages/ui-react/src/section-loader/SectionLoader.test.tsx',
       'packages/ui-react/src/select/Select.test.tsx',
       'packages/ui-react/src/selection-card/SelectionCard.test.tsx',
+      'packages/ui-react/src/steps/Steps.test.tsx',
       'packages/ui-react/src/switch/Switch.test.tsx',
       'packages/ui-react/src/tabs/Tabs.test.tsx',
       'packages/ui-react/src/text-field/TextField.test.tsx',
@@ -4949,7 +4961,8 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/init/template-preview/compile.spec.ts',
       'apps/cli/scripts/starter-projects/starters-mdx.spec.ts',
       'apps/cli/scripts/starter-projects/utils.spec.ts',
-      'apps/cli/scripts/qualification/run-starter-packaging.ts'
+      'apps/cli/scripts/qualification/run-starter-packaging.ts',
+      'apps/cli/starter-projects/angular-spa/src/app/home-page.spec.ts'
     ],
     lanes: [
       'tanstack-starter-materialization',
@@ -4962,7 +4975,8 @@ export const slices: readonly Slice[] = [
       'init-corpus-2',
       'init-corpus-3',
       'cli-test-real-aws-init-canary',
-      'cli-test-starter-projects'
+      'cli-test-starter-projects',
+      'starter-own-tests'
     ],
     contributors: ['S04', 'S05']
   },
@@ -5324,6 +5338,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/deployment-artifact-manager/kept-function-code.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/kept-image.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-transition.test.ts',
+      'apps/cli/src/domain/deployment-artifact-manager/carried-layer-chunks.test.ts',
       'apps/cli/src/domain/deployment-artifact-manager/shared-layer-compatibility.test.ts',
       'apps/cli/scripts/real-aws/container-fast-deploy-canary.ts',
       'apps/cli/scripts/real-aws/fargate-spot-canary.ts',
@@ -6241,7 +6256,9 @@ export const slices: readonly Slice[] = [
       'apps/docs/tests/cdn-redirects.test.ts',
       'apps/docs/tests/cli-command-examples.test.ts',
       'apps/docs/tests/config-conversion.test.ts',
+      'apps/docs/tests/config-examples.test.ts',
       'apps/docs/tests/mdx-components.test.ts',
+      'apps/docs/tests/rehype-lists.test.ts',
       'apps/docs/tests/routes.test.ts',
       'apps/docs/tests/twoslash-types.test.ts',
       'apps/docs/tests/v3-archive.test.ts'
@@ -6282,6 +6299,7 @@ export const slices: readonly Slice[] = [
       'packages/ui-react/src/section-loader/SectionLoader.test.tsx',
       'packages/ui-react/src/select/Select.test.tsx',
       'packages/ui-react/src/selection-card/SelectionCard.test.tsx',
+      'packages/ui-react/src/steps/Steps.test.tsx',
       'packages/ui-react/src/switch/Switch.test.tsx',
       'packages/ui-react/src/tabs/Tabs.test.tsx',
       'packages/ui-react/src/text-field/TextField.test.tsx'
@@ -6410,6 +6428,8 @@ export const slices: readonly Slice[] = [
       'apps/console/api/scripts/error-contract-database.test.ts',
       'apps/console/api/scripts/v3-cli-database.test.ts',
       'apps/console/api/scripts/old-cli-sleep-database.test.ts',
+      'apps/console/api/scripts/stage-deletion-database.test.ts',
+      'apps/console/api/scripts/hash-legacy-api-keys-database.test.ts',
       'apps/console/api/scripts/sign-up-database.test.ts',
       'apps/console/api/src/lambdas/sign-up-user-name.test.ts',
       'apps/console/api/src/services/api-key-security.test.ts',
@@ -7225,6 +7245,7 @@ export const slices: readonly Slice[] = [
     ],
     tests: [
       'apps/console/api/scripts/alerts-database.test.ts',
+      'apps/console/api/scripts/remove-stored-alert-credentials-database.test.ts',
       'apps/console/ui/e2e/isolated-alerting.test.ts',
       'apps/console/ui/e2e/isolated-monitoring-pages.test.ts',
       'apps/console/ui/e2e/isolated-traces.test.ts',
@@ -7538,6 +7559,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/utils/telemetry.spec.ts',
       'apps/cli/src/utils/telemetry-allowlist.spec.ts',
       'apps/console/api/src/integrations/posthog.test.ts',
+      'apps/console/api/src/auth/password-rules.test.ts',
       'apps/console/api/src/auth/sign-up-completion.test.ts',
       'apps/console/ui/src/services/analytics-privacy.test.ts',
       'packages/analytics/src/marketing.test.ts',
@@ -8192,7 +8214,8 @@ export const toolingTests: readonly string[] = [
   'scripts/workspace/test-plan.ts',
   'scripts/workspace/test-registry.test.ts',
   'scripts/workspace/verify-console-pointer.test.ts',
-  'scripts/workspace/session-freshness.test.ts'
+  'scripts/workspace/session-freshness.test.ts',
+  'scripts/workspace/sync-main.test.ts'
 ];
 
 // Add the kit agent's implemented lane here and attach it to these slices. Placeholders are not runnable lanes.

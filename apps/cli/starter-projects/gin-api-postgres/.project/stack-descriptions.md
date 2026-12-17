@@ -41,7 +41,7 @@ resources:
 The application data is stored in a Postgres database. The database is configured as follows:
 
 - **Database credentials**. In this example, we input them directly. In production, you should use
-  [secrets](https://docs.stacktape.com/resources/secrets/) to store them securely.
+  [secrets](https://docs.stacktape.com/configuration/secrets/) to store them securely.
 
 - **Engine type**. We are using `postgres` engine. It uses a single-node database server - the simplest and cheapest
   option.
@@ -54,10 +54,10 @@ By default, the version used for the database is the latest AWS-supported stable
 version upgrades are done automatically.
 
 You can also configure many other aspects of your database, such as
-[storage](https://docs.stacktape.com/resources/relational-databases/#storage),
-[logging](https://docs.stacktape.com/resources/relational-databases/#logging),
-[read replicas](https://docs.stacktape.com/resources/relational-databases/#read-replicas), or
-[failover instances](https://docs.stacktape.com/resources/relational-databases/#multi-az-mode).
+[storage](https://docs.stacktape.com/resources/databases/relational-database/#storage),
+[logging](https://docs.stacktape.com/resources/databases/relational-database/#logging),
+[read replicas](https://docs.stacktape.com/resources/databases/relational-database/#read-replicas), or
+[failover instances](https://docs.stacktape.com/resources/databases/relational-database/#multi-az-mode).
 
 ```yml
 mainDatabase:

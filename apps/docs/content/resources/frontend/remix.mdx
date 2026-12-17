@@ -1,34 +1,30 @@
 ---
 title: 'Remix'
-order: 45
+order: 307
 seoTitle: 'Deploy Remix on AWS | Stacktape Docs'
-seoDescription: 'Deploy Remix apps on AWS with Stacktape: SSR on Lambda, S3 static assets, CloudFront CDN, custom domains, WAF protection, and Vite-based builds. Full config reference.'
+seoDescription: 'Deploy Remix SSR apps on AWS with Stacktape: streaming Lambda SSR, S3 static assets, CloudFront CDN, custom domains, and WAF protection.'
 ---
 
 # Remix
 
-A Stacktape Remix resource deploys a Remix app with SSR on AWS Lambda, static assets on S3, and a CloudFront CDN. Use it when you want server-rendered Remix on AWS while keeping Stacktape responsible for the supporting infrastructure — Vite-based builds, custom domains, CDN cache control, and optional WAF protection.
+`remix-web` deploys a Remix app with streaming SSR on AWS Lambda, static assets on S3, and a CloudFront CDN.
+
+<SsrWebPicture framework="remix" />
 
 ## When to use
 
-Use the Remix resource for standard Remix apps that rely on Remix loaders, actions, and routing. The resource is designed around the Remix build output: point `appDirectory` at the directory containing `vite.config.ts` (or `remix.config.js`), and Stacktape wires the SSR function, static asset bucket, CDN, and supporting resources.
-
-Common use cases:
-
-- **Server-rendered product apps** — dashboards, e-commerce, portals, and content sites that use Remix loaders and actions for data fetching and mutations
-- **Remix monorepos** — set `appDirectory` to the workspace containing `vite.config.ts`, rather than the repository root
-- **Global apps** — the CDN serves static assets from edge locations and routes SSR requests to the regional Lambda function
+- **Server-rendered Remix apps**: loaders, actions, and SSR routes on AWS Lambda.
+- **Monorepos**: point `appDirectory` at the workspace containing `vite.config.ts` (or `remix.config.js`).
 
 ## When NOT to use
 
-- **Pure static websites** — use [static hosting](/resources/frontend/static-hosting) when your app can be exported as static files and does not need SSR, loaders, or actions.
-- **Containerized custom servers** — use a [web-service](/resources/compute/web-service) when you want to run a custom Node server or another HTTP process in a container.
-- **General backend APIs** — use a [Lambda function](/resources/compute/lambda-function) or [web-service](/resources/compute/web-service) for standalone APIs that are not part of a Remix app.
-- **Apps that need direct control over the SSR server process** — the Remix resource is documented as Lambda-based SSR behind CloudFront. Use a [web-service](/resources/compute/web-service) with a container if you need to run and control a custom server process directly.
+- **Static-only sites**: use [static hosting](/resources/frontend/static-hosting).
+- **Custom long-lived Node/Express servers**: use a [web service](/resources/compute/web-service).
+- **Standalone backend APIs**: use a [Lambda function](/resources/compute/lambda-function) or [web service](/resources/compute/web-service).
 
 ## Basic example
 
-The smallest useful Remix config points Stacktape at the app directory containing `vite.config.ts` (or `remix.config.js`). In a single-app repository that is often the repository root (`"."`); in a monorepo it is usually the package or workspace directory for the Remix app.
+`appDirectory` defaults to `.` and should point to the directory containing `vite.config.ts` (or `remix.config.js`):
 
 <CodeBlock
   intellisense
@@ -45,7 +41,9 @@ export default defineConfig(() => {
   });
 
   return {
-    resources: { web }
+    resources: {
+      web
+    }
   };
 });
 // [!code focus-end]`
@@ -53,13 +51,9 @@ export default defineConfig(() => {
   ]}
 />
 
-`appDirectory` identifies the directory containing `vite.config.ts` (or `remix.config.js`). The default is `"."` (the repository root). Stacktape uses that directory for the Remix build and then deploys SSR on Lambda, static assets on S3, and a CloudFront CDN for the app.
-
 ## Build and dev
 
-Point `appDirectory` at the Remix workspace, and use `buildCommand` to override the default `remix vite:build` command when your repository needs a custom script — for example, a workspace-aware command such as `pnpm --filter web build` or a prebuild step.
-
-Leave `buildCommand` unset when a standard Remix Vite build works from `appDirectory`. Fewer custom commands make CI and local behavior easier to reason about.
+Stacktape runs `remix vite:build` (`@remix-run/dev vite:build`) on deploy and `remix vite:dev` during [`stacktape dev`](/local-development/dev-mode-overview). Override with `buildCommand` or `dev.command` (`dev.command` runs in `appDirectory` and doesn't affect deployed builds):
 
 <CodeBlock
   intellisense
@@ -77,17 +71,19 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
 />
 
-`dev` configures the dev server used by [`stacktape dev`](/local-development/dev-mode-overview); it does not affect the deployed build. The default dev command is `remix vite:dev`. See the API reference for the `dev` property schema.
-
 ## Server Lambda
 
-Remix SSR runs on an AWS Lambda function behind CloudFront. `serverLambda` customizes that function's memory, timeout, VPC access, and logging.
+Defaults for `serverLambda`: `1024` MB memory (`128`–`10240` MB; `1769` MB = 1 vCPU), `30` s timeout (max `30` s), `nodejs24.x` runtime, and `180`-day CloudWatch log retention.
 
 <CodeBlock
   intellisense
@@ -108,35 +104,32 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
 />
 
-`memory` sets the SSR function's memory allocation; on Lambda, CPU scales proportionally with memory, so higher values also give the function more CPU. Increase it when SSR is CPU-bound or the app initializes large dependencies. `timeout` caps how long a single SSR request can run before the function is terminated — lower values fail fast on slow renders.
-
-The values above are example Lambda settings, not Remix-specific defaults; see [Lambda functions](/resources/compute/lambda-function) for the full memory, timeout, CPU, and VPC reference.
-
-`connectTo` automatically opens network access for VPC-protected resources such as databases and Redis. `serverLambda` also exposes VPC settings for cases where the SSR Lambda needs explicit VPC customization beyond what `connectTo` provides. The SSR function inherits memory, timeout, VPC, and logging behavior from [Lambda functions](/resources/compute/lambda-function).
+When connecting to [Redis](/resources/databases/redis) or databases in `vpc` / `scoping-workloads-in-vpc` mode, you must also set `serverLambda.joinDefaultVpc: true`, or validation fails. Joining the VPC removes direct internet access, so enable `stackConfig.nat` if loaders or actions call external APIs (see [VPC and networking](/configuration/connecting-resources#vpc-and-networking)).
 
 ## Static files and CDN
 
-Stacktape uploads static assets to S3 and serves the entire Remix app through CloudFront. Most apps work well without customizing static file or CDN settings.
+By default, `assets/**` gets `Cache-Control: public,max-age=31536000,immutable`, other static files get `public,max-age=0,s-maxage=31536000,must-revalidate`, and SSR routes use `defaultTTL: 0`. Stacktape invalidates CloudFront after every deploy unless `cdn.disableInvalidationAfterDeploy: true`.
 
-Use `fileOptions` when specific files need explicit HTTP headers such as `Cache-Control` that differ from defaults. Use `cdn` when you need to tune CDN caching for SSR routes or specific path patterns. See the API reference at the bottom of this page for the full `fileOptions` and `cdn` property schemas.
+To clear cached files manually, open **Projects → `<project>` → `<stage>` → `<resource>` → CDN** in the Console and click **Clear cache** (**Everything** or **Some paths**).
 
-Skip CDN customization for early-stage apps; revisit when traffic and caching requirements become clearer.
+Use `fileOptions` for extra headers on static files (Stacktape applies its `Cache-Control` rules last) and `cdn` for SSR caching or security headers.
 
 ## Domains and firewall
 
-A Stacktape Remix resource can attach custom domains to the app's CDN and associate a Web Application Firewall with that CDN. `customDomains` configures DNS records and TLS certificates, while `useFirewall` references a `web-app-firewall` resource whose `scope` must be `cdn`.
+`customDomains` attaches hostnames to CloudFront (omit `https://`), and `useFirewall` attaches a [web application firewall](/resources/security/web-application-firewall) with `scope: 'cdn'`. CloudFront requires an issued ACM certificate in `us-east-1`.
 
-Use `customDomains` for production and shared staging apps where users need a stable branded URL. A Route 53 hosted zone for the domain must exist in your AWS account, and your domain registrar's nameservers must point to that hosted zone. Stacktape creates the DNS record by default and uses the `us-east-1` certificate that `stacktape domain add` requested. Each `customDomains` entry requires `domainName` (the domain without protocol); optionally set `customCertificateArn` to use an existing ACM certificate instead of the auto-provisioned one, or `disableDnsRecordCreation` to skip DNS record creation when you manage DNS outside Route 53 (e.g. through Cloudflare).
-
-Set the domain up once before the first deploy that uses it: run `stacktape domain add --region <your region>` and enter the app's full hostname, such as `www.example.com`, unless an issued certificate already covers it. Point your registrar at the Route 53 hosted zone the command creates for the root domain, and run the command again until the certificates are issued. The CDN needs a certificate in `us-east-1`, which the command requests too. Without an issued certificate, the deploy stops with an error.
-
-To keep DNS at another provider, request an ACM certificate in `us-east-1` yourself, set `customCertificateArn` and `disableDnsRecordCreation: true`, and point a CNAME at the CloudFront domain. [Custom domains](/resources/networking/custom-domains) covers both paths.
+1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
+2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
 <CodeBlock
   intellisense
@@ -155,21 +148,32 @@ export default defineConfig(() => {
     appDirectory: './apps/web',
     // [!code focus-start]
     customDomains: [{ domainName: 'www.example.com' }],
-    useFirewall: 'firewall'
+    useFirewall: firewall
     // [!code focus-end]
   });
 
-  return { resources: { firewall, web } };
+  return {
+    resources: {
+      firewall,
+      web
+    }
+  };
 });`
     }
   ]}
 />
 
-Enable `useFirewall` when the public Remix app needs CDN-level WAF protection — for example, rate limiting, geo-blocking, or bot mitigation. Skip it for internal prototypes or early development stages where WAF rules would add configuration work before there is a clear threat model. This property protects the Remix CDN distribution specifically and requires a [web application firewall](/resources/security/web-application-firewall) resource with `scope: 'cdn'`.
+## Request routing and security
+
+- **Static files**: prerendered pages, `public/`, and `assets/` files serve from S3 via CloudFront (`/about` resolves to `about/index.html` or `about.html`) without invoking Lambda. Where a server route shares a directory with static files, CloudFront checks S3 first and falls back to Lambda. Non-`GET`/`HEAD` requests always hit Lambda, and on paths with custom cache policies only files come from S3.
+- **Response streaming**: Lambda streams HTML as it renders, supporting responses larger than Lambda's 6 MB buffered limit.
+- **Origin lock**: CloudFront sends a per-stack secret header that Lambda checks; direct hits to the function URL return `403`.
+- **Security headers and TLS**: set `cdn.securityHeaders: true` for the AWS managed `SecurityHeadersPolicy` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) or `cdn.responseHeadersPolicyId` for a custom policy. Custom domains enforce TLS 1.2+ (`TLSv1.2_2021`).
+- **Runtime and concurrency**: configure `serverLambda.runtime` (default `nodejs24.x`) and `serverLambda.reservedConcurrency`.
 
 ## Connecting resources
 
-`connectTo` is inherited from `ResourceAccessProps` and grants IAM permissions, opens network access where applicable (databases, Redis), and injects documented connection variables as environment variables named `STP_[RESOURCE_NAME]_[PARAM]` for supported resource types. See [connecting resources](/configuration/connecting-resources) for the full list of supported resources and injected variables. Use `iamRoleStatements` only for AWS permissions that are not covered by the resource connection model.
+Add Stacktape resources to `connectTo` to grant IAM permissions, open security groups where needed, and inject `STP_<RESOURCE_NAME>_<PARAM>` environment variables into the SSR function. Use `iamRoleStatements` for AWS permissions outside `connectTo`. See [connecting resources](/configuration/connecting-resources).
 
 <CodeBlock
   intellisense
@@ -188,23 +192,26 @@ export default defineConfig(() => {
   const web = new RemixWeb({
     appDirectory: './apps/web',
     // [!code focus-start]
-    connectTo: ['mainDatabase']
+    connectTo: [mainDatabase]
     // [!code focus-end]
   });
 
-  return { resources: { mainDatabase, web } };
+  return {
+    resources: {
+      mainDatabase,
+      web
+    }
+  };
 });`
     }
   ]}
 />
 
-The database engine and instance shape are configured on the [relational database](/resources/databases/relational-database) resource; see that page for supported engines and instance classes.
-
-With the resource name `mainDatabase`, the Remix SSR function receives environment variables such as `STP_MAIN_DATABASE_CONNECTION_STRING`, `STP_MAIN_DATABASE_HOST`, and `STP_MAIN_DATABASE_PORT`. `connectTo` automatically opens network access for databases and Redis; `serverLambda` exposes VPC settings for cases where the SSR Lambda needs additional VPC customization. For the full connection model and injected variables by resource type, see [connecting resources](/configuration/connecting-resources).
+Here, the SSR function receives `STP_MAIN_DATABASE_CONNECTION_STRING` and the other [database parameters](/resources/databases/relational-database#connecting-from-workloads). If you lock the database to `vpc` or `scoping-workloads-in-vpc` (or connect to [Redis](/resources/databases/redis)), also set `serverLambda.joinDefaultVpc: true`.
 
 ## Environment variables
 
-`environment` configures environment variables for the SSR Lambda function. Values needed by browser-side Remix code usually need to be handled by your application build process rather than by SSR Lambda runtime variables. Use `environment` for application configuration, feature flags, public service URLs needed by server code, and values produced by directives such as `$ResourceParam()` or `$Secret()`.
+`environment` sets runtime variables on the SSR Lambda (browser values must be handled by your build). Create secrets in **Configuration → Secrets → New secret** or via [`stacktape secret set`](/cli/secret-set) and reference with [`$Secret()`](/configuration/secrets):
 
 <CodeBlock
   intellisense
@@ -212,27 +219,29 @@ With the resource name `mainDatabase`, the Remix SSR function receives environme
     {
       label: 'TypeScript',
       lang: 'typescript',
-      code: `import { defineConfig, RemixWeb } from 'stacktape';
+      code: `import { defineConfig, RemixWeb, $Secret } from 'stacktape';
 
 export default defineConfig(() => {
   const web = new RemixWeb({
     appDirectory: './apps/web',
     // [!code focus-start]
-    environment: { APP_ENV: 'production', API_KEY: "$Secret('my-api-key')" }
+    environment: { APP_ENV: 'production', API_KEY: $Secret('my-api-key') }
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
 />
 
-Prefer `connectTo` for Stacktape-managed resources because it grants supported IAM permissions, opens resource-side network access for databases and Redis, and injects documented connection variables. Use explicit `environment` entries for values that are not resource connections. For sensitive values, reference secrets through the [secrets](/configuration/secrets) and [directives](/configuration/directives) flow instead of hard-coding credentials in config.
-
 ## Logging
 
-Use `serverLambda` to customize SSR Lambda logging behavior, including log retention. View logs using [`stacktape logs`](/cli/logs) or the [Stacktape Console](/stacktape-console/console-overview).
+View SSR logs in the Console on the resource's **Logs** tab (or **Observability → Logs**), or run [`stacktape logs`](/cli/logs). Configure CloudWatch retention (default `180` days) or [log forwarding](/observability/log-forwarding) under `serverLambda.logging`:
 
 <CodeBlock
   intellisense
@@ -254,55 +263,29 @@ export default defineConfig(() => {
     // [!code focus-end]
   });
 
-  return { resources: { web } };
+  return {
+    resources: {
+      web
+    }
+  };
 });`
     }
   ]}
 />
 
-`retentionDays` controls how many days CloudWatch keeps the SSR function's logs. Reducing it lowers storage costs on high-traffic apps. Leave the defaults in place for most deployed Remix apps. See [log forwarding](/observability/log-forwarding) for forwarding setup and [observability overview](/observability/overview) for the broader monitoring surface.
-
 ## FAQ
-
-### Where should `appDirectory` point?
-
-`appDirectory` should point to the directory containing `vite.config.ts` (or `remix.config.js`). The default is `"."` (repository root). In a monorepo, point it at the Remix workspace directory rather than the root. The basic example on this page uses `./apps/web` to make that monorepo shape explicit.
-
-### Can I use a custom domain with Remix?
-
-Yes. Configure `customDomains` on the Remix resource, and make sure a Route 53 hosted zone for the domain exists in your AWS account with your registrar's nameservers pointing to it. Run `stacktape domain add` first and wait for the certificates to be issued. Stacktape creates the DNS record by default and uses the `us-east-1` certificate that `stacktape domain add` requested. Provide `customCertificateArn` to use your own certificate; set `disableDnsRecordCreation` only when you manage DNS records yourself. See [custom domains](/resources/networking/custom-domains) for the broader domain model.
-
-### Can I protect a Remix app with AWS WAF?
-
-Yes. Set `useFirewall` to the name of a [web application firewall](/resources/security/web-application-firewall) resource whose `scope` is `cdn`. This attaches WAF rules to the CloudFront distribution serving your Remix app. It is separate from load-balancer firewall attachment paths used by compute resources.
 
 ### Does the Remix resource expose edge Lambda or response streaming options?
 
-The Remix resource is Lambda-based SSR behind CloudFront. Responses always stream, so there is no streaming setting, and there is no edge Lambda option. If you need direct control over a custom server process, use a [web-service](/resources/compute/web-service) with a container.
+Responses always stream from the regional SSR Lambda (no toggle needed), and there is no Lambda@Edge option. If you need a custom long-lived server process, use a [web service](/resources/compute/web-service).
 
 ### How much does hosting Remix on Lambda and CloudFront cost?
 
-AWS bills the underlying services separately: Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront data transfer and requests for CDN traffic. Lambda has a generous free tier (1 million requests and 400,000 GB-seconds per month). CloudFront pricing is based on data transfer and requests, with free-tier allowances that may apply depending on the AWS account. Use [cost dashboards](/managing-costs/dashboards) after deployment to inspect real spend by stack.
+AWS bills Lambda invocations and duration for SSR, S3 storage and requests for static assets, and CloudFront requests and data transfer. Track spend under **Costs → AWS spend** (see [cost dashboards](/managing-costs/dashboards)).
 
 ### When should I use static hosting instead of the Remix resource?
 
-Use [static hosting](/resources/frontend/static-hosting) when the site can be built into static files and does not need SSR, loaders, actions, or server-side data fetching. Static hosting has no Lambda cost and fewer moving parts. Use the Remix resource when runtime Remix behavior — loaders, actions, server rendering — is part of the product.
-
-## Request routing and security
-
-- **Static files** — prerendered pages, `public/` files and the hashed files in `assets/` are uploaded to S3 and
-  cached by CloudFront; a request for `/about` is served from `about/index.html` or `about.html`, as the page was built. The Lambda function is not invoked for
-  them. When a server route shares a directory with static files, CloudFront asks S3 first and falls back to the
-  function. Every request other than `GET` or `HEAD` goes to the function. On paths that use your own cache policy, only files come from S3 and pages are rendered by the function.
-- **Responses stream** — the function streams HTML as it renders, so a response can exceed Lambda's 6 MB limit.
-- **The function only answers the CDN** — CloudFront sends a secret header that the function checks, so requests sent
-  straight to the function URL get `403`. The secret is generated per stack at the first deployment; nothing needs to
-  be configured.
-- **Security headers** — set `cdn.securityHeaders: true` to add the AWS managed `SecurityHeadersPolicy` (HSTS,
-  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) to every response, or `cdn.responseHeadersPolicyId`
-  to attach your own CloudFront response headers policy. On custom domains the CDN accepts TLS 1.2 or newer (`TLSv1.2_2021`).
-- **Runtime and concurrency** — `serverLambda.runtime` selects the Node.js version (default `nodejs24.x`), and
-  `serverLambda.reservedConcurrency` caps how many requests the function handles at once.
+Use [static hosting](/resources/frontend/static-hosting) when your site exports static files and doesn't need SSR, loaders, or actions.
 
 ## API Reference
 

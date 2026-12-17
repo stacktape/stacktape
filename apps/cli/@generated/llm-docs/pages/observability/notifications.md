@@ -1,111 +1,79 @@
 # Notification Rules
 
-Notification rules decide which Stacktape events an [alert channel](/observability/alert-channels) receives, such as a failed deployment, an opened incident or a changed secret. Each rule belongs to one channel, lists one or more event types and can be limited to specific projects and stages. Rules are managed on the channel's page in the Console.
+Notification rules decide which Stacktape events an [alert channel](/observability/alert-channels) receives: deployments, incidents, secret changes, security findings, and weekly cost reports. Each rule belongs to one channel and can be scoped to specific stage types, projects, and stages.
 
-
-> **Info:** Notifications cover **events recorded by Stacktape**: deployments, deletions, rollbacks, Git deployments, script runs, secret and SSM parameter changes, incidents and new security findings. For **metric-based alerts** on running resources (CPU, error rates, latency), use [alarms](/observability/alarms). A firing alarm opens an [incident](/observability/incidents), and a notification rule that watches incident events sends it to your channel.
-
-
-## When to use notifications
-
-Notification rules are most useful when your team needs to know about deployment activity or incidents without watching the CLI or Console. Common scenarios:
-
-- **Production deploy alerts.** Notify a Slack channel when a production deploy fails, so the on-call engineer sees it immediately.
-- **Automated deploy visibility.** When deployments happen automatically (for example through [GitOps](/ci-cd-and-gitops/gitops-with-console)), notification rules surface failures of preview and Git push deploys.
-- **Incident paging.** Send incident opened, escalated and resolved events to the channel your on-call team watches.
-- **Multi-team coordination.** Scope rules per project so each team receives only its own deployment events.
-
-## When NOT to use notifications
-
-If you only deploy occasionally and watch the CLI output yourself, you may not need notification rules. They become important once deployments happen automatically or across many projects and stages.
-
-Notifications are also not the tool for runtime health monitoring. To alert when error rates spike, CPU saturates or latency crosses a threshold, use [alarms](/observability/alarms), which watch CloudWatch metrics on running resources.
-
-## Event types
-
-Each rule lists the events it watches. The **New notification rule** dialog groups them as follows:
-
-| Group | Events |
-|---|---|
-| **Deployment** | Deploy started, Deploy succeeded, Deploy failed, Deploy rolled back |
-| **Deletion** | Delete started, Delete succeeded, Delete failed |
-| **Rollback** | Rollback succeeded, Rollback failed |
-| **Git deployments** | Preview deploy succeeded, Preview deploy failed, Git push deploy succeeded, Git push deploy failed |
-| **Scripts** | Script run succeeded, Script run failed |
-| **Secrets** | Secret created, Secret updated, Secret deleted |
-| **SSM parameters** | Parameter created, Parameter updated, Parameter deleted |
-| **Incidents** | Incident opened, Incident escalated, Incident resolved |
-| **Security** | New critical or high security findings |
-
-A new rule starts with the failure events, the incident events and new security findings selected. A single rule can watch several event types, so related alerts can go to one channel through one rule.
-
-[Error tracking](/observability/error-tracking) sends notifications only through [incidents](/observability/incidents) on production stages.
+For metric-based alerts on running resources (CPU, error rate, latency), use [alarms](/observability/alarms) instead. Firing alarms can open or join an [incident](/observability/incidents), which then notifies any channel watching incident events. Alarm notifications are suppressed while a [stage sleeps](/managing-costs/sleeping-stages#alarms-and-uptime-checks).
 
 ## Managing notification rules
 
-Open **Channels** in the Alerting group of the Stacktape Console and click a channel. Its page lists what the channel receives, one rule per row:
+Open **Alerting -> Channels** in the Stacktape Console and click a channel. Its **What it receives** table lists one rule per row:
 
 | Column | Description |
 |---|---|
-| **Events** | The events the rule sends, grouped by subject, for example "Incidents: opened, resolved" |
-| **From** | The projects and stages the rule covers, for example "All projects · production stages" |
-| **Added** | When the rule was created |
+| **Events** | Events sent by the rule, grouped by subject (for example, `Incidents: opened, resolved`) |
+| **From** | Projects and stages covered (for example, `All projects · production stages` or `Whole organization`) |
 
-The Channels list summarises the same thing per channel in its **Receives** column.
+The **Channels** list summarizes every channel's rules in its **Receives** column.
 
-To add a rule, click **New rule** on the channel's page, choose the event types and, optionally, projects and stages, then click **Add rule**. To delete a rule, use **Delete** in its row menu; the channel stays. Adding and deleting rules needs the `org:manage-notifications` permission (organization owners and admins); every member can see them.
+- **Add a rule:** Click **New rule**, pick **Events**, optionally narrow **Stage type**, **Projects**, and **Stages**, then click **Add rule**. On a channel with no rules yet, the dialog preselects failure events, incident events, and new security findings.
+- **Delete a rule:** Choose **Delete** in the row's action menu and confirm **Delete rule**. The channel itself stays intact.
+- **Permissions:** Any member can view rules; adding or deleting rules requires Owner or Admin (`org:manage-notifications`).
 
-A new Slack (Stacktape app) channel starts with default rules: incidents and failed deployments from every stage, successful deployments from production stages, and new security findings.
+A new channel starts with default rules covering incidents and failed deployments from all stages, successful deployments from production stages, and new security findings.
+
+## Event types
+
+The **New rule** dialog groups events as follows:
+
+| Group | Events |
+|---|---|
+| **Incidents** | Incident opened, Incident escalated, Incident resolved |
+| **Security** | New critical or high security findings |
+| **Costs** | Weekly report of new ways to save |
+| **Deployment** | Deploy started, Deploy succeeded, Deploy failed, Deploy rolled back |
+| **Git deployments** | Preview deploy succeeded, Preview deploy failed, Git push deploy succeeded, Git push deploy failed |
+| **Rollback** | Rollback succeeded, Rollback failed |
+| **Deletion** | Delete started, Delete succeeded, Delete failed |
+| **Scripts** | Script run succeeded, Script run failed |
+| **Secrets** | Secret created, Secret updated, Secret deleted |
+| **SSM parameters** | Parameter created, Parameter updated, Parameter deleted |
+
+[Error tracking](/observability/error-tracking) notifies only through [incidents](/observability/incidents) on production stages.
 
 ## Scoping notifications
 
-Rules can be scoped to specific projects and stages. When a scope is left at its default, the page shows "All projects" or "All stages".
+When adding a rule, narrow what it covers with three optional filters (left blank, they match everything):
 
-- **Project scoping** restricts the rule to specific projects. Only events from those projects send an alert.
-- **Stage scoping** restricts the rule to specific stages, for example only `production`. This keeps dev and staging deploys from generating noise.
+- **Stage type:** `All stages`, `Production`, or `Non-production`.
+- **Projects:** Specific project names (default: `All projects`).
+- **Stages:** Specific stage names such as `production` (default: `All stages`).
 
-Project and stage scoping can be combined. Secret and SSM parameter events belong to the whole organization, so a rule that watches only those events has no project or stage scope.
+Organization-wide events (secrets and SSM parameters) apply to the whole organization and have no project or stage scope. If a single submission mixes stage-scoped and organization-wide events, Stacktape saves them as two rules automatically.
 
+Create separate rules on different channels when urgency differs. For example, route production deploy failures and incidents to an on-call Slack channel, and send all deploy events to a low-noise channel or webhook.
 
-> **Tip:** Create separate rules for different severity levels. For example, route failure events to a high-urgency Slack channel and success events to a low-noise webhook.
+## Checking delivery
 
-
-## Checking what was sent
-
-[Sent alerts](/observability/alert-history) in the Alerting group lists every alert Stacktape sent to your channels, with the delivery outcome per channel. Each channel's page also shows its recent alerts. If an alert was not delivered, the delivery details name the error and link to the channel, where **Send test** checks it after you fix its settings. The old `/notifications` address opens Channels.
+Open **Alerting -> Sent alerts** (see [Alert history](/observability/alert-history)) to inspect every sent alert and its delivery status per channel. Each channel's page also lists its **Recent alerts** and provides **Send test** to verify fixes after editing a channel.
 
 ## Notifications vs. alarms vs. budgets
 
-Notifications, alarms and budgets serve different purposes. Notification rules and budgets send to Console [alert channels](/observability/alert-channels); an alarm sends to the `notificationChannels` listed on it in the configuration and opens an incident when it fires.
-
-| Feature | Watches for | Defined in |
+| Feature | Watches for | Configured in |
 |---|---|---|
-| **Notification rules** | Stacktape events (for example a failed deployment or an opened incident) | Console, on each channel's page |
-| **[Alarms](/observability/alarms)** | CloudWatch metric thresholds (error rates, CPU, latency, queue depth) | Stacktape configuration, `alarms` list on a resource; created on deploy |
-| **[Budgets](/managing-costs/budgets)** | AWS spending thresholds | Console, Budgets page |
-
-Use notifications for operational awareness ("did the deploy finish?"), alarms for runtime health ("is the API throwing errors?") and budgets for cost control ("are we overspending?").
-
-Stacktape creates the AWS budget when a budget is saved. Alarms are created when the stack that defines them is deployed.
+| **Notification rules** | Stacktape events (deploys, incidents, secrets, security, cost reports) | Console, on each channel's page (**Alerting -> Channels**) |
+| **[Alarms](/observability/alarms)** | CloudWatch metric thresholds (errors, CPU, latency, queue depth) | `alarms` in Stacktape config; created on deploy |
+| **[Budgets](/managing-costs/budgets)** | AWS spending thresholds | Console, **Budgets** page |
 
 ## FAQ
 
 ### Can I route different events to different channels?
 
-Yes. Each channel has its own rules, so give each channel the events and scope it should receive. For example, send all deployment events to a low-noise webhook with one rule, and route only `production` deploy failures to a high-urgency Slack channel with another.
+Yes. Each channel owns its own rules, so you can route production deploy failures and incidents to an on-call Slack channel while sending all deploys to a separate channel or webhook.
 
 ### Why didn't my notification get delivered?
 
-Open [Sent alerts](/observability/alert-history), which lists every alert that was sent with its delivery status per channel. If a delivery failed, the cause is usually the destination [alert channel](/observability/alert-channels): an expired webhook URL or a misconfigured Slack integration.
+Open **Alerting -> Sent alerts** ([Alert history](/observability/alert-history)) to see the exact delivery error per channel. Failures are usually caused by an expired webhook URL or disconnected Slack integration; fix the channel settings and click **Send test** to confirm.
 
-### What is the difference between notifications and alarms?
+### Can one alert channel receive notifications, alarms, and budgets?
 
-Notifications watch for events that Stacktape records, such as a deployment failing or an incident opening. [Alarms](/observability/alarms) watch CloudWatch metrics on running resources, such as CPU usage, error rates, latency or queue depth.
-
-### Do I need a separate alert channel for notifications and budgets?
-
-No. The same [alert channel](/observability/alert-channels) can be used by notification rules and budgets. To get alarm alerts in that channel, add a rule that watches incident events: a firing alarm opens an incident.
-
-### Can I get notified only for production deploys?
-
-Yes. Set the rule's stages to the stage names it applies to, such as `production`. Combine it with project scoping when only some projects should send alerts.
+Yes. Attach the channel to budgets in the Console, add notification rules on its page, and reference it in alarm `notificationChannels` (or let firing alarms alert through an incident rule; avoid using both on the same channel or you will get duplicate alerts).

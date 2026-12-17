@@ -1,0 +1,232 @@
+---
+import Button from './kit/console/Button.astro';
+import { PAGE_TABS } from './kit/console/navigation';
+import ConsoleWindow from './kit/ConsoleWindow.astro';
+import Figure from './kit/Figure.astro';
+
+/*
+ * A bucket's Objects tab in the Console: the folder crumbs, the search, New folder and Upload, the files with their size
+ * and when they changed, and one file's actions open (Download, Copy 15-minute link, Delete).
+ *
+ * The words are the Console's (`ui/src/pages/ProjectsPage/StageDetails/` in the Console repository): the bucket's tabs
+ * (`Overview/resource-tabs.ts`, without CDN, which shows only with a CDN), and from `Objects/BucketObjectsView.tsx` the
+ * search placeholder inside a folder, the buttons, the columns Name, Size and Changed, folder names without their
+ * slash, sizes as `formatBytes` writes them, times as `formatRelativeTime` (`utils/dates.ts`) does, and the row's
+ * actions.
+ */
+---
+
+<Figure
+  label="The Objects tab of the bucket uploads in the Stacktape Console, in the folder avatars: a search over file names, New folder and Upload buttons, and the files with their size and when they changed. The actions of maria.png are open: Download, Copy 15-minute link and Delete."
+>
+  <ConsoleWindow crumbs={['acme-shop', 'production', 'uploads']} tabs={PAGE_TABS.bucket} tab="Objects">
+    <div class="objects__bar">
+      <p class="objects__crumbs"><span>uploads</span><span>avatars</span></p>
+      <p class="objects__search">Search file names in this folder</p>
+      <p class="objects__buttons">
+        <Button text="New folder" small />
+        <Button text="Upload" kind="primary" small />
+      </p>
+    </div>
+    <div class="objects__table">
+      <p class="objects__row objects__row--head"><span>Name</span><span>Size</span><span>Changed</span><span></span></p>
+      <p class="objects__row">
+        <span><i class="objects__icon objects__icon--folder" aria-hidden="true"></i>2025</span>
+        <span></span>
+        <span></span>
+        <b aria-hidden="true">⋯</b>
+      </p>
+      <p class="objects__row objects__row--open">
+        <span><i class="objects__icon" aria-hidden="true"></i>maria.png</span>
+        <span>182 KB</span>
+        <span>2h ago</span>
+        <b aria-hidden="true">⋯</b>
+      </p>
+      <p class="objects__row">
+        <span><i class="objects__icon" aria-hidden="true"></i>tomas.jpg</span>
+        <span>96 KB</span>
+        <span>3d ago</span>
+        <b aria-hidden="true">⋯</b>
+      </p>
+      <p class="objects__row">
+        <span><i class="objects__icon" aria-hidden="true"></i>jana.webp</span>
+        <span>1.4 MB</span>
+        <span>12d ago</span>
+        <b aria-hidden="true">⋯</b>
+      </p>
+      <ul class="objects__menu">
+        <li>Download</li>
+        <li>Copy 15-minute link</li>
+        <li class="objects__danger">Delete</li>
+      </ul>
+    </div>
+  </ConsoleWindow>
+</Figure>
+
+<style>
+.objects__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem;
+}
+
+.objects__crumbs {
+  display: flex;
+  gap: 0.375rem;
+  margin: 0 auto 0 0;
+  color: var(--ig-quiet);
+  font-size: 0.8125rem;
+}
+
+.objects__crumbs span + span::before {
+  margin-inline-end: 0.375rem;
+  content: '/';
+  color: var(--ig-faint);
+}
+
+.objects__crumbs span:last-child {
+  color: var(--ig-text);
+  font-weight: 600;
+}
+
+.objects__search {
+  flex: 1 1 9rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-inset);
+  color: var(--ig-faint);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.objects__buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.objects__table {
+  position: relative;
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.objects__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 4.5rem 1.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--ig-soft);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.objects__row + .objects__row {
+  border-block-start: 1px solid var(--ig-hair);
+}
+
+.objects__row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  color: var(--ig-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.objects__row > span:nth-child(2),
+.objects__row > span:nth-child(3) {
+  text-align: end;
+}
+
+.objects__row > b {
+  color: var(--ig-quiet);
+  text-align: center;
+}
+
+.objects__row--head {
+  color: var(--ig-faint);
+}
+
+.objects__row--head > span:first-child {
+  color: var(--ig-faint);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.objects__row--open {
+  background: rgb(255 255 255 / 4%);
+}
+
+.objects__row--open > b {
+  outline: 1px solid var(--ig-sheet-line);
+  color: var(--ig-text);
+}
+
+/* A file, and a folder with its tab. */
+.objects__icon {
+  flex: none;
+  inline-size: 0.625rem;
+  block-size: 0.8125rem;
+  border: 1px solid var(--ig-quiet);
+}
+
+.objects__icon--folder {
+  inline-size: 0.875rem;
+  block-size: 0.6875rem;
+  border-top-width: 3px;
+}
+
+/* The open row's menu, under its button, over the rows below it as the Console's menu is. */
+.objects__menu {
+  position: absolute;
+  inset-block-start: 6.25rem;
+  inset-inline-end: 0.75rem;
+  z-index: 1;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--ig-sheet-line);
+  background: var(--ig-sheet);
+  box-shadow: 0 12px 24px -8px rgb(0 0 0 / 70%);
+  list-style: none;
+}
+
+.objects__menu li {
+  margin: 0;
+  padding: 0.3125rem 0.625rem;
+  color: var(--ig-text);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.objects__menu li::before,
+.objects__menu li::marker {
+  content: none;
+}
+
+.objects__menu .objects__danger {
+  color: var(--ig-red);
+}
+
+@container ig (max-width: 34rem) {
+  .objects__search {
+    flex: 1 1 100%;
+    order: 3;
+  }
+
+  .objects__row {
+    grid-template-columns: minmax(0, 1fr) 4rem 1.5rem;
+  }
+
+  .objects__row > span:nth-child(3) {
+    display: none;
+  }
+}
+</style>

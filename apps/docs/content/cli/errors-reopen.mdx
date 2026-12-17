@@ -7,33 +7,23 @@ seoDescription: 'Reopen a resolved or ignored runtime issue in Stacktape, restor
 
 # error reopen
 
-The `error reopen` command sets a previously resolved or ignored issue back to OPEN status. It is most useful for ignored issues, which do not auto-reopen on new occurrences — manual reopening is required to restore them to active tracking. You can also reopen a resolved issue before waiting for the next automatic reopen on error recurrence, or when a teammate resolved an issue prematurely. Once reopened, the issue appears in [`error list`](/cli/errors-list) with OPEN status.
+Sets a `RESOLVED` or `IGNORED` runtime issue back to `OPEN`. Use it to restore an ignored issue (ignored issues never reopen automatically) or reopen a resolved issue early.
+
+You can also reopen an issue in the Console under **Observability → Error tracking** by opening it and clicking **Reopen**.
 
 ## Usage
 
-The `error reopen` command takes one required argument, the issue ID, to identify the issue to reopen. It requires a valid Stacktape API key (configured via [`stacktape login`](/cli/login)).
+Pass the issue ID as a positional argument or with `--issue-id` (find IDs with [`error list`](/cli/errors-list)):
 
 ```bash
 stacktape error reopen clx9r4w1m000008l8d3g7k2p5
 ```
 
-On success, the command calls the Stacktape API and prints `Issue <issueId> reopened.`
+On success, prints `Issue <issueId> reopened.`
 
 ## Examples
 
-Reopen an issue by its ID:
-
-```bash
-stacktape error reopen clx9r4w1m000008l8d3g7k2p5
-```
-
-Reopen using the short alias:
-
-```bash
-stacktape error reopen clx9r4w1m000008l8d3g7k2p5
-```
-
-Reopen in agent mode for programmatic consumption:
+Reopen in agent mode for scripted workflows:
 
 ```bash
 stacktape error reopen clx9r4w1m000008l8d3g7k2p5 --agent
@@ -41,14 +31,10 @@ stacktape error reopen clx9r4w1m000008l8d3g7k2p5 --agent
 
 ## Arguments reference
 
-The table below lists all accepted flags for `error reopen`.
-
 <CliCommandsApiReference command="errors:reopen" />
 
 ## Related commands
 
-The issue lifecycle commands — list, resolve, ignore, and reopen — let you triage runtime issues from the CLI.
-
-- [`error list`](/cli/errors-list) — List detected runtime issues with their error message, type, function name, project/stage, occurrence count, and status.
-- [`error resolve`](/cli/errors-resolve) — Mark an issue as resolved. It will reopen automatically if the same error occurs again.
-- [`error ignore`](/cli/errors-ignore) — Mark an issue as ignored. Ignored issues do not reopen on new occurrences.
+- [`error list`](/cli/errors-list): list detected runtime issues with their message, type, function name, project, stage, count, and status.
+- [`error resolve`](/cli/errors-resolve): mark an issue as resolved (reopens automatically if the error recurs).
+- [`error ignore`](/cli/errors-ignore): mark an issue as ignored so new occurrences do not reopen it.
