@@ -18,12 +18,14 @@ import type {
 } from '@aws-sdk/client-ecs';
 import {
   DeploymentRolloutState,
+  DeregisterTaskDefinitionCommand,
   DescribeContainerInstancesCommand,
   DescribeServicesCommand,
   DescribeTaskDefinitionCommand,
   DescribeTasksCommand,
   ExecuteCommandCommand,
   ListServiceDeploymentsCommand,
+  ListTaskDefinitionsCommand,
   ListTasksCommand,
   PutAccountSettingDefaultCommand,
   RegisterTaskDefinitionCommand,
@@ -304,6 +306,31 @@ export class AwsEcs {
     const lowerCasedProps = toRegisterTaskDefinitionInput(cloudformationEcsTaskDefinition);
     return (await this.#createClient().send(new RegisterTaskDefinitionCommand(lowerCasedProps)).catch(errorHandler))
       .taskDefinition;
+  };
+
+  /** The ACTIVE revisions of every family whose name starts with `familyPrefix`, as ARNs. */
+  listActiveTaskDefinitions = async ({ familyPrefix }: { familyPrefix: string }) => {
+    const arns: string[] = [];
+    let nextToken: string | undefined;
+    do {
+      const page = await this.#createClient().send(
+        new ListTaskDefinitionsCommand({ familyPrefix, status: 'ACTIVE', nextToken })
+      );
+      arns.push(...(page.taskDefinitionArns ?? []));
+      nextToken = page.nextToken;
+    } while (nextToken);
+    return arns;
+  };
+
+  getTaskDefinitionTags = async ({ taskDefinitionArn }: { taskDefinitionArn: string }) =>
+    (
+      await this.#createClient().send(
+        new DescribeTaskDefinitionCommand({ taskDefinition: taskDefinitionArn, include: ['TAGS'] })
+      )
+    ).tags ?? [];
+
+  deregisterTaskDefinition = async ({ taskDefinitionArn }: { taskDefinitionArn: string }) => {
+    await this.#createClient().send(new DeregisterTaskDefinitionCommand({ taskDefinition: taskDefinitionArn }));
   };
 
   startCodeDeployUpdate = async (parameters: CreateDeploymentCommandInput) => {
