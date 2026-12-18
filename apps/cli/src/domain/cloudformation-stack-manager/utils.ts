@@ -346,8 +346,12 @@ export const getHintsAfterStackFailureOperation = ({
       `Fix the error and run ${tuiManager.prettyCommand('deploy')} again to continue from here${stillRunning ? ' (it waits for CloudFormation to finish)' : ''}.`,
       isFirstDeploy
         ? `To remove everything this deploy created instead, run ${tuiManager.prettyCommand('delete')}.`
-        : `To return the whole stack to the last successful deploy instead, run ${tuiManager.prettyCommand('stack recover')}.`
-    ];
+        : // Where Stacktape's access is limited, the last successful deploy can be one from before the limits, and
+          // recovering to it would remove role boundaries, which the connection may not do. Deploying again adds them.
+          globalStateManager.permissionsBoundaryArn
+          ? undefined
+          : `To return the whole stack to the last successful deploy instead, run ${tuiManager.prettyCommand('stack recover')}.`
+    ].filter((hint): hint is string => Boolean(hint));
   }
   if (cfStackAction === 'delete') {
     return ['If some of the resources failed to delete, you can delete them manually in the AWS console.'];

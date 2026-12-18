@@ -582,8 +582,10 @@ class StackManager {
    * boundary, a failed deploy rolls back to it. Rolling back to a template without the boundary would fail, because the
    * connection may not remove a boundary. Undefined when no such step is needed.
    */
-  getTemplateBeforeBoundary = (): { template: CloudFormationTemplate; roles: string[] } | undefined => {
-    const boundary = configManager.permissionsBoundaryArn;
+  getTemplateBeforeBoundary = (
+    // A rollback loads no project config, so it passes the connection's boundary itself.
+    boundary: string | undefined = configManager.permissionsBoundaryArn
+  ): { template: CloudFormationTemplate; roles: string[] } | undefined => {
     const deployed = templateManager.oldTemplate;
     const status = this.existingStackDetails?.StackStatus;
     if (!boundary || !deployed || !status || isFailedStackStatus(status) || status.endsWith('_IN_PROGRESS')) {

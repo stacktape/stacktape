@@ -1,5 +1,5 @@
 /**
- * In an AWS account connected with deploy limits, roles deployed without the connection's permissions boundary get it in
+ * Where Stacktape's access to an AWS account is limited, roles deployed without the connection's permissions boundary get it in
  * a step of their own before the deploy (see `getTemplateBeforeBoundary` of the stack manager). The deploy can then roll
  * back to a template that has it.
  */
@@ -26,7 +26,7 @@ export const addBoundaryToDeployedRoles = async ({
   if (!beforeBoundary) return;
   const count = beforeBoundary.roles.length;
   tui.info(
-    `This AWS account is connected with deploy limits. Adding them to ${count === 1 ? '1 existing IAM role' : `${count} existing IAM roles`} of this stack first. This happens once per stack.`
+    `Stacktape's access to this AWS account is limited, so it first adds the same limits to ${count === 1 ? '1 existing IAM role' : `${count} existing IAM roles`} in this stack. This happens once per stack.`
   );
   const { templateUrl, deleteTemplate } = await deploymentArtifacts.uploadPreviewTemplate({
     body: JSON.stringify(beforeBoundary.template)

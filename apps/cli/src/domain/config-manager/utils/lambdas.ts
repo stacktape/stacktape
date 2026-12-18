@@ -152,7 +152,7 @@ export const getStacktapeServiceLambdaPermissionsBoundaryStatements = ({
   stackContext
 }: {
   permissionsBoundaryArn: string | undefined;
-  stackContext: StackContext;
+  stackContext: Pick<StackContext, 'accountId' | 'stackName' | 'region'>;
 }): StpIamRoleStatement[] =>
   permissionsBoundaryArn
     ? [

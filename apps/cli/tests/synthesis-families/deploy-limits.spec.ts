@@ -52,7 +52,14 @@ const serviceLambdaEnvironment = (template: CloudFormationTemplate) =>
     )?.Properties as any
   )?.Environment?.Variables ?? {};
 
-describe('an AWS account connected with deploy limits', () => {
+const edgeFunctionBoundaries = (template: Awaited<ReturnType<typeof synthesize>>) =>
+  Object.values(template.Resources).flatMap((resource) => {
+    const edgeLambda = (resource.Properties as { edgeLambda?: { permissionsBoundaryArn?: string } } | undefined)
+      ?.edgeLambda;
+    return edgeLambda ? [edgeLambda.permissionsBoundaryArn] : [];
+  });
+
+describe("an AWS account where Stacktape's access is limited", () => {
   test('every role of the stack carries the connection boundary, and the service Lambda knows it', async () => {
     const template = await synthesize(boundary);
     expect(roles(template).length).toBeGreaterThan(3);
@@ -60,11 +67,14 @@ describe('an AWS account connected with deploy limits', () => {
       expect({ name, boundary: (role.Properties as any).PermissionsBoundary }).toEqual({ name, boundary });
     }
     expect(serviceLambdaEnvironment(template).STP_PERMISSIONS_BOUNDARY).toBe(boundary);
+    // The edge function's role is made by the service Lambda: the boundary is a property, so a new one updates the role.
+    expect(edgeFunctionBoundaries(template)).toEqual([boundary, boundary]);
   });
 
   test('without limits no role gets a boundary', async () => {
     const template = await synthesize();
     for (const [, role] of roles(template)) expect((role.Properties as any).PermissionsBoundary).toBeUndefined();
     expect(serviceLambdaEnvironment(template).STP_PERMISSIONS_BOUNDARY).toBeUndefined();
+    expect(edgeFunctionBoundaries(template)).toEqual([undefined, undefined]);
   });
 });
