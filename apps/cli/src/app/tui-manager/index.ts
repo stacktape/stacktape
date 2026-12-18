@@ -403,7 +403,10 @@ class TuiManager {
 
   private routeOperationRecord(record: OperationRecord) {
     const state = operationSession.store.getSnapshot();
-    if (record.type === 'session-configured') this.stackProgressSequence = 0;
+    if (record.type === 'session-configured') {
+      this.stackProgressSequence = 0;
+      this.declaredActivityIds.clear();
+    }
     if (record.type === 'message') {
       this.emitOutputRecord({
         type: 'log',
@@ -423,9 +426,57 @@ class TuiManager {
     }
     if (record.type === 'phase-entered') {
       this.emitOutputRecord({ type: 'progress', phase: record.phase, message: `Entering phase ${record.phase}` });
+      this.emitOutputRecord({ type: 'phase', phase: record.phase, status: 'running' });
+      return;
+    }
+    if (record.type === 'phase-finished') {
+      this.emitOutputRecord({ type: 'phase', phase: record.phase, status: record.status });
+      return;
+    }
+    if (record.type === 'stack-operation') {
+      this.emitOutputRecord({
+        type: 'stack',
+        id: record.activityId,
+        action: record.action,
+        status: 'started',
+        resources: record.resources.map(({ logicalId, type, action, owner, expectedSeconds }) => ({
+          logicalId,
+          ...(type !== undefined && { resourceType: type }),
+          action,
+          ...(owner !== undefined && { owner }),
+          ...(expectedSeconds !== undefined && { expectedSeconds })
+        }))
+      });
+      return;
+    }
+    if (record.type === 'stack-cleanup-started') {
+      if (!state.stack) return;
+      this.emitOutputRecord({
+        type: 'stack',
+        id: state.stack.activityId,
+        action: state.stack.action,
+        status: 'cleanup'
+      });
+      return;
+    }
+    if (record.type === 'stack-resource') {
+      // The resource as the state knows it: planned resources keep the type and owner the plan gave them.
+      const resource = state.stack?.resources[record.logicalId];
+      const resourceType = record.resourceType ?? resource?.type;
+      const owner = record.owner ?? resource?.owner;
+      this.emitOutputRecord({
+        type: 'resource',
+        logicalId: record.logicalId,
+        ...(resourceType !== undefined && { resourceType }),
+        action: record.action,
+        status: record.status,
+        ...(owner !== undefined && { owner }),
+        ...(record.reason !== undefined && { reason: record.reason })
+      });
       return;
     }
     if (
+      record.type !== 'activity-declared' &&
       record.type !== 'activity-output' &&
       record.type !== 'activity-started' &&
       record.type !== 'activity-updated' &&
@@ -433,15 +484,66 @@ class TuiManager {
     ) {
       return;
     }
-    const activity = record.type === 'activity-started' ? record.activity : state.activities[record.activityId];
-    // Groups are internal: their steps stand in their place on the wire, as in the terminal.
-    if (!activity || activity.group) return;
+    const activity =
+      record.type === 'activity-started' || record.type === 'activity-declared'
+        ? record.activity
+        : state.activities[record.activityId];
+    if (!activity) return;
+    const identity = {
+      id: activity.id,
+      ...(activity.parentActivityId !== undefined && { parentId: activity.parentActivityId }),
+      ...(activity.subject && { subject: activity.subject })
+    };
+    const plan = {
+      type: 'plan' as const,
+      ...identity,
+      phase: activity.phase,
+      eventType: activity.eventType,
+      title: activity.description,
+      ...(activity.instanceId !== undefined && { instanceId: activity.instanceId }),
+      ...(activity.group && { group: true })
+    };
+    if (record.type === 'activity-declared') {
+      this.declaredActivityIds.add(activity.id);
+      this.emitOutputRecord({ ...plan, status: 'pending' });
+      return;
+    }
     const correlation = { eventType: activity.eventType, ...legacyActivityFields(state, activity) };
+    if (record.type === 'activity-finished') {
+      // Groups are plan entries only (their steps are the events, as in the terminal), and work that never began has
+      // no events either.
+      if (!activity.group && activity.begun) {
+        this.emitOutputRecord({
+          type: 'event',
+          phase: activity.phase,
+          status: 'completed',
+          message: activity.finalMessage ?? activity.description,
+          ...correlation,
+          ...identity,
+          result: record.status,
+          ...(activity.outcome && { outcome: activity.outcome }),
+          ...(activity.error !== undefined && { error: activity.error })
+        });
+      }
+      // Declared work ends with a second `plan` record, also when it never began.
+      if (this.declaredActivityIds.has(activity.id)) {
+        this.emitOutputRecord({
+          ...plan,
+          status: record.status,
+          ...(activity.finalMessage !== undefined && { message: activity.finalMessage }),
+          ...(activity.outcome && { outcome: activity.outcome }),
+          ...(activity.error !== undefined && { error: activity.error })
+        });
+      }
+      return;
+    }
+    if (activity.group) return;
     if (record.type === 'activity-output') {
       this.emitOutputRecord({
         type: 'output',
         ...(record.stream === 'diagnostic' ? {} : { stream: record.stream }),
         ...correlation,
+        id: activity.id,
         lines: record.lines
       });
       return;
@@ -452,7 +554,8 @@ class TuiManager {
         phase: activity.phase,
         status: 'started',
         message: activity.description,
-        ...correlation
+        ...correlation,
+        ...identity
       });
       return;
     }
@@ -462,27 +565,23 @@ class TuiManager {
         completedUntil: record.sequence
       });
       if (stackProgress) this.stackProgressSequence = record.sequence;
-      if (!record.additionalMessage && !stackProgress) return;
+      if (!record.additionalMessage && !stackProgress && !record.progress) return;
       this.emitOutputRecord({
         type: 'event',
         phase: activity.phase,
         status: 'running',
         message: record.additionalMessage ?? activity.description,
         ...correlation,
-        ...(stackProgress && { detail: stackProgress })
+        ...(stackProgress && { detail: stackProgress }),
+        ...identity,
+        ...(record.progress && { progress: record.progress })
       });
       return;
     }
-    // Declared work that never began has no start on the wire, so it gets no end either.
-    if (!activity.begun) return;
-    this.emitOutputRecord({
-      type: 'event',
-      phase: activity.phase,
-      status: 'completed',
-      message: activity.finalMessage ?? activity.description,
-      ...correlation
-    });
   }
+
+  /** Activities that had a `plan` record, so their end gets one too. */
+  private declaredActivityIds = new Set<string>();
 
   /** The journal sequence of the last stack progress on the wire: `recentlyCompleted` lists what completed since. */
   private stackProgressSequence = 0;

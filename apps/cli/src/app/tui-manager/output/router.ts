@@ -23,6 +23,13 @@ const createJsonlSink = ({ stdout }: { stdout: boolean }): OutputSink => {
         serialized = jsonlEmitter.emitOutput({ ...record, stdout });
       } else if (record.type === 'result') {
         serialized = jsonlEmitter.emitResult({ ...record, stdout });
+      } else if (
+        record.type === 'plan' ||
+        record.type === 'phase' ||
+        record.type === 'stack' ||
+        record.type === 'resource'
+      ) {
+        serialized = jsonlEmitter.emitStructured({ ...record, stdout });
       }
 
       if (serialized) {
@@ -73,6 +80,9 @@ const getSinksForMode = (mode: OutputMode): OutputSink[] => {
   return sinks;
 };
 
+/** Progress records, which `--quiet` drops. */
+const QUIET_DROPPED = new Set<OutputRecord['type']>(['event', 'progress', 'plan', 'phase', 'stack', 'resource']);
+
 export class OutputRouter {
   private sinks: OutputSink[];
 
@@ -98,7 +108,7 @@ export class OutputRouter {
   }
 
   emit(record: OutputRecord) {
-    if (this.quiet && (record.type === 'event' || record.type === 'progress')) return;
+    if (this.quiet && QUIET_DROPPED.has(record.type)) return;
     for (const sink of this.sinks) {
       sink.emit(record);
     }

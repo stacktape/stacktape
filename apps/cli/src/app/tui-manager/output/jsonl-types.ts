@@ -4,6 +4,18 @@
  * Machine-readable event stream emitted in `--agent` mode (NDJSON).
  * Each stdout line is one `JsonlEvent`. The stream ends with exactly one `result` event.
  *
+ * The stream only grows by addition: new fields on existing records and new record `type`s. Consumers must ignore
+ * record types and fields they do not know.
+ *
+ * - `plan`: work the command knows it will do, sent before that work starts (all of a deploy's builds and uploads are
+ *   planned before the first build), and again when it ends. See `JsonlPlanEvent`.
+ * - `event`: work that runs: `started`, any number of `running`, then exactly one `completed`.
+ * - `output`: lines a running activity printed.
+ * - `phase`: a phase begins (`running`) and ends (its result).
+ * - `stack`: a CloudFormation operation begins, with the AWS resources it is known to touch.
+ * - `resource`: one of those AWS resources changes.
+ * - `log`, `result`: messages and the command's single final outcome.
+ *
  * Copy these types into any consumer that needs to parse the output.
  */
 
@@ -13,6 +25,32 @@ type JsonlStackAction = 'create' | 'update' | 'delete' | 'rollback';
 
 /** Lifecycle status of a tracked operation. */
 export type JsonlEventStatus = 'started' | 'running' | 'completed';
+
+/** How an activity or a phase ended. `skipped`: it ended without doing its work. */
+export type JsonlResult = 'success' | 'error' | 'warning' | 'skipped';
+
+/**
+ * The resource of the user's configuration an activity works for: `resource` is its name exactly as the configuration
+ * writes it; `part` names something inside it, such as a container or one function of a web resource.
+ */
+export type JsonlSubject = { resource: string; part?: string };
+
+/** What a finished activity made or found. Its human sentence is the `completed` event's `message`. */
+export type JsonlOutcome =
+  | {
+      kind: 'artifact';
+      artifact: 'lambda-zip' | 'container-image' | 'static-files' | 'layer';
+      bytes?: number;
+      zippedBytes?: number;
+      digest?: string;
+    }
+  | { kind: 'unchanged' }
+  | { kind: 'count'; unit: string; value: number };
+
+/** A real count of work done so far on a running activity. */
+export type JsonlProgress = { done: number; total: number; unit?: string };
+
+type JsonlStackResourceAction = 'CREATE' | 'UPDATE' | 'DELETE';
 
 // ---------------------------------------------------------------------------
 // Event detail — discriminated union by `kind`
@@ -134,6 +172,93 @@ export type JsonlEventEvent = {
   parentInstanceId?: string;
   /** Structured metadata — discriminated by `kind`. */
   detail?: JsonlEventDetail;
+  /** Unique within the stream. A `plan` record with the same `id` announced this activity, when it was planned. */
+  id?: string;
+  /** The `id` of the enclosing activity or group (see `JsonlPlanEvent`), when nested. */
+  parentId?: string;
+  /** The configuration resource this activity works for. */
+  subject?: JsonlSubject;
+  /** On `running` events that count their work. */
+  progress?: JsonlProgress;
+  /** On `completed`: how the activity ended. */
+  result?: JsonlResult;
+  /** On `completed`: what it made or found, as data. */
+  outcome?: JsonlOutcome;
+  /** On `completed` with result `error`: the first line of what went wrong, without a stack trace. */
+  error?: string;
+};
+
+/**
+ * Work the command knows it will do. Each planned activity has two `plan` records: one when it is planned
+ * (`pending`), and one when it ends, with its result (`skipped` when it never ran). Between them, an activity that
+ * runs has `event` records with the same `id`. Activities that run without being planned have no `plan` records.
+ *
+ * A `group` is the work for one configuration resource, such as packaging a function. It has no `event` records:
+ * its steps are the events, and their `parentId` is the group's `id`.
+ */
+export type JsonlPlanEvent = {
+  type: 'plan';
+  ts: string;
+  id: string;
+  parentId?: string;
+  phase: string;
+  eventType: string;
+  /** What the activity will do. */
+  title: string;
+  instanceId?: string;
+  subject?: JsonlSubject;
+  /** The work for one configuration resource, whose steps are the events. */
+  group?: boolean;
+  status: 'pending' | JsonlResult;
+  /** On the end: how it ended, in words, when known. */
+  message?: string;
+  /** On the end: what it made or found, such as `{ kind: 'unchanged' }`. */
+  outcome?: JsonlOutcome;
+  /** On an `error` end: the first line of what went wrong. */
+  error?: string;
+};
+
+/** A phase begins (`running`) or ends. Every phase that begins ends with its own record. */
+export type JsonlPhaseEvent = {
+  type: 'phase';
+  ts: string;
+  phase: string;
+  status: 'running' | JsonlResult;
+};
+
+/** A CloudFormation operation begins (`started`), changes its action (a failed update that rolls back), or cleans up. */
+export type JsonlStackEvent = {
+  type: 'stack';
+  ts: string;
+  /** The `id` of the activity that runs the operation. */
+  id: string;
+  action: JsonlStackAction;
+  /** `cleanup`: the update finished its changes, and CloudFormation removes the resources it replaced. */
+  status: 'started' | 'cleanup';
+  /** On `started`: the AWS resources the operation is known to touch. Others may appear as `resource` records. */
+  resources?: Array<{
+    logicalId: string;
+    resourceType?: string;
+    action: JsonlStackResourceAction;
+    /** The configuration resource it belongs to; absent for resources the stack owns itself. */
+    owner?: string;
+    /** How long such a resource usually takes, when known. */
+    expectedSeconds?: number;
+  }>;
+};
+
+/** One AWS resource of the stack operation changes. */
+export type JsonlResourceEvent = {
+  type: 'resource';
+  ts: string;
+  logicalId: string;
+  resourceType?: string;
+  action: JsonlStackResourceAction;
+  status: 'in-progress' | 'complete' | 'failed' | 'skipped';
+  /** The configuration resource it belongs to; absent for resources the stack owns itself. */
+  owner?: string;
+  /** CloudFormation's reason, on a failure. */
+  reason?: string;
 };
 
 /**
@@ -175,6 +300,8 @@ export type JsonlOutputEvent = {
   parentEventType?: string;
   /** Parent instance identifier for nested hierarchies, if known. */
   parentInstanceId?: string;
+  /** The `id` of the activity that printed the lines. */
+  id?: string;
   /** Output lines (ANSI stripped). */
   lines: string[];
 };
@@ -199,4 +326,12 @@ export type JsonlResultEvent = {
 };
 
 /** Union of all JSONL event types. Discriminate on the `type` field. */
-export type JsonlEvent = JsonlEventEvent | JsonlLogEvent | JsonlOutputEvent | JsonlResultEvent;
+export type JsonlEvent =
+  | JsonlEventEvent
+  | JsonlLogEvent
+  | JsonlOutputEvent
+  | JsonlResultEvent
+  | JsonlPlanEvent
+  | JsonlPhaseEvent
+  | JsonlStackEvent
+  | JsonlResourceEvent;

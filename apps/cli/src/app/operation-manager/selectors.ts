@@ -7,6 +7,16 @@ import type {
   StackResource
 } from './types';
 
+/** The nearest ancestor of an activity that is not a group: its parent in terminal views and the wire's old fields. */
+const selectShownParent = (
+  state: Pick<OperationState, 'activities'>,
+  activity: OperationActivity
+): OperationActivity | undefined => {
+  let parent = activity.parentActivityId ? state.activities[activity.parentActivityId] : undefined;
+  while (parent?.group) parent = parent.parentActivityId ? state.activities[parent.parentActivityId] : undefined;
+  return parent;
+};
+
 /**
  * The wire's old correlation fields of an activity: its own `instanceId`, and the event type and instance of its
  * nearest ancestor that is not a group. Groups are a level the old fields never had (`OperationActivity.group`), so a
@@ -16,8 +26,7 @@ export const legacyActivityFields = (
   state: Pick<OperationState, 'activities'>,
   activity: OperationActivity
 ): { instanceId?: string; parentEventType?: LoggableEventType; parentInstanceId?: string } => {
-  let parent = activity.parentActivityId ? state.activities[activity.parentActivityId] : undefined;
-  while (parent?.group) parent = parent.parentActivityId ? state.activities[parent.parentActivityId] : undefined;
+  const parent = selectShownParent(state, activity);
   return {
     ...(activity.instanceId !== undefined && { instanceId: activity.instanceId }),
     ...(parent && { parentEventType: parent.eventType }),

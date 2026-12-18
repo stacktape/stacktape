@@ -2,12 +2,14 @@ import stripAnsi from 'strip-ansi';
 import type {
   JsonlData,
   JsonlEvent,
-  JsonlEventDetail,
   JsonlEventEvent,
-  JsonlEventStatus,
   JsonlLogEvent,
   JsonlOutputEvent,
-  JsonlResultEvent
+  JsonlPhaseEvent,
+  JsonlPlanEvent,
+  JsonlResourceEvent,
+  JsonlResultEvent,
+  JsonlStackEvent
 } from './jsonl-types';
 
 const serializeJsonlEvent = (event: JsonlEvent): string => JSON.stringify(event);
@@ -25,35 +27,9 @@ class JsonlEmitter {
     return `${phase}|${eventType}|${instanceId || ''}`;
   }
 
-  private getEventDedupeKey({
-    phase,
-    eventType,
-    status,
-    message,
-    instanceId,
-    parentEventType,
-    parentInstanceId,
-    detail
-  }: {
-    phase: string;
-    eventType: string;
-    status: JsonlEventStatus;
-    message: string;
-    instanceId?: string;
-    parentEventType?: string;
-    parentInstanceId?: string;
-    detail?: JsonlEventDetail;
-  }) {
-    return JSON.stringify({
-      phase,
-      eventType,
-      status,
-      message,
-      instanceId: instanceId || '',
-      parentEventType: parentEventType || '',
-      parentInstanceId: parentInstanceId || '',
-      detail: detail || null
-    });
+  /** Two events are duplicates when everything but the timestamp matches. */
+  private getEventDedupeKey(event: Omit<JsonlEventEvent, 'ts'>) {
+    return JSON.stringify(event);
   }
 
   private sanitizeData(data: Record<string, unknown> | undefined, maxSize: number): JsonlData | undefined {
@@ -87,39 +63,11 @@ class JsonlEmitter {
     this.lastStructuredDetailByOperation.clear();
   }
 
-  emitEvent({
-    phase,
-    eventType,
-    status,
-    message,
-    instanceId,
-    parentEventType,
-    parentInstanceId,
-    detail,
-    stdout = true
-  }: {
-    phase: string;
-    eventType: string;
-    status: JsonlEventStatus;
-    message: string;
-    instanceId?: string;
-    parentEventType?: string;
-    parentInstanceId?: string;
-    detail?: JsonlEventDetail;
-    stdout?: boolean;
-  }): string | undefined {
-    const cleanMessage = stripAnsi(message);
+  emitEvent({ stdout = true, ...event }: Omit<JsonlEventEvent, 'ts'> & { stdout?: boolean }): string | undefined {
+    const { phase, eventType, status, instanceId, detail } = event;
+    const cleanMessage = stripAnsi(event.message);
     const operationKey = this.getOperationKey({ phase, eventType, instanceId });
-    const eventKey = this.getEventDedupeKey({
-      phase,
-      eventType,
-      status,
-      message: cleanMessage,
-      instanceId,
-      parentEventType,
-      parentInstanceId,
-      detail
-    });
+    const eventKey = this.getEventDedupeKey({ ...event, message: cleanMessage });
     const nowMs = Date.now();
 
     if (detail?.kind === 'cloudformation-progress') {
@@ -148,11 +96,34 @@ class JsonlEmitter {
       status,
       message: cleanMessage,
       ...(instanceId ? { instanceId } : {}),
-      ...(parentEventType ? { parentEventType } : {}),
-      ...(parentInstanceId ? { parentInstanceId } : {}),
-      ...(detail ? { detail } : {})
+      ...(event.parentEventType ? { parentEventType: event.parentEventType } : {}),
+      ...(event.parentInstanceId ? { parentInstanceId: event.parentInstanceId } : {}),
+      ...(detail ? { detail } : {}),
+      ...(event.id ? { id: event.id } : {}),
+      ...(event.parentId ? { parentId: event.parentId } : {}),
+      ...(event.subject ? { subject: event.subject } : {}),
+      ...(event.progress ? { progress: event.progress } : {}),
+      ...(event.result ? { result: event.result } : {}),
+      ...(event.outcome ? { outcome: event.outcome } : {}),
+      ...(event.error ? { error: stripAnsi(event.error) } : {})
     };
     return this.write(payload, { stdout });
+  }
+
+  /** Plan, phase, stack and resource records: structured state, never deduplicated. */
+  emitStructured({
+    stdout = true,
+    ...record
+  }: (
+    | Omit<JsonlPlanEvent, 'ts'>
+    | Omit<JsonlPhaseEvent, 'ts'>
+    | Omit<JsonlStackEvent, 'ts'>
+    | Omit<JsonlResourceEvent, 'ts'>
+  ) & { stdout?: boolean }): string {
+    const { type, ...fields } = record;
+    if ('title' in fields) fields.title = stripAnsi(fields.title);
+    if ('message' in fields && fields.message !== undefined) fields.message = stripAnsi(fields.message);
+    return this.write({ type, ts: now(), ...fields } as JsonlEvent, { stdout });
   }
 
   emitLog({
@@ -198,34 +169,19 @@ class JsonlEmitter {
     return this.write(payload, { stdout });
   }
 
-  emitOutput({
-    stream,
-    eventType,
-    instanceId,
-    parentEventType,
-    parentInstanceId,
-    lines,
-    stdout = true
-  }: {
-    stream?: 'stdout' | 'stderr';
-    eventType?: string;
-    instanceId?: string;
-    parentEventType?: string;
-    parentInstanceId?: string;
-    lines: string[];
-    stdout?: boolean;
-  }): string | undefined {
-    const cleaned = lines.map((l) => stripAnsi(l)).filter((l) => l.trim());
+  emitOutput({ stdout = true, ...record }: Omit<JsonlOutputEvent, 'ts'> & { stdout?: boolean }): string | undefined {
+    const cleaned = record.lines.map((l) => stripAnsi(l)).filter((l) => l.trim());
     if (!cleaned.length) return undefined;
 
     const payload: JsonlOutputEvent = {
       type: 'output',
       ts: now(),
-      ...(stream ? { stream } : {}),
-      ...(eventType ? { eventType } : {}),
-      ...(instanceId ? { instanceId } : {}),
-      ...(parentEventType ? { parentEventType } : {}),
-      ...(parentInstanceId ? { parentInstanceId } : {}),
+      ...(record.stream ? { stream: record.stream } : {}),
+      ...(record.eventType ? { eventType: record.eventType } : {}),
+      ...(record.instanceId ? { instanceId: record.instanceId } : {}),
+      ...(record.parentEventType ? { parentEventType: record.parentEventType } : {}),
+      ...(record.parentInstanceId ? { parentInstanceId: record.parentInstanceId } : {}),
+      ...(record.id ? { id: record.id } : {}),
       lines: cleaned
     };
     return this.write(payload, { stdout });
