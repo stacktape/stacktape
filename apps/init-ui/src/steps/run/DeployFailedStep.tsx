@@ -601,7 +601,6 @@ function FailureDetails({
           className="is-inline"
           context={{ resources, services: state.facts?.services ?? [] }}
           failed
-          failedPart={failedPartOf(message, resources)}
           initialView="log"
           initiallyOpen={['DEPLOY']}
           live={false}

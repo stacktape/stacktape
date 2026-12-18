@@ -39,7 +39,7 @@ const consoleRow = (page: Page) => page.getByRole('region', { name: 'Stacktape C
 
 /** The deploy has nothing more to report until it is released: the page's counts stopped moving. */
 const heldStill = async (page: Page) => {
-  const counts = () => page.locator('.r-phase-meta, .w-run-op').allInnerTexts();
+  const counts = () => page.locator('.r-head-detail, .r-head-label').allInnerTexts();
   let before = '';
   let still = 0;
   /* oxlint-disable no-await-in-loop -- polling */
@@ -160,10 +160,15 @@ flow(
     });
     await shoot({
       title: 'A part of the app opened',
-      note: 'While the database is created, they opened "Shared resources" in the steps to see what AWS created there.',
-      reach: () => progress(page).getByRole('region', { name: 'Shared resources' }).locator('.r-group-head').click()
+      note: 'While the database is created, they opened "Supporting AWS resources" in the steps to see what AWS created there.',
+      reach: () =>
+        progress(page)
+          .getByRole('button', { name: /Supporting AWS resources/ })
+          .click()
     });
-    await progress(page).getByRole('region', { name: 'Shared resources' }).locator('.r-group-head').click();
+    await progress(page)
+      .getByRole('button', { name: /Supporting AWS resources/ })
+      .click();
     await shoot({
       title: 'A finished step opened',
       note: 'They opened the finished step "Building your code".',

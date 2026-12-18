@@ -174,18 +174,18 @@ test('every part of the app is listed from the start of the build, in place, unt
   await fillSecrets(page);
   await deployButton(page).click();
   const running = page.locator('.r-run');
-  const parts = running.locator('.r-group').filter({ has: page.locator('.r-group-part') });
+  const parts = running.locator('.r-row');
   const places = async () =>
     parts.evaluateAll((rows) =>
       rows.map((row) => {
         const { height } = row.getBoundingClientRect();
-        return [row.querySelector('.r-group-name')?.textContent, Math.round(height)];
+        return [row.querySelector('.r-row-id')?.textContent, Math.round(height)];
       })
     );
   await expect(parts).toHaveCount(2);
   const before = await places();
   wizard.release('deploy');
-  await expect(running.locator('.r-group-for').first()).toHaveText(/^(Uploading|Uploaded|Waiting)$/);
+  await expect(running.locator('.r-row-text').first()).toHaveText(/^(Uploading|Uploaded|Waiting)/);
   expect(await places()).toEqual(before);
 });
 

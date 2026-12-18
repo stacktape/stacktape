@@ -266,15 +266,19 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   await expect(progress).toContainText('Creating AWS resources');
   await expect(page.getByText(/You can close this tab/)).toBeVisible();
   await expect(page.locator('[aria-current="step"]')).toContainText('Deploy');
+  // The head says how far and how long: the step, its real count, and what AWS usually takes for the slowest part.
+  await expect(progress.locator('.r-head')).toContainText(/\d+ of \d+ AWS resources/);
+  await expect(progress.locator('.r-head')).toContainText('AWS usually needs about 16 min for the database server.');
+  await expect(progress.locator('.r-head')).toContainText('Step 4 of 5');
   // The held deploy waits on the database: the AWS resource it waits for is named, and all of them are a click away.
-  const databaseGroup = progress.getByRole('region', { name: 'Postgres database' });
-  await expect(databaseGroup).toContainText('RDS DB instance');
-  await databaseGroup.getByRole('button', { name: /Postgres database/ }).click();
-  await expect(databaseGroup.getByRole('list', { name: 'AWS resources for Postgres database' })).toContainText(
+  const databaseRow = progress.locator('.r-row', { hasText: 'Postgres database' });
+  await expect(databaseRow).toContainText('Database server · usually about 16 min');
+  await databaseRow.getByRole('button', { name: /Postgres database/ }).click();
+  await expect(databaseRow.getByRole('list', { name: 'AWS resources for Postgres database' })).toContainText(
     'MainDatabaseDbInstance'
   );
-  // The network and roles every part uses are their own group, done before the parts that need them.
-  await expect(progress.getByRole('region', { name: 'Shared resources' })).toContainText(/\d+ done/);
+  // The network and roles every part uses are one quiet line of their own.
+  await expect(progress.getByRole('button', { name: /Supporting AWS resources/ })).toContainText(/\d+ of \d+/);
   // The log is one tab away: a section per phase, each resource where it happened, and a search that narrows it.
   await progress.getByRole('tab', { name: /^Log/ }).click();
   const log = progress.getByRole('log', { name: 'Deploy log' });
@@ -289,7 +293,8 @@ test('a first deploy goes from analysis to a live URL, with settings, secrets an
   const logs = page.getByRole('dialog', { name: 'Deployment logs' });
   await expect(logs.getByRole('log', { name: 'Deploy log' })).toContainText('Building Nextjs project');
   await logs.getByRole('tab', { name: 'Steps' }).click();
-  await expect(logs.getByRole('region', { name: 'Postgres database' })).toContainText('done');
+  await logs.getByRole('button', { name: /Creating AWS resources/ }).click();
+  await expect(logs.locator('.r-row', { hasText: 'Postgres database' })).toContainText('Ready');
   await page.keyboard.press('Escape');
   await expect(logs).toHaveCount(0);
   // Adding Stacktape to the coding agent says what it gives, then what to ask it.
@@ -1570,7 +1575,7 @@ test('signing up from the Deploy button connects the AWS account and deploys onc
   await code.fill('424242');
   await code.press('Enter');
   const progress = page.getByRole('complementary', { name: 'Deploy progress' });
-  await expect(progress.locator('.w-run-op')).toHaveText(CONNECTING, { timeout: 15_000 });
+  await expect(progress.locator('.r-head-label')).toHaveText(CONNECTING, { timeout: 15_000 });
   wizard.release('connect');
   await expect(liveHeading(page)).toBeVisible({ timeout: 15_000 });
   // Through the Console: it links there, and offers nothing more.
@@ -1821,7 +1826,7 @@ test('signed in with the AWS account not connected, the Deploy button connects i
   await deployButton(page).click();
   await expect(accountModal(page)).toHaveCount(0);
   const progress = page.getByRole('complementary', { name: 'Deploy progress' });
-  await expect(progress.locator('.w-run-op')).toHaveText(CONNECTING);
+  await expect(progress.locator('.r-head-label')).toHaveText(CONNECTING);
   await expect(progress).toContainText('Adding one IAM role in eu-west-1 for the Stacktape Console.');
   await expect(progress.getByRole('list', { name: 'Deploy steps' }).locator('.r-phase').first()).toContainText(
     CONNECTING

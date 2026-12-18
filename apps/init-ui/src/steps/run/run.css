@@ -246,6 +246,7 @@
   }
 
   .r-side {
+    container: deploy-side / inline-size;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -360,6 +361,15 @@
     --r-tone: var(--w-error);
   }
 
+  .r-mark.is-warning {
+    --r-tone: var(--w-warn);
+  }
+
+  /* Nothing to do for it: a dash, as quiet as what waits. */
+  .r-mark.is-skipped {
+    --r-tone: var(--w-faint);
+  }
+
   .r-mark.is-normal {
     width: 20px;
     height: 20px;
@@ -374,7 +384,11 @@
     stroke-width: 1.9;
   }
 
-  .r-mark.is-normal:is(.is-done, .is-failed, .is-removed) {
+  .r-mark.is-normal.is-skipped svg {
+    stroke: var(--w-faint);
+  }
+
+  .r-mark.is-normal:is(.is-done, .is-failed, .is-warning, .is-removed) {
     border-color: var(--r-tone);
     background: var(--r-tone);
   }
@@ -518,7 +532,7 @@
   .r-phase-head {
     position: relative;
     display: grid;
-    grid-template-columns: var(--r-mark-size) minmax(0, 1fr) auto auto 16px;
+    grid-template-columns: var(--r-mark-size) minmax(0, 1fr) auto;
     gap: 0 var(--r-gap);
     align-items: center;
     width: 100%;
@@ -546,14 +560,21 @@
     cursor: default;
   }
 
+  /* The name, and right after it the way to open the step. */
   .r-phase-label {
-    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
     color: var(--w-muted);
     font-size: 14px;
     font-weight: 500;
     line-height: 20px;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .r-phase-head.is-static .r-chevron {
+    display: none;
   }
 
   .r-phase.is-running .r-phase-label,
@@ -566,19 +587,10 @@
     color: var(--w-error);
   }
 
-  .r-phase.is-pending .r-phase-label {
+  .r-phase:is(.is-pending, .is-skipped) .r-phase-label {
     color: var(--w-faint);
   }
 
-  .r-phase-meta {
-    color: var(--w-subtle);
-    font-size: 13px;
-    line-height: 20px;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .r-phase.is-running .r-phase-meta,
   .r-phase.is-running > .r-phase-head .r-time {
     color: var(--w-text);
   }
@@ -598,165 +610,90 @@
     line-height: 20px;
   }
 
-  /* ── Steps inside a phase ────────────────────────────────────────────────────────────────── */
+  /* ── Rows inside a step ──────────────────────────────────────────────────────────────────── *
+   * No frames: one column of icons and marks at the step's indent, and one column of times at the panel's right edge
+   * that every row shares. A resource of the app is two lines, its name and what is happening to it, at every moment,
+   * so nothing moves when its state changes. Opened, its AWS resources follow one level in. */
 
-  .r-steps {
+  .r-rows {
+    --r-icon: 20px;
+
+    display: flex;
+    flex-direction: column;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .r-step-line {
+  .r-rows.is-work {
+    margin-top: 2px;
+  }
+
+  .r-rows + .r-own,
+  .r-rows + .r-rows,
+  .r-own + .r-rows {
+    margin-top: 6px;
+  }
+
+  .r-row-head,
+  .r-own-head {
     display: grid;
-    grid-template-columns: 16px auto minmax(0, 1fr) auto;
+    grid-template-columns: var(--r-icon, 20px) minmax(0, 1fr) auto;
     gap: 0 10px;
     align-items: center;
-    min-height: 32px;
-  }
-
-  .r-step-label {
-    color: var(--w-text);
-    font-size: 13px;
-    line-height: 20px;
-    white-space: nowrap;
-  }
-
-  .r-step-label.is-code {
-    font-family: var(--w-mono);
-    font-size: 12px;
-  }
-
-  .r-step-detail {
-    overflow: hidden;
-    color: var(--w-subtle);
-    font-size: 13px;
-    line-height: 20px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* ── AWS resources, by part of the app ──────────────────────────────────────────────────── *
-   * A quiet card per part: its name and how many of its resources exist, then what it waits for now, and a line along
-   * its foot that fills as its resources are made. */
-
-  .r-groups {
-    container: deploy-groups / inline-size;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0 0 4px;
-    padding: 0;
-    list-style: none;
-  }
-
-  .r-group {
-    position: relative;
-    overflow: clip;
-    border: 1px solid var(--w-line);
-    border-radius: var(--w-radius-small);
-    background: rgba(255, 255, 255, 0.02);
-  }
-
-  .r-group::after {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    width: calc(var(--r-made, 0) * 100%);
-    height: 2px;
-    background: var(--w-brand);
-    content: '';
-    opacity: 0;
-    transition:
-      width 400ms var(--w-ease),
-      opacity 200ms var(--w-ease);
-  }
-
-  .r-group.is-running::after {
-    opacity: 1;
-  }
-
-  .r-group.is-open::after {
-    display: none;
-  }
-
-  .r-group.is-failed {
-    border-color: var(--w-error-line);
-  }
-
-  .r-group-head {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) auto auto 16px;
-    grid-template-areas:
-      'icon title count time chevron'
-      '. now now now .';
-    gap: 0 10px;
-    align-items: center;
-    width: 100%;
-    padding: 10px 12px;
+    /* The hover reaches past the columns; the columns stay where every row has them. */
+    width: calc(100% + 16px);
+    margin: 0 -8px;
+    padding: 7px 8px;
     border: none;
     background: none;
     color: inherit;
     font: inherit;
     text-align: left;
+  }
+
+  .r-row-head {
+    grid-template-areas:
+      'icon title time'
+      'icon now now';
+  }
+
+  button:is(.r-row-head, .r-own-head) {
     cursor: pointer;
   }
 
-  button.r-group-head:enabled:hover {
+  button:is(.r-row-head, .r-own-head):hover {
     background: var(--w-hover);
   }
 
-  /* A part that is built or uploaded has nothing inside to open, so its time is at the card's edge. */
-  .r-group-head:is(.is-static, :disabled) {
-    cursor: default;
-  }
-
-  .r-group-head.is-static {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    grid-template-areas:
-      'icon title time'
-      '. now now';
-  }
-
-  /* An open part can be several screens long: its name and the way to close it stay in view. */
-  .r-group.is-open > .r-group-head {
-    position: sticky;
-    z-index: 2;
-    top: 0;
-    border-bottom: 1px solid var(--w-line);
-    background: var(--w-panel);
-  }
-
-  .r-group-head .r-time {
-    grid-area: time;
-  }
-
-  .r-group-head .r-chevron {
-    grid-area: chevron;
-  }
-
-  .r-group-head:focus-visible {
+  button:is(.r-row-head, .r-own-head):focus-visible {
     outline: 2px solid var(--w-brand-line);
     outline-offset: -2px;
   }
 
-  .r-group-icon {
+  .r-row-head .r-time {
+    grid-area: time;
+  }
+
+  .r-row-icon {
     display: grid;
-    width: 16px;
+    width: 20px;
     height: 20px;
     grid-area: icon;
+    align-self: start;
     place-items: center;
     color: var(--w-muted);
   }
 
-  .r-group-title {
+  .r-row-title {
     display: flex;
     grid-area: title;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     min-width: 0;
   }
 
-  .r-group-part {
+  .r-row-name {
     flex: none;
     color: var(--w-text-strong);
     font-size: 13px;
@@ -764,7 +701,7 @@
     line-height: 20px;
   }
 
-  .r-group-name {
+  .r-row-id {
     overflow: hidden;
     color: var(--w-subtle);
     font-family: var(--w-mono);
@@ -774,75 +711,149 @@
     white-space: nowrap;
   }
 
-  .r-group-count {
-    grid-area: count;
-    color: var(--w-subtle);
-    font-size: 13px;
-    line-height: 20px;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
+  .r-row-title .r-chevron {
+    margin-left: -4px;
   }
 
-  .r-group.is-running .r-group-count {
-    color: var(--w-text);
-  }
-
-  /* What the part waits for: its resource in progress the longest, and for how long. */
-  .r-group-now {
+  /* What is happening to it: a small mark, then a few words. */
+  .r-row-now {
     display: flex;
     grid-area: now;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
-    margin-top: 2px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .r-row-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The build's own latest line. */
+  .r-row-text.is-output {
+    color: var(--w-subtle);
+    font-family: var(--w-mono);
+    font-size: 12px;
+  }
+
+  .r-row:is(.is-waiting, .is-stopped, .is-unchanged) :is(.r-row-name, .r-row-icon) {
+    color: var(--w-subtle);
+  }
+
+  .r-row:is(.is-waiting, .is-stopped, .is-unchanged) .r-row-now {
+    color: var(--w-subtle);
+  }
+
+  .r-row.is-running .r-row-now,
+  .r-row.is-running .r-time {
+    color: var(--w-text);
+  }
+
+  .r-row.is-failed .r-row-now {
+    color: var(--w-error);
+  }
+
+  .r-row.is-failed .r-row-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .r-row.is-warning .r-row-now {
+    color: var(--w-warn);
+  }
+
+  /* ── One line each: work for no one resource, the AWS resources one level down ─────────────── */
+
+  .r-work,
+  .r-aws-row {
+    display: grid;
+    grid-template-columns: var(--r-icon, 20px) minmax(0, 1fr) auto;
+    gap: 0 10px;
+    align-items: center;
+    min-height: 28px;
+  }
+
+  .r-work > .r-mark,
+  .r-aws-row > .r-mark,
+  .r-own-head > .r-mark {
+    justify-self: center;
+  }
+
+  .r-work-label {
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .r-work.is-running .r-work-label {
+    color: var(--w-text);
+  }
+
+  .r-work:is(.is-waiting, .is-stopped) .r-work-label {
+    color: var(--w-subtle);
+  }
+
+  /* AWS's reason under the line that failed, as long as it is. */
+  .r-work-failure {
+    grid-column: 2 / -1;
+    padding-bottom: 4px;
+    color: var(--w-error);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  /* The stack's own AWS resources: one quiet line that opens like a resource. */
+  .r-own-head {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .r-own-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
     white-space: nowrap;
   }
 
-  .r-group-for {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* The build's own latest line. */
-  .r-group-for.is-output {
+  .r-own-count {
     color: var(--w-subtle);
-    font-family: var(--w-mono);
-    font-size: 12px;
-  }
-
-  .r-group-since {
-    color: var(--w-brand-text);
     font-variant-numeric: tabular-nums;
   }
 
-  .r-group.is-failed .r-group-now {
-    color: var(--w-error);
-  }
-
-  .r-resources {
-    margin: 0;
-    padding: 4px 0 6px;
-    list-style: none;
+  .r-own .r-aws {
+    padding-left: 0;
   }
 
   /* Type, then the logical ID: the type says what it is, the ID which one, as CloudFormation names it. */
-  .r-res {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 180px) minmax(0, 1fr) auto;
-    gap: 0 10px;
-    align-items: center;
-    min-height: 32px;
-    padding: 4px 38px 4px 12px;
+  .r-aws {
+    --r-icon: 20px;
+
+    margin: 0;
+    padding: 0 0 6px 30px;
+    list-style: none;
   }
 
-  .r-res:hover {
-    background: var(--w-hover);
+  .r-aws-row {
+    grid-template-columns: var(--r-icon) minmax(0, 168px) minmax(0, 1fr) auto;
   }
 
-  .r-res-type {
+  .r-aws-row .r-work-failure {
+    grid-column: 2 / -1;
+  }
+
+  .r-aws-type {
     overflow: hidden;
     color: var(--w-text);
     font-size: 13px;
@@ -851,50 +862,161 @@
     white-space: nowrap;
   }
 
-  .r-res-id {
+  .r-aws-type.is-code {
+    font-family: var(--w-mono);
+    font-size: 12px;
+  }
+
+  .r-aws-id {
+    overflow: hidden;
     color: var(--w-subtle);
     font-family: var(--w-mono);
     font-size: 12px;
     line-height: 18px;
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .r-res.is-running .r-time {
-    color: var(--w-brand-text);
+  .r-aws-row.is-running .r-time {
+    color: var(--w-text);
   }
 
-  .r-res.is-removed .r-res-type,
-  .r-res.is-removed .r-res-id {
-    color: var(--w-faint);
+  .r-aws-row:is(.is-pending, .is-removed) :is(.r-aws-type, .r-aws-id) {
+    color: var(--w-subtle);
   }
 
-  @container deploy-groups (max-width: 500px) {
+  @container deploy-side (max-width: 480px) {
     /* The type over the logical ID, the time beside both. */
-    .r-res {
-      grid-template-columns: 16px minmax(0, 1fr) auto;
+    .r-aws-row {
+      grid-template-columns: var(--r-icon) minmax(0, 1fr) auto;
       grid-template-areas:
         'mark type time'
-        'mark id time';
-      padding: 4px 12px;
+        'mark id time'
+        'mark why why';
+      padding: 3px 0;
     }
 
-    .r-res .r-mark {
+    .r-aws-row > .r-mark {
       grid-area: mark;
       align-self: start;
       margin-top: 2px;
     }
 
-    .r-res-type {
+    .r-aws-type {
       grid-area: type;
     }
 
-    .r-res-id {
+    .r-aws-id {
       grid-area: id;
     }
 
-    .r-res .r-time {
+    .r-aws-row .r-time {
       grid-area: time;
     }
+
+    .r-aws-row .r-work-failure {
+      grid-area: why;
+    }
+  }
+
+  /* ── How far, how long: the head of the panel ────────────────────────────────────────────── *
+   * The step's name and the time since the deploy started, as large as the panel's title; under them one bar with a
+   * segment per step, each filled by what that step really counted; then one line, what the step waits for. */
+
+  .r-head {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .r-head-top,
+  .r-head-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .r-head-label {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .r-head-clock {
+    flex: none;
+    margin: 0;
+    color: var(--w-text-strong);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .r-meter {
+    position: relative;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 3px;
+    height: 6px;
+  }
+
+  .r-meter-step {
+    position: relative;
+    overflow: hidden;
+    background: var(--w-code-fill);
+  }
+
+  .r-meter-step::before {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--share, 0%);
+    background: var(--w-brand);
+    content: '';
+    transition: width 600ms var(--w-ease);
+  }
+
+  .r-meter-step.is-failed::before {
+    background: var(--w-error);
+  }
+
+  .r-meter-step.is-warning::before {
+    background: var(--w-warn);
+  }
+
+  .r-head-detail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    min-width: 0;
+    min-height: 20px;
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .r-head-count {
+    color: var(--w-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .r-head-step {
+    flex: none;
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 13px;
+    line-height: 20px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   /* ── The log ─────────────────────────────────────────────────────────────────────────────── */

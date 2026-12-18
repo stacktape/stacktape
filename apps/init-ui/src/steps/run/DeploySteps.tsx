@@ -1,25 +1,29 @@
 import { ResourceShape } from '@stacktape/ui-react/resource-shape';
-import { useState, type ReactNode } from 'react';
-import { BiChevronRight, BiNetworkChart } from 'react-icons/bi';
+import { useMemo, useState } from 'react';
+import { BiChevronRight } from 'react-icons/bi';
 import type { ConfigResources } from '../../config-resources';
 import {
   clock,
   CONNECT_PHASE,
-  groupResources,
-  SHARED_GROUP,
-  spokenDuration,
+  epoch,
   type DeployModel,
+  type DeployOutcome,
   type DeployPhase,
   type DeployResource,
-  type DeployStep,
-  type ResourceGroup,
   type StepStatus
 } from '../../deploy-model';
 import { Expand } from '../../components/Expand';
-import { partName, resourceOrder } from '../../part-names';
-import { awsTypeDescription, awsTypeName } from './aws-types';
-import { phaseWork, type PartWork } from './phase-parts';
-import { partStatuses, PART_WORDS, type PartStatus } from './run-state';
+import { partName } from '../../part-names';
+import { awsTypeDescription, awsTypeName, waitNoun } from './aws-types';
+import {
+  aboutMinutes,
+  awsReason,
+  deploySteps,
+  type PartRow,
+  type RowStatus,
+  type StepView,
+  type WorkRow
+} from './deploy-view';
 import { useNow } from './use-now';
 
 export type RunContext = {
@@ -31,12 +35,15 @@ export type RunContext = {
 
 const NONE: readonly string[] = [];
 
+type Mark = StepStatus | 'removed';
+
 /**
  * Where a step is, in the marks of the wizard's own progress path (`StepPath`): done is filled with a check, the one
- * running is a ring with a dot and a soft halo, what waits is an empty ring, and a failure is filled red with a cross.
- * Small, inside a step, the same without the circle: a check, a dot, a cross.
+ * running is a ring with a dot and a soft halo, what waits is an empty ring, a warning is filled amber with a bar, and a
+ * failure is filled red with a cross. Something the deploy had nothing to do for is a dash. Small, inside a step, the
+ * same without the circle.
  */
-export function StatusMark({ status, size = 'normal' }: { status: StepStatus | 'removed'; size?: 'normal' | 'small' }) {
+export function StatusMark({ status, size = 'normal' }: { status: Mark; size?: 'normal' | 'small' }) {
   return (
     <span aria-hidden className={`r-mark is-${status} is-${size}`}>
       {status === 'done' || status === 'removed' ? (
@@ -47,116 +54,209 @@ export function StatusMark({ status, size = 'normal' }: { status: StepStatus | '
         <svg viewBox="0 0 12 12">
           <path d="M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8" />
         </svg>
+      ) : status === 'warning' ? (
+        <svg viewBox="0 0 12 12">
+          <path d="M6 3v3.6M6 8.8v.1" />
+        </svg>
+      ) : status === 'skipped' ? (
+        <svg viewBox="0 0 12 12">
+          <path d="M3.5 6h5" />
+        </svg>
       ) : null}
     </span>
   );
 }
 
-/** How long something took, or how long it has been running, for the time column. */
+/** A row's state as a mark. */
+const markOf = (status: RowStatus): Mark =>
+  status === 'waiting' || status === 'stopped' ? 'pending' : status === 'unchanged' ? 'skipped' : status;
+
+/** How long something took, or how long it has run: always a clock, in the one column every row shares. */
 const timeText = (startedAt: number | undefined, endedAt: number | undefined, running: boolean, now: number) => {
   if (startedAt === undefined) return '';
   if (running) return clock(now - startedAt);
-  return endedAt === undefined ? '' : spokenDuration(endedAt - startedAt);
+  return endedAt === undefined ? '' : clock(endedAt - startedAt);
 };
 
 const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** A job that is no part of the app, in words. */
-const JOB_NAMES: Readonly<Record<string, string>> = { 'shared-layer': 'Code your functions share' };
+/** "233 MB", "8.6 kB": a size as people read it. */
+const size = (bytes: number) =>
+  bytes >= 1_000_000_000
+    ? `${(bytes / 1_000_000_000).toFixed(1)} GB`
+    : bytes >= 1_000_000
+      ? `${Math.round(bytes / 1_000_000)} MB`
+      : bytes >= 1000
+        ? `${(bytes / 1000).toFixed(1)} kB`
+        : `${bytes} B`;
+
+const ARTIFACTS: Readonly<Record<string, string>> = {
+  'container-image': 'Container image',
+  'lambda-zip': 'Function code',
+  'static-files': 'Site files',
+  layer: 'Shared code'
+};
+
+/** What a build made, from its outcome: "Container image · 233 MB". */
+export const madeText = (made: DeployOutcome | undefined): string | undefined => {
+  if (made === undefined || made.kind === 'unchanged') return undefined;
+  if (made.kind === 'count') return `${made.value} ${made.unit}`;
+  const bytes = made.zippedBytes ?? made.bytes;
+  return `${ARTIFACTS[made.artifact] ?? 'Build'}${bytes === undefined ? '' : ` · ${size(bytes)}`}`;
+};
+
+/** What the work of the steps for no one resource is called; the CLI's own title for anything else. */
+const WORK_LABELS: Readonly<Record<string, string>> = {
+  LOAD_AWS_CREDENTIALS: 'AWS credentials',
+  LOAD_USER_DATA: 'Stacktape account',
+  LOAD_CONFIG_FILE: 'Configuration',
+  LOAD_METADATA_FROM_AWS: 'Current state on AWS',
+  FETCH_STACK_DATA: 'Current state on AWS',
+  FETCH_PREVIOUS_ARTIFACTS: 'Previous builds',
+  INSTALL_DEPENDENCIES: 'Dependencies',
+  RESOLVE_CONFIG: 'CloudFormation template',
+  CREATE_RESOURCES_FOR_ARTIFACTS: 'Storage for the build',
+  BUILD_CODE: 'Code your functions share',
+  UPLOAD_SHARED_LAYER: 'Code your functions share',
+  REFETCH_STACK_DATA: 'App addresses',
+  INVALIDATE_CACHE: 'CDN cache',
+  RUN_RELEASE_COMMAND: 'Release command',
+  DELETE_OBSOLETE_ARTIFACTS: 'Old builds',
+  RUN_SCRIPT: 'Script'
+};
+
+const workLabel = (row: WorkRow) => WORK_LABELS[row.eventType] ?? row.title;
+
+/** What one resource of the app looks like in a row: the same name and shape as on Review and in the picture. */
+const partTitle = (name: string, context: RunContext): { title: string; icon?: string } => {
+  const resource = context.resources[name];
+  if (resource === undefined) return { title: name };
+  return { title: capitalized(partName(name, resource, context.services)), icon: resource.type };
+};
+
+/** "3 of 8". */
+const countText = (count: { done: number; total: number }) => `${count.done} of ${count.total}`;
+
+/** The second line of a resource's row, under its name: one line at any time, so no row moves. */
+const partLine = (row: PartRow, phase: string, update: boolean): { text: string; isOutput?: boolean } => {
+  switch (row.status) {
+    case 'waiting':
+      return { text: 'Waiting' };
+    case 'stopped':
+      return { text: 'Stopped' };
+    case 'failed':
+      return { text: row.failure ?? (phase === 'UPLOAD' ? "Couldn't upload" : 'Failed') };
+    case 'unchanged':
+      return {
+        text: phase === 'BUILD_AND_PACKAGE' ? 'Unchanged' : phase === 'UPLOAD' ? 'Already on AWS' : 'No changes'
+      };
+    case 'running': {
+      if (phase === 'DEPLOY') {
+        if (row.waitsFor !== undefined && (row.waitsFor.expectedSeconds ?? 0) >= 60) {
+          return { text: `${waitNoun(row.waitsFor.type)} · usually ${aboutMinutes(row.waitsFor.expectedSeconds!)}` };
+        }
+        if (row.count !== undefined) return { text: `${countText(row.count)} AWS resources` };
+        return { text: row.doing ?? (update ? 'Updating' : 'Creating') };
+      }
+      if (row.output !== undefined) return { text: row.output, isOutput: true };
+      if (row.progress !== undefined && row.progress.unit === 'percent') {
+        return { text: `${phase === 'UPLOAD' ? 'Uploading' : 'Working'} · ${row.progress.done}%` };
+      }
+      if (phase === 'UPLOAD')
+        return { text: row.count === undefined ? 'Uploading' : `Uploading · ${countText(row.count)}` };
+      return { text: row.doing ?? 'Building' };
+    }
+    default: {
+      const made = madeText(row.made);
+      if (phase === 'BUILD_AND_PACKAGE') {
+        return { text: made ?? (row.parts.length > 0 ? `Built · ${row.parts.length} functions` : 'Built') };
+      }
+      if (phase === 'UPLOAD')
+        return { text: row.count === undefined ? 'Uploaded' : `Uploaded · ${row.count.total} files` };
+      if (phase === 'DEPLOY') {
+        const isNew = !update || row.aws.some((resource) => resource.action === 'CREATE');
+        return { text: isNew ? 'Ready' : 'Updated' };
+      }
+      return { text: made ?? 'Done' };
+    }
+  }
+};
+
+const stopState = (live: boolean, failed: boolean, model: DeployModel): 'succeeded' | 'failed' | undefined =>
+  live ? undefined : failed || model.phases.some((phase) => phase.status === 'failed') ? 'failed' : 'succeeded';
 
 /**
- * Every step of the deploy: the phases in order, each with what it did, and the AWS resources by the part of the app
- * they belong to. The phase running now is open and the finished ones fold to one line with their time, so a deploy
- * in progress reads top to bottom as "done, done, this, then that"; each can be opened to see what it did.
+ * Every step of the deploy, and in the one running the resources of the app it works on, each in its own place from the
+ * step's start. Every row has its time in one column at the right edge; the finished steps fold to one line, and each
+ * can be opened to see what it did. Opened, a resource shows its AWS resources.
  */
 export function DeploySteps({
   model,
   context,
   live,
   failed = false,
-  failedPart,
   initiallyOpen = NONE
 }: {
   model: DeployModel;
   context: RunContext;
-  /** The deploy is running: the open phase follows it and the times tick. */
+  /** The deploy is running: the open step follows it and the times tick. */
   live: boolean;
   failed?: boolean;
-  /** The part of the app that failed, when the error says: the others only stopped with it. */
-  failedPart?: string | undefined;
-  /** Phases open from the start on a finished deploy. */
+  /** Steps open from the start on a finished deploy. */
   initiallyOpen?: readonly string[];
 }) {
   const now = useNow(live);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const update = context.isUpdate ?? model.stack?.action === 'update';
+  const stopped = stopState(live, failed, model);
+  const steps = useMemo(
+    () => deploySteps(model, { resources: context.resources, update, ...(stopped === undefined ? {} : { stopped }) }),
+    [model, context.resources, update, stopped]
+  );
   // Connecting the AWS account comes before the CLI's own phases, and is not one of them.
-  const deployPhases = model.phases.filter((phase) => phase.id !== CONNECT_PHASE);
-  const hasStarted = deployPhases.some((phase) => phase.status !== 'pending');
+  const hasStarted = steps.some((step) => step.phase.id !== CONNECT_PHASE && step.phase.status !== 'pending');
   const isConnecting = model.phases.some((phase) => phase.id === CONNECT_PHASE && phase.status === 'running');
+  const first = steps.find((step) => step.phase.id !== CONNECT_PHASE);
 
   return (
     <ol aria-label="Deploy steps" className="r-phases">
-      {model.phases.length === 0 && (
-        <li className="r-phase is-running">
-          <div className="r-phase-head is-static">
-            <StatusMark status="running" />
-            <span className="r-phase-label">Starting deploy</span>
-          </div>
-        </li>
-      )}
-      {model.phases.map((listed) => {
+      {steps.map((listed) => {
         // Before the CLI reports its first phase it is on the first one.
-        const phase =
-          live && !hasStarted && !isConnecting && listed === deployPhases[0]
-            ? { ...listed, status: 'running' as const }
+        const step =
+          live && !hasStarted && !isConnecting && listed === first
+            ? { ...listed, phase: { ...listed.phase, status: 'running' as const } }
             : listed;
+        const { phase } = step;
+        const canOpen =
+          phase.id !== CONNECT_PHASE && phase.status !== 'pending' && phase.status !== 'skipped' && hasRows(step);
         const isOpen =
-          listed.status !== 'pending' &&
+          canOpen &&
           (opened[phase.id] ??
             (live
               ? phase.status === 'running' || phase.status === 'failed'
               : initiallyOpen.includes(phase.id) || phase.status === 'failed'));
-        const isDeploy = phase.id === 'DEPLOY';
-        const cloudformation = isDeploy ? model.cloudformation : undefined;
-        // One step with nothing inside it: its line, its time, no body to open.
-        if (phase.id === CONNECT_PHASE) {
-          return (
-            <li className={`r-phase is-${phase.status}`} data-phase={phase.id} key={phase.id}>
-              <div className="r-phase-head is-static">
-                <PhaseHeadContent cloudformation={undefined} live={live} now={now} phase={phase} />
-              </div>
-            </li>
-          );
-        }
+        const head = <StepHead live={live} now={now} phase={phase} />;
         return (
           <li className={`r-phase is-${phase.status}${isOpen ? ' is-open' : ''}`} data-phase={phase.id} key={phase.id}>
-            <button
-              aria-expanded={listed.status === 'pending' ? undefined : isOpen}
-              className="r-phase-head"
-              disabled={listed.status === 'pending'}
-              onClick={() => setOpened({ ...opened, [phase.id]: !isOpen })}
-              type="button"
-            >
-              <PhaseHeadContent cloudformation={cloudformation} live={live} now={now} phase={phase} />
-              {listed.status !== 'pending' && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
-            </button>
-            <Expand isOpen={isOpen}>
-              <div className="r-phase-body">
-                {isDeploy ? (
-                  <DeployPhaseBody
-                    context={context}
-                    failed={failed}
-                    failedPart={failedPart}
-                    live={live}
-                    model={model}
-                    now={now}
-                    phase={phase}
-                  />
-                ) : (
-                  <PhaseBody context={context} live={live} model={model} now={now} phase={phase} />
-                )}
-              </div>
-            </Expand>
+            {canOpen ? (
+              <button
+                aria-expanded={isOpen}
+                className="r-phase-head"
+                onClick={() => setOpened({ ...opened, [phase.id]: !isOpen })}
+                type="button"
+              >
+                {head}
+              </button>
+            ) : (
+              <div className="r-phase-head is-static">{head}</div>
+            )}
+            {canOpen && (
+              <Expand isOpen={isOpen}>
+                <div className="r-phase-body">
+                  <StepBody context={context} live={live} now={now} step={step} update={update} />
+                </div>
+              </Expand>
+            )}
           </li>
         );
       })}
@@ -164,28 +264,15 @@ export function DeploySteps({
   );
 }
 
-function PhaseHeadContent({
-  phase,
-  cloudformation,
-  live,
-  now
-}: {
-  phase: DeployPhase;
-  cloudformation: DeployModel['cloudformation'];
-  live: boolean;
-  now: number;
-}) {
+const hasRows = (step: StepView) => step.parts.length + step.work.length + step.stackOwn.length > 0;
+
+function StepHead({ phase, live, now }: { phase: DeployPhase; live: boolean; now: number }) {
   return (
     <>
       <StatusMark status={phase.status} />
-      <span className="r-phase-label">{phase.label}</span>
-      <span className="r-phase-meta">
-        {cloudformation !== undefined &&
-        cloudformation.total > 0 &&
-        phase.status !== 'pending' &&
-        (cloudformation.action === 'create' || cloudformation.action === 'update')
-          ? `${cloudformation.completed} of ${cloudformation.total}`
-          : ''}
+      <span className="r-phase-label">
+        {phase.label}
+        <BiChevronRight aria-hidden className="r-chevron" size={16} />
       </span>
       <span className="r-time">
         {timeText(phase.startedAt, phase.endedAt, live && phase.status === 'running', now)}
@@ -194,346 +281,217 @@ function PhaseHeadContent({
   );
 }
 
-/** What a phase does: the parts of the app it works on, as one list that never changes shape, and its other steps. */
-function PhaseBody({
-  phase,
-  model,
+/** What a step does: the resources of the app it works on, in the app's order, then the rest of its work. */
+function StepBody({
+  step,
   context,
   live,
-  now
+  now,
+  update
 }: {
-  phase: DeployPhase;
-  model: DeployModel;
+  step: StepView;
   context: RunContext;
   live: boolean;
   now: number;
+  update: boolean;
 }) {
-  const { before, parts, after } = phaseWork(phase, model, context.resources);
-  if (before.length + parts.length + after.length === 0) return <p className="r-empty">No steps recorded.</p>;
   return (
     <>
-      <StepList live={live} now={now} steps={before} />
-      {parts.length > 0 && (
-        <ul className="r-groups">
-          {parts.map((part) => (
-            <PartRow
+      {step.parts.length > 0 && (
+        <ul aria-label={`Resources in ${step.phase.label}`} className="r-rows">
+          {step.parts.map((row) => (
+            <PartItem
               context={context}
-              isUpload={phase.id === 'UPLOAD'}
-              key={part.name}
+              key={row.name}
               live={live}
               now={now}
-              part={part}
+              phase={step.phase.id}
+              row={row}
+              update={update}
             />
           ))}
         </ul>
       )}
-      <StepList live={live} now={now} steps={after} />
+      {step.stackOwn.length > 0 && <StackOwnItem live={live} now={now} resources={step.stackOwn} />}
+      {step.work.length > 0 && (
+        <ul aria-label={`Other work in ${step.phase.label}`} className="r-rows is-work">
+          {step.work.map((row) => (
+            <li className={`r-work is-${row.status}`} key={row.id}>
+              <StatusMark size="small" status={markOf(row.status)} />
+              <span className="r-work-label">{workLabel(row)}</span>
+              <span className="r-time">
+                {timeText(row.startedAt, row.endedAt, live && row.status === 'running', now)}
+              </span>
+              {row.failure !== undefined && <span className="r-work-failure">{row.failure}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
 
-/** What is said of a part while it is built or uploaded, under its name: one line at any time, so no row moves. */
-const partText = (part: PartWork, isUpload: boolean): string => {
-  if (part.status === 'pending') return 'Waiting';
-  if (part.status === 'failed') return isUpload ? "Couldn't upload" : "Couldn't build";
-  if (part.status === 'running') return part.output ?? (isUpload ? 'Uploading' : 'Building');
-  if (isUpload) return 'Uploaded';
-  if (part.made !== undefined) return part.made;
-  const count = part.functions?.total ?? 0;
-  return count === 0 ? 'Built' : `Built · ${count} ${count === 1 ? 'function' : 'functions'}`;
-};
-
-/** One part of the app being built or uploaded, as the same card it is while AWS creates it. */
-function PartRow({
-  part,
+/** One resource of the app in a step: its name, what is happening to it, its time; opened, its AWS resources. */
+function PartItem({
+  row,
+  phase,
   context,
-  isUpload,
   live,
-  now
+  now,
+  update
 }: {
-  part: PartWork;
+  row: PartRow;
+  phase: string;
   context: RunContext;
-  isUpload: boolean;
   live: boolean;
   now: number;
+  update: boolean;
 }) {
-  const { title, icon } = partTitle(part.name, context);
-  const isOutput = part.status === 'running' && part.output !== undefined;
-  const text = partText(part, isUpload);
+  const [isOpen, setOpen] = useState(false);
+  const { title, icon } = partTitle(row.name, context);
+  const line = partLine(row, phase, update);
+  const detail = row.aws.length > 0 || row.parts.length > 0;
+  const content = (
+    <>
+      <span aria-hidden className="r-row-icon">
+        {icon === undefined ? null : <ResourceShape resourceType={icon} size={20} />}
+      </span>
+      <span className="r-row-title">
+        <span className="r-row-name">{title}</span>
+        <span className="r-row-id">{row.name}</span>
+        {detail && <BiChevronRight aria-hidden className="r-chevron" size={16} />}
+      </span>
+      <span className="r-time">{timeText(row.startedAt, row.endedAt, live && row.status === 'running', now)}</span>
+      <span className="r-row-now">
+        <StatusMark size="small" status={markOf(row.status)} />
+        <span className={`r-row-text${line.isOutput === true ? ' is-output' : ''}`} title={line.text}>
+          {line.text}
+        </span>
+      </span>
+    </>
+  );
   return (
-    <li className={`r-group is-${part.status}`}>
-      <div className="r-group-head is-static">
-        <span aria-hidden className="r-group-icon">
-          {icon}
-        </span>
-        <span className="r-group-title">
-          <span className="r-group-part">{title}</span>
-          <span className="r-group-name">{part.name}</span>
-        </span>
-        <span className="r-time">{timeText(part.startedAt, part.endedAt, live && part.status === 'running', now)}</span>
-        <span className="r-group-now">
-          <StatusMark size="small" status={part.status} />
-          <span className={`r-group-for${isOutput ? ' is-output' : ''}`} title={text}>
-            {text}
-          </span>
-        </span>
-      </div>
+    <li className={`r-row is-${row.status}${isOpen ? ' is-open' : ''}`}>
+      {detail ? (
+        <button
+          aria-expanded={isOpen}
+          aria-label={`${title} ${row.name}`}
+          className="r-row-head"
+          onClick={() => setOpen(!isOpen)}
+          type="button"
+        >
+          {content}
+        </button>
+      ) : (
+        <div className="r-row-head">{content}</div>
+      )}
+      {detail && (
+        <Expand isOpen={isOpen}>
+          {row.parts.length > 0 && (
+            <ul aria-label={`Parts of ${title}`} className="r-aws">
+              {row.parts.map((part) => (
+                <li className={`r-aws-row is-${part.status}`} key={part.name}>
+                  <StatusMark size="small" status={markOf(part.status)} />
+                  <span className="r-aws-type is-code">{part.name}</span>
+                  <span className="r-aws-id">{madeText(part.made) ?? ''}</span>
+                  <span className="r-time">
+                    {timeText(part.startedAt, part.endedAt, live && part.status === 'running', now)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {row.aws.length > 0 && <AwsList live={live} now={now} resources={row.aws} title={title} />}
+        </Expand>
+      )}
     </li>
   );
 }
 
-function StepList({ steps, live, now }: { steps: readonly DeployStep[]; live: boolean; now: number }) {
-  if (steps.length === 0) return null;
+/** The AWS resources the stack makes for itself: one quiet line, opened like a resource. */
+function StackOwnItem({ resources, live, now }: { resources: readonly DeployResource[]; live: boolean; now: number }) {
+  const [isOpen, setOpen] = useState(false);
+  const done = resources.filter((resource) => resource.status === 'complete' || resource.status === 'skipped').length;
+  const failedOne = resources.find((resource) => resource.status === 'failed');
+  const running = resources.some((resource) => resource.status === 'in-progress');
+  const status: RowStatus =
+    failedOne !== undefined ? 'failed' : done === resources.length ? 'done' : running && live ? 'running' : 'waiting';
+  const starts = resources.flatMap((resource) => epoch(resource.startedAt) ?? []);
+  const ends = resources.flatMap((resource) => epoch(resource.endedAt) ?? []);
+  const startedAt = starts.length === 0 ? undefined : Math.min(...starts);
+  const endedAt = status === 'running' || ends.length === 0 ? undefined : Math.max(...ends);
   return (
-    <ul className="r-steps">
-      {steps.map((step) => (
-        <li className={`r-step is-${step.status}`} key={step.key}>
-          <div className="r-step-line">
-            <StatusMark size="small" status={step.status} />
-            <span className={`r-step-label${step.instance === undefined || JOB_NAMES[step.label] ? '' : ' is-code'}`}>
-              {JOB_NAMES[step.label] ?? step.label}
-            </span>
-            <span className="r-step-detail" title={step.detail}>
-              {step.detail ?? ''}
-            </span>
-            <span className="r-time">
-              {timeText(step.startedAt, step.endedAt, live && step.status === 'running', now)}
-            </span>
-          </div>
+    <div className={`r-own is-${status}${isOpen ? ' is-open' : ''}`}>
+      <button aria-expanded={isOpen} className="r-own-head" onClick={() => setOpen(!isOpen)} type="button">
+        <StatusMark size="small" status={markOf(status)} />
+        <span className="r-own-label">
+          Supporting AWS resources
+          <span className="r-own-count">{countText({ done, total: resources.length })}</span>
+          <BiChevronRight aria-hidden className="r-chevron" size={16} />
+        </span>
+        <span className="r-time">{timeText(startedAt, endedAt, live && status === 'running', now)}</span>
+        {failedOne?.reason !== undefined && <span className="r-work-failure">{awsReason(failedOne.reason)}</span>}
+      </button>
+      <Expand isOpen={isOpen}>
+        <AwsList live={live} now={now} resources={resources} title="the stack" />
+      </Expand>
+    </div>
+  );
+}
+
+const resourceMark = (resource: DeployResource, live: boolean): Mark =>
+  resource.status === 'in-progress'
+    ? live
+      ? 'running'
+      : 'pending'
+    : resource.status === 'complete'
+      ? resource.action === 'DELETE'
+        ? 'removed'
+        : 'done'
+      : resource.status === 'failed'
+        ? 'failed'
+        : resource.status === 'skipped'
+          ? 'skipped'
+          : 'pending';
+
+/** AWS resources as CloudFormation names them: what it is, its logical ID, and how long AWS took. */
+function AwsList({
+  resources,
+  title,
+  live,
+  now
+}: {
+  resources: readonly DeployResource[];
+  title: string;
+  live: boolean;
+  now: number;
+}) {
+  return (
+    <ul aria-label={`AWS resources for ${title}`} className="r-aws">
+      {resources.map((resource) => (
+        <li
+          className={`r-aws-row is-${resourceMark(resource, live)}`}
+          key={resource.id}
+          title={awsTypeDescription(resource.type)}
+        >
+          <StatusMark size="small" status={resourceMark(resource, live)} />
+          <span className="r-aws-type">{awsTypeName(resource.type)}</span>
+          <span className="r-aws-id" title={resource.id}>
+            {resource.id}
+          </span>
+          <span className="r-time">
+            {timeText(
+              epoch(resource.startedAt),
+              epoch(resource.endedAt),
+              live && resource.status === 'in-progress',
+              now
+            )}
+          </span>
+          {resource.status === 'failed' && resource.reason !== undefined && (
+            <span className="r-work-failure">{awsReason(resource.reason)}</span>
+          )}
         </li>
       ))}
     </ul>
-  );
-}
-
-function DeployPhaseBody({
-  model,
-  phase,
-  context,
-  live,
-  failed,
-  failedPart,
-  now
-}: {
-  model: DeployModel;
-  phase: DeployPhase;
-  context: RunContext;
-  live: boolean;
-  failed: boolean;
-  failedPart: string | undefined;
-  now: number;
-}) {
-  // In the order every screen lists them. A new app's parts are all there from the start, each waiting in its place;
-  // an update lists only what it changes, which nobody knows before AWS says it.
-  const names = resourceOrder(context.resources).map(([name]) => name);
-  const isUpdate = context.isUpdate ?? model.cloudformation?.action === 'update';
-  const reported = groupResources(model.resources, names);
-  const isCreating = model.cloudformation === undefined || model.cloudformation.action === 'create';
-  const groups =
-    isUpdate || !isCreating
-      ? reported
-      : [...names, SHARED_GROUP].map(
-          (name): ResourceGroup =>
-            reported.find((group) => group.name === name) ?? {
-              name,
-              resources: [],
-              status: 'done',
-              done: 0,
-              running: 0
-            }
-        );
-  const statuses = partStatuses(model, context.resources, live || failed ? 'running' : 'succeeded', isUpdate);
-  const isOver = names.every((name) => statuses[name] !== 'creating' && statuses[name] !== 'waiting');
-  // CloudFormation's own operation is the groups below; anything else the phase ran (a release command) is a step.
-  const otherSteps = phase.steps.filter((step) => !step.key.startsWith('UPDATE_STACK::'));
-  return (
-    <>
-      {groups.length === 0 && phase.status === 'running' && (
-        <p className="r-empty">
-          <StatusMark size="small" status="running" />
-          Waiting for AWS to start
-        </p>
-      )}
-      {groups.length > 0 && (
-        <div className="r-groups">
-          {groups.map((group) => (
-            <GroupBlock
-              context={context}
-              group={group}
-              isFailed={failed && group.running > 0 && (failedPart === undefined || failedPart === group.name)}
-              key={group.name || 'shared'}
-              live={live}
-              now={now}
-              onlyPart={groups.length === 1}
-              // What the parts share is there once they all are: until then more of it may start.
-              status={group.name === SHARED_GROUP ? (isOver ? 'ready' : 'creating') : statuses[group.name]!}
-            />
-          ))}
-        </div>
-      )}
-      {otherSteps.length > 0 && <StepList live={live} now={now} steps={otherSteps} />}
-    </>
-  );
-}
-
-const partTitle = (name: string, context: RunContext): { title: string; icon: ReactNode } => {
-  const resource = context.resources[name];
-  if (name === SHARED_GROUP || resource === undefined) {
-    return { title: 'Shared resources', icon: <BiNetworkChart size={16} /> };
-  }
-  return {
-    title: capitalized(partName(name, resource, context.services)),
-    icon: <ResourceShape resourceType={resource.type} size={20} />
-  };
-};
-
-const statusOf = (resource: DeployResource, live: boolean, isFailed: boolean): StepStatus | 'removed' =>
-  resource.status === 'in-progress'
-    ? isFailed
-      ? 'failed'
-      : live
-        ? 'running'
-        : 'pending'
-    : resource.action === 'DELETE'
-      ? 'removed'
-      : 'done';
-
-const epoch = (iso: string | undefined) => (iso === undefined ? undefined : Date.parse(iso));
-
-/** The resource a part waits for: of those in progress, the one that started first. */
-const slowestOf = (resources: readonly DeployResource[]): DeployResource | undefined =>
-  resources
-    .filter((resource) => resource.status === 'in-progress')
-    .toSorted((left, right) => (left.startedAt ?? '').localeCompare(right.startedAt ?? ''))[0];
-
-/** The line under a part's name while AWS creates it, its mark first. Always there, so no card changes its height. */
-const groupLine = ({
-  group,
-  status,
-  live,
-  isFailed
-}: {
-  group: ResourceGroup;
-  status: PartStatus;
-  live: boolean;
-  isFailed: boolean;
-}): { mark: StepStatus | 'removed'; text: string; waitsFor?: DeployResource } => {
-  const waitsFor = group.running > 0 && (live || isFailed) ? slowestOf(group.resources) : undefined;
-  if (waitsFor !== undefined) {
-    return { mark: isFailed ? 'failed' : 'running', text: awsTypeName(waitsFor.type), waitsFor };
-  }
-  if (status === 'removed') return { mark: 'removed', text: PART_WORDS.removed! };
-  if (status === 'ready' || status === 'updated' || status === 'untouched') {
-    return { mark: 'done', text: PART_WORDS[status] ?? PART_WORDS.ready! };
-  }
-  if (group.resources.length === 0) return { mark: 'pending', text: live ? 'Waiting' : 'Not started' };
-  // Its next resources need ones of other parts: a service waits for the network.
-  return live ? { mark: 'pending', text: 'Waiting for other parts' } : { mark: 'pending', text: 'Stopped' };
-};
-
-/**
- * One part of the app and the AWS resources it is made of: its name, and under it what it waits for and how far it is.
- * Both lines are always there, so a part that has nothing running for a moment does not move the ones below it. Opened,
- * every resource in the order AWS started them.
- */
-function GroupBlock({
-  group,
-  status: partStatus,
-  context,
-  live,
-  isFailed,
-  onlyPart,
-  now
-}: {
-  group: ResourceGroup;
-  /** How far the part is as a whole, as the picture shows it. */
-  status: PartStatus;
-  context: RunContext;
-  live: boolean;
-  /** This part is the one that failed. */
-  isFailed: boolean;
-  /** The only part of the deploy: opened from the start. */
-  onlyPart: boolean;
-  now: number;
-}) {
-  const [userOpen, setUserOpen] = useState<boolean | undefined>(undefined);
-  const isOpen = userOpen ?? (onlyPart && !live);
-  const { title, icon } = partTitle(group.name, context);
-  const deleted = group.resources.filter(({ action }) => action === 'DELETE');
-  const removed = deleted.filter((resource) => resource.status === 'complete').length;
-  const status = isFailed ? 'failed' : group.running === 0 ? 'done' : live ? 'running' : 'stopped';
-  const count =
-    deleted.length > 0
-      ? live || group.running > 0
-        ? `${removed} of ${group.resources.length} deleted`
-        : `${removed} deleted`
-      : group.resources.length === 0
-        ? ''
-        : group.running === 0
-          ? `${group.done} done`
-          : `${group.done} of ${group.resources.length} done`;
-  const { mark, text, waitsFor } = groupLine({ group, status: partStatus, live, isFailed });
-
-  return (
-    <section
-      aria-label={title}
-      className={`r-group is-${status}${isOpen ? ' is-open' : ''}`}
-      // How much of the part exists: a line along its foot while it is being made.
-      style={{ ['--r-made' as string]: group.resources.length === 0 ? 0 : group.done / group.resources.length }}
-    >
-      <button
-        aria-expanded={group.resources.length === 0 ? undefined : isOpen}
-        className="r-group-head"
-        disabled={group.resources.length === 0}
-        onClick={() => setUserOpen(!isOpen)}
-        type="button"
-      >
-        <span aria-hidden className="r-group-icon">
-          {icon}
-        </span>
-        <span className="r-group-title">
-          <span className="r-group-part">{title}</span>
-          {group.name !== SHARED_GROUP && <span className="r-group-name">{group.name}</span>}
-        </span>
-        <span className="r-group-count">{count}</span>
-        <span className="r-time">{timeText(group.startedAt, group.endedAt, live && group.running > 0, now)}</span>
-        {group.resources.length > 0 && <BiChevronRight aria-hidden className="r-chevron" size={18} />}
-        <span className="r-group-now">
-          <StatusMark size="small" status={mark} />
-          <span className="r-group-for" title={waitsFor?.id}>
-            {text}
-          </span>
-          {waitsFor !== undefined && (
-            <span className="r-group-since">{timeText(epoch(waitsFor.startedAt), undefined, live, now)}</span>
-          )}
-        </span>
-      </button>
-      <Expand isOpen={isOpen}>
-        <ul aria-label={`AWS resources for ${title}`} className="r-resources">
-          {group.resources.map((resource) => {
-            const resourceStatus = statusOf(resource, live, isFailed);
-            return (
-              <li className={`r-res is-${resourceStatus}`} key={resource.id} title={awsTypeDescription(resource.type)}>
-                <StatusMark size="small" status={resourceStatus} />
-                <span className="r-res-type">{awsTypeName(resource.type)}</span>
-                <span className="r-res-id" title={resource.id}>
-                  {resource.id}
-                </span>
-                <span className="r-time">
-                  {resourceStatus === 'removed'
-                    ? 'deleted'
-                    : timeText(
-                        epoch(resource.startedAt),
-                        epoch(resource.endedAt),
-                        live && resource.status === 'in-progress',
-                        now
-                      )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </Expand>
-    </section>
   );
 }

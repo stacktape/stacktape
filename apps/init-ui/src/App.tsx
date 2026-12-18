@@ -8,7 +8,7 @@ import { Frame, StoppedBar, type Layout } from './components/Frame';
 import { groupedAccount } from './components/TargetFacts';
 import { setCrashScreen } from './crash-report';
 import { cli, stackCommand } from './deploy-commands';
-import { buildDeployModel, withConnectionPhase, type DeployEvent } from './deploy-model';
+import { buildDeployModel, withConnectionPhase, type DeployRecord } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
 import { documentTitle, tabIcon } from './page-title';
 import {
@@ -152,16 +152,18 @@ export function App() {
     return deployment === undefined
       ? undefined
       : withConnectionPhase(
-          buildDeployModel(
-            deployment.events as DeployEvent[],
-            deployment.lines,
-            deployment.status === 'running' ? undefined : deployment.status === 'succeeded' ? 'succeeded' : 'failed',
-            deployment.resources ?? []
-          ),
+          buildDeployModel(deployment.events as DeployRecord[], {
+            lines: deployment.lines,
+            ...(deployment.status === 'running'
+              ? {}
+              : { stopped: deployment.status === 'succeeded' ? 'succeeded' : 'failed' }),
+            resources: deployment.resources ?? [],
+            update: state?.deployTarget?.status === 'updateable'
+          }),
           deployment.connection,
           `Connecting AWS account ${groupedAccount(deployment.connection?.accountId ?? '')} to Stacktape`
         );
-  }, [state?.deployment]);
+  }, [state?.deployment, state?.deployTarget?.status]);
 
   // The tab says where the run is, for someone who does something else while it works.
   const isWorking = !isStopped && (deploymentStatus === 'running' || deploymentStatus === 'repairing');

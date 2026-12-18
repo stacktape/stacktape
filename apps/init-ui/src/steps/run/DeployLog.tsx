@@ -2,7 +2,7 @@ import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiDownArrowAlt, BiError, BiSearch, BiX } from 'react-icons/bi';
-import { clock, spokenDuration, type DeployModel, type DeployPhase, type LogEntry } from '../../deploy-model';
+import { clock, type DeployModel, type DeployPhase, type LogEntry } from '../../deploy-model';
 import { NO_BROWSER_OFFERS } from '../../components/Field';
 import { awsTypeName } from './aws-types';
 import { StatusMark } from './DeploySteps';
@@ -199,7 +199,7 @@ export function DeployLog({
                         ? clock(now - phase.startedAt)
                         : phase.endedAt === undefined
                           ? ''
-                          : spokenDuration(phase.endedAt - phase.startedAt)}
+                          : clock(phase.endedAt - phase.startedAt)}
                   </span>
                 </button>
               )}

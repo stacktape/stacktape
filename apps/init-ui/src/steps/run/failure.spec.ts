@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { buildDeployModel, type DeployEvent } from '../../deploy-model';
+import { buildDeployModel, type DeployRecord } from '../../deploy-model';
 import type { WizardState } from '../../session';
 import { aftermathOf, leftBehind } from './aftermath';
 import { changeExcerpt, configExcerpt, errorLines, failedPartOf } from './failure';
@@ -18,9 +18,8 @@ const failedWith = (code: string): Deployment => ({
 
 const reached = (...phases: string[]) =>
   buildDeployModel(
-    phases.map((phase): DeployEvent => ({ type: 'event', status: 'started', phase, eventType: phase, message: phase })),
-    [],
-    'failed'
+    phases.map((phase): DeployRecord => ({ type: 'phase', id: phase, phase, status: 'running' })),
+    { stopped: 'failed' }
   );
 
 describe('what a failed deploy leaves on AWS', () => {

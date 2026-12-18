@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { groupedAccount, TargetFacts } from '../components/TargetFacts';
 import { resourcesOf } from '../config-resources';
 import { cli } from '../deploy-commands';
@@ -7,6 +8,7 @@ import { DeployPanel } from './run/DeployPanel';
 import { addressLabels, pendingMigration } from './run/live';
 import { LivePanel } from './run/LivePanel';
 import { RunParts } from './run/RunParts';
+import { deploySteps } from './run/deploy-view';
 import { isRollingBack, isUpdate, partStatuses, type PartStatus } from './run/run-state';
 import { useNow } from './run/use-now';
 import './run/run.css';
@@ -49,27 +51,31 @@ export function RunStep({
   const now = useNow(!isLive && !isStopped);
   const isFailing = deployment.status === 'repairing' || isRollingBack(model);
 
+  const stopped = isLive
+    ? ('succeeded' as const)
+    : deployment.status === 'running' && !isStopped
+      ? undefined
+      : ('failed' as const);
+  const steps = useMemo(
+    () => deploySteps(model, { resources, update, ...(stopped === undefined ? {} : { stopped }) }),
+    [model, resources, update, stopped]
+  );
   // The first attempt's stack goes while the agent looks for the cause, whether or not AWS has reported that yet.
-  const seen = partStatuses(model, resources, deployment.status, update);
+  const seen = partStatuses(steps, resources, deployment.status, update, model);
   const statuses: Record<string, PartStatus> =
     deployment.status === 'repairing' && !update
       ? Object.fromEntries(names.map((name) => [name, seen[name] === 'waiting' ? 'waiting' : 'removed']))
       : seen;
-  const ready = names.filter((name) => statuses[name] === 'ready').length;
-  const caption = isLive ? undefined : isStopped ? (
-    'Last known status'
-  ) : isFailing ? (
-    'This deploy failed'
-  ) : update ? (
-    'Your app keeps running'
-  ) : (
-    <>
-      <strong>
-        {ready} of {names.length}
-      </strong>{' '}
-      {names.length === 1 ? 'resource' : 'resources'} ready
-    </>
-  );
+  // How far the deploy is, the panel says once, beside it; the picture only says what each part is doing.
+  const caption = isLive
+    ? undefined
+    : isStopped
+      ? 'Last known status'
+      : isFailing
+        ? 'This deploy failed'
+        : update
+          ? 'Your app keeps running'
+          : undefined;
   const identity = state.awsIdentity;
 
   return (
@@ -145,7 +151,7 @@ export function RunStep({
           onRecheck={onRecheck}
           onSignIn={onSignIn}
           state={state}
-          statuses={statuses}
+          steps={steps}
           update={update}
         />
       )}

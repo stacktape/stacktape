@@ -7,7 +7,7 @@ import { DeploySteps, type RunContext } from './DeploySteps';
 export type ActivityView = 'steps' | 'log';
 
 /**
- * One deploy, two ways to read it: the steps (phases, what each did, the AWS resources by part of the app) and the
+ * One deploy, two ways to read it: the steps (each step, the resources of the app it works on, their AWS resources) and the
  * log. The same pair on the Deploying screen, under a live app and under a failure, so a person learns it once.
  */
 export function DeployActivity({
@@ -15,7 +15,6 @@ export function DeployActivity({
   context,
   live,
   failed = false,
-  failedPart,
   initialView = 'steps',
   initiallyOpen,
   className
@@ -24,8 +23,6 @@ export function DeployActivity({
   context: RunContext;
   live: boolean;
   failed?: boolean;
-  /** The part of the app that failed, when the error says. */
-  failedPart?: string | undefined;
   initialView?: ActivityView;
   initiallyOpen?: readonly string[];
   className?: string;
@@ -68,7 +65,6 @@ export function DeployActivity({
             <DeploySteps
               context={context}
               failed={failed}
-              failedPart={failedPart}
               live={live}
               model={model}
               {...(initiallyOpen === undefined ? {} : { initiallyOpen })}

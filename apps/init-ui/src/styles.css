@@ -1568,60 +1568,12 @@
     border-bottom: 1px solid var(--w-line);
   }
 
-  /* Room for a long title or a long detail, whichever the moment needs, so nothing under it moves. */
-  .w-run-what {
-    min-height: 48px;
-  }
-
   .w-run-op {
     margin: 0;
     color: var(--w-text-strong);
     font-size: 17px;
     font-weight: 600;
     line-height: 24px;
-  }
-
-  .w-run-op-detail {
-    display: -webkit-box;
-    min-height: 20px;
-    margin: 4px 0 0;
-    overflow: hidden;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-  }
-
-  /* A narrower panel gives the sentence its second line, and keeps it free when the sentence is short. */
-  @media (max-width: 1240px) {
-    .w-run-what {
-      min-height: 68px;
-    }
-
-    .w-run-op-detail {
-      -webkit-line-clamp: 2;
-    }
-  }
-
-  .w-run-time {
-    margin: 12px 0 10px;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .w-run-time strong {
-    margin-right: 8px;
-    color: var(--w-text);
-    font-weight: 600;
-  }
-
-  .w-run-time.is-late,
-  .w-run-time.is-late strong {
-    color: var(--w-warn);
   }
 
   .w-run-now.is-failed .w-run-op {
@@ -1664,41 +1616,6 @@
 
   .w-run-tab .w-info {
     --w-info-space: 6px;
-  }
-
-  .w-run-meter {
-    display: block;
-    width: 100%;
-    height: 3px;
-    margin: 0;
-    overflow: hidden;
-    border: none;
-    border-radius: var(--w-radius-chip);
-    background: var(--w-code-fill);
-    appearance: none;
-  }
-
-  .w-run-meter::-webkit-progress-bar {
-    background: var(--w-code-fill);
-  }
-
-  .w-run-meter::-webkit-progress-value {
-    border-radius: var(--w-radius-chip);
-    background: var(--w-brand);
-    transition: width 600ms var(--w-ease);
-  }
-
-  .w-run-meter::-moz-progress-bar {
-    border-radius: var(--w-radius-chip);
-    background: var(--w-brand);
-  }
-
-  .w-run-meter.is-failed::-webkit-progress-value {
-    background: var(--w-error);
-  }
-
-  .w-run-meter.is-failed::-moz-progress-bar {
-    background: var(--w-error);
   }
 
   /* ── Live ──────────────────────────────────────────────────────────────────────────────────── */

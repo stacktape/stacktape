@@ -25,7 +25,7 @@ export const reachedAws = (model: DeployModel): boolean => hasStarted(model, 'DE
 
 /** A deploy in progress lists every phase ahead of it, so being listed is not being reached. */
 const hasStarted = (model: DeployModel, id: string): boolean =>
-  model.phases.some((phase) => phase.id === id && phase.status !== 'pending');
+  model.phases.some((phase) => phase.id === id && phase.status !== 'pending' && phase.status !== 'skipped');
 
 /**
  * The wizard deploys with automatic rollback, so a stack that failed is deleted (a first deploy) or put back (an
