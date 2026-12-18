@@ -66,10 +66,16 @@ class OperationSession {
     this.journal.append({ type: 'completion-pending', summary: params });
   }
 
-  /** `failedHookName` is the `afterDeploy` hook that failed the command after the deployment had finished. */
+  /**
+   * `failedHookName` is the `afterDeploy` hook that failed the command after the deployment had finished. A command
+   * without a summary (a release rollback, a delete that an earlier one already finished) still ends its phase.
+   */
   commitPendingCompletion(options?: { failedHookName?: string }) {
     const pending = this.store.getSnapshot().pendingCompletion;
-    if (!pending) return;
+    if (!pending) {
+      this.finishPhase(undefined, options?.failedHookName ? 'error' : 'success');
+      return;
+    }
     const summary: OperationSummary = options?.failedHookName
       ? { ...pending, success: false, message: `DEPLOYED, BUT THE afterDeploy HOOK ${options.failedHookName} FAILED` }
       : pending;
@@ -105,6 +111,20 @@ class OperationSession {
     this.journal.append({ type: 'running-marked-error' });
   }
 
+  /**
+   * The command was interrupted (Ctrl+C or a signal): running work ends as an error that says so, declared work that
+   * never began as skipped, and the running phase as an error. A requested stop (`stopped`, as `dev stop` asks) ends
+   * them as a success instead. Reporting only: the work itself is not cancelled. Work that ends later finds its activity
+   * ended and records nothing.
+   */
+  markInterrupted({ stopped = false }: { stopped?: boolean } = {}) {
+    const status: ActivityResult = stopped ? 'success' : 'error';
+    this.endOpenActivities(() => true, status, stopped ? undefined : 'Interrupted');
+    for (const phase of this.store.getSnapshot().phases) {
+      if (phase.status === 'running') this.finishPhase(phase.id, status);
+    }
+  }
+
   /** The most recently created activity. */
   get lastActivity(): OperationActivity | undefined {
     const state = this.store.getSnapshot();
@@ -112,16 +132,22 @@ class OperationSession {
     return id ? state.activities[id] : undefined;
   }
 
-  private endOpenActivities(select: (activity: OperationActivity) => boolean, runningStatus: ActivityResult) {
+  private endOpenActivities(
+    select: (activity: OperationActivity) => boolean,
+    runningStatus: ActivityResult,
+    runningError?: string
+  ) {
     const state = this.store.getSnapshot();
     // Children first, so a parent's end never precedes its children's.
     for (const id of [...state.activityOrder].reverse()) {
       const activity = this.store.getSnapshot().activities[id];
       if (!activity || (activity.status !== 'pending' && activity.status !== 'running') || !select(activity)) continue;
+      const status = activity.status === 'pending' ? 'skipped' : runningStatus;
       this.journal.append({
         type: 'activity-finished',
         activityId: id,
-        status: activity.status === 'pending' ? 'skipped' : runningStatus
+        status,
+        ...(status !== 'skipped' && runningError !== undefined && { error: runningError })
       });
     }
   }

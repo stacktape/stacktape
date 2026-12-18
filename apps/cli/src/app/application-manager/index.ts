@@ -187,6 +187,8 @@ class ApplicationManager {
     const exitCode = stopped ? 0 : SIGNAL_EXIT_CODES[signal];
     process.exitCode = exitCode;
     const wasDevTuiActive = tuiManager.devTuiActive;
+    // Before the output stops: a reader of the stream sees the work in flight end before the interruption's result.
+    tuiManager.markInterrupted({ stopped });
 
     if (!wasDevTuiActive) {
       await tuiManager.stop();

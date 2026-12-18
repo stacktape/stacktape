@@ -281,3 +281,36 @@ describe('failure text in the journal', () => {
     expect(reason.length).toBeLessThanOrEqual(500);
   });
 });
+
+describe('an interruption', () => {
+  test('ends running work as interrupted, unbegun work as skipped and the phase as an error, once each', () => {
+    operationSession.setPhase('DEPLOY');
+    const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating stack' });
+    const sync = operationProgress.declare({ kind: 'SYNC_BUCKET', title: 'Syncing', phase: 'POST_DEPLOY' });
+    operationSession.markInterrupted();
+    expect(activity(stack.id)).toMatchObject({ status: 'error', error: 'Interrupted' });
+    expect(activity(sync.id)).toMatchObject({ status: 'skipped', begun: false });
+    expect(operationSession.store.getSnapshot().phases.find(({ id }) => id === 'DEPLOY')?.status).toBe('error');
+    // The interrupted work goes on until the process ends; its own end records nothing more.
+    stack.succeed();
+    expect(ends(stack.id)).toHaveLength(1);
+    expect(ends(sync.id)).toHaveLength(1);
+  });
+
+  test('a requested stop ends the work in flight as a success', () => {
+    const watch = operationProgress.start({ kind: 'BUILD_CODE', title: 'Watching' });
+    operationSession.markInterrupted({ stopped: true });
+    expect(activity(watch.id)).toMatchObject({ status: 'success' });
+    expect(activity(watch.id).error).toBeUndefined();
+  });
+});
+
+describe('a command that ends without a summary', () => {
+  test('still ends its phase when it completes', () => {
+    operationSession.setPhase('DEPLOY');
+    const release = operationProgress.declare({ kind: 'SYNC_BUCKET', title: 'Syncing' });
+    operationSession.commitPendingCompletion();
+    expect(operationSession.store.getSnapshot().phases.find(({ id }) => id === 'DEPLOY')?.status).toBe('success');
+    expect(activity(release.id).status).toBe('skipped');
+  });
+});

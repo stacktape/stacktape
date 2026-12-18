@@ -840,6 +840,11 @@ class TuiManager {
     };
   }
 
+  /** Ends the work in flight and its phase as interrupted, before the interruption's result is written. */
+  markInterrupted(options?: { stopped?: boolean }) {
+    operationSession.markInterrupted(options);
+  }
+
   /** Captures a fatal error and marks in-flight work failed before renderer teardown. */
   setFatalError(error: HandledError) {
     this._pendingErrorData = this.toErrorDisplayData(error);

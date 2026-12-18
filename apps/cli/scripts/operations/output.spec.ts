@@ -187,6 +187,30 @@ setInterval(() => {}, 1000);
         if (format === 'jsonl') {
           const parsed = parseCliJsonl(result.stdout, 'script:run');
           expect(parsed.result).toMatchObject({ ok: false, code: 'USER_INTERRUPTION' });
+          // The work in flight and its phase end, once each, before the interruption's result.
+          const records = result.stdout
+            .split('\n')
+            .filter(Boolean)
+            .map(
+              (line) =>
+                JSON.parse(line) as { type: string; id?: string; phase?: string; status?: string; result?: string }
+            );
+          const resultIndex = records.findIndex(({ type }) => type === 'result');
+          const before = records.slice(0, resultIndex);
+          const started = before.filter(({ type, status }) => type === 'event' && status === 'started');
+          expect(started.length).toBeGreaterThan(0);
+          for (const { id } of started) {
+            expect(
+              before.filter((record) => record.type === 'event' && record.id === id && record.status === 'completed')
+            ).toHaveLength(1);
+          }
+          expect(before.filter(({ type, status }) => type === 'event' && status === 'completed').at(-1)).toMatchObject({
+            result: 'error'
+          });
+          const phases = before.filter(({ type }) => type === 'phase');
+          for (const { phase } of phases.filter(({ status }) => status === 'running')) {
+            expect(phases.filter((record) => record.phase === phase && record.status !== 'running')).toHaveLength(1);
+          }
         }
         // On Linux an orphan can briefly be a zombie until its new parent reaps it; neither state may still run.
         let state = '';
