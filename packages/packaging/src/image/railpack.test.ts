@@ -13,6 +13,7 @@ import {
   takesVersionFromVersionControl,
   type RailpackPlan
 } from './railpack';
+import { createNoopActivity } from '../../scripts/e2e-helpers';
 
 const createPackagingError = ({ message, type }: { message: string; type: string }) =>
   Object.assign(new Error(message), { type });
@@ -262,11 +263,7 @@ describe('building a Railpack plan', () => {
         existingDigests: [],
         dockerBuildOutputArchitecture: 'linux/arm64',
         railpackFrontendImage: frontend,
-        progressLogger: {
-          startEvent: async () => {},
-          finishEvent: async () => {},
-          updateEvent: async () => {}
-        } as never,
+        activity: createNoopActivity(),
         createPackagingError: createPackagingError as never,
         runRailpackPrepare: async () => ({
           plan: preparedPlan(),
@@ -343,11 +340,7 @@ describe('planning sees the build context', () => {
         cwd: source,
         existingDigests: [],
         railpackFrontendImage: 'example.invalid/frontend@sha256:' + 'a'.repeat(64),
-        progressLogger: {
-          startEvent: async () => {},
-          finishEvent: async () => {},
-          updateEvent: async () => {}
-        } as never,
+        activity: createNoopActivity(),
         createPackagingError: createPackagingError as never,
         runRailpackPrepare: planner.runRailpackPrepare,
         ...(railpackConfig && { railpackConfig }),
@@ -474,11 +467,7 @@ test.each([false, true])(
         existingDigests: [],
         dockerBuildOutputArchitecture: 'linux/amd64',
         railpackFrontendImage: 'example.invalid/frontend@sha256:' + 'a'.repeat(64),
-        progressLogger: {
-          startEvent: async () => {},
-          finishEvent: async () => {},
-          updateEvent: async () => {}
-        } as never,
+        activity: createNoopActivity(),
         createPackagingError: createPackagingError as never,
         runRailpackPrepare: async () => ({ plan, info: { success: true, detectedProviders: ['python'] } }),
         imageExtension: {

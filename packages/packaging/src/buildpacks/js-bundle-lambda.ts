@@ -46,7 +46,7 @@ const generateTracingWrapperEntry = async ({
 };
 
 export const buildJsBundleLambda = async ({
-  progressLogger,
+  activity,
   name,
   sizeLimit,
   dockerBuildOutputArchitecture,
@@ -100,7 +100,7 @@ export const buildJsBundleLambda = async ({
     ...(otherProps.disableSourceMaps && { sourceMaps: 'disabled' }),
     lambdaZip: true,
     name,
-    progressLogger,
+    activity,
     createPackagingError,
     dockerBuildOutputArchitecture,
     isLambda: true,
@@ -127,7 +127,7 @@ export const buildJsBundleLambda = async ({
     distFolderPath: bundledDistFolderPath,
     digest,
     sizeLimit,
-    progressLogger,
+    activity,
     finalMessageSuffix: usesSharedLayer ? '· uses shared layer' : undefined,
     archiveItem,
     createPackagingError

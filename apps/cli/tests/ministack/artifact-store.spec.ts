@@ -19,7 +19,7 @@ import {
 import { startMiniStack } from '@stacktape/ministack/fixture';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { configManager } from '@domain-services/config-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
@@ -35,7 +35,7 @@ test('a new stack gets its deployment bucket and repository before the stack and
   const previousTargetStack = globalStateManager.targetStack;
   try {
     awsSdkManager.init({ ...clientConfig, region: 'eu-west-1', plugins: [] });
-    operationReporter.setSilentMode(true);
+    operationProgress.setSilentMode(true);
     configManager.config = { resources: {}, stackConfig: { tags: [{ name: 'team', value: 'payments' }] } };
     // MiniStack has no S3 Transfer Acceleration; the region rule needs a full stack context.
     Object.defineProperty(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion', {

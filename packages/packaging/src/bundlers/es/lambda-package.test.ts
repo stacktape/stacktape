@@ -4,7 +4,7 @@
  * loads, and the digest that decides whether a cached artifact is reused.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { PackagingProgressLogger } from '../../runtime-contracts';
+import type { PackagingActivity } from '../../runtime-contracts';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { readSourceMapBundle } from '../../es/packaged-source-map';
 import { removeExplicitlyExcludedFiles } from '../../artifact/file-selection';
 import { createEsBundle } from './index';
+import { createNoopActivity } from '../../../scripts/e2e-helpers';
 
 const temporaryDirectories: string[] = [];
 
@@ -22,12 +23,7 @@ afterEach(async () => {
   temporaryDirectories.length = 0;
 });
 
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
-};
+const activity: PackagingActivity = createNoopActivity();
 
 const createProject = async (sources: Record<string, string>) => {
   const cwd = await mkdtemp(join(tmpdir(), 'stacktape-es-files-'));
@@ -51,7 +47,7 @@ const bundle = (cwd: string, options: Partial<Parameters<typeof createEsBundle>[
     distFolderPath: join(cwd, '.stacktape', 'dist'),
     existingDigests: [],
     invocationId: 'test',
-    progressLogger,
+    activity,
     minify: false,
     nodeTarget: '24',
     sourceMaps: 'external',
@@ -95,7 +91,7 @@ describe('ECMAScript deployment-package file selection', () => {
       distFolderPath,
       existingDigests: [],
       invocationId: 'test',
-      progressLogger,
+      activity,
       minify: false,
       nodeTarget: '24',
       sourceMaps: 'disabled',

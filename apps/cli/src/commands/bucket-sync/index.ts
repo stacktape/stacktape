@@ -4,7 +4,7 @@ import type { SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regi
 import type { AwsCloudFront } from 'src/aws/cloudfront';
 import type { AwsS3 } from 'src/aws/s3';
 import { isAbsolute, join } from 'node:path';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
@@ -38,7 +38,7 @@ type BucketSyncInput =
 
 type BucketSyncExecutionServices = {
   cloudFront: Pick<AwsCloudFront, 'findDistributionsForBucket' | 'invalidateCache'>;
-  event: Pick<typeof operationReporter, 'finishEvent' | 'startEvent' | 'updateEvent'>;
+  progress: Pick<typeof operationProgress, 'run'>;
   s3: Pick<AwsS3, 'syncDirectory'>;
 };
 
@@ -50,7 +50,7 @@ type BucketSyncCommandDependencies = {
 
 const getDefaultExecutionServices = (): BucketSyncExecutionServices => ({
   cloudFront: awsSdkManager.cloudFront,
-  event: operationReporter,
+  progress: operationProgress,
   s3: awsSdkManager.s3
 });
 
@@ -97,7 +97,7 @@ export const commandBucketSync = async (dependencies: Partial<BucketSyncCommandD
     const { region } = await initializeCredentials();
     input = Object.freeze({ ...target, args, region });
   }
-  const { cloudFront, event, s3 } = dependencies.getExecutionServices?.() ?? getDefaultExecutionServices();
+  const { cloudFront, progress, s3 } = dependencies.getExecutionServices?.() ?? getDefaultExecutionServices();
 
   const bucketName = getBucketName(input);
   const absoluteSourcePath = getDirectoryPath(input);
@@ -117,46 +117,50 @@ export const commandBucketSync = async (dependencies: Partial<BucketSyncCommandD
           disableS3TransferAcceleration: getIsS3TransferAccelerationDisabled(input)
         };
 
-  await event.startEvent({
-    eventType: 'SYNC_BUCKET',
-    description: `Syncing ${prettyDirPath} to ${bucketName}`
-  });
-  let lastProgressPercent = null;
-  const stats = await s3.syncDirectory({
-    bucketName,
-    uploadConfiguration,
-    onProgress: async ({ progressPercent }) => {
-      if (progressPercent !== lastProgressPercent && !Number.isNaN(Number(progressPercent))) {
-        await event.updateEvent({
-          eventType: 'SYNC_BUCKET',
-          additionalMessage: `${progressPercent}%`
-        });
-        lastProgressPercent = progressPercent;
-      }
+  await progress.run(
+    {
+      kind: 'SYNC_BUCKET',
+      title: `Syncing ${prettyDirPath} to ${bucketName}`,
+      ...(input.kind === 'stack-resource' && { subject: { resource: input.resourceName } })
     },
-    deleteRemoved: true
-  });
-  await event.finishEvent({
-    eventType: 'SYNC_BUCKET',
-    data: stats,
-    finalMessage: `Files deleted from bucket: ${stats.deleteAmount}. Total files in destination bucket: ${stats.filesFound}.`
-  });
+    async (sync) => {
+      let lastProgressPercent = null;
+      const stats = await s3.syncDirectory({
+        bucketName,
+        uploadConfiguration,
+        onProgress: ({ progressPercent }) => {
+          if (progressPercent !== lastProgressPercent && !Number.isNaN(Number(progressPercent))) {
+            sync.update({
+              note: `${progressPercent}%`,
+              progress: { done: Number(progressPercent), total: 100, unit: 'percent' }
+            });
+            lastProgressPercent = progressPercent;
+          }
+        },
+        deleteRemoved: true
+      });
+      sync.succeed({
+        message: `Files deleted from bucket: ${stats.deleteAmount}. Total files in destination bucket: ${stats.filesFound}.`,
+        outcome: { kind: 'count', unit: 'files', value: stats.filesFound }
+      });
+    }
+  );
 
   if (args.invalidateCdnCache) {
     const connectedCloudfrontDistributions = await cloudFront.findDistributionsForBucket({ bucketName });
     if (connectedCloudfrontDistributions.length) {
-      await event.startEvent({ eventType: 'INVALIDATE_CACHE', description: 'Invalidating CDN caches' });
-      await Promise.all(
-        connectedCloudfrontDistributions.map((distribution) =>
-          cloudFront.invalidateCache({
-            distributionId: distribution.Id,
-            invalidatePaths: ['/*']
-          })
-        )
-      );
-      await event.finishEvent({
-        eventType: 'INVALIDATE_CACHE',
-        finalMessage: 'Invalidation has started but it might take few seconds until all edge locations are invalidated.'
+      await progress.run({ kind: 'INVALIDATE_CACHE', title: 'Invalidating CDN caches' }, async (invalidation) => {
+        await Promise.all(
+          connectedCloudfrontDistributions.map((distribution) =>
+            cloudFront.invalidateCache({
+              distributionId: distribution.Id,
+              invalidatePaths: ['/*']
+            })
+          )
+        );
+        invalidation.succeed({
+          message: 'Invalidation has started but it might take few seconds until all edge locations are invalidated.'
+        });
       });
     }
   }

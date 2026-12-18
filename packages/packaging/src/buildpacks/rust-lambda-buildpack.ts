@@ -6,7 +6,7 @@ import { resolveRustCrate } from '../bundlers/rust/utils';
 import { createLambdaZipArtifact } from '../artifact/lambda-artifact';
 
 export const buildRustLambda = async ({
-  progressLogger,
+  activity,
   name,
   entryfilePath,
   sizeLimit,
@@ -31,7 +31,7 @@ export const buildRustLambda = async ({
     sourcePath: crate.buildRoot,
     packageName: crate.packageName,
     binaryName: crate.binaryName,
-    progressLogger,
+    activity,
     name,
     entryfilePath: absoluteEntryfilePath,
     rawEntryfilePath: absoluteEntryfilePath,
@@ -49,7 +49,7 @@ export const buildRustLambda = async ({
     sizeLimit,
     archiveItem: otherProps.archiveItem,
     createPackagingError: otherProps.createPackagingError,
-    progressLogger
+    activity
   });
 
   return {

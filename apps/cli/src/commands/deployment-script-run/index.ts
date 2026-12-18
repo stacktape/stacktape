@@ -1,7 +1,7 @@
 import type { InvokeLambdaReturnValue } from 'src/aws/lambda';
 import type { StpDeploymentScript } from '@domain-services/config-manager/resolved-types/deployment-script';
 import type { StpResourceType } from '@domain-services/config-manager/resolved-types/resources';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { configManager } from '@domain-services/config-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { CliError } from '@utils/errors';
@@ -33,23 +33,21 @@ export const commandDeploymentScriptRun = async () => {
     })
   ]);
 
-  await operationReporter.startEvent({
-    eventType: 'RUN_DEPLOYMENT_SCRIPT',
-    description: `Running deployment script ${resourceName}`
+  const runDeploymentScriptActivity = operationProgress.start({
+    kind: 'RUN_DEPLOYMENT_SCRIPT',
+    title: `Running deployment script ${resourceName}`
   });
   const response = await awsSdkManager.lambda.invoke({
     lambdaResourceName: lambdaArn,
     payload: scriptParametersResolvedLocally
   });
   const resultMessage = getScriptResultMessage({ stpResourceName: resourceName, response });
-  await operationReporter.finishEvent({
-    eventType: 'RUN_DEPLOYMENT_SCRIPT',
-    finalMessage: resultMessage
-  });
-
   if (response.FunctionError) {
-    throw new CliError({ category: 'SCRIPT', code: 'DEPLOYMENT_SCRIPT_FAILED', message: resultMessage });
+    const error = new CliError({ category: 'SCRIPT', code: 'DEPLOYMENT_SCRIPT_FAILED', message: resultMessage });
+    runDeploymentScriptActivity.fail(error, { message: resultMessage });
+    throw error;
   }
+  runDeploymentScriptActivity.succeed({ message: resultMessage });
   return { success: true, returnedPayload: response.Payload };
 };
 

@@ -1,4 +1,4 @@
-import { packagingMessages } from '../runtime-contracts';
+import { containerImageOutcome, packagingMessages } from '../runtime-contracts';
 import type {
   BuildDockerImage,
   CheckDockerImageExists,
@@ -6,7 +6,7 @@ import type {
   EsBuildActions,
   ImageBuildActions,
   JsBundleOptions,
-  PackagingProgressLogger as ProgressLogger,
+  PackagingActivity,
   StpBuildpackInput
 } from '../runtime-contracts';
 import { pickJsBundleOptions } from '../runtime-contracts';
@@ -28,7 +28,7 @@ export const buildJsBundleImage = async ({
   buildDockerImage,
   checkDockerImageExists,
   getDockerImageDetails,
-  progressLogger,
+  activity,
   name,
   localImageName = name,
   additionalDigestInput,
@@ -90,7 +90,7 @@ export const buildJsBundleImage = async ({
     requiresGlibcBinaries: requiresGlibcBinaries || runtime !== 'node',
     dockerBuildOutputArchitecture,
     name,
-    progressLogger,
+    activity,
     additionalDigestInput: objectHash({
       ...(imageExtension && { imageExtension: imageExtension.digestInput }),
       bundleOptions: pickJsBundleOptions(otherProps),
@@ -122,7 +122,7 @@ export const buildJsBundleImage = async ({
       requiresGlibcBinaries,
       nodeVersion,
       runtime,
-      progressLogger,
+      activity,
       buildDockerImage,
       checkDockerImageExists
     });
@@ -151,7 +151,7 @@ export const buildJsBundleImage = async ({
     const baseMessage = devBaseImageBuilt ? 'Built new base dev image' : 'Using cached base dev image';
     const codeMessage = mountedCodeSize ? ` + mounted bundled code (${mountedCodeSize})` : '';
     const devFinalMessage = imageSize ? `${baseMessage} (${imageSize})${codeMessage}` : `${baseMessage}${codeMessage}`;
-    await progressLogger.finishEvent({ eventType: 'BUILD_IMAGE', finalMessage: devFinalMessage });
+    activity.child({ kind: 'BUILD_IMAGE', title: 'Preparing dev image' }).succeed({ message: devFinalMessage });
 
     return {
       outcome: 'bundled',
@@ -166,7 +166,7 @@ export const buildJsBundleImage = async ({
   }
 
   // Production mode: full Docker build with code baked in
-  await progressLogger.startEvent({ eventType: 'CREATE_DOCKERFILE', description: 'Creating Dockerfile' });
+  const createDockerfileStep = activity.child({ kind: 'CREATE_DOCKERFILE', title: 'Creating Dockerfile' });
   let dockerfileContents = await createEsDockerFile({
     languageSpecificBundleOutput,
     requiresGlibcBinaries,
@@ -218,9 +218,9 @@ export const buildJsBundleImage = async ({
       languageSpecificBundleOutput,
       ...(nodeBaseDigest && { nodeBaseDigest })
     });
-  await progressLogger.finishEvent({ eventType: 'CREATE_DOCKERFILE' });
+  createDockerfileStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_IMAGE', description: 'Building docker image' });
+  const buildImageStep = activity.child({ kind: 'BUILD_IMAGE', title: 'Building docker image' });
   const { size, id, dockerOutput, duration, created } = await buildGeneratedDockerImage({
     dockerfileContents,
     buildDockerImage,
@@ -231,9 +231,9 @@ export const buildJsBundleImage = async ({
     cacheToRef
   });
 
-  await progressLogger.finishEvent({
-    eventType: 'BUILD_IMAGE',
-    finalMessage: packagingMessages.containerImage(size)
+  buildImageStep.succeed({
+    message: packagingMessages.containerImage(size),
+    outcome: containerImageOutcome(size, digest)
   });
 
   return {
@@ -300,7 +300,7 @@ const buildDevBaseImage = async ({
   requiresGlibcBinaries,
   nodeVersion,
   runtime,
-  progressLogger,
+  activity,
   buildDockerImage,
   checkDockerImageExists
 }: {
@@ -309,7 +309,7 @@ const buildDevBaseImage = async ({
   requiresGlibcBinaries: boolean;
   nodeVersion: number;
   runtime: JsBundleImageRuntime;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   buildDockerImage: BuildDockerImage;
   checkDockerImageExists: CheckDockerImageExists;
 }): Promise<{ imageName: string; devBaseImageBuilt: boolean }> => {
@@ -344,7 +344,7 @@ const buildDevBaseImage = async ({
   }
 
   const buildPromise = (async () => {
-    await progressLogger.startEvent({ eventType: 'BUILD_IMAGE', description: 'Building dev base image' });
+    const buildImageStep = activity.child({ kind: 'BUILD_IMAGE', title: 'Building dev base image' });
 
     const dockerfileContents = buildEsDevDockerfile({
       dependencies,
@@ -361,7 +361,7 @@ const buildDevBaseImage = async ({
       buildContextPath
     });
 
-    await progressLogger.finishEvent({ eventType: 'BUILD_IMAGE', finalMessage: 'Dev base image built.' });
+    buildImageStep.succeed({ message: 'Dev base image built.' });
 
     return { imageName: devBaseImageTag, devBaseImageBuilt: true };
   })();

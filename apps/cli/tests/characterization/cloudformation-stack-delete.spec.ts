@@ -7,7 +7,7 @@ import type { EnrichedStackResourceInfo, StackDetails } from '../../src/domain/c
 import { stackManager } from '../../src/domain/cloudformation-stack-manager';
 import { applicationManager } from '../../src/app/application-manager';
 import { globalStateManager } from '../../src/app/global-state-manager';
-import { operationReporter } from '../../src/app/operation-manager';
+import { operationProgress } from '../../src/app/operation-manager';
 import { configManager } from '../../src/domain/config-manager';
 import { deployedStackOverviewManager } from '../../src/domain/deployed-stack-overview-manager';
 import { templateManager } from '../../src/domain/template-manager';
@@ -107,7 +107,7 @@ const withDeleteFixture = async (
   } = {}
 ) => {
   await withCredentiallessSynthesisBoundary(async () => {
-    operationReporter.setSilentMode(true);
+    operationProgress.setSilentMode(true);
     globalStateManager.rawCommands = ['delete'];
     globalStateManager.rawArgs = { region: 'eu-west-1' };
     const calls: string[] = [];

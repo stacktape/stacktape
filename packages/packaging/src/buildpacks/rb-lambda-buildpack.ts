@@ -20,7 +20,7 @@ export const getRubyLambdaHandlerFile = (location: RubyLambdaLocation) =>
   getEntryPathInArtifact({ ...location, artifactRoot: resolveRubyLambdaRoot(location) });
 
 export const buildRubyLambda = async ({
-  progressLogger,
+  activity,
   name,
   entryfilePath,
   sizeLimit,
@@ -47,7 +47,7 @@ export const buildRubyLambda = async ({
     entryfilePath: absoluteEntryfilePath,
     rawEntryfilePath: absoluteEntryfilePath,
     name,
-    progressLogger,
+    activity,
     cwd,
     target: 'lambda',
     // Managed Lambda runtimes are glibc-based. Alpine-built native gems are not ABI-compatible.
@@ -65,7 +65,7 @@ export const buildRubyLambda = async ({
     sizeLimit,
     archiveItem: otherProps.archiveItem,
     createPackagingError: otherProps.createPackagingError,
-    progressLogger
+    activity
   });
 
   return {

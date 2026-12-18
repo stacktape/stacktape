@@ -16,6 +16,8 @@ export type DeployEvent = {
   phase?: string;
   eventType?: string;
   status?: 'started' | 'running' | 'completed';
+  /** How a `completed` operation ended. Older CLIs leave it out: their completions are successes. */
+  result?: 'success' | 'error' | 'warning' | 'skipped';
   message?: string;
   instanceId?: string;
   parentEventType?: string;
@@ -218,7 +220,7 @@ const epoch = (iso: string | undefined): number | undefined => {
 /** "app.serverFunction" belongs to "app": a Next.js app's functions are parts of its build. */
 const rootInstance = (instance: string) => instance.split('.')[0]!;
 
-type MutableStep = DeployStep & { started?: string | undefined; kinds: string[] };
+type MutableStep = DeployStep & { started?: string | undefined; kinds: string[]; failed?: boolean };
 
 const stepOf = (key: string, label: string, time: number | undefined, instance?: string): MutableStep => ({
   key,
@@ -230,10 +232,17 @@ const stepOf = (key: string, label: string, time: number | undefined, instance?:
   kinds: []
 });
 
-/** "BUILD_CODE" done, "BUILD_IMAGE" running: the step is as far as its least finished operation. */
+/**
+ * "BUILD_CODE" done, "BUILD_IMAGE" running: the step is as far as its least finished operation. Once none runs, it
+ * failed if one of them did.
+ */
 const settle = (step: MutableStep, open: Set<string>) => {
-  step.status = open.size > 0 ? 'running' : 'done';
+  step.status = open.size > 0 ? 'running' : step.failed ? 'failed' : 'done';
 };
+
+/** The level of a finished operation's log line: what its result says. */
+const completionLevel = (result: DeployEvent['result']): LogLevel =>
+  result === 'error' ? 'error' : result === 'warning' ? 'warn' : 'success';
 
 export const buildDeployModel = (
   events: readonly DeployEvent[],
@@ -352,7 +361,7 @@ export const buildDeployModel = (
     if (event.status !== 'running' && event.message !== undefined && !FOLDED_INTO_PARENT.has(event.eventType)) {
       line({
         ...(time === undefined ? {} : { time }),
-        level: event.status === 'completed' ? 'success' : 'info',
+        level: event.status === 'completed' ? completionLevel(event.result) : 'info',
         ...(event.instanceId === undefined ? {} : { source: event.instanceId }),
         text: event.message
       });
@@ -387,6 +396,7 @@ export const buildDeployModel = (
         target.started = event.message;
       } else if (event.status === 'completed') {
         openSet.delete(operation);
+        if (event.result === 'error') target.failed = true;
         const detail = usefulDetail(event.eventType, target.started, event.message);
         if (detail !== undefined) target.detail = detail;
         if (time !== undefined) target.endedAt = time;
@@ -395,7 +405,8 @@ export const buildDeployModel = (
       if (target !== row) {
         const rowOpen = open.get(row.key) ?? new Set<string>();
         const childrenOpen = row.children.some((child) => child.status === 'running');
-        row.status = childrenOpen || rowOpen.size > 0 ? 'running' : 'done';
+        const childFailed = row.children.some((child) => child.status === 'failed');
+        row.status = childrenOpen || rowOpen.size > 0 ? 'running' : childFailed || row.failed ? 'failed' : 'done';
         if (!childrenOpen && time !== undefined) row.endedAt = Math.max(row.endedAt ?? 0, time);
       }
       continue;
@@ -410,7 +421,7 @@ export const buildDeployModel = (
     phaseSteps.set(key, step);
     if (event.status === 'started') step.started = event.message;
     if (event.status === 'completed') {
-      step.status = 'done';
+      step.status = event.result === 'error' ? 'failed' : 'done';
       const detail = usefulDetail(event.eventType, step.started, event.message);
       if (detail !== undefined) step.detail = detail;
       if (time !== undefined) step.endedAt = time;
@@ -515,7 +526,7 @@ export const buildDeployModel = (
 };
 
 const finishStep = (step: MutableStep, phaseStatus: StepStatus, phaseEnd: number | undefined): DeployStep => {
-  const { started: _started, kinds, ...rest } = step;
+  const { started: _started, kinds, failed: _failed, ...rest } = step;
   const status: DeployStep['status'] =
     rest.status === 'running' && phaseStatus === 'failed'
       ? 'failed'

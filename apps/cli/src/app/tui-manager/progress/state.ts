@@ -1,15 +1,16 @@
 import {
   getPhaseOrder,
   operationSession,
+  selectActivityStackProgress,
+  selectShownChildren,
   type DeploymentPhase,
   type LoggableEventType,
   type OperationActivity,
   type OperationPromptRequest,
-  type OperationState,
-  type OperationStatus
+  type OperationState
 } from '@application-services/operation-manager';
 import { interactionCoordinator } from '../interaction/coordinator';
-import type { TuiDeploymentHeader, TuiEventStatus, TuiLink } from '../types';
+import type { TuiDeploymentHeader, TuiLink } from '../types';
 import type { PhasePreset, TuiCancelDeployment, TuiEvent, TuiPrompt, TuiState, TuiSummary } from './types';
 
 type StateListener = (state: TuiState) => void;
@@ -25,19 +26,13 @@ const detailAsRecord = (detail: unknown): Record<string, unknown> | undefined =>
     ? (detail as Record<string, unknown>)
     : undefined;
 
-const toTuiEvent = (state: OperationState, activity: OperationActivity): TuiEvent => {
-  const children = state.activityOrder
-    .map((id) => state.activities[id])
-    .filter((candidate) => candidate.parentActivityId === activity.id)
-    .map((candidate) => toTuiEvent(state, candidate));
-  return {
-    ...activity,
-    children,
-    data: detailAsRecord(activity.detail),
-    outputLines: activity.outputLines,
-    hideChildrenWhenFinished: HIDE_CHILDREN_WHEN_FINISHED_EVENTS.includes(activity.eventType)
-  };
-};
+const toTuiEvent = (state: OperationState, activity: OperationActivity): TuiEvent => ({
+  ...activity,
+  children: selectShownChildren(state, activity.id).map((child) => toTuiEvent(state, child)),
+  data: selectActivityStackProgress(state, activity) ?? detailAsRecord(activity.detail),
+  outputLines: activity.outputLines,
+  hideChildrenWhenFinished: HIDE_CHILDREN_WHEN_FINISHED_EVENTS.includes(activity.eventType)
+});
 
 const toTuiState = (state: OperationState): TuiState => ({
   sessionId: state.sessionId,
@@ -52,10 +47,7 @@ const toTuiState = (state: OperationState): TuiState => ({
     startTime: phase.startTime,
     endTime: phase.endTime,
     duration: phase.duration,
-    events: phase.activityIds
-      .map((id) => state.activities[id])
-      .filter((activity) => activity && !activity.parentActivityId)
-      .map((activity) => toTuiEvent(state, activity))
+    events: selectShownChildren(state, undefined, phase.activityIds).map((activity) => toTuiEvent(state, activity))
   })),
   currentPhase: state.currentPhase,
   activePrompt: state.activePrompt,
@@ -126,54 +118,6 @@ class TuiStateManager {
     operationSession.finishPhase();
   }
 
-  startEvent(params: {
-    eventType: LoggableEventType;
-    description: string;
-    phase?: DeploymentPhase;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    label?: string;
-    detail?: unknown;
-  }) {
-    operationSession.reporter.startEvent(params);
-  }
-
-  updateEvent(params: {
-    eventType: LoggableEventType;
-    additionalMessage?: string;
-    data?: Record<string, unknown>;
-    description?: string;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    label?: string;
-  }) {
-    operationSession.reporter.updateEvent({ ...params, detail: params.data });
-  }
-
-  finishEvent(params: {
-    eventType: LoggableEventType;
-    finalMessage?: string;
-    data?: Record<string, unknown>;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    status?: TuiEventStatus;
-  }) {
-    operationSession.reporter.finishEvent({ ...params, detail: params.data, status: params.status });
-  }
-
-  appendEventOutput(params: {
-    eventType: LoggableEventType;
-    lines: string[];
-    instanceId?: string;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-  }) {
-    operationSession.reporter.appendOutput(params);
-  }
-
   setSummary(summary: TuiSummary) {
     operationSession.complete(summary);
   }
@@ -215,11 +159,6 @@ class TuiStateManager {
 
   clearCancelDeployment() {
     interactionCoordinator.clearCancellation();
-  }
-
-  /** Test helper for reducer coverage. */
-  setActivityStatusForTest(activityId: string, status: OperationStatus) {
-    operationSession.journal.append({ type: 'activity-finished', activityId, status });
   }
 }
 

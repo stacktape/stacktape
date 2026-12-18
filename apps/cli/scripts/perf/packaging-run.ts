@@ -12,7 +12,8 @@
  * test network guard, which also replaces AWS credentials. What is excluded from the measurement is listed in the
  * harness report, not repeated here.
  */
-import type { ArchiveItem, PackagingProgressLogger } from '@stacktape/packaging/runtime-contracts';
+import type { ArchiveItem } from '@stacktape/packaging/runtime-contracts';
+import { createDetachedActivity } from '@application-services/operation-manager/progress';
 import type { SplitBundleTimings } from '@stacktape/packaging/split-bundler/types';
 import { readFileSync, realpathSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -116,13 +117,6 @@ export type RunResult = {
   resolvedModules: string[];
   functions: FunctionArtifact[];
   layers: LayerArtifact[];
-};
-
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
 };
 
 const refuse = (action: string) => async (): Promise<never> => {
@@ -240,7 +234,7 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
       name: request.imageTag,
       existingDigests: [],
       cwd: fixtureRoot,
-      progressLogger,
+      activity: createDetachedActivity(),
       invocationId,
       dockerBuildOutputArchitecture: 'linux/amd64',
       buildDockerImage: docker.buildDockerImage,
@@ -431,7 +425,7 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
       name: jobName,
       existingDigests: [],
       cwd: fixtureRoot,
-      progressLogger,
+      activity: createDetachedActivity(),
       invocationId,
       dockerBuildOutputArchitecture: 'linux/amd64',
       archiveItem: timedArchiveItem,

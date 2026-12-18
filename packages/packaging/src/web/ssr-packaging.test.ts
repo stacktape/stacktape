@@ -16,7 +16,7 @@ import { Buffer } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import yauzl from 'yauzl';
-import { archiveItem, createPackagingError, progressLogger, run, write } from '../../scripts/e2e-helpers';
+import { archiveItem, createPackagingError, activity, run, write } from '../../scripts/e2e-helpers';
 import { createSsrWebArtifacts, type SsrWebBuildConfig } from './ssr-web-shared';
 import { resolveInstalledNodePackage } from './node-runtime-files';
 import type { ExecuteProcess } from '../runtime-contracts';
@@ -115,8 +115,7 @@ const packageApp = (
     serverFunctionName: `${name}-server`,
     distFolderPath: join(root, name),
     cwd: root,
-    progressLogger,
-    createProgressLogger: () => progressLogger,
+    activity,
     buildConfig: {
       workingDir: root,
       buildCommand: 'ssr-fixture-build',

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { buildUsingDockerfile } from '../src/image/dockerfile';
 import type { BuildDockerImage } from '../src/runtime-contracts';
-import { progressLogger, run, write } from './e2e-helpers';
+import { activity, run, write } from './e2e-helpers';
 
 const root = await mkdtemp(join(tmpdir(), 'stp-dockerfile-image-'));
 const context = join(root, 'service');
@@ -70,7 +70,7 @@ const build = (
     buildContextPath: 'service',
     ...(selected === null ? {} : { dockerfilePath: selected }),
     dockerBuildOutputArchitecture: 'linux/amd64',
-    progressLogger,
+    activity,
     existingDigests,
     buildArgs,
     buildDockerImage

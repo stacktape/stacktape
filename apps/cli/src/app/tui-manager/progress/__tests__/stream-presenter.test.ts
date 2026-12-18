@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { operationSession } from '@application-services/operation-manager';
+import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { stripAnsi, visibleWidth } from '../../format/text';
 import { glyphs } from '../../ui/glyphs';
 import { StreamPresenter } from '../stream-presenter';
@@ -27,9 +27,9 @@ describe('StreamPresenter', () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     presenter.start();
     operationSession.setPhase('BUILD_AND_PACKAGE');
-    operationSession.reporter.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Packaging artifacts' });
-    operationSession.reporter.appendOutput({ eventType: 'PACKAGE_ARTIFACTS', lines: ['bundler output'] });
-    operationSession.reporter.finishEvent({ eventType: 'PACKAGE_ARTIFACTS', finalMessage: 'Packaged' });
+    const packaging = operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging artifacts' });
+    packaging.output(['bundler output']);
+    packaging.succeed({ message: 'Packaged' });
     presenter.stop();
 
     const text = plainOutput();
@@ -42,13 +42,13 @@ describe('StreamPresenter', () => {
   test('replays only records after the handoff cursor', () => {
     const first = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     first.start();
-    operationSession.reporter.startEvent({ eventType: 'LOAD_CONFIG_FILE', description: 'Loading config' });
-    operationSession.reporter.finishEvent({ eventType: 'LOAD_CONFIG_FILE', finalMessage: 'Loaded config' });
+    operationProgress
+      .start({ kind: 'LOAD_CONFIG_FILE', title: 'Loading config' })
+      .succeed({ message: 'Loaded config' });
     const cursor = first.stop();
     output = '';
 
-    operationSession.reporter.startEvent({ eventType: 'LOAD_USER_DATA', description: 'Loading user' });
-    operationSession.reporter.finishEvent({ eventType: 'LOAD_USER_DATA', finalMessage: 'Loaded user' });
+    operationProgress.start({ kind: 'LOAD_USER_DATA', title: 'Loading user' }).succeed({ message: 'Loaded user' });
     const second = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     second.start(cursor);
     second.stop();
@@ -61,45 +61,41 @@ describe('StreamPresenter', () => {
   test('uses the workload label on generic finished child activities', () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     presenter.start();
-    operationSession.reporter.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Packaging workloads' });
-    const child = operationSession.reporter.createChild({
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: 'api-default',
-      label: 'api'
+    const packaging = operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' });
+    const api = packaging.declare({
+      kind: 'PACKAGE_WORKLOAD',
+      title: 'Packaging api',
+      instance: 'api-default',
+      subject: { resource: 'api' },
+      group: true
     });
-    child.startEvent({ eventType: 'BUILD_CODE', description: 'Identifying shared resources' });
-    child.finishEvent({
-      eventType: 'BUILD_CODE',
-      finalMessage: 'Lambda bundle · 46.1 KB (12.1 KB zipped) · 1 shared layer'
-    });
+    packaging.declare({ kind: 'PACKAGE_WORKLOAD', title: 'Packaging worker', instance: 'worker', group: true });
+    api
+      .child({ kind: 'BUILD_CODE', title: 'Identifying shared resources', label: 'api' })
+      .succeed({ message: 'Lambda bundle · 46.1 KB (12.1 KB zipped) · 1 shared layer' });
+    packaging.succeed({ message: 'Packaged 1 workload' });
     presenter.stop();
 
     const text = plainOutput();
     expect(text).toContain('✓ api — Lambda bundle · 46.1 KB (12.1 KB zipped) · 1 shared layer');
     expect(text).not.toContain('✓ Identifying shared resources');
+    // Groups and declared work that never began are not lines of their own.
+    expect(text).not.toContain('Packaging api');
+    expect(text).not.toContain('Packaging worker');
   });
 
   test('groups script output, retains safe color, and removes cursor controls', () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     presenter.start();
-    operationSession.reporter.startEvent({
-      eventType: 'RUN_SCRIPT',
-      description: 'Running script (beforeDeploy hook) migrateDb',
-      instanceId: 'beforeDeploy-migrateDb',
+    const script = operationProgress.start({
+      kind: 'RUN_SCRIPT',
+      title: 'Running script (beforeDeploy hook) migrateDb',
+      instance: 'beforeDeploy-migrateDb',
       label: 'migrateDb',
       detail: { kind: 'script', name: 'migrateDb', trigger: 'beforeDeploy', target: 'local' }
     });
-    operationSession.reporter.appendOutput({
-      eventType: 'RUN_SCRIPT',
-      instanceId: 'beforeDeploy-migrateDb',
-      stream: 'stdout',
-      lines: ['\u001b[31mPrisma migration\u001b[0m\u001b[2J\rcursor rewrite']
-    });
-    operationSession.reporter.finishEvent({
-      eventType: 'RUN_SCRIPT',
-      instanceId: 'beforeDeploy-migrateDb',
-      finalMessage: 'Script migrateDb finished'
-    });
+    script.output(['\u001b[31mPrisma migration\u001b[0m\u001b[2J\rcursor rewrite'], 'stdout');
+    script.succeed({ message: 'Script migrateDb finished' });
     presenter.stop();
 
     const outputRecord = operationSession.journal.replay().find((record) => record.type === 'activity-output');
@@ -115,25 +111,31 @@ describe('StreamPresenter', () => {
     ).toEqual(['Prisma migrationcursor rewrite']);
   });
 
-  test('renders structured CloudFormation milestones and a counted final summary', () => {
+  test('renders CloudFormation milestones and a counted final summary from the stack records', () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     presenter.start();
     operationSession.setPhase('DEPLOY');
-    operationSession.reporter.startEvent({ eventType: 'UPDATE_STACK', description: 'Deploying infrastructure' });
-    operationSession.reporter.updateEvent({
-      eventType: 'UPDATE_STACK',
-      additionalMessage: 'packed legacy progress text',
-      detail: {
-        kind: 'cloudformation-progress',
-        stackAction: 'update',
-        completedCount: 8,
-        totalPlanned: 8,
-        inProgressDetails: [],
-        recentlyCompleted: [{ name: 'ApiLambdaFunction', action: 'UPDATE', resourceType: 'AWS::Lambda::Function' }],
-        changeCounts: { created: 1, updated: 6, deleted: 1 }
-      }
+    const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Deploying infrastructure' });
+    const planned = [
+      { logicalId: 'ApiRole', action: 'CREATE' as const },
+      ...['A', 'B', 'C', 'D', 'E'].map((name) => ({ logicalId: `Updated${name}`, action: 'UPDATE' as const })),
+      { logicalId: 'ApiLambdaFunction', action: 'UPDATE' as const },
+      { logicalId: 'OldQueue', action: 'DELETE' as const }
+    ];
+    operationProgress.stackOperation(stack, 'update', planned);
+    for (const { logicalId, action } of planned.slice(0, 6)) {
+      operationProgress.stackResource(stack, { logicalId, action, status: 'complete' });
+    }
+    operationProgress.stackResource(stack, { logicalId: 'OldQueue', action: 'DELETE', status: 'complete' });
+    stack.update({ note: 'Progress: 7/8' });
+    operationProgress.stackResource(stack, {
+      logicalId: 'ApiLambdaFunction',
+      resourceType: 'AWS::Lambda::Function',
+      action: 'UPDATE',
+      status: 'complete'
     });
-    operationSession.reporter.finishEvent({ eventType: 'UPDATE_STACK', finalMessage: 'Deployment successful.' });
+    stack.update({ note: 'Progress: 8/8' });
+    stack.succeed({ message: 'Deployment successful.' });
     presenter.stop();
 
     const text = plainOutput();
@@ -144,7 +146,7 @@ describe('StreamPresenter', () => {
   test('advances the spinner without journal updates', async () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     presenter.start();
-    operationSession.reporter.startEvent({ eventType: 'UPDATE_STACK', description: 'Deploying infrastructure' });
+    operationProgress.start({ kind: 'UPDATE_STACK', title: 'Deploying infrastructure' });
     await new Promise((resolve) => setTimeout(resolve, 190));
     presenter.stop();
 
@@ -155,16 +157,16 @@ describe('StreamPresenter', () => {
   test('buffers journal records while an inherited child owns the terminal', () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     presenter.start();
-    operationSession.reporter.startEvent({
-      eventType: 'RUN_SCRIPT',
-      description: 'Running interactive child',
+    const script = operationProgress.start({
+      kind: 'RUN_SCRIPT',
+      title: 'Running interactive child',
       label: 'child-shell'
     });
     presenter.suspendTerminal();
     const outputAtLeaseStart = output;
 
-    operationSession.reporter.appendOutput({ eventType: 'RUN_SCRIPT', lines: ['must wait'], stream: 'stdout' });
-    operationSession.reporter.finishEvent({ eventType: 'RUN_SCRIPT', finalMessage: 'Script child-shell finished' });
+    script.output(['must wait'], 'stdout');
+    script.succeed({ message: 'Script child-shell finished' });
     expect(output).toBe(outputAtLeaseStart);
 
     presenter.resumeTerminal();
@@ -179,9 +181,9 @@ describe('StreamPresenter', () => {
     const presenter = new StreamPresenter({ onToggle: () => {}, onCancel: () => {} });
     try {
       presenter.start();
-      operationSession.reporter.startEvent({
-        eventType: 'BUILD_CODE',
-        description: 'Building an extremely long workload description that must never wrap'
+      operationProgress.start({
+        kind: 'BUILD_CODE',
+        title: 'Building an extremely long workload description that must never wrap'
       });
       const lines = (
         presenter as unknown as {
@@ -208,19 +210,12 @@ describe('StreamPresenter', () => {
     try {
       presenter.start();
       operationSession.message('info', 'Tip: its fixed cost would be about $15/mo instead of $31/mo.');
-      operationSession.reporter.startEvent({
-        eventType: 'LOAD_AWS_CREDENTIALS',
-        description: 'Loading AWS credentials'
-      });
-      operationSession.reporter.finishEvent({
-        eventType: 'LOAD_AWS_CREDENTIALS',
-        finalMessage: 'AWS credentials loaded for AWS account 123456789012'
-      });
-      operationSession.reporter.startEvent({
-        eventType: 'RUN_RELEASE_COMMAND',
-        description: 'Running release command'
-      });
-      operationSession.reporter.appendOutput({ eventType: 'RUN_RELEASE_COMMAND', lines: [logLine], stream: 'stdout' });
+      operationProgress
+        .start({ kind: 'LOAD_AWS_CREDENTIALS', title: 'Loading AWS credentials' })
+        .succeed({ message: 'AWS credentials loaded for AWS account 123456789012' });
+      operationProgress
+        .start({ kind: 'RUN_RELEASE_COMMAND', title: 'Running release command' })
+        .output([logLine], 'stdout');
     } finally {
       presenter.stop();
       for (const [name, descriptor] of Object.entries(descriptors)) {

@@ -1,6 +1,5 @@
-import type { LoggableEventType, ProgressReporter as ProgressLogger } from '@application-services/operation-manager';
+import type { Activity } from '@application-services/operation-manager';
 import type { HelperLambdaPackaging, PackageWorkloadOutput } from '@domain-services/packaging-manager/types';
-import type { Subtype } from '@utils/type-helpers';
 import type { StpAstroWeb } from '@domain-services/config-manager/resolved-types/astro-web';
 import type { StpNextjsWeb } from '@domain-services/config-manager/resolved-types/nextjs-web';
 import type { StpNuxtWeb } from '@domain-services/config-manager/resolved-types/nuxt-web';
@@ -12,6 +11,7 @@ import type { NativeBinaryLayerResult } from '@stacktape/packaging/es/native-dep
 import type {
   BuildDockerImage,
   DockerBuildOutputArchitecture,
+  PackagingActivity,
   PackagingOutput
 } from '@stacktape/packaging/runtime-contracts';
 import { packagingMessages } from '@stacktape/packaging/runtime-contracts';
@@ -25,8 +25,9 @@ import {
 } from '@domain-services/deployment-artifact-manager/shared-layer-compatibility';
 import { dirname, isAbsolute, join, resolve, relative } from 'node:path';
 import ci from 'ci-info';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, runDeclared, runDeclaredTogether } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
+import { pendingOperations } from '@application-services/command-lifecycle/pending-operations';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -247,6 +248,18 @@ const shouldUseRemoteDockerCache = () => {
     !globalStateManager.args.disableDockerRemoteCache &&
     doesTargetStackExist()
   );
+};
+
+type UserCodeLambda = (typeof configManager.allUserCodeLambdas)[number];
+
+type PackageAllWorkloadsOptions = {
+  commandCanUseCache: boolean;
+  /** If provided, only package workloads whose names are in this list */
+  onlyWorkloads?: string[];
+  /** Workloads not to package: a dev stack keeps the deployed code of functions its session leaves out. */
+  excludeWorkloads?: string[];
+  /** Images not to build, because the deployment keeps using the ones it has. */
+  excludeImageJobs?: string[];
 };
 
 export class PackagingManager {
@@ -632,8 +645,14 @@ export class PackagingManager {
     nodeLambdas,
     commandCanUseCache,
     packageAnalysisCache,
+    parent,
+    groups,
     chunkNaming = 'input-set'
   }: {
+    /** The packaging activity: the shared layer's build is its child. */
+    parent: Activity;
+    /** Each function's group activity, by function name. */
+    groups: Map<string, Activity>;
     nodeLambdas: Array<{
       name: string;
       type: string;
@@ -685,32 +704,16 @@ export class PackagingManager {
       target: 'lambda'
     });
 
-    // Create progress logger for the shared layer (split bundle process)
-    const sharedLayerLogger = operationReporter.createChildLogger({
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: 'shared-layer',
+    const sharedLayerStep = parent.child({
+      kind: 'BUILD_CODE',
+      title: 'Building shared lambda dependencies',
+      instance: 'shared-layer',
       label: 'shared layer'
     });
-    await sharedLayerLogger.startEvent({
-      eventType: 'BUILD_CODE',
-      description: 'Building shared lambda dependencies'
-    });
-
-    // Create progress loggers for each lambda immediately so they're visible from the start
-    const lambdaLoggers = new Map<string, ReturnType<typeof operationReporter.createChildLogger>>();
-    for (const { name, type } of nodeLambdas) {
-      const jobName = getJobName({ workloadName: name, workloadType: type as any });
-      const logger = operationReporter.createChildLogger({
-        parentEventType: 'PACKAGE_ARTIFACTS',
-        instanceId: jobName,
-        label: name
-      });
-      lambdaLoggers.set(name, logger);
-      // Start each lambda in "identifying shared resources" state
-      await logger.startEvent({
-        eventType: 'BUILD_CODE',
-        description: 'Identifying shared resources'
-      });
+    // Each function shows its build from the start.
+    const lambdaSteps = new Map<string, Activity>();
+    for (const { name } of nodeLambdas) {
+      lambdaSteps.set(name, groups.get(name)!.child({ kind: 'BUILD_CODE', title: 'Identifying shared resources' }));
     }
 
     const configuredTsConfigPath = languageSpecificConfig?.tsConfigPath;
@@ -753,12 +756,7 @@ export class PackagingManager {
         for (const rootProjectDirPath of new Set(entrypoints.map(({ entryfilePath }) => dirname(entryfilePath)))) {
           await dependencyInstaller.install({
             rootProjectDirPath,
-            progressLogger: {
-              eventContext: {},
-              startEvent: async () => {},
-              updateEvent: async () => {},
-              finishEvent: async () => {}
-            }
+            activity: sharedLayerStep
           });
         }
       },
@@ -930,26 +928,29 @@ export class PackagingManager {
       // No layers created - either no shared code or chunks didn't meet threshold
       finalMessage = `Analyzed ${splitResult.sharedChunkCount} shared modules (none qualified for a shared layer)`;
     }
-    await sharedLayerLogger.finishEvent({
-      eventType: 'BUILD_CODE',
-      finalMessage
+    sharedLayerStep.succeed({
+      message: finalMessage,
+      ...(layerArtifactsWithS3Keys.length > 0 && {
+        outcome: {
+          kind: 'artifact',
+          artifact: 'layer',
+          bytes: layerArtifactsWithS3Keys.reduce((sum, layer) => sum + layer.sizeBytes, 0)
+        }
+      })
     });
 
-    // Update the "identifying shared resources" phase for all lambdas
-    // Keep them in progress until zipping starts to avoid flicker in the UI
-    for (const [name] of lambdaLoggers) {
-      const logger = lambdaLoggers.get(name)!;
+    // Keep each function's build running until zipping starts, so its row does not flicker.
+    for (const [name, step] of lambdaSteps) {
       const layerNumbers = this.#lambdaLayerMap.get(name);
       const usesSharedLayer = layerNumbers && layerNumbers.size > 0;
-      const bundleInfo = usesSharedLayer ? 'Bundled (uses shared layer)' : 'Bundled';
-      await logger.updateEvent({ eventType: 'BUILD_CODE', additionalMessage: bundleInfo });
+      step.update({ note: usesSharedLayer ? 'Bundled (uses shared layer)' : 'Bundled' });
     }
 
     // Now zip each lambda and add to packaged jobs
     const zipPromises = nodeLambdas.map(async ({ name, type }) => {
       const jobName = getJobName({ workloadName: name, workloadType: type as any });
       const lambdaOutput = splitResult.lambdaOutputs.get(name);
-      const lambdaLogger = lambdaLoggers.get(name)!;
+      const lambdaStep = lambdaSteps.get(name)!;
 
       if (!lambdaOutput) {
         throw new Error(`Split bundle output not found for lambda: ${name}`);
@@ -1025,10 +1026,7 @@ export class PackagingManager {
 
       // Check if we can skip (artifact already exists with same digest)
       if (existingDigests.includes(digest)) {
-        await lambdaLogger.finishEvent({
-          eventType: 'BUILD_CODE',
-          finalMessage: packagingMessages.unchanged
-        });
+        lambdaStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
         this.#packagedJobs.push({
           jobName,
           digest,
@@ -1039,7 +1037,7 @@ export class PackagingManager {
         return;
       }
 
-      await lambdaLogger.updateEvent({ eventType: 'BUILD_CODE', additionalMessage: 'Zipping package' });
+      lambdaStep.update({ note: 'Zipping package' });
 
       const unzippedSizeMB = Number((functionSizeBytes / 1024 / 1024).toFixed(2));
       const unzippedSizeKB = Number((functionSizeBytes / 1024).toFixed(1));
@@ -1064,9 +1062,15 @@ export class PackagingManager {
       const layerSuffix = layerCount > 0 ? ` · uses ${layerCount} shared layer${layerCount > 1 ? 's' : ''}` : '';
       const unzippedLabel = formatLambdaSize({ sizeMB: unzippedSizeMB, sizeKB: unzippedSizeKB });
       const zippedLabel = formatLambdaSize({ sizeMB: zippedSizeMB, sizeKB: zippedSizeKB });
-      await lambdaLogger.finishEvent({
-        eventType: 'BUILD_CODE',
-        finalMessage: `${packagingMessages.lambdaBundle({ size: unzippedLabel, zippedSize: zippedLabel })}${layerSuffix}`
+      lambdaStep.succeed({
+        message: `${packagingMessages.lambdaBundle({ size: unzippedLabel, zippedSize: zippedLabel })}${layerSuffix}`,
+        outcome: {
+          kind: 'artifact',
+          artifact: 'lambda-zip',
+          bytes: functionSizeBytes,
+          zippedBytes: zippedSizeBytes,
+          digest
+        }
       });
 
       this.#packagedJobs.push({
@@ -1080,6 +1084,19 @@ export class PackagingManager {
       });
     });
 
+    const zipResults = await Promise.allSettled(zipPromises);
+    if (zipResults.some(({ status }) => status === 'rejected')) {
+      // A function that fails at its own step fails alone: the functions that finished keep their success.
+      for (const [index, { name }] of nodeLambdas.entries()) {
+        const result = zipResults[index]!;
+        const step = lambdaSteps.get(name)!;
+        const group = groups.get(name)!;
+        if (result.status === 'rejected') {
+          if (!step.ended) step.fail(result.reason);
+          if (!group.ended) group.fail(result.reason);
+        } else if (!group.ended) group.succeed();
+      }
+    }
     await settleAllBeforeThrowing(zipPromises);
     if (chunkNaming === 'input-set' && (await this.#stableChunksNeedContentNames(nodeLambdas))) {
       // Only incompatible module interfaces need content names so both generations can coexist in a bridge.
@@ -1089,6 +1106,8 @@ export class PackagingManager {
         nodeLambdas,
         commandCanUseCache,
         packageAnalysisCache,
+        parent,
+        groups,
         chunkNaming: 'content'
       });
     }
@@ -1179,24 +1198,34 @@ export class PackagingManager {
     return incompatible;
   };
 
-  packageAllWorkloads = async ({
-    commandCanUseCache,
-    onlyWorkloads,
-    excludeWorkloads = [],
-    excludeImageJobs = []
-  }: {
-    commandCanUseCache: boolean;
-    /** If provided, only package workloads whose names are in this list */
-    onlyWorkloads?: string[];
-    /** Workloads not to package: a dev stack keeps the deployed code of functions its session leaves out. */
-    excludeWorkloads?: string[];
-    /** Images not to build, because the deployment keeps using the ones it has. */
-    excludeImageJobs?: string[];
-  }): Promise<PackageWorkloadOutput[]> => {
-    await operationReporter.startEvent({
-      eventType: 'PACKAGE_ARTIFACTS',
-      description: 'Packaging workloads'
-    });
+  /** Packages every workload; see `planAllWorkloads`. */
+  packageAllWorkloads = (options: PackageAllWorkloadsOptions): Promise<PackageWorkloadOutput[]> =>
+    this.planAllWorkloads(
+      operationProgress.declare({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' }),
+      options
+    ).run({ excludeImageJobs: options.excludeImageJobs });
+
+  /**
+   * Declares the packaging of every workload, each a group activity of `packageArtifactsActivity` whose steps are its
+   * children, and returns how to run it. A deploy declares it before anything is built; `run` begins it.
+   */
+  planAllWorkloads = (
+    packageArtifactsActivity: Activity,
+    { commandCanUseCache, onlyWorkloads, excludeWorkloads = [] }: Omit<PackageAllWorkloadsOptions, 'excludeImageJobs'>
+  ): {
+    /** `excludeImageJobs`: images not to build after all; their packaging ends as skipped, unchanged. */
+    run: (options?: Pick<PackageAllWorkloadsOptions, 'excludeImageJobs'>) => Promise<PackageWorkloadOutput[]>;
+  } => {
+    let excludeImageJobs: string[] = [];
+    const declareWorkload = (instance: string, resource: string) =>
+      packageArtifactsActivity.declare({
+        kind: 'PACKAGE_WORKLOAD',
+        title: resource,
+        instance,
+        label: resource,
+        subject: { resource },
+        group: true
+      });
 
     // What the project's packages contain, worked out once for all functions of this build and again for the next one.
     const packageAnalysisCache = createPackageAnalysisCache();
@@ -1234,6 +1263,13 @@ export class PackagingManager {
       return !isJsEntryFileExtension(ext);
     });
 
+    const lambdaGroups = new Map(
+      [...nodeLambdas, ...edgeLambdas, ...nonNodeLambdas].map(({ name, type }) => [
+        name,
+        declareWorkload(getJobName({ workloadName: name, workloadType: type }), name)
+      ])
+    );
+
     // Dev mode runs services and frontends locally and builds them itself; it builds only the images AWS pulls.
     const skipContainersAndHosting = configManager.deploymentContext.command === 'dev';
     // `dev` builds those images before it decides whether the dev stack needs an update (`packageDevStackImages`).
@@ -1245,46 +1281,44 @@ export class PackagingManager {
       : configManager.hostingBuckets
           .filter(({ name, build }) => build && shouldPackageWorkload(name))
           .map(({ name, build }) => {
-            return async () => {
-              // A frontend in its own directory (`frontend/`, with its own lockfile) has dependencies the root
-              // install never touched; the build command expects them to be there.
-              const buildDirectory = build!.workingDirectory
-                ? resolve(globalStateManager.workingDir, build!.workingDirectory)
-                : globalStateManager.workingDir;
-              if (buildDirectory !== resolve(globalStateManager.workingDir)) {
-                await dependencyInstaller.install({
-                  rootProjectDirPath: buildDirectory,
-                  progressLogger: operationReporter
+            const group = declareWorkload(name, name);
+            return () =>
+              runDeclared(group, async (activity) => {
+                // A frontend in its own directory (`frontend/`, with its own lockfile) has dependencies the root
+                // install never touched; the build command expects them to be there.
+                const buildDirectory = build!.workingDirectory
+                  ? resolve(globalStateManager.workingDir, build!.workingDirectory)
+                  : globalStateManager.workingDir;
+                if (buildDirectory !== resolve(globalStateManager.workingDir)) {
+                  await dependencyInstaller.install({ rootProjectDirPath: buildDirectory, activity });
+                }
+                return buildHostingBucket({
+                  name,
+                  cwd: globalStateManager.workingDir,
+                  build: build!,
+                  createPackagingError: createCliPackagingError,
+                  executeProcess: exec,
+                  activity
                 });
-              }
-              return buildHostingBucket({
-                name,
-                cwd: globalStateManager.workingDir,
-                build: build!,
-                createPackagingError: createCliPackagingError,
-                executeProcess: exec,
-                progressLogger: operationReporter.createChildLogger({
-                  instanceId: name,
-                  label: name,
-                  parentEventType: 'PACKAGE_ARTIFACTS'
-                })
               });
-            };
           });
 
     // Container packaging jobs (in dev mode only the deployed ones, filter by onlyWorkloads)
     const containerPackagingJobs = configManager.containersToPackage
-      .filter(
-        ({ workloadName, jobName }) =>
-          shouldPackageWorkload(workloadName) && isNotPackagedYet(jobName) && !excludeImageJobs.includes(jobName)
-      )
+      .filter(({ workloadName, jobName }) => shouldPackageWorkload(workloadName) && isNotPackagedYet(jobName))
       .map((container) => {
         const { jobName, packaging, workloadName, resources } = container;
-        return () => {
+        const group = declareWorkload(jobName, workloadName);
+        return async () => {
+          if (excludeImageJobs.includes(jobName)) {
+            group.skip({ message: 'Image kept from the last deployment', outcome: { kind: 'unchanged' } });
+            return;
+          }
           // Asking Docker which platforms it builds for takes about 0.1 s and does not depend on the build, so it
           // runs while the code is bundled. A failure here is reported, if it matters, by the build that needs it.
           this.#prepareDockerOnce('supported platforms', getDockerBuildxSupportedPlatforms).catch(() => {});
           return this.packageWorkload({
+            activity: group,
             commandCanUseCache,
             packageAnalysisCache,
             jobName,
@@ -1303,8 +1337,10 @@ export class PackagingManager {
     const agentCoreRuntimePackagingJobs = configManager.agentCoreRuntimesRequiringPackaging
       .filter(({ name, jobName }) => shouldPackageWorkload(name) && isNotPackagedYet(jobName))
       .map(({ name, jobName, packaging }) => {
+        const group = declareWorkload(jobName, name);
         return () =>
           this.packageWorkload({
+            activity: group,
             commandCanUseCache,
             packageAnalysisCache,
             jobName,
@@ -1323,11 +1359,11 @@ export class PackagingManager {
       : configManager.nextjsWebs
           .filter((resource) => shouldPackageWorkload(resource.name))
           .map((resource) => {
+            const group = declareWorkload(resource.name, resource.name);
             return () =>
-              this.packageNextjsWeb({
-                nextjsWebResource: resource,
-                commandCanUseCache
-              });
+              runDeclared(group, (activity) =>
+                this.packageNextjsWeb({ nextjsWebResource: resource, commandCanUseCache, activity })
+              );
           });
 
     // SSR Web packaging jobs (Astro, Nuxt, SvelteKit, SolidStart, TanStack, Remix) - skip in dev mode, filter by onlyWorkloads
@@ -1336,28 +1372,22 @@ export class PackagingManager {
       : [
           ...configManager.astroWebs
             .filter((resource) => shouldPackageWorkload(resource.name))
-            .map((resource) => () => this.packageSsrWeb({ resource, resourceType: 'astro-web', commandCanUseCache })),
+            .map((resource) => this.#ssrWebJob(declareWorkload, resource, 'astro-web', commandCanUseCache)),
           ...configManager.nuxtWebs
             .filter((resource) => shouldPackageWorkload(resource.name))
-            .map((resource) => () => this.packageSsrWeb({ resource, resourceType: 'nuxt-web', commandCanUseCache })),
+            .map((resource) => this.#ssrWebJob(declareWorkload, resource, 'nuxt-web', commandCanUseCache)),
           ...configManager.sveltekitWebs
             .filter((resource) => shouldPackageWorkload(resource.name))
-            .map(
-              (resource) => () => this.packageSsrWeb({ resource, resourceType: 'sveltekit-web', commandCanUseCache })
-            ),
+            .map((resource) => this.#ssrWebJob(declareWorkload, resource, 'sveltekit-web', commandCanUseCache)),
           ...configManager.solidstartWebs
             .filter((resource) => shouldPackageWorkload(resource.name))
-            .map(
-              (resource) => () => this.packageSsrWeb({ resource, resourceType: 'solidstart-web', commandCanUseCache })
-            ),
+            .map((resource) => this.#ssrWebJob(declareWorkload, resource, 'solidstart-web', commandCanUseCache)),
           ...configManager.tanstackWebs
             .filter((resource) => shouldPackageWorkload(resource.name))
-            .map(
-              (resource) => () => this.packageSsrWeb({ resource, resourceType: 'tanstack-web', commandCanUseCache })
-            ),
+            .map((resource) => this.#ssrWebJob(declareWorkload, resource, 'tanstack-web', commandCanUseCache)),
           ...configManager.remixWebs
             .filter((resource) => shouldPackageWorkload(resource.name))
-            .map((resource) => () => this.packageSsrWeb({ resource, resourceType: 'remix-web', commandCanUseCache }))
+            .map((resource) => this.#ssrWebJob(declareWorkload, resource, 'remix-web', commandCanUseCache))
         ];
 
     // Prepare other packaging jobs (containers, non-Node lambdas, nextjs, ssr-web)
@@ -1365,6 +1395,7 @@ export class PackagingManager {
       ...nonNodeLambdas.map(({ name, type, packaging, architecture, runtime }) => {
         return () =>
           this.packageWorkload({
+            activity: lambdaGroups.get(name)!,
             commandCanUseCache,
             packageAnalysisCache,
             jobName: getJobName({ workloadName: name, workloadType: type }),
@@ -1383,6 +1414,44 @@ export class PackagingManager {
       ...hostingBucketBuildJobs
     ];
 
+    return {
+      // Tracked like a public method's result (`cancelablePublicMethods`): a failed command rejects it, so the deploy
+      // that awaits it stops while the builds settle.
+      run: (options) =>
+        pendingOperations.track(
+          runDeclared(packageArtifactsActivity, () => {
+            excludeImageJobs = options?.excludeImageJobs ?? [];
+            return this.#runPackagingJobs({
+              packageArtifactsActivity,
+              commandCanUseCache,
+              packageAnalysisCache,
+              lambdaGroups,
+              nodeLambdas,
+              edgeLambdas,
+              otherPackagingJobs
+            });
+          })
+        )
+    };
+  };
+
+  #runPackagingJobs = async ({
+    packageArtifactsActivity,
+    commandCanUseCache,
+    packageAnalysisCache,
+    lambdaGroups,
+    nodeLambdas,
+    edgeLambdas,
+    otherPackagingJobs
+  }: {
+    packageArtifactsActivity: Activity;
+    commandCanUseCache: boolean;
+    packageAnalysisCache: PackageAnalysisCache;
+    lambdaGroups: Map<string, Activity>;
+    nodeLambdas: (UserCodeLambda & { tracingEnabled: boolean })[];
+    edgeLambdas: UserCodeLambda[];
+    otherPackagingJobs: (() => Promise<unknown>)[];
+  }): Promise<PackageWorkloadOutput[]> => {
     // Run all packaging in parallel:
     // - Node.js lambdas use split bundling (single Bun.build call)
     // - Other workloads (containers, non-Node lambdas, nextjs) run in parallel
@@ -1400,12 +1469,17 @@ export class PackagingManager {
     });
 
     if (splitBundledLambdas.length > 0) {
+      const groups = new Map(splitBundledLambdas.map(({ name }) => [name, lambdaGroups.get(name)!]));
       packagingPromises.push(
-        this.#packageNodeLambdasWithSplitBundling({
-          nodeLambdas: splitBundledLambdas,
-          commandCanUseCache,
-          packageAnalysisCache
-        })
+        runDeclaredTogether([...groups.values()], () =>
+          this.#packageNodeLambdasWithSplitBundling({
+            nodeLambdas: splitBundledLambdas,
+            commandCanUseCache,
+            packageAnalysisCache,
+            parent: packageArtifactsActivity,
+            groups
+          })
+        )
       );
     }
     if (individuallyBundledLambdas.length > 0) {
@@ -1413,6 +1487,7 @@ export class PackagingManager {
         Promise.all(
           individuallyBundledLambdas.map(({ name, type, packaging, architecture, runtime }) =>
             this.packageWorkload({
+              activity: lambdaGroups.get(name)!,
               commandCanUseCache,
               packageAnalysisCache,
               jobName: getJobName({ workloadName: name, workloadType: type }),
@@ -1434,6 +1509,7 @@ export class PackagingManager {
         Promise.all(
           edgeLambdas.map(({ name, type, packaging, architecture, runtime }) =>
             this.packageWorkload({
+              activity: lambdaGroups.get(name)!,
               commandCanUseCache,
               packageAnalysisCache,
               jobName: getJobName({ workloadName: name, workloadType: type }),
@@ -1462,11 +1538,7 @@ export class PackagingManager {
     if (reusedCount > 0) {
       summaryParts.push(`${packagedJobCount - reusedCount} built`, `${reusedCount} unchanged`);
     }
-    await operationReporter.finishEvent({
-      eventType: 'PACKAGE_ARTIFACTS',
-      ...(packagedJobCount > 0 && { finalMessage: summaryParts.join(' · ') }),
-      data: { packagedJobs: this.#packagedJobs }
-    });
+    packageArtifactsActivity.succeed(packagedJobCount > 0 ? { message: summaryParts.join(' · ') } : undefined);
 
     return this.#packagedJobs;
   };
@@ -1475,16 +1547,14 @@ export class PackagingManager {
 
   packageNextjsWeb = async ({
     nextjsWebResource,
-    commandCanUseCache
+    commandCanUseCache,
+    activity
   }: {
     nextjsWebResource: StpNextjsWeb;
     commandCanUseCache: boolean;
+    /** The resource's group activity. */
+    activity: Activity;
   }) => {
-    const progressLogger = operationReporter.createChildLogger({
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: nextjsWebResource.name,
-      label: nextjsWebResource.name
-    });
     const environment = await resolveWebBuildEnvironment({
       resourceName: nextjsWebResource.name,
       environment: nextjsWebResource.environment
@@ -1550,9 +1620,7 @@ export class PackagingManager {
               )
             : []
       },
-      createProgressLogger: (instanceId) =>
-        operationReporter.createChildLogger({ instanceId, label: instanceId, parentEventType: 'PACKAGE_ARTIFACTS' }),
-      progressLogger,
+      activity,
       archiveItem,
       createPackagingError: createCliPackagingError,
       executeProcess: exec,
@@ -1567,14 +1635,28 @@ export class PackagingManager {
     packagingOutputs.forEach((result) => this.#recordPackagedJob(result));
   };
 
+  #ssrWebJob = (
+    declareWorkload: (instance: string, resource: string) => Activity,
+    resource: StpAstroWeb | StpNuxtWeb | StpSvelteKitWeb | StpSolidStartWeb | StpTanStackWeb | StpRemixWeb,
+    resourceType: SsrWebResourceType,
+    commandCanUseCache: boolean
+  ) => {
+    const group = declareWorkload(resource.name, resource.name);
+    return () =>
+      runDeclared(group, (activity) => this.packageSsrWeb({ resource, resourceType, commandCanUseCache, activity }));
+  };
+
   packageSsrWeb = async ({
     resource,
     resourceType,
-    commandCanUseCache
+    commandCanUseCache,
+    activity
   }: {
     resource: StpAstroWeb | StpNuxtWeb | StpSvelteKitWeb | StpSolidStartWeb | StpTanStackWeb | StpRemixWeb;
     resourceType: SsrWebResourceType;
     commandCanUseCache: boolean;
+    /** The resource's group activity. */
+    activity: Activity;
   }) => {
     const frameworkConfig = SSR_WEB_FRAMEWORK_CONFIGS[resourceType];
     const environment = await resolveWebBuildEnvironment({
@@ -1584,12 +1666,6 @@ export class PackagingManager {
 
     const appDirectory = resource.appDirectory || '.';
     const workingDir = join(globalStateManager.workingDir, appDirectory);
-    const progressLogger = operationReporter.createChildLogger({
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: resource.name,
-      label: resource.name
-    });
-
     const packagingOutputs = await createSsrWebArtifacts({
       resourceName: resource.name,
       resourceType,
@@ -1600,9 +1676,7 @@ export class PackagingManager {
         resourceType
       }),
       cwd: globalStateManager.workingDir,
-      progressLogger,
-      createProgressLogger: (instanceId) =>
-        operationReporter.createChildLogger({ instanceId, label: instanceId, parentEventType: 'PACKAGE_ARTIFACTS' }),
+      activity,
       buildConfig: {
         buildCommand:
           resource.buildCommand ||
@@ -1661,9 +1735,8 @@ export class PackagingManager {
     runtime,
     target,
     dockerBuildOutputArchitecture = 'linux/amd64',
-    parentEventType = 'PACKAGE_ARTIFACTS',
     devMode,
-    customProgressLogger,
+    activity,
     workloadType,
     imageRuntimeTools = { tini: true, curl: true },
     packageAnalysisCache,
@@ -1681,9 +1754,9 @@ export class PackagingManager {
     target: PackagingTarget;
     runtime?: LambdaRuntime;
     dockerBuildOutputArchitecture?: DockerBuildOutputArchitecture;
-    parentEventType?: Subtype<LoggableEventType, 'PACKAGE_ARTIFACTS' | 'REPACKAGE_ARTIFACTS'>;
     devMode?: boolean;
-    customProgressLogger?: ProgressLogger;
+    /** The workload's group activity (in dev mode, the spinner that shows the build). It ends when the build does. */
+    activity: PackagingActivity;
     /** Workload type - used to determine packaging behavior (e.g., edge functions don't support ESM) */
     workloadType?: string;
     /** What a `js-bundle` image installs beside its runtime: tini where nothing else starts an init process. */
@@ -1695,21 +1768,54 @@ export class PackagingManager {
      * stops after computing its digest and returns `skipped`.
      */
     reusableDigests?: string[];
+  }): Promise<PackagingOutput | undefined> =>
+    runDeclared(activity, (workloadActivity) =>
+      this.#packageWorkload({
+        commandCanUseCache,
+        workloadName,
+        jobName,
+        packaging,
+        runtime,
+        target,
+        dockerBuildOutputArchitecture,
+        devMode,
+        activity: workloadActivity,
+        workloadType,
+        imageRuntimeTools,
+        packageAnalysisCache,
+        reusableDigests
+      })
+    );
+
+  #packageWorkload = async ({
+    commandCanUseCache,
+    workloadName,
+    jobName,
+    packaging,
+    runtime,
+    target,
+    dockerBuildOutputArchitecture,
+    devMode,
+    activity,
+    workloadType,
+    imageRuntimeTools,
+    packageAnalysisCache,
+    reusableDigests
+  }: Omit<Parameters<PackagingManager['packageWorkload']>[0], 'dockerBuildOutputArchitecture' | 'imageRuntimeTools'> & {
+    dockerBuildOutputArchitecture: DockerBuildOutputArchitecture;
+    imageRuntimeTools: { tini: boolean; curl: boolean };
   }): Promise<PackagingOutput | undefined> => {
     const shouldUseCache = this.#canUseCache(commandCanUseCache);
     const existingDigests =
       reusableDigests ?? (shouldUseCache ? deploymentArtifactManager.getExistingDigestsForJob(jobName) : []);
     const packagingType = packaging.type;
-    const progressLogger =
-      customProgressLogger ||
-      operationReporter.createChildLogger({ parentEventType, instanceId: jobName, label: workloadName });
     const cacheRef = shouldUseRemoteDockerCache() ? getCacheRef(jobName) : undefined;
 
     const sharedProps = {
       name: jobName,
       existingDigests,
       cwd: globalStateManager.workingDir,
-      progressLogger,
+      activity,
       invocationId: globalStateManager.invocationId,
       dockerBuildOutputArchitecture,
       cacheFromRef: cacheRef,

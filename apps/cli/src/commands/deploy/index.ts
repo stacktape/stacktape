@@ -5,6 +5,7 @@ import { codeSwapComplete, codeSwapUseImage } from '@domain-services/code-swap/r
 import {
   applyReleaseCommandPlan,
   decideReleaseImages,
+  dueReleaseCommands,
   findReleaseCommandReasonForFullDeployment,
   planReleaseCommands,
   recordCompletedReleaseCommands,
@@ -13,6 +14,9 @@ import {
   waitForEarlierReleaseCommands
 } from '@domain-services/release-command';
 import { holdStackLock, releaseHeldStackLock } from '@domain-services/stack-operation-lock';
+import { operationProgress } from '@application-services/operation-manager';
+import type { PackagingManager } from '@domain-services/packaging-manager';
+import { declareDeployWork } from './work-plan';
 import {
   endInternalWorkflowRuns,
   featuresOfConfig,
@@ -412,6 +416,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const createsStack = stack.stackActionType === 'create';
   const isFirstDeployment = stack.isFirstDeploy;
 
+  // Everything the deploy will do, known before anything is built.
+  const work = declareDeployWork({ packaging, deploymentArtifacts });
+
   progress.setPhase('BUILD_AND_PACKAGE');
   // A new stack's deployment bucket and image repository are created directly, while the workloads build; the upload
   // waits for them. The stack is then created in one CloudFormation operation. When the deploy fails and leaves no
@@ -442,6 +449,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const [{ packagedWorkloads, cfTemplateDiff }] = await Promise.all([
     prepareArtifactsForStackDeployment({
       excludeImageJobs: releaseImagesToSkip,
+      packagingPlan: work.packaging,
       calculatedStackOverview,
       packaging,
       prepareTemplateForDeploy,
@@ -455,6 +463,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
           bucketName: deploymentArtifacts.deploymentBucketName
         });
         applyReleaseCommandPlan(finalTemplate);
+        if (!dueReleaseCommands().length) {
+          work.releaseCommand?.skip({ message: 'No release command to run', outcome: { kind: 'unchanged' } });
+        }
       }
     }),
     // @note this can take a long time, so we do it in parallel with other stack activities
@@ -603,6 +614,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const sharedLayerPublication = fastDeployPlan ? createSharedLayerPublication(fastDeployPlan) : undefined;
   try {
     await deploymentArtifacts.uploadAllArtifacts({
+      ...work.uploads,
       includeTemplates: !fastDeployPlan,
       onSharedLayerUploaded: sharedLayerPublication?.onLayerUploaded
     });
@@ -674,10 +686,25 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   }
   // Before anything changes: a failed command leaves every workload on its current code.
   if (fastDeployPlan) {
-    await runReleaseCommandsDirectly({ registerTaskDefinition: registerReleaseTaskDefinition });
+    await runReleaseCommandsDirectly({
+      registerTaskDefinition: registerReleaseTaskDefinition,
+      activity: work.releaseCommand
+    });
   }
-  // CloudFormation runs the commands while it updates the stack.
-  const releaseCommandLogs = fastDeployPlan ? undefined : await startReleaseCommandLogs({ eventType: 'UPDATE_STACK' });
+  // CloudFormation runs the commands while it updates the stack. Their activity runs as long as the stack operation.
+  const releaseCommand =
+    !fastDeployPlan && work.releaseCommand && dueReleaseCommands().length
+      ? operationProgress.begin(work.releaseCommand, {
+          kind: 'RUN_RELEASE_COMMAND',
+          title: `Running release command${dueReleaseCommands().length === 1 ? '' : 's'}`
+        })
+      : undefined;
+  const releaseCommandLogs = fastDeployPlan
+    ? undefined
+    : await startReleaseCommandLogs({
+        output: (lines) => (releaseCommand ?? stack.stackOperationActivity)?.output(lines, 'stdout') ?? false
+      });
+  let stackOperationFailed = false;
   // A long command, or a paused machine, can outlast the lock. An operation that lost it must not overwrite the newer one.
   await lock.confirm();
   const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template.getTemplate());
@@ -696,6 +723,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       await performFullDeploy({ deploymentArtifacts, stack, tui });
     }
   } catch (error) {
+    stackOperationFailed = true;
     // Functions a partial deployment switched still need their maps, and workflows it moved their versions. Neither throws.
     await Promise.all([
       recordSourceMapActivation(sourceMapManifest),
@@ -707,6 +735,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     // The stage stack now imports the shared stacks it uses, which keeps them.
     stopMarkingSharedNetworkUsed();
     await releaseCommandLogs?.stop();
+    // CloudFormation does not say how the command ended when the operation fails: the deploy's error tells.
+    if (stackOperationFailed) releaseCommand?.warn({ message: 'Release command ended with the failed deployment' });
+    else releaseCommand?.succeed({ message: 'Release command finished' });
   }
   // Recorded while the post-deploy steps run; nothing below depends on it. It never throws. A failing post-deploy step
   // still lets it finish before the command exits.
@@ -773,13 +804,13 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
 
   if (config.allBucketsToSync.length) {
     await injectEnvironmentToHostedHtmlFiles();
-    await deploymentArtifacts.syncBuckets();
+    await deploymentArtifacts.syncBuckets(work.bucketSync);
     await deploymentArtifacts.saveBucketSyncManifest(releaseVersion);
     await writeEnvironmentDotenvFile();
   }
 
   if (config.allResourcesWithCdnsToInvalidate.length) {
-    await cloudfront.invalidateCaches();
+    await cloudfront.invalidateCaches({ activity: work.cacheInvalidation });
   }
 
   // The stack-info file and the command result (`--agent` output, MCP) hold secret values only with --show-secrets.
@@ -922,8 +953,11 @@ export const prepareArtifactsForStackDeployment = async ({
   tui,
   networkReady,
   applyDeployDecisions,
-  excludeImageJobs
+  excludeImageJobs,
+  packagingPlan
 }: Pick<DeployOperation, 'calculatedStackOverview' | 'packaging' | 'prepareTemplateForDeploy' | 'template' | 'tui'> & {
+  /** The packaging the deploy declared before anything was built (`declareDeployWork`). */
+  packagingPlan?: ReturnType<PackagingManager['planAllWorkloads']>;
   /** The shared network the stage runs in, created or upgraded while the workloads build. */
   networkReady?: Promise<void>;
   applyDeployDecisions?: NonNullable<
@@ -934,7 +968,9 @@ export const prepareArtifactsForStackDeployment = async ({
   packagedWorkloads: PackageWorkloadOutput[];
   cfTemplateDiff: TemplateDiff;
 }> => {
-  const packagedWorkloads = await packaging.packageAllWorkloads({ commandCanUseCache: true, excludeImageJobs });
+  const packagedWorkloads = packagingPlan
+    ? await packagingPlan.run({ excludeImageJobs })
+    : await packaging.packageAllWorkloads({ commandCanUseCache: true, excludeImageJobs });
   await networkReady;
   await resolveAllResources();
   if (obfuscatedNamesStateHolder.usingObfuscateNames) {

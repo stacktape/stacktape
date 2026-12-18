@@ -1,7 +1,7 @@
 import type { NotificationEmailInformation } from '@domain-services/ses-manager/types';
 import type { IdentityVerificationAttributes } from '@aws-sdk/client-ses';
 import type { GetAccountCommandOutput } from '@aws-sdk/client-sesv2';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stpErrors } from '@errors';
 import { isEmailValid } from '@utils/validation';
@@ -15,17 +15,12 @@ class SesManager {
   #sesAccountInfo: GetAccountCommandOutput;
   init = async ({ identities }: { identities: string[] }) => {
     if (identities.length) {
-      await operationReporter.startEvent({
-        eventType: 'FETCH_MAIL_INFO',
-        description: 'Fetching email info'
-      });
+      const fetchMailInfoActivity = operationProgress.start({ kind: 'FETCH_MAIL_INFO', title: 'Fetching email info' });
       [this.#sesAccountInfo, this.#identities] = await Promise.all([
         awsSdkManager.domains.getSesAccount(),
         awsSdkManager.domains.getSesIdentitiesStatus(identities.map(this.#getRelevantIdentitiesForVerification).flat())
       ]);
-      await operationReporter.finishEvent({
-        eventType: 'FETCH_MAIL_INFO'
-      });
+      fetchMailInfoActivity.succeed();
     }
   };
 

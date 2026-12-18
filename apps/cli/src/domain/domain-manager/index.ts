@@ -1,11 +1,10 @@
 import type { StpDomainStatus } from '@domain-services/domain-manager/types';
-import type { LoggableEventType } from '@application-services/operation-manager';
 import type { CertificateDetail, StacktapeCertInfo } from '@domain-services/domain-manager/types';
 import type { StpDomainAttachableResourceType } from '@domain-services/config-manager/resolved-types/resources';
 import type { HostedZone } from '@aws-sdk/client-route-53';
 import type { WhoisSearchResult } from 'whoiser';
 import { promises as dnsPromises } from 'node:dns';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, type Activity } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -104,31 +103,30 @@ export class DomainManager {
   init = async ({
     domains,
     fromParameterStore,
-    parentEventType
+    parent
   }: {
     domains: string[];
     fromParameterStore?: boolean;
-    /** Optional parent event for grouping (e.g., LOAD_METADATA_FROM_AWS) */
-    parentEventType?: LoggableEventType;
+    /** The activity this one belongs to, such as loading the stack's metadata. */
+    parent?: Activity;
   }) => {
     this.dnsResolver = new dnsPromises.Resolver();
     this.dnsResolver.setServers(['8.8.8.8']);
-    await operationReporter.startEvent({
-      eventType: 'FETCH_DOMAIN_STATUSES',
-      description: 'Fetching domain statuses',
-      parentEventType,
-      instanceId: parentEventType ? 'Domain statuses' : undefined
-    });
-    if (domains.length) {
-      await (fromParameterStore
-        ? this.#fetchDomainStatusesFromParameterStore({ domains })
-        : this.#fetchDomainStatuses({ domains }));
-    }
-    await operationReporter.finishEvent({
-      eventType: 'FETCH_DOMAIN_STATUSES',
-      parentEventType,
-      instanceId: parentEventType ? 'Domain statuses' : undefined
-    });
+    await operationProgress.run(
+      {
+        kind: 'FETCH_DOMAIN_STATUSES',
+        title: 'Fetching domain statuses',
+        ...(parent && { instance: 'Domain statuses' })
+      },
+      async () => {
+        if (domains.length) {
+          await (fromParameterStore
+            ? this.#fetchDomainStatusesFromParameterStore({ domains })
+            : this.#fetchDomainStatuses({ domains }));
+        }
+      },
+      parent
+    );
   };
 
   /**

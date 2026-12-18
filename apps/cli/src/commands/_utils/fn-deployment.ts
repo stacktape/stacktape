@@ -1,7 +1,12 @@
 import { startTiming } from '@utils/timings';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { PackagingOutput } from '@stacktape/packaging/runtime-contracts';
-import { operationReporter } from '@application-services/operation-manager';
+import {
+  createDetachedActivity,
+  operationProgress,
+  subjectOfNameChain,
+  type Activity
+} from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
@@ -77,32 +82,39 @@ export const buildAndUpdateFunctionCode = async (
 
   // Dev mode: use spinners for progress feedback
   const spinner = devMode ? tuiManager.createSpinner({ text: 'Packaging function' }) : null;
+  const packageArtifactsActivity = devMode
+    ? undefined
+    : operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging function' });
 
-  if (!devMode) {
-    await operationReporter.startEvent({
-      eventType: 'PACKAGE_ARTIFACTS',
-      description: 'Packaging function'
-    });
-  }
-
-  const packagingOutput = (await packagingManager.packageWorkload({
-    jobName: lambdaProps.name,
-    packaging: lambdaProps.packaging,
-    workloadName: lambdaProps.name,
-    runtime: lambdaProps.runtime,
-    commandCanUseCache: false,
-    ...(deployedDigest && { reusableDigests: [deployedDigest] }),
-    target: 'lambda',
-    dockerBuildOutputArchitecture: lambdaProps.architecture === 'arm64' ? 'linux/arm64' : 'linux/amd64',
-    ...(devMode && { customProgressLogger: tuiManager.createSpinnerProgressLogger(spinner, lambdaProps.name) })
-  })) as PackagingOutput;
+  const packagingOutput = (await packagingManager
+    .packageWorkload({
+      jobName: lambdaProps.name,
+      packaging: lambdaProps.packaging,
+      workloadName: lambdaProps.name,
+      runtime: lambdaProps.runtime,
+      commandCanUseCache: false,
+      ...(deployedDigest && { reusableDigests: [deployedDigest] }),
+      target: 'lambda',
+      dockerBuildOutputArchitecture: lambdaProps.architecture === 'arm64' ? 'linux/arm64' : 'linux/amd64',
+      activity: packageArtifactsActivity
+        ? packageArtifactsActivity.declare({
+            kind: 'PACKAGE_WORKLOAD',
+            title: lambdaProps.name,
+            instance: lambdaProps.name,
+            label: lambdaProps.name,
+            subject: { resource: lambdaProps.nameChain[0]! },
+            group: true
+          })
+        : tuiManager.createSpinnerActivity(spinner, lambdaProps.name)
+    })
+    .catch((error) => {
+      packageArtifactsActivity?.fail(error);
+      throw error;
+    })) as PackagingOutput;
   const codeUnchanged = packagingOutput.outcome === 'skipped';
 
-  if (!devMode) {
-    await operationReporter.finishEvent({
-      eventType: 'PACKAGE_ARTIFACTS',
-      finalMessage: codeUnchanged ? 'Function code unchanged' : 'Function packaged'
-    });
+  if (packageArtifactsActivity) {
+    packageArtifactsActivity.succeed({ message: codeUnchanged ? 'Function code unchanged' : 'Function packaged' });
   } else {
     spinner.success({ details: codeUnchanged ? 'unchanged, already deployed' : `${packagingOutput.size} MB` });
   }
@@ -127,45 +139,54 @@ export const buildAndUpdateFunctionCode = async (
   // Upload phase
   const uploadSpinner = devMode ? tuiManager.createSpinner({ text: 'Uploading to S3' }) : null;
 
-  if (!devMode) {
-    await operationReporter.startEvent({
-      eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      description: 'Uploading deployment artifacts'
-    });
+  if (devMode) {
+    await deploymentArtifactManager.uploadLambda(artifactInfo);
+  } else {
+    await operationProgress.run(
+      { kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS', title: 'Uploading deployment artifacts' },
+      async (uploads) => {
+        await deploymentArtifactManager.uploadLambda({
+          ...artifactInfo,
+          activity: uploads.declare({
+            kind: 'UPLOAD_PACKAGE',
+            title: 'Uploading artifact',
+            instance: artifactInfo.artifactName,
+            label: lambdaProps.name,
+            subject: { resource: lambdaProps.nameChain[0]! }
+          })
+        });
+        uploads.succeed({ message: 'Function code uploaded' });
+      }
+    );
   }
 
-  await deploymentArtifactManager.uploadLambda(artifactInfo);
-
-  if (!devMode) {
-    await operationReporter.finishEvent({
-      eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      finalMessage: 'Function code uploaded'
-    });
-  } else {
+  if (devMode) {
     uploadSpinner.success();
   }
 
   // Hotswap update phase
   const updateSpinner = devMode ? tuiManager.createSpinner({ text: 'Updating function code' }) : null;
 
-  if (!devMode) {
-    await operationReporter.startEvent({
-      eventType: 'HOTSWAP_UPDATE',
-      description: 'Performing hotswap update'
-    });
-  }
+  const hotswapUpdateActivity = devMode
+    ? undefined
+    : operationProgress.start({ kind: 'HOTSWAP_UPDATE', title: 'Performing hotswap update' });
 
   const { FunctionArn } = await updateFunctionCode({
     workloadName: lambdaProps.name,
+    nameChain: lambdaProps.nameChain,
     lambdaResourceName,
     artifactInfo,
     aliasName,
     durable,
-    devMode
+    devMode,
+    parent: hotswapUpdateActivity
+  }).catch((error) => {
+    hotswapUpdateActivity?.fail(error);
+    throw error;
   });
 
-  if (!devMode) {
-    await operationReporter.finishEvent({ eventType: 'HOTSWAP_UPDATE', finalMessage: 'Function code hot-swapped' });
+  if (hotswapUpdateActivity) {
+    hotswapUpdateActivity.succeed({ message: 'Function code hot-swapped' });
   } else {
     updateSpinner.success();
   }
@@ -252,6 +273,7 @@ export const getLambdaFunctionHotswapInformation = ({
 
   return {
     workloadName: lambdaProps.name,
+    nameChain: lambdaProps.nameChain,
     lambdaResourceName: lambdaProps.resourceName,
     cfLogicalName: lambdaProps.cfLogicalName,
     artifactInfo,
@@ -293,7 +315,9 @@ export const findLambdaOutsideFastPathUsingLayers = ({
  */
 export const resolveSharedLayerVersions = async (
   layers: SharedLayerHotswapInformation[],
-  { parentEventType = 'HOTSWAP_UPDATE' }: { parentEventType?: 'HOTSWAP_UPDATE' | 'UPLOAD_DEPLOYMENT_ARTIFACTS' } = {}
+  {
+    parent
+  }: { /** The activity the publications belong to: the hotswap update or the uploads. */ parent?: Activity } = {}
 ): Promise<Map<number, string>> => {
   const arns = new Map<number, string>();
   await Promise.all(
@@ -309,24 +333,28 @@ export const resolveSharedLayerVersions = async (
         arns.set(layer.layerNumber, published.arn);
         return;
       }
-      const logger = operationReporter.createChildLogger({
-        parentEventType,
-        instanceId: `shared-layer-${layer.layerNumber}`,
-        label: `shared layer ${layer.layerNumber}`
-      });
-      await logger.startEvent({ eventType: 'PUBLISH_LAYER_VERSION', description: 'Publishing layer version' });
       const endPublish = startTiming('fast-deploy:publish-layer', {
         layer: layer.layerNumber
       });
-      const { LayerVersionArn } = await awsSdkManager.lambda.publishLayerVersion({
-        layerName: layer.layerName,
-        description: describeFastDeploymentLayerVersion(layer.description, layer.identity),
-        compatibleRuntimes: layer.compatibleRuntimes,
-        artifactBucketName: deploymentArtifactManager.deploymentBucketName,
-        artifactS3Key: layer.s3Key
-      });
+      const publish = () =>
+        awsSdkManager.lambda.publishLayerVersion({
+          layerName: layer.layerName,
+          description: describeFastDeploymentLayerVersion(layer.description, layer.identity),
+          compatibleRuntimes: layer.compatibleRuntimes,
+          artifactBucketName: deploymentArtifactManager.deploymentBucketName,
+          artifactS3Key: layer.s3Key
+        });
+      const spec = {
+        kind: 'PUBLISH_LAYER_VERSION' as const,
+        title: 'Publishing layer version',
+        instance: `shared-layer-${layer.layerNumber}`,
+        label: `shared layer ${layer.layerNumber}`
+      };
+      // The uploads start a publication and finish without waiting for it: it ends with its own result.
+      const { LayerVersionArn } = parent
+        ? await parent.run({ ...spec, outlivesParent: true }, publish)
+        : await operationProgress.run(spec, publish);
       endPublish();
-      await logger.finishEvent({ eventType: 'PUBLISH_LAYER_VERSION' });
       arns.set(layer.layerNumber, LayerVersionArn);
     })
   );
@@ -382,6 +410,7 @@ export const deleteSupersededSharedLayerVersions = async ({
 
 export const updateFunctionCode = async ({
   workloadName,
+  nameChain,
   lambdaResourceName,
   cfLogicalName,
   artifactInfo: { s3Key, digest },
@@ -393,9 +422,12 @@ export const updateFunctionCode = async ({
   transitionalLayerArns,
   layerFirst = false,
   deferFinalTags = false,
-  devMode
+  devMode,
+  parent
 }: {
   workloadName: string;
+  /** The function's place in the configuration, for the update's subject. */
+  nameChain?: string[];
   lambdaResourceName: string;
   cfLogicalName?: string;
   artifactInfo: { s3Key: string; digest: string };
@@ -415,6 +447,8 @@ export const updateFunctionCode = async ({
   /** Keep the update pending until the fast deployment has recorded its release. */
   deferFinalTags?: boolean;
   devMode?: boolean;
+  /** The hotswap update this function's update belongs to. */
+  parent?: Activity;
 }) => {
   if (durable && !aliasName) {
     throw new CliError({
@@ -424,20 +458,20 @@ export const updateFunctionCode = async ({
       hints: 'Deploy the stack with `stacktape deploy --full-deploy`. It recreates the alias.'
     });
   }
-  const updateWorkloadLogger = devMode
-    ? null
-    : operationReporter.createChildLogger({
-        parentEventType: 'HOTSWAP_UPDATE',
-        instanceId: workloadName,
-        label: workloadName
-      });
-
-  if (!devMode) {
-    await updateWorkloadLogger.startEvent({
-      eventType: 'UPDATE_FUNCTION_CODE',
-      description: 'Updating function code'
-    });
-  }
+  const subject = subjectOfNameChain(nameChain);
+  // Dev mode shows its own spinner instead.
+  const updateStep = devMode
+    ? createDetachedActivity()
+    : operationProgress.start(
+        {
+          kind: 'UPDATE_FUNCTION_CODE',
+          title: 'Updating function code',
+          instance: workloadName,
+          label: workloadName,
+          ...(subject && { subject })
+        },
+        parent
+      );
 
   // Mark the runtime identity pending before a switch. Keep the artifact digest valid for a layer-only update:
   // invalidating it would incorrectly force a code upload when retrying an interrupted configuration update.
@@ -519,9 +553,7 @@ export const updateFunctionCode = async ({
       .catch((error) => tuiManager.warn(`Could not tag ${workloadName} with its code digest: ${error}`));
   if (!deferFinalTags) await tagUpdatedFunction();
 
-  if (!devMode) {
-    await updateWorkloadLogger.finishEvent({ eventType: 'UPDATE_FUNCTION_CODE' });
-  }
+  updateStep.succeed();
 
   endUpdate();
   return { FunctionArn, updatedLayerArns, tagUpdatedFunction };

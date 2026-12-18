@@ -1,9 +1,5 @@
-import type {
-  ArchiveItem,
-  CreatePackagingError,
-  ExecuteProcess,
-  PackagingProgressLogger as ProgressLogger
-} from '../runtime-contracts';
+import type { ArchiveItem, CreatePackagingError, ExecuteProcess, PackagingActivity } from '../runtime-contracts';
+import { runPartActivity } from '../runtime-contracts';
 import { basename, join } from 'node:path';
 import { hostBuildEnvironment } from '../runtime-helpers';
 import { copy, emptyDir, ensureDir, outputFile, pathExists, readFile, remove, writeFile } from 'fs-extra';
@@ -76,8 +72,7 @@ export type SsrWebPackagingProps = {
   serverFunctionName: string;
   distFolderPath: string;
   cwd: string;
-  progressLogger: ProgressLogger;
-  createProgressLogger: (instanceId: string) => ProgressLogger;
+  activity: PackagingActivity;
   buildConfig: SsrWebBuildConfig;
   environmentVars: EnvironmentVar[];
   existingDigests?: string[] | undefined;
@@ -648,8 +643,7 @@ export const createSsrWebArtifacts = async ({
   serverFunctionName,
   distFolderPath,
   cwd,
-  progressLogger,
-  createProgressLogger,
+  activity,
   buildConfig,
   environmentVars,
   existingDigests = [],
@@ -691,9 +685,9 @@ export const createSsrWebArtifacts = async ({
   await runWebBuildExclusive({
     workingDirectory: buildConfig.workingDir,
     build: async () => {
-      await progressLogger.startEvent({
-        eventType: 'BUILD_SSR_WEB_PROJECT',
-        description: `Building ${resourceType} project`
+      const buildSsrWebProjectStep = activity.child({
+        kind: 'BUILD_SSR_WEB_PROJECT',
+        title: `Building ${resourceType} project`
       });
       try {
         // Run the build command via npx to ensure local binaries are found
@@ -767,16 +761,14 @@ export const createSsrWebArtifacts = async ({
         });
       }
 
-      await progressLogger.finishEvent({
-        eventType: 'BUILD_SSR_WEB_PROJECT'
-      });
+      buildSsrWebProjectStep.succeed();
     }
   });
 
   // Reorganize build output
-  await progressLogger.startEvent({
-    eventType: 'BUNDLING_SSR_WEB_FUNCTIONS',
-    description: `Bundling ${resourceType} functions`
+  const bundlingSsrWebFunctionsStep = activity.child({
+    kind: 'BUNDLING_SSR_WEB_FUNCTIONS',
+    title: `Bundling ${resourceType} functions`
   });
 
   await reorganizeBuildOutput({ distFolderPath, buildConfig });
@@ -834,21 +826,21 @@ export const createSsrWebArtifacts = async ({
   await remove(join(distFolderPath, 'build-output'));
 
   // Build the server function package
-  const serverFunction = await buildUsingCustomArtifact({
-    distFolderPath: join(distFolderPath, 'serverFunction'),
-    cwd,
-    existingDigests,
-    name: serverFunctionName,
-    packagePath: join(distFolderPath, 'server-function'),
-    progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.serverFunction`),
-    handler: 'index-wrap.handler',
-    archiveItem,
-    createPackagingError
-  });
+  const serverFunction = await runPartActivity(activity, 'serverFunction', (partActivity) =>
+    buildUsingCustomArtifact({
+      distFolderPath: join(distFolderPath, 'serverFunction'),
+      cwd,
+      existingDigests,
+      name: serverFunctionName,
+      packagePath: join(distFolderPath, 'server-function'),
+      activity: partActivity,
+      handler: 'index-wrap.handler',
+      archiveItem,
+      createPackagingError
+    })
+  );
 
-  await progressLogger.finishEvent({
-    eventType: 'BUNDLING_SSR_WEB_FUNCTIONS'
-  });
+  bundlingSsrWebFunctionsStep.succeed();
 
   return [serverFunction].filter(Boolean);
 };

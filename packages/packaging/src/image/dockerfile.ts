@@ -1,5 +1,5 @@
-import { packagingMessages } from '../runtime-contracts';
-import type { BuildDockerImage, PackagingProgressLogger as ProgressLogger } from '../runtime-contracts';
+import { containerImageOutcome, packagingMessages } from '../runtime-contracts';
+import type { BuildDockerImage, PackagingActivity } from '../runtime-contracts';
 import type { DockerBuildOutputArchitecture, PackagingOutput } from '../runtime-contracts';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,7 @@ export const buildUsingDockerfile = async ({
   cwd,
   buildContextPath,
   dockerfilePath,
-  progressLogger,
+  activity,
   buildArgs,
   existingDigests,
   dockerBuildOutputArchitecture,
@@ -35,7 +35,7 @@ export const buildUsingDockerfile = async ({
   localImageName?: string | undefined;
   name: string;
   cwd: string;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   existingDigests: string[];
   dockerBuildOutputArchitecture?: DockerBuildOutputArchitecture | undefined;
   cacheFromRef?: string | undefined;
@@ -50,9 +50,9 @@ export const buildUsingDockerfile = async ({
   const start = Date.now();
   const absoluteBuildContextPath = isAbsolute(buildContextPath) ? buildContextPath : join(cwd, buildContextPath);
 
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const effectiveDockerfilePath = dockerfilePath || 'Dockerfile';
   const {
@@ -73,10 +73,7 @@ export const buildUsingDockerfile = async ({
     })
   );
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -86,9 +83,9 @@ export const buildUsingDockerfile = async ({
       jobName: name
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_IMAGE', description: 'Building docker image' });
+  const buildImageStep = activity.child({ kind: 'BUILD_IMAGE', title: 'Building docker image' });
   // Docker reads the exclusions of a build from `<Dockerfile>.dockerignore` next to the Dockerfile before the context's
   // `.dockerignore`. A copy of the Dockerfile in a directory of its own carries the project's exclusions followed by
   // Stacktape's, so the image never receives the project's `.stacktape` state, whatever `.dockerignore` lists.
@@ -113,9 +110,9 @@ export const buildUsingDockerfile = async ({
   } finally {
     await rm(buildFileDirectory, { recursive: true, force: true });
   }
-  await progressLogger.finishEvent({
-    eventType: 'BUILD_IMAGE',
-    finalMessage: packagingMessages.containerImage(imageDetails.size)
+  buildImageStep.succeed({
+    message: packagingMessages.containerImage(imageDetails.size),
+    outcome: containerImageOutcome(imageDetails.size, digest)
   });
 
   return {

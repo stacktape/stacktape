@@ -1,3 +1,4 @@
+import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import { publicCommandName } from '../../config/cli/public-names';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { IamRoleStatement } from '@domain-services/cloudformation-stack-manager/types';
@@ -8,10 +9,10 @@ import type {
   StackDetails
 } from '@domain-services/cloudformation-stack-manager/types';
 import type {
+  Activity,
   CloudFormationProgressDetail,
-  CloudFormationResourceProgress,
-  LoggableEventType,
-  ProgressReporter as ProgressLogger
+  PlannedStackResource,
+  StackResourceAction
 } from '@application-services/operation-manager';
 import type {
   Capability,
@@ -23,13 +24,12 @@ import type { MonitoredStackEvent } from 'src/aws/cloudformation-stacks';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import type { Tag } from '@aws-sdk/client-ecs';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, operationSession, selectStackProgress } from '@application-services/operation-manager';
 import { maskChangeSetSecrets } from './mask-change-set-secrets';
 import { applicationManager } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { OnFailure, ResourceStatus, StackStatus } from '@aws-sdk/client-cloudformation';
-import { isAgentMode } from 'src/commands/_utils/agent-mode';
 import { DeploymentRolloutState } from '@aws-sdk/client-ecs';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -87,7 +87,8 @@ import {
 import { isFirstDeployOfStack } from './first-deploy';
 import { DATA_RESOURCE_TYPES, templateWithoutResources } from './replace-in-failed-stack';
 import { type ConditionalReplacement, describeRollbackForReplacements, findReplacements } from './replacements';
-import { getPlannedResources } from './progress-plan';
+import { PARENT_IDENTIFIER_CUSTOM_CF, PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
+import { getCloudformationChildResources } from '@utils/stack-info-map';
 import {
   cfFailedEventHandlers,
   formatPreDeploymentValidationErrors,
@@ -175,9 +176,66 @@ const formatResourceList = (resources: string[], maxItems: number) => {
   return `${visible.join(', ')}${overflow > 0 ? ` +${overflow}` : ''}`;
 };
 
-type StackProgressUpdate = {
-  message: string;
-  detail?: CloudFormationProgressDetail;
+type DeleteStackOptions = {
+  beforeDelete?: () => Promise<unknown>;
+  beforeDeleteRequest?: () => Promise<unknown>;
+  onDeleteRequested?: () => Promise<unknown>;
+  finishInBackground?: boolean;
+};
+
+/** The action of a resource event: `CREATE_IN_PROGRESS` creates, `UPDATE_ROLLBACK_COMPLETE` updates. */
+const resourceActionOfStatus = (status: string): StackResourceAction =>
+  status.startsWith('CREATE') ? 'CREATE' : status.startsWith('DELETE') ? 'DELETE' : 'UPDATE';
+
+/** The line a person reads about a stack operation, written from its resource records. */
+const describeStackProgress = ({
+  progress,
+  cfStackAction,
+  changeLists,
+  remainingPercent
+}: {
+  progress: CloudFormationProgressDetail;
+  cfStackAction: 'create' | 'update' | 'delete' | 'rollback';
+  changeLists: { created: string[]; updated: string[]; deleted: string[] };
+  remainingPercent: number | null;
+}) => {
+  const inProgressCount = progress.inProgressCount ?? 0;
+  if (progress.status === 'cleanup') {
+    const cleanupInProgress =
+      inProgressCount > 0
+        ? `Removing ${inProgressCount} old resource${inProgressCount === 1 ? '' : 's'}`
+        : 'Finishing cleanup';
+    const cleanupFinished = progress.completedCount > 0 ? ` Removed: ${progress.completedCount}.` : '';
+    return `Status: Cleaning up. ${cleanupInProgress}.${cleanupFinished} Estimate: ~100%`;
+  }
+  const statusText =
+    inProgressCount > 0
+      ? cfStackAction === 'delete'
+        ? 'Deleting resources'
+        : cfStackAction === 'create'
+          ? 'Creating resources'
+          : 'Updating resources'
+      : progress.completedCount > 0
+        ? 'Finalizing stack operation'
+        : `Starting ${cfStackAction}`;
+  const parts: string[] = [`Status: ${statusText}`];
+  if (progress.totalPlanned) parts.push(`Progress: ${progress.completedCount}/${progress.totalPlanned}`);
+  if (progress.inProgressResources?.length) {
+    parts.push(`Currently updating: ${formatResourceList(progress.inProgressResources, 3)}`);
+  }
+  if (progress.waitingResources?.length) parts.push(`Waiting: ${formatResourceList(progress.waitingResources, 3)}`);
+  if (remainingPercent !== null) parts.push(`Estimate: ~${remainingPercent === 100 ? '<1' : 100 - remainingPercent}%`);
+  const changes = (
+    [
+      ['Creating', changeLists.created],
+      ['Updating', changeLists.updated],
+      ['Deleting', changeLists.deleted]
+    ] as const
+  )
+    .filter(([, list]) => list.length > 0)
+    .map(([verb, list]) => `${verb}: ${list.length} (${formatResourceList(list, 3)})`);
+  const changesPart = cfStackAction === 'update' && changes.length ? ` ${changes.join('. ')}.` : '';
+  return `${parts.join('. ')}.${changesPart}`;
 };
 
 /**
@@ -299,6 +357,9 @@ class StackManager {
   #resourcesRemovedByUpdate: Set<string> | undefined;
   #nextVersionAfterRefetch: string | null = null;
 
+  /** The activity of the stack operation being monitored, for output that belongs to it, such as release commands. */
+  stackOperationActivity: Activity | undefined;
+
   // for polling ECS Service statuses during deploy
   #ecsDeploymentStatusPoller: { [serviceCfLogicalName: string]: EcsServiceDeploymentStatusPoller } = {};
 
@@ -309,15 +370,15 @@ class StackManager {
     stackName,
     commandModifiesStack,
     commandRequiresDeployedStack,
-    parentEventType,
+    parent,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
     stackName: string;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
-    /** Optional parent event for grouping (e.g., LOAD_METADATA_FROM_AWS) */
-    parentEventType?: LoggableEventType;
+    /** The activity this one belongs to, such as loading the stack's metadata. */
+    parent?: Activity;
     /**
      * Work that needs the stack's details and resource list but not the resources' details, such as function tags.
      * It runs while those load.
@@ -332,12 +393,38 @@ class StackManager {
       onWaiting: (message: string) => void
     ) => Promise<{ stackMayHaveChanged: boolean; abandon: () => void } | undefined>;
   }) => {
-    await operationReporter.startEvent({
-      eventType: 'FETCH_STACK_DATA',
-      description: 'Fetching stack data',
-      parentEventType,
-      instanceId: parentEventType ? 'Stack data' : undefined
-    });
+    await operationProgress.run(
+      { kind: 'FETCH_STACK_DATA', title: 'Fetching stack data', ...(parent && { instance: 'Stack data' }) },
+      (activity) =>
+        this.#loadStack({
+          activity,
+          stackName,
+          commandModifiesStack,
+          commandRequiresDeployedStack,
+          whileLoadingResourceDetails,
+          takeStackLock
+        }),
+      parent
+    );
+  };
+
+  #loadStack = async ({
+    activity,
+    stackName,
+    commandModifiesStack,
+    commandRequiresDeployedStack,
+    whileLoadingResourceDetails,
+    takeStackLock
+  }: {
+    activity: Activity;
+    stackName: string;
+    commandModifiesStack: boolean;
+    commandRequiresDeployedStack: boolean;
+    whileLoadingResourceDetails?: () => Promise<unknown>;
+    takeStackLock?: (
+      onWaiting: (message: string) => void
+    ) => Promise<{ stackMayHaveChanged: boolean; abandon: () => void } | undefined>;
+  }) => {
     this.#stackName = stackName;
     this.#stackMutationTarget = undefined;
     // Monitoring a stack operation starts from AWS's time. Measured now, it is known by the time an operation starts.
@@ -355,20 +442,16 @@ class StackManager {
     if (fetchedDetails.status === 'rejected') {
       throw fetchedDetails.reason;
     }
-    const instanceId = parentEventType ? 'Stack data' : undefined;
     const waitUntilReady = (details: StackDetails) =>
       this.waitForStackToBeReadyForOperation({
         stackDetails: details,
         commandModifiesStack,
         commandRequiresDeployedStack,
-        progressLogger: operationReporter,
-        eventContext: { parentEventType, instanceId }
+        activity
       });
     let { stackDetails } = await waitUntilReady(fetchedDetails.value);
     const lock = stackDetails
-      ? await takeStackLock?.((description) =>
-          operationReporter.updateEvent({ eventType: 'FETCH_STACK_DATA', description, parentEventType, instanceId })
-        )
+      ? await takeStackLock?.((description) => activity.update({ title: description }))
       : undefined;
     if (lock?.stackMayHaveChanged) {
       const current = await awsSdkManager.cloudFormation.getDetails(stackName);
@@ -408,13 +491,6 @@ class StackManager {
         `The last update of this stack could not delete ${plural ? `${failedCleanupDeletions.length} old resources` : 'an old resource'}. ${plural ? 'They are' : 'It is'} no longer part of the stack and ${plural ? 'stay' : 'stays'} in your AWS account until deleted manually:\n${tuiManager.formatComplexStackErrors(failures, 2)}`
       );
     }
-
-    await operationReporter.finishEvent({
-      eventType: 'FETCH_STACK_DATA',
-      data: { stackDetails, stackResources: detailedResources },
-      parentEventType,
-      instanceId: parentEventType ? 'Stack data' : undefined
-    });
   };
 
   bindExistingStackMutationsToId = (stackId: string): void => {
@@ -642,7 +718,10 @@ class StackManager {
   refetchStackDetails = async (stackName: string) => {
     // The refetched details carry the version this operation deployed; keep reporting it as this operation's release.
     this.#nextVersionAfterRefetch ??= this.nextVersion;
-    await operationReporter.startEvent({ eventType: 'REFETCH_STACK_DATA', description: 'Fetching stack data' });
+    const refetchStackDataActivity = operationProgress.start({
+      kind: 'REFETCH_STACK_DATA',
+      title: 'Fetching stack data'
+    });
     const [existingStackDetails, existingStackResources] = await Promise.all([
       awsSdkManager.cloudFormation.getDetails(stackName),
       awsSdkManager.cloudFormation
@@ -653,11 +732,7 @@ class StackManager {
     ]);
     this.existingStackDetails = existingStackDetails;
     this.existingStackResources = existingStackResources;
-    await operationReporter.finishEvent({
-      eventType: 'REFETCH_STACK_DATA',
-      finalMessage: 'Stack data refreshed',
-      data: { stackDetails: existingStackDetails, stackResources: existingStackResources }
-    });
+    refetchStackDataActivity.succeed({ message: 'Stack data refreshed' });
   };
 
   getExistingResourceDetails = (cfLogicalName: string) => {
@@ -771,10 +846,13 @@ class StackManager {
   /** Creates a dev stack's first version: the deployment bucket, image repository and service log group. */
   createResourcesForArtifacts = async () => {
     const template = templateManager.initialTemplate;
-    await operationReporter.startEvent({
-      eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS',
-      description: 'Creating AWS resources for deployment artifacts (S3, ECR...)'
-    });
+    await operationProgress.run(
+      { kind: 'CREATE_RESOURCES_FOR_ARTIFACTS', title: 'Creating AWS resources for deployment artifacts (S3, ECR...)' },
+      (activity) => this.#createStackForArtifacts(template, activity)
+    );
+  };
+
+  #createStackForArtifacts = async (template: CloudFormationTemplate, activity: Activity) => {
     const stackParams = this.getStackParams();
     // stack policy body includes information about protected resources
     // these are not created during "creation" of the stack, rather at the first update.
@@ -785,36 +863,19 @@ class StackManager {
       ...onCreateParams,
       ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
     });
-    await this.monitorStack(
-      'create',
-      StackId,
-      (progress) => {
-        operationReporter.updateEvent({
-          eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS',
-          additionalMessage: progress.message,
-          detail: progress.detail
-        });
-      },
-      { createdTemplate: template }
-    );
-    await operationReporter.finishEvent({
-      eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS',
-      data: { stackParams, template }
-    });
+    await this.monitorStack('create', StackId, activity, { createdTemplate: template });
   };
 
   waitForStackToBeReadyForOperation = async ({
-    progressLogger,
+    activity,
     commandModifiesStack,
     commandRequiresDeployedStack,
-    stackDetails: currentStackDetails,
-    eventContext
+    stackDetails: currentStackDetails
   }: {
-    progressLogger: ProgressLogger;
+    activity: Activity;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
     stackDetails: StackDetails;
-    eventContext?: { parentEventType?: LoggableEventType; instanceId?: string };
   }) => {
     const stackName = this.#stackName;
     const command = globalStateManager.command;
@@ -841,12 +902,7 @@ class StackManager {
           stackDetails?.StackStatus === StackStatus.DELETE_IN_PROGRESS
             ? `Waiting for AWS to finish the earlier delete of this stack before ${publicCommandName(globalStateManager.command)}`
             : `Waiting for stack to be ready for ${publicCommandName(globalStateManager.command)} (current state: ${humanStatus})`;
-        progressLogger.updateEvent({
-          eventType: 'FETCH_STACK_DATA',
-          description,
-          parentEventType: eventContext?.parentEventType,
-          instanceId: eventContext?.instanceId
-        });
+        activity.update({ title: description });
         // Only an interactive terminal shows the description. A CI log that shows nothing while it waits looks hung.
         if (!announced.has(description)) {
           announced.add(description);
@@ -876,15 +932,17 @@ class StackManager {
   };
 
   validateTemplate = async ({ templateBody, templateUrl }: { templateUrl?: string; templateBody?: string }) => {
-    await operationReporter.startEvent({
-      eventType: 'VALIDATE_TEMPLATE',
-      description: 'Validating template'
+    const validateTemplateActivity = operationProgress.start({
+      kind: 'VALIDATE_TEMPLATE',
+      title: 'Validating template'
     });
-    await awsSdkManager.cloudFormation.validateTemplate({ templateBody, templateUrl });
-    await operationReporter.finishEvent({
-      eventType: 'VALIDATE_TEMPLATE',
-      finalMessage: 'CloudFormation template validated'
-    });
+    try {
+      await awsSdkManager.cloudFormation.validateTemplate({ templateBody, templateUrl });
+    } catch (error) {
+      validateTemplateActivity.fail(error);
+      throw error;
+    }
+    validateTemplateActivity.succeed({ message: 'CloudFormation template validated' });
   };
 
   getChangeSet = async ({
@@ -896,20 +954,16 @@ class StackManager {
     templateBody?: string;
     includePropertyValues?: boolean;
   }) => {
-    await operationReporter.startEvent({
-      eventType: 'CALCULATE_CHANGES',
-      description: 'Calculating changes'
-    });
-    const res = await awsSdkManager.cloudFormation.createChangeSet({
-      ...this.getStackParams(),
-      ChangeSetName: `${this.#stackName}-${Date.now()}-${this.nextVersion}`,
-      includePropertyValues,
-      ...(templateUrl && { TemplateURL: templateUrl }),
-      ...(templateBody && { TemplateBody: templateBody })
-    });
-    const changes = maskChangeSetSecrets(res.changes);
-    await operationReporter.finishEvent({ eventType: 'CALCULATE_CHANGES', data: { changesToBeMade: changes } });
-    return { ...res, changes };
+    const res = await operationProgress.run({ kind: 'CALCULATE_CHANGES', title: 'Calculating changes' }, () =>
+      awsSdkManager.cloudFormation.createChangeSet({
+        ...this.getStackParams(),
+        ChangeSetName: `${this.#stackName}-${Date.now()}-${this.nextVersion}`,
+        includePropertyValues,
+        ...(templateUrl && { TemplateURL: templateUrl }),
+        ...(templateBody && { TemplateBody: templateBody })
+      })
+    );
+    return { ...res, changes: maskChangeSetSecrets(res.changes) };
   };
 
   /** Stack settings live outside the template, so a template diff misses them. Returns the first one that changed. */
@@ -973,32 +1027,21 @@ class StackManager {
    */
   createStack = async (templateUrl: string) => {
     const stackParams = this.getStackParams();
-    await operationReporter.startEvent({
-      eventType: 'UPDATE_STACK',
-      description: 'Deploying infrastructure resources'
-    });
-    const { StackId } = await awsSdkManager.cloudFormation.createFromUrl(templateUrl, {
-      ...stackParams,
-      ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
-    });
-    this.createdStackId = StackId;
-    const result = await this.monitorStack(
-      'create',
-      StackId,
-      (progress) => {
-        operationReporter.updateEvent({
-          eventType: 'UPDATE_STACK',
-          additionalMessage: progress.message,
-          detail: progress.detail
+    return operationProgress.run(
+      { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
+      async (updateStackActivity) => {
+        const { StackId } = await awsSdkManager.cloudFormation.createFromUrl(templateUrl, {
+          ...stackParams,
+          ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
         });
-      },
-      { createdTemplate: templateManager.template }
+        this.createdStackId = StackId;
+        const result = await this.monitorStack('create', StackId, updateStackActivity, {
+          createdTemplate: templateManager.template
+        });
+        updateStackActivity.succeed({ message: 'Deployment successful.' });
+        return result;
+      }
     );
-    await operationReporter.finishEvent({
-      eventType: 'UPDATE_STACK',
-      finalMessage: 'Deployment successful.'
-    });
-    return result;
   };
 
   /**
@@ -1019,61 +1062,49 @@ class StackManager {
     if (deploymentMode === 'EXPRESS') {
       tuiManager.debug('Using CloudFormation express mode: the update only adds or changes EventBridge rules.');
     }
-    await operationReporter.startEvent({
-      eventType: 'UPDATE_STACK',
-      description: 'Deploying infrastructure resources'
-    });
-    const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, {
-      ...stackParams,
-      // Express mode disables rollback unless told otherwise; it must agree with the stack's usual setting.
-      ...(deploymentMode === 'EXPRESS' && {
-        DeploymentConfig: { Mode: 'EXPRESS', DisableRollback: !!stackParams.DisableRollback }
-      })
-    });
-    const { skipped } = updateResult;
-    if (!skipped) {
-      const result = await this.monitorStack(
-        'update',
-        stackParams.StackName,
-        (progress) => {
-          operationReporter.updateEvent({
-            eventType: 'UPDATE_STACK',
-            additionalMessage: progress.message,
-            detail: progress.detail
+    return operationProgress.run(
+      { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
+      async (updateStackActivity) => {
+        const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, {
+          ...stackParams,
+          // Express mode disables rollback unless told otherwise; it must agree with the stack's usual setting.
+          ...(deploymentMode === 'EXPRESS' && {
+            DeploymentConfig: { Mode: 'EXPRESS', DisableRollback: !!stackParams.DisableRollback }
+          })
+        });
+        const { skipped } = updateResult;
+        if (!skipped) {
+          const result = await this.monitorStack('update', stackParams.StackName, updateStackActivity, {
+            finishWhenCleanupStarts,
+            operationId: 'OperationId' in updateResult ? updateResult.OperationId : undefined
           });
-        },
-        { finishWhenCleanupStarts, operationId: 'OperationId' in updateResult ? updateResult.OperationId : undefined }
-      );
-      if (finishWhenCleanupStarts) {
-        this.#resourcesRemovedByUpdate = new Set(
-          Object.keys(templateManager.oldTemplate.Resources ?? {}).filter(
-            (logicalId) => !(logicalId in templateManager.template.Resources)
-          )
-        );
+          if (finishWhenCleanupStarts) {
+            this.#resourcesRemovedByUpdate = new Set(
+              Object.keys(templateManager.oldTemplate.Resources ?? {}).filter(
+                (logicalId) => !(logicalId in templateManager.template.Resources)
+              )
+            );
+          }
+          // UpdateStack has already set the stack policy from `StackPolicyBody`. SetStackPolicy would fail while
+          // CloudFormation still deletes old resources. Termination protection can be changed in any state; UpdateStack
+          // does not take it.
+          if (!!stackParams.EnableTerminationProtection !== !!this.existingStackDetails?.EnableTerminationProtection) {
+            await awsSdkManager.cloudFormation.setTerminationProtection(
+              !!stackParams.EnableTerminationProtection,
+              stackParams.StackName
+            );
+          }
+          updateStackActivity.succeed({ message: 'Deployment successful.' });
+          return result;
+        }
+        updateStackActivity.succeed({ message: 'No updates needed.' });
+        return {};
       }
-      // UpdateStack has already set the stack policy from `StackPolicyBody`. SetStackPolicy would fail while
-      // CloudFormation still deletes old resources. Termination protection can be changed in any state; UpdateStack
-      // does not take it.
-      if (!!stackParams.EnableTerminationProtection !== !!this.existingStackDetails?.EnableTerminationProtection) {
-        await awsSdkManager.cloudFormation.setTerminationProtection(
-          !!stackParams.EnableTerminationProtection,
-          stackParams.StackName
-        );
-      }
-      await operationReporter.finishEvent({
-        eventType: 'UPDATE_STACK',
-        finalMessage: 'Deployment successful.'
-      });
-      return result;
-    }
-    await operationReporter.finishEvent({
-      eventType: 'UPDATE_STACK',
-      finalMessage: 'No updates needed.'
-    });
-    return {};
+    );
   };
 
-  deployStackForRollback = async (templateUrl: string) => {
+  /** Applies a release's template, `template`, which `templateUrl` serves. */
+  deployStackForRollback = async (templateUrl: string, template: CloudFormationTemplate) => {
     const stackName = this.#stackName;
     const roleArn =
       configManager.deploymentConfig?.cloudformationRoleArn ||
@@ -1086,30 +1117,21 @@ class StackManager {
       ...(this.continuesFailedStack && { DisableRollback: true }),
       ...(roleArn && { RoleARN: roleArn })
     };
-    await operationReporter.startEvent({
-      eventType: 'UPDATE_STACK',
-      description: 'Deploying infrastructure resources'
-    });
-    const { skipped } = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
-    if (!skipped) {
-      const result = await this.monitorStack('update', stackName, (progress) => {
-        operationReporter.updateEvent({
-          eventType: 'UPDATE_STACK',
-          additionalMessage: progress.message,
-          detail: progress.detail
-        });
-      });
-      await operationReporter.finishEvent({
-        eventType: 'UPDATE_STACK',
-        finalMessage: 'Deployment successful.'
-      });
-      return result;
-    }
-    await operationReporter.finishEvent({
-      eventType: 'UPDATE_STACK',
-      finalMessage: 'No updates needed.'
-    });
-    return {};
+    return operationProgress.run(
+      { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
+      async (updateStackActivity) => {
+        const { skipped } = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
+        if (!skipped) {
+          const result = await this.monitorStack('update', stackName, updateStackActivity, {
+            updatedTemplate: template
+          });
+          updateStackActivity.succeed({ message: 'Deployment successful.' });
+          return result;
+        }
+        updateStackActivity.succeed({ message: 'No updates needed.' });
+        return {};
+      }
+    );
   };
 
   /**
@@ -1120,18 +1142,15 @@ class StackManager {
    * With `finishInBackground`, it returns once only resources that cost nothing remain (see `background-delete.ts`);
    * the result then lists them in `deletionContinuesInBackground`.
    */
-  deleteStack = async ({
-    beforeDelete,
-    beforeDeleteRequest,
-    onDeleteRequested,
-    finishInBackground = false
-  }: {
-    beforeDelete?: () => Promise<unknown>;
-    beforeDeleteRequest?: () => Promise<unknown>;
-    onDeleteRequested?: () => Promise<unknown>;
-    finishInBackground?: boolean;
-  } = {}) => {
-    await operationReporter.startEvent({ eventType: 'DELETE_STACK', description: 'Deleting infrastructure resources' });
+  deleteStack = async (options: DeleteStackOptions = {}) =>
+    operationProgress.run({ kind: 'DELETE_STACK', title: 'Deleting infrastructure resources' }, (activity) =>
+      this.#deleteStack(activity, options)
+    );
+
+  #deleteStack = async (
+    deleteStackActivity: Activity,
+    { beforeDelete, beforeDeleteRequest, onDeleteRequested, finishInBackground = false }: DeleteStackOptions
+  ) => {
     const roleArn =
       configManager.deploymentConfig?.cloudformationRoleArn ||
       (deployedStackOverviewManager.getStackMetadata(stackMetadataNames.cloudformationRoleArn()) as string);
@@ -1173,10 +1192,10 @@ class StackManager {
         );
       }
     });
-    disabling = this.#disableDistributionsBeforeDelete(disabledDistributionIds);
+    disabling = this.#disableDistributionsBeforeDelete(disabledDistributionIds, deleteStackActivity);
     const [beforeDeleteResult] = await Promise.allSettled([
       beforeDelete?.(),
-      this.#scaleDownEcsServicesBeforeDelete(scaledDownServiceArns),
+      this.#scaleDownEcsServicesBeforeDelete(scaledDownServiceArns, deleteStackActivity),
       disabling
     ]);
     if (beforeDeleteResult.status === 'rejected') {
@@ -1239,29 +1258,18 @@ class StackManager {
       .catch((err) => tuiManager.debug(`Could not start deleting resources early: ${err}`));
     let result: StackMonitoringResult;
     try {
-      result = await this.monitorStack(
-        'delete',
-        stackId,
-        (progress) =>
-          operationReporter.updateEvent({
-            eventType: 'DELETE_STACK',
-            additionalMessage: progress.message,
-            detail: progress.detail
-          }),
-        {
-          startedAfter,
-          onResourceDeletesStarted: () => settleResourceDeletesStarted(true),
-          ...(finishInBackground && {
-            canFinishDeleteInBackground: (pending: PendingDelete[]) =>
-              this.#deletesLeftToBackground({ stackId, pending, getDeletedTemplate })
-          })
-        }
-      );
+      result = await this.monitorStack('delete', stackId, deleteStackActivity, {
+        startedAfter,
+        onResourceDeletesStarted: () => settleResourceDeletesStarted(true),
+        ...(finishInBackground && {
+          canFinishDeleteInBackground: (pending: PendingDelete[]) =>
+            this.#deletesLeftToBackground({ stackId, pending, getDeletedTemplate })
+        })
+      });
     } finally {
       settleResourceDeletesStarted(false);
     }
     await deletingEarly;
-    await operationReporter.finishEvent({ eventType: 'DELETE_STACK', data: {} });
     return result;
   };
 
@@ -1429,16 +1437,15 @@ class StackManager {
    * of them. Starting the drain here shortens that wait, which once ran into CloudFormation's "Resource timed out
    * waiting for completion" when tasks drained slowly. Best effort: a failure leaves the work to CloudFormation.
    */
-  #scaleDownEcsServicesBeforeDelete = async (scaledDownServiceArns: string[]) => {
+  #scaleDownEcsServicesBeforeDelete = async (scaledDownServiceArns: string[], deleteStackActivity: Activity) => {
     const ecsServiceArns = this.#resourcesDeletedWithStack(['AWS::ECS::Service', 'Stacktape::ECSBlueGreenV1::Service']);
 
     if (!ecsServiceArns.length) {
       return;
     }
 
-    operationReporter.updateEvent({
-      eventType: 'DELETE_STACK',
-      additionalMessage: `Scaling down ${ecsServiceArns.length} ECS service${ecsServiceArns.length > 1 ? 's' : ''} before delete...`
+    deleteStackActivity.update({
+      note: `Scaling down ${ecsServiceArns.length} ECS service${ecsServiceArns.length > 1 ? 's' : ''} before delete...`
     });
 
     await Promise.all(
@@ -1461,7 +1468,7 @@ class StackManager {
    * emptying the buckets and deleting the resources that depend on the distribution. The user has already confirmed
    * the delete, so the site stops serving a little earlier. Best effort: a failure leaves the work to CloudFormation.
    */
-  #disableDistributionsBeforeDelete = async (disabledDistributionIds: string[]) => {
+  #disableDistributionsBeforeDelete = async (disabledDistributionIds: string[], deleteStackActivity: Activity) => {
     const distributionIds = this.#resourcesDeletedWithStack(['AWS::CloudFront::Distribution']);
     await Promise.all(
       distributionIds.map(async (distributionId) => {
@@ -1475,9 +1482,8 @@ class StackManager {
       })
     );
     if (disabledDistributionIds.length) {
-      operationReporter.updateEvent({
-        eventType: 'DELETE_STACK',
-        additionalMessage: `Disabled ${disabledDistributionIds.length} CloudFront distribution${disabledDistributionIds.length > 1 ? 's' : ''} before delete...`
+      deleteStackActivity.update({
+        note: `Disabled ${disabledDistributionIds.length} CloudFront distribution${disabledDistributionIds.length > 1 ? 's' : ''} before delete...`
       });
     }
   };
@@ -1499,8 +1505,12 @@ class StackManager {
     );
   };
 
-  rollbackStack = async () => {
-    await operationReporter.startEvent({ eventType: 'ROLLBACK_STACK', description: 'Rolling back stack resources' });
+  rollbackStack = async () =>
+    operationProgress.run({ kind: 'ROLLBACK_STACK', title: 'Rolling back stack resources' }, (activity) =>
+      this.#rollbackStack(activity)
+    );
+
+  #rollbackStack = async (rollbackStackActivity: Activity) => {
     const roleArn =
       configManager.deploymentConfig?.cloudformationRoleArn ||
       (deployedStackOverviewManager.getStackMetadata(stackMetadataNames.cloudformationRoleArn()) as string);
@@ -1520,24 +1530,17 @@ class StackManager {
         resourcesToSkip
       });
     }
-    const result = await this.monitorStack('rollback', this.existingStackDetails.StackId, (progress) =>
-      operationReporter.updateEvent({
-        eventType: 'ROLLBACK_STACK',
-        additionalMessage: progress.message,
-        detail: progress.detail
-      })
-    );
-    await operationReporter.finishEvent({ eventType: 'ROLLBACK_STACK', data: {} });
-    return result;
+    return this.monitorStack('rollback', this.existingStackDetails.StackId, rollbackStackActivity);
   };
 
   monitorStack = async (
     cfStackAction: 'create' | 'update' | 'delete' | 'rollback',
     stackId: string,
-    onProgress: (progress: StackProgressUpdate) => any,
+    activity: Activity,
     {
       finishWhenCleanupStarts = false,
       createdTemplate = templateManager.initialTemplate,
+      updatedTemplate = templateManager.template,
       operationId,
       startedAfter,
       onResourceDeletesStarted,
@@ -1545,6 +1548,11 @@ class StackManager {
     }: {
       /** The template a `create` operation creates the stack from. */
       createdTemplate?: CloudFormationTemplate;
+      /**
+       * The template an `update` applies, when it is not the configuration's: a release rollback restores a release's
+       * template. Its difference from the deployed template is what the update is planned to change.
+       */
+      updatedTemplate?: CloudFormationTemplate;
       /**
        * An update is finished for the user once CloudFormation starts deleting the resources it removed or replaced:
        * the stack can no longer roll back and the new resources serve traffic. The cleanup continues in AWS, and the
@@ -1576,8 +1584,6 @@ class StackManager {
   ): Promise<StackMonitoringResult> => {
     const handledEvents: string[] = [];
     const potentialErrorCausingEvents: { [logicalResourceId: string]: StackEvent } = {};
-    const inProgressResources = new Set<string>();
-    const inProgressMeta = new Map<string, { resourceType?: string; since: number }>();
     const completeResources = new Set<string>();
     // Resources a delete leaves in place because of their DeletionPolicy.
     const skippedResources = new Set<string>();
@@ -1614,31 +1620,42 @@ class StackManager {
         lastBackgroundFinishCheck = performance.now();
       }
     };
-    const recentlyCompletedResources: CloudFormationResourceProgress[] = [];
-    const seenResources = new Set<string>();
-    let resourcesToHandleCount: number;
-    let _isResourceToHandleCountPossiblyInaccurate = false;
-    if (cfStackAction === 'create') {
-      // when we are creating, we know exactly what amount of resources we need to create
-      resourcesToHandleCount = Object.keys(createdTemplate.Resources).length;
-    } else if (cfStackAction === 'delete' || cfStackAction === 'rollback') {
-      // when we are removing, we know what amount of resources we need to remove
-      resourcesToHandleCount = this.existingStackResources.length;
-    } else {
-      // when running update command we do not know accurately how many resources need to be updated
-      _isResourceToHandleCountPossiblyInaccurate = true;
-      resourcesToHandleCount = Object.keys(templateManager.template.Resources).length;
-    }
-    const templateDiff = cfStackAction === 'update' ? templateManager.getOldTemplateDiff() : undefined;
-    const updatedResourceLogicalNames =
-      cfStackAction === 'update' ? templateDiff?.resources?.logicalIds.filter(Boolean) : undefined;
-    const { totalSeconds } = getStackDeploymentEstimate({
+    const templateDiff =
+      cfStackAction === 'update' ? diffTemplate(templateManager.oldTemplate, updatedTemplate) : undefined;
+    const changeLists = formatChangeSummary({ cfStackAction, templateDiff }).lists;
+    const { totalSeconds, resourceEstimatesSeconds } = getStackDeploymentEstimate({
       cfStackAction,
-      template: cfStackAction === 'create' ? createdTemplate : templateManager.template,
+      template: cfStackAction === 'create' ? createdTemplate : updatedTemplate,
       oldTemplate: templateManager.oldTemplate,
       existingStackResources: this.existingStackResources,
-      resourceLogicalNames: updatedResourceLogicalNames
+      resourceLogicalNames: templateDiff?.resources?.logicalIds.filter(Boolean)
     });
+    // Every resource the operation is known to touch, before it starts. CloudFormation can touch more (an unchanged
+    // resource that reads a replaced one's attributes); those join the list when their first event arrives.
+    const ownerOf = this.#resourceOwners();
+    operationProgress.stackOperation(
+      activity,
+      cfStackAction,
+      this.#plannedStackResources({ cfStackAction, createdTemplate, updatedTemplate, changeLists }).map((resource) => ({
+        ...resource,
+        ...(ownerOf(resource.logicalId) && { owner: ownerOf(resource.logicalId) }),
+        ...(resourceEstimatesSeconds[resource.logicalId] && {
+          expectedSeconds: resourceEstimatesSeconds[resource.logicalId]
+        })
+      }))
+    );
+    const recordResource = (event: StackEvent, status: 'in-progress' | 'complete' | 'failed' | 'skipped') => {
+      const owner = ownerOf(event.LogicalResourceId);
+      operationProgress.stackResource(activity, {
+        logicalId: event.LogicalResourceId,
+        action: resourceActionOfStatus(event.ResourceStatus ?? ''),
+        status,
+        ...(event.ResourceType && { resourceType: event.ResourceType }),
+        ...(status === 'failed' && event.ResourceStatusReason && { reason: event.ResourceStatusReason }),
+        ...(owner && { owner }),
+        ...(event.Timestamp && { at: new Date(event.Timestamp).getTime() })
+      });
+    };
 
     let fetchSince = await getAwsSynchronizedTime();
     fetchSince.setSeconds(fetchSince.getSeconds() - 20);
@@ -1682,7 +1699,9 @@ class StackManager {
     let cancelRequested = false;
     let cancelBannerShown = false;
 
+    this.stackOperationActivity = activity;
     const cleanupMonitoring = () => {
+      if (this.stackOperationActivity === activity) this.stackOperationActivity = undefined;
       clearInterval(this.stackMonitoringInterval);
       Object.values(this.#ecsDeploymentStatusPoller).forEach((statusPoller) => statusPoller.stopPolling());
       Object.values(this.#lambdaProvisionedConcurrencyPoller).forEach((poller) => poller.stopPolling());
@@ -1754,191 +1773,19 @@ class StackManager {
     };
 
     const handleProgress = () => {
-      const completedAmount = completeResources.size;
-      const recentlyCompleted = recentlyCompletedResources.splice(0);
-
-      // Get change summary (needed for both normal and cleanup progress)
-      const changeSummary = formatChangeSummary({
-        cfStackAction,
-        templateDiff,
-        createResourcesCount: resourcesToHandleCount,
-        deleteResourcesCount: resourcesToHandleCount
-      });
-
-      const resourceAction = (name: string): 'CREATE' | 'UPDATE' | 'DELETE' =>
-        changeSummary.lists.created.includes(name)
-          ? 'CREATE'
-          : changeSummary.lists.deleted.includes(name)
-            ? 'DELETE'
-            : cfStackAction === 'create'
-              ? 'CREATE'
-              : cfStackAction === 'delete'
-                ? 'DELETE'
-                : 'UPDATE';
-      // What each resource in progress is and since when: the type and the start a person watching per resource needs.
-      const describeInProgress = (names: string[]) =>
-        names.map((name) => ({
-          name,
-          action: resourceAction(name),
-          resourceType: inProgressMeta.get(name)?.resourceType,
-          since: inProgressMeta.get(name)?.since
-        }));
-
-      // Agent mode: simplified progress output
-      if (isAgentMode()) {
-        const plannedSet = getPlannedResources({ updatedResourceLogicalNames, changeLists: changeSummary.lists });
-        const completedCount = plannedSet
-          ? Array.from(completeResources).filter((name) => plannedSet.has(name)).length
-          : completeResources.size;
-        const totalPlanned = plannedSet?.size || resourcesToHandleCount;
-        const percent = totalPlanned > 0 ? Math.round((completedCount / totalPlanned) * 100) : 0;
-        const activeResources = plannedSet
-          ? Array.from(inProgressResources).filter((name) => plannedSet.has(name))
-          : Array.from(inProgressResources);
-        const activePart = activeResources.length > 0 ? ` | updating: ${formatResourceList(activeResources, 3)}` : '';
-        const changeSummaryPart = ` | changes: +${changeSummary.counts.created} ~${changeSummary.counts.updated} -${changeSummary.counts.deleted}`;
-        onProgress({
-          message: `${completedCount}/${totalPlanned} resources (${percent}%)${activePart}${changeSummaryPart}`,
-          detail: {
-            kind: 'cloudformation-progress',
-            stackAction: cfStackAction,
-            completedCount,
-            totalPlanned,
-            percent,
-            inProgressResources: activeResources,
-            inProgressDetails: describeInProgress(activeResources),
-            changeCounts: {
-              created: changeSummary.counts.created,
-              updated: changeSummary.counts.updated,
-              deleted: changeSummary.counts.deleted
-            },
-            recentlyCompleted
-          }
-        });
-        return;
-      }
-
-      // Human mode: detailed progress output
-      const inProgressAmount = inProgressResources.size;
-
-      // During cleanup phase, show a different message indicating main deployment is done
-      if (cleanupAfterSuccessfulUpdateInProgress) {
-        const cleanupInProgress =
-          inProgressAmount > 0
-            ? `Removing ${inProgressAmount} old resource${inProgressAmount === 1 ? '' : 's'}`
-            : 'Finishing cleanup';
-        const cleanupFinished = completedAmount > 0 ? `Removed: ${completedAmount}` : '';
-        const progressMessage = `Status: Cleaning up. ${cleanupInProgress}.${cleanupFinished ? ` ${cleanupFinished}.` : ''} Estimate: ~100%`;
-        // Include summary/details even during cleanup so TUI can show accurate counts
-        const summaryPart = `Summary: created=${changeSummary.counts.created} updated=${changeSummary.counts.updated} deleted=${changeSummary.counts.deleted}`;
-        const detailsPart = `Details: created=${changeSummary.lists.created.join(', ') || 'none'}; updated=${changeSummary.lists.updated.join(', ') || 'none'}; deleted=${changeSummary.lists.deleted.join(', ') || 'none'}.`;
-        onProgress({
-          message: `${progressMessage} ${summaryPart} ${detailsPart}`,
-          detail: {
-            kind: 'cloudformation-progress',
-            stackAction: cfStackAction,
-            status: 'cleanup',
-            completedCount: completedAmount,
-            inProgressCount: inProgressAmount,
-            changeCounts: {
-              created: changeSummary.counts.created,
-              updated: changeSummary.counts.updated,
-              deleted: changeSummary.counts.deleted
-            },
-            recentlyCompleted
-          }
-        });
-        return;
-      }
-
+      // Read back from the resource records. A silent operation records nothing, so it has nothing to show either.
+      const progress = selectStackProgress(operationSession.store.getSnapshot());
+      if (!progress || operationSession.store.getSnapshot().stack?.activityId !== activity.id) return;
       const remainingPercent = getEstimatedRemainingPercent({
         totalSeconds,
         startTime: lastStackActionTimestamp,
         now: new Date()
       });
-      const plannedSet = getPlannedResources({ updatedResourceLogicalNames, changeLists: changeSummary.lists });
-      const completedCount = plannedSet
-        ? Array.from(completeResources).filter((name) => plannedSet.has(name)).length
-        : completeResources.size;
-      const inProgressCount = plannedSet
-        ? Array.from(inProgressResources).filter((name) => plannedSet.has(name)).length
-        : inProgressResources.size;
-      const totalSeen = seenResources.size;
-      const totalPlannedBase =
-        cfStackAction === 'update' ? Math.max(totalSeen, plannedSet?.size || 0) : resourcesToHandleCount;
-      const totalPlanned = Math.max(totalPlannedBase, completedCount + inProgressCount);
-      const activeResources = plannedSet
-        ? Array.from(inProgressResources).filter((name) => plannedSet.has(name))
-        : Array.from(inProgressResources);
-      const inProgressDetails = describeInProgress(activeResources);
-      const waitingCandidates = plannedSet
-        ? Array.from(plannedSet).filter((name) => !inProgressResources.has(name) && !completeResources.has(name))
-        : [];
-      // Build changes part - only show non-zero counts with resource names if available
-      const changesParts: string[] = [];
-      if (changeSummary.counts.created > 0) {
-        const resources =
-          changeSummary.lists.created.length > 0 ? ` (${formatResourceList(changeSummary.lists.created, 3)})` : '';
-        changesParts.push(`Creating: ${changeSummary.counts.created}${resources}`);
-      }
-      if (changeSummary.counts.updated > 0) {
-        const resources =
-          changeSummary.lists.updated.length > 0 ? ` (${formatResourceList(changeSummary.lists.updated, 3)})` : '';
-        changesParts.push(`Updating: ${changeSummary.counts.updated}${resources}`);
-      }
-      if (changeSummary.counts.deleted > 0) {
-        const resources =
-          changeSummary.lists.deleted.length > 0 ? ` (${formatResourceList(changeSummary.lists.deleted, 3)})` : '';
-        changesParts.push(`Deleting: ${changeSummary.counts.deleted}${resources}`);
-      }
-      const changesPart = cfStackAction === 'update' && changesParts.length > 0 ? `${changesParts.join('. ')}.` : '';
-      // Add machine-readable summary and details for TUI parsing
-      const summaryPart = `Summary: created=${changeSummary.counts.created} updated=${changeSummary.counts.updated} deleted=${changeSummary.counts.deleted}`;
-      const detailsPart = `Details: created=${changeSummary.lists.created.join(', ') || 'none'}; updated=${changeSummary.lists.updated.join(', ') || 'none'}; deleted=${changeSummary.lists.deleted.join(', ') || 'none'}.`;
-      const statusText =
-        inProgressAmount > 0
-          ? cfStackAction === 'delete'
-            ? 'Deleting resources'
-            : cfStackAction === 'create'
-              ? 'Creating resources'
-              : 'Updating resources'
-          : completedAmount > 0
-            ? 'Finalizing stack operation'
-            : `Starting ${cfStackAction}`;
-      const progressParts: string[] = [`Status: ${statusText}`];
-      if (totalPlanned > 0) {
-        progressParts.push(`Progress: ${completedCount}/${totalPlanned}`);
-      }
-      if (activeResources.length > 0) {
-        progressParts.push(`Currently updating: ${formatResourceList(activeResources, 3)}`);
-      }
-      if (waitingCandidates.length > 0) {
-        const waitingList = formatResourceList(waitingCandidates, 3);
-        progressParts.push(`Waiting: ${waitingList}`);
-      }
-      if (remainingPercent !== null) {
-        progressParts.push(`Estimate: ~${remainingPercent === 100 ? '<1' : 100 - remainingPercent}%`);
-      }
-      const progressMessage = progressParts.join('. ');
-      onProgress({
-        message: `${progressMessage}.${changesPart ? ` ${changesPart}` : ''} ${summaryPart} ${detailsPart}`.trim(),
-        detail: {
-          kind: 'cloudformation-progress',
-          stackAction: cfStackAction,
-          status: 'active',
-          completedCount,
-          totalPlanned,
-          inProgressCount,
-          inProgressResources: activeResources,
-          inProgressDetails,
-          waitingResources: waitingCandidates,
-          changeCounts: {
-            created: changeSummary.counts.created,
-            updated: changeSummary.counts.updated,
-            deleted: changeSummary.counts.deleted
-          },
-          recentlyCompleted
-        }
+      activity.update({
+        note: describeStackProgress({ progress, cfStackAction, changeLists, remainingPercent }),
+        ...(progress.totalPlanned !== undefined && {
+          progress: { done: progress.completedCount, total: progress.totalPlanned, unit: 'resources' }
+        })
       });
     };
 
@@ -2153,23 +2000,13 @@ class StackManager {
                   return finishWhileCleanupRuns();
                 }
                 cleanupAfterSuccessfulUpdateInProgress = true;
-                _isResourceToHandleCountPossiblyInaccurate = true;
-                inProgressResources.clear();
-                inProgressMeta.clear();
                 completeResources.clear();
-                recentlyCompletedResources.length = 0;
+                operationProgress.stackCleanupStarted(activity);
               }
-            }
-            // if the new event says that some resource is in progress, we add event into inProgressResources
-            else if (status.endsWith('IN_PROGRESS')) {
-              inProgressResources.add(LogicalResourceId);
-              if (!inProgressMeta.has(LogicalResourceId)) {
-                inProgressMeta.set(LogicalResourceId, {
-                  resourceType: event.ResourceType,
-                  since: event.Timestamp?.getTime() ?? Date.now()
-                });
-              }
-              seenResources.add(LogicalResourceId);
+            } else if (status.endsWith('IN_PROGRESS')) {
+              // A resource can start again after it completed, such as one an update replaces.
+              completeResources.delete(LogicalResourceId);
+              recordResource(event, 'in-progress');
             }
             // if the new event says that some resource is complete, we add event into completedResources
             // however if some resource
@@ -2179,18 +2016,8 @@ class StackManager {
               // it is only information that the resource whose update failed was rolled back - however it was still the cause for update failure and error remains
               (status !== ResourceStatus.UPDATE_ROLLBACK_COMPLETE || cfStackAction !== 'update')
             ) {
-              const wasAlreadyComplete = completeResources.has(LogicalResourceId);
+              if (!completeResources.has(LogicalResourceId)) recordResource(event, 'complete');
               completeResources.add(LogicalResourceId);
-              if (!wasAlreadyComplete) {
-                recentlyCompletedResources.push({
-                  name: LogicalResourceId,
-                  action: status.startsWith('CREATE') ? 'CREATE' : status.startsWith('DELETE') ? 'DELETE' : 'UPDATE',
-                  ...(event.ResourceType ? { resourceType: event.ResourceType } : {})
-                });
-              }
-              inProgressResources.delete(LogicalResourceId);
-              inProgressMeta.delete(LogicalResourceId);
-              seenResources.add(LogicalResourceId);
               delete potentialErrorCausingEvents[LogicalResourceId];
             }
             // if status of resource is failed, we should not fail entire operation
@@ -2199,10 +2026,10 @@ class StackManager {
               // we collect all potential error events
               // we only deal with them if the entire operation fails ^^^
               potentialErrorCausingEvents[LogicalResourceId] = event;
+              recordResource(event, 'failed');
             } else if (status === ResourceStatus.DELETE_SKIPPED) {
               skippedResources.add(LogicalResourceId);
-              inProgressResources.delete(LogicalResourceId);
-              inProgressMeta.delete(LogicalResourceId);
+              recordResource(event, 'skipped');
             }
             if (
               cfStackAction === 'delete' &&
@@ -2418,6 +2245,70 @@ class StackManager {
       })
     );
     return handled.flat();
+  };
+
+  /** The resources a stack operation is known to touch before it starts. */
+  #plannedStackResources = ({
+    cfStackAction,
+    createdTemplate,
+    updatedTemplate,
+    changeLists
+  }: {
+    cfStackAction: 'create' | 'update' | 'delete' | 'rollback';
+    createdTemplate: CloudFormationTemplate;
+    updatedTemplate: CloudFormationTemplate;
+    changeLists: { created: string[]; updated: string[]; deleted: string[] };
+  }): PlannedStackResource[] => {
+    if (cfStackAction === 'create') {
+      return Object.entries(createdTemplate.Resources ?? {}).map(([logicalId, resource]) => ({
+        logicalId,
+        type: resource.Type,
+        action: 'CREATE'
+      }));
+    }
+    if (cfStackAction === 'delete' || cfStackAction === 'rollback') {
+      // A rollback's action per resource is known only from its events.
+      return this.existingStackResources.map(({ LogicalResourceId, ResourceType }) => ({
+        logicalId: LogicalResourceId,
+        ...(ResourceType && { type: ResourceType }),
+        action: cfStackAction === 'delete' ? 'DELETE' : 'UPDATE'
+      }));
+    }
+    const typeOf = (logicalId: string) =>
+      (updatedTemplate.Resources?.[logicalId] ?? templateManager.oldTemplate?.Resources?.[logicalId])?.Type;
+    return (
+      [
+        ['CREATE', changeLists.created],
+        ['UPDATE', changeLists.updated],
+        ['DELETE', changeLists.deleted]
+      ] as const
+    ).flatMap(([action, logicalIds]) =>
+      logicalIds.map((logicalId) => {
+        const type = typeOf(logicalId);
+        return { logicalId, action, ...(type && { type }) };
+      })
+    );
+  };
+
+  /**
+   * The configuration resource each AWS resource belongs to, by logical ID. Resources the stack keeps for itself (its
+   * shared resources and the configuration's raw CloudFormation) have none. A delete knows the deployed stack only.
+   */
+  #resourceOwners = (): ((logicalId: string) => string | undefined) => {
+    const owners = new Map<string, string>();
+    const stackOwned = new Set([PARENT_IDENTIFIER_SHARED_GLOBAL, PARENT_IDENTIFIER_CUSTOM_CF]);
+    for (const resources of [
+      deployedStackOverviewManager.stackInfoMap?.resources,
+      calculatedStackOverviewManager.stackInfoMap?.resources
+    ]) {
+      for (const [name, resource] of Object.entries(resources ?? {})) {
+        if (stackOwned.has(name)) continue;
+        for (const logicalId of Object.keys(getCloudformationChildResources({ resource }) ?? {})) {
+          owners.set(logicalId, name);
+        }
+      }
+    }
+    return (logicalId) => owners.get(logicalId);
   };
 
   #getDetailOfSelectedResources = (resources: StackResourceSummary[]): Promise<EnrichedStackResourceInfo[]> => {

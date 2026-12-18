@@ -1,4 +1,4 @@
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, runDeclared, type Activity } from '@application-services/operation-manager';
 import { getCloudfrontDistributionConfigs } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/_utils/cdn';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -13,9 +13,12 @@ class CloudfrontManager {
     //
   };
 
-  invalidateCaches = async () => {
-    await operationReporter.startEvent({ eventType: 'INVALIDATE_CACHE', description: 'Invalidating CDN caches' });
+  /** Invalidates the caches of the stack's CDNs. `activity` is given when a deploy declared it ahead. */
+  invalidateCaches = ({
+    activity = operationProgress.declare({ kind: 'INVALIDATE_CACHE', title: 'Invalidating CDN caches' })
+  }: { activity?: Activity } = {}) => runDeclared(activity, (begun) => this.#invalidateCaches(begun));
 
+  #invalidateCaches = async (invalidateCacheActivity: Activity) => {
     const stackResources = stackManager.existingStackResources;
 
     const invalidatedDistributionIds = await Promise.all(
@@ -53,10 +56,9 @@ class CloudfrontManager {
         .flat(2)
     );
 
-    await operationReporter.finishEvent({
-      eventType: 'INVALIDATE_CACHE',
-      data: { invalidatedDistributionIds },
-      finalMessage: 'Invalidation has started but it might take few seconds until all edge locations are invalidated.'
+    invalidateCacheActivity.succeed({
+      message: 'Invalidation has started but it might take few seconds until all edge locations are invalidated.',
+      outcome: { kind: 'count', unit: 'distributions', value: invalidatedDistributionIds.length }
     });
   };
 

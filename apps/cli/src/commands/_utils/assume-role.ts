@@ -1,4 +1,4 @@
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
@@ -115,9 +115,9 @@ export const getLocalInvokeAwsCredentials = async ({
   /** Called once when AWS does not accept the role's trust in the developer yet and the call waits for it. */
   onWaitingForTrust?: () => void;
 }) => {
-  await operationReporter.startEvent({
-    eventType: 'ASSUME_ROLE',
-    description: `Assuming role of ${assumeRoleOfWorkload}`
+  const assumeRoleActivity = operationProgress.start({
+    kind: 'ASSUME_ROLE',
+    title: `Assuming role of ${assumeRoleOfWorkload}`
   });
   const workloadRoleName = deployedStackOverviewManager.getIamRoleNameOfDeployedResource(assumeRoleOfWorkload);
 
@@ -214,7 +214,7 @@ export const getLocalInvokeAwsCredentials = async ({
       await new Promise((resolve) => setTimeout(resolve, ASSUME_ROLE_RETRY_DELAY_MS));
     }
   }
-  await operationReporter.finishEvent({ eventType: 'ASSUME_ROLE' });
+  assumeRoleActivity.succeed();
 
   return {
     AWS_ACCESS_KEY_ID: credentials.accessKeyId,

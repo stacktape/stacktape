@@ -12,11 +12,11 @@ import type {
   CreatePackagingError,
   DockerBuildOutputArchitecture,
   PackagingOutput,
-  PackagingProgressLogger,
+  PackagingActivity,
   PinLocalBaseImage,
   RunRailpackPrepare
 } from '../runtime-contracts';
-import { packagingMessages } from '../runtime-contracts';
+import { containerImageOutcome, packagingMessages } from '../runtime-contracts';
 import { getDockerContextChecksum, STACKTAPE_STATE_DOCKER_IGNORE_PATTERNS } from '../artifact/docker-context';
 import { buildGeneratedDockerImage } from '../artifact/generated-image-build';
 import { mergeHashes } from '../artifact/hashing';
@@ -367,7 +367,7 @@ const describeRailpackFailure = (info: RailpackInfo | undefined, secretValues: s
 export const buildUsingRailpack = async ({
   name,
   cwd,
-  progressLogger,
+  activity,
   existingDigests,
   dockerBuildOutputArchitecture,
   cacheFromRef,
@@ -415,7 +415,7 @@ export const buildUsingRailpack = async ({
   localImageName?: string | undefined;
   name: string;
   cwd: string;
-  progressLogger: PackagingProgressLogger;
+  activity: PackagingActivity;
   existingDigests: string[];
   dockerBuildOutputArchitecture?: DockerBuildOutputArchitecture | undefined;
   cacheFromRef?: string | undefined;
@@ -453,9 +453,9 @@ export const buildUsingRailpack = async ({
     createPackagingError
   });
 
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Detecting the build with Railpack and calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Detecting the build with Railpack and calculating checksum for caching'
   });
   const keepVersionControl = await takesVersionFromVersionControl(absoluteSourceDirectoryPath);
   const exclusions = plannerExclusions(keepVersionControl);
@@ -521,7 +521,7 @@ export const buildUsingRailpack = async ({
     ...(python ? [`built on ${python.image.split('/').at(-1)}`] : [])
   ].join(', ');
   if ((imageExtension?.existingDigests ?? existingDigests).includes(digest)) {
-    await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM', finalMessage: packagingMessages.unchanged });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped',
@@ -531,10 +531,7 @@ export const buildUsingRailpack = async ({
       jobName: name
     };
   }
-  await progressLogger.finishEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    finalMessage: detection ? `Detected ${detection}` : undefined
-  });
+  calculateChecksumStep.succeed({ message: detection ? `Detected ${detection}` : undefined });
 
   const baseImage = imageExtension ? `${localImageName}-code-swap-base` : localImageName;
   let extension = await imageExtension?.prepare({
@@ -546,7 +543,7 @@ export const buildUsingRailpack = async ({
     baseInputs: JSON.stringify({ plan, railpackFrontendImage, dockerBuildOutputArchitecture, buildEnvironmentHash }),
     baseImage
   });
-  await progressLogger.startEvent({ eventType: 'BUILD_IMAGE', description: 'Building docker image with Railpack' });
+  const buildImageStep = activity.child({ kind: 'BUILD_IMAGE', title: 'Building docker image with Railpack' });
   const buildPlan = extension?.plan ?? plan;
   const pinnedPlan =
     python && pinLocalBaseImage && !cacheFromRef && !cacheToRef
@@ -606,7 +603,10 @@ export const buildUsingRailpack = async ({
     dockerOutput = (dockerOutput ?? '') + (extended.dockerOutput ?? '');
     duration += extended.duration;
   }
-  await progressLogger.finishEvent({ eventType: 'BUILD_IMAGE', finalMessage: packagingMessages.containerImage(size) });
+  buildImageStep.succeed({
+    message: packagingMessages.containerImage(size),
+    outcome: containerImageOutcome(size, digest)
+  });
 
   return {
     outcome: 'bundled',

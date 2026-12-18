@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { PackagingProgressLogger } from '../../runtime-contracts';
+import type { PackagingActivity } from '../../runtime-contracts';
+import { createNoopActivity } from '../../../scripts/e2e-helpers';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -13,12 +14,7 @@ afterEach(async () => {
   temporaryDirectories.length = 0;
 });
 
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
-};
+const activity: PackagingActivity = createNoopActivity();
 
 const requireBuiltBundle = createRequire(import.meta.url);
 
@@ -140,7 +136,7 @@ const bundle = ({
     distFolderPath: join(cwd, '.stacktape', distFolderName),
     existingDigests: [],
     invocationId: 'test',
-    progressLogger,
+    activity,
     minify: false,
     nodeTarget: '24',
     sourceMaps,

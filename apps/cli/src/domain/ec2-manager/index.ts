@@ -3,7 +3,7 @@ import type {
   DescribeInstanceTypeLimitsCommandOutput,
   OpenSearchPartitionInstanceType
 } from '@aws-sdk/client-opensearch';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
@@ -25,10 +25,7 @@ class EC2Manager {
     }[];
   }) => {
     if (instanceTypes?.length || openSearchInstanceTypes?.length) {
-      await operationReporter.startEvent({
-        eventType: 'FETCH_EC2_INFO',
-        description: 'Fetching EC2 info'
-      });
+      const fetchEc2InfoActivity = operationProgress.start({ kind: 'FETCH_EC2_INFO', title: 'Fetching EC2 info' });
       const [ec2InstanceTypes] = await Promise.all([
         instanceTypes.length &&
           awsSdkManager.ec2.getInstanceTypes({
@@ -50,9 +47,7 @@ class EC2Manager {
           )
       ]);
       this.ec2InstanceTypes = ec2InstanceTypes;
-      await operationReporter.finishEvent({
-        eventType: 'FETCH_EC2_INFO'
-      });
+      fetchEc2InfoActivity.succeed();
     }
   };
 

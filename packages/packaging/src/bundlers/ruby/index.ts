@@ -1,10 +1,5 @@
 import { packagingMessages } from '../../runtime-contracts';
-import type {
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger,
-  RunDocker,
-  StpBuildpackInput
-} from '../../runtime-contracts';
+import type { CreatePackagingError, PackagingActivity, RunDocker, StpBuildpackInput } from '../../runtime-contracts';
 import type { CreateBundleOutput } from '../../runtime-contracts';
 import { buildRubyArtifactDockerfile } from '../../docker/dockerfiles';
 import objectHash from 'object-hash';
@@ -32,7 +27,7 @@ export const buildRubyArtifact = async ({
   additionalDigestInput,
   lambdaZip,
   distIndexFilePath,
-  progressLogger,
+  activity,
   existingDigests,
   requiresGlibcBinaries,
   dockerBuildOutputArchitecture,
@@ -47,14 +42,14 @@ export const buildRubyArtifact = async ({
   rubyVersion: SupportedRubyVersion;
   rawEntryfilePath: string;
   distIndexFilePath?: string | undefined;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   target?: 'container' | 'lambda' | undefined;
   createPackagingError: CreatePackagingError;
   runDocker: RunDocker;
 }): Promise<LanguageBundleOutput> => {
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const artifactFileSelection = await resolveArtifactFileSelection({ cwd: _cwd, includeFiles, lambdaZip });
   const digest = await getBundleDigest({
@@ -78,10 +73,7 @@ export const buildRubyArtifact = async ({
   });
   reportSourceFiles?.(sourceFiles);
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -91,9 +83,9 @@ export const buildRubyArtifact = async ({
       languageSpecificBundleOutput: { ruby: { rubyVersion } }
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_CODE', description: 'Building code' });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: 'Building code' });
   const dockerfileContents = buildRubyArtifactDockerfile({
     rubyVersion,
     alpine: !requiresGlibcBinaries,
@@ -120,7 +112,7 @@ export const buildRubyArtifact = async ({
     description: 'Ruby entrypoint',
     createPackagingError
   });
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   return {
     ...(distIndexFilePath !== undefined ? { distIndexFilePath } : {}),

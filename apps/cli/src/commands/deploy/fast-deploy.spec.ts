@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { RollingUpdateFinish } from 'src/aws/ecs';
+import { type Activity, createDetachedActivity } from '@application-services/operation-manager/progress';
 import type { FastDeployPlan } from './fast-deploy';
 
 const hints: string[] = [];
@@ -74,7 +75,7 @@ const lambda = (name: string, changedLayerNumbers: number[] = [], layerNumbers =
     layers: layerNumbers.map((layerNumber) => ({ layerNumber })),
     changedLayers: changedLayerNumbers.map((layerNumber) => ({ layerNumber }))
   }) as unknown as FastDeployPlan['functions'][number];
-const progress = { startEvent: async () => {}, finishEvent: async () => {} };
+const progress = { run: (_spec: unknown, work: (activity: Activity) => unknown) => work(createDetachedActivity()) };
 
 describe('a fast deployment with shared layers', () => {
   test('leaves functions pending when release recording fails, and records the retry before confirming tags', async () => {

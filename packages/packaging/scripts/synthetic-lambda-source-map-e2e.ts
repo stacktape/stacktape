@@ -47,7 +47,7 @@ import {
   createChecks,
   createPackagingError,
   invokeInLambdaImage,
-  progressLogger,
+  activity,
   run,
   runDocker,
   write
@@ -359,7 +359,7 @@ const packageFunction = (
     entryfilePath: join(project, 'src', entryfile),
     distFolderPath: join(out, 'build', 'functions', label),
     existingDigests,
-    progressLogger,
+    activity,
     invocationId: 'lambda-source-map-e2e',
     sizeLimit: 250,
     nodeVersion: 24,

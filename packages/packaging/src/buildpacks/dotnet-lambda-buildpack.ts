@@ -67,7 +67,7 @@ export const getDotnetLambdaHandler = ({
 };
 
 export const buildDotnetLambda = async ({
-  progressLogger,
+  activity,
   name,
   entryfilePath,
   sizeLimit,
@@ -103,7 +103,7 @@ export const buildDotnetLambda = async ({
     entryfilePath: absoluteEntryfilePath,
     rawEntryfilePath: absoluteEntryfilePath,
     name,
-    progressLogger,
+    activity,
     cwd,
     languageSpecificConfig,
     target: 'lambda'
@@ -120,7 +120,7 @@ export const buildDotnetLambda = async ({
     sizeLimit,
     archiveItem: otherProps.archiveItem,
     createPackagingError: otherProps.createPackagingError,
-    progressLogger
+    activity
   });
 
   return {

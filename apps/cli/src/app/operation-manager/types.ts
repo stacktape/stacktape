@@ -7,6 +7,7 @@ export type DeploymentPhase = 'INITIALIZE' | 'BUILD_AND_PACKAGE' | 'UPLOAD' | 'D
 
 export type LoggableEventType =
   | 'PACKAGE_ARTIFACTS'
+  | 'PACKAGE_WORKLOAD'
   | 'REPACKAGE_ARTIFACTS'
   | 'ROLLBACK_STACK'
   | 'CREATE_RESOURCES_FOR_ARTIFACTS'
@@ -84,20 +85,95 @@ export type LoggableEventType =
   | 'CONNECT_AWS_ACCOUNT'
   | 'SETUP_CICD';
 
-export type OperationStatus = 'pending' | 'running' | 'success' | 'error' | 'warning';
+/**
+ * `pending`: declared, not begun. `skipped`: ended without doing its work (declared work that never ran, or work that
+ * found nothing to do). The other three are the ends of work that ran.
+ */
+export type OperationStatus = 'pending' | 'running' | 'success' | 'error' | 'warning' | 'skipped';
+/** How an activity ended. */
+export type ActivityResult = Exclude<OperationStatus, 'pending' | 'running'>;
 export type OperationMessageType = 'info' | 'warn' | 'error' | 'success' | 'debug' | 'hint' | 'start' | 'announcement';
+
+/**
+ * The resource of the user's configuration an activity works for. `resource` is the top-level name exactly as the
+ * configuration writes it; `part` names something inside it, such as a container or one function of a web resource.
+ */
+export type ActivitySubject = { resource: string; part?: string };
+
+/** What a finished activity made or found, as data. Its human sentence is the activity's final message. */
+export type ActivityOutcome =
+  | {
+      kind: 'artifact';
+      artifact: 'lambda-zip' | 'container-image' | 'static-files' | 'layer';
+      /** Unzipped size of a package, or the size of an image. */
+      bytes?: number;
+      zippedBytes?: number;
+      digest?: string;
+    }
+  | { kind: 'unchanged' }
+  | { kind: 'count'; unit: string; value: number };
+
+/** A real count of work done so far, on a running activity. */
+export type ActivityProgress = { done: number; total: number; unit?: string };
+
+/** Structured context a terminal view uses for one kind of activity. */
+export type ActivityDetail = { kind: 'script'; name: string; trigger?: string; target?: string };
+
+export type StackAction = 'create' | 'update' | 'delete' | 'rollback';
+export type StackResourceAction = 'CREATE' | 'UPDATE' | 'DELETE';
+export type StackResourceStatus = 'planned' | 'in-progress' | 'complete' | 'failed' | 'skipped';
+
+/** One AWS resource a stack operation touches. */
+export type StackResource = {
+  logicalId: string;
+  /** The CloudFormation type, such as `AWS::Lambda::Function`. */
+  type?: string;
+  action: StackResourceAction;
+  /** The resource of the configuration it belongs to. Absent for resources the stack owns itself. */
+  owner?: string;
+  status: StackResourceStatus;
+  /** CloudFormation's status reason, kept for a failure. */
+  reason?: string;
+  /** Whether it was known before CloudFormation reported it. */
+  planned: boolean;
+  /** How long such a resource usually takes, when Stacktape has an estimate. */
+  expectedSeconds?: number;
+  /** When CloudFormation started on it (epoch milliseconds). */
+  startedAt?: number;
+  endedAt?: number;
+  /** Journal sequence of the record that completed it, for "completed since" questions. */
+  completedSequence?: number;
+  /**
+   * The removal of the old copy an update replaced, during the update's cleanup. The resource itself stays updated:
+   * the removal has the same logical ID, but it is not the resource's action.
+   */
+  cleanup?: { status: Exclude<StackResourceStatus, 'planned'>; completedSequence?: number; reason?: string };
+};
+
+/** The CloudFormation operation of a session. A rollback of a failed update keeps its list with a new action. */
+export type StackOperationState = {
+  /** The activity that runs the operation. */
+  activityId: string;
+  action: StackAction;
+  /** An update finished its changes and CloudFormation removes the resources it replaced. */
+  cleanup: boolean;
+  /** Journal sequence of the record that started the cleanup. */
+  cleanupSequence?: number;
+  resources: Record<string, StackResource>;
+  resourceOrder: string[];
+};
 
 export type CloudFormationResourceProgress = {
   name: string;
-  action: 'CREATE' | 'UPDATE' | 'DELETE';
+  action: StackResourceAction;
   resourceType?: string;
   since?: number;
 };
 
-/** Structured deployment progress shared by human and machine presenters. */
+/** The old structured progress of a stack operation, derived from `StackOperationState` (`selectStackProgress`). */
 export type CloudFormationProgressDetail = {
   kind: 'cloudformation-progress';
-  stackAction: 'create' | 'update' | 'delete' | 'rollback';
+  stackAction: StackAction;
   status?: 'active' | 'cleanup';
   completedCount: number;
   totalPlanned?: number;
@@ -154,22 +230,36 @@ export type OperationPromptRequest =
 export type OperationActivity = {
   id: string;
   eventType: LoggableEventType;
+  /** The title: what the activity does. */
   description: string;
   phase: DeploymentPhase;
   status: OperationStatus;
+  /** When it was declared, replaced by when it began. */
   startTime: number;
+  /** Whether it ever ran. A declared activity that was skipped before it began did not. */
+  begun: boolean;
   endTime?: number;
   duration?: number;
+  /** The latest note while it runs. */
   message?: string;
   finalMessage?: string;
   additionalMessage?: string;
+  /** A short plain message of the error it failed with. */
+  error?: string;
   parentActivityId?: string;
-  parentEventType?: LoggableEventType;
-  parentInstanceId?: string;
+  /**
+   * Groups the work of one resource: its children are that work, and terminal views show them in its place. It is
+   * transparent to the wire's old `parentEventType`/`parentInstanceId` fields, which never had such a level.
+   */
+  group?: boolean;
+  /** The name the wire's old `instanceId` carries: a job, hook or artifact name. */
   instanceId?: string;
   /** Stable human label; instanceId remains the machine correlation key. */
   label?: string;
-  detail?: unknown;
+  subject?: ActivitySubject;
+  outcome?: ActivityOutcome;
+  progress?: ActivityProgress;
+  detail?: ActivityDetail;
   outputLines: string[];
 };
 
@@ -203,6 +293,8 @@ export type OperationState = {
   phases: OperationPhase[];
   activities: Record<string, OperationActivity>;
   activityOrder: string[];
+  /** The CloudFormation operation, once one is known. */
+  stack?: StackOperationState;
   currentPhase?: DeploymentPhase;
   activePrompt?: OperationPromptRequest;
   summary?: OperationSummary;
@@ -214,12 +306,18 @@ export type OperationState = {
 
 type OperationRecordBase = { sequence: number; timestamp: number };
 
+/** A resource a stack operation will touch, as known when it starts. */
+export type PlannedStackResource = Pick<StackResource, 'logicalId' | 'type' | 'action' | 'owner' | 'expectedSeconds'>;
+
 export type OperationRecord = OperationRecordBase &
   (
     | { type: 'session-configured'; preset: OperationPhasePreset; showPhaseHeaders: boolean }
     | { type: 'header-set'; header: OperationHeader }
     | { type: 'phase-entered'; phase: DeploymentPhase }
-    | { type: 'phase-finished'; phase?: DeploymentPhase }
+    | { type: 'phase-finished'; phase: DeploymentPhase; status: ActivityResult }
+    /** Work known before it runs. */
+    | { type: 'activity-declared'; activity: OperationActivity }
+    /** Work that begins: a new activity, or a declared one (same ID) that now runs. */
     | { type: 'activity-started'; activity: OperationActivity }
     | {
         type: 'activity-updated';
@@ -227,15 +325,33 @@ export type OperationRecord = OperationRecordBase &
         description?: string;
         additionalMessage?: string;
         label?: string;
-        detail?: unknown;
+        progress?: ActivityProgress;
+        detail?: ActivityDetail;
       }
     | { type: 'activity-output'; activityId: string; lines: string[]; stream: 'stdout' | 'stderr' | 'diagnostic' }
     | {
         type: 'activity-finished';
         activityId: string;
-        status: OperationStatus;
+        status: ActivityResult;
         finalMessage?: string;
-        detail?: unknown;
+        outcome?: ActivityOutcome;
+        error?: string;
+      }
+    /** A stack operation starts, with what it is known to touch. Repeated for the same activity, it changes the action. */
+    | { type: 'stack-operation'; activityId: string; action: StackAction; resources: PlannedStackResource[] }
+    /** An update finished its changes; CloudFormation now removes what it replaced. */
+    | { type: 'stack-cleanup-started' }
+    /** One AWS resource changes. */
+    | {
+        type: 'stack-resource';
+        logicalId: string;
+        resourceType?: string;
+        action: StackResourceAction;
+        status: Exclude<StackResourceStatus, 'planned'>;
+        reason?: string;
+        owner?: string;
+        /** When CloudFormation reported it (epoch milliseconds). */
+        at?: number;
       }
     | { type: 'message'; level: OperationMessageType; message: string; source: string }
     | { type: 'prompt-opened'; prompt: OperationPromptRequest }
@@ -252,28 +368,3 @@ export type OperationRecordInput = OperationRecord extends infer Record
     ? Omit<Record, 'sequence' | 'timestamp'>
     : never
   : never;
-
-export type LegacyEventContext = {
-  instanceId?: string;
-  label?: string;
-  parentEventType?: LoggableEventType;
-  parentInstanceId?: string;
-};
-
-export type LegacyProgressEvent = LegacyEventContext & {
-  eventType: LoggableEventType;
-  data?: Record<string, unknown>;
-  detail?: unknown;
-  skipPrint?: boolean;
-  additionalMessage?: string;
-  description?: string;
-  phase?: DeploymentPhase;
-  status?: OperationStatus;
-};
-
-export interface ProgressReporter {
-  readonly eventContext: LegacyEventContext;
-  startEvent(params: LegacyProgressEvent & { description: string }): Promise<unknown> | void;
-  updateEvent(params: LegacyProgressEvent): Promise<unknown> | void;
-  finishEvent(params: LegacyProgressEvent & { finalMessage?: string }): Promise<unknown> | void;
-}

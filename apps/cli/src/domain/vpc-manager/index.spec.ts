@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { vpcManager } from './index';
 
@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 test('a reused VPC gets one subnet per availability zone its public and, when used, private subnets cover', async () => {
-  operationReporter.setSilentMode(true);
+  operationProgress.setSilentMode(true);
   awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'us-east-1' });
   spyOn(awsSdkManager.ec2, 'describeVpcs').mockResolvedValue([{ VpcId: 'vpc-1', CidrBlock: '10.0.0.0/16' }]);
   spyOn(awsSdkManager.ec2, 'describeSubnets').mockResolvedValue(

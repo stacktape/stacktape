@@ -31,7 +31,7 @@ export const prepareImage = async (
   // Use external spinner if provided (for parallel operations), otherwise create our own
   const spinnerText = isRepackage ? 'Re-packaging container' : 'Packaging container';
   const spinner = externalSpinner || tuiManager.createSpinner({ text: spinnerText });
-  const progressLogger = tuiManager.createSpinnerProgressLogger(spinner, jobName);
+  const activity = tuiManager.createSpinnerActivity(spinner, jobName);
 
   const { imageName, imageId, sourceFiles, distFolderPath } = (await packagingManager.packageWorkload({
     packaging,
@@ -40,11 +40,11 @@ export const prepareImage = async (
     workloadName,
     commandCanUseCache: false,
     dockerBuildOutputArchitecture: packagingManager.getTargetCpuArchitectureForContainer(resources),
-    customProgressLogger: progressLogger,
+    activity,
     devMode: true
   })) as PackagingOutput;
 
-  const details = progressLogger.getLastFinalMessage();
+  const details = activity.lastMessage;
 
   // Only complete the spinner if we created it ourselves
   if (!externalSpinner) {

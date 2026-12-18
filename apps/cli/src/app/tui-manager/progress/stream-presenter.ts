@@ -1,5 +1,7 @@
 import {
+  isShownInTerminal,
   operationSession,
+  selectActivityStackProgress,
   type CloudFormationProgressDetail,
   type OperationActivity,
   type OperationHeader,
@@ -21,7 +23,7 @@ import {
 import { glyphs } from '../ui/glyphs';
 
 type StreamPresenterOptions = { onToggle: () => void; onCancel: () => void };
-type CfMilestone = { completedCount: number; timestamp: number };
+type CfMilestone = { completedCount: number; timestamp: number; sequence: number };
 
 const statusColor = (status: OperationActivity['status']) =>
   status === 'success' ? 'green' : status === 'error' ? 'red' : status === 'warning' ? 'yellow' : 'gray';
@@ -52,8 +54,8 @@ const truncatePlain = (value: string, width: number): string => {
   return `${result}…`;
 };
 
-const isCloudFormationDetail = (detail: unknown): detail is CloudFormationProgressDetail =>
-  !!detail && typeof detail === 'object' && Reflect.get(detail, 'kind') === 'cloudformation-progress';
+const stackProgressOf = (activity: OperationActivity) =>
+  selectActivityStackProgress(operationSession.store.getSnapshot(), activity);
 
 const scriptDetail = (activity: OperationActivity): { trigger?: string; target?: string } | undefined => {
   if (!activity.detail || typeof activity.detail !== 'object' || Reflect.get(activity.detail, 'kind') !== 'script') {
@@ -178,7 +180,7 @@ export class StreamPresenter {
         break;
       case 'activity-finished': {
         const activity = operationSession.store.getSnapshot().activities[record.activityId];
-        if (!activity) break;
+        if (!activity || !isShownInTerminal(activity)) break;
         if (activity.eventType === 'RUN_SCRIPT' && this.scriptBlocks.has(activity.id)) {
           this.closeScriptBlock(activity);
         } else {
@@ -308,9 +310,13 @@ export class StreamPresenter {
   }
 
   private writeCloudFormationMilestone(record: Extract<OperationRecord, { type: 'activity-updated' }>) {
-    if (!isCloudFormationDetail(record.detail) || !record.detail.recentlyCompleted?.length) return;
-    const detail = record.detail;
     const previous = this.cfMilestones.get(record.activityId);
+    const detail = selectActivityStackProgress(
+      operationSession.store.getSnapshot(),
+      { id: record.activityId },
+      { completedSince: previous?.sequence ?? 0, completedUntil: record.sequence }
+    );
+    if (!detail?.recentlyCompleted?.length) return;
     const total = detail.totalPlanned;
     const threshold = total ? Math.max(1, Math.ceil(total / 10)) : 5;
     const shouldPrint =
@@ -320,7 +326,11 @@ export class StreamPresenter {
       detail.completedCount - previous.completedCount >= threshold ||
       record.timestamp - previous.timestamp >= 30_000;
     if (!shouldPrint) return;
-    this.cfMilestones.set(record.activityId, { completedCount: detail.completedCount, timestamp: record.timestamp });
+    this.cfMilestones.set(record.activityId, {
+      completedCount: detail.completedCount,
+      timestamp: record.timestamp,
+      sequence: record.sequence
+    });
     const resources = detail.recentlyCompleted.map((resource) => resource.name);
     const resourceSummary = `${resources.slice(0, 2).join(', ')}${resources.length > 2 ? ` +${resources.length - 2}` : ''}`;
     const progress = total ? `${detail.completedCount}/${total}` : String(detail.completedCount);
@@ -331,7 +341,8 @@ export class StreamPresenter {
   }
 
   private finishedActivityLine(activity: OperationActivity): string {
-    if (isCloudFormationDetail(activity.detail)) return this.finishedCloudFormationLine(activity, activity.detail);
+    const stackProgress = stackProgressOf(activity);
+    if (stackProgress) return this.finishedCloudFormationLine(activity, stackProgress);
     const indent = activity.parentActivityId ? '  ' : '';
     const label = displayLabel(activity);
     const duration = activity.duration === undefined ? '' : colorize('gray', ` · ${formatDuration(activity.duration)}`);
@@ -362,7 +373,7 @@ export class StreamPresenter {
     const state = operationSession.store.getSnapshot();
     const active = state.activityOrder
       .map((id) => state.activities[id])
-      .filter((activity) => activity.status === 'running');
+      .filter((activity) => activity.status === 'running' && isShownInTerminal(activity));
     if (active.length === 0 || state.isFinalizing) return [];
 
     const maxWorkRows = 7;
@@ -382,8 +393,8 @@ export class StreamPresenter {
   }
 
   private activeActivityLines(activity: OperationActivity, width: number): string[] {
-    if (isCloudFormationDetail(activity.detail))
-      return this.activeCloudFormationLines(activity, activity.detail, width);
+    const stackProgress = stackProgressOf(activity);
+    if (stackProgress) return this.activeCloudFormationLines(activity, stackProgress, width);
     const label = displayLabel(activity);
     const step = activity.additionalMessage ?? activity.description;
     const text = label ? `${label} — ${step}` : step;

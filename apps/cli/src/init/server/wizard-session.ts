@@ -103,6 +103,7 @@ const PROGRESS_PUBLISH_INTERVAL_MS = 200;
  * and the terminal still has the whole thing.
  */
 const MAX_DEPLOY_EVENTS = 600;
+const WIRE_STATE_RECORD_TYPES = new Set<unknown>(['plan', 'phase', 'stack', 'resource']);
 const MAX_DEPLOY_LINES = 400;
 
 /**
@@ -1985,6 +1986,9 @@ export const startWizardSession = async ({
               ...(keepPartialProgress ? { keepPartialProgress: true } : {}),
               onEvent: (event) => {
                 if (deployment === undefined) return;
+                // The page reads events, logs, output and the result. The plan, phase, stack and resource records
+                // would only take room in its capped list.
+                if (WIRE_STATE_RECORD_TYPES.has((event as { type?: unknown } | null)?.type)) return;
                 // A successful deploy result can carry the complete detailed stack info. The page
                 // needs the status, never that large/sensitive payload; URLs are resolved through
                 // typed param:get calls instead of trusting output strings.
