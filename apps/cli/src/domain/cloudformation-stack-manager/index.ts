@@ -1,3 +1,4 @@
+import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import { publicCommandName } from '../../config/cli/public-names';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { IamRoleStatement } from '@domain-services/cloudformation-stack-manager/types';
@@ -1102,7 +1103,8 @@ class StackManager {
     );
   };
 
-  deployStackForRollback = async (templateUrl: string) => {
+  /** Applies a release's template, `template`, which `templateUrl` serves. */
+  deployStackForRollback = async (templateUrl: string, template: CloudFormationTemplate) => {
     const stackName = this.#stackName;
     const roleArn =
       configManager.deploymentConfig?.cloudformationRoleArn ||
@@ -1120,7 +1122,9 @@ class StackManager {
       async (updateStackActivity) => {
         const { skipped } = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
         if (!skipped) {
-          const result = await this.monitorStack('update', stackName, updateStackActivity);
+          const result = await this.monitorStack('update', stackName, updateStackActivity, {
+            updatedTemplate: template
+          });
           updateStackActivity.succeed({ message: 'Deployment successful.' });
           return result;
         }
@@ -1536,6 +1540,7 @@ class StackManager {
     {
       finishWhenCleanupStarts = false,
       createdTemplate = templateManager.initialTemplate,
+      updatedTemplate = templateManager.template,
       operationId,
       startedAfter,
       onResourceDeletesStarted,
@@ -1543,6 +1548,11 @@ class StackManager {
     }: {
       /** The template a `create` operation creates the stack from. */
       createdTemplate?: CloudFormationTemplate;
+      /**
+       * The template an `update` applies, when it is not the configuration's: a release rollback restores a release's
+       * template. Its difference from the deployed template is what the update is planned to change.
+       */
+      updatedTemplate?: CloudFormationTemplate;
       /**
        * An update is finished for the user once CloudFormation starts deleting the resources it removed or replaced:
        * the stack can no longer roll back and the new resources serve traffic. The cleanup continues in AWS, and the
@@ -1610,11 +1620,12 @@ class StackManager {
         lastBackgroundFinishCheck = performance.now();
       }
     };
-    const templateDiff = cfStackAction === 'update' ? templateManager.getOldTemplateDiff() : undefined;
+    const templateDiff =
+      cfStackAction === 'update' ? diffTemplate(templateManager.oldTemplate, updatedTemplate) : undefined;
     const changeLists = formatChangeSummary({ cfStackAction, templateDiff }).lists;
     const { totalSeconds, resourceEstimatesSeconds } = getStackDeploymentEstimate({
       cfStackAction,
-      template: cfStackAction === 'create' ? createdTemplate : templateManager.template,
+      template: cfStackAction === 'create' ? createdTemplate : updatedTemplate,
       oldTemplate: templateManager.oldTemplate,
       existingStackResources: this.existingStackResources,
       resourceLogicalNames: templateDiff?.resources?.logicalIds.filter(Boolean)
@@ -1625,7 +1636,7 @@ class StackManager {
     operationProgress.stackOperation(
       activity,
       cfStackAction,
-      this.#plannedStackResources({ cfStackAction, createdTemplate, changeLists }).map((resource) => ({
+      this.#plannedStackResources({ cfStackAction, createdTemplate, updatedTemplate, changeLists }).map((resource) => ({
         ...resource,
         ...(ownerOf(resource.logicalId) && { owner: ownerOf(resource.logicalId) }),
         ...(resourceEstimatesSeconds[resource.logicalId] && {
@@ -2240,10 +2251,12 @@ class StackManager {
   #plannedStackResources = ({
     cfStackAction,
     createdTemplate,
+    updatedTemplate,
     changeLists
   }: {
     cfStackAction: 'create' | 'update' | 'delete' | 'rollback';
     createdTemplate: CloudFormationTemplate;
+    updatedTemplate: CloudFormationTemplate;
     changeLists: { created: string[]; updated: string[]; deleted: string[] };
   }): PlannedStackResource[] => {
     if (cfStackAction === 'create') {
@@ -2262,7 +2275,7 @@ class StackManager {
       }));
     }
     const typeOf = (logicalId: string) =>
-      (templateManager.template.Resources?.[logicalId] ?? templateManager.oldTemplate?.Resources?.[logicalId])?.Type;
+      (updatedTemplate.Resources?.[logicalId] ?? templateManager.oldTemplate?.Resources?.[logicalId])?.Type;
     return (
       [
         ['CREATE', changeLists.created],

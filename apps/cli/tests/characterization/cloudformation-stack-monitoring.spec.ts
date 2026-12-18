@@ -68,7 +68,9 @@ const withMonitor = async (
     onResourceDeletesStarted,
     canFinishDeleteInBackground,
     stackResources = [],
-    recordProgress = false
+    recordProgress = false,
+    deployedTemplate,
+    updatedTemplate
   }: {
     startedAfter?: Date;
     action?: 'update' | 'delete';
@@ -81,13 +83,17 @@ const withMonitor = async (
     stackResources?: [string, string][];
     /** Records the progress in the session's journal; otherwise the monitor runs silent. */
     recordProgress?: boolean;
+    /** The stack's deployed template, instead of one holding the removed resources. */
+    deployedTemplate?: typeof templateManager.oldTemplate;
+    /** The template the update applies when it is not the configuration's (a release rollback's). */
+    updatedTemplate?: typeof templateManager.template;
   } = {}
 ) => {
   await withCredentiallessSynthesisBoundary(async () => {
     operationProgress.setSilentMode(!recordProgress);
     if (recordProgress) operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
     templateManager.template = { Resources: {} };
-    templateManager.oldTemplate = {
+    templateManager.oldTemplate = deployedTemplate ?? {
       Resources: Object.fromEntries(
         removedResources.map((logicalId) => [logicalId, { Type: 'AWS::CloudFront::Distribution', Properties: {} }])
       )
@@ -119,6 +125,7 @@ const withMonitor = async (
     try {
       const activity = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating stack' });
       const monitoring = stackManager.monitorStack(action, stackName, activity, {
+        ...(updatedTemplate && { updatedTemplate }),
         finishWhenCleanupStarts,
         operationId,
         startedAfter,
@@ -193,6 +200,42 @@ test('each resource in progress is recorded with its type and since when, and ea
       });
     },
     { recordProgress: true }
+  );
+});
+
+test('a release rollback plans only what differs between the deployed template and the release', async () => {
+  const database = { Type: 'AWS::RDS::DBInstance', Properties: { DBInstanceClass: 'db.t4g.micro' } };
+  await withMonitor(
+    async ({ poll, events }) => {
+      events.mockResolvedValue([stackEvent('UPDATE_IN_PROGRESS', 1)]);
+      await poll();
+      const stack = operationSession.store.getSnapshot().stack!;
+      expect(
+        stack.resourceOrder.map((logicalId) => [logicalId, stack.resources[logicalId]?.action]).toSorted()
+      ).toEqual([
+        ['ApiFunction', 'UPDATE'],
+        ['NewWorkerFunction', 'DELETE'],
+        ['OldWorkerFunction', 'CREATE']
+      ]);
+    },
+    {
+      recordProgress: true,
+      // A release rollback loads no configuration: the configuration's template stays empty.
+      deployedTemplate: {
+        Resources: {
+          MainDatabase: database,
+          ApiFunction: { Type: 'AWS::Lambda::Function', Properties: { MemorySize: 1024 } },
+          NewWorkerFunction: { Type: 'AWS::Lambda::Function', Properties: {} }
+        }
+      },
+      updatedTemplate: {
+        Resources: {
+          MainDatabase: database,
+          ApiFunction: { Type: 'AWS::Lambda::Function', Properties: { MemorySize: 512 } },
+          OldWorkerFunction: { Type: 'AWS::Lambda::Function', Properties: {} }
+        }
+      }
+    }
   );
 });
 
