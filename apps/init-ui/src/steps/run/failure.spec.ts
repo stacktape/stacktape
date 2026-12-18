@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { buildDeployModel, type DeployRecord } from '../../deploy-model';
 import type { WizardState } from '../../session';
 import { aftermathOf, leftBehind } from './aftermath';
-import { changeExcerpt, configExcerpt, errorLines, failedPartOf } from './failure';
+import { changeExcerpt, configExcerpt, errorLines, failedPartOf, failureStory } from './failure';
 
 type Deployment = NonNullable<WizardState['deployment']>;
 
@@ -98,6 +98,23 @@ describe('the error as the page shows it', () => {
     const resources = { app: { type: 'web-service', properties: {} } } as never;
     expect(failedPartOf('Stack action create failed.\n\n1. app\n  no', resources)).toBe('app');
     expect(failedPartOf('1. somethingElse', resources)).toBeUndefined();
+  });
+
+  // The texts of two real deploys of 18 Dec 2026: the CLI named no resource then, and names it now.
+  it('names the service whose container could not reach its database, with or without a name in the entry', () => {
+    const resources = {
+      mainDatabase: { type: 'relational-database', properties: {} },
+      tasksApi: { type: 'web-service', properties: {} }
+    };
+    const rest =
+      '\n\nContainer service-container exited with code 1\n\nLast logs before exit:\n  20:10:53 Error: connect ECONNREFUSED 127.0.0.1:5432\n\nhttps://console.aws.amazon.com/ecs/v2/clusters/tasks-api-dev-tasksApi-cluster/tasks/564a/configuration Task details';
+    const unnamed = `Stack action create failed.\n\n  1.\n     Service failed to start${rest}`;
+    const named = `Stack action create failed.\n\n  1. tasksApi\n     Service tasksApi failed to start${rest}`;
+    expect(failureStory(unnamed, resources)?.part).toBe('tasksApi');
+    expect(failureStory(named, resources)?.part).toBe('tasksApi');
+    expect(failedPartOf(unnamed, resources)).toBeUndefined();
+    expect(failedPartOf(named, resources)).toBe('tasksApi');
+    expect(errorLines(named)[0]).toBe('Service tasksApi failed to start');
   });
 
   it('finds the lines of the file the fix is about', () => {

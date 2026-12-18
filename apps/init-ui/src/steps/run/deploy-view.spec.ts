@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { CAPTURE_RESOURCES, captured, modelOf, type Capture } from '../../__fixtures__/captures';
 import { buildDeployModel, type DeployRecord } from '../../deploy-model';
-import { awsReason, deploySteps, stepNote, stepShare } from './deploy-view';
+import { awsReason, deploySteps, midSentence, stepNote, stepShare } from './deploy-view';
 import { partStatuses } from './run-state';
 
 const stepsOf = (name: Capture, count?: number) =>
@@ -92,6 +92,14 @@ describe('the steps of a first deploy', () => {
     expect(stepNote(deploy, model, Date.parse(records[running]!.ts!)).detail).toBe(
       'AWS usually needs about 5 min for the containers.'
     );
+  });
+
+  it('keeps a name written in capitals as it is inside the sentence', () => {
+    expect(midSentence('Database server')).toBe('database server');
+    expect(midSentence('CDN')).toBe('CDN');
+    expect(midSentence('TLS certificate')).toBe('TLS certificate');
+    expect(midSentence('CloudFront distribution')).toBe('CloudFront distribution');
+    expect(midSentence('Redis')).toBe('Redis');
   });
 
   it('turns the rows of the stack step into the states of the picture', () => {

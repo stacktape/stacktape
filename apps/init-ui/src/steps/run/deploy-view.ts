@@ -398,6 +398,10 @@ export const longestWait = (resources: readonly DeployResource[]): DeployResourc
         Number(right.status === 'in-progress') - Number(left.status === 'in-progress')
     )[0];
 
+/** A noun as it reads inside a sentence: "database server", but "CDN", "TLS certificate", "Redis" and "CloudFront distribution". */
+export const midSentence = (noun: string) =>
+  /^(?:[A-Z]{2,}|[A-Z][a-z]+[A-Z]|Redis\b)/.test(noun) ? noun : `${noun.charAt(0).toLowerCase()}${noun.slice(1)}`;
+
 /**
  * What to say about the step the deploy is on: its real count ("12 of 19 AWS resources"), and what it waits for with
  * AWS's usual time for it, or else what the step does. `late`: the slowest resource has taken half as long again as
@@ -423,7 +427,7 @@ export const stepNote = (
   const detail =
     wait === undefined
       ? STEP_DETAILS[id]
-      : `AWS usually needs ${aboutMinutes(wait.expectedSeconds!)} for the ${waitNoun(wait.type).toLowerCase()}.`;
+      : `AWS usually needs ${aboutMinutes(wait.expectedSeconds!)} for the ${midSentence(waitNoun(wait.type))}.`;
   return {
     ...(count === undefined ? {} : { count }),
     ...(isLate || detail === undefined ? {} : { detail }),
