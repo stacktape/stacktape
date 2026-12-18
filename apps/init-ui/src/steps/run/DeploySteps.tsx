@@ -19,6 +19,7 @@ import {
   aboutMinutes,
   awsReason,
   deploySteps,
+  isResourceCancelled,
   type PartRow,
   type RowStatus,
   type StepView,
@@ -415,7 +416,15 @@ function StackOwnItem({ resources, live, now }: { resources: readonly DeployReso
   const failedOne = resources.find((resource) => resource.status === 'failed');
   const running = resources.some((resource) => resource.status === 'in-progress');
   const status: RowStatus =
-    failedOne !== undefined ? 'failed' : done === resources.length ? 'done' : running && live ? 'running' : 'waiting';
+    failedOne !== undefined
+      ? 'failed'
+      : done === resources.length
+        ? 'done'
+        : running && live
+          ? 'running'
+          : resources.some(isResourceCancelled)
+            ? 'stopped'
+            : 'waiting';
   const starts = resources.flatMap((resource) => epoch(resource.startedAt) ?? []);
   const ends = resources.flatMap((resource) => epoch(resource.endedAt) ?? []);
   const startedAt = starts.length === 0 ? undefined : Math.min(...starts);

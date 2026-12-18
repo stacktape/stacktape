@@ -98,12 +98,15 @@ describe('the activities of a deploy', () => {
 
   it('keeps the reason AWS gave for each resource that failed', () => {
     const failed = modelOf('failure').resources.filter((resource) => resource.status === 'failed');
-    expect(failed.map((resource) => [resource.id, resource.owner])).toEqual([
-      ['MissingFunctionPermission', undefined],
-      ['ApiFunction', 'api']
-    ]);
+    expect(failed.map((resource) => [resource.id, resource.owner])).toEqual([['MissingFunctionPermission', undefined]]);
     expect(failed[0]?.reason).toContain('Function not found');
-    expect(failed[1]?.reason).toBe('Resource update cancelled');
+  });
+
+  it('keeps a resource AWS cancelled apart from the one that failed, and writes no error for it', () => {
+    const model = modelOf('failure');
+    const cancelled = model.resources.filter((resource) => resource.status === 'cancelled');
+    expect(cancelled.map((resource) => [resource.id, resource.startedAt])).toEqual([['ApiFunction', undefined]]);
+    expect(model.log.some((entry) => entry.level === 'error' && entry.text.includes('ApiFunction'))).toBe(false);
   });
 });
 

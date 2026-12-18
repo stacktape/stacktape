@@ -18,8 +18,11 @@ export type DeployResource = {
   /** The CloudFormation type, e.g. `AWS::RDS::DBInstance`. */
   type?: string;
   action: 'CREATE' | 'UPDATE' | 'DELETE';
-  /** `planned`: the stack operation will touch it and has not started on it yet. */
-  status: 'planned' | 'in-progress' | 'complete' | 'failed' | 'skipped';
+  /**
+   * `planned`: the stack operation will touch it and has not started on it yet. `cancelled`: AWS stopped or never
+   * started it because another resource failed; it did not fail itself.
+   */
+  status: 'planned' | 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped';
   /** The configuration resource it belongs to; absent for the stack's own resources. */
   owner?: string;
   /** How long such a resource usually takes, as the CLI estimates it. */
@@ -104,7 +107,11 @@ export const foldDeployResource = (resources: Map<string, DeployResource>, recor
   if (
     id === undefined ||
     action === undefined ||
-    (status !== 'in-progress' && status !== 'complete' && status !== 'failed' && status !== 'skipped')
+    (status !== 'in-progress' &&
+      status !== 'complete' &&
+      status !== 'failed' &&
+      status !== 'cancelled' &&
+      status !== 'skipped')
   ) {
     return false;
   }
@@ -128,7 +135,10 @@ export const foldDeployResource = (resources: Map<string, DeployResource>, recor
     delete next.endedAt;
   } else {
     if (at !== undefined) next.endedAt = at;
-    if (next.startedAt === undefined && at !== undefined && status !== 'skipped') next.startedAt = at;
+    // What AWS skipped or cancelled before starting has no start.
+    if (next.startedAt === undefined && at !== undefined && status !== 'skipped' && status !== 'cancelled') {
+      next.startedAt = at;
+    }
   }
   if (reason !== undefined) next.reason = reason;
   if (

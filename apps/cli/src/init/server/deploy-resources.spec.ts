@@ -94,6 +94,29 @@ describe('the AWS resources of a deploy', () => {
     });
   });
 
+  test('a resource AWS cancelled is not a failure, and has no start unless AWS had started it', () => {
+    const [never, started] = fold([
+      stack([
+        { logicalId: 'Late', resourceType: 'AWS::SNS::Topic', action: 'CREATE' },
+        { logicalId: 'Running', resourceType: 'AWS::Lambda::Function', action: 'UPDATE' }
+      ]),
+      resource('2026-12-18T10:00:02.000Z', 'Running', 'in-progress', { action: 'UPDATE' }),
+      resource('2026-12-18T10:00:05.000Z', 'Late', 'cancelled'),
+      resource('2026-12-18T10:00:05.000Z', 'Running', 'cancelled', {
+        action: 'UPDATE',
+        reason: 'Resource update cancelled'
+      })
+    ]);
+    expect(never).toMatchObject({ id: 'Late', status: 'cancelled', endedAt: '2026-12-18T10:00:05.000Z' });
+    expect(never?.startedAt).toBeUndefined();
+    expect(started).toMatchObject({
+      id: 'Running',
+      status: 'cancelled',
+      startedAt: '2026-12-18T10:00:02.000Z',
+      endedAt: '2026-12-18T10:00:05.000Z'
+    });
+  });
+
   test('the removal of a replaced copy leaves the resource as the update it is', () => {
     const [bucket] = fold([
       resource('2026-12-18T10:00:05.000Z', 'AppBucket', 'complete', { action: 'UPDATE' }),

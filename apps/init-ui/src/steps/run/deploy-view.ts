@@ -102,6 +102,9 @@ const RESOURCE_OVER: ReadonlySet<DeployResource['status']> = new Set(['complete'
 
 export const isResourceOver = (resource: DeployResource) => RESOURCE_OVER.has(resource.status);
 
+/** AWS stopped or never started it because another resource failed: nothing more happens to it, and it is not done. */
+export const isResourceCancelled = (resource: DeployResource) => resource.status === 'cancelled';
+
 /** The state of several activities together, as one row. */
 const statusOfActivities = (activities: readonly DeployActivity[], stopped: Context['stopped']): RowStatus => {
   if (activities.length === 0) return 'waiting';
@@ -203,6 +206,8 @@ const stackRow = (
   const fromActivities = own.length === 0 ? undefined : activityRow(name, own, model, context);
   const started = aws.some((resource) => resource.status !== 'planned');
   const awsOver = done === aws.length;
+  // AWS gave up on the rest of it after another resource failed, and works on none of it any more.
+  const gaveUp = aws.some(isResourceCancelled) && !aws.some((resource) => resource.status === 'in-progress');
   // What the step will do is known once the stack operation planned it, or once the step is over.
   const planKnown =
     model.stack !== undefined || phase.status === 'done' || phase.status === 'warning' || phase.status === 'failed';
@@ -220,7 +225,7 @@ const stackRow = (
           ? aws.length === 0 && fromActivities?.status === 'unchanged'
             ? 'unchanged'
             : 'done'
-          : context.stopped !== undefined
+          : context.stopped !== undefined || (gaveUp && fromActivities?.status !== 'running')
             ? 'stopped'
             : started || fromActivities?.status === 'running'
               ? 'running'
@@ -384,7 +389,9 @@ const STEP_DETAILS: Readonly<Record<string, string>> = {
  */
 export const longestWait = (resources: readonly DeployResource[]): DeployResource | undefined =>
   resources
-    .filter((resource) => !isResourceOver(resource) && (resource.expectedSeconds ?? 0) >= 60)
+    .filter(
+      (resource) => !isResourceOver(resource) && !isResourceCancelled(resource) && (resource.expectedSeconds ?? 0) >= 60
+    )
     .toSorted(
       (left, right) =>
         (right.expectedSeconds ?? 0) - (left.expectedSeconds ?? 0) ||

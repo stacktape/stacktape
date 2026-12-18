@@ -66,7 +66,7 @@ export type DeployResource = {
   id: string;
   type?: string;
   action: 'CREATE' | 'UPDATE' | 'DELETE';
-  status: 'planned' | 'in-progress' | 'complete' | 'failed' | 'skipped';
+  status: 'planned' | 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped';
   /** The resource of the configuration it belongs to; absent for the stack's own resources. */
   owner?: string;
   expectedSeconds?: number;

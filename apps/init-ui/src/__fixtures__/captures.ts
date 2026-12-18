@@ -52,7 +52,7 @@ export const foldedResources = (records: readonly DeployRecord[]): DeployResourc
       ...(typeof record.resourceType === 'string' ? { type: record.resourceType } : {}),
       ...(typeof record.owner === 'string' ? { owner: record.owner } : {}),
       status,
-      ...(known?.startedAt === undefined ? { startedAt: record.ts! } : {}),
+      ...(known?.startedAt === undefined && status !== 'cancelled' ? { startedAt: record.ts! } : {}),
       ...(status === 'in-progress' ? {} : { endedAt: record.ts! }),
       ...(typeof record.reason === 'string' ? { reason: record.reason } : {})
     });

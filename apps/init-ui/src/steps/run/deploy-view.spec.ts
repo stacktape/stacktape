@@ -116,11 +116,11 @@ describe('the steps of an update that only changes code', () => {
 });
 
 describe('the steps of an update that failed', () => {
-  it('fails the resource AWS failed, with its reason, and stops the one that never finished', () => {
+  it('fails only the resource AWS failed, and stops the ones AWS cancelled or never finished', () => {
     const deploy = step('failure', 'DEPLOY');
     expect(deploy.phase.status).toBe('failed');
     expect(deploy.parts.map((row) => [row.name, row.status, row.failure])).toEqual([
-      ['api', 'failed', 'Resource update cancelled'],
+      ['api', 'stopped', undefined],
       ['worker', 'stopped', undefined]
     ]);
     expect(deploy.stackOwn.map((resource) => [resource.id, resource.status])).toEqual([
