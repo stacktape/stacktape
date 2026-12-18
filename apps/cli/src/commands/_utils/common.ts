@@ -8,7 +8,7 @@ import { type ResourceImpact, type TemplateDiff, diffTemplate } from '@aws-cdk/c
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { templateManager } from '@domain-services/template-manager';
 import { join } from 'node:path';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -247,9 +247,9 @@ const isPromptBeforeOperationNeeded = ({
 export const injectEnvironmentToHostedHtmlFiles = async () => {
   const hostingBucketsWithInject = configManager.hostingBuckets.filter((bucket) => bucket.injectEnvironment);
   if (hostingBucketsWithInject.length > 0) {
-    await operationReporter.startEvent({
-      eventType: 'INJECT_ENVIRONMENT',
-      description: 'Injecting environment to HTML files'
+    const injectEnvironmentActivity = operationProgress.start({
+      kind: 'INJECT_ENVIRONMENT',
+      title: 'Injecting environment to HTML files'
     });
     configManager.invalidatePotentiallyChangedDirectiveResults();
     const allEnvironmentInjectJobs = await Promise.all(
@@ -268,10 +268,7 @@ export const injectEnvironmentToHostedHtmlFiles = async () => {
       })
     );
     await Promise.all(allEnvironmentInjectJobs.flat());
-    await operationReporter.finishEvent({
-      eventType: 'INJECT_ENVIRONMENT',
-      finalMessage: 'Environment injected into HTML files'
-    });
+    injectEnvironmentActivity.succeed({ message: 'Environment injected into HTML files' });
   }
 };
 

@@ -7,7 +7,7 @@ import {
   archiveItem,
   createPackagingError,
   invokeNodeHandlerInLambdaImage,
-  progressLogger,
+  activity,
   run,
   runDocker,
   write
@@ -210,8 +210,8 @@ try {
       serverFunctionName: 'synthetic-astro-server',
       distFolderPath,
       cwd: root,
-      progressLogger,
-      createProgressLogger: () => progressLogger,
+      activity,
+      createProgressLogger: () => activity,
       buildConfig: {
         buildCommand: 'astro build',
         // The CLI's astro-web settings.
@@ -302,8 +302,8 @@ try {
     serverFunctionName: 'synthetic-svelte-server',
     distFolderPath: join(buildRoot, 'svelte'),
     cwd: root,
-    progressLogger,
-    createProgressLogger: () => progressLogger,
+    activity,
+    createProgressLogger: () => activity,
     buildConfig: {
       buildCommand: 'vite build',
       workingDir: svelteRoot,

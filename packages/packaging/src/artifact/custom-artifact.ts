@@ -1,9 +1,5 @@
 import { packagingMessages } from '../runtime-contracts';
-import type {
-  ArchiveItem,
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger
-} from '../runtime-contracts';
+import type { ArchiveItem, CreatePackagingError, PackagingActivity } from '../runtime-contracts';
 import type { PackagingOutput } from '../runtime-contracts';
 import { basename, isAbsolute, join } from 'node:path';
 import { getFileExtension, isDirAccessible, isFileAccessible } from '../fs/files';
@@ -31,7 +27,7 @@ export const buildUsingCustomArtifact = async ({
   name,
   cwd,
   distFolderPath,
-  progressLogger,
+  activity,
   existingDigests,
   handler,
   additionalDigestInput = '',
@@ -39,7 +35,7 @@ export const buildUsingCustomArtifact = async ({
   createPackagingError
 }: {
   name: string;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   cwd: string;
   distFolderPath: string;
   existingDigests: string[];
@@ -60,9 +56,9 @@ export const buildUsingCustomArtifact = async ({
   }
   const isZipped = isFile && getFileExtension(absolutePackagePath).toLowerCase() === 'zip';
 
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   /*
    * Stacktape zips a directory or a non-ZIP file itself, so the archive's entries, normalized modes and format are part
@@ -105,10 +101,7 @@ export const buildUsingCustomArtifact = async ({
     ...(archiveLayoutDigest ? [archiveLayoutDigest] : [])
   );
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -118,7 +111,7 @@ export const buildUsingCustomArtifact = async ({
       size: null
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
   let sizeBytes: number;
   try {
@@ -144,29 +137,23 @@ export const buildUsingCustomArtifact = async ({
 
   let artifactPath: string;
   if (!isZipped) {
-    await progressLogger.startEvent({
-      eventType: 'ZIP_PACKAGE',
-      description: 'Zipping package'
-    });
+    const zipPackageStep = activity.child({ kind: 'ZIP_PACKAGE', title: 'Zipping package' });
     artifactPath = await archiveItem({
       absoluteSourcePath: absolutePackagePath,
       absoluteDestDirPath: distFolderPath,
       format: 'zip',
       parallelZip: true
     });
-    await progressLogger.finishEvent({ eventType: 'ZIP_PACKAGE' });
+    zipPackageStep.succeed();
   } else {
     artifactPath = join(distFolderPath, basename(absolutePackagePath));
     await copy(absolutePackagePath, artifactPath);
   }
 
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_SIZE',
-    description: 'Calculating size'
-  });
+  const calculateSizeStep = activity.child({ kind: 'CALCULATE_SIZE', title: 'Calculating size' });
   const zippedSizeBytes = await getFileSizeBytes(artifactPath);
   const zippedSize = Number((zippedSizeBytes / 1024 / 1024).toFixed(2));
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_SIZE' });
+  calculateSizeStep.succeed();
 
   const sourceFiles =
     isZipped || !isDir

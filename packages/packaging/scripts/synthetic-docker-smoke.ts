@@ -48,7 +48,7 @@ import {
   createRailpackPrepare,
   findRailpackBinary,
   invokeInLambdaImage,
-  progressLogger,
+  activity,
   RAILPACK_FRONTEND_IMAGE,
   run,
   runDocker,
@@ -219,7 +219,7 @@ const assertStopsPromptly = async ({ imageTag, ready }: { imageTag: string; read
 const common = {
   existingDigests: [],
   invocationId: 'synthetic-smoke',
-  progressLogger,
+  activity,
   createPackagingError,
   runDocker,
   archiveItem,
@@ -412,7 +412,7 @@ const railpackScenarios = async (runRailpackPrepare: RunRailpackPrepare) => {
   const previousProjects = new Set(await readdir(projectsRoot));
   const railpack = {
     cwd: projectsRoot,
-    progressLogger,
+    activity,
     existingDigests: [] as string[],
     railpackFrontendImage: RAILPACK_FRONTEND_IMAGE,
     buildDockerImage,

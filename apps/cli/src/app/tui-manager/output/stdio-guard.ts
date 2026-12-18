@@ -1,4 +1,5 @@
 import { stripAnsi } from '../format/text';
+import type { JsonlEvent } from './jsonl-types';
 
 type ConsoleLogLevel = 'info' | 'warn' | 'error';
 
@@ -10,11 +11,22 @@ type ConsoleInterceptorHandlers = {
 
 type JsonlViolationHandler = (props: { level: 'warn' | 'error'; source: string; message: string }) => void;
 
+const JSONL_RECORD_TYPES = new Set<unknown>([
+  'event',
+  'log',
+  'output',
+  'result',
+  'plan',
+  'phase',
+  'stack',
+  'resource'
+] satisfies JsonlEvent['type'][]);
+
 const isValidJsonlRecordLine = (line: string) => {
   try {
     const parsed = JSON.parse(line) as { type?: unknown };
     if (!parsed || typeof parsed !== 'object') return false;
-    return parsed.type === 'event' || parsed.type === 'log' || parsed.type === 'output' || parsed.type === 'result';
+    return JSONL_RECORD_TYPES.has(parsed.type);
   } catch {
     return false;
   }

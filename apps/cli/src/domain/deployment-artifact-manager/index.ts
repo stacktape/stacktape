@@ -22,11 +22,16 @@ import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-m
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { StackActionType } from '@domain-services/cloudformation-stack-manager/types';
 import type { DeploymentBucketObjectType } from '@domain-services/deployment-artifact-manager/types';
-import type { LoggableEventType } from '@application-services/operation-manager';
+import type { Activity } from '@application-services/operation-manager';
 import type { HelperLambdaPackaging } from '@domain-services/packaging-manager/types';
 import type { ImageIdentifier } from '@aws-sdk/client-ecr';
 import type { _Object, ObjectIdentifier } from '@aws-sdk/client-s3';
-import { operationReporter } from '@application-services/operation-manager';
+import {
+  createDetachedActivity,
+  operationProgress,
+  runDeclared,
+  subjectOfNameChain
+} from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import {
@@ -237,14 +242,14 @@ class DeploymentArtifactManager {
     accountId,
     packagingSource,
     stackActionType,
-    parentEventType
+    parent
   }: {
     globallyUniqueStackHash: string;
     accountId: string;
     packagingSource: ArtifactPackagingSource;
     stackActionType?: StackActionType;
-    /** Optional parent event for grouping (e.g., LOAD_METADATA_FROM_AWS) */
-    parentEventType?: LoggableEventType;
+    /** The activity this one belongs to, such as loading the stack's metadata. */
+    parent?: Activity;
   }) => {
     this.setPackagingSource(packagingSource);
     this.deploymentBucketName = awsResourceNames.deploymentBucket(globallyUniqueStackHash);
@@ -252,22 +257,20 @@ class DeploymentArtifactManager {
     this.repositoryUrl = getEcrRepositoryUrl(accountId, globalStateManager.region, this.repositoryName);
     // Skip artifact lookup for create (nothing to look up) and dev (running locally)
     if (stackActionType && stackActionType !== 'create' && stackActionType !== 'dev') {
-      await operationReporter.startEvent({
-        eventType: 'FETCH_PREVIOUS_ARTIFACTS',
-        description: 'Fetching previous deployment artifacts',
-        parentEventType,
-        instanceId: parentEventType ? 'previous-artifacts' : undefined
-      });
-      await Promise.all([
-        this.loadPreviousBucketObjects(this.deploymentBucketName, stackActionType),
-        this.loadPreviousImages(this.repositoryName, stackActionType)
-      ]);
+      await operationProgress.run(
+        {
+          kind: 'FETCH_PREVIOUS_ARTIFACTS',
+          title: 'Fetching previous deployment artifacts',
+          ...(parent && { instance: 'previous-artifacts' })
+        },
+        () =>
+          Promise.all([
+            this.loadPreviousBucketObjects(this.deploymentBucketName, stackActionType),
+            this.loadPreviousImages(this.repositoryName, stackActionType)
+          ]),
+        parent
+      );
       stackManager.setLatestRecordedRelease(this.latestRecordedRelease);
-      await operationReporter.finishEvent({
-        eventType: 'FETCH_PREVIOUS_ARTIFACTS',
-        parentEventType,
-        instanceId: parentEventType ? 'previous-artifacts' : undefined
-      });
     }
   };
 
@@ -294,9 +297,9 @@ class DeploymentArtifactManager {
    * the bucket. The calls are idempotent, so a deploy that failed before creating the stack can run again.
    */
   createArtifactStore = async () => {
-    const eventStarted = operationReporter.startEvent({
-      eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS',
-      description: 'Creating the deployment bucket and image repository'
+    const createResourcesForArtifactsActivity = operationProgress.start({
+      kind: 'CREATE_RESOURCES_FOR_ARTIFACTS',
+      title: 'Creating the deployment bucket and image repository'
     });
     const region = globalStateManager.region;
     const tags = stackManager.getTags();
@@ -316,9 +319,13 @@ class DeploymentArtifactManager {
         tags
       })
     ]);
-    await eventStarted;
-    await this.#artifactStoreCreation;
-    await operationReporter.finishEvent({ eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS' });
+    try {
+      await this.#artifactStoreCreation;
+    } catch (error) {
+      createResourcesForArtifactsActivity.fail(error);
+      throw error;
+    }
+    createResourcesForArtifactsActivity.succeed();
   };
 
   /** Deletes the deployment bucket and image repository with their contents. Missing ones count as deleted. */
@@ -863,36 +870,27 @@ class DeploymentArtifactManager {
     uploadConfiguration,
     bucketName,
     deleteRemoved,
-    shortName
+    activity
   }: {
     uploadConfiguration: DirectoryUpload;
     bucketName: string;
     deleteRemoved?: boolean;
-    shortName: string;
-  }) => {
-    const childLogger = operationReporter.createChildLogger({
-      instanceId: shortName || bucketName,
-      label: shortName || bucketName,
-      parentEventType: 'SYNC_BUCKET'
+    /** The bucket's upload, declared by `syncBuckets`. */
+    activity: Activity;
+  }) =>
+    runDeclared(activity, async (upload) => {
+      await awsSdkManager.s3.syncDirectory({
+        uploadConfiguration,
+        bucketName,
+        deleteRemoved,
+        onProgress: ({ progressPercent }) =>
+          upload.update({
+            note: `${progressPercent}%`,
+            progress: { done: Number(progressPercent), total: 100, unit: 'percent' }
+          })
+      });
+      upload.succeed({ message: 'Content uploaded' });
     });
-    await childLogger.startEvent({ eventType: 'UPLOAD_BUCKET_CONTENT', description: 'Uploading content' });
-    const syncStats = await awsSdkManager.s3.syncDirectory({
-      uploadConfiguration,
-      bucketName,
-      deleteRemoved,
-      onProgress: ({ progressPercent }) => {
-        return childLogger.updateEvent({
-          eventType: 'UPLOAD_BUCKET_CONTENT',
-          additionalMessage: `${progressPercent}%`
-        });
-      }
-    });
-    await childLogger.finishEvent({
-      eventType: 'UPLOAD_BUCKET_CONTENT',
-      finalMessage: 'Content uploaded',
-      data: syncStats
-    });
-  };
 
   // this is ran when the stack is rolled back
   deleteArtifactsRollbackedDeploy = async () => {
@@ -900,9 +898,9 @@ class DeploymentArtifactManager {
     // 1. all objects/images/templates which were uploaded during this attempt
     // 2. all previous objects/images which are in the same version as the stack version for current (failed) attempt
     //    - there could have been multiple failed updates which created new artifacts with same version (but different digest)
-    await operationReporter.startEvent({
-      eventType: 'DELETE_OBSOLETE_ARTIFACTS',
-      description: 'Deleting obsolete artifacts'
+    const deleteObsoleteArtifactsActivity = operationProgress.start({
+      kind: 'DELETE_OBSOLETE_ARTIFACTS',
+      title: 'Deleting obsolete artifacts'
     });
     await Promise.all([
       this.deleteImagesFromEcrRepo(
@@ -917,11 +915,7 @@ class DeploymentArtifactManager {
         ...this.previousObjects.filter(({ version }) => version === stackManager.nextVersion).map(({ s3Key }) => s3Key)
       ])
     ]);
-    await operationReporter.finishEvent({
-      eventType: 'DELETE_OBSOLETE_ARTIFACTS',
-      finalMessage: 'Obsolete artifacts deleted',
-      data: {}
-    });
+    deleteObsoleteArtifactsActivity.succeed({ message: 'Obsolete artifacts deleted' });
   };
 
   /**
@@ -930,9 +924,9 @@ class DeploymentArtifactManager {
    * uploaded the same key or tag again, for example with `--no-cache`, so its uploads are in use too.
    */
   deleteArtifactsFixedDeploy = async ({ deployedTemplate }: { deployedTemplate: CloudFormationTemplate }) => {
-    await operationReporter.startEvent({
-      eventType: 'DELETE_OBSOLETE_ARTIFACTS',
-      description: 'Deleting obsolete artifacts'
+    const deleteObsoleteArtifactsActivity = operationProgress.start({
+      kind: 'DELETE_OBSOLETE_ARTIFACTS',
+      title: 'Deleting obsolete artifacts'
     });
     const inUse = this.#artifactsInUse(deployedTemplate);
     const obsoleteImages = await this.#withoutImagesInUse(
@@ -954,11 +948,7 @@ class DeploymentArtifactManager {
           .map(({ s3Key }) => s3Key)
       )
     ]);
-    await operationReporter.finishEvent({
-      eventType: 'DELETE_OBSOLETE_ARTIFACTS',
-      finalMessage: 'Obsolete artifacts deleted',
-      data: {}
-    });
+    deleteObsoleteArtifactsActivity.succeed({ message: 'Obsolete artifacts deleted' });
   };
 
   /**
@@ -1090,9 +1080,9 @@ class DeploymentArtifactManager {
       );
     }
     if (obsoleteImages.length || obsoleteObjects.length || obsoleteSourceMapKeys.length) {
-      await operationReporter.startEvent({
-        eventType: 'DELETE_OBSOLETE_ARTIFACTS',
-        description: 'Deleting obsolete artifacts'
+      const deleteObsoleteArtifactsActivity = operationProgress.start({
+        kind: 'DELETE_OBSOLETE_ARTIFACTS',
+        title: 'Deleting obsolete artifacts'
       });
       await Promise.all([
         this.deleteImagesFromEcrRepo(
@@ -1103,11 +1093,7 @@ class DeploymentArtifactManager {
         this.deleteObjectsFromDeploymentBucket([...obsoleteObjects.map((obj) => obj.s3Key), ...obsoleteSourceMapKeys])
       ]);
       obsoleteSourceMapKeys.forEach((key) => this.#storedSourceMapKeys.delete(key));
-      await operationReporter.finishEvent({
-        eventType: 'DELETE_OBSOLETE_ARTIFACTS',
-        finalMessage: 'Obsolete artifacts deleted',
-        data: { obsoleteImages, obsoleteObjects, obsoleteSourceMapKeys }
-      });
+      deleteObsoleteArtifactsActivity.succeed({ message: 'Obsolete artifacts deleted' });
     }
   };
 
@@ -1207,13 +1193,76 @@ class DeploymentArtifactManager {
   };
 
   /** A fast deployment uploads its templates only after it succeeded, in `recordFastRelease`. */
-  uploadAllArtifacts = async ({
-    includeTemplates,
-    onSharedLayerUploaded
+  /**
+   * Declares the upload of every artifact the configuration packages: a function's package, keyed by its artifact
+   * name, and an image, keyed by its job. Stacktape's own functions are left out, to keep the output about the user's
+   * code. An upload that turns out unnecessary (the artifact is already stored, or copied) ends as skipped, unchanged.
+   */
+  declareUploads = (parent: Activity): Map<string, Activity> => {
+    const helperLambdaNames = new Set(configManager.helperLambdas.map((lambda) => lambda.artifactName));
+    const uploads = new Map<string, Activity>();
+    for (const lambda of [...configManager.allLambdasToUpload, ...configManager.uptimeProberUploadArtifacts]) {
+      if (helperLambdaNames.has(lambda.artifactName)) continue;
+      const subject = subjectOfNameChain('nameChain' in lambda ? lambda.nameChain : undefined);
+      uploads.set(
+        lambda.artifactName,
+        parent.declare({
+          kind: 'UPLOAD_PACKAGE',
+          title: 'Uploading artifact',
+          instance: lambda.artifactName,
+          label: lambda.artifactName.replace(/-default$/, ''),
+          ...(subject && { subject })
+        })
+      );
+    }
+    for (const container of [
+      ...configManager.allContainersRequiringPackaging,
+      ...configManager.agentCoreRuntimesRequiringPackaging
+    ]) {
+      uploads.set(
+        container.jobName,
+        parent.declare({
+          kind: 'UPLOAD_IMAGE',
+          title: 'Uploading image',
+          instance: container.jobName,
+          label: container.jobName.replace(/-default$/, ''),
+          subject: { resource: 'workloadName' in container ? container.workloadName : container.name }
+        })
+      );
+    }
+    return uploads;
+  };
+
+  /**
+   * Uploads every artifact. `activity` and `uploads` are the upload activity and its uploads when a deploy declared them
+   * ahead (`declareUploads`); otherwise they are declared here, before any upload starts.
+   */
+  uploadAllArtifacts = ({
+    activity = operationProgress.declare({
+      kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
+      title: 'Uploading deployment artifacts'
+    }),
+    uploads = this.declareUploads(activity),
+    ...options
   }: {
     includeTemplates: boolean;
-    onSharedLayerUploaded?: (layerNumber: number) => void;
-  }) => {
+    /** Gets the upload activity too, which work started by an uploaded layer belongs to. */
+    onSharedLayerUploaded?: (layerNumber: number, uploads: Activity) => void;
+    activity?: Activity;
+    uploads?: Map<string, Activity>;
+  }) => runDeclared(activity, (begun) => this.#uploadAllArtifacts(begun, uploads, options));
+
+  #uploadAllArtifacts = async (
+    uploadDeploymentArtifactsActivity: Activity,
+    uploads: Map<string, Activity>,
+    {
+      includeTemplates,
+      onSharedLayerUploaded
+    }: {
+      includeTemplates: boolean;
+      onSharedLayerUploaded?: (layerNumber: number, uploads: Activity) => void;
+    }
+  ) => {
     const jobs: (() => Promise<any>)[] = [];
 
     if (configManager.allContainerWorkloads.some(needsCloudMapDrain)) {
@@ -1239,8 +1288,10 @@ class DeploymentArtifactManager {
       const sourceMapsPath =
         !copyFromS3Key && this.packagingSource.getPackagingOutputForJob(artifactName)?.sourceMapsPath;
       if (sourceMapsPath) jobs.push(() => this.#uploadSourceMaps({ artifactS3Key: s3Key, sourceMapsPath }));
+      // A copy is not reported: its declared upload ends as skipped. Stacktape's own functions have none.
+      const upload = copyFromS3Key ? undefined : uploads.get(artifactName);
       jobs.push(async () => {
-        if (!copyFromS3Key) return this.uploadLambda({ artifactName, artifactPath, s3Key });
+        if (!copyFromS3Key) return this.uploadLambda({ artifactName, artifactPath, s3Key, activity: upload });
         await awsSdkManager.s3.copyObject({
           bucketName: this.deploymentBucketName,
           sourceKey: copyFromS3Key,
@@ -1257,7 +1308,9 @@ class DeploymentArtifactManager {
     }
     imagesToUpload.forEach(({ jobName, tag, imageTagWithUrl, copyFromTag }) => {
       jobs.push(async () => {
-        if (!copyFromTag) return this.uploadImage({ tag, jobName, imageTagWithUrl });
+        if (!copyFromTag) {
+          return this.uploadImage({ tag, jobName, imageTagWithUrl, activity: uploads.get(jobName) });
+        }
         await awsSdkManager.ecr.tagImage({
           repositoryName: this.repositoryName,
           sourceTag: copyFromTag,
@@ -1270,17 +1323,22 @@ class DeploymentArtifactManager {
     // Publish shared Lambda layer if one was built
     if (this.packagingSource.getPendingSharedLayer()) {
       // Make layer objects available first, so version publication can overlap the remaining uploads.
+      const upload = uploadDeploymentArtifactsActivity.declare({
+        kind: 'UPLOAD_SHARED_LAYER',
+        title: 'Uploading shared layers',
+        instance: 'shared-layer',
+        label: 'shared layer'
+      });
       jobs.unshift(() =>
-        this.uploadSharedLayer({ onLayerUploaded: onSharedLayerUploaded, throughCloudFormation: includeTemplates })
+        this.uploadSharedLayer({
+          onLayerUploaded: (layerNumber) => onSharedLayerUploaded?.(layerNumber, uploadDeploymentArtifactsActivity),
+          throughCloudFormation: includeTemplates,
+          activity: upload
+        })
       );
     }
 
     if (jobs.length) {
-      await operationReporter.startEvent({
-        eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-        description: 'Uploading deployment artifacts'
-      });
-
       // A bucket created moments ago can still answer "NoSuchBucket" for up to a minute. An existing stack's bucket was
       // listed during initialization, and an upload that does not find it waits for it anyway.
       if (stackManager.stackActionType !== 'update') {
@@ -1288,25 +1346,43 @@ class DeploymentArtifactManager {
       }
 
       await processConcurrently(jobs, DEFAULT_MAXIMUM_PARALLEL_ARTIFACT_UPLOADS);
-      await operationReporter.finishEvent({
-        eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-        finalMessage: 'Deployment artifacts uploaded',
-        data: { images: this.successfullyUploadedImages, objects: this.successfullyCreatedObjects }
-      });
+    }
+    for (const upload of uploads.values()) if (!upload.ended) upload.skip({ outcome: { kind: 'unchanged' } });
+    if (jobs.length) {
+      uploadDeploymentArtifactsActivity.succeed({ message: 'Deployment artifacts uploaded' });
     } else {
-      await operationReporter.startEvent({
-        eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-        description: 'Uploading deployment artifacts'
-      });
-      await operationReporter.finishEvent({
-        eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-        finalMessage: 'Nothing to upload (all artifacts unchanged)'
-      });
+      uploadDeploymentArtifactsActivity.succeed({ message: 'Nothing to upload (all artifacts unchanged)' });
     }
   };
 
-  syncBuckets = async () => {
-    await operationReporter.startEvent({ eventType: 'SYNC_BUCKET', description: 'Syncing directories into buckets' });
+  /** Declares the content upload of every bucket the configuration syncs a directory into, keyed by the bucket. */
+  declareBucketSyncs = (parent: Activity): Map<string, Activity> =>
+    new Map(
+      configManager.allBucketsToSync.map(({ bucketName, stpConfigBucketName, nameChain }) => {
+        const name = stpConfigBucketName || bucketName;
+        // A web resource's bucket is a part of the web resource.
+        const subject = subjectOfNameChain(nameChain);
+        return [
+          name,
+          parent.declare({
+            kind: 'UPLOAD_BUCKET_CONTENT',
+            title: 'Uploading content',
+            instance: name,
+            label: name,
+            ...(subject && { subject })
+          })
+        ];
+      })
+    );
+
+  /** Syncs every bucket's directory. `activity` and `uploads` are given when a deploy declared them ahead. */
+  syncBuckets = ({
+    activity = operationProgress.declare({ kind: 'SYNC_BUCKET', title: 'Syncing directories into buckets' }),
+    uploads = this.declareBucketSyncs(activity)
+  }: { activity?: Activity; uploads?: Map<string, Activity> } = {}) =>
+    runDeclared(activity, (begun) => this.#syncBuckets(begun, uploads));
+
+  #syncBuckets = async (syncBucketActivity: Activity, uploads: Map<string, Activity>) => {
     const jobs: (() => Promise<any>)[] = [];
     configManager.allBucketsToSync.forEach(
       ({ bucketName, uploadConfiguration, stpConfigBucketName, deleteRemoved }) => {
@@ -1320,24 +1396,23 @@ class DeploymentArtifactManager {
             },
             bucketName,
             deleteRemoved,
-            shortName: stpConfigBucketName
+            activity: uploads.get(stpConfigBucketName || bucketName) ?? createDetachedActivity()
           })
         );
       }
     );
     await processConcurrently(jobs, DEFAULT_MAXIMUM_PARALLEL_BUCKET_SYNCS);
     const syncedCount = configManager.allBucketsToSync.length;
-    await operationReporter.finishEvent({
-      eventType: 'SYNC_BUCKET',
-      finalMessage: `${syncedCount} director${syncedCount === 1 ? 'y' : 'ies'} synced into bucket${syncedCount === 1 ? '' : 's'}`,
-      data: { syncedDirs: configManager.allBucketsToSync }
+    syncBucketActivity.succeed({
+      message: `${syncedCount} director${syncedCount === 1 ? 'y' : 'ies'} synced into bucket${syncedCount === 1 ? '' : 's'}`,
+      outcome: { kind: 'count', unit: 'directories', value: syncedCount }
     });
   };
 
   deleteAllArtifacts = async () => {
-    await operationReporter.startEvent({
-      eventType: 'DELETE_ARTIFACTS',
-      description: 'Deleting all deployment artifacts'
+    const deleteArtifactsActivity = operationProgress.start({
+      kind: 'DELETE_ARTIFACTS',
+      title: 'Deleting all deployment artifacts'
     });
     const nonEmptyBuckets = Object.entries(await this.getBucketsContent()).filter(
       ([_bucketName, objects]) => objects.length
@@ -1352,16 +1427,13 @@ class DeploymentArtifactManager {
       });
     }
 
-    const [deletedImages, deletedObjects] = await Promise.all([
+    await Promise.all([
       this.deleteAllImages(),
       this.deleteAllObjects({ keepStackLock: true }),
       ...emptyBucketsPromises
       // this.emptyAllAutoSyncedUserBuckets()
     ]);
-    await operationReporter.finishEvent({
-      eventType: 'DELETE_ARTIFACTS',
-      data: { deletedImages, deletedObjects }
-    });
+    deleteArtifactsActivity.succeed();
   };
 
   /**
@@ -1577,32 +1649,24 @@ class DeploymentArtifactManager {
     artifactName,
     artifactPath,
     s3Key,
-    metadata
+    metadata,
+    activity
   }: {
     artifactName: string;
     s3Key: string;
     artifactPath: string;
     metadata?: { [key: string]: string };
+    /** The upload's activity, declared beforehand; none for an upload that is not reported. */
+    activity?: Activity;
   }) => {
-    const isHelperLambda = configManager.helperLambdas.map((l) => l.artifactName).includes(artifactName);
-    const uploadLogger = operationReporter.createChildLogger({
-      parentEventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      instanceId: isHelperLambda ? `${artifactName} (stacktape internal)` : artifactName,
-      label: artifactName.replace(/-default$/, '')
-    });
-    // we do not log these events for service lambdas to avoid bloating output
-    if (!isHelperLambda) {
-      await uploadLogger.startEvent({ eventType: 'UPLOAD_PACKAGE', description: 'Uploading artifact' });
-    }
-    await this.uploadToDeploymentBucket({
-      artifactName,
-      artifactPath,
-      contentType: 'application/zip',
-      s3Key,
-      metadata
-    });
-    if (!isHelperLambda) {
-      await uploadLogger.finishEvent({ eventType: 'UPLOAD_PACKAGE', finalMessage: 'Artifact uploaded' });
+    const upload = () =>
+      this.uploadToDeploymentBucket({ artifactName, artifactPath, contentType: 'application/zip', s3Key, metadata });
+    if (!activity) await upload();
+    else {
+      await runDeclared(activity, async (uploadActivity) => {
+        await upload();
+        uploadActivity.succeed({ message: 'Artifact uploaded' });
+      });
     }
     return { artifactS3Key: s3Key };
   };
@@ -1610,48 +1674,51 @@ class DeploymentArtifactManager {
   uploadImage = async ({
     tag,
     jobName,
-    imageTagWithUrl
+    imageTagWithUrl,
+    activity = createDetachedActivity()
   }: {
     tag: string;
     jobName: string;
     imageTagWithUrl: string;
-  }) => {
-    const uploadLogger = operationReporter.createChildLogger({
-      parentEventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      instanceId: jobName,
-      label: jobName.replace(/-default$/, '')
+    /** The upload's activity, declared beforehand; none for an upload that is not reported. */
+    activity?: Activity | undefined;
+  }) =>
+    runDeclared(activity, async (upload) => {
+      // The image this deployment built, by its ID: the local tag (the job name) may meanwhile name another build's image.
+      const imageId = this.packagingSource.getPackagingOutputForJob(jobName)?.imageId;
+      if (!imageId) {
+        throw new ExpectedError(
+          'PACKAGING',
+          `The build of container image ${jobName} did not report the image it built.`
+        );
+      }
+      await tagDockerImage(imageId, imageTagWithUrl);
+      await pushDockerImage(imageTagWithUrl);
+      this.successfullyUploadedImages.push({ tag, name: jobName });
+      upload.succeed({ message: 'Container image uploaded' });
+      return { jobName, imageTagWithUrl };
     });
-    await uploadLogger.startEvent({ eventType: 'UPLOAD_IMAGE', description: 'Uploading image' });
-    // The image this deployment built, by its ID: the local tag (the job name) may meanwhile name another build's image.
-    const imageId = this.packagingSource.getPackagingOutputForJob(jobName)?.imageId;
-    if (!imageId) {
-      throw new ExpectedError(
-        'PACKAGING',
-        `The build of container image ${jobName} did not report the image it built.`
-      );
-    }
-    await tagDockerImage(imageId, imageTagWithUrl);
-    await pushDockerImage(imageTagWithUrl);
-    this.successfullyUploadedImages.push({ tag, name: jobName });
-    await uploadLogger.finishEvent({ eventType: 'UPLOAD_IMAGE', finalMessage: 'Container image uploaded' });
-    return { jobName, imageTagWithUrl };
-  };
 
   uploadSharedLayer = async ({
     onLayerUploaded,
-    throughCloudFormation = false
+    throughCloudFormation = false,
+    activity
   }: {
     onLayerUploaded?: (layerNumber: number) => void;
     throughCloudFormation?: boolean;
-  } = {}) => {
+    /** The upload's activity, declared beforehand. It ends as skipped when every layer is stored already. */
+    activity: Activity;
+  }) => {
     // Skip if no pending layers
     const pendingLayer = this.packagingSource.getPendingSharedLayer();
     if (!pendingLayer) {
+      activity.skip();
       return;
     }
 
     const layerArtifacts = this.packagingSource.getLayerArtifacts();
     if (layerArtifacts.length === 0) {
+      activity.skip();
       return;
     }
     // A fast deployment keeps the old chunks available itself; its release only needs the object its template names.
@@ -1687,18 +1754,14 @@ class DeploymentArtifactManager {
 
     // If all layers are cached, skip upload entirely
     if (layersToUpload.length === 0) {
+      activity.skip({ outcome: { kind: 'unchanged' } });
       await writeReleaseLayers();
       return;
     }
 
-    const uploadLogger = operationReporter.createChildLogger({
-      parentEventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      instanceId: 'shared-layer',
-      label: 'shared layer'
-    });
-    await uploadLogger.startEvent({
-      eventType: 'UPLOAD_SHARED_LAYER',
-      description: `Uploading ${layersToUpload.length} shared layer${layersToUpload.length === 1 ? '' : 's'}${cachedLayers.length > 0 ? ` (${cachedLayers.length} cached)` : ''}`
+    activity.begin();
+    activity.update({
+      title: `Uploading ${layersToUpload.length} shared layer${layersToUpload.length === 1 ? '' : 's'}${cachedLayers.length > 0 ? ` (${cachedLayers.length} cached)` : ''}`
     });
 
     try {
@@ -1729,15 +1792,11 @@ class DeploymentArtifactManager {
       if (failed?.status === 'rejected') throw failed.reason;
 
       await writeReleaseLayers();
-      await uploadLogger.finishEvent({
-        eventType: 'UPLOAD_SHARED_LAYER',
-        finalMessage: `${layersToUpload.length} layer(s) uploaded${cachedLayers.length > 0 ? `, ${cachedLayers.length} cached` : ''}`
+      activity.succeed({
+        message: `${layersToUpload.length} layer(s) uploaded${cachedLayers.length > 0 ? `, ${cachedLayers.length} cached` : ''}`
       });
     } catch (error) {
-      await uploadLogger.finishEvent({
-        eventType: 'UPLOAD_SHARED_LAYER',
-        finalMessage: `Layer upload failed: ${(error as Error).message}`
-      });
+      activity.fail(error, { message: `Layer upload failed: ${(error as Error).message}` });
       throw error;
     }
   };

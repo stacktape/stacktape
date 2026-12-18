@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { budgetManager } from './index';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { resetDomainServiceInitialization } from '@utils/decorators';
 
 const environment = { ...process.env };
@@ -11,7 +11,7 @@ const environment = { ...process.env };
 beforeEach(() => {
   process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = 'false';
   resetDomainServiceInitialization();
-  operationReporter.setSilentMode(true);
+  operationProgress.setSilentMode(true);
   awsSdkManager.init({ credentials: { accessKeyId: 'test', secretAccessKey: 'test' }, region: 'eu-west-1' });
   globalStateManager.localTargetAwsAccount = {
     awsAccountId: '123456789012'

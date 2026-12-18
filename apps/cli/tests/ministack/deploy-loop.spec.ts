@@ -481,7 +481,7 @@ describe('failed deployment artifacts', () => {
       const { awsSdkManager } = await import('../../src/utils/aws-sdk-manager');
       const { deploymentArtifactManager } = await import('../../src/domain/deployment-artifact-manager');
       const { stackManager } = await import('../../src/domain/cloudformation-stack-manager');
-      const { operationReporter } = await import('../../src/app/operation-manager');
+      const { operationProgress } = await import('../../src/app/operation-manager');
       const { performFullDeploy } = await import('../../src/commands/deploy');
       const { ExpectedError } = await import('../../src/utils/errors');
       const { getCfTemplateS3Key } = await import('../../src/domain/deployment-artifact-manager/artifact-names');
@@ -499,7 +499,7 @@ describe('failed deployment artifacts', () => {
           region: 'eu-west-1',
           endpoint: ministack.endpoint
         });
-        operationReporter.setSilentMode(true);
+        operationProgress.setSilentMode(true);
         stackManager.existingStackDetails = {
           StackName: 'artifact-failure',
           CreationTime: new Date(),

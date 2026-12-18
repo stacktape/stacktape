@@ -1,5 +1,5 @@
 import { pendingOperations } from '@application-services/command-lifecycle/pending-operations';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { calculatedStackOverviewManager } from './index';
 import { settleResourceResolvers } from './resolver-lifecycle';
 import { resolveAgentCoreResources } from './resource-resolvers/agentcore';
@@ -80,9 +80,9 @@ const synthesizeResources = async () => {
   // No phase pin: this runs at different points per command (after packaging
   // during deploy), and pinning it to INITIALIZE would file the event under a
   // phase that already closed in the operation journal.
-  await operationReporter.startEvent({
-    eventType: 'RESOLVE_CONFIG',
-    description: 'Preparing infrastructure template'
+  const resolveConfigActivity = operationProgress.start({
+    kind: 'RESOLVE_CONFIG',
+    title: 'Preparing infrastructure template'
   });
   await settleResourceResolvers([
     resolveStackOutputs,
@@ -153,8 +153,7 @@ const synthesizeResources = async () => {
     resolveDebugAgentRole,
     resolveDevContainerWorkloadRoles
   ]);
-  await operationReporter.finishEvent({
-    eventType: 'RESOLVE_CONFIG',
-    finalMessage: `Infrastructure template prepared (${calculatedStackOverviewManager.resourceCount} AWS resources)`
+  resolveConfigActivity.succeed({
+    message: `Infrastructure template prepared (${calculatedStackOverviewManager.resourceCount} AWS resources)`
   });
 };

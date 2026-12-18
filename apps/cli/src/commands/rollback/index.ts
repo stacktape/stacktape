@@ -1,3 +1,4 @@
+import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { codeSwapRollbackComplete } from '@domain-services/code-swap/runtime';
 import { codeSwapBeginMutation, codeSwapOperation } from '@domain-services/code-swap/lifecycle-hooks';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
@@ -63,7 +64,7 @@ type RollbackExecutionOperation = {
   >;
   progress: Pick<RollbackOperation['progress'], 'setPhase'>;
   stack: {
-    deployStackForRollback: (templateUrl: string) => Promise<unknown>;
+    deployStackForRollback: (templateUrl: string, template: CloudFormationTemplate) => Promise<unknown>;
     lastVersion: string;
     nextVersion: string;
   };
@@ -397,7 +398,7 @@ export const executeRollbackOperation = async ({
     codeSwapBeginMutation();
     // The release the rollback restores is the one in effect from here on: its functions read its own settings.
     await nameStageReleaseBeforeUpdate({ rollbackTo: template });
-    await stack.deployStackForRollback(templateUrl);
+    await stack.deployStackForRollback(templateUrl, template);
     await settleStageAfterUpdate({ rolledBack: false });
     await deploymentArtifacts.tagRestoredFunctions();
     spinner.success({ text: `Stack rolled back to ${targetVersion} (deployed as ${newVersion})` });

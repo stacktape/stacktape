@@ -61,24 +61,49 @@ export type PackagingEventType =
   | 'CALCULATE_CHECKSUM'
   | 'CALCULATE_SIZE'
   | 'CREATE_DOCKERFILE'
+  | 'INSTALL_DEPENDENCIES'
+  | 'PACKAGE_WORKLOAD'
   | 'RESOLVE_DEPENDENCIES'
   | 'ZIP_PACKAGE';
 
-export type PackagingProgressLogger = {
-  readonly eventContext: {
-    instanceId?: string | undefined;
-  };
-  startEvent(params: {
-    eventType: PackagingEventType;
-    description: string;
-    [key: string]: unknown;
-  }): Promise<unknown> | void;
-  updateEvent(params: { eventType: PackagingEventType; [key: string]: unknown }): Promise<unknown> | void;
-  finishEvent(params: {
-    eventType: PackagingEventType;
-    finalMessage?: string | undefined;
-    [key: string]: unknown;
-  }): Promise<unknown> | void;
+/** What a finished packaging step made or found. The CLI's `ActivityOutcome` has the same shape. */
+export type PackagingOutcome =
+  | {
+      kind: 'artifact';
+      artifact: 'lambda-zip' | 'container-image' | 'static-files' | 'layer';
+      bytes?: number | undefined;
+      zippedBytes?: number | undefined;
+      digest?: string | undefined;
+    }
+  | { kind: 'unchanged' }
+  | { kind: 'count'; unit: string; value: number };
+
+export type PackagingActivitySpec = {
+  kind: PackagingEventType;
+  title: string;
+  /** The name the CLI's old event fields carry; a child of a group inherits the group's. */
+  instance?: string | undefined;
+  label?: string | undefined;
+  /** The configuration resource, and the part of it, the work is for. A child of a group inherits the group's. */
+  subject?: { resource: string; part?: string | undefined } | undefined;
+  /** Groups the work of one artifact; its children are that work. */
+  group?: boolean | undefined;
+};
+
+/**
+ * The CLI's activity handle (`Activity` in its operation manager), as packaging uses it. A step is a child of the
+ * activity it belongs to; `run` ends it as success when the work returns and as error when it throws.
+ */
+export type PackagingActivity = {
+  readonly instance: string | undefined;
+  readonly subject: { resource: string; part?: string | undefined } | undefined;
+  readonly ended: boolean;
+  child(spec: PackagingActivitySpec): PackagingActivity;
+  run<T>(spec: PackagingActivitySpec, work: (activity: PackagingActivity) => Promise<T> | T): Promise<T>;
+  update(change: { title?: string | undefined; note?: string | undefined }): void;
+  succeed(end?: { message?: string | undefined; outcome?: PackagingOutcome | undefined }): void;
+  skip(end?: { message?: string | undefined; outcome?: PackagingOutcome | undefined }): void;
+  fail(error?: unknown, end?: { message?: string | undefined }): void;
 };
 
 export type PackagingErrorDetails = {
@@ -174,7 +199,7 @@ export type ArchiveItem = (input: {
 
 export type InstallDependencies = (input: {
   rootProjectDirPath: string;
-  progressLogger: PackagingProgressLogger;
+  activity: PackagingActivity;
 }) => Promise<unknown>;
 
 /**
@@ -242,7 +267,7 @@ export type StpBuildpackInput = {
   cwd: string;
   existingDigests: string[];
   additionalDigestInput?: string | undefined;
-  progressLogger: PackagingProgressLogger;
+  activity: PackagingActivity;
   invocationId: string;
   includeFiles?: string[] | undefined;
   distFolderPath: string;
@@ -318,6 +343,38 @@ export type CreateBundleOutput = {
  * ("21 unchanged — reused from previous deploy"), which only works when the
  * wording matches everywhere.
  */
+/**
+ * Runs the build of one part of a resource (a function of a web app) as its own group, with its steps inside it. An
+ * unchanged artifact ends the group as skipped.
+ */
+export const runPartActivity = <T extends { outcome?: string | undefined }>(
+  activity: PackagingActivity,
+  part: string,
+  build: (partActivity: PackagingActivity) => Promise<T>
+): Promise<T> =>
+  activity.run(
+    {
+      kind: 'PACKAGE_WORKLOAD',
+      title: part,
+      group: true,
+      instance: `${activity.instance}.${part}`,
+      ...(activity.subject && { subject: { resource: activity.subject.resource, part } })
+    },
+    async (partActivity) => {
+      const output = await build(partActivity);
+      if (output.outcome === 'skipped') partActivity.skip({ outcome: { kind: 'unchanged' } });
+      return output;
+    }
+  );
+
+/** A built container image as an outcome. `sizeMb` is the size Docker reports, in megabytes. */
+export const containerImageOutcome = (sizeMb: number, digest?: string): PackagingOutcome => ({
+  kind: 'artifact',
+  artifact: 'container-image',
+  bytes: Math.round(sizeMb * 1024 * 1024),
+  ...(digest !== undefined && { digest })
+});
+
 export const packagingMessages = {
   unchanged: 'Unchanged (reused from previous deploy)',
   containerImage: (sizeMb: number | string) => `Container image · ${sizeMb} MB`,

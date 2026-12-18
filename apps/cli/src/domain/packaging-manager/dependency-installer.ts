@@ -1,4 +1,6 @@
-import type { DeploymentPhase, ProgressReporter as ProgressLogger } from '@application-services/operation-manager';
+import type { DeploymentPhase } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
+import type { PackagingActivity } from '@stacktape/packaging/runtime-contracts';
 import type { SupportedEsPackageManager } from '@stacktape/packaging/runtime-contracts';
 import type { Result } from 'execa';
 import { getLockFileData } from '@stacktape/packaging/bundlers/es/utils';
@@ -540,13 +542,14 @@ const HOST_INSTALL_ENVIRONMENT = { pnpm_config_strict_dep_builds: 'false' };
 class DependencyInstaller {
   pendingInstalls: Record<string, Promise<Result | void>> = {};
 
+  /** `activity` is the work the install belongs to; without one, the install is its own activity in `phase`. */
   install = async ({
     rootProjectDirPath,
-    progressLogger,
+    activity,
     phase = 'BUILD_AND_PACKAGE'
   }: {
     rootProjectDirPath: string;
-    progressLogger: ProgressLogger;
+    activity?: PackagingActivity;
     phase?: DeploymentPhase;
   }) => {
     const endTiming = startTiming('dependencies:install');
@@ -630,13 +633,10 @@ class DependencyInstaller {
     });
     // The install command comes from Stacktape's own table and the declared package manager version.
     const timingDetail = { packageManager, ciDetected: ci.isCI, command: installScript.join(' ') };
-    this.pendingInstalls[installKey] = (async () => {
-      await progressLogger.startEvent({
-        eventType: 'INSTALL_DEPENDENCIES',
-        description: 'Installing dependencies',
-        phase
-      });
-
+    const spec = { kind: 'INSTALL_DEPENDENCIES', title: 'Installing dependencies' } as const;
+    const runInstall = (work: () => Promise<void>) =>
+      activity ? activity.run(spec, work) : operationProgress.run({ ...spec, phase }, work);
+    this.pendingInstalls[installKey] = runInstall(async () => {
       try {
         const result = await withInstallLock({
           installDir,
@@ -661,9 +661,7 @@ class DependencyInstaller {
           cause: err
         });
       }
-
-      await progressLogger.finishEvent({ eventType: 'INSTALL_DEPENDENCIES', phase });
-    })();
+    });
 
     return this.pendingInstalls[installKey];
   };

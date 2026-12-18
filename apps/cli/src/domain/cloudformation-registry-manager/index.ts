@@ -5,7 +5,7 @@ import type {
   SupportedPrivateCfResourceType
 } from '@domain-services/cloudformation-registry-manager/types';
 import type { RegisteredPrivateTypeVersion } from 'src/aws/cloudformation-registry';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { S3Client } from '@aws-sdk/client-s3';
 import { SUPPORTED_CF_INFRASTRUCTURE_MODULES } from '@config';
@@ -195,18 +195,16 @@ class CloudformationRegistryManager {
       (moduleType) => !this.areMinimalRequirementsForModulePrivateTypesMet({ infrastructureModuleType: moduleType })
     );
     if (modulesToRegister.length) {
-      await operationReporter.startEvent({
-        eventType: 'REGISTER_CF_PRIVATE_TYPES',
-        description: 'Registering new cloudformation private types'
+      const registerCfPrivateTypesActivity = operationProgress.start({
+        kind: 'REGISTER_CF_PRIVATE_TYPES',
+        title: 'Registering new cloudformation private types'
       });
       await Promise.all(
         modulesToRegister.map((moduleType) =>
           this.registerNewestAvailablePrivateTypes({ infrastructureModuleType: moduleType })
         )
       );
-      await operationReporter.finishEvent({
-        eventType: 'REGISTER_CF_PRIVATE_TYPES'
-      });
+      registerCfPrivateTypesActivity.succeed();
     }
   };
 

@@ -148,6 +148,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     await applicationManager.init();
     const isAgentInvocation = opts.args.agent || opts.args.agentPort !== undefined;
     const requestedOutputMode = opts.args.outputFormat || (isAgentInvocation ? 'jsonl' : undefined);
+    tuiManager.setAgentMode(Boolean(isAgentInvocation));
     if (requestedOutputMode && ['jsonl', 'plain', 'tty'].includes(requestedOutputMode)) {
       tuiManager.setOutputFormat(requestedOutputMode);
     }

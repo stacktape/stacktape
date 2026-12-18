@@ -1,7 +1,6 @@
 import type { BudgetInfo } from '@domain-services/budget-manager/types';
-import type { LoggableEventType } from '@application-services/operation-manager';
 import type { Budget } from '@aws-sdk/client-budgets';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, type Activity } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -27,29 +26,19 @@ class BudgetManager {
     return true;
   }
 
-  init = async ({ parentEventType }: { parentEventType?: LoggableEventType } = {}) => {
-    await operationReporter.startEvent({
-      eventType: 'FETCH_BUDGET_INFO',
-      description: 'Fetching budget info',
-      parentEventType,
-      instanceId: parentEventType ? 'Cost budgets' : undefined
-    });
+  init = async ({ parent }: { parent?: Activity } = {}) => {
+    const fetchBudgetInfoActivity = operationProgress.start(
+      { kind: 'FETCH_BUDGET_INFO', title: 'Fetching budget info', ...(parent && { instance: 'Cost budgets' }) },
+      parent
+    );
     // Local AWS emulators have no billing data; omission requires both an opt-in and a loopback endpoint.
     if (this.skipsLocalCostDiscovery) {
       this.budgets = [];
-      await operationReporter.finishEvent({
-        eventType: 'FETCH_BUDGET_INFO',
-        parentEventType,
-        instanceId: parentEventType ? 'Cost budgets' : undefined
-      });
+      fetchBudgetInfoActivity.succeed();
       return;
     }
     await this.loadBudgets();
-    await operationReporter.finishEvent({
-      eventType: 'FETCH_BUDGET_INFO',
-      parentEventType,
-      instanceId: parentEventType ? 'Cost budgets' : undefined
-    });
+    fetchBudgetInfoActivity.succeed();
   };
 
   loadBudgets = async () => {

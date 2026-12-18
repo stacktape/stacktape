@@ -1,9 +1,10 @@
 import { testRender } from '@opentui/solid';
+import { operationProgress, type Activity } from '@application-services/operation-manager';
 import { interactionCoordinator } from '@application-services/tui-manager/interaction/coordinator';
 import { tuiState } from '@application-services/tui-manager/progress/state';
 import { ProgressDashboard } from '@application-services/tui-manager/progress/views/dashboard';
 
-type Scene = { name: string; prepare: () => void; width?: number; height?: number };
+type Scene = { name: string; prepare: () => unknown; width?: number; height?: number };
 
 const reset = () => {
   interactionCoordinator.rejectAllPending();
@@ -16,73 +17,79 @@ const reset = () => {
   });
 };
 
-const baseActivities = () => {
+type SceneActivities = { packaging: Activity; paymentsBuild: Activity };
+
+const buildStep = (packaging: Activity, workload: string) =>
+  packaging
+    .declare({
+      kind: 'PACKAGE_WORKLOAD',
+      title: `Packaging ${workload}`,
+      instance: workload,
+      subject: { resource: workload },
+      group: true
+    })
+    .child({ kind: 'BUILD_CODE', title: `Building ${workload}` });
+
+const baseActivities = (): SceneActivities => {
   tuiState.setCurrentPhase('BUILD_AND_PACKAGE');
-  tuiState.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Packaging workloads' });
-  tuiState.startEvent({
-    eventType: 'BUILD_CODE',
-    description: 'Building checkout-api',
-    parentEventType: 'PACKAGE_ARTIFACTS',
-    instanceId: 'checkout-api'
-  });
-  tuiState.finishEvent({
-    eventType: 'BUILD_CODE',
-    finalMessage: 'Built checkout-api',
-    parentEventType: 'PACKAGE_ARTIFACTS',
-    instanceId: 'checkout-api'
-  });
-  tuiState.startEvent({
-    eventType: 'BUILD_CODE',
-    description: 'Building payments-worker',
-    parentEventType: 'PACKAGE_ARTIFACTS',
-    instanceId: 'payments-worker'
-  });
-  tuiState.updateEvent({
-    eventType: 'BUILD_CODE',
-    additionalMessage: 'Installing dependencies',
-    parentEventType: 'PACKAGE_ARTIFACTS',
-    instanceId: 'payments-worker'
-  });
+  const packaging = operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' });
+  buildStep(packaging, 'checkout-api').succeed({ message: 'Built checkout-api' });
+  const paymentsBuild = buildStep(packaging, 'payments-worker');
+  paymentsBuild.update({ note: 'Installing dependencies' });
+  return { packaging, paymentsBuild };
 };
+
+/** 14 resources: 3 created, 9 updated, 2 deleted. */
+const STACK_RESOURCES = [
+  ...['CheckoutApiLogGroup', 'OrdersQueue', 'OrdersQueuePolicy'].map((logicalId) => ({
+    logicalId,
+    action: 'CREATE' as const
+  })),
+  ...[
+    'CheckoutApiTaskDefinition',
+    'PaymentsWorkerFunction',
+    'checkout-api',
+    'orders-db',
+    'CheckoutApiTargetGroup',
+    'HttpApiStage',
+    'PaymentsWorkerRole',
+    'AssetsBucketPolicy',
+    'CdnDistribution'
+  ].map((logicalId) => ({ logicalId, action: 'UPDATE' as const })),
+  ...['LegacyQueue', 'LegacyQueuePolicy'].map((logicalId) => ({ logicalId, action: 'DELETE' as const }))
+];
 
 const scenes: Scene[] = [
   { name: 'build-and-package', prepare: baseActivities },
   {
     name: 'cloudformation-deploy',
     prepare: () => {
-      baseActivities();
-      tuiState.finishEvent({ eventType: 'PACKAGE_ARTIFACTS', finalMessage: 'Packaged 2 workloads' });
+      baseActivities().packaging.succeed({ message: 'Packaged 2 workloads' });
       tuiState.setCurrentPhase('DEPLOY');
-      tuiState.startEvent({ eventType: 'UPDATE_STACK', description: 'Updating CloudFormation stack' });
-      tuiState.updateEvent({
-        eventType: 'UPDATE_STACK',
-        additionalMessage: '5 of 14 resources complete',
-        data: {
-          kind: 'cloudformation-progress',
-          stackAction: 'update',
-          completedCount: 5,
-          totalPlanned: 14,
-          changeCounts: { created: 3, updated: 9, deleted: 2 },
-          inProgressDetails: [
-            { name: 'checkout-api', action: 'UPDATE', resourceType: 'AWS::ECS::Service' },
-            { name: 'orders-db', action: 'UPDATE', resourceType: 'AWS::RDS::DBCluster' }
-          ]
-        }
-      });
+      const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating CloudFormation stack' });
+      operationProgress.stackOperation(stack, 'update', STACK_RESOURCES);
+      const types: Record<string, string> = { 'checkout-api': 'AWS::ECS::Service', 'orders-db': 'AWS::RDS::DBCluster' };
+      for (const { logicalId, action } of STACK_RESOURCES.slice(0, 5)) {
+        operationProgress.stackResource(stack, { logicalId, action, status: 'complete' });
+      }
+      for (const logicalId of ['checkout-api', 'orders-db']) {
+        operationProgress.stackResource(stack, {
+          logicalId,
+          resourceType: types[logicalId],
+          action: 'UPDATE',
+          status: 'in-progress'
+        });
+      }
+      stack.update({ note: '5 of 14 resources complete', progress: { done: 5, total: 14, unit: 'resources' } });
     }
   },
   { name: 'narrow-terminal', width: 60, height: 24, prepare: baseActivities },
   {
     name: 'completion',
     prepare: () => {
-      baseActivities();
-      tuiState.finishEvent({
-        eventType: 'BUILD_CODE',
-        finalMessage: 'Built payments-worker',
-        parentEventType: 'PACKAGE_ARTIFACTS',
-        instanceId: 'payments-worker'
-      });
-      tuiState.finishEvent({ eventType: 'PACKAGE_ARTIFACTS', finalMessage: 'Packaged 2 workloads' });
+      const { packaging, paymentsBuild } = baseActivities();
+      paymentsBuild.succeed({ message: 'Built payments-worker' });
+      packaging.succeed({ message: 'Packaged 2 workloads' });
       tuiState.setSummary({
         success: true,
         message: 'DEPLOYMENT SUCCESSFUL',

@@ -2,7 +2,7 @@ import type { SupportedPackagingType } from '@domain-services/packaging-manager/
 import type { AnyFunction } from '@utils/type-helpers';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { SsmPortForwardingTunnel } from '@utils/ssm-session';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -301,14 +301,14 @@ export const resolveRunningContainersWithSamePort = async ({
           )}`
         });
     if (shouldStopConflictingContainers) {
-      await operationReporter.startEvent({
-        eventType: 'STOP_CONTAINER',
-        description: `Stopping ${containersWithConflictingPorts.length} conflicting container${containersWithConflictingPorts.length > 1 ? 's' : ''}`
+      const stopContainerActivity = operationProgress.start({
+        kind: 'STOP_CONTAINER',
+        title: `Stopping ${containersWithConflictingPorts.length} conflicting container${containersWithConflictingPorts.length > 1 ? 's' : ''}`
       });
       await Promise.all(
         containersWithConflictingPorts.map((container) => stopDockerContainer(container.Id, getContainerStopWaitTime()))
       );
-      await operationReporter.finishEvent({ eventType: 'STOP_CONTAINER' });
+      stopContainerActivity.succeed();
     }
     if (onContainerStopped) {
       onContainerStopped();

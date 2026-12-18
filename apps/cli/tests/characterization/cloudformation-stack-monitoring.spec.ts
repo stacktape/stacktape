@@ -13,7 +13,7 @@ import {
 import { templateManager } from '../../src/domain/template-manager';
 import { deploymentArtifactManager } from '../../src/domain/deployment-artifact-manager';
 import { globalStateManager } from '../../src/app/global-state-manager';
-import { operationReporter } from '../../src/app/operation-manager';
+import { operationProgress, operationSession, selectStackProgress } from '../../src/app/operation-manager';
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import * as time from '../../src/utils/time';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
@@ -68,8 +68,9 @@ const withMonitor = async (
     onResourceDeletesStarted,
     canFinishDeleteInBackground,
     stackResources = [],
-    agent = false,
-    onProgress = () => {}
+    recordProgress = false,
+    deployedTemplate,
+    updatedTemplate
   }: {
     startedAfter?: Date;
     action?: 'update' | 'delete';
@@ -80,21 +81,25 @@ const withMonitor = async (
     canFinishDeleteInBackground?: (pending: PendingDelete[]) => Promise<PendingDelete[] | undefined>;
     /** The stack's resources before a delete: logical ID and type. */
     stackResources?: [string, string][];
-    /** Runs as `--agent`, which reports progress in the machine-readable shape. */
-    agent?: boolean;
-    onProgress?: (progress: { message: string; detail?: unknown }) => void;
+    /** Records the progress in the session's journal; otherwise the monitor runs silent. */
+    recordProgress?: boolean;
+    /** The stack's deployed template, instead of one holding the removed resources. */
+    deployedTemplate?: typeof templateManager.oldTemplate;
+    /** The template the update applies when it is not the configuration's (a release rollback's). */
+    updatedTemplate?: typeof templateManager.template;
   } = {}
 ) => {
   await withCredentiallessSynthesisBoundary(async () => {
-    operationReporter.setSilentMode(true);
+    operationProgress.setSilentMode(!recordProgress);
+    if (recordProgress) operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
     templateManager.template = { Resources: {} };
-    templateManager.oldTemplate = {
+    templateManager.oldTemplate = deployedTemplate ?? {
       Resources: Object.fromEntries(
         removedResources.map((logicalId) => [logicalId, { Type: 'AWS::CloudFront::Distribution', Properties: {} }])
       )
     };
     globalStateManager.rawCommands = ['deploy'];
-    globalStateManager.rawArgs = { region: 'eu-west-1', ...(agent ? { agent: true } : {}) };
+    globalStateManager.rawArgs = { region: 'eu-west-1' };
     let pollOnce: (() => Promise<void>) | undefined;
     let pollingIntervalMs: number | undefined;
     const interval = spyOn(globalThis, 'setInterval').mockImplementation(((
@@ -118,7 +123,9 @@ const withMonitor = async (
       PhysicalResourceId: `${LogicalResourceId}-id`
     })) as typeof stackManager.existingStackResources;
     try {
-      const monitoring = stackManager.monitorStack(action, stackName, onProgress, {
+      const activity = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating stack' });
+      const monitoring = stackManager.monitorStack(action, stackName, activity, {
+        ...(updatedTemplate && { updatedTemplate }),
         finishWhenCleanupStarts,
         operationId,
         startedAfter,
@@ -152,8 +159,8 @@ const withMonitor = async (
   });
 };
 
-test('in agent mode, each resource in progress reports its type and since when, and each finished one its type', async () => {
-  const reports: Array<{ detail?: unknown }> = [];
+test('each resource in progress is recorded with its type and since when, and each finished one with its type', async () => {
+  const progress = () => selectStackProgress(operationSession.store.getSnapshot());
   await withMonitor(
     async ({ poll, events }) => {
       events.mockResolvedValue([
@@ -161,7 +168,7 @@ test('in agent mode, each resource in progress reports its type and since when, 
         stackEvent('UPDATE_IN_PROGRESS', 1)
       ]);
       await poll();
-      expect(reports.at(-1)?.detail).toMatchObject({
+      expect(progress()).toMatchObject({
         kind: 'cloudformation-progress',
         inProgressResources: ['AppCdnDistribution0'],
         inProgressDetails: [
@@ -179,15 +186,56 @@ test('in agent mode, each resource in progress reports its type and since when, 
         stackEvent('UPDATE_IN_PROGRESS', 1)
       ]);
       await poll();
-      expect(reports.at(-1)?.detail).toMatchObject({
+      expect(progress()).toMatchObject({
         inProgressResources: [],
         inProgressDetails: [],
         recentlyCompleted: [
           { name: 'AppCdnDistribution0', action: 'UPDATE', resourceType: 'AWS::CloudFront::Distribution' }
         ]
       });
+      expect(operationSession.store.getSnapshot().stack?.resources.AppCdnDistribution0).toMatchObject({
+        type: 'AWS::CloudFront::Distribution',
+        action: 'UPDATE',
+        status: 'complete'
+      });
     },
-    { agent: true, onProgress: (progress) => reports.push(progress) }
+    { recordProgress: true }
+  );
+});
+
+test('a release rollback plans only what differs between the deployed template and the release', async () => {
+  const database = { Type: 'AWS::RDS::DBInstance', Properties: { DBInstanceClass: 'db.t4g.micro' } };
+  await withMonitor(
+    async ({ poll, events }) => {
+      events.mockResolvedValue([stackEvent('UPDATE_IN_PROGRESS', 1)]);
+      await poll();
+      const stack = operationSession.store.getSnapshot().stack!;
+      expect(
+        stack.resourceOrder.map((logicalId) => [logicalId, stack.resources[logicalId]?.action]).toSorted()
+      ).toEqual([
+        ['ApiFunction', 'UPDATE'],
+        ['NewWorkerFunction', 'DELETE'],
+        ['OldWorkerFunction', 'CREATE']
+      ]);
+    },
+    {
+      recordProgress: true,
+      // A release rollback loads no configuration: the configuration's template stays empty.
+      deployedTemplate: {
+        Resources: {
+          MainDatabase: database,
+          ApiFunction: { Type: 'AWS::Lambda::Function', Properties: { MemorySize: 1024 } },
+          NewWorkerFunction: { Type: 'AWS::Lambda::Function', Properties: {} }
+        }
+      },
+      updatedTemplate: {
+        Resources: {
+          MainDatabase: database,
+          ApiFunction: { Type: 'AWS::Lambda::Function', Properties: { MemorySize: 512 } },
+          OldWorkerFunction: { Type: 'AWS::Lambda::Function', Properties: {} }
+        }
+      }
+    }
   );
 });
 

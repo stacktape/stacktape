@@ -22,7 +22,7 @@ import type { Pluggable } from '@aws-sdk/types';
 import { seedArtifactStack } from './artifact-stack-fixture';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -161,7 +161,7 @@ const main = async () => {
   };
   ecr.listImages = async () => [];
 
-  operationReporter.setSilentMode(true);
+  operationProgress.setSilentMode(true);
   const helperLambda = {
     // S3 keys separate the version from the digest at the first hyphen, so a digest has none.
     digest: 'acceptancehelper',

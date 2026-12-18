@@ -27,7 +27,8 @@
  * Needs Docker and `unzip`; contacts no AWS service. `--out` must be new or empty; fixtures, builds and archives stay
  * there, extracted trees are removed.
  */
-import type { PackagingProgressLogger, RunDocker } from '@stacktape/packaging/runtime-contracts';
+import type { RunDocker } from '@stacktape/packaging/runtime-contracts';
+import { createDetachedActivity } from '@application-services/operation-manager/progress';
 import assert from 'node:assert/strict';
 import {
   CreateBucketCommand,
@@ -98,13 +99,6 @@ const check = async (name: string, body: () => Promise<string | void>) => {
     results.push({ check: name, ok: false, detail });
     console.error(`FAILED  ${name}\n        ${detail.split('\n').join('\n        ')}`);
   }
-};
-
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
 };
 
 const file = async (path: string, contents: string, mode = 0o644) => {
@@ -316,7 +310,7 @@ const customArtifactScenario = async (outDirectory: string) => {
       handler,
       distFolderPath: join(root, distFolder),
       existingDigests: await inventory.existingDigestsFor(jobName),
-      progressLogger,
+      activity: createDetachedActivity(),
       archiveItem,
       createPackagingError: createCliPackagingError
     });
@@ -408,7 +402,7 @@ const jsBundleScenario = async (outDirectory: string) => {
     nativeDependencyInstallationRootPath: join(root, '_bin-install'),
     runDocker: refuseDocker,
     createPackagingError: createCliPackagingError,
-    progressLogger
+    activity: createDetachedActivity()
   };
   // The directory checksum includes the directory's own name, so every build uses the job name, as the CLI does.
   const build = async (run: string) =>

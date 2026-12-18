@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { InputRenderable } from '@opentui/core';
 import { testRender } from '@opentui/solid';
+import { operationProgress } from '@application-services/operation-manager';
 import { PromptSink } from '../../../prompt/sink';
 import { interactionCoordinator } from '../../../interaction/coordinator';
 import { tuiState } from '../../state';
@@ -39,22 +40,37 @@ const init = () => {
   tuiState.setCurrentPhase('BUILD_AND_PACKAGE');
 };
 
-const cloudFormationDetail = () => ({
-  kind: 'cloudformation-progress',
-  stackAction: 'update',
-  completedCount: 5,
-  totalPlanned: 14,
-  inProgressDetails: [
-    { name: 'web-service', action: 'UPDATE' as const, resourceType: 'AWS::ECS::Service' },
-    { name: 'main-database', action: 'UPDATE' as const, resourceType: 'AWS::RDS::DBCluster' }
-  ],
-  changeCounts: { created: 3, updated: 9, deleted: 2 }
-});
+/** A stack update of 14 resources (3 created, 9 updated, 2 deleted): 5 complete, 2 in progress. */
+const startStackUpdate = () => {
+  const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating CloudFormation stack' });
+  const actions = [...Array(3).fill('CREATE'), ...Array(9).fill('UPDATE'), ...Array(2).fill('DELETE')] as const;
+  const planned = actions.map((action, index) => ({
+    logicalId: index === 5 ? 'web-service' : index === 6 ? 'main-database' : `Resource${index}`,
+    action: action as 'CREATE' | 'UPDATE' | 'DELETE'
+  }));
+  operationProgress.stackOperation(stack, 'update', planned);
+  for (const { logicalId, action } of planned.slice(0, 5)) {
+    operationProgress.stackResource(stack, { logicalId, action, status: 'complete' });
+  }
+  operationProgress.stackResource(stack, {
+    logicalId: 'web-service',
+    resourceType: 'AWS::ECS::Service',
+    action: 'UPDATE',
+    status: 'in-progress'
+  });
+  operationProgress.stackResource(stack, {
+    logicalId: 'main-database',
+    resourceType: 'AWS::RDS::DBCluster',
+    action: 'UPDATE',
+    status: 'in-progress'
+  });
+  stack.update({ note: 'Progress: 5/14' });
+};
 
 describe('fullscreen progress dashboard', () => {
   test('renders session identity, phase rail, activity list and details', async () => {
     init();
-    tuiState.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Packaging workloads' });
+    operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' });
     const app = await renderDashboard();
     const frame = app.captureCharFrame();
     expect(frame).toContain('stacktape / deploy');
@@ -66,10 +82,9 @@ describe('fullscreen progress dashboard', () => {
 
   test('shows structured CloudFormation progress in the details pane', async () => {
     init();
-    tuiState.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Stale packaging activity' });
+    operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Stale packaging activity' });
     tuiState.setCurrentPhase('DEPLOY');
-    tuiState.startEvent({ eventType: 'UPDATE_STACK', description: 'Updating CloudFormation stack' });
-    tuiState.updateEvent({ eventType: 'UPDATE_STACK', data: cloudFormationDetail() });
+    startStackUpdate();
     const frame = (await renderDashboard()).captureCharFrame();
     expect(frame).toContain('update · 36%');
     expect(frame).toContain('5/14 complete');
@@ -82,8 +97,7 @@ describe('fullscreen progress dashboard', () => {
   test('uses a single-pane fallback on narrow terminals without overlapping cells', async () => {
     init();
     tuiState.setCurrentPhase('DEPLOY');
-    tuiState.startEvent({ eventType: 'UPDATE_STACK', description: 'Updating CloudFormation stack' });
-    tuiState.updateEvent({ eventType: 'UPDATE_STACK', data: cloudFormationDetail() });
+    startStackUpdate();
     const app = await renderDashboard({ width: 60, height: 24 });
     const frame = app.captureCharFrame();
     expect(frame).toContain('ACTIVITY');

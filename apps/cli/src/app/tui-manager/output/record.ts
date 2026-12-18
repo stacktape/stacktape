@@ -1,4 +1,15 @@
-import type { JsonlEventDetail, JsonlEventStatus, JsonlLevel } from './jsonl-types';
+import type {
+  JsonlEventEvent,
+  JsonlLevel,
+  JsonlOutputEvent,
+  JsonlPhaseEvent,
+  JsonlPlanEvent,
+  JsonlResourceEvent,
+  JsonlStackEvent
+} from './jsonl-types';
+
+/** A wire record before the emitter stamps it. */
+type Unstamped<Event> = Omit<Event, 'ts'>;
 
 type OutputLogRecord = {
   type: 'log';
@@ -8,32 +19,10 @@ type OutputLogRecord = {
   data?: Record<string, unknown>;
 };
 
-type OutputEventRecord = {
-  type: 'event';
-  phase: string;
-  eventType: string;
-  status: JsonlEventStatus;
-  message: string;
-  instanceId?: string;
-  parentEventType?: string;
-  parentInstanceId?: string;
-  detail?: JsonlEventDetail;
-};
-
 type OutputProgressRecord = {
   type: 'progress';
   phase: string;
   message: string;
-};
-
-type OutputLinesRecord = {
-  type: 'output';
-  stream?: 'stdout' | 'stderr';
-  eventType?: string;
-  instanceId?: string;
-  parentEventType?: string;
-  parentInstanceId?: string;
-  lines: string[];
 };
 
 type OutputResultRecord = {
@@ -46,7 +35,11 @@ type OutputResultRecord = {
 
 export type OutputRecord =
   | OutputLogRecord
-  | OutputEventRecord
+  | Unstamped<JsonlEventEvent>
   | OutputProgressRecord
-  | OutputLinesRecord
-  | OutputResultRecord;
+  | Unstamped<JsonlOutputEvent>
+  | OutputResultRecord
+  | Unstamped<JsonlPlanEvent>
+  | Unstamped<JsonlPhaseEvent>
+  | Unstamped<JsonlStackEvent>
+  | Unstamped<JsonlResourceEvent>;

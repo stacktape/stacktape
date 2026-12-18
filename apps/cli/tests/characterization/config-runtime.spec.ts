@@ -8,7 +8,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter, operationSession } from '@application-services/operation-manager';
+import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { ConfigResolver } from '@domain-services/config-manager/config-resolver';
 import { ConfigManager, configManager } from '@domain-services/config-manager';
 import type { ConfigManagerInitContext } from '@domain-services/config-manager/context';
@@ -689,7 +689,7 @@ describe('configuration runtime contract', () => {
     try {
       configManager.reset();
       operationSession.reset();
-      operationReporter.setSilentMode(true);
+      operationProgress.setSilentMode(true);
       (globalStateManager as any).rawArgs = {
         stage: 'test',
         region: 'eu-west-1',

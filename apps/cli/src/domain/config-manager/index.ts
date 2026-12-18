@@ -56,7 +56,7 @@ import { guardrailDefinitionSchema, isProductionForGuardrails } from '@stacktape
 import type { FinalTransform, ResourceTransform as CfResourceTransform } from '@stacktape/config-authoring/tooling';
 import type { DefaultedResource, ResourceDefinitionOf, StacktapeResourceType } from './normalized-resource';
 import { isAbsolute, join } from 'node:path';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import {
   getLambdaLogResourceArnsForPermissions,
@@ -272,9 +272,9 @@ export class ConfigManager {
 
   init = async ({ configRequired = true, context }: { configRequired: boolean; context: ConfigManagerInitContext }) => {
     const { configPath, presetConfig } = context.resolver;
-    await operationReporter.startEvent({
-      eventType: 'LOAD_CONFIG_FILE',
-      description: 'Loading configuration',
+    const loadConfigFileActivity = operationProgress.start({
+      kind: 'LOAD_CONFIG_FILE',
+      title: 'Loading configuration',
       phase: 'INITIALIZE'
     });
     if (!presetConfig && !configPath && configRequired) {
@@ -357,12 +357,7 @@ export class ConfigManager {
     this.#publishInitializedConfig(candidate);
     this.#discoveredConfig = undefined;
 
-    await operationReporter.finishEvent({
-      eventType: 'LOAD_CONFIG_FILE',
-      // Not the config itself: it can hold credentials written into it, and event details reach `--agent` output.
-      data: { stackName: this.stackContext.stackName },
-      phase: 'INITIALIZE'
-    });
+    loadConfigFileActivity.succeed();
   };
 
   #getDiscoveredConfigFor = (context: ConfigResolverContext): DiscoveredConfig | undefined => {
@@ -3326,7 +3321,7 @@ export class ConfigManager {
   get allBucketsToSync() {
     return this.allBuckets
       .filter((bucket) => bucket.directoryUpload)
-      .map(({ name, directoryUpload }) => ({
+      .map(({ name, nameChain, directoryUpload }) => ({
         bucketName: awsResourceNames.bucket(name, this.stackContext.stackName, this.globallyUniqueStackHash),
         uploadConfiguration: {
           ...directoryUpload,
@@ -3335,7 +3330,8 @@ export class ConfigManager {
             : join(this.stackContext.workingDir, directoryUpload.directoryPath)
         },
         deleteRemoved: true,
-        stpConfigBucketName: name
+        stpConfigBucketName: name,
+        nameChain
       }));
   }
 

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { PackagingProgressLogger } from '../../runtime-contracts';
+import type { PackagingActivity } from '../../runtime-contracts';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildJavaArtifact } from './index';
+import { createNoopActivity } from '../../../scripts/e2e-helpers';
 
 const temporaryDirectories: string[] = [];
 
@@ -12,12 +13,7 @@ afterEach(async () => {
   temporaryDirectories.length = 0;
 });
 
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
-};
+const activity: PackagingActivity = createNoopActivity();
 
 describe('Java artifact build files', () => {
   test('preserves customer files and removes its unique Gradle init script after a build failure', async () => {
@@ -43,7 +39,7 @@ describe('Java artifact build files', () => {
       invocationId: 'test',
       existingDigests: [],
       languageSpecificConfig: {},
-      progressLogger,
+      activity,
       createPackagingError: ({ message }) => new Error(message),
       runDocker: async () => {
         generatedInitFileName = (await readdir(sourcePath)).find(

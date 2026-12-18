@@ -15,7 +15,7 @@ import type { LogLevel, StacktapeArgs, StacktapeCliArgs, StacktapeCommand } from
 import { dirname, isAbsolute, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ApiKeyProtectedClient } from '@stacktape-api/api-key-protected';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import {
@@ -96,6 +96,14 @@ const takeNoCredentials = (): ReturnType<typeof consumeRunnerCredentials> => {
 
 const CREDENTIAL_REFRESH_LEAD_TIME_MS = 5 * 60 * 1000;
 const CREDENTIAL_REFRESH_RETRY_DELAY_MS = 30 * 1000;
+
+type LocalAccountLookupOptions = {
+  /**
+   * Says how a command recovers when the local credentials cannot be used, such as by using an AWS account connected
+   * in the Console instead; undefined when it cannot. The credentials activity then ends with that line, not an error.
+   */
+  fallback?: (error: unknown) => string | undefined;
+};
 
 export class GlobalStateManager {
   isInitialized = false;
@@ -647,9 +655,9 @@ export class GlobalStateManager {
    * The account of the local credentials prepared by `prepareLocalAwsCredentials`, looked up with STS the first time
    * something needs it. Does nothing when the account is already known.
    */
-  resolveLocalAwsAccount = async () => {
+  resolveLocalAwsAccount = async ({ fallback }: LocalAccountLookupOptions = {}) => {
     if (this.localTargetAwsAccount || !this.localCredentialsProvider) return;
-    this.#localAwsAccountLookup ??= this.#lookUpLocalAwsAccount();
+    this.#localAwsAccountLookup ??= this.#lookUpLocalAwsAccount({ fallback });
     return this.#localAwsAccountLookup;
   };
 
@@ -658,9 +666,9 @@ export class GlobalStateManager {
    * lookup, but commands that assume roles or write the developer into trust policies need the real caller, not the
    * placeholder identity. Does nothing when the identity is already known.
    */
-  resolveLocalCallerIdentity = async () => {
+  resolveLocalCallerIdentity = async ({ fallback }: LocalAccountLookupOptions = {}) => {
     if (!this.localCredentialsProvider || this.credentials.source === 'providerChain') return;
-    this.#localAwsAccountLookup ??= this.#lookUpLocalAwsAccount();
+    this.#localAwsAccountLookup ??= this.#lookUpLocalAwsAccount({ fallback });
     return this.#localAwsAccountLookup;
   };
 
@@ -693,8 +701,27 @@ export class GlobalStateManager {
     defaultRegion: this.region
   });
 
-  #lookUpLocalAwsAccount = async () => {
-    await operationReporter.startEvent({ eventType: 'LOAD_AWS_CREDENTIALS', description: 'Loading AWS credentials' });
+  #lookUpLocalAwsAccount = async ({ fallback }: LocalAccountLookupOptions) => {
+    const loadAwsCredentialsActivity = operationProgress.start({
+      kind: 'LOAD_AWS_CREDENTIALS',
+      title: 'Loading AWS credentials'
+    });
+    try {
+      const account = await this.#lookUpLocalAwsAccountIdentity();
+      const profile = this.#localCredentialProfile;
+      // Printed before anything changes, so an account-free command shows which AWS account it is about to change.
+      loadAwsCredentialsActivity.succeed({
+        message: `AWS credentials loaded for AWS account ${account} (${profile ? `profile ${profile}` : 'standard AWS credential chain'})`
+      });
+    } catch (error) {
+      const recovery = fallback?.(error);
+      if (recovery) loadAwsCredentialsActivity.succeed({ message: recovery });
+      else loadAwsCredentialsActivity.fail(error);
+      throw error;
+    }
+  };
+
+  #lookUpLocalAwsAccountIdentity = async () => {
     const { getAwsCredentialsIdentity } = await import('src/aws/identity');
     const profile = this.#localCredentialProfile;
     const credentials = await timeAsync('credentials:provider-chain', async () => this.localCredentialsProvider());
@@ -717,11 +744,7 @@ export class GlobalStateManager {
     );
     this.credentials = { ...credentials, source: 'providerChain', identity: { account, arn } };
     this.localTargetAwsAccount = this.#localTargetAccount(account);
-    await operationReporter.finishEvent({
-      eventType: 'LOAD_AWS_CREDENTIALS',
-      // Printed before anything changes, so an account-free command shows which AWS account it is about to change.
-      finalMessage: `AWS credentials loaded for AWS account ${account} (${profile ? `profile ${profile}` : 'standard AWS credential chain'})`
-    });
+    return account;
   };
 
   loadUserDataFromTrpcApi = async () => {
@@ -738,8 +761,29 @@ export class GlobalStateManager {
     this.isAwsAccountScoped = data.isAwsAccountScoped ?? false;
   };
 
-  loadValidatedAwsCredentials = async (): Promise<ValidatedAwsCredentials> => {
-    await operationReporter.startEvent({ eventType: 'LOAD_AWS_CREDENTIALS', description: 'Loading AWS credentials' });
+  /**
+   * `refresh` marks the background refresh of expiring credentials: its failure is retried, so it ends as a warning.
+   */
+  loadValidatedAwsCredentials = async ({
+    refresh = false
+  }: { refresh?: boolean } = {}): Promise<ValidatedAwsCredentials> => {
+    const loadAwsCredentialsActivity = operationProgress.start({
+      kind: 'LOAD_AWS_CREDENTIALS',
+      title: 'Loading AWS credentials'
+    });
+    try {
+      const message = await this.loadAndValidateAwsCredentials();
+      loadAwsCredentialsActivity.succeed({ message });
+      return this.credentials;
+    } catch (error) {
+      if (refresh) loadAwsCredentialsActivity.warn({ message: 'Automatic AWS credential refresh failed.' });
+      else loadAwsCredentialsActivity.fail(error);
+      throw error;
+    }
+  };
+
+  /** Loads and validates the credentials; returns the line that says where they came from. */
+  protected loadAndValidateAwsCredentials = async (): Promise<string> => {
     validateAwsAccountUsability({ account: this.targetAwsAccount, organization: this.organizationData });
 
     // loading method API
@@ -851,13 +895,9 @@ export class GlobalStateManager {
     // Names the target before anything changes, so a wrong account is visible in the first lines of every run.
     const { name, awsAccountId } = this.targetAwsAccount;
     const selectedBy = this.awsAccountFromLocalCredentials?.selectedBy;
-    await operationReporter.finishEvent({
-      eventType: 'LOAD_AWS_CREDENTIALS',
-      finalMessage: `AWS credentials loaded ${loadedFrom} for account ${name} (${awsAccountId})${
-        selectedBy ? `, selected by ${selectedBy}` : ''
-      }`
-    });
-    return this.credentials;
+    return `AWS credentials loaded ${loadedFrom} for account ${name} (${awsAccountId})${
+      selectedBy ? `, selected by ${selectedBy}` : ''
+    }`;
   };
 
   protected scheduleCredentialRefresh = async (credentialsExpiration: Date) => {
@@ -878,17 +918,11 @@ export class GlobalStateManager {
     this.credentialsRefreshTimeout = undefined;
 
     try {
-      await this.loadValidatedAwsCredentials();
+      await this.loadValidatedAwsCredentials({ refresh: true });
     } catch {
       if (this.credentialRefreshStopped || generation !== this.credentialRefreshGeneration) return;
       clearTimeout(this.credentialsRefreshTimeout);
       this.credentialsRefreshTimeout = undefined;
-      await Promise.resolve(
-        operationReporter.finishEvent({
-          eventType: 'LOAD_AWS_CREDENTIALS',
-          finalMessage: 'Automatic AWS credential refresh failed.'
-        })
-      ).catch(() => undefined);
       if (this.credentialRefreshStopped || generation !== this.credentialRefreshGeneration) return;
 
       tuiManager.warn('Automatic AWS credential refresh failed. Retrying in 30 seconds.');
@@ -928,10 +962,6 @@ export class GlobalStateManager {
     /** False for commands that act on an existing stage: a missing project is an error instead of a new project. */
     allowProjectCreation?: boolean;
   } = {}) => {
-    // await operationReporter.startEvent({
-    //   eventType: 'LOAD_TARGET_STACK_INFO',
-    //   description: 'Loading target stack info'
-    // });
     // The stage first: a project created below must fit the stack name together with it.
     const stage = await this.#resolveStage();
     const { id: projectId, name: projectName } = await this.#resolveTargetProject({
@@ -952,9 +982,6 @@ export class GlobalStateManager {
       stage,
       globallyUniqueStackHash
     };
-    // await operationReporter.finishEvent({
-    //   eventType: 'LOAD_TARGET_STACK_INFO'
-    // });
   };
 
   loadLocalTargetStackInfo = async ({ configProjectName }: { configProjectName?: string } = {}) => {

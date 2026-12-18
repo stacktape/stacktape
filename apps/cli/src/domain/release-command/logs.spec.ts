@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter, operationSession } from '@application-services/operation-manager';
+import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { configManager } from '@domain-services/config-manager';
 import type { ResolvedReleaseCommand } from '@domain-services/config-manager/utils/release-commands';
 import { packagingManager } from '@domain-services/packaging-manager';
@@ -53,11 +53,11 @@ afterEach(() => {
 // The log lines were messages, which the deploy dashboard does not show, so they appeared only after the deploy ended.
 test('prints release command log lines as output of the running activity, and as messages once it ended', async () => {
   await planReleaseCommands({ skip: false, stackExists: false, bucketName: 'my-app-dev-deployment-bucket' });
-  operationReporter.startEvent({ eventType: 'RUN_RELEASE_COMMAND', description: 'Running release command' });
+  const release = operationProgress.start({ kind: 'RUN_RELEASE_COMMAND', title: 'Running release command' });
   logEvents = [{ eventId: '1', message: 'Applying migration `20261208094512_invoice_status_required`\n' }];
-  const logs = await startReleaseCommandLogs({ eventType: 'RUN_RELEASE_COMMAND' });
+  const logs = await startReleaseCommandLogs({ output: (lines) => release.output(lines, 'stdout') });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  operationReporter.finishEvent({ eventType: 'RUN_RELEASE_COMMAND', status: 'error' });
+  release.fail();
   logEvents = [...logEvents, { eventId: '2', message: 'Error: P3018' }];
   await logs.stop();
 

@@ -4,7 +4,7 @@ import { prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import type { FilteredLogEvent } from '@aws-sdk/client-cloudwatch-logs';
 import { commandLifecycle } from '@application-services/command-lifecycle';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { budgetManager } from '@domain-services/budget-manager';
@@ -89,8 +89,11 @@ export const deployWithEc2Runner = async () => {
     }
   }
 
-  operationReporter.setPhase('UPLOAD');
-  await operationReporter.startEvent({ eventType: 'START_DEPLOYMENT', description: 'Starting EC2 runner deployment' });
+  operationProgress.setPhase('UPLOAD');
+  const startDeploymentActivity = operationProgress.start({
+    kind: 'START_DEPLOYMENT',
+    title: 'Starting EC2 runner deployment'
+  });
   const { invocationId } = await stacktapeTrpcApiManager.apiClient.ec2DeployFromCli({
     invocationId: stackContext.invocationId,
     projectName: stackContext.projectName,
@@ -105,10 +108,10 @@ export const deployWithEc2Runner = async () => {
     configPath,
     fullDeploy: Boolean(args.fullDeploy)
   });
-  await operationReporter.finishEvent({ eventType: 'START_DEPLOYMENT' });
+  startDeploymentActivity.succeed();
 
-  operationReporter.setPhase('DEPLOY');
-  await operationReporter.startEvent({ eventType: 'DEPLOY', description: 'Deploying using EC2 runner' });
+  operationProgress.setPhase('DEPLOY');
+  const deployActivity = operationProgress.start({ kind: 'DEPLOY', title: 'Deploying using EC2 runner' });
 
   tuiManager.printLines([
     '',
@@ -117,7 +120,7 @@ export const deployWithEc2Runner = async () => {
   ]);
   await monitorEc2RunnerDeployment({ invocationId });
 
-  await operationReporter.finishEvent({ eventType: 'DEPLOY' });
+  deployActivity.succeed();
 
   await Promise.all([stackManager.refetchStackDetails(stackContext.stackName), budgetManager.loadBudgets()]);
   await deployedStackOverviewManager.refreshStackInfoMap({

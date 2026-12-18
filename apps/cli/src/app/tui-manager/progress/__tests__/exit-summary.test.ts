@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { stripVTControlCharacters } from 'node:util';
+import { operationProgress } from '@application-services/operation-manager';
 import { renderExitSummaryLines } from '../exit-summary';
 import { tuiState } from '../state';
 
 const previewSession = () => {
   tuiState.setHeader({ projectName: 'app', stageName: 'dev', region: 'eu-west-1', action: 'PREVIEWING CHANGES' });
   tuiState.setCurrentPhase('INITIALIZE');
-  tuiState.startEvent({ eventType: 'LOAD_CONFIG_FILE', description: 'Loading configuration' });
-  tuiState.finishEvent({ eventType: 'LOAD_CONFIG_FILE' });
+  operationProgress.start({ kind: 'LOAD_CONFIG_FILE', title: 'Loading configuration' }).succeed();
 };
 
 const plainLines = () => renderExitSummaryLines(tuiState.getSnapshot()).map((line) => stripVTControlCharacters(line));

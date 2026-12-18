@@ -26,7 +26,7 @@ import { listArchiveEntries } from '../src/artifact/archive-entries';
 import { buildUsingCustomArtifact } from '../src/artifact/custom-artifact';
 import type { ArchiveItem } from '../src/runtime-contracts';
 import { getSplitFunctionDigest } from '../src/split-bundler/function-digest';
-import { claimEmptyOutput, createChecks, createPackagingError, progressLogger, run, write } from './e2e-helpers';
+import { claimEmptyOutput, createChecks, createPackagingError, activity, run, write } from './e2e-helpers';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const outIndex = process.argv.indexOf('--out');
@@ -94,7 +94,7 @@ const packageStep = async (step: string, root: string, existingDigests: string[]
     name: 'inventory-fixture',
     cwd: root,
     distFolderPath: join(out, 'dist', step),
-    progressLogger,
+    activity,
     existingDigests,
     handler: 'index.handler',
     archiveItem: archiveFromEntries,

@@ -16,6 +16,8 @@ export type DeployEvent = {
   phase?: string;
   eventType?: string;
   status?: 'started' | 'running' | 'completed';
+  /** How a `completed` operation ended. Older CLIs leave it out: their completions are successes. */
+  result?: 'success' | 'error' | 'warning' | 'skipped';
   message?: string;
   instanceId?: string;
   parentEventType?: string;
@@ -252,6 +254,7 @@ type MutableStep = DeployStep & {
   kinds: string[];
   /** A build's last operation is over: what it makes exists. */
   isMade: boolean;
+  failed?: boolean;
 };
 
 /** The operations that end a build, and the words that do: bundling the code of a container is not the end of it. */
@@ -273,6 +276,10 @@ const stepOf = (key: string, label: string, time: number | undefined, instance?:
   kinds: [],
   isMade: false
 });
+
+/** The level of a finished operation's log line: what its result says. */
+const completionLevel = (result: DeployEvent['result']): LogLevel =>
+  result === 'error' ? 'error' : result === 'warning' ? 'warn' : 'success';
 
 export const buildDeployModel = (
   events: readonly DeployEvent[],
@@ -391,7 +398,7 @@ export const buildDeployModel = (
     if (event.status !== 'running' && event.message !== undefined && !FOLDED_INTO_PARENT.has(event.eventType)) {
       line({
         ...(time === undefined ? {} : { time }),
-        level: event.status === 'completed' ? 'success' : 'info',
+        level: event.status === 'completed' ? completionLevel(event.result) : 'info',
         ...(event.instanceId === undefined ? {} : { source: event.instanceId }),
         text: event.message
       });
@@ -426,6 +433,7 @@ export const buildDeployModel = (
         target.started = event.message;
       } else if (event.status === 'completed') {
         openSet.delete(operation);
+        if (event.result === 'error') target.failed = true;
         const detail = usefulDetail(event.eventType, target.started, event.message);
         if (detail !== undefined) target.detail = detail;
         if (time !== undefined) target.endedAt = time;
@@ -434,11 +442,17 @@ export const buildDeployModel = (
       // A build is several operations with gaps between them ("BUILD_CODE", then "BUILD_IMAGE"), so it is done with its
       // last one, not whenever none is running.
       const isBuild = event.parentEventType === 'PACKAGE_ARTIFACTS';
-      target.status = openSet.size > 0 || (isBuild && !target.isMade) ? 'running' : 'done';
+      target.status = openSet.size > 0 || (isBuild && !target.isMade) ? 'running' : target.failed ? 'failed' : 'done';
       if (target !== row) {
         const rowOpen = open.get(row.key) ?? new Set<string>();
         const childrenOpen = row.children.some((child) => child.status === 'running');
-        row.status = childrenOpen || rowOpen.size > 0 || (isBuild && !row.isMade) ? 'running' : 'done';
+        const childFailed = row.children.some((child) => child.status === 'failed');
+        row.status =
+          childrenOpen || rowOpen.size > 0 || (isBuild && !row.isMade)
+            ? 'running'
+            : childFailed || row.failed
+              ? 'failed'
+              : 'done';
         if (!childrenOpen && time !== undefined) row.endedAt = Math.max(row.endedAt ?? 0, time);
       }
       continue;
@@ -453,7 +467,7 @@ export const buildDeployModel = (
     phaseSteps.set(key, step);
     if (event.status === 'started') step.started = event.message;
     if (event.status === 'completed') {
-      step.status = 'done';
+      step.status = event.result === 'error' ? 'failed' : 'done';
       const detail = usefulDetail(event.eventType, step.started, event.message);
       if (detail !== undefined) step.detail = detail;
       if (time !== undefined) step.endedAt = time;
@@ -558,7 +572,7 @@ export const buildDeployModel = (
 };
 
 const finishStep = (step: MutableStep, phaseStatus: StepStatus, phaseEnd: number | undefined): DeployStep => {
-  const { started: _started, kinds, isMade: _isMade, ...rest } = step;
+  const { started: _started, kinds, isMade: _isMade, failed: _failed, ...rest } = step;
   const status: DeployStep['status'] =
     rest.status === 'running' && phaseStatus === 'failed'
       ? 'failed'

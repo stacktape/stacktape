@@ -7,7 +7,7 @@ import type { EnrichedStackResourceInfo, StackDetails } from '../../src/domain/c
 import { stackManager } from '../../src/domain/cloudformation-stack-manager';
 import { applicationManager } from '../../src/app/application-manager';
 import { globalStateManager } from '../../src/app/global-state-manager';
-import { operationReporter } from '../../src/app/operation-manager';
+import { operationProgress } from '../../src/app/operation-manager';
 import { configManager } from '../../src/domain/config-manager';
 import { deployedStackOverviewManager } from '../../src/domain/deployed-stack-overview-manager';
 import { templateManager } from '../../src/domain/template-manager';
@@ -107,7 +107,7 @@ const withDeleteFixture = async (
   } = {}
 ) => {
   await withCredentiallessSynthesisBoundary(async () => {
-    operationReporter.setSilentMode(true);
+    operationProgress.setSilentMode(true);
     globalStateManager.rawCommands = ['delete'];
     globalStateManager.rawArgs = { region: 'eu-west-1' };
     const calls: string[] = [];
@@ -1446,6 +1446,7 @@ describe('deletion protection', () => {
     removeStageRecords,
     prepareDatabaseResizes,
     reconcileStage,
+    taskDefinitions,
     failedDeletes = 0,
     calls = []
   }: {
@@ -1460,6 +1461,7 @@ describe('deletion protection', () => {
     deployedTemplate?: Record<string, unknown>;
     edgeFunctions?: Parameters<typeof executeDeleteOperation>[0]['edgeFunctions'];
     holdLock?: Parameters<typeof executeDeleteOperation>[0]['holdLock'];
+    taskDefinitions?: Parameters<typeof executeDeleteOperation>[0]['taskDefinitions'];
     calls?: string[];
   }) => {
     const infos: string[] = [];
@@ -1479,6 +1481,7 @@ describe('deletion protection', () => {
       ...(removeStageRecords ? { removeStageRecords } : {}),
       ...(prepareDatabaseResizes ? { prepareDatabaseResizes } : {}),
       ...(reconcileStage ? { reconcileStage } : {}),
+      ...(taskDefinitions ? { taskDefinitions } : {}),
       deployedTemplate: deployedTemplate as never,
       lifecycle: {
         registerHooks: async () => {
@@ -1975,6 +1978,101 @@ describe('deletion protection', () => {
       expect(
         (result as { retainedEdgeFunctions: { status: string }[] }).retainedEdgeFunctions.map(({ status }) => status)
       ).toEqual(['unverified', 'unverified']);
+    });
+  });
+  describe('task definition revisions registered outside CloudFormation', () => {
+    const revision = (family: string, number: number) =>
+      `arn:aws:ecs:eu-west-1:123456789012:task-definition/${family}:${number}`;
+    const family = 'project-prod-web-task-definition';
+    const cloudformationRevision = revision(family, 1);
+    const containerTemplate = {
+      Resources: { WebTaskDefinition: { Type: 'AWS::ECS::TaskDefinition', Properties: { Family: family } } }
+    };
+    const containerResources = [resource('AWS::ECS::TaskDefinition', cloudformationRevision, 'WebTaskDefinition')];
+
+    /** Two fast deployments registered revisions 2 and 3; CloudFormation registered revision 1. */
+    const ecsWith = ({ calls, refuse = [] as string[] }: { calls: string[]; refuse?: string[] }) => {
+      const active = [1, 2, 3].map((number) => revision(family, number));
+      const api: NonNullable<Parameters<typeof executeDeleteOperation>[0]['taskDefinitions']> = {
+        listActiveTaskDefinitions: async ({ familyPrefix }) => {
+          calls.push(`ecs:list ${familyPrefix}`);
+          return active.filter((arn) => arn.includes(`/${familyPrefix}`));
+        },
+        getTaskDefinitionTags: async () => [{ key: 'stp:stack-name', value: 'project-prod' }],
+        deregisterTaskDefinition: async ({ taskDefinitionArn }) => {
+          if (refuse.includes(taskDefinitionArn)) {
+            throw Object.assign(new Error('User is not authorized to perform: ecs:DeregisterTaskDefinition'), {
+              name: 'AccessDeniedException'
+            });
+          }
+          calls.push(`ecs:deregister ${taskDefinitionArn.split('/')[1]}`);
+        }
+      };
+      return api;
+    };
+
+    test('deregisters them once the stack is deleted, and leaves CloudFormation its own revision', async () => {
+      const calls: string[] = [];
+      const { error, warnings } = await runDelete({
+        resources: containerResources,
+        deployedTemplate: containerTemplate,
+        calls,
+        taskDefinitions: ecsWith({ calls })
+      });
+      expect(error).toBeUndefined();
+      expect(warnings).toEqual([]);
+      expect(calls.slice(calls.indexOf('stack:delete (may finish in background)'))).toEqual([
+        'stack:delete (may finish in background)',
+        'objects:delete',
+        `ecs:list ${family}`,
+        `ecs:deregister ${family}:2`,
+        `ecs:deregister ${family}:3`,
+        'notify'
+      ]);
+    });
+
+    test('a refused deregistration still deletes the stack, and the warning names what is left', async () => {
+      const calls: string[] = [];
+      const {
+        error,
+        warnings,
+        calls: recorded
+      } = await runDelete({
+        resources: containerResources,
+        deployedTemplate: containerTemplate,
+        calls,
+        taskDefinitions: ecsWith({ calls, refuse: [revision(family, 3)] })
+      });
+      expect(error).toBeUndefined();
+      expect(recorded).toContain(`ecs:deregister ${family}:2`);
+      expect(recorded.at(-1)).toBe('notify');
+      expect(warnings).toEqual([
+        [
+          'Could not deregister every ECS task definition revision that Stacktape registered for project-prod outside CloudFormation. They cost nothing and nothing uses them, but they stay ACTIVE in the AWS account.',
+          `- ${revision(family, 3)} (AccessDeniedException: User is not authorized to perform: ecs:DeregisterTaskDefinition)`,
+          'Deregister a revision with `aws ecs deregister-task-definition --region eu-west-1 --task-definition <ARN>`.'
+        ].join('\n')
+      ]);
+    });
+
+    test('a failed stack delete deregisters nothing', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({
+        resources: containerResources,
+        deployedTemplate: containerTemplate,
+        calls,
+        failedDeletes: 1,
+        taskDefinitions: ecsWith({ calls })
+      });
+      expect(error?.message).toContain('The stack delete failed');
+      expect(calls.filter((call) => call.startsWith('ecs:'))).toEqual([]);
+    });
+
+    test('a stack without containers asks ECS nothing', async () => {
+      const calls: string[] = [];
+      const { error } = await runDelete({ resources: [], calls, taskDefinitions: ecsWith({ calls }) });
+      expect(error).toBeUndefined();
+      expect(calls.filter((call) => call.startsWith('ecs:'))).toEqual([]);
     });
   });
 });

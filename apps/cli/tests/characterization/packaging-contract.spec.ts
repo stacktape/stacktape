@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { chmod, cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ProgressReporter as ProgressLogger } from '@application-services/operation-manager';
+import { createDetachedActivity, operationProgress, operationSession } from '@application-services/operation-manager';
 import AdmZip from 'adm-zip';
 import objectHash from 'object-hash';
 import { getFileHash } from '@stacktape/packaging/fs/files';
@@ -25,15 +25,6 @@ const createWorkspace = async () => {
   return { root, source, output };
 };
 
-const progressLogger = {
-  startEvent: async () => {},
-  finishEvent: async () => {},
-  updateEvent: async () => {},
-  get eventContext() {
-    return {};
-  }
-} as ProgressLogger;
-
 const packageDirectory = async ({
   source,
   output,
@@ -48,7 +39,7 @@ const packageDirectory = async ({
     name: 'characterizationFunction',
     cwd: dirname(source),
     distFolderPath: output,
-    progressLogger,
+    activity: createDetachedActivity(),
     existingDigests,
     handler: 'index.handler',
     archiveItem,
@@ -144,7 +135,7 @@ describe('custom artifact packaging contract', () => {
       name: 'characterizationFunction',
       cwd: root,
       distFolderPath: output,
-      progressLogger,
+      activity: createDetachedActivity(),
       existingDigests: [],
       handler: 'index.handler',
       archiveItem,
@@ -167,7 +158,7 @@ describe('custom artifact packaging contract', () => {
       name: 'characterizationFunction',
       cwd: root,
       distFolderPath: output,
-      progressLogger,
+      activity: createDetachedActivity(),
       existingDigests: [previousDigest],
       handler: 'index.handler',
       archiveItem,
@@ -176,28 +167,25 @@ describe('custom artifact packaging contract', () => {
     expect(cached.outcome).toBe('skipped');
   });
 
-  test('finishes every progress event it starts, whether the package is new or unchanged', async () => {
+  test('ends every step it begins, whether the package is new or unchanged', async () => {
     const { source, output } = await createWorkspace();
-    const openEvents = new Set<string>();
-    const recordingLogger = {
-      ...progressLogger,
-      startEvent: async ({ eventType }: { eventType: string }) => {
-        openEvents.add(eventType);
-      },
-      finishEvent: async ({ eventType }: { eventType: string }) => {
-        openEvents.delete(eventType);
-      },
-      get eventContext() {
-        return {};
-      }
-    } as ProgressLogger;
+    operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
+    const openSteps = () =>
+      Object.values(operationSession.store.getSnapshot().activities).filter(
+        (activity) => !activity.group && (activity.status === 'running' || activity.status === 'pending')
+      );
     const build = (existingDigests: string[]) =>
       buildUsingCustomArtifact({
         packagePath: source,
         name: 'characterizationFunction',
         cwd: dirname(source),
         distFolderPath: output,
-        progressLogger: recordingLogger,
+        activity: operationProgress.declare({
+          kind: 'PACKAGE_WORKLOAD',
+          title: 'Packaging characterizationFunction',
+          instance: 'characterizationFunction',
+          group: true
+        }),
         existingDigests,
         handler: 'index.handler',
         archiveItem,
@@ -206,10 +194,10 @@ describe('custom artifact packaging contract', () => {
 
     const bundled = await build([]);
     expect(bundled.outcome).toBe('bundled');
-    expect([...openEvents]).toEqual([]);
+    expect(openSteps()).toEqual([]);
     const skipped = await build([bundled.digest]);
     expect(skipped.outcome).toBe('skipped');
-    expect([...openEvents]).toEqual([]);
+    expect(openSteps()).toEqual([]);
   });
 
   test('invalidates a custom directory artifact when a packaged dependency changes', async () => {
@@ -247,7 +235,7 @@ describe('custom artifact packaging contract', () => {
         name: 'oversized',
         cwd: root,
         distFolderPath: output,
-        progressLogger,
+        activity: createDetachedActivity(),
         existingDigests: [],
         handler: 'index.handler',
         archiveItem,

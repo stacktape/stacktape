@@ -35,7 +35,7 @@ export const getPythonLambdaHandlerModule = (location: PythonLambdaLocation) =>
   getEntryPathInArtifact({ ...location, artifactRoot: resolvePythonLambdaRoot(location) }).replaceAll('/', '.');
 
 export const buildPythonLambda = async ({
-  progressLogger,
+  activity,
   name,
   sizeLimit,
   python: languageSpecificConfig,
@@ -68,7 +68,7 @@ export const buildPythonLambda = async ({
     entryfilePath: absoluteEntryfilePath,
     rawEntryfilePath: absoluteEntryfilePath,
     name,
-    progressLogger,
+    activity,
     cwd,
     languageSpecificConfig,
     target: 'lambda',
@@ -87,7 +87,7 @@ export const buildPythonLambda = async ({
     sizeLimit,
     archiveItem: otherProps.archiveItem,
     createPackagingError: otherProps.createPackagingError,
-    progressLogger
+    activity
   });
 
   return {

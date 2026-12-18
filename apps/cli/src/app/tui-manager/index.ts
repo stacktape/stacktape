@@ -1,8 +1,15 @@
 import { setSpinnerQuiet } from './spinner';
-import type { DeploymentPhase, LoggableEventType } from '@application-services/operation-manager';
 import type { LogLevel } from 'src/config/cli/types';
 import { CliError, type HandledError } from '@utils/errors';
-import { operationSession, type OperationRecord, type TtyView } from '@application-services/operation-manager';
+import {
+  legacyActivityFields,
+  operationSession,
+  selectActivityStackProgress,
+  selectAgentStackProgress,
+  type DeploymentPhase,
+  type OperationRecord,
+  type TtyView
+} from '@application-services/operation-manager';
 import { ARE_NOTIFICATIONS_DISABLED, IS_DEV, NOTIFICATION_MIN_DURATION_MS } from '@config';
 import { tuiDebug } from './debug';
 import { glyphs } from './ui/glyphs';
@@ -20,7 +27,6 @@ import {
   shouldWriteTerminalControlSequences,
   type OutputMode
 } from './output/mode';
-import type { JsonlEventDetail } from './output/jsonl-types';
 import type { OutputRecord } from './output/record';
 import { OutputRouter } from './output/router';
 import { ConsoleInterceptor, JsonlStdioGuard } from './output/stdio-guard';
@@ -36,12 +42,12 @@ import { PresentationController } from './runtime/presentation-controller';
 import { interactionCoordinator } from './interaction/coordinator';
 import {
   createSpinner,
-  createSpinnerProgressLogger,
+  createSpinnerActivity,
   MultiSpinner,
   setSpinnerAgentMode,
   setSpinnerTuiMessageSink
 } from './spinner';
-import type { TuiDeploymentHeader, TuiEventStatus, TuiLink, TuiMessageType, TuiSelectOption } from './types';
+import type { TuiDeploymentHeader, TuiLink, TuiMessageType, TuiSelectOption } from './types';
 
 export { UserCancelledError };
 export type { Spinner } from './spinner';
@@ -114,6 +120,13 @@ class TuiManager {
   setOutputFormat(mode: OutputMode) {
     this.explicitOutputMode = mode;
     this.applyOutputMode();
+  }
+
+  /** `--agent` (or `--agentPort`) runs this command: its stream keeps the stack progress words agents have always read. */
+  private agentMode = false;
+
+  setAgentMode(agentMode: boolean) {
+    this.agentMode = agentMode;
   }
 
   init(options: { logLevel?: LogLevel; quiet?: boolean } = {}) {
@@ -361,12 +374,9 @@ class TuiManager {
     return new MultiSpinner(this.colorize.bind(this));
   }
 
-  createSpinnerProgressLogger(
-    spinner: ReturnType<typeof createSpinner>,
-    instanceId: string,
-    parentEventType: LoggableEventType = 'PACKAGE_ARTIFACTS'
-  ) {
-    return createSpinnerProgressLogger(spinner, instanceId, parentEventType);
+  /** A packaging activity shown on `spinner`; see `createSpinnerActivity`. */
+  createSpinnerActivity(spinner: ReturnType<typeof createSpinner>, instance: string) {
+    return createSpinnerActivity(spinner, instance);
   }
 
   info(message: string) {
@@ -401,6 +411,10 @@ class TuiManager {
 
   private routeOperationRecord(record: OperationRecord) {
     const state = operationSession.store.getSnapshot();
+    if (record.type === 'session-configured') {
+      this.stackProgressSequence = 0;
+      this.declaredActivityIds.clear();
+    }
     if (record.type === 'message') {
       this.emitOutputRecord({
         type: 'log',
@@ -420,68 +434,177 @@ class TuiManager {
     }
     if (record.type === 'phase-entered') {
       this.emitOutputRecord({ type: 'progress', phase: record.phase, message: `Entering phase ${record.phase}` });
+      this.emitOutputRecord({ type: 'phase', phase: record.phase, status: 'running' });
+      return;
+    }
+    if (record.type === 'phase-finished') {
+      this.emitOutputRecord({ type: 'phase', phase: record.phase, status: record.status });
+      return;
+    }
+    if (record.type === 'stack-operation') {
+      this.emitOutputRecord({
+        type: 'stack',
+        id: record.activityId,
+        action: record.action,
+        status: 'started',
+        resources: record.resources.map(({ logicalId, type, action, owner, expectedSeconds }) => ({
+          logicalId,
+          ...(type !== undefined && { resourceType: type }),
+          action,
+          ...(owner !== undefined && { owner }),
+          ...(expectedSeconds !== undefined && { expectedSeconds })
+        }))
+      });
+      return;
+    }
+    if (record.type === 'stack-cleanup-started') {
+      if (!state.stack) return;
+      this.emitOutputRecord({
+        type: 'stack',
+        id: state.stack.activityId,
+        action: state.stack.action,
+        status: 'cleanup'
+      });
+      return;
+    }
+    if (record.type === 'stack-resource') {
+      // The resource as the state knows it: planned resources keep the type and owner the plan gave them.
+      const resource = state.stack?.resources[record.logicalId];
+      const resourceType = record.resourceType ?? resource?.type;
+      const owner = record.owner ?? resource?.owner;
+      const cleanup = record.action === 'DELETE' && resource?.action !== 'DELETE' && resource?.cleanup !== undefined;
+      this.emitOutputRecord({
+        type: 'resource',
+        logicalId: record.logicalId,
+        ...(resourceType !== undefined && { resourceType }),
+        action: record.action,
+        status: record.status,
+        ...(owner !== undefined && { owner }),
+        ...(record.reason !== undefined && { reason: record.reason }),
+        ...(cleanup && { cleanup: true })
+      });
+      return;
+    }
+    if (
+      record.type !== 'activity-declared' &&
+      record.type !== 'activity-output' &&
+      record.type !== 'activity-started' &&
+      record.type !== 'activity-updated' &&
+      record.type !== 'activity-finished'
+    ) {
+      return;
+    }
+    const activity =
+      record.type === 'activity-started' || record.type === 'activity-declared'
+        ? record.activity
+        : state.activities[record.activityId];
+    if (!activity) return;
+    const identity = {
+      id: activity.id,
+      ...(activity.parentActivityId !== undefined && { parentId: activity.parentActivityId }),
+      ...(activity.subject && { subject: activity.subject })
+    };
+    const plan = {
+      type: 'plan' as const,
+      ...identity,
+      phase: activity.phase,
+      eventType: activity.eventType,
+      title: activity.description,
+      ...(activity.instanceId !== undefined && { instanceId: activity.instanceId }),
+      ...(activity.group && { group: true })
+    };
+    if (record.type === 'activity-declared') {
+      this.declaredActivityIds.add(activity.id);
+      this.emitOutputRecord({ ...plan, status: 'pending' });
+      return;
+    }
+    const correlation = { eventType: activity.eventType, ...legacyActivityFields(state, activity) };
+    if (record.type === 'activity-finished') {
+      // Groups are plan entries only (their steps are the events, as in the terminal), and work that never began has
+      // no events either.
+      if (!activity.group && activity.begun) {
+        this.emitOutputRecord({
+          type: 'event',
+          phase: activity.phase,
+          status: 'completed',
+          message: activity.finalMessage ?? activity.description,
+          ...correlation,
+          ...identity,
+          result: record.status,
+          ...(activity.outcome && { outcome: activity.outcome }),
+          ...(activity.error !== undefined && { error: activity.error })
+        });
+      }
+      // Declared work ends with a second `plan` record, also when it never began.
+      if (this.declaredActivityIds.has(activity.id)) {
+        this.emitOutputRecord({
+          ...plan,
+          status: record.status,
+          ...(activity.finalMessage !== undefined && { message: activity.finalMessage }),
+          ...(activity.outcome && { outcome: activity.outcome }),
+          ...(activity.error !== undefined && { error: activity.error })
+        });
+      }
+      return;
+    }
+    if (activity.group) {
+      // A group that runs without being planned (a part of a web resource) gets its `plan` records when it starts, so
+      // its steps' `parentId` names a record on the wire.
+      if (record.type === 'activity-started' && !this.declaredActivityIds.has(activity.id)) {
+        this.declaredActivityIds.add(activity.id);
+        this.emitOutputRecord({ ...plan, status: 'pending' });
+      }
       return;
     }
     if (record.type === 'activity-output') {
-      const activity = state.activities[record.activityId];
-      if (!activity) return;
       this.emitOutputRecord({
         type: 'output',
         ...(record.stream === 'diagnostic' ? {} : { stream: record.stream }),
-        eventType: activity.eventType,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId,
+        ...correlation,
+        id: activity.id,
         lines: record.lines
       });
       return;
     }
     if (record.type === 'activity-started') {
-      const activity = record.activity;
       this.emitOutputRecord({
         type: 'event',
         phase: activity.phase,
-        eventType: activity.eventType,
         status: 'started',
         message: activity.description,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId
+        ...correlation,
+        ...identity
       });
       return;
     }
     if (record.type === 'activity-updated') {
-      const activity = state.activities[record.activityId];
-      if (!activity || (!record.additionalMessage && record.detail === undefined)) return;
+      const stackProgress = selectActivityStackProgress(state, activity, {
+        completedSince: this.stackProgressSequence,
+        completedUntil: record.sequence
+      });
+      if (stackProgress) this.stackProgressSequence = record.sequence;
+      if (!record.additionalMessage && !stackProgress && !record.progress) return;
+      const agentProgress =
+        stackProgress && this.agentMode ? selectAgentStackProgress(state, stackProgress) : undefined;
       this.emitOutputRecord({
         type: 'event',
         phase: activity.phase,
-        eventType: activity.eventType,
         status: 'running',
-        message: record.additionalMessage ?? activity.description,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId,
-        detail: record.detail as JsonlEventDetail | undefined
+        message: agentProgress?.message ?? record.additionalMessage ?? activity.description,
+        ...correlation,
+        ...((agentProgress?.detail ?? stackProgress) && { detail: agentProgress?.detail ?? stackProgress }),
+        ...identity,
+        ...(record.progress && { progress: record.progress })
       });
       return;
     }
-    if (record.type === 'activity-finished') {
-      const activity = state.activities[record.activityId];
-      if (!activity) return;
-      this.emitOutputRecord({
-        type: 'event',
-        phase: activity.phase,
-        eventType: activity.eventType,
-        status: 'completed',
-        message: activity.finalMessage ?? activity.description,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId,
-        detail: record.detail as JsonlEventDetail | undefined
-      });
-    }
   }
+
+  /** Activities that had a `plan` record, so their end gets one too. */
+  private declaredActivityIds = new Set<string>();
+
+  /** The journal sequence of the last stack progress on the wire: `recentlyCompleted` lists what completed since. */
+  private stackProgressSequence = 0;
 
   emitCollectorLog({
     level,
@@ -585,54 +708,6 @@ class TuiManager {
 
   finishPhase() {
     this.stateSink.finishPhase();
-  }
-
-  startEvent(params: {
-    eventType: LoggableEventType;
-    description: string;
-    phase?: DeploymentPhase;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    label?: string;
-    detail?: unknown;
-  }) {
-    this.stateSink.startEvent(params);
-  }
-
-  updateEvent(params: {
-    eventType: LoggableEventType;
-    additionalMessage?: string;
-    detail?: JsonlEventDetail;
-    description?: string;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    label?: string;
-  }) {
-    this.stateSink.updateEvent(params);
-  }
-
-  finishEvent(params: {
-    eventType: LoggableEventType;
-    finalMessage?: string;
-    detail?: JsonlEventDetail;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    status?: TuiEventStatus;
-  }) {
-    this.stateSink.finishEvent(params);
-  }
-
-  appendEventOutput(params: {
-    eventType: LoggableEventType;
-    lines: string[];
-    instanceId?: string;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-  }) {
-    this.stateSink.appendEventOutput(params);
   }
 
   setPendingCompletion(params: { success: boolean; message: string; links: TuiLink[]; consoleUrl?: string }) {
@@ -759,7 +834,7 @@ class TuiManager {
     const { prettyStackTrace, errorType, errorTrackingId } = error.details;
     const isExpected = error instanceof CliError;
 
-    const lastEventType = operationSession.reporter.lastActivity?.eventType;
+    const lastEventType = operationSession.lastActivity?.eventType;
     const errorMessage =
       !IS_DEV && !isExpected
         ? `An unexpected error occurred.${lastEventType ? ` Last captured event: ${lastEventType}.` : ''}`
@@ -783,6 +858,11 @@ class TuiManager {
       errorTrackingId: errorTrackingId || undefined,
       isExpected
     };
+  }
+
+  /** Ends the work in flight and its phase as interrupted, before the interruption's result is written. */
+  markInterrupted(options?: { stopped?: boolean }) {
+    operationSession.markInterrupted(options);
   }
 
   /** Captures a fatal error and marks in-flight work failed before renderer teardown. */

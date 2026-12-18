@@ -10,7 +10,7 @@ import {
 import { fromIni, fromEnv } from '@aws-sdk/credential-providers';
 import type { AwsCredentialsProvider } from 'src/aws/context';
 import { createFetchHandler } from 'src/aws/fetch-handler';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, type Activity } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -64,7 +64,8 @@ const detectLocalAwsCredentials = async (): Promise<{
 const runAutoAwsConnection = async (
   organizationId: string,
   credentials: AwsCredentialsProvider,
-  connectionName: string
+  connectionName: string,
+  connectAwsAccountActivity: Activity
 ): Promise<{ success: boolean; awsAccountId?: string; connectionName?: string; error?: string }> => {
   try {
     // 1. Initialize connection on server, get CF stack parameters
@@ -75,10 +76,7 @@ const runAutoAwsConnection = async (
         connectionMode: 'PRIVILEGED'
       });
 
-    await operationReporter.updateEvent({
-      eventType: 'CONNECT_AWS_ACCOUNT',
-      additionalMessage: 'Deploying connection stack...'
-    });
+    connectAwsAccountActivity.update({ note: 'Deploying connection stack...' });
 
     // 2. Create CloudFormation client with local credentials
     // Stack must be deployed in eu-west-1 (where the Stacktape lambdas are)
@@ -129,10 +127,7 @@ const runAutoAwsConnection = async (
 
       if (i > 0 && i % 5 === 0) {
         const seconds = i * 3;
-        await operationReporter.updateEvent({
-          eventType: 'CONNECT_AWS_ACCOUNT',
-          additionalMessage: `Creating connection stack (${seconds}s)...`
-        });
+        connectAwsAccountActivity.update({ note: `Creating connection stack (${seconds}s)...` });
       }
 
       if (stackStatus && terminalStatuses.has(stackStatus as any)) {
@@ -148,10 +143,7 @@ const runAutoAwsConnection = async (
     }
 
     // 5. Poll for connection activation (custom resource should have activated it)
-    await operationReporter.updateEvent({
-      eventType: 'CONNECT_AWS_ACCOUNT',
-      additionalMessage: 'Verifying connection...'
-    });
+    connectAwsAccountActivity.update({ note: 'Verifying connection...' });
 
     for (let i = 0; i < 10; i++) {
       const status = await stacktapeTrpcApiManager.apiClient.getAwsConnectionStatus({ connectionId });
@@ -179,6 +171,7 @@ const runAutoAwsConnection = async (
 
 const pollForAwsConnection = async (
   connectionId: string,
+  connectAwsAccountActivity: Activity,
   maxAttempts = 90
 ): Promise<{ connected: boolean; awsAccountId?: string; name?: string }> => {
   for (let i = 0; i < maxAttempts; i++) {
@@ -203,10 +196,7 @@ const pollForAwsConnection = async (
       if (i > 0 && i % 5 === 0) {
         const minutes = Math.floor((i * 2) / 60);
         const seconds = (i * 2) % 60;
-        await operationReporter.updateEvent({
-          eventType: 'CONNECT_AWS_ACCOUNT',
-          additionalMessage: `Waiting for CloudFormation (${minutes}m ${seconds}s)`
-        });
+        connectAwsAccountActivity.update({ note: `Waiting for CloudFormation (${minutes}m ${seconds}s)` });
       }
     } catch {
       // Continue polling
@@ -267,9 +257,9 @@ export const ensureAwsAccountConnected = async (): Promise<void> => {
     });
   }
 
-  await operationReporter.startEvent({
-    eventType: 'CONNECT_AWS_ACCOUNT',
-    description: 'Connecting AWS account'
+  const connectAwsAccountActivity = operationProgress.start({
+    kind: 'CONNECT_AWS_ACCOUNT',
+    title: 'Connecting AWS account'
   });
 
   // Check for local AWS credentials
@@ -278,10 +268,7 @@ export const ensureAwsAccountConnected = async (): Promise<void> => {
   let connectionMethod: 'auto' | 'browser' = 'browser';
 
   if (localCreds.hasCredentials) {
-    await operationReporter.updateEvent({
-      eventType: 'CONNECT_AWS_ACCOUNT',
-      additionalMessage: `Found local credentials (${localCreds.profile || 'default'})`
-    });
+    connectAwsAccountActivity.update({ note: `Found local credentials (${localCreds.profile || 'default'})` });
 
     connectionMethod = (await tuiManager.promptSelect({
       message: 'How would you like to connect AWS?',
@@ -304,6 +291,7 @@ export const ensureAwsAccountConnected = async (): Promise<void> => {
     await ensureAwsSignIn({ profile: localCreds.profile, terminal: awsSignInTerminal({ interactive: true }) });
   }
   await connectAwsAccount({
+    activity: connectAwsAccountActivity,
     organizationId: currentUserAndOrgData.organization.id,
     organizationName: currentUserAndOrgData.organization.name,
     localCredentials:
@@ -318,15 +306,17 @@ export const ensureAwsAccountConnected = async (): Promise<void> => {
 /**
  * Connects an AWS account to the organization. With local credentials it creates the connection stack itself, and falls
  * back to the browser when that fails; without them the person creates the stack in the AWS console. Runs inside the
- * started `CONNECT_AWS_ACCOUNT` event, finishes it, and refreshes the organization data.
+ * started `CONNECT_AWS_ACCOUNT` activity, ends it, and refreshes the organization data.
  */
 export const connectAwsAccount = async ({
+  activity: connectAwsAccountActivity,
   organizationId,
   organizationName,
   localCredentials,
   browserFallback = true,
   connectionName = 'aws-account'
 }: {
+  activity: Activity;
   organizationId: string;
   organizationName: string;
   localCredentials?: AwsCredentialsProvider;
@@ -336,18 +326,17 @@ export const connectAwsAccount = async ({
   browserFallback?: boolean;
 }): Promise<{ awsAccountId?: string }> => {
   if (localCredentials) {
-    await operationReporter.updateEvent({
-      eventType: 'CONNECT_AWS_ACCOUNT',
-      additionalMessage: 'Setting up connection using local credentials'
-    });
+    connectAwsAccountActivity.update({ note: 'Setting up connection using local credentials' });
 
-    const result = await runAutoAwsConnection(organizationId, localCredentials, connectionName);
+    const result = await runAutoAwsConnection(
+      organizationId,
+      localCredentials,
+      connectionName,
+      connectAwsAccountActivity
+    );
 
     if (result.success) {
-      await operationReporter.finishEvent({
-        eventType: 'CONNECT_AWS_ACCOUNT',
-        finalMessage: `AWS account connected (${result.awsAccountId})`
-      });
+      connectAwsAccountActivity.succeed({ message: `AWS account connected (${result.awsAccountId})` });
 
       // Refresh user data to get the new account and update globalStateManager
       const refreshedData = await stacktapeTrpcApiManager.apiClient.currentUserAndOrgData();
@@ -356,11 +345,7 @@ export const connectAwsAccount = async ({
     }
 
     if (!browserFallback) {
-      await operationReporter.finishEvent({
-        eventType: 'CONNECT_AWS_ACCOUNT',
-        status: 'error',
-        finalMessage: 'AWS account connection failed'
-      });
+      connectAwsAccountActivity.fail(undefined, { message: 'AWS account connection failed' });
       throw new CliError({
         category: 'API_KEY',
         code: 'AWS_ACCOUNT_CONNECTION_FAILED',
@@ -374,10 +359,7 @@ export const connectAwsAccount = async ({
   }
 
   // Browser-based connection flow
-  await operationReporter.updateEvent({
-    eventType: 'CONNECT_AWS_ACCOUNT',
-    additionalMessage: 'Opening browser for AWS connection'
-  });
+  connectAwsAccountActivity.update({ note: 'Opening browser for AWS connection' });
 
   const { connectionId, quickCreateUrl } = await stacktapeTrpcApiManager.apiClient.createAwsConnectionPending({
     organizationId,
@@ -398,19 +380,13 @@ export const connectAwsAccount = async ({
   tuiManager.info('');
   tuiManager.info('Complete the CloudFormation stack creation in AWS, then return here.');
 
-  await operationReporter.updateEvent({
-    eventType: 'CONNECT_AWS_ACCOUNT',
-    additionalMessage: 'Waiting for CloudFormation stack creation'
-  });
+  connectAwsAccountActivity.update({ note: 'Waiting for CloudFormation stack creation' });
 
   // Poll for connection completion
-  const pollResult = await pollForAwsConnection(connectionId);
+  const pollResult = await pollForAwsConnection(connectionId, connectAwsAccountActivity);
 
   if (pollResult.connected) {
-    await operationReporter.finishEvent({
-      eventType: 'CONNECT_AWS_ACCOUNT',
-      finalMessage: `AWS account connected (${pollResult.awsAccountId})`
-    });
+    connectAwsAccountActivity.succeed({ message: `AWS account connected (${pollResult.awsAccountId})` });
 
     // Refresh user data to get the new account and update globalStateManager
     const refreshedData = await stacktapeTrpcApiManager.apiClient.currentUserAndOrgData();
@@ -418,11 +394,7 @@ export const connectAwsAccount = async ({
     return { awsAccountId: pollResult.awsAccountId };
   }
 
-  await operationReporter.finishEvent({
-    eventType: 'CONNECT_AWS_ACCOUNT',
-    status: 'error',
-    finalMessage: 'AWS connection timed out or was cancelled'
-  });
+  connectAwsAccountActivity.fail(undefined, { message: 'AWS connection timed out or was cancelled' });
 
   throw stpErrors.e66({ organizationName });
 };

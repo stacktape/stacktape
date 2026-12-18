@@ -3,11 +3,12 @@
  * generation. Docker is replaced by a fake that keeps the generated Dockerfile.
  */
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { BuildDockerImage, PackagingProgressLogger } from '../runtime-contracts';
+import type { BuildDockerImage, PackagingActivity } from '../runtime-contracts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildJsBundleImage } from './js-bundle-image';
+import { createNoopActivity } from '../../scripts/e2e-helpers';
 
 const temporaryDirectories: string[] = [];
 
@@ -16,12 +17,7 @@ afterEach(async () => {
   temporaryDirectories.length = 0;
 });
 
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
-};
+const activity: PackagingActivity = createNoopActivity();
 
 const writeJson = async (path: string, value: unknown) => {
   await mkdir(join(path, '..'), { recursive: true });
@@ -92,7 +88,7 @@ const buildRuntimeStage = async (
     existingDigests,
     ...(imageExtension && { imageExtension }),
     invocationId: 'test',
-    progressLogger,
+    activity,
     minify: false,
     nodeTarget: '24',
     nodeVersion: 24,

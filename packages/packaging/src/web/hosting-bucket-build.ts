@@ -1,8 +1,4 @@
-import type {
-  CreatePackagingError,
-  ExecuteProcess,
-  PackagingProgressLogger as ProgressLogger
-} from '../runtime-contracts';
+import type { CreatePackagingError, ExecuteProcess, PackagingActivity } from '../runtime-contracts';
 import { isAbsolute, join } from 'node:path';
 import { hostBuildEnvironment } from '../runtime-helpers';
 import { shellInvocation } from '../process/command';
@@ -22,7 +18,7 @@ type HostingBucketBuildProps = {
     command: string;
     workingDirectory?: string | undefined;
   };
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   createPackagingError: CreatePackagingError;
   executeProcess: ExecuteProcess;
 };
@@ -337,14 +333,11 @@ export const buildHostingBucket = async ({
   name,
   cwd,
   build,
-  progressLogger,
+  activity,
   createPackagingError,
   executeProcess
 }: HostingBucketBuildProps): Promise<{ success: boolean; finalMessage: string }> => {
-  await progressLogger.startEvent({
-    eventType: 'BUILD_HOSTING_BUCKET',
-    description: `Building ${name}`
-  });
+  const buildHostingBucketStep = activity.child({ kind: 'BUILD_HOSTING_BUCKET', title: `Building ${name}` });
 
   const workingDir = build.workingDirectory
     ? isAbsolute(build.workingDirectory)
@@ -370,20 +363,13 @@ export const buildHostingBucket = async ({
     const buildInfo = parseBuildOutput(cleanedOutput);
     const finalMessage = formatFinalMessage(buildInfo);
 
-    await progressLogger.finishEvent({
-      eventType: 'BUILD_HOSTING_BUCKET',
-      finalMessage
-    });
+    buildHostingBucketStep.succeed({ message: finalMessage });
 
     return { success: true, finalMessage };
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
 
-    await progressLogger.finishEvent({
-      eventType: 'BUILD_HOSTING_BUCKET',
-      finalMessage: `Build failed: ${errorMessage.split('\n')[0]}`,
-      status: 'error'
-    });
+    buildHostingBucketStep.fail(err, { message: `Build failed: ${errorMessage.split('\n')[0]}` });
 
     throw createPackagingError({
       type: 'PACKAGING',

@@ -5,8 +5,9 @@ import type {
   ExecuteProcess,
   LoadModuleExport,
   RunDocker,
-  PackagingProgressLogger as ProgressLogger
+  PackagingActivity
 } from '../runtime-contracts';
+import { runPartActivity } from '../runtime-contracts';
 import type { NextjsWeb } from '@stacktape/config/nextjs-web';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -28,8 +29,7 @@ import { resolveNodeVersion } from '../bundlers/node-version';
 type NextjsWebBundlingProps = {
   resource: PackagedNextjsWeb;
   distFolderPath: string;
-  progressLogger: ProgressLogger;
-  createProgressLogger: (instanceId: string) => ProgressLogger;
+  activity: PackagingActivity;
   existingDigests: { [key in keyof PackagedNextjsWeb['_nestedResources']]?: string[] };
   cwd: string;
   environmentVars: EnvironmentVar[];
@@ -143,8 +143,7 @@ export const hasDefaultPrismaSchema = (absoluteAppDirectory: string) =>
 
 export const createNextjsWebArtifacts = async ({
   resource,
-  progressLogger,
-  createProgressLogger,
+  activity,
   existingDigests,
   distFolderPath,
   cwd,
@@ -166,7 +165,7 @@ export const createNextjsWebArtifacts = async ({
   await runWebBuildExclusive({
     workingDirectory: absoluteAppDirectory,
     build: async () => {
-      await progressLogger.startEvent({ eventType: 'BUILD_NEXTJS_PROJECT', description: 'Building Nextjs project' });
+      const buildNextjsProjectStep = activity.child({ kind: 'BUILD_NEXTJS_PROJECT', title: 'Building Nextjs project' });
       const configFileName = await createTemporaryOpenNextConfigFile({
         resource,
         cwd,
@@ -234,11 +233,14 @@ export const createNextjsWebArtifacts = async ({
         await copy(openNextDir, distFolderPath);
         await remove(openNextDir);
       }
-      await progressLogger.finishEvent({ eventType: 'BUILD_NEXTJS_PROJECT' });
+      buildNextjsProjectStep.succeed();
     }
   });
 
-  await progressLogger.startEvent({ eventType: 'BUNDLING_NEXTJS_FUNCTIONS', description: 'Bundling Nextjs functions' });
+  const bundlingNextjsFunctionsStep = activity.child({
+    kind: 'BUNDLING_NEXTJS_FUNCTIONS',
+    title: 'Bundling Nextjs functions'
+  });
   // moving /assets and /cache for better bucket upload
   await moveAssetsForUpload({ distFolderPath });
   // create wrapper for index.mjs of server (edge) lambda to allow injecting env variables to edge lambda
@@ -287,6 +289,11 @@ export const createNextjsWebArtifacts = async ({
     });
   }
 
+  const {
+    serverEdgeFunction: nestedServerEdgeFunction,
+    serverFunction: nestedServerFunction,
+    warmerFunction: nestedWarmerFunction
+  } = resource._nestedResources;
   const [
     imageFunction,
     revalidationFunction,
@@ -295,78 +302,90 @@ export const createNextjsWebArtifacts = async ({
     serverFunction,
     warmerFunction
   ] = await Promise.all([
-    buildUsingCustomArtifact({
-      distFolderPath: join(distFolderPath, 'imageFunction'),
-      cwd,
-      existingDigests: existingDigests.imageFunction ?? [],
-      name: resource._nestedResources.imageFunction.name,
-      packagePath: join(distFolderPath, 'image-optimization-function'),
-      progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.imageFunction`),
-      handler: resource._nestedResources.imageFunction.handler,
-      archiveItem,
-      createPackagingError
-    }),
-    buildUsingCustomArtifact({
-      distFolderPath: join(distFolderPath, 'revalidationFunction'),
-      cwd,
-      existingDigests: existingDigests.revalidationFunction ?? [],
-      name: resource._nestedResources.revalidationFunction.name,
-      packagePath: join(distFolderPath, 'revalidation-function'),
-      progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.revalidationFunction`),
-      handler: resource._nestedResources.revalidationFunction.handler,
-      archiveItem,
-      createPackagingError
-    }),
-    buildUsingCustomArtifact({
-      distFolderPath: join(distFolderPath, 'revalidationInsertFunction'),
-      cwd,
-      existingDigests: existingDigests.revalidationInsertFunction ?? [],
-      name: resource._nestedResources.revalidationInsertFunction.name,
-      packagePath: join(distFolderPath, 'dynamodb-provider'),
-      progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.revalidationInsertFunction`),
-      handler: resource._nestedResources.revalidationInsertFunction.handler,
-      archiveItem,
-      createPackagingError
-    }),
-    resource._nestedResources.serverEdgeFunction &&
+    runPartActivity(activity, 'imageFunction', (partActivity) =>
       buildUsingCustomArtifact({
-        distFolderPath: join(distFolderPath, 'serverEdgeFunction'),
+        distFolderPath: join(distFolderPath, 'imageFunction'),
         cwd,
-        existingDigests: existingDigests.serverEdgeFunction ?? [],
-        name: resource._nestedResources.serverEdgeFunction.name,
-        packagePath: join(distFolderPath, 'server-functions/default'),
-        additionalDigestInput: JSON.stringify(resource.environment),
-        progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.serverEdgeFunction`),
-        handler: resource._nestedResources.serverEdgeFunction.handler,
-        archiveItem,
-        createPackagingError
-      }),
-    resource._nestedResources.serverFunction &&
-      buildUsingCustomArtifact({
-        distFolderPath: join(distFolderPath, 'serverFunction'),
-        cwd,
-        existingDigests: existingDigests.serverFunction ?? [],
-        name: resource._nestedResources.serverFunction.name,
-        packagePath: join(distFolderPath, 'server-functions/default'),
-        progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.serverFunction`),
-        handler: resource._nestedResources.serverFunction.handler,
-        archiveItem,
-        createPackagingError
-      }),
-    resource._nestedResources.warmerFunction &&
-      buildUsingCustomArtifact({
-        distFolderPath: join(distFolderPath, 'warmerFunction'),
-        cwd,
-        existingDigests: existingDigests.warmerFunction ?? [],
-        name: resource._nestedResources.warmerFunction.name,
-        packagePath: join(distFolderPath, 'warmer-function'),
-        progressLogger: createProgressLogger(`${progressLogger.eventContext.instanceId}.warmerFunction`),
-        handler: resource._nestedResources.warmerFunction.handler,
+        existingDigests: existingDigests.imageFunction ?? [],
+        name: resource._nestedResources.imageFunction.name,
+        packagePath: join(distFolderPath, 'image-optimization-function'),
+        activity: partActivity,
+        handler: resource._nestedResources.imageFunction.handler,
         archiveItem,
         createPackagingError
       })
+    ),
+    runPartActivity(activity, 'revalidationFunction', (partActivity) =>
+      buildUsingCustomArtifact({
+        distFolderPath: join(distFolderPath, 'revalidationFunction'),
+        cwd,
+        existingDigests: existingDigests.revalidationFunction ?? [],
+        name: resource._nestedResources.revalidationFunction.name,
+        packagePath: join(distFolderPath, 'revalidation-function'),
+        activity: partActivity,
+        handler: resource._nestedResources.revalidationFunction.handler,
+        archiveItem,
+        createPackagingError
+      })
+    ),
+    runPartActivity(activity, 'revalidationInsertFunction', (partActivity) =>
+      buildUsingCustomArtifact({
+        distFolderPath: join(distFolderPath, 'revalidationInsertFunction'),
+        cwd,
+        existingDigests: existingDigests.revalidationInsertFunction ?? [],
+        name: resource._nestedResources.revalidationInsertFunction.name,
+        packagePath: join(distFolderPath, 'dynamodb-provider'),
+        activity: partActivity,
+        handler: resource._nestedResources.revalidationInsertFunction.handler,
+        archiveItem,
+        createPackagingError
+      })
+    ),
+    nestedServerEdgeFunction &&
+      runPartActivity(activity, 'serverEdgeFunction', (partActivity) =>
+        buildUsingCustomArtifact({
+          distFolderPath: join(distFolderPath, 'serverEdgeFunction'),
+          cwd,
+          existingDigests: existingDigests.serverEdgeFunction ?? [],
+          name: nestedServerEdgeFunction.name,
+          packagePath: join(distFolderPath, 'server-functions/default'),
+          additionalDigestInput: JSON.stringify(resource.environment),
+          activity: partActivity,
+          handler: nestedServerEdgeFunction.handler,
+          archiveItem,
+          createPackagingError
+        })
+      ),
+    nestedServerFunction &&
+      runPartActivity(activity, 'serverFunction', (partActivity) =>
+        buildUsingCustomArtifact({
+          distFolderPath: join(distFolderPath, 'serverFunction'),
+          cwd,
+          existingDigests: existingDigests.serverFunction ?? [],
+          name: nestedServerFunction.name,
+          packagePath: join(distFolderPath, 'server-functions/default'),
+          activity: partActivity,
+          handler: nestedServerFunction.handler,
+          archiveItem,
+          createPackagingError
+        })
+      ),
+    nestedWarmerFunction &&
+      runPartActivity(activity, 'warmerFunction', (partActivity) =>
+        buildUsingCustomArtifact({
+          distFolderPath: join(distFolderPath, 'warmerFunction'),
+          cwd,
+          existingDigests: existingDigests.warmerFunction ?? [],
+          name: nestedWarmerFunction.name,
+          packagePath: join(distFolderPath, 'warmer-function'),
+          activity: partActivity,
+          handler: nestedWarmerFunction.handler,
+          archiveItem,
+          createPackagingError
+        })
+      )
   ]);
-  await progressLogger.finishEvent({ eventType: 'BUNDLING_NEXTJS_FUNCTIONS' });
+  bundlingNextjsFunctionsStep.succeed();
   return [
     imageFunction,
     revalidationFunction,
