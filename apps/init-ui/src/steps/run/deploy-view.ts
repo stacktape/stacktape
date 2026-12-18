@@ -334,11 +334,27 @@ const unitCount = (parts: readonly PartRow[]): { done: number; total: number } |
   return { done, total };
 };
 
-/** The share of a step that is over, from 0 to 1: its count, or all of it once it ended. */
-export const stepShare = (step: StepView): number => {
+/**
+ * The share of a step that is over, from 0 to 1: its count, or all of it once it ended. While the step waits for an AWS
+ * resource that takes minutes (`wait`, from `longestWait`), it is no further than its time against AWS's usual time for
+ * that resource: 76 of 77 resources in the first minute of a 16-minute database would fill the bar and then leave it
+ * still until the end.
+ */
+export const stepShare = (step: StepView, wait?: DeployResource, now?: number): number => {
   if (step.phase.status === 'done' || step.phase.status === 'warning' || step.phase.status === 'skipped') return 1;
   if (step.phase.status === 'pending' || step.count === undefined || step.count.total === 0) return 0;
-  return Math.min(1, step.count.done / step.count.total);
+  const counted = Math.min(1, step.count.done / step.count.total);
+  if (
+    step.phase.status !== 'running' ||
+    wait?.expectedSeconds === undefined ||
+    now === undefined ||
+    step.phase.startedAt === undefined
+  ) {
+    return counted;
+  }
+  const waited = Math.max(0, now - step.phase.startedAt) / (wait.expectedSeconds * 1000);
+  // Late is not done: the last twentieth is the resource's own end.
+  return Math.min(counted, waited, 0.95);
 };
 
 /** The step a person is on: the one running, or where the deploy ended. */

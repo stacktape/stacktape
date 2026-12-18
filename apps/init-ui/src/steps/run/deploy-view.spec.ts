@@ -47,6 +47,26 @@ describe('the steps of a first deploy', () => {
     expect(stepShare(end)).toBe(1);
   });
 
+  it('a step that waits for a slow AWS resource is no further than that wait', () => {
+    const base = step('create', 'DEPLOY', stackAt('create'));
+    const started = 1_000_000;
+    const running = {
+      ...base,
+      phase: { ...base.phase, status: 'running' as const, startedAt: started },
+      count: { done: 18, total: 19 }
+    };
+    const database = { expectedSeconds: 600 } as Parameters<typeof stepShare>[1];
+    // One minute into a ten-minute database, with all but one resource made.
+    expect(stepShare(running, database, started + 60_000)).toBeCloseTo(0.1);
+    // Few resources made yet: the count is the smaller share.
+    expect(stepShare({ ...running, count: { done: 1, total: 19 } }, database, started + 300_000)).toBeCloseTo(1 / 19);
+    // Later than usual is not done.
+    expect(stepShare(running, database, started + 3_600_000)).toBeCloseTo(18 / 19);
+    expect(stepShare({ ...running, count: { done: 19, total: 20 } }, database, started + 3_600_000)).toBe(0.95);
+    // Nothing slow left: the count alone.
+    expect(stepShare(running, undefined, started + 60_000)).toBeCloseTo(18 / 19);
+  });
+
   it('says what each build made, from its outcome', () => {
     expect(step('create', 'BUILD_AND_PACKAGE').parts.map((row) => [row.name, row.status, row.made?.kind])).toEqual([
       ['api', 'done', 'artifact'],

@@ -162,7 +162,8 @@ function DeployMeter({
   const position = step === undefined ? 1 : steps.indexOf(step) + 1;
   const label = step?.phase.label ?? steps[0]?.phase.label ?? 'Getting ready';
   const note = stepNote(step, model, now, rollingBack);
-  const value = steps.reduce((sum, each) => sum + stepShare(each), 0);
+  const shares = steps.map((each) => stepShare(each, each === step ? note.wait : undefined, now));
+  const value = shares.reduce((sum, share) => sum + share, 0);
   // One bar, a segment per step: the segments are drawn, the progress element says the same to a screen reader.
   const meter = (
     <div className="r-meter">
@@ -173,12 +174,12 @@ function DeployMeter({
         max={steps.length}
         value={Math.round(value * 10) / 10}
       />
-      {steps.map((each) => (
+      {steps.map((each, index) => (
         <span
           aria-hidden
           className={`r-meter-step is-${each.phase.status}`}
           key={each.phase.id}
-          style={{ '--share': `${Math.round(stepShare(each) * 100)}%` } as CSSProperties}
+          style={{ '--share': `${Math.round((shares[index] ?? 0) * 1000) / 10}%` } as CSSProperties}
         />
       ))}
     </div>
