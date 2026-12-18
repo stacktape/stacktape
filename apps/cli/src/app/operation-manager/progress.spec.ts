@@ -245,3 +245,39 @@ describe('stack records', () => {
     expect(state.stack?.resources.StackBucket?.owner).toBeUndefined();
   });
 });
+
+describe('failure text in the journal', () => {
+  const credentialedUrl = 'postgres://admin:hunter2-secret@db.example.com:5432/app';
+
+  test('an error message is bounded and masked, and a message-less error names no stack frame', () => {
+    const script = operationProgress.start({ kind: 'RUN_DEPLOYMENT_SCRIPT', title: 'Running script' });
+    script.fail(new Error(`Could not connect to ${credentialedUrl}: ${'x'.repeat(2000)}`));
+    const error = activity(script.id).error!;
+    expect(error).toStartWith('Could not connect to postgres://');
+    expect(error).not.toContain('hunter2-secret');
+    expect(error.length).toBeLessThanOrEqual(300);
+
+    const crash = operationProgress.start({ kind: 'BUILD_CODE', title: 'Building' });
+    crash.fail(new Error());
+    expect(activity(crash.id).error).toBe('Error without a message');
+    expect(JSON.stringify(records())).not.toContain('progress.spec.ts');
+  });
+
+  test('a resource failure reason is bounded and masked, without stack frames', () => {
+    const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating stack' });
+    operationProgress.stackOperation(stack, 'update', [
+      { logicalId: 'MigrateScript', type: 'Custom::DeploymentScript', action: 'CREATE', owner: 'migrate' }
+    ]);
+    operationProgress.stackResource(stack, {
+      logicalId: 'MigrateScript',
+      action: 'CREATE',
+      status: 'failed',
+      reason: `Script failed: connect ${credentialedUrl} refused\n    at connect (/var/task/index.js:12:3)\n${'y'.repeat(1500)}`
+    });
+    const reason = operationSession.store.getSnapshot().stack?.resources.MigrateScript?.reason ?? '';
+    expect(reason).toStartWith('Script failed: connect postgres://');
+    expect(reason).not.toContain('hunter2-secret');
+    expect(reason).not.toContain('/var/task/index.js');
+    expect(reason.length).toBeLessThanOrEqual(500);
+  });
+});

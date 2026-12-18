@@ -1,3 +1,4 @@
+import { scrubSensitiveText } from '@stacktape/console-api/sensitive-text';
 import { describeErrorWithoutMessage } from '@utils/errors';
 import type { OperationJournal } from './journal';
 import type { OperationStore } from './store';
@@ -78,21 +79,43 @@ export const subjectOfNameChain = (nameChain: string[] | undefined): ActivitySub
     : undefined;
 
 const MAX_ERROR_MESSAGE_LENGTH = 300;
+const MAX_REASON_LENGTH = 500;
 
-/** A short plain message of an error for the journal: its first line, without terminal sequences or a stack. */
+const STACK_FRAME_LINE = /^at\s+\S/;
+
+/**
+ * Failure text as the journal keeps it, and with it the `--agent` stream: without terminal sequences or stack frames,
+ * with secrets masked the way failure text sent to the Console is (`scrubSensitiveText`), and at most `maxLength`
+ * characters. It is masked before it is cut, so a cut never leaves part of a secret unrecognized.
+ */
+const journalFailureText = (lines: string[], maxLength: number): string | undefined => {
+  const text = scrubSensitiveText(lines.join(' '));
+  if (!text) return undefined;
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+};
+
+const plainLines = (text: string) =>
+  plainOperationText(text)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !STACK_FRAME_LINE.test(line));
+
+/** What an error says, for the journal. An error without a message is described without where it was thrown. */
+const describeError = (error: unknown): string => {
+  if (!(error instanceof Error)) return String(error);
+  if (error.message) return error.message;
+  return describeErrorWithoutMessage(error).replace(/, thrown at [\s\S]*$/, '');
+};
+
+/** A short plain message of an error for the journal: its first line, without a stack, secrets masked, bounded. */
 export const shortErrorMessage = (error: unknown): string | undefined => {
   if (error === undefined || error === null) return undefined;
-  const text = error instanceof Error ? describeErrorWithoutMessage(error) : String(error);
-  const firstLine =
-    plainOperationText(text)
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find(Boolean) ?? '';
-  if (!firstLine) return undefined;
-  return firstLine.length > MAX_ERROR_MESSAGE_LENGTH
-    ? `${firstLine.slice(0, MAX_ERROR_MESSAGE_LENGTH - 1)}…`
-    : firstLine;
+  return journalFailureText(plainLines(describeError(error)).slice(0, 1), MAX_ERROR_MESSAGE_LENGTH);
 };
+
+/** CloudFormation's reason for a resource's status, for the journal: plain, secrets masked, bounded. */
+export const stackResourceReason = (reason: string): string | undefined =>
+  journalFailureText(plainLines(reason), MAX_REASON_LENGTH);
 
 const isTestRun = () => process.env.NODE_ENV === 'test';
 
@@ -366,10 +389,12 @@ export class OperationProgress {
     }
   ) {
     if (this.silent || !this.isLive(activity)) return;
+    const { reason, ...withoutReason } = change;
+    const shownReason = reason === undefined ? undefined : stackResourceReason(reason);
     this.session.journal.append({
       type: 'stack-resource',
-      ...change,
-      ...(change.reason !== undefined && { reason: plainOperationText(change.reason) })
+      ...withoutReason,
+      ...(shownReason !== undefined && { reason: shownReason })
     });
   }
 
