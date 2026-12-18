@@ -26,6 +26,13 @@ import { getSharedNetworkStackName } from '@stacktape/naming/shared-stacks';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { SHARED_LAYER_NUMBERS } from '@domain-services/deployment-artifact-manager/shared-layers';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
+import {
+  deregisterTaskDefinitionsOfStack,
+  describeSlowDeregistration,
+  describeTaskDefinitionsLeft,
+  taskDefinitionsOfStack,
+  type TaskDefinitionApi
+} from '../_utils/task-definitions';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { StackInfoMap } from '@domain-services/stack-info/types';
 import { traverseResourcesInMap } from '@utils/stack-info-map';
@@ -220,6 +227,8 @@ type DeleteExecutionOperation = {
   reconcileStage?: () => Promise<void>;
   /** Removes the records of those features before the deployment bucket is emptied. */
   removeStageRecords?: () => Promise<void>;
+  /** Deregisters the task definition revisions that Stacktape registered outside CloudFormation (`task-definitions.ts`). */
+  taskDefinitions?: TaskDefinitionApi;
 };
 
 type DatabaseResizesAfterDelete = {
@@ -324,6 +333,7 @@ export const commandDelete = async () => {
     retainedSharedResources,
     stack,
     stackName,
+    taskDefinitions: awsSdkManager.ecs,
     tui
   });
   // A dev stage leased relay ports in the account's dev network; they are free for other stages again.
@@ -400,6 +410,7 @@ export const executeDeleteOperation = async ({
   retainedSharedResources,
   stack,
   stackName,
+  taskDefinitions,
   tui
 }: DeleteExecutionOperation) => {
   progress.setPhase('DEPLOY');
@@ -455,6 +466,10 @@ export const executeDeleteOperation = async ({
   codeSwapBeginMutation();
   // Read before the deletion, which empties the stack's resource list.
   const artifactStoreIsStackResource = deploymentArtifacts.artifactStoreIsStackResource;
+  const ownTaskDefinitions = taskDefinitionsOfStack({
+    template: deployedTemplate,
+    resources: stack.existingStackResources
+  });
   // CloudFormation cannot delete a bucket or repository that still has content, so emptying them finishes first. It
   // overlaps the ECS scale-down and the CloudFront disable that the stack delete starts.
   const deleteResult = await stack
@@ -493,6 +508,17 @@ export const executeDeleteOperation = async ({
   await databaseResizes?.afterDelete();
   // The deployment bucket and image repository of a stack `deploy` created are not stack resources.
   if (!artifactStoreIsStackResource) await deploymentArtifacts.deleteArtifactStore();
+  // CloudFormation deregisters only its own revisions, also when it finishes the delete in the background.
+  if (taskDefinitions && ownTaskDefinitions.families.length) {
+    const { left } = await deregisterTaskDefinitionsOfStack({
+      stackName,
+      ...ownTaskDefinitions,
+      ecs: taskDefinitions,
+      onSlow: (revisionCount) => tui.info(describeSlowDeregistration(revisionCount))
+    });
+    const warning = describeTaskDefinitionsLeft({ left, stackName, region });
+    if (warning) tui.warn(warning);
+  }
 
   const inBackground = deleteResult?.deletionContinuesInBackground;
   if (inBackground?.length) {

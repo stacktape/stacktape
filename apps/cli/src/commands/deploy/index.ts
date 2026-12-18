@@ -92,6 +92,11 @@ import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_uti
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions, getSharedLayerHotswapInformation } from '../_utils/fn-deployment';
 import {
+  deregisterTaskDefinitionsOfStack,
+  describeTaskDefinitionsLeft,
+  taskDefinitionsOfStack
+} from '../_utils/task-definitions';
+import {
   type DatabaseResizeReport,
   describeDatabaseSizesAfterFailedDeploy,
   planDatabaseResizes,
@@ -740,6 +745,25 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await deploymentArtifacts.repairFunctionTags(template.getTemplate());
     const sharedLayers = getSharedLayerHotswapInformation();
     if (sharedLayers.length) await deleteSupersededSharedLayerVersions({ layers: sharedLayers });
+    // A container service or release command this deploy removed leaves no task definition in the stack, so a later
+    // stack delete would not find the revisions fast deployments registered for it. CloudFormation deregistered its own.
+    const keptFamilies = new Set(taskDefinitionsOfStack({ template: template.getTemplate(), resources: [] }).families);
+    const removedFamilies = taskDefinitionsOfStack({ template: template.oldTemplate, resources: [] }).families.filter(
+      (family) => !keptFamilies.has(family)
+    );
+    if (removedFamilies.length) {
+      const { left } = await deregisterTaskDefinitionsOfStack({
+        stackName: stackContext.stackName,
+        families: removedFamilies,
+        ecs: awsSdkManager.ecs
+      });
+      const warning = describeTaskDefinitionsLeft({
+        left,
+        stackName: stackContext.stackName,
+        region: stackContext.region
+      });
+      if (warning) tui.warn(warning);
+    }
   } else if (args.fullDeploy) {
     // A forced no-op must also remove identity tags older rollbacks wrote outside the template.
     await deploymentArtifacts.repairFunctionTags(template.getTemplate());
