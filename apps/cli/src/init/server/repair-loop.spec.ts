@@ -135,7 +135,7 @@ const runDeploy = async ({
       attempts.push(keepPartialProgress === true);
       if (step?.action !== undefined) {
         // The one part of the stream the retry decision reads: which action the stack was under.
-        onEvent({ type: 'event', detail: { kind: 'cloudformation-progress', stackAction: step.action } });
+        onEvent({ type: 'stack', id: 'stack-operation', action: step.action, status: 'started', resources: [] });
       }
       return step?.outcome ?? { ok: false, code: 'DEPLOY_FAILED', message: 'Deployment failed' };
     },

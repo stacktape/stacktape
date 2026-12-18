@@ -95,7 +95,13 @@ import {
   type WizardState,
   type WizardTemplatePreview
 } from './wizard-server';
-import { deployResourceList, foldDeployResource, recordDeployEvent, type DeployResource } from './deploy-resources';
+import {
+  deployResourceList,
+  foldDeployResource,
+  pageRecord,
+  recordDeployEvent,
+  type DeployResource
+} from './deploy-resources';
 
 /** How often the page hears about a running deploy. Fast enough to feel live, slow enough to be cheap. */
 const PROGRESS_PUBLISH_INTERVAL_MS = 200;
@@ -108,7 +114,6 @@ const PROGRESS_PUBLISH_INTERVAL_MS = 200;
  * and the terminal still has the whole thing.
  */
 const MAX_DEPLOY_EVENTS = 600;
-const WIRE_STATE_RECORD_TYPES = new Set<unknown>(['plan', 'phase', 'stack', 'resource']);
 const MAX_DEPLOY_LINES = 400;
 
 /** How many of the files the scan opened the page gets by name. It shows them for a few seconds, and counts them all. */
@@ -2250,7 +2255,7 @@ export const startWizardSession = async ({
           }, PROGRESS_PUBLISH_INTERVAL_MS).unref?.();
         };
 
-        // Every CloudFormation tick, folded per resource: the event list below is capped, this is not.
+        // Every AWS resource of the stack operation, at its latest state: the record list below is capped, this is not.
         let resources = new Map<string, DeployResource>();
 
         const record = <T>(list: T[], entry: T, cap: number): T[] => {
@@ -2279,21 +2284,21 @@ export const startWizardSession = async ({
               accountFreeRun: runOfThisDeploy,
               onEvent: (event) => {
                 if (deployment === undefined) return;
-                // The page reads events, logs, output and the result. The plan, phase, stack and resource records
-                // would only take room in its capped list.
-                if (WIRE_STATE_RECORD_TYPES.has((event as { type?: unknown } | null)?.type)) return;
+                // AWS resources are kept as their latest state, one entry each, however often CloudFormation reports.
+                if (foldDeployResource(resources, event)) deployment.resources = deployResourceList(resources);
                 // A successful deploy result can carry the complete detailed stack info. The page
                 // needs the status, never that large/sensitive payload; URLs are resolved through
                 // typed param:get calls instead of trusting output strings.
                 const browserEvent = (() => {
                   if (typeof event !== 'object' || event === null || (event as { type?: unknown }).type !== 'result') {
-                    return event;
+                    return pageRecord(event);
                   }
                   const { data: _data, ...withoutData } = event as Record<string, unknown>;
                   return withoutData;
                 })();
-                deployment.events = recordDeployEvent(deployment.events, browserEvent, MAX_DEPLOY_EVENTS);
-                if (foldDeployResource(resources, event)) deployment.resources = deployResourceList(resources);
+                if (browserEvent !== undefined) {
+                  deployment.events = recordDeployEvent(deployment.events, browserEvent, MAX_DEPLOY_EVENTS);
+                }
                 publishSoon();
               },
               onLine: (line) => {
@@ -2326,11 +2331,7 @@ export const startWizardSession = async ({
         const attemptWasUpdate = (): boolean =>
           (deployment?.events ?? []).some((entry) => {
             const event = entry as JsonlEvent;
-            return (
-              event.type === 'event' &&
-              event.detail?.kind === 'cloudformation-progress' &&
-              event.detail.stackAction === 'update'
-            );
+            return event.type === 'stack' && event.action === 'update';
           });
 
         /**
@@ -2396,6 +2397,7 @@ export const startWizardSession = async ({
 
             const failed = summariseFailure({
               events: deployment.events as JsonlEvent[],
+              resources: deployment.resources ?? [],
               lines: deployment.lines,
               outcome
             });

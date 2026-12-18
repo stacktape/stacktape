@@ -23,7 +23,7 @@ export type DeployFailure = {
   errors: string[];
   /** Build and container output near the failure, which is where a bad command shows itself. */
   output: string[];
-  /** Resources CloudFormation reported as failed, when it got that far. */
+  /** Resources CloudFormation reported as failed, when it got that far, each with CloudFormation's reason. */
   failedResources: string[];
   /**
    * Whether changing the configuration could plausibly fix this.
@@ -78,10 +78,13 @@ const MAX_OUTPUT = 40;
  */
 export const summariseFailure = ({
   events,
+  resources = [],
   lines,
   outcome
 }: {
   events: readonly JsonlEvent[];
+  /** The stack operation's AWS resources at their latest state (`server/deploy-resources.ts`). */
+  resources?: ReadonlyArray<{ id: string; status: string; reason?: string }>;
   lines: readonly string[];
   outcome?: { ok: boolean; code: string; message: string };
 }): DeployFailure | undefined => {
@@ -89,7 +92,9 @@ export const summariseFailure = ({
 
   const errors: string[] = [];
   const output: string[] = [];
-  const failedResources = new Set<string>();
+  const failedResources = resources
+    .filter((resource) => resource.status === 'failed')
+    .map((resource) => (resource.reason === undefined ? resource.id : `${resource.id}: ${resource.reason}`));
 
   for (const event of events) {
     if (event.type === 'log' && event.level === 'error') {
@@ -99,11 +104,6 @@ export const summariseFailure = ({
     if (event.type === 'output') {
       output.push(...event.lines);
       continue;
-    }
-    if (event.type === 'event' && event.detail?.kind === 'cloudformation-progress') {
-      // The progress detail names what is in flight rather than what failed, so a resource that is
-      // still listed as in-progress when the deploy ends is the one that did not finish.
-      for (const name of event.detail.inProgressResources ?? []) failedResources.add(name);
     }
   }
 
@@ -130,7 +130,7 @@ export const summariseFailure = ({
     message: outcome.message,
     errors: keptErrors,
     output: keptOutput,
-    failedResources: [...failedResources],
+    failedResources,
     worthRetrying
   };
 };
@@ -146,7 +146,7 @@ export const describeFailureForAgent = (failure: DeployFailure): string =>
     `The deploy failed: ${failure.message} (${failure.code})`,
     failure.failedResources.length === 0
       ? undefined
-      : `Resources that did not finish: ${failure.failedResources.join(', ')}`,
+      : `Resources that failed:\n${failure.failedResources.map((line) => `  ${line}`).join('\n')}`,
     failure.errors.length === 0 ? undefined : `Errors:\n${failure.errors.map((line) => `  ${line}`).join('\n')}`,
     failure.output.length === 0 ? undefined : `Output:\n${failure.output.map((line) => `  ${line}`).join('\n')}`
   ]

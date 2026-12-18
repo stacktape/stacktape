@@ -124,8 +124,9 @@ export type WizardConsoleConnection =
 /**
  * A deploy in progress or finished.
  *
- * `events` is the CLI's own JSONL stream, forwarded verbatim. The page builds its view from it, the
- * same way Console does — one protocol, two renderers, no third description of what a deploy is.
+ * `events` is the CLI's own JSONL stream, forwarded in order, without its `resource` records (folded into `resources`)
+ * and with only the newest progress tick of each activity (`deploy-resources.ts`). The page builds its view from it,
+ * the same way Console does — one protocol, two renderers, no third description of what a deploy is.
  */
 export type WizardDeployment = {
   /** `repairing` means the deploy failed and the agent is working out what we got wrong. */
@@ -138,8 +139,8 @@ export type WizardDeployment = {
   startedAt?: string;
   events: unknown[];
   /**
-   * Every AWS resource this attempt's CloudFormation progress named, with its state and times. Kept whole however
-   * long the deploy runs: `events` is capped, and its oldest progress leaves first.
+   * Every AWS resource of this attempt's stack operation, from its `stack` and `resource` records: planned, then each
+   * at its latest state. Kept whole however long the deploy runs: `events` is capped, and holds no `resource` records.
    */
   resources?: DeployResource[];
   /** Output that was not part of the protocol: stderr, and anything unparseable. */
