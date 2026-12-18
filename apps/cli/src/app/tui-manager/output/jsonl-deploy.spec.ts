@@ -7,6 +7,7 @@ import {
 } from '@application-services/operation-manager';
 import { normalizeCliError } from '@application-services/application-manager';
 import { tuiManager } from '@application-services/tui-manager';
+import { runPartActivity } from '@stacktape/packaging/runtime-contracts';
 import { logCollectorStream } from '@utils/log-collector';
 import type { JsonlEvent, JsonlEventEvent, JsonlPlanEvent } from './jsonl-types';
 
@@ -75,6 +76,15 @@ const playDeploy = async ({ failingBuild }: { failingBuild?: string } = {}) => {
       title: 'Packaging workloads',
       phase: 'BUILD_AND_PACKAGE'
     });
+    // A web resource builds its server function as a part: a group of its own, inside the resource's group.
+    const site = packaging.declare({
+      kind: 'PACKAGE_WORKLOAD',
+      title: 'site',
+      instance: 'site',
+      label: 'site',
+      subject: { resource: 'site' },
+      group: true
+    });
     const builds = WORKLOADS.map(({ name }) =>
       packaging.declare({
         kind: 'PACKAGE_WORKLOAD',
@@ -101,6 +111,15 @@ const playDeploy = async ({ failingBuild }: { failingBuild?: string } = {}) => {
 
     operationProgress.setPhase('BUILD_AND_PACKAGE');
     await runDeclared(packaging, async () => {
+      await runDeclared(site, async () => {
+        await runPartActivity(site, 'serverFunction', (part) =>
+          part.run({ kind: 'BUILD_CODE', title: 'Building site server function' }, (build) => {
+            build.succeed({ message: 'Built' });
+            return { outcome: 'bundled' };
+          })
+        );
+        site.succeed();
+      });
       for (const [index, group] of builds.entries()) {
         const { name } = WORKLOADS[index]!;
         await runDeclared(group, async () => {
@@ -177,6 +196,15 @@ const expectWellFormedStream = () => {
   }
   for (const end of events().filter((event) => event.status === 'completed')) {
     expect(started.some((start) => start.id === end.id)).toBe(true);
+  }
+
+  // Every `parentId` names a record the stream sent before.
+  for (const record of all) {
+    if (!('parentId' in record) || record.parentId === undefined) continue;
+    const parent = all.findIndex(
+      (other) => (other.type === 'event' || other.type === 'plan') && other.id === record.parentId
+    );
+    expect({ record, parentSent: parent !== -1 && parent < all.indexOf(record) }).toMatchObject({ parentSent: true });
   }
 
   // Every planned activity has exactly one end in the plan.

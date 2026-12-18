@@ -547,7 +547,15 @@ class TuiManager {
       }
       return;
     }
-    if (activity.group) return;
+    if (activity.group) {
+      // A group that runs without being planned (a part of a web resource) gets its `plan` records when it starts, so
+      // its steps' `parentId` names a record on the wire.
+      if (record.type === 'activity-started' && !this.declaredActivityIds.has(activity.id)) {
+        this.declaredActivityIds.add(activity.id);
+        this.emitOutputRecord({ ...plan, status: 'pending' });
+      }
+      return;
+    }
     if (record.type === 'activity-output') {
       this.emitOutputRecord({
         type: 'output',

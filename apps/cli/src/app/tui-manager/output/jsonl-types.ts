@@ -202,7 +202,8 @@ export type JsonlEventEvent = {
  * runs has `event` records with the same `id`. Activities that run without being planned have no `plan` records.
  *
  * A `group` is the work for one configuration resource, such as packaging a function. It has no `event` records:
- * its steps are the events, and their `parentId` is the group's `id`.
+ * its steps are the events, and their `parentId` is the group's `id`. A group always has `plan` records: one that was
+ * not planned, such as a part of a web resource, gets its `pending` record when it starts.
  */
 export type JsonlPlanEvent = {
   type: 'plan';
