@@ -1,7 +1,12 @@
 import { startTiming } from '@utils/timings';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { PackagingOutput } from '@stacktape/packaging/runtime-contracts';
-import { createDetachedActivity, operationProgress, type Activity } from '@application-services/operation-manager';
+import {
+  createDetachedActivity,
+  operationProgress,
+  subjectOfNameChain,
+  type Activity
+} from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
@@ -168,6 +173,7 @@ export const buildAndUpdateFunctionCode = async (
 
   const { FunctionArn } = await updateFunctionCode({
     workloadName: lambdaProps.name,
+    nameChain: lambdaProps.nameChain,
     lambdaResourceName,
     artifactInfo,
     aliasName,
@@ -267,6 +273,7 @@ export const getLambdaFunctionHotswapInformation = ({
 
   return {
     workloadName: lambdaProps.name,
+    nameChain: lambdaProps.nameChain,
     lambdaResourceName: lambdaProps.resourceName,
     cfLogicalName: lambdaProps.cfLogicalName,
     artifactInfo,
@@ -403,6 +410,7 @@ export const deleteSupersededSharedLayerVersions = async ({
 
 export const updateFunctionCode = async ({
   workloadName,
+  nameChain,
   lambdaResourceName,
   cfLogicalName,
   artifactInfo: { s3Key, digest },
@@ -418,6 +426,8 @@ export const updateFunctionCode = async ({
   parent
 }: {
   workloadName: string;
+  /** The function's place in the configuration, for the update's subject. */
+  nameChain?: string[];
   lambdaResourceName: string;
   cfLogicalName?: string;
   artifactInfo: { s3Key: string; digest: string };
@@ -448,11 +458,18 @@ export const updateFunctionCode = async ({
       hints: 'Deploy the stack with `stacktape deploy --full-deploy`. It recreates the alias.'
     });
   }
+  const subject = subjectOfNameChain(nameChain);
   // Dev mode shows its own spinner instead.
   const updateStep = devMode
     ? createDetachedActivity()
     : operationProgress.start(
-        { kind: 'UPDATE_FUNCTION_CODE', title: 'Updating function code', instance: workloadName, label: workloadName },
+        {
+          kind: 'UPDATE_FUNCTION_CODE',
+          title: 'Updating function code',
+          instance: workloadName,
+          label: workloadName,
+          ...(subject && { subject })
+        },
         parent
       );
 

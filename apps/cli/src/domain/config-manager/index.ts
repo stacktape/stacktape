@@ -3321,7 +3321,7 @@ export class ConfigManager {
   get allBucketsToSync() {
     return this.allBuckets
       .filter((bucket) => bucket.directoryUpload)
-      .map(({ name, directoryUpload }) => ({
+      .map(({ name, nameChain, directoryUpload }) => ({
         bucketName: awsResourceNames.bucket(name, this.stackContext.stackName, this.globallyUniqueStackHash),
         uploadConfiguration: {
           ...directoryUpload,
@@ -3330,7 +3330,8 @@ export class ConfigManager {
             : join(this.stackContext.workingDir, directoryUpload.directoryPath)
         },
         deleteRemoved: true,
-        stpConfigBucketName: name
+        stpConfigBucketName: name,
+        nameChain
       }));
   }
 

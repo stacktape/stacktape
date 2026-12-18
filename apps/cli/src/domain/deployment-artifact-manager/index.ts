@@ -1358,8 +1358,10 @@ class DeploymentArtifactManager {
   /** Declares the content upload of every bucket the configuration syncs a directory into, keyed by the bucket. */
   declareBucketSyncs = (parent: Activity): Map<string, Activity> =>
     new Map(
-      configManager.allBucketsToSync.map(({ bucketName, stpConfigBucketName }) => {
+      configManager.allBucketsToSync.map(({ bucketName, stpConfigBucketName, nameChain }) => {
         const name = stpConfigBucketName || bucketName;
+        // A web resource's bucket is a part of the web resource.
+        const subject = subjectOfNameChain(nameChain);
         return [
           name,
           parent.declare({
@@ -1367,7 +1369,7 @@ class DeploymentArtifactManager {
             title: 'Uploading content',
             instance: name,
             label: name,
-            ...(stpConfigBucketName && { subject: { resource: stpConfigBucketName } })
+            ...(subject && { subject })
           })
         ];
       })

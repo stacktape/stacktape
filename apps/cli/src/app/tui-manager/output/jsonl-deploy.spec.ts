@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import {
   operationProgress,
   operationSession,
@@ -6,7 +6,14 @@ import {
   type Activity
 } from '@application-services/operation-manager';
 import { normalizeCliError } from '@application-services/application-manager';
+import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
+import { configManager } from '@domain-services/config-manager';
+import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
+import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
+import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { getLambdaFunctionHotswapInformation } from '../../../commands/_utils/fn-deployment';
+import { performFastDeploy } from '../../../commands/deploy/fast-deploy';
 import { runPartActivity } from '@stacktape/packaging/runtime-contracts';
 import { logCollectorStream } from '@utils/log-collector';
 import type { JsonlEvent, JsonlEventEvent, JsonlPlanEvent } from './jsonl-types';
@@ -224,7 +231,16 @@ const expectWellFormedStream = () => {
   }
 
   // Every activity of a resource names it.
-  const resourceWork = new Set(['PACKAGE_WORKLOAD', 'BUILD_CODE', 'UPLOAD_PACKAGE', 'UPLOAD_IMAGE']);
+  const resourceWork = new Set([
+    'PACKAGE_WORKLOAD',
+    'BUILD_CODE',
+    'UPLOAD_PACKAGE',
+    'UPLOAD_IMAGE',
+    'UPLOAD_BUCKET_CONTENT',
+    'UPDATE_FUNCTION_CODE',
+    'REGISTER_ECS_TASK_DEFINITION',
+    'UPDATE_ECS_SERVICE'
+  ]);
   for (const record of [...events(), ...plans()].filter((record) => resourceWork.has(record.eventType))) {
     expect(record.subject?.resource).toBeDefined();
   }
@@ -494,5 +510,94 @@ describe('stack progress with --agent', () => {
         .filter((record) => record.type === 'resource' && record.action === 'DELETE')
         .map((record) => (record as { cleanup?: true }).cleanup)
     ).toEqual([true, true]);
+  });
+});
+
+describe('a fast deploy of a web resource on the --agent wire', () => {
+  /** Instance properties that shadow the managers' getters for one test, removed after it. */
+  const overrides: [object, string][] = [];
+  const override = (target: object, values: Record<string, unknown>) => {
+    for (const [key, value] of Object.entries(values)) {
+      Object.defineProperty(target, key, { configurable: true, value });
+      overrides.push([target, key]);
+    }
+  };
+  afterEach(() => {
+    for (const [target, key] of overrides.splice(0)) delete (target as Record<string, unknown>)[key];
+    mock.restore();
+  });
+
+  test('names the web resource on its code update and its bucket sync', async () => {
+    override(globalStateManager, {
+      region: 'eu-west-1',
+      targetAwsAccount: { awsAccountId: '123456789012' },
+      targetStack: { globallyUniqueStackHash: 'a0e0b1e', stackName: 'shop-dev' }
+    });
+    // The web resource's bucket, as the configuration resolves it.
+    override(configManager, {
+      allBuckets: [
+        { name: 'siteBucket', nameChain: ['site', 'bucket'], directoryUpload: { directoryPath: '/tmp/site/static' } }
+      ],
+      stackContext: { stackName: 'shop-dev', workingDir: '/tmp/site' },
+      globallyUniqueStackHash: 'a0e0b1e'
+    });
+    // The Lambda client of an initialized SDK manager: the calls a code update makes.
+    override(awsSdkManager, {
+      lambda: {
+        tagFunction: async () => {},
+        updateFunctionCode: async () => ({
+          FunctionArn: 'arn:aws:lambda:eu-west-1:123456789012:function:server',
+          LastUpdateStatus: 'Successful'
+        })
+      }
+    });
+    spyOn(deploymentArtifactManager, 'getLambdaS3UploadInfo').mockReturnValue({
+      s3Key: 'site-server.zip',
+      digest: 'new-digest'
+    } as never);
+    // The web resource's server function, as a fast deploy plans its update.
+    const serverFunction = getLambdaFunctionHotswapInformation({
+      lambdaProps: {
+        name: 'siteServerFunction',
+        nameChain: ['site', 'serverFunction'],
+        resourceName: 'shop-dev-site-server',
+        cfLogicalName: 'SiteServerFunction',
+        artifactName: 'siteServerFunction-default',
+        packaging: { type: 'custom-artifact', properties: { packagePath: '/tmp/site/server.zip' } }
+      } as unknown as StpLambdaFunction,
+      sharedLayers: []
+    });
+
+    tuiManager.start({ phases: 'deploy' });
+    try {
+      operationProgress.setPhase('UPLOAD');
+      const sync = operationProgress.declare({ kind: 'SYNC_BUCKET', title: 'Syncing directories into buckets' });
+      const bucketUploads = deploymentArtifactManager.declareBucketSyncs(sync);
+      await runDeclared(sync, async () => {
+        for (const upload of bucketUploads.values()) await runDeclared(upload, (step) => step.succeed());
+        sync.succeed();
+      });
+      operationProgress.setPhase('DEPLOY');
+      await performFastDeploy({
+        plan: { functions: [serverFunction], services: [], layers: [] },
+        recordRelease: false,
+        progress: operationProgress,
+        deploymentArtifacts: deploymentArtifactManager
+      });
+      operationProgress.finishPhase();
+      tuiManager.emitJsonlResult({ ok: true, code: 'OK', message: 'Deployed' });
+    } finally {
+      await tuiManager.stop();
+    }
+
+    expectWellFormedStream();
+    expect(events().find((event) => event.eventType === 'UPDATE_FUNCTION_CODE')?.subject).toEqual({
+      resource: 'site',
+      part: 'serverFunction'
+    });
+    expect(plans().find((plan) => plan.eventType === 'UPLOAD_BUCKET_CONTENT')?.subject).toEqual({
+      resource: 'site',
+      part: 'bucket'
+    });
   });
 });
