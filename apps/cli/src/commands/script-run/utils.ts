@@ -73,7 +73,7 @@ const getBastionScriptExecutionFn = ({
   scriptDefinition: BastionScript & { scriptName: string };
   hookTrigger?: string;
 }) => {
-  return async ({ errorData, hookType }: ScriptFn) => {
+  return async ({ errorData, hookType, activity }: ScriptFn) => {
     const resolvedScriptDefinition = (await configManager.resolveDirectives({
       itemToResolve: scriptDefinition,
       resolveRuntime: true,
@@ -111,7 +111,7 @@ const getBastionScriptExecutionFn = ({
     const scriptDescription = `${hookTrigger ? `(${hookTrigger} hook) ` : ''}${resolvedScriptDefinition.scriptName}`;
     const eventInstanceId = `${hookTrigger || 'manual'}-${resolvedScriptDefinition.scriptName}`;
 
-    const runScriptActivity = operationProgress.start({
+    const runScriptActivity = operationProgress.begin(activity, {
       kind: 'RUN_SCRIPT',
       title: `Running script ${scriptDescription} on bastion ${bastionResourceStpName}`,
       instance: eventInstanceId,
@@ -216,7 +216,7 @@ const getLocalScriptExecutionFn = ({
   checkResolved?: (resolved: { env: Record<string, unknown>; commands: string[] }) => void;
   timeoutMs?: number;
 }) => {
-  return async ({ errorData, hookType }: ScriptFn) => {
+  return async ({ errorData, hookType, activity }: ScriptFn) => {
     const resolvedScriptDefinition = (await configManager.resolveDirectives({
       itemToResolve: scriptDefinition,
       resolveRuntime: true,
@@ -308,7 +308,7 @@ const getLocalScriptExecutionFn = ({
     const scriptDisplayName = `${hookTrigger ? `(${hookTrigger} hook) ` : ''}${resolvedScriptDefinition.scriptName}`;
     const eventInstanceId = `${hookTrigger || 'manual'}-${resolvedScriptDefinition.scriptName}`;
 
-    const runScriptActivity = operationProgress.start({
+    const runScriptActivity = operationProgress.begin(activity, {
       kind: 'RUN_SCRIPT',
       title: `Running script ${scriptDisplayName}`,
       instance: eventInstanceId,

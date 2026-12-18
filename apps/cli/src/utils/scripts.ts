@@ -1,4 +1,5 @@
 import type { AnyFunction } from '@utils/type-helpers';
+import type { Activity } from '@application-services/operation-manager';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -63,6 +64,8 @@ export type HookType = 'before' | 'after' | 'onError';
 export type ScriptFn = {
   errorData?: Record<string, any>;
   hookType?: HookType;
+  /** The script's activity, when the caller declared it ahead (a hook); the script begins and ends it. */
+  activity?: Activity;
 };
 
 export const executeCommandHook = ({

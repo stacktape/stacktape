@@ -1,5 +1,10 @@
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationSession } from '@application-services/operation-manager';
+import {
+  getPhaseOrder,
+  operationProgress,
+  operationSession,
+  type Activity
+} from '@application-services/operation-manager';
 import type { configManager } from '@domain-services/config-manager';
 import type { Script } from '@domain-services/config-manager/resolved-types/resources';
 import { stpErrors } from '@errors';
@@ -11,7 +16,13 @@ import ci from 'ci-info';
 import type { HookableEvent } from 'src/config/cli/types';
 import type { Hooks, NamedScriptLifecycleHook } from '@stacktape/config/shared';
 
-type RegisteredHook = { scriptName: string; onFailure: 'fail' | 'continue'; run: (args: ScriptFn) => unknown };
+type RegisteredHook = {
+  scriptName: string;
+  onFailure: 'fail' | 'continue';
+  run: (args: ScriptFn) => unknown;
+  /** Declared when the hook is registered, so the work of the command is known before it starts. */
+  activity: Activity;
+};
 type HookMap = { [lifecycleEvent: string]: RegisteredHook[] };
 export type HookFailure = { hookEvent: HookableEvent; scriptName: string; error: unknown };
 
@@ -83,14 +94,26 @@ class CommandLifecycle {
       import('@domain-services/config-manager'),
       import('src/commands/script-run/utils')
     ]);
+    const state = operationSession.store.getSnapshot();
+    // A command's `after` hooks run at its end, in its last phase.
+    const lastPhase = getPhaseOrder(state.phasePreset).at(-1);
     for (const definition of this.getEligibleHookScripts(hooks, loadedConfigManager.scripts)) {
       const trigger = definition.hookTrigger;
       const executable = getExecutableScriptFunction({ scriptDefinition: definition, hookTrigger: trigger });
       if (!this.hookMap[trigger]) this.hookMap[trigger] = [];
+      const { scriptName } = definition;
       this.hookMap[trigger].push({
-        scriptName: definition.scriptName,
+        scriptName,
         onFailure: definition.onFailure ?? 'fail',
-        run: executable
+        run: executable,
+        activity: operationProgress.declare({
+          kind: 'RUN_SCRIPT',
+          title: `Running script (${trigger} hook) ${scriptName}`,
+          instance: `${trigger}-${scriptName}`,
+          label: scriptName,
+          detail: { kind: 'script', name: scriptName, trigger },
+          ...(trigger.startsWith('after') && lastPhase && { phase: lastPhase })
+        })
       });
     }
   }
@@ -107,10 +130,12 @@ class CommandLifecycle {
       await invalidateDirectiveResults();
     }
     const endTiming = startTiming(`hooks:${hookType}`, { hooks: this.hookMap[hookEvent]?.length ?? 0 });
-    for (const { scriptName, onFailure, run } of this.hookMap[hookEvent] ?? []) {
+    for (const { scriptName, onFailure, run, activity } of this.hookMap[hookEvent] ?? []) {
       try {
-        await run({ hookType });
+        await run({ hookType, activity });
       } catch (error) {
+        // A script that failed before it began, such as on a directive it could not resolve.
+        if (!activity.ended) activity.fail(error);
         if (onFailure !== 'continue') {
           this.failed = { hookEvent, scriptName, error };
           throw error;

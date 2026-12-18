@@ -201,12 +201,16 @@ class ActivityHandle implements Activity {
     this.end('error', end, shortErrorMessage(error));
   }
 
-  /** Ends this activity and, first, its open children: pending ones as skipped, running ones with `status`. */
+  /**
+   * Ends this activity and, first, its open children: pending ones as skipped, running ones with `status`. Only skipped
+   * work can end without having begun; any other end of declared work means it ran, so it begins first.
+   */
   private end(status: ActivityResult, end: ActivityEnd | undefined, error?: string) {
     if (this.state === 'ended') {
       if (isTestRun()) throw new Error(`Activity ${this.id} was ended twice.`);
       return;
     }
+    if (status !== 'skipped') this.begin();
     for (const child of this.children) {
       if (child.state === 'ended') continue;
       child.end(child.state === 'pending' ? 'skipped' : status, undefined);
@@ -314,6 +318,21 @@ export class OperationProgress {
   /** `declare` and `begin` in one. */
   start(spec: ActivitySpec, parent?: Activity): Activity {
     return parent ? parent.child(spec) : this.createActivity(spec, { begun: true });
+  }
+
+  /**
+   * Begins work a caller declared in its plan, with the title, label and detail `spec` gives it now that they are known,
+   * or starts `spec` as new work when nothing was declared.
+   */
+  begin(declared: Activity | undefined, spec: ActivitySpec): Activity {
+    if (!declared) return this.start(spec);
+    declared.update({
+      title: spec.title,
+      ...(spec.label !== undefined && { label: spec.label }),
+      ...(spec.detail !== undefined && { detail: spec.detail })
+    });
+    declared.begin();
+    return declared;
   }
 
   /** Ends as success when `work` returns, as error when it throws (and rethrows). */

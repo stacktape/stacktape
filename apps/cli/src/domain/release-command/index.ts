@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationProgress } from '@application-services/operation-manager';
+import { operationProgress, type Activity, type ActivitySpec } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { configManager } from '@domain-services/config-manager';
@@ -141,6 +141,25 @@ export const decideReleaseImages = async ({
   }
   deploymentArtifactManager.setKeptImages(kept);
   return { jobsToSkip: [...kept.keys()] };
+};
+
+const releaseCommandSpec = (releases: { release: ResolvedReleaseCommand }[]): ActivitySpec => {
+  const resources = [...new Set(releases.map(({ release }) => release.workload.nameChain[0]!))];
+  return {
+    kind: 'RUN_RELEASE_COMMAND',
+    title: `Running release command${releases.length === 1 ? '' : 's'}`,
+    ...(resources.length === 1 && { subject: { resource: resources[0]! } }),
+    phase: 'DEPLOY'
+  };
+};
+
+/**
+ * Declares the run of the configuration's release commands, before the deploy builds anything. Whether they run is
+ * decided once the build is done (`planReleaseCommands`); the deploy then begins or skips it.
+ */
+export const declareReleaseCommand = (): Activity | undefined => {
+  const releases = configManager.releaseCommands.map((release) => ({ release }));
+  return releases.length ? operationProgress.declare(releaseCommandSpec(releases)) : undefined;
 };
 
 /** Decides which commands this deploy runs. A command that can't be proven unchanged runs: it has to be idempotent. */
@@ -354,8 +373,11 @@ export const startReleaseCommandLogs = async ({ output }: { output: (lines: stri
  * for it first (`waitForEarlierReleaseCommands`).
  */
 export const runReleaseCommandsDirectly = async ({
-  registerTaskDefinition
+  registerTaskDefinition,
+  activity
 }: {
+  /** The release command's activity, when the deploy declared it ahead (`declareReleaseCommand`). */
+  activity?: Activity;
   /** Registers the release task definition with this deploy's image and returns the network the task runs in. */
   registerTaskDefinition: (release: ResolvedReleaseCommand) => Promise<{
     taskDefinitionArn: string;
@@ -368,10 +390,7 @@ export const runReleaseCommandsDirectly = async ({
   if (!due.length) return;
   const { stackName } = globalStateManager.targetStack;
   const ecs = awsSdkManager.ecs.client();
-  const runReleaseCommandActivity = operationProgress.start({
-    kind: 'RUN_RELEASE_COMMAND',
-    title: `Running release command${due.length === 1 ? '' : 's'}`
-  });
+  const runReleaseCommandActivity = operationProgress.begin(activity, releaseCommandSpec(due));
   const logs = await startReleaseCommandLogs({
     output: (lines) => runReleaseCommandActivity.output(lines, 'stdout')
   });

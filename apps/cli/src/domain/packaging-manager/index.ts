@@ -249,6 +249,8 @@ const shouldUseRemoteDockerCache = () => {
   );
 };
 
+type UserCodeLambda = (typeof configManager.allUserCodeLambdas)[number];
+
 type PackageAllWorkloadsOptions = {
   commandCanUseCache: boolean;
   /** If provided, only package workloads whose names are in this list */
@@ -1182,19 +1184,25 @@ export class PackagingManager {
     return incompatible;
   };
 
-  /**
-   * Packages every workload. Each one is a group activity of the packaging activity, declared before any build starts;
-   * its steps are the group's children.
-   */
+  /** Packages every workload; see `planAllWorkloads`. */
   packageAllWorkloads = (options: PackageAllWorkloadsOptions): Promise<PackageWorkloadOutput[]> =>
-    operationProgress.run({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' }, (activity) =>
-      this.#packageAllWorkloads(activity, options)
-    );
+    this.planAllWorkloads(
+      operationProgress.declare({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' }),
+      options
+    ).run({ excludeImageJobs: options.excludeImageJobs });
 
-  #packageAllWorkloads = async (
+  /**
+   * Declares the packaging of every workload, each a group activity of `packageArtifactsActivity` whose steps are its
+   * children, and returns how to run it. A deploy declares it before anything is built; `run` begins it.
+   */
+  planAllWorkloads = (
     packageArtifactsActivity: Activity,
-    { commandCanUseCache, onlyWorkloads, excludeWorkloads = [], excludeImageJobs = [] }: PackageAllWorkloadsOptions
-  ): Promise<PackageWorkloadOutput[]> => {
+    { commandCanUseCache, onlyWorkloads, excludeWorkloads = [] }: Omit<PackageAllWorkloadsOptions, 'excludeImageJobs'>
+  ): {
+    /** `excludeImageJobs`: images not to build after all; their packaging ends as skipped, unchanged. */
+    run: (options?: Pick<PackageAllWorkloadsOptions, 'excludeImageJobs'>) => Promise<PackageWorkloadOutput[]>;
+  } => {
+    let excludeImageJobs: string[] = [];
     const declareWorkload = (instance: string, resource: string) =>
       packageArtifactsActivity.declare({
         kind: 'PACKAGE_WORKLOAD',
@@ -1283,14 +1291,15 @@ export class PackagingManager {
 
     // Container packaging jobs (in dev mode only the deployed ones, filter by onlyWorkloads)
     const containerPackagingJobs = configManager.containersToPackage
-      .filter(
-        ({ workloadName, jobName }) =>
-          shouldPackageWorkload(workloadName) && isNotPackagedYet(jobName) && !excludeImageJobs.includes(jobName)
-      )
+      .filter(({ workloadName, jobName }) => shouldPackageWorkload(workloadName) && isNotPackagedYet(jobName))
       .map((container) => {
         const { jobName, packaging, workloadName, resources } = container;
         const group = declareWorkload(jobName, workloadName);
-        return () => {
+        return async () => {
+          if (excludeImageJobs.includes(jobName)) {
+            group.skip({ message: 'Image kept from the last deployment', outcome: { kind: 'unchanged' } });
+            return;
+          }
           // Asking Docker which platforms it builds for takes about 0.1 s and does not depend on the build, so it
           // runs while the code is bundled. A failure here is reported, if it matters, by the build that needs it.
           this.#prepareDockerOnce('supported platforms', getDockerBuildxSupportedPlatforms).catch(() => {});
@@ -1391,6 +1400,40 @@ export class PackagingManager {
       ...hostingBucketBuildJobs
     ];
 
+    return {
+      run: (options) =>
+        runDeclared(packageArtifactsActivity, () => {
+          excludeImageJobs = options?.excludeImageJobs ?? [];
+          return this.#runPackagingJobs({
+            packageArtifactsActivity,
+            commandCanUseCache,
+            packageAnalysisCache,
+            lambdaGroups,
+            nodeLambdas,
+            edgeLambdas,
+            otherPackagingJobs
+          });
+        })
+    };
+  };
+
+  #runPackagingJobs = async ({
+    packageArtifactsActivity,
+    commandCanUseCache,
+    packageAnalysisCache,
+    lambdaGroups,
+    nodeLambdas,
+    edgeLambdas,
+    otherPackagingJobs
+  }: {
+    packageArtifactsActivity: Activity;
+    commandCanUseCache: boolean;
+    packageAnalysisCache: PackageAnalysisCache;
+    lambdaGroups: Map<string, Activity>;
+    nodeLambdas: (UserCodeLambda & { tracingEnabled: boolean })[];
+    edgeLambdas: UserCodeLambda[];
+    otherPackagingJobs: (() => Promise<unknown>)[];
+  }): Promise<PackageWorkloadOutput[]> => {
     // Run all packaging in parallel:
     // - Node.js lambdas use split bundling (single Bun.build call)
     // - Other workloads (containers, non-Node lambdas, nextjs) run in parallel

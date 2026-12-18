@@ -22,11 +22,16 @@ import { needsCloudMapDrain } from '@domain-services/calculated-stack-overview-m
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { StackActionType } from '@domain-services/cloudformation-stack-manager/types';
 import type { DeploymentBucketObjectType } from '@domain-services/deployment-artifact-manager/types';
-import type { Activity, ActivitySubject } from '@application-services/operation-manager';
+import type { Activity } from '@application-services/operation-manager';
 import type { HelperLambdaPackaging } from '@domain-services/packaging-manager/types';
 import type { ImageIdentifier } from '@aws-sdk/client-ecr';
 import type { _Object, ObjectIdentifier } from '@aws-sdk/client-s3';
-import { operationProgress, runDeclared, subjectOfNameChain } from '@application-services/operation-manager';
+import {
+  createDetachedActivity,
+  operationProgress,
+  runDeclared,
+  subjectOfNameChain
+} from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import {
@@ -210,7 +215,7 @@ class DeploymentArtifactManager {
         if (!s3UploadInfo.artifactPath && !s3UploadInfo.copyFromS3Key) {
           return null;
         }
-        return { ...s3UploadInfo, subject: subjectOfNameChain('nameChain' in lambda ? lambda.nameChain : undefined) };
+        return s3UploadInfo;
       })
       .filter(Boolean);
   }
@@ -227,10 +232,7 @@ class DeploymentArtifactManager {
           this.previouslyUploadedImageTagsUsedInDeployment.push(imageUploadInfo.tag);
           return null;
         }
-        const subject: ActivitySubject = {
-          resource: 'workloadName' in container ? container.workloadName : container.name
-        };
-        return { ...imageUploadInfo, subject };
+        return imageUploadInfo;
       })
       .filter(Boolean);
   }
@@ -1192,21 +1194,67 @@ class DeploymentArtifactManager {
 
   /** A fast deployment uploads its templates only after it succeeded, in `recordFastRelease`. */
   /**
-   * Uploads what this deployment built and its templates. Each artifact's upload is declared, as a child of the upload
-   * activity, before any upload starts.
+   * Declares the upload of every artifact the configuration packages: a function's package, keyed by its artifact
+   * name, and an image, keyed by its job. Stacktape's own functions are left out, to keep the output about the user's
+   * code. An upload that turns out unnecessary (the artifact is already stored, or copied) ends as skipped, unchanged.
    */
-  uploadAllArtifacts = (options: {
+  declareUploads = (parent: Activity): Map<string, Activity> => {
+    const helperLambdaNames = new Set(configManager.helperLambdas.map((lambda) => lambda.artifactName));
+    const uploads = new Map<string, Activity>();
+    for (const lambda of [...configManager.allLambdasToUpload, ...configManager.uptimeProberUploadArtifacts]) {
+      if (helperLambdaNames.has(lambda.artifactName)) continue;
+      const subject = subjectOfNameChain('nameChain' in lambda ? lambda.nameChain : undefined);
+      uploads.set(
+        lambda.artifactName,
+        parent.declare({
+          kind: 'UPLOAD_PACKAGE',
+          title: 'Uploading artifact',
+          instance: lambda.artifactName,
+          label: lambda.artifactName.replace(/-default$/, ''),
+          ...(subject && { subject })
+        })
+      );
+    }
+    for (const container of [
+      ...configManager.allContainersRequiringPackaging,
+      ...configManager.agentCoreRuntimesRequiringPackaging
+    ]) {
+      uploads.set(
+        container.jobName,
+        parent.declare({
+          kind: 'UPLOAD_IMAGE',
+          title: 'Uploading image',
+          instance: container.jobName,
+          label: container.jobName.replace(/-default$/, ''),
+          subject: { resource: 'workloadName' in container ? container.workloadName : container.name }
+        })
+      );
+    }
+    return uploads;
+  };
+
+  /**
+   * Uploads every artifact. `activity` and `uploads` are the upload activity and its uploads when a deploy declared them
+   * ahead (`declareUploads`); otherwise they are declared here, before any upload starts.
+   */
+  uploadAllArtifacts = ({
+    activity = operationProgress.declare({
+      kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
+      title: 'Uploading deployment artifacts'
+    }),
+    uploads = this.declareUploads(activity),
+    ...options
+  }: {
     includeTemplates: boolean;
     /** Gets the upload activity too, which work started by an uploaded layer belongs to. */
     onSharedLayerUploaded?: (layerNumber: number, uploads: Activity) => void;
-  }) =>
-    operationProgress.run(
-      { kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS', title: 'Uploading deployment artifacts' },
-      (activity) => this.#uploadAllArtifacts(activity, options)
-    );
+    activity?: Activity;
+    uploads?: Map<string, Activity>;
+  }) => runDeclared(activity, (begun) => this.#uploadAllArtifacts(begun, uploads, options));
 
   #uploadAllArtifacts = async (
     uploadDeploymentArtifactsActivity: Activity,
+    uploads: Map<string, Activity>,
     {
       includeTemplates,
       onSharedLayerUploaded
@@ -1216,7 +1264,6 @@ class DeploymentArtifactManager {
     }
   ) => {
     const jobs: (() => Promise<any>)[] = [];
-    const helperLambdaNames = new Set(configManager.helperLambdas.map((lambda) => lambda.artifactName));
 
     if (configManager.allContainerWorkloads.some(needsCloudMapDrain)) {
       jobs.push(async () => {
@@ -1236,22 +1283,13 @@ class DeploymentArtifactManager {
       jobs.push(() => this.uploadStacktapeTemplate());
     }
 
-    this.getLambdasToUpload().forEach(({ artifactName, artifactPath, s3Key, copyFromS3Key, subject }) => {
+    this.getLambdasToUpload().forEach(({ artifactName, artifactPath, s3Key, copyFromS3Key }) => {
       // A copied artifact keeps its digest, so its maps are already stored.
       const sourceMapsPath =
         !copyFromS3Key && this.packagingSource.getPackagingOutputForJob(artifactName)?.sourceMapsPath;
       if (sourceMapsPath) jobs.push(() => this.#uploadSourceMaps({ artifactS3Key: s3Key, sourceMapsPath }));
-      // Stacktape's own functions are not reported, to keep the output about the user's code. Neither is a copy.
-      const upload =
-        copyFromS3Key || helperLambdaNames.has(artifactName)
-          ? undefined
-          : uploadDeploymentArtifactsActivity.declare({
-              kind: 'UPLOAD_PACKAGE',
-              title: 'Uploading artifact',
-              instance: artifactName,
-              label: artifactName.replace(/-default$/, ''),
-              ...(subject && { subject })
-            });
+      // A copy is not reported: its declared upload ends as skipped. Stacktape's own functions have none.
+      const upload = copyFromS3Key ? undefined : uploads.get(artifactName);
       jobs.push(async () => {
         if (!copyFromS3Key) return this.uploadLambda({ artifactName, artifactPath, s3Key, activity: upload });
         await awsSdkManager.s3.copyObject({
@@ -1268,18 +1306,11 @@ class DeploymentArtifactManager {
       // initialization made those read-only commands contact AWS and modify the user's Docker credential store.
       await this.loginToEcr();
     }
-    imagesToUpload.forEach(({ jobName, tag, imageTagWithUrl, copyFromTag, subject }) => {
-      const upload = copyFromTag
-        ? undefined
-        : uploadDeploymentArtifactsActivity.declare({
-            kind: 'UPLOAD_IMAGE',
-            title: 'Uploading image',
-            instance: jobName,
-            label: jobName.replace(/-default$/, ''),
-            subject
-          });
+    imagesToUpload.forEach(({ jobName, tag, imageTagWithUrl, copyFromTag }) => {
       jobs.push(async () => {
-        if (!copyFromTag) return this.uploadImage({ tag, jobName, imageTagWithUrl, activity: upload! });
+        if (!copyFromTag) {
+          return this.uploadImage({ tag, jobName, imageTagWithUrl, activity: uploads.get(jobName) });
+        }
         await awsSdkManager.ecr.tagImage({
           repositoryName: this.repositoryName,
           sourceTag: copyFromTag,
@@ -1315,29 +1346,44 @@ class DeploymentArtifactManager {
       }
 
       await processConcurrently(jobs, DEFAULT_MAXIMUM_PARALLEL_ARTIFACT_UPLOADS);
+    }
+    for (const upload of uploads.values()) if (!upload.ended) upload.skip({ outcome: { kind: 'unchanged' } });
+    if (jobs.length) {
       uploadDeploymentArtifactsActivity.succeed({ message: 'Deployment artifacts uploaded' });
     } else {
       uploadDeploymentArtifactsActivity.succeed({ message: 'Nothing to upload (all artifacts unchanged)' });
     }
   };
 
-  syncBuckets = () =>
-    operationProgress.run({ kind: 'SYNC_BUCKET', title: 'Syncing directories into buckets' }, (activity) =>
-      this.#syncBuckets(activity)
+  /** Declares the content upload of every bucket the configuration syncs a directory into, keyed by the bucket. */
+  declareBucketSyncs = (parent: Activity): Map<string, Activity> =>
+    new Map(
+      configManager.allBucketsToSync.map(({ bucketName, stpConfigBucketName }) => {
+        const name = stpConfigBucketName || bucketName;
+        return [
+          name,
+          parent.declare({
+            kind: 'UPLOAD_BUCKET_CONTENT',
+            title: 'Uploading content',
+            instance: name,
+            label: name,
+            ...(stpConfigBucketName && { subject: { resource: stpConfigBucketName } })
+          })
+        ];
+      })
     );
 
-  #syncBuckets = async (syncBucketActivity: Activity) => {
+  /** Syncs every bucket's directory. `activity` and `uploads` are given when a deploy declared them ahead. */
+  syncBuckets = ({
+    activity = operationProgress.declare({ kind: 'SYNC_BUCKET', title: 'Syncing directories into buckets' }),
+    uploads = this.declareBucketSyncs(activity)
+  }: { activity?: Activity; uploads?: Map<string, Activity> } = {}) =>
+    runDeclared(activity, (begun) => this.#syncBuckets(begun, uploads));
+
+  #syncBuckets = async (syncBucketActivity: Activity, uploads: Map<string, Activity>) => {
     const jobs: (() => Promise<any>)[] = [];
     configManager.allBucketsToSync.forEach(
       ({ bucketName, uploadConfiguration, stpConfigBucketName, deleteRemoved }) => {
-        const name = stpConfigBucketName || bucketName;
-        const upload = syncBucketActivity.declare({
-          kind: 'UPLOAD_BUCKET_CONTENT',
-          title: 'Uploading content',
-          instance: name,
-          label: name,
-          ...(stpConfigBucketName && { subject: { resource: stpConfigBucketName } })
-        });
         jobs.push(() =>
           this.syncDirectoryIntoBucket({
             uploadConfiguration: {
@@ -1348,7 +1394,7 @@ class DeploymentArtifactManager {
             },
             bucketName,
             deleteRemoved,
-            activity: upload
+            activity: uploads.get(stpConfigBucketName || bucketName) ?? createDetachedActivity()
           })
         );
       }
@@ -1356,7 +1402,8 @@ class DeploymentArtifactManager {
     await processConcurrently(jobs, DEFAULT_MAXIMUM_PARALLEL_BUCKET_SYNCS);
     const syncedCount = configManager.allBucketsToSync.length;
     syncBucketActivity.succeed({
-      message: `${syncedCount} director${syncedCount === 1 ? 'y' : 'ies'} synced into bucket${syncedCount === 1 ? '' : 's'}`
+      message: `${syncedCount} director${syncedCount === 1 ? 'y' : 'ies'} synced into bucket${syncedCount === 1 ? '' : 's'}`,
+      outcome: { kind: 'count', unit: 'directories', value: syncedCount }
     });
   };
 
@@ -1626,13 +1673,13 @@ class DeploymentArtifactManager {
     tag,
     jobName,
     imageTagWithUrl,
-    activity
+    activity = createDetachedActivity()
   }: {
     tag: string;
     jobName: string;
     imageTagWithUrl: string;
-    /** The upload's activity, declared beforehand. */
-    activity: Activity;
+    /** The upload's activity, declared beforehand; none for an upload that is not reported. */
+    activity?: Activity | undefined;
   }) =>
     runDeclared(activity, async (upload) => {
       // The image this deployment built, by its ID: the local tag (the job name) may meanwhile name another build's image.
