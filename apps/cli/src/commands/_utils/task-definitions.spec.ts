@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   type TaskDefinitionApi,
   deregisterTaskDefinitionsOfStack,
+  describeSlowDeregistration,
   describeTaskDefinitionsLeft,
   familyOfTaskDefinitionArn,
   taskDefinitionsOfStack
@@ -152,13 +153,66 @@ describe('deregistering the revisions Stacktape registered for a stack', () => {
     expect(deregistered).toEqual([arn('app-dev-web-task-definition', 1)]);
     expect(describeTaskDefinitionsLeft({ left, stackName: 'app-dev', region: 'eu-west-1' })).toBe(
       [
-        "Could not deregister every ECS task definition revision that Stacktape registered for app-dev outside CloudFormation. They cost nothing, but they keep the containers' configuration, including environment variable values, readable in the AWS account.",
+        'Could not deregister every ECS task definition revision that Stacktape registered for app-dev outside CloudFormation. They cost nothing and nothing uses them, but they stay ACTIVE in the AWS account.',
         `- ${refused} (AccessDeniedException: not authorized to perform ecs:DeregisterTaskDefinition)`,
         '- the revisions of family app-dev-worker-task-definition, which could not be listed (not authorized to perform ecs:ListTaskDefinitions)',
         'Deregister a revision with `aws ecs deregister-task-definition --region eu-west-1 --task-definition <ARN>`.',
         'List the ACTIVE revisions of a family with `aws ecs list-task-definitions --region eu-west-1 --status ACTIVE --family-prefix <family>`, and deregister those tagged stp:stack-name=app-dev.'
       ].join('\n')
     );
+  });
+
+  // ECS deregisters 20 revisions at once and then one a second, for the whole account.
+  test('a stage with many revisions is told about the wait, and few calls run at once across its families', async () => {
+    const families = ['app-dev-api-task-definition', 'app-dev-web-task-definition', 'app-dev-worker-task-definition'];
+    const { ecs, active } = fakeEcs(
+      families.flatMap((family) =>
+        Array.from({ length: 12 }, (_, index) => ({ arn: arn(family, index + 1), stackName: 'app-dev' }))
+      )
+    );
+    let running = 0;
+    let mostRunning = 0;
+    const deregister = ecs.deregisterTaskDefinition;
+    ecs.deregisterTaskDefinition = async (input) => {
+      mostRunning = Math.max(mostRunning, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      await deregister(input);
+      running--;
+    };
+    const announced: number[] = [];
+    const { deregistered, left } = await deregisterTaskDefinitionsOfStack({
+      stackName: 'app-dev',
+      families,
+      cloudformationRevisions: families.map((family) => arn(family, 1)),
+      ecs,
+      onSlow: (revisionCount) => announced.push(revisionCount)
+    });
+    expect(deregistered).toHaveLength(33);
+    expect(left).toEqual({ families: [], revisions: [] });
+    expect([...active.keys()]).toEqual(families.map((family) => arn(family, 1)));
+    expect(announced).toEqual([33]);
+    expect(mostRunning).toBe(5);
+    expect(describeSlowDeregistration(33)).toBe(
+      'Deregistering 33 ECS task definition revisions that earlier deploys registered. AWS takes about one per second, so this takes about 1 min.'
+    );
+  });
+
+  test('a stage with few revisions is told nothing', async () => {
+    const { ecs } = fakeEcs(
+      Array.from({ length: 20 }, (_, index) => ({
+        arn: arn('app-dev-web-task-definition', index + 1),
+        stackName: 'app-dev'
+      }))
+    );
+    const announced: number[] = [];
+    const { deregistered } = await deregisterTaskDefinitionsOfStack({
+      stackName: 'app-dev',
+      families: ['app-dev-web-task-definition'],
+      ecs,
+      onSlow: (revisionCount) => announced.push(revisionCount)
+    });
+    expect(deregistered).toHaveLength(20);
+    expect(announced).toEqual([]);
   });
 
   test('nothing left means no warning', () => {

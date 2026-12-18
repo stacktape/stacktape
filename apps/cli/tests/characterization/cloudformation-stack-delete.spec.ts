@@ -2048,7 +2048,7 @@ describe('deletion protection', () => {
       expect(recorded.at(-1)).toBe('notify');
       expect(warnings).toEqual([
         [
-          "Could not deregister every ECS task definition revision that Stacktape registered for project-prod outside CloudFormation. They cost nothing, but they keep the containers' configuration, including environment variable values, readable in the AWS account.",
+          'Could not deregister every ECS task definition revision that Stacktape registered for project-prod outside CloudFormation. They cost nothing and nothing uses them, but they stay ACTIVE in the AWS account.',
           `- ${revision(family, 3)} (AccessDeniedException: User is not authorized to perform: ecs:DeregisterTaskDefinition)`,
           'Deregister a revision with `aws ecs deregister-task-definition --region eu-west-1 --task-definition <ARN>`.'
         ].join('\n')

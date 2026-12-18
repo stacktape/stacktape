@@ -6,8 +6,7 @@ import { chunkArray } from '@utils/misc';
  * A fast deployment registers a container service's new task definition revision with the ECS API, outside
  * CloudFormation (`updateEcsService` in `cw-deployment.ts`), and so does a release command that runs in one
  * (`registerReleaseTaskDefinition`). CloudFormation deregisters only the revisions it registered itself, so without this
- * the others would stay ACTIVE after the stack is gone, with the containers' configuration and environment variable
- * values readable in the account.
+ * the others would stay ACTIVE after the stack is gone.
  */
 
 type StackResource = { ResourceType?: string; PhysicalResourceId?: string };
@@ -60,56 +59,87 @@ export const taskDefinitionsOfStack = ({
 };
 
 /**
+ * ECS lets an account deregister this many revisions at once and then one a second
+ * (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/request-throttling.html).
+ */
+export const TASK_DEFINITION_DEREGISTER_BURST = 20;
+
+/** A few calls at a time: more only wait for the rate limit, and each can wait only so long before it gives up. */
+const CALLS_AT_ONCE = 5;
+
+/**
  * Deregisters the ACTIVE revisions of the stack's families that Stacktape registered for this stack outside
  * CloudFormation. A revision counts only when its family is exactly one of `families` (AWS lists families by prefix) and
  * its `stp:stack-name` tag is the stack's name, so a stack with a similar name, or a family name another stack shares,
- * keeps its revisions. The revisions CloudFormation registered are left to it. Never throws: what it could not do is
- * returned.
+ * keeps its revisions. The revisions CloudFormation registered are left to it. A stage that had many fast deployments
+ * has many revisions and ECS takes about one a second, so `onSlow` gets their number before that wait starts. Never
+ * throws: what it could not do is returned.
  */
 export const deregisterTaskDefinitionsOfStack = async ({
   stackName,
   families,
   cloudformationRevisions = [],
-  ecs
+  ecs,
+  onSlow
 }: {
   stackName: string;
   families: string[];
   cloudformationRevisions?: string[];
   ecs: TaskDefinitionApi;
+  onSlow?: (revisionCount: number) => void;
 }): Promise<{ deregistered: string[]; left: TaskDefinitionsLeft }> => {
   const deregistered: string[] = [];
   const left: TaskDefinitionsLeft = { families: [], revisions: [] };
   const keep = new Set(cloudformationRevisions);
-  await Promise.all(
-    families.map(async (family) => {
-      let revisions: string[];
-      try {
-        revisions = (await ecs.listActiveTaskDefinitions({ familyPrefix: family })).filter(
-          (arn) => familyOfTaskDefinitionArn(arn) === family && !keep.has(arn)
-        );
-      } catch (error) {
-        left.families.push({ family, error: errorMessage(error) });
-        return;
-      }
-      // A family can have many revisions; a few at a time stay within ECS's request rate.
-      for (const batch of chunkArray(revisions, 5)) {
-        await Promise.all(
-          batch.map(async (taskDefinitionArn) => {
-            try {
-              const tags = await ecs.getTaskDefinitionTags({ taskDefinitionArn });
-              if (!tags.some(({ key, value }) => key === tagNames.stackName() && value === stackName)) return;
-              await ecs.deregisterTaskDefinition({ taskDefinitionArn });
-              deregistered.push(taskDefinitionArn);
-            } catch (error) {
-              left.revisions.push({ taskDefinitionArn, error: errorMessage(error) });
-            }
-          })
-        );
-      }
-    })
-  );
+  const inFamilies = (
+    await Promise.all(
+      families.map(async (family) => {
+        try {
+          return (await ecs.listActiveTaskDefinitions({ familyPrefix: family })).filter(
+            (arn) => familyOfTaskDefinitionArn(arn) === family && !keep.has(arn)
+          );
+        } catch (error) {
+          left.families.push({ family, error: errorMessage(error) });
+          return [];
+        }
+      })
+    )
+  ).flat();
+  const ofStack: string[] = [];
+  for (const batch of chunkArray(inFamilies, CALLS_AT_ONCE)) {
+    await Promise.all(
+      batch.map(async (taskDefinitionArn) => {
+        try {
+          const tags = await ecs.getTaskDefinitionTags({ taskDefinitionArn });
+          if (tags.some(({ key, value }) => key === tagNames.stackName() && value === stackName)) {
+            ofStack.push(taskDefinitionArn);
+          }
+        } catch (error) {
+          left.revisions.push({ taskDefinitionArn, error: errorMessage(error) });
+        }
+      })
+    );
+  }
+  if (ofStack.length > TASK_DEFINITION_DEREGISTER_BURST) onSlow?.(ofStack.length);
+  // Across all families, not per family: the rate limit is the account's.
+  for (const batch of chunkArray(ofStack, CALLS_AT_ONCE)) {
+    await Promise.all(
+      batch.map(async (taskDefinitionArn) => {
+        try {
+          await ecs.deregisterTaskDefinition({ taskDefinitionArn });
+          deregistered.push(taskDefinitionArn);
+        } catch (error) {
+          left.revisions.push({ taskDefinitionArn, error: errorMessage(error) });
+        }
+      })
+    );
+  }
   return { deregistered: deregistered.sort(), left };
 };
+
+/** What `onSlow` prints. Past the first revisions ECS takes about one a second; retries after a refusal lose some of it. */
+export const describeSlowDeregistration = (revisionCount: number) =>
+  `Deregistering ${revisionCount} ECS task definition revisions that earlier deploys registered. AWS takes about one per second, so this takes about ${Math.ceil((revisionCount - TASK_DEFINITION_DEREGISTER_BURST) / 45)} min.`;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? `${error.name === 'Error' ? '' : `${error.name}: `}${error.message}` : String(error);
@@ -126,7 +156,7 @@ export const describeTaskDefinitionsLeft = ({
 }) => {
   if (!left.families.length && !left.revisions.length) return undefined;
   const lines = [
-    `Could not deregister every ECS task definition revision that Stacktape registered for ${stackName} outside CloudFormation. They cost nothing, but they keep the containers' configuration, including environment variable values, readable in the AWS account.`
+    `Could not deregister every ECS task definition revision that Stacktape registered for ${stackName} outside CloudFormation. They cost nothing and nothing uses them, but they stay ACTIVE in the AWS account.`
   ];
   for (const { taskDefinitionArn, error } of left.revisions) {
     lines.push(`- ${taskDefinitionArn} (${error})`);

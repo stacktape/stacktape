@@ -28,6 +28,7 @@ import { SHARED_LAYER_NUMBERS } from '@domain-services/deployment-artifact-manag
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
 import {
   deregisterTaskDefinitionsOfStack,
+  describeSlowDeregistration,
   describeTaskDefinitionsLeft,
   taskDefinitionsOfStack,
   type TaskDefinitionApi
@@ -509,7 +510,12 @@ export const executeDeleteOperation = async ({
   if (!artifactStoreIsStackResource) await deploymentArtifacts.deleteArtifactStore();
   // CloudFormation deregisters only its own revisions, also when it finishes the delete in the background.
   if (taskDefinitions && ownTaskDefinitions.families.length) {
-    const { left } = await deregisterTaskDefinitionsOfStack({ stackName, ...ownTaskDefinitions, ecs: taskDefinitions });
+    const { left } = await deregisterTaskDefinitionsOfStack({
+      stackName,
+      ...ownTaskDefinitions,
+      ecs: taskDefinitions,
+      onSlow: (revisionCount) => tui.info(describeSlowDeregistration(revisionCount))
+    });
     const warning = describeTaskDefinitionsLeft({ left, stackName, region });
     if (warning) tui.warn(warning);
   }
