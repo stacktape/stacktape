@@ -351,3 +351,120 @@ describe('a deploy on the --agent wire', () => {
     expect(operationSession.store.getSnapshot().activities[failedBuild.id]?.status).toBe('error');
   });
 });
+
+describe('stack progress with --agent', () => {
+  /** Plays one stack operation the way `monitorStack` reports it, with `--agent`. */
+  const playStackOperation = async (
+    action: 'create' | 'update',
+    play: (stack: Activity) => void,
+    planned: { logicalId: string; type: string; action: 'CREATE' | 'UPDATE' }[]
+  ) => {
+    tuiManager.setAgentMode(true);
+    tuiManager.start({ phases: 'deploy' });
+    try {
+      operationProgress.setPhase('DEPLOY');
+      await operationProgress.run({ kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' }, (stack) => {
+        operationProgress.stackOperation(stack, action, planned);
+        play(stack);
+        stack.succeed({ message: 'Deployment successful.' });
+      });
+      tuiManager.commitPendingCompletion();
+      tuiManager.emitJsonlResult({ ok: true, code: 'OK', message: 'Deployed' });
+    } finally {
+      tuiManager.setAgentMode(false);
+      await tuiManager.stop();
+    }
+  };
+  const progressEvents = () =>
+    events().filter((event) => event.eventType === 'UPDATE_STACK' && event.detail?.kind === 'cloudformation-progress');
+
+  test('says how far a create is in the compact words agents read', async () => {
+    const planned = ['ApiRole', 'ApiFunction'].map((logicalId) => ({
+      logicalId,
+      type: 'AWS::IAM::Role',
+      action: 'CREATE' as const
+    }));
+    await playStackOperation(
+      'create',
+      (stack) => {
+        stack.update({ note: 'Status: Starting create. Progress: 0/2.' });
+        operationProgress.stackResource(stack, { logicalId: 'ApiRole', action: 'CREATE', status: 'in-progress' });
+        stack.update({ note: 'Status: Creating resources. Progress: 0/2.' });
+        operationProgress.stackResource(stack, { logicalId: 'ApiRole', action: 'CREATE', status: 'complete' });
+        stack.update({ note: 'Status: Finalizing stack operation. Progress: 1/2.' });
+      },
+      planned
+    );
+    expect(progressEvents().map(({ message }) => message)).toEqual([
+      '0/2 resources (0%) | changes: +2 ~0 -0',
+      '0/2 resources (0%) | updating: ApiRole | changes: +2 ~0 -0',
+      '1/2 resources (50%) | changes: +2 ~0 -0'
+    ]);
+    expect(progressEvents()[1]!.detail).toEqual({
+      kind: 'cloudformation-progress',
+      stackAction: 'create',
+      completedCount: 0,
+      totalPlanned: 2,
+      percent: 0,
+      inProgressResources: ['ApiRole'],
+      inProgressDetails: [
+        { name: 'ApiRole', action: 'CREATE', resourceType: 'AWS::IAM::Role', since: expect.any(Number) }
+      ],
+      changeCounts: { created: 2, updated: 0, deleted: 0 },
+      recentlyCompleted: []
+    });
+  });
+
+  test('a replaced resource stays one update while the cleanup removes its old copy', async () => {
+    await playStackOperation(
+      'update',
+      (stack) => {
+        operationProgress.stackResource(stack, {
+          logicalId: 'WorkerTaskDefinition',
+          action: 'UPDATE',
+          status: 'in-progress'
+        });
+        operationProgress.stackResource(stack, {
+          logicalId: 'WorkerTaskDefinition',
+          action: 'UPDATE',
+          status: 'complete'
+        });
+        // One polling batch: the update's end, the cleanup's start, and the old revision's removal.
+        operationProgress.stackCleanupStarted(stack);
+        operationProgress.stackResource(stack, {
+          logicalId: 'WorkerTaskDefinition',
+          action: 'DELETE',
+          status: 'in-progress'
+        });
+        stack.update({ note: 'Status: Cleaning up.' });
+        operationProgress.stackResource(stack, {
+          logicalId: 'WorkerTaskDefinition',
+          action: 'DELETE',
+          status: 'complete'
+        });
+        stack.update({ note: 'Status: Cleaning up.' });
+      },
+      [
+        { logicalId: 'WorkerTaskDefinition', type: 'AWS::ECS::TaskDefinition', action: 'UPDATE' },
+        { logicalId: 'WorkerService', type: 'AWS::ECS::Service', action: 'UPDATE' }
+      ]
+    );
+    const resource = operationSession.store.getSnapshot().stack!.resources.WorkerTaskDefinition!;
+    expect(resource).toMatchObject({ action: 'UPDATE', status: 'complete', cleanup: { status: 'complete' } });
+    expect(progressEvents().map(({ message, detail }) => [message, detail])).toEqual([
+      [
+        '1/2 resources (50%) | updating: WorkerTaskDefinition | changes: +0 ~2 -0',
+        expect.objectContaining({ totalPlanned: 2, percent: 50, inProgressResources: ['WorkerTaskDefinition'] })
+      ],
+      [
+        '1/2 resources (50%) | changes: +0 ~2 -0',
+        expect.objectContaining({ totalPlanned: 2, percent: 50, inProgressResources: [] })
+      ]
+    ]);
+    expect(
+      records()
+        .filter((record) => record.type === 'resource' && record.action === 'DELETE')
+        .map((record) => (record as { cleanup?: true }).cleanup)
+    ).toEqual([true, true]);
+  });
+});

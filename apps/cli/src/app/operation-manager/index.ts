@@ -190,6 +190,7 @@ export {
   isShownInTerminal,
   legacyActivityFields,
   selectActivityStackProgress,
+  selectAgentStackProgress,
   selectShownChildren,
   selectStackProgress
 } from './selectors';

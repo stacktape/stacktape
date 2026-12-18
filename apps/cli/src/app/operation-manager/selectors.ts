@@ -78,16 +78,21 @@ export const selectStackProgress = (
     deleted: resources.filter((resource) => resource.planned && resource.action === 'DELETE').length
   };
   if (stack.cleanup) {
+    // What the cleanup removes: resources the update removed, and the old copies of the ones it replaced.
     const removed = resources.filter(
       (resource) =>
-        resource.status === 'complete' && (resource.completedSequence ?? 0) > (stack.cleanupSequence ?? Infinity)
+        resource.cleanup?.status === 'complete' ||
+        (resource.status === 'complete' && (resource.completedSequence ?? 0) > (stack.cleanupSequence ?? Infinity))
+    );
+    const removing = resources.filter(
+      (resource) => resource.status === 'in-progress' || resource.cleanup?.status === 'in-progress'
     );
     return {
       kind: 'cloudformation-progress',
       stackAction: stack.action,
       status: 'cleanup',
       completedCount: removed.length,
-      inProgressCount: inProgress.length,
+      inProgressCount: removing.length,
       changeCounts,
       recentlyCompleted
     };
@@ -109,6 +114,55 @@ export const selectStackProgress = (
       .map((resource) => resource.logicalId),
     changeCounts,
     recentlyCompleted
+  };
+};
+
+const listResources = (logicalIds: string[], maxItems: number) => {
+  const visible = logicalIds.slice(0, maxItems);
+  const overflow = logicalIds.length - visible.length;
+  return `${visible.join(', ')}${overflow > 0 ? ` +${overflow}` : ''}`;
+};
+
+/**
+ * Stack progress in the shape and words `--agent` has always had: counts of the resources an update plans to change
+ * (of every resource for a create or delete), also while an update cleans up, and a compact message such as
+ * `3/19 resources (16%) | updating: ApiFunction | changes: +19 ~0 -0`. `progress` is `selectStackProgress`'s.
+ */
+export const selectAgentStackProgress = (
+  state: Pick<OperationState, 'stack'>,
+  progress: CloudFormationProgressDetail
+): { message: string; detail: CloudFormationProgressDetail } | undefined => {
+  const stack = state.stack;
+  if (!stack) return undefined;
+  const resources = stack.resourceOrder.map((id) => stack.resources[id]).filter(Boolean);
+  const planned = resources.filter((resource) => resource.planned);
+  const counted = stack.action === 'update' && planned.length ? planned : resources;
+  const completedCount = counted.filter((resource) => resource.status === 'complete').length;
+  const totalPlanned = counted.length;
+  const percent = totalPlanned > 0 ? Math.round((completedCount / totalPlanned) * 100) : 0;
+  const active = counted.filter(
+    (resource) => resource.status === 'in-progress' || resource.cleanup?.status === 'in-progress'
+  );
+  const { created, updated, deleted } = progress.changeCounts;
+  const activePart = active.length
+    ? ` | updating: ${listResources(
+        active.map(({ logicalId }) => logicalId),
+        3
+      )}`
+    : '';
+  return {
+    message: `${completedCount}/${totalPlanned} resources (${percent}%)${activePart} | changes: +${created} ~${updated} -${deleted}`,
+    detail: {
+      kind: 'cloudformation-progress',
+      stackAction: stack.action,
+      completedCount,
+      totalPlanned,
+      percent,
+      inProgressResources: active.map(({ logicalId }) => logicalId),
+      inProgressDetails: active.map(describe),
+      changeCounts: progress.changeCounts,
+      ...(progress.recentlyCompleted && { recentlyCompleted: progress.recentlyCompleted })
+    }
   };
 };
 

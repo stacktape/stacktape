@@ -5,6 +5,7 @@ import {
   legacyActivityFields,
   operationSession,
   selectActivityStackProgress,
+  selectAgentStackProgress,
   type DeploymentPhase,
   type OperationRecord,
   type TtyView
@@ -119,6 +120,13 @@ class TuiManager {
   setOutputFormat(mode: OutputMode) {
     this.explicitOutputMode = mode;
     this.applyOutputMode();
+  }
+
+  /** `--agent` (or `--agentPort`) runs this command: its stream keeps the stack progress words agents have always read. */
+  private agentMode = false;
+
+  setAgentMode(agentMode: boolean) {
+    this.agentMode = agentMode;
   }
 
   init(options: { logLevel?: LogLevel; quiet?: boolean } = {}) {
@@ -464,6 +472,7 @@ class TuiManager {
       const resource = state.stack?.resources[record.logicalId];
       const resourceType = record.resourceType ?? resource?.type;
       const owner = record.owner ?? resource?.owner;
+      const cleanup = record.action === 'DELETE' && resource?.action !== 'DELETE' && resource?.cleanup !== undefined;
       this.emitOutputRecord({
         type: 'resource',
         logicalId: record.logicalId,
@@ -471,7 +480,8 @@ class TuiManager {
         action: record.action,
         status: record.status,
         ...(owner !== undefined && { owner }),
-        ...(record.reason !== undefined && { reason: record.reason })
+        ...(record.reason !== undefined && { reason: record.reason }),
+        ...(cleanup && { cleanup: true })
       });
       return;
     }
@@ -566,13 +576,15 @@ class TuiManager {
       });
       if (stackProgress) this.stackProgressSequence = record.sequence;
       if (!record.additionalMessage && !stackProgress && !record.progress) return;
+      const agentProgress =
+        stackProgress && this.agentMode ? selectAgentStackProgress(state, stackProgress) : undefined;
       this.emitOutputRecord({
         type: 'event',
         phase: activity.phase,
         status: 'running',
-        message: record.additionalMessage ?? activity.description,
+        message: agentProgress?.message ?? record.additionalMessage ?? activity.description,
         ...correlation,
-        ...(stackProgress && { detail: stackProgress }),
+        ...((agentProgress?.detail ?? stackProgress) && { detail: agentProgress?.detail ?? stackProgress }),
         ...identity,
         ...(record.progress && { progress: record.progress })
       });

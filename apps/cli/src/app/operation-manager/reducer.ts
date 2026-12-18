@@ -230,6 +230,22 @@ export const reduceOperationState = (state: OperationState, record: OperationRec
     case 'stack-resource':
       return updateStack(state, (stack) => {
         const known = stack.resources[record.logicalId];
+        // The cleanup after an update removes the old copy of a resource it replaced, under the same logical ID. The
+        // resource stays the update it was; the removal is recorded beside it.
+        if (
+          stack.cleanup &&
+          stack.action === 'update' &&
+          record.action === 'DELETE' &&
+          known &&
+          known.action !== 'DELETE'
+        ) {
+          const cleanup: NonNullable<StackResource['cleanup']> = {
+            status: record.status,
+            ...(record.status === 'complete' && { completedSequence: record.sequence }),
+            ...(record.reason !== undefined && { reason: record.reason })
+          };
+          return { ...stack, resources: { ...stack.resources, [record.logicalId]: { ...known, cleanup } } };
+        }
         // A resource done with one action that starts another (created, then removed by a rollback) starts over.
         const restarts = known !== undefined && record.status === 'in-progress' && known.action !== record.action;
         const next: StackResource = {

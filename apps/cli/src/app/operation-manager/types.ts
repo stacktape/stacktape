@@ -143,6 +143,11 @@ export type StackResource = {
   endedAt?: number;
   /** Journal sequence of the record that completed it, for "completed since" questions. */
   completedSequence?: number;
+  /**
+   * The removal of the old copy an update replaced, during the update's cleanup. The resource itself stays updated:
+   * the removal has the same logical ID, but it is not the resource's action.
+   */
+  cleanup?: { status: Exclude<StackResourceStatus, 'planned'>; completedSequence?: number; reason?: string };
 };
 
 /** The CloudFormation operation of a session. A rollback of a failed update keeps its list with a new action. */

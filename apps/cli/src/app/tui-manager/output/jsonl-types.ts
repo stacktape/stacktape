@@ -84,7 +84,12 @@ type JsonlDevAgentDetail = {
   tokenFile: string;
 };
 
-/** CloudFormation stack operation progress. */
+/**
+ * CloudFormation stack operation progress. With `--agent` it has no `status`: it counts the resources an update plans
+ * to change (every resource of a create or delete), also during an update's cleanup, and the event's `message` is
+ * `<completed>/<total> resources (<percent>%) | updating: <resources> | changes: +<created> ~<updated> -<deleted>`.
+ * Other JSONL output has `status`, and during the cleanup counts the old resources it removes.
+ */
 type JsonlCloudFormationDetail = {
   kind: 'cloudformation-progress';
   stackAction: JsonlStackAction;
@@ -262,6 +267,11 @@ export type JsonlResourceEvent = {
   owner?: string;
   /** CloudFormation's reason, on a failure. */
   reason?: string;
+  /**
+   * The removal of the old copy of a resource the update replaced, during the update's cleanup. Its `action` is
+   * `DELETE`, but the resource itself stays the update the plan announced.
+   */
+  cleanup?: true;
 };
 
 /**
