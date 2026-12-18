@@ -27,6 +27,7 @@ import { dirname, isAbsolute, join, resolve, relative } from 'node:path';
 import ci from 'ci-info';
 import { operationProgress, runDeclared, runDeclaredTogether } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
+import { pendingOperations } from '@application-services/command-lifecycle/pending-operations';
 import { tuiManager } from '@application-services/tui-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -1401,19 +1402,23 @@ export class PackagingManager {
     ];
 
     return {
+      // Tracked like a public method's result (`cancelablePublicMethods`): a failed command rejects it, so the deploy
+      // that awaits it stops while the builds settle.
       run: (options) =>
-        runDeclared(packageArtifactsActivity, () => {
-          excludeImageJobs = options?.excludeImageJobs ?? [];
-          return this.#runPackagingJobs({
-            packageArtifactsActivity,
-            commandCanUseCache,
-            packageAnalysisCache,
-            lambdaGroups,
-            nodeLambdas,
-            edgeLambdas,
-            otherPackagingJobs
-          });
-        })
+        pendingOperations.track(
+          runDeclared(packageArtifactsActivity, () => {
+            excludeImageJobs = options?.excludeImageJobs ?? [];
+            return this.#runPackagingJobs({
+              packageArtifactsActivity,
+              commandCanUseCache,
+              packageAnalysisCache,
+              lambdaGroups,
+              nodeLambdas,
+              edgeLambdas,
+              otherPackagingJobs
+            });
+          })
+        )
     };
   };
 
