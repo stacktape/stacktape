@@ -1572,6 +1572,22 @@
 
   /* ── A failed deploy ─────────────────────────────────────────────────────────────────────── */
 
+  /* What AWS does with the failed attempt, while the session still looks: the mark of a step, then the sentence. */
+  .r-failed-undo {
+    position: relative;
+  }
+
+  /* Hung in the margin, so the sentence starts where the title does. */
+  .r-failed-undo > .r-mark {
+    position: absolute;
+    top: 6px;
+    left: -24px;
+  }
+
+  .r-failed-again {
+    display: inline-flex;
+  }
+
   .r-failed-when {
     margin: 4px 0 0;
     color: var(--w-subtle);
@@ -1678,6 +1694,20 @@
   }
 
   @media (max-width: 760px) {
+    /* No margin to hang it in: the mark starts the sentence. */
+    .r-failed-undo {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .r-failed-undo > .r-mark {
+      position: relative;
+      top: auto;
+      left: auto;
+      margin-top: 6px;
+    }
+
     .w-title.r-live-title {
       font-size: 30px;
       line-height: 38px;

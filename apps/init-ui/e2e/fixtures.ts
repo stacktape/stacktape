@@ -25,6 +25,8 @@ export type WizardScenario = {
   target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears' | 'fails-later';
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
+  /** What AWS does with a failed deploy: undone at once without it, or after `rollback` is released, or never. */
+  rollback?: 'timed' | 'held' | 'fails';
   deploy?: 'succeed' | 'fail' | 'held';
   deployHolds?: Array<'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'finishing'>;
   failsWhileBuilding?: boolean;
@@ -77,6 +79,7 @@ export type ScriptedWizard = {
       | 'aws-sso'
       | 'pipeline-access'
       | 'target'
+      | 'rollback'
       | 'repair'
       | 'connect'
       | 'agent'

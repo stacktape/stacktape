@@ -173,6 +173,12 @@ export type WizardDeployment = {
    * minutes is the point. The page must say so: resources that exist are resources that bill.
    */
   keptPartialProgress?: boolean;
+  /**
+   * What AWS is doing with a failed attempt it undoes: it deletes what a first deploy created and puts an update
+   * back. The deploy reports the failure as that begins, so the session keeps looking at the stack afterwards.
+   * `failed`: AWS could not undo it. Absent when the attempt is not undone, or nothing could look.
+   */
+  rollback?: 'running' | 'done' | 'failed';
   /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
   repairStep?: 'reading' | 'waiting';
   /** Typed deployed-resource URLs resolved after success, by resource; never scraped from repository output. */

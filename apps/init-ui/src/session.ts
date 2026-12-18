@@ -321,6 +321,11 @@ export type WizardState = {
     }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /**
+     * What AWS is doing with a failed attempt it undoes (deleting a first deploy, putting an update back), looked at
+     * after the deploy ended. `failed`: AWS could not undo it. Absent when it is not undone, or nothing could look.
+     */
+    rollback?: 'running' | 'done' | 'failed';
     /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
     repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */

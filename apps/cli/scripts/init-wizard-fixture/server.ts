@@ -72,6 +72,11 @@ export type WizardFixtureScenario = {
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
   /**
+   * What AWS does with a deploy that failed: without it the attempt is undone at once. `timed` takes eight seconds,
+   * `held` waits until `rollback` arrives on stdin, and `fails` takes three seconds and then cannot undo it.
+   */
+  rollback?: 'timed' | 'held' | 'fails';
+  /**
    * `held` stops before the slowest AWS resource (a database, usually) is created, until `deploy` arrives on stdin,
    * then succeeds.
    */
@@ -575,8 +580,14 @@ const main = async (
 
   let targetChecks = 0;
   let deployAttempts = 0;
+  /** When the last deploy failed at its stack, which AWS then undoes; undefined while none has. */
+  let stackFailedAt: number | undefined;
+  let rollbackReleased = false;
+  if (scenario.rollback === 'held') void waitFor('rollback').then(() => (rollbackReleased = true));
   const session = await startWizardSession({
     projectName,
+    // A rollback is looked at every ten seconds for real; a preview should not wait that long to see it end.
+    deployTargetPollMs: 1500,
     repositoryPath,
     repositoryRoot,
     ...(scenario.existingConfig === true ? { existingConfig: 'stacktape.yml' } : {}),
@@ -962,12 +973,37 @@ const main = async (
         region,
         configSha256: 'fixture'
       };
+      const stackId = `arn:aws:cloudformation:${region}:${identity.accountId}:stack/${identity.stackName}/0b6f7a10-5d2e-11f1-9c1e-0a1b2c3d4e5f`;
+      // AWS undoes a failed deploy: it deletes a first one and puts an update back, and refuses a deploy meanwhile.
+      if (stackFailedAt !== undefined && scenario.rollback !== undefined) {
+        const sinceFailure = Date.now() - stackFailedAt;
+        const isUndoing =
+          scenario.rollback === 'held'
+            ? !rollbackReleased
+            : sinceFailure < (scenario.rollback === 'timed' ? 8000 : 3000);
+        const update = scenario.target === 'updateable';
+        if (isUndoing || scenario.rollback === 'fails') {
+          return {
+            ...identity,
+            status: 'blocked',
+            reason: 'unsafe-status',
+            stackId,
+            stackStatus: isUndoing
+              ? update
+                ? 'UPDATE_ROLLBACK_IN_PROGRESS'
+                : 'DELETE_IN_PROGRESS'
+              : update
+                ? 'UPDATE_ROLLBACK_FAILED'
+                : 'DELETE_FAILED'
+          };
+        }
+      }
       if (scenario.target === 'updateable' || (scenario.target === 'appears' && targetChecks > 1)) {
         return {
           ...identity,
           status: 'updateable',
-          stackId: `arn:aws:cloudformation:${region}:${identity.accountId}:stack/${identity.stackName}/0b6f7a10-5d2e-11f1-9c1e-0a1b2c3d4e5f`,
-          stackStatus: 'UPDATE_COMPLETE',
+          stackId,
+          stackStatus: stackFailedAt === undefined ? 'UPDATE_COMPLETE' : 'UPDATE_ROLLBACK_COMPLETE',
           resources:
             scenario.deployed ??
             Object.entries(composeConfig({ facts, projectName, engineVersions: versionJson.rds }).config.resources).map(
@@ -1040,6 +1076,7 @@ const main = async (
         release: () => waitFor('deploy'),
         emit: onEvent
       });
+      stackFailedAt = result.code === 'STACK_ERROR' ? Date.now() : undefined;
       return {
         ok: result.ok,
         code: result.code,

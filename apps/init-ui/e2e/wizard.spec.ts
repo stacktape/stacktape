@@ -790,6 +790,70 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await expect(page.getByText(/Run this in your project folder to deploy again:/)).toBeVisible();
 });
 
+test('the failed screen follows AWS while it undoes the deploy, and the retry waits for it', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', deploy: 'fail', rollback: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  // AWS refuses a deploy while it deletes the failed one, so the retry is off and says why.
+  const undo = page.locator('.r-failed-undo');
+  await expect(undo).toHaveAttribute('data-rollback', 'running', { timeout: 15_000 });
+  await expect(undo).toContainText('AWS is deleting the resources it created.');
+  const again = page.getByRole('button', { name: 'Deploy again' });
+  await expect(again).toBeDisabled();
+  await page.locator('.r-failed-again').hover();
+  await expect(page.locator('.stp-ui-tooltip')).toContainText('AWS is still undoing the failed deploy');
+  await page.mouse.move(0, 0);
+  wizard.release('rollback');
+  // The same sentence finishes, and the retry comes back.
+  await expect(undo).toHaveAttribute('data-rollback', 'done', { timeout: 10_000 });
+  await expect(undo).toContainText('AWS deleted the resources it created.');
+  await expect(again).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Open stack in AWS console' })).toHaveCount(0);
+});
+
+test('a failed update shows AWS putting the previous version back until it is back', async ({ page, startWizard }) => {
+  const wizard = await startWizard({ project: 'saas-starter', target: 'updateable', deploy: 'fail', rollback: 'held' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  const undo = page.locator('.r-failed-undo');
+  await expect(undo).toHaveAttribute('data-rollback', 'running', { timeout: 15_000 });
+  await expect(undo).toContainText(/AWS is restoring \S+ to the previous version\. Your app is still running\./);
+  await expect(page.getByRole('button', { name: 'Deploy again' })).toBeDisabled();
+  wizard.release('rollback');
+  await expect(undo).toHaveAttribute('data-rollback', 'done', { timeout: 10_000 });
+  await expect(undo).toContainText(/AWS restored \S+ to the previous version\. Your app is still running\./);
+  await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
+});
+
+test('when AWS cannot delete a failed deploy, the screen says so and links the stack', async ({
+  page,
+  startWizard
+}) => {
+  const wizard = await startWizard({ project: 'saas-starter', deploy: 'fail', rollback: 'fails' });
+  await page.goto(wizard.url);
+  await analyzeAndReview(page);
+  await continueToDeploy(page);
+  await waitForTarget(page);
+  await fillSecrets(page);
+  await deployButton(page).click();
+  const undo = page.locator('.r-failed-undo');
+  await expect(undo).toHaveAttribute('data-rollback', 'failed', { timeout: 20_000 });
+  await expect(undo).toContainText("AWS couldn't delete everything it created.");
+  await expect(page.getByRole('link', { name: 'Open stack in AWS console' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
+});
+
 test('without AWS credentials, pasted keys become a profile and the check continues; a failed secret says why', async ({
   page,
   startWizard

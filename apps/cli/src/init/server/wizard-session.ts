@@ -1053,6 +1053,8 @@ export const startWizardSession = async ({
   let accountBoxScreen: InitAccountScreen = 'deploy';
   const accountBoxScreens = new Set<InitAccountScreen>();
   let deployment: WizardDeployment | undefined;
+  /** Counts the watches of what AWS does with a failed attempt; a newer deploy or the end of the session ends one. */
+  let rollbackWatch = 0;
   let deployTarget: WizardState['deployTarget'];
   let checkingDeployTarget = false;
   /** The page's own look at the stack that runs now, or the last one. */
@@ -2371,12 +2373,74 @@ export const startWizardSession = async ({
         };
 
         /**
+         * AWS undoes a failed attempt after the deploy has reported it: the deploy child ends as the rollback begins.
+         * The stack is looked at until AWS is done, so the page can say that the stack is ready for the next deploy,
+         * or that AWS could not undo the attempt. Not awaited: it can take minutes.
+         */
+        const watchRollback = async (outcome: { code: string }, keptThisAttempt: boolean) => {
+          const approved = targetExpectation;
+          // Only a stack operation that failed is undone, and only an attempt deployed with rollback.
+          if (
+            outcome.code !== 'STACK_ERROR' ||
+            keptThisAttempt ||
+            approved === undefined ||
+            inspectDeployTarget === undefined
+          ) {
+            return;
+          }
+          const watch = ++rollbackWatch;
+          const say = (rollback: NonNullable<WizardDeployment['rollback']> | undefined) => {
+            if (watch !== rollbackWatch || deployment?.status !== 'failed') return;
+            const { rollback: _previous, ...rest } = deployment;
+            deployment = rollback === undefined ? rest : { ...rest, rollback };
+            publish(buildState());
+          };
+          say('running');
+          const giveUpAt = Date.now() + REPAIR_TARGET_WAIT_MS;
+          for (;;) {
+            const run = runOfThisDeploy();
+            const observed = await inspectDeployTarget({
+              configFile: configFile!,
+              stage,
+              region,
+              ...targetInput(),
+              ...(run === undefined ? {} : { accountFreeRun: run })
+            }).catch(() => undefined);
+            if (watch !== rollbackWatch) return;
+            // Nothing could look, or something else is there now: what AWS did stays unknown.
+            if (
+              observed === undefined ||
+              observed.accountId !== approved.accountId ||
+              observed.stackName !== approved.stackName
+            ) {
+              return say(undefined);
+            }
+            const isWorking = observed.status === 'blocked' && observed.stackStatus?.endsWith('IN_PROGRESS') === true;
+            if (!isWorking) {
+              // A first deploy is gone. An update is back on the version from before.
+              if (approved.expected === 'create') return say(observed.status === 'absent' ? 'done' : 'failed');
+              if (observed.status === 'blocked') return say('failed');
+              const isBack =
+                observed.status === 'updateable' &&
+                observed.stackId === approved.stackId &&
+                observed.stackStatus === 'UPDATE_ROLLBACK_COMPLETE';
+              return say(isBack ? 'done' : undefined);
+            }
+            if (Date.now() > giveUpAt) return say(undefined);
+            await new Promise((resolve) => setTimeout(resolve, deployTargetPollMs));
+            if (watch !== rollbackWatch) return;
+          }
+        };
+
+        /**
          * Deploy, and if it fails for a reason the code could be wrong about, fix and try again.
          *
          * Not awaited by the caller, for the same reason `onStart` is not: this takes minutes and
          * the browser is holding an HTTP request open.
          */
         const runWithRepairs = async () => {
+          // A new deploy: whatever watched the attempt before it has nothing more to say.
+          rollbackWatch += 1;
           let keepProgressNextAttempt = false;
           for (let attempt = 1; ; attempt += 1) {
             // Remembered per attempt, because the failure report has to say what the *failed*
@@ -2427,6 +2491,7 @@ export const startWizardSession = async ({
                 ...(keptThisAttempt ? { keptPartialProgress: true } : {})
               };
               publish(buildState());
+              void watchRollback(outcome, keptThisAttempt);
               return;
             }
 
@@ -2461,6 +2526,7 @@ export const startWizardSession = async ({
                 ...(keptThisAttempt ? { keptPartialProgress: true } : {})
               };
               publish(buildState());
+              void watchRollback(outcome, keptThisAttempt);
               return;
             }
 
@@ -2515,6 +2581,7 @@ export const startWizardSession = async ({
                 ...(keptThisAttempt ? { keptPartialProgress: true } : {})
               };
               publish(buildState());
+              void watchRollback(outcome, keptThisAttempt);
               return;
             }
             targetExpectation = approved;
@@ -3191,6 +3258,7 @@ export const startWizardSession = async ({
     currentFacts: () => facts,
     close: async () => {
       signInFlow?.reset();
+      rollbackWatch += 1;
       await server.close();
     }
   };
