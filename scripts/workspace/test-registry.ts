@@ -5054,6 +5054,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/steps/run/deploy-view.spec.ts',
       'apps/init-ui/src/steps/run/target.spec.ts',
       'apps/init-ui/e2e/deploy-live.spec.ts',
+      'apps/init-ui/e2e/deploy-panel.spec.ts',
       'apps/init-ui/e2e/first-time.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
       'apps/init-ui/e2e/sign-in-window.spec.ts',
