@@ -314,7 +314,12 @@ export const reportEventInputSchema = z.object({
 });
 
 export const awsAccountCredentialsInputSchema = z.object({
-  awsAccountName: z.string()
+  awsAccountName: z.string(),
+  /**
+   * The CLI puts the connection's deploy-limits policy (`deployLimitsPolicyArn`) on every role it creates. An older CLI
+   * sends nothing and gets no credentials for a connection with limits.
+   */
+  supportsDeployLimits: z.boolean().optional()
 });
 
 export const defaultDomainsInfoInputSchema = z.object({
@@ -688,6 +693,11 @@ export type CurrentUserAndOrgDataResponse = {
     primaryRegions: string[];
     defaultRegion: string | null;
     connectionMode: 'PRIVILEGED' | 'BASIC' | null;
+    /**
+     * The policy every IAM role created in this account must have as its permissions boundary, for a connection with
+     * deploy limits; null for one with AdministratorAccess or read-only access. An older Console omits it.
+     */
+    deployLimitsPolicyArn?: string | null;
     deleted?: boolean | null;
     /** What a deploy into this account is checked for; an older Console omits it and scanning follows the config. */
     securityScanning?: SecurityScanningLevel;

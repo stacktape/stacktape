@@ -9,7 +9,7 @@ import {
 } from '@aws-sdk/client-lambda';
 import { S3 } from '@aws-sdk/client-s3';
 import { REGIONS_WITH_REGIONAL_CDN_EDGE_LOCATION } from 'src/config/constants';
-import { edgeFunctions } from './edge-functions';
+import { edgeFunctions, getDesiredOperations } from './edge-functions';
 import { ensureEdgeDeploymentBucket } from './edge-lambda-bucket';
 
 const edgeFunction = {
@@ -340,5 +340,20 @@ describe('edge functions custom resource update', () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe('edge functions custom resource update', () => {
+  // Stacktape's access to the account became limited, or moved to another connection: the role made earlier must get
+  // the new boundary on the next deploy, although its policies did not change.
+  test('a changed boundary updates the role and nothing else', () => {
+    const boundary = 'arn:aws:iam::123456789012:policy/stacktape-cmxabc123-limits';
+    const operations = getDesiredOperations([{ ...edgeFunction, permissionsBoundaryArn: boundary }], [edgeFunction]);
+    expect(operations.modifiedRoleFunctions.map(({ permissionsBoundaryArn }) => permissionsBoundaryArn)).toEqual([
+      boundary
+    ]);
+    expect(operations.functionsRequiringPublish).toEqual([]);
+    expect(operations.newFunctions).toEqual([]);
+    expect(getDesiredOperations([edgeFunction], [edgeFunction]).modifiedRoleFunctions).toEqual([]);
   });
 });

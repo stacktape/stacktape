@@ -90,6 +90,7 @@ export const synthesizeFixture = async ({
   devPublicEndpoints,
   sharedNetwork,
   consoleConnected = true,
+  permissionsBoundaryArn,
   preview,
   consoleStageType,
   defaultDomainsFromConsole,
@@ -124,6 +125,8 @@ export const synthesizeFixture = async ({
   sharedNetwork?: { network: SharedNetwork; usesNat: boolean };
   /** False synthesizes the account-free stack, which also runs the validation of Console-only features. */
   consoleConnected?: boolean;
+  /** The deploy-limits policy of the AWS connection, which every role must carry. */
+  permissionsBoundaryArn?: string;
   /** A preview deploy, as `--preview` or `STACKTAPE_PREVIEW` marks one. */
   preview?: PreviewContext;
   /** The stage type chosen in the Stacktape Console. */
@@ -231,6 +234,7 @@ export const synthesizeFixture = async ({
       context: {
         ...getConfigManagerContext(stackContext),
         consoleConnected,
+        ...(permissionsBoundaryArn && { permissionsBoundaryArn }),
         ...(preview && { preview }),
         ...(consoleStageType && { consoleStageType: () => consoleStageType })
       }

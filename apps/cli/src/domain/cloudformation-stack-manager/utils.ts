@@ -8,6 +8,7 @@ import { deployedStackOverviewManager } from '@domain-services/deployed-stack-ov
 import { consoleLinks } from '@stacktape/naming/console-links';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudformationChildResources } from '@utils/stack-info-map';
+import { explainDeployLimitsDenial } from 'src/aws/permissions-boundary';
 
 export const cfFailedEventHandlers: {
   eventMatchFunction: (event: StackEvent) => boolean;
@@ -19,6 +20,14 @@ export const cfFailedEventHandlers: {
     }
   ) => Promise<{ errorMessage: string; hints?: string[] }>;
 }[] = [
+  // An action the connection's deploy limits refuse, such as creating an `AWS::IAM::User`.
+  {
+    eventMatchFunction: (event) => !!explainDeployLimitsDenial(event.ResourceStatusReason),
+    handlerFunction: async (event) => ({
+      errorMessage: `Resource ${tuiManager.colorize('red', event.LogicalResourceId)} of type ${event.ResourceType} failed: ${event.ResourceStatusReason}`,
+      hints: [explainDeployLimitsDenial(event.ResourceStatusReason)!]
+    })
+  },
   {
     eventMatchFunction: (event) => {
       return event.ResourceStatusReason.includes(
@@ -337,8 +346,12 @@ export const getHintsAfterStackFailureOperation = ({
       `Fix the error and run ${tuiManager.prettyCommand('deploy')} again to continue from here${stillRunning ? ' (it waits for CloudFormation to finish)' : ''}.`,
       isFirstDeploy
         ? `To remove everything this deploy created instead, run ${tuiManager.prettyCommand('delete')}.`
-        : `To return the whole stack to the last successful deploy instead, run ${tuiManager.prettyCommand('stack recover')}.`
-    ];
+        : // Where Stacktape's access is limited, the last successful deploy can be one from before the limits, and
+          // recovering to it would remove role boundaries, which the connection may not do. Deploying again adds them.
+          globalStateManager.permissionsBoundaryArn
+          ? undefined
+          : `To return the whole stack to the last successful deploy instead, run ${tuiManager.prettyCommand('stack recover')}.`
+    ].filter((hint): hint is string => Boolean(hint));
   }
   if (cfStackAction === 'delete') {
     return ['If some of the resources failed to delete, you can delete them manually in the AWS console.'];

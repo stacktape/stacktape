@@ -9,6 +9,7 @@ import {
   ListRolePoliciesCommand,
   MalformedPolicyDocumentException,
   NoSuchEntityException,
+  PutRolePermissionsBoundaryCommand,
   PutRolePolicyCommand,
   SimulatePrincipalPolicyCommand,
   UpdateAssumeRolePolicyCommand,
@@ -21,20 +22,39 @@ export class AwsIam {
   readonly #createClient: () => IAMClient;
   readonly #getErrorHandler: ErrorHandlerFactory;
   readonly #printer?: Printer;
+  readonly #getPermissionsBoundary: () => string | undefined;
 
   constructor({
     createClient,
     getErrorHandler,
-    printer
+    printer,
+    getPermissionsBoundary = () => undefined
   }: {
     createClient: () => IAMClient;
     getErrorHandler: ErrorHandlerFactory;
     printer?: Printer;
+    /** The boundary every role in the account must carry, for an account connected with deploy limits. */
+    getPermissionsBoundary?: () => string | undefined;
   }) {
     this.#createClient = createClient;
     this.#getErrorHandler = getErrorHandler;
     this.#printer = printer;
+    this.#getPermissionsBoundary = getPermissionsBoundary;
   }
+
+  /**
+   * In an account connected with deploy limits, IAM refuses to change a role's trust or policies until the role carries
+   * the connection's boundary. Roles Stacktape made before the account had the limits get it here first.
+   */
+  ensureRoleBoundary = async ({ roleName }: { roleName: string }) => {
+    const boundary = this.#getPermissionsBoundary();
+    if (!boundary) return;
+    const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true });
+    if (role?.PermissionsBoundary?.PermissionsBoundaryArn === boundary) return;
+    await this.#createClient()
+      .send(new PutRolePermissionsBoundaryCommand({ RoleName: roleName, PermissionsBoundary: boundary }))
+      .catch(this.#getErrorHandler(`Unable to set the permissions boundary of role ${roleName}.`));
+  };
 
   getRole = async ({
     roleName,
@@ -57,6 +77,7 @@ export class AwsIam {
 
   addUserToRolePrincipals = async ({ userArn, roleName }: { userArn: string; roleName: string }) => {
     const errorHandler = this.#getErrorHandler(`Failed to add user ${userArn} to be a principal in role ${roleName}.`);
+    await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true }).catch(errorHandler);
     const { AssumeRolePolicyDocument } = role;
     const parsedAssumeRolePolicy = JSON.parse(decodeURIComponent(AssumeRolePolicyDocument));
@@ -152,6 +173,7 @@ export class AwsIam {
     statement: DeveloperTrustStatement;
   }): Promise<boolean> => {
     const errorHandler = this.#getErrorHandler(`Failed to update the trust policy of role ${roleName}.`);
+    await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true }).catch(errorHandler);
     const policy = JSON.parse(decodeURIComponent(role.AssumeRolePolicyDocument));
     const statements: unknown[] = [policy.Statement ?? []].flat();
@@ -181,7 +203,8 @@ export class AwsIam {
           RoleName: roleName,
           AssumeRolePolicyDocument: JSON.stringify(assumeRolePolicyDocument),
           Description: description,
-          MaxSessionDuration: maxSessionDuration
+          MaxSessionDuration: maxSessionDuration,
+          PermissionsBoundary: this.#getPermissionsBoundary()
         })
       )
       .catch(errorHandler);
@@ -200,6 +223,7 @@ export class AwsIam {
     assumeRolePolicyDocument: Record<string, any>;
   }) => {
     const errorHandler = this.#getErrorHandler(`Unable to update role ${roleName} assume policy.`);
+    await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     return this.#createClient()
       .send(
         new UpdateAssumeRolePolicyCommand({
@@ -212,6 +236,7 @@ export class AwsIam {
 
   attachManagedPolicyToRole = async ({ roleName, policyArn }: { roleName: string; policyArn: string }) => {
     const errorHandler = this.#getErrorHandler(`Unable to add policy ${policyArn} to role ${roleName}.`);
+    await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     await this.#createClient()
       .send(new AttachRolePolicyCommand({ RoleName: roleName, PolicyArn: policyArn }))
       .catch(errorHandler);
@@ -225,6 +250,7 @@ export class AwsIam {
     desiredPolicies: Policy[];
   }) => {
     const errorHandler = this.#getErrorHandler(`Failed to modify role policies of role ${roleName}.`);
+    await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const currentPolicyNames = await this.listInlineRolePolicies({ roleName });
     const policiesToBeDeleted = currentPolicyNames.filter(
       (currentlyIncludedPolicy) => !desiredPolicies.some(({ PolicyName }) => PolicyName === currentlyIncludedPolicy)

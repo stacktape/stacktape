@@ -63,6 +63,8 @@ export type StpServiceCustomResourceEdgeFunctionProps = {
   lambdaRoleResourceName: string;
   lambdaLogGroupName: string;
   preprocessedRolePolicies: import('@stacktape/cloudformation/resources/aws-iam-role').Policy[];
+  /** In an AWS account where Stacktape's access is limited: the boundary the function's role must carry. */
+  permissionsBoundaryArn?: string;
 } & (StpEdgeLambdaFunction | StpHelperEdgeLambdaFunction);
 
 type StpServiceCustomResourceAcceptVpcPeeringProps = {
@@ -150,6 +152,8 @@ export type StpServiceCustomResourceUptimeMonitoringProps = {
   proberArtifact: { bucketName: string; s3Key: string; digest: string };
   apiUrl: string;
   stackName: string;
+  /** In an AWS account where Stacktape's access is limited: the boundary the prober role must carry. */
+  permissionsBoundaryArn?: string;
 };
 
 type StpServiceCustomResourceTransactionSearchProps = {

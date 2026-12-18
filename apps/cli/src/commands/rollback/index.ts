@@ -10,6 +10,8 @@ import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { getNumericVersion } from '@utils/versioning';
 
 import { initializeRollbackOperation } from '../_utils/initialization';
+import { addBoundaryToDeployedRoles } from '../_utils/deploy-limits';
+import { globalStateManager } from '@application-services/global-state-manager';
 import { recordSourceMapActivation, recordSourceMapsBeforeSwitch } from '../_utils/source-map-manifest';
 import { readWorkflowVersionsBeforeSwitch, recordPublishedWorkflowVersions } from '../_utils/workflow-versions';
 import { deleteSupersededSharedLayerVersions } from '../_utils/fn-deployment';
@@ -51,6 +53,11 @@ type RollbackExecutionOperation = {
   checkSpotCapacity?: (targetVersion: string) => Promise<void>;
   /** Shares the stack lock the rollback took when it started. */
   holdLock?: typeof holdStackLock;
+  /**
+   * Where Stacktape's access to the account is limited, gives the deployed roles that lack the boundary their own update
+   * first (`addBoundaryToDeployedRoles`), so a failed rollback returns to a template that has it.
+   */
+  addBoundaryToDeployedRoles?: () => Promise<void>;
   args: Pick<RollbackOperation['args'], 'listVersions' | 'rollbackSteps' | 'targetVersion'>;
   deployedStackOverview: Pick<RollbackOperation['deployedStackOverview'], 'getStackMetadata'>;
   deploymentArtifacts: Pick<
@@ -202,6 +209,15 @@ export const commandRollback = async () => {
 
   return executeRollbackOperation({
     checkSpotCapacity: checkRollbackCapacity({ stageName: stackContext.stage, deployedVersion: stack.lastVersion }),
+    addBoundaryToDeployedRoles: () =>
+      addBoundaryToDeployedRoles({
+        deploymentArtifacts,
+        stack: {
+          getTemplateBeforeBoundary: () => stack.getTemplateBeforeBoundary(globalStateManager.permissionsBoundaryArn),
+          deployStack: stack.deployStack
+        },
+        tui
+      }),
     args,
     deployedStackOverview,
     deploymentArtifacts,
@@ -327,6 +343,7 @@ const confirmWorkflowRunsBeforeRollback = async (targetVersion: string) => {
 export const executeRollbackOperation = async ({
   confirmWorkflowRuns = confirmWorkflowRunsBeforeRollback,
   checkSpotCapacity,
+  addBoundaryToDeployedRoles: addBoundary,
   holdLock = holdStackLock,
   args,
   deployedStackOverview,
@@ -393,6 +410,7 @@ export const executeRollbackOperation = async ({
 
   // Preparing copies artifacts and can take long. A paused rollback that lost the lock must not overwrite the newer one.
   await lock.confirm();
+  await addBoundary?.();
   const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template);
   try {
     codeSwapBeginMutation();
