@@ -230,6 +230,19 @@ export class AwsCloudFormationStacks {
     return result.flat();
   };
 
+  /** When the stack's newest event happened, on AWS's clock. */
+  getNewestEventTime = async (stackName: string): Promise<Date | undefined> => {
+    const page = await this.#createClient()
+      .send(new DescribeStackEventsCommand({ StackName: stackName }))
+      .catch(this.#getErrorHandler('Failed to fetch stack events.'));
+    return (page.StackEvents || [])
+      .filter(isMonitoredStackEvent)
+      .reduce<Date | undefined>(
+        (newest, { Timestamp }) => (!newest || Timestamp > newest ? Timestamp : newest),
+        undefined
+      );
+  };
+
   /**
    * The findings of CloudFormation's pre-deployment validation for one stack operation. A stack event only says
    * "Validation failed with N error(s). Call DescribeEvents…"; the resource, property path and reason are here.
