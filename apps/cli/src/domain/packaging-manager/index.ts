@@ -1084,6 +1084,19 @@ export class PackagingManager {
       });
     });
 
+    const zipResults = await Promise.allSettled(zipPromises);
+    if (zipResults.some(({ status }) => status === 'rejected')) {
+      // A function that fails at its own step fails alone: the functions that finished keep their success.
+      for (const [index, { name }] of nodeLambdas.entries()) {
+        const result = zipResults[index]!;
+        const step = lambdaSteps.get(name)!;
+        const group = groups.get(name)!;
+        if (result.status === 'rejected') {
+          if (!step.ended) step.fail(result.reason);
+          if (!group.ended) group.fail(result.reason);
+        } else if (!group.ended) group.succeed();
+      }
+    }
     await settleAllBeforeThrowing(zipPromises);
     if (chunkNaming === 'input-set' && (await this.#stableChunksNeedContentNames(nodeLambdas))) {
       // Only incompatible module interfaces need content names so both generations can coexist in a bridge.
