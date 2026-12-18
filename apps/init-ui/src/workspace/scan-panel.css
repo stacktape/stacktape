@@ -1,0 +1,179 @@
+/*
+ * The files' own head while they are read: who reads, which file, for how long and at what cost. A line of the list in
+ * the columns of the resources above it (`.rv-row` in `review.css`), lit because it is what goes on right now.
+ */
+
+@layer components {
+  .ws-scanned {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    container-type: inline-size;
+  }
+
+  .ws-scan {
+    position: relative;
+    display: grid;
+    flex: none;
+    grid-template-columns: var(--rv-arrow) var(--rv-icon) minmax(0, 1fr) auto;
+    gap: var(--rv-gap);
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 64px;
+    padding: 10px var(--rv-x);
+    background: color-mix(in srgb, var(--rv-fill), var(--w-brand) 9%);
+    transition: background-color 300ms var(--w-ease);
+  }
+
+  .ws-scan[data-stage='done'] {
+    background: var(--rv-fill);
+  }
+
+  /* The arrow's column of the lines above. */
+  .ws-scan-live .ws-pulse {
+    display: block;
+    margin: 0 0 0 3px;
+  }
+
+  .ws-scan-tile {
+    display: grid;
+    place-items: center;
+    width: var(--rv-icon);
+    height: var(--rv-icon);
+    background: var(--ws-code-bg);
+    color: var(--w-muted);
+  }
+
+  .ws-scan-check {
+    color: var(--w-brand-text);
+  }
+
+  .ws-scan-text {
+    display: grid;
+    min-width: 0;
+  }
+
+  .ws-scan-reader {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    min-width: 0;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .ws-scan-reader strong {
+    overflow: hidden;
+    color: var(--w-text-strong);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+    text-overflow: ellipsis;
+  }
+
+  .ws-scan-model {
+    flex: none;
+    color: var(--w-subtle);
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+
+  .ws-scan-file {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--w-muted);
+    font-size: 12.5px;
+    line-height: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ws-scan-path {
+    display: flex;
+    min-width: 0;
+    font-family: var(--w-mono);
+    font-size: 12px;
+  }
+
+  /* A folder that does not fit is cut, the file's name is not. */
+  .ws-scan-folder {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ws-scan-name {
+    flex: 0 0 auto;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--w-text-strong);
+    text-overflow: ellipsis;
+  }
+
+  .ws-scan-note {
+    flex: none;
+    color: var(--w-subtle);
+  }
+
+  /* In the prices' column: the one clock there is, and the tokens. */
+  .ws-scan-spent {
+    display: grid;
+    justify-items: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-scan-clock {
+    color: var(--w-text-strong);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+
+  .ws-scan-tokens {
+    color: var(--w-muted);
+    font-size: 12.5px;
+    line-height: 20px;
+  }
+
+  /* Stacked, the files are a block of their own right under the head: what is going on comes first on a phone too. */
+  .ws-scan-block {
+    --rv-x: 20px;
+    --rv-gap: 12px;
+    --rv-arrow: 16px;
+    --rv-icon: 32px;
+    --rv-fill: var(--w-panel);
+
+    flex: none;
+    background: var(--w-panel);
+    box-shadow: var(--w-shadow-rest);
+  }
+
+  @media (max-width: 600px) {
+    .ws-scan-block {
+      --rv-x: 16px;
+      --rv-gap: 10px;
+    }
+  }
+
+  /* A phone has no room for the model: it was chosen one screen ago. Who reads takes two lines, and the height stays. */
+  @container (max-width: 420px) {
+    .ws-scan {
+      min-height: 84px;
+    }
+
+    .ws-scan-reader strong {
+      line-height: 20px;
+      white-space: normal;
+    }
+
+    .ws-scan-model,
+    .ws-scan-note {
+      display: none;
+    }
+  }
+}

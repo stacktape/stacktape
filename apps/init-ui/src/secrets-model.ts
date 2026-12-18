@@ -369,6 +369,12 @@ export const initialDraft = (
   return fromEnvironment.trim() === '' ? undefined : { value: fromEnvironment, origin: 'env' };
 };
 
+/** The draft of a secret, whose name is the customer's to choose: `constructor` has none unless one was typed. */
+export const draftOf = (
+  drafts: Readonly<Record<string, SecretDraft | undefined>>,
+  name: string
+): SecretDraft | undefined => (Object.hasOwn(drafts, name) ? drafts[name] : undefined);
+
 /** A value people read, type or check themselves, so it is shown as it is: an address, a setting, a sign-in password. */
 export const isShownValue = (entry: SecretEntry): boolean =>
   entry.kind !== 'secret' ||
@@ -402,7 +408,7 @@ export const valueSources = (
   const count = (matches: (entry: SecretEntry) => boolean) => entries.filter(matches).length;
   const saved = count((entry) => inAws.has(entry.name));
   const of = (origin: SecretDraft['origin']) =>
-    count((entry) => !inAws.has(entry.name) && drafts[entry.name]?.origin === origin);
+    count((entry) => !inAws.has(entry.name) && draftOf(drafts, entry.name)?.origin === origin);
   const random = of('random');
   const parts = [
     ...(random === 0 ? [] : [`${random} random`]),
@@ -425,3 +431,34 @@ export const secretFailure = (detail: string): { text: string; isPermission: boo
   /not authorized|AccessDenied|access denied/i.test(detail)
     ? { text: "Couldn't save secrets. This AWS profile doesn't have permission.", isPermission: true }
     : { text: detail, isPermission: false };
+
+/** Under "3 secrets" on Review: what is left for the person, then where the other values come from. */
+export const secretsSummary = ({
+  entries,
+  drafts,
+  inAws,
+  passwords,
+  environmentFile
+}: {
+  entries: readonly SecretEntry[];
+  drafts: Readonly<Record<string, SecretDraft | undefined>>;
+  inAws: ReadonlySet<string>;
+  /** The database passwords, which the deploy makes up. */
+  passwords: number;
+  environmentFile: string | undefined;
+}): string => {
+  const unsaved = entries.filter((entry) => !inAws.has(entry.name));
+  const missing = unsaved.filter((entry) => !hasUsableValue(entry, draftOf(drafts, entry.name))).length;
+  const from = (origin: 'random' | 'env' | 'typed') =>
+    unsaved.filter(
+      (entry) => hasUsableValue(entry, draftOf(drafts, entry.name)) && draftOf(drafts, entry.name)?.origin === origin
+    ).length;
+  const parts: Array<[number, string]> = [
+    [missing, 'to enter'],
+    [from('typed'), 'entered'],
+    [from('random') + passwords, 'generated'],
+    [from('env'), `from ${environmentFile ?? '.env'}`],
+    [entries.length - unsaved.length, 'in AWS']
+  ];
+  return parts.flatMap(([count, text]) => (count === 0 ? [] : [`${count} ${text}`])).join(' · ');
+};

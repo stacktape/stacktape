@@ -18,6 +18,7 @@ import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
 import { canAskForConfirmation } from './agent-mode';
 import { openBrowser } from './browser';
+import { awsSignInTerminal, ensureAwsSignIn } from '@application-services/global-state-manager/aws-sign-in';
 
 const detectLocalAwsCredentials = async (): Promise<{
   hasCredentials: boolean;
@@ -286,6 +287,9 @@ export const ensureAwsAccountConnected = async (): Promise<void> => {
     })) as 'auto' | 'browser';
   }
 
+  if (connectionMethod === 'auto' && localCreds.profile && localCreds.profile !== 'environment') {
+    await ensureAwsSignIn({ profile: localCreds.profile, terminal: awsSignInTerminal({ interactive: true }) });
+  }
   await connectAwsAccount({
     activity: connectAwsAccountActivity,
     organizationId: currentUserAndOrgData.organization.id,

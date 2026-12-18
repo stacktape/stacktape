@@ -1,0 +1,458 @@
+/*
+ * The offer of a Stacktape account: a modal from the Deploy button before the first deploy, and a card after a failed
+ * deploy. The card is quieter than what it sits beside: no brand colour, and its own button never looks like the
+ * Deploy button.
+ */
+
+@layer components {
+  /* One line about it, as under the titles of the checklist's rows. */
+  .w-account .w-check-meta {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  /* ── After a failed deploy: a card of its own ────────────────────────────────────────────── */
+
+  .w-account.is-card {
+    padding: 16px 20px;
+  }
+
+  .w-account.is-card > .w-account-step,
+  .w-account.is-card > .w-account-busy {
+    margin-top: 10px;
+  }
+
+  .w-account-head {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  /* ── On the screens after it, until the sign-up is done ──────────────────────────────────── */
+
+  .w-account-after {
+    --w-account-small: 12px;
+  }
+
+  .w-run-now > .w-account-after {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--w-line);
+  }
+
+  /* ── The form ────────────────────────────────────────────────────────────────────────────── */
+
+  .w-account-step {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-account-step .stp-ui-button {
+    font-size: 13px;
+  }
+
+  /* In a next-step row, whose own buttons are smaller than a field. */
+  .w-next-row .w-account-step .stp-ui-button {
+    --stp-control-height: 36px;
+  }
+
+  .w-account-step > div:empty {
+    display: none;
+  }
+
+  /* Email, password and the button on one line; the button lines up with the fields, under no label. */
+  .w-account-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 136px;
+    gap: 12px;
+    align-items: start;
+  }
+
+  .w-account-fields > .w-account-submit.stp-ui-button {
+    width: 100%;
+    margin-top: 23px;
+  }
+
+  /* One field and the button. */
+  .w-account-field {
+    display: flex;
+    gap: 8px;
+  }
+
+  .w-account-field > .stp-ui-text-field {
+    flex: 1;
+  }
+
+  .w-account-field > .stp-ui-button {
+    --stp-button-padding-x: 12px;
+
+    flex: none;
+  }
+
+  .w-account-ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    font-size: var(--w-account-small, 13px);
+    line-height: 20px;
+  }
+
+  .w-account-ways:has(> .w-account-or) {
+    column-gap: 8px;
+  }
+
+  .w-account-ways:has(> .w-account-or) + * {
+    margin-top: -4px;
+  }
+
+  .w-account-ways > output {
+    font-size: inherit;
+  }
+
+  .w-account-ways > output:empty {
+    display: none;
+  }
+
+  .w-account-ways > .w-account-or + .w-link {
+    margin-left: auto;
+  }
+
+  .w-account-or {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--w-subtle);
+  }
+
+  .w-account-way {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--w-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .w-account-way:hover .w-link {
+    color: var(--w-text);
+    text-decoration-color: currentcolor;
+    text-decoration-style: solid;
+  }
+
+  .w-account-way:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .w-account-terms {
+    margin: 0;
+    color: var(--w-subtle);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .w-account-terms .w-link {
+    color: inherit;
+  }
+
+  .w-account-code-label {
+    min-height: 18px;
+    margin-bottom: -3px;
+    color: var(--w-text);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-account-code {
+    display: flex;
+    align-items: start;
+    gap: 12px;
+  }
+
+  .w-account-code .stp-ui-text-field {
+    width: 150px;
+  }
+
+  .w-account-code .stp-ui-text-field__control {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2em;
+  }
+
+  /* ── While the sign-in window is open ────────────────────────────────────────────────────── */
+
+  /* The waiting state lies over the form, which keeps its place unseen, so nothing moves. */
+  .w-account-stack {
+    display: grid;
+    min-width: 0;
+  }
+
+  .w-account-stack > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+
+  .w-account [data-away] {
+    visibility: hidden;
+  }
+
+  .w-account-away {
+    display: flex;
+    align-items: center;
+  }
+
+  .w-window-step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-window-step > p {
+    margin: 0;
+  }
+
+  .w-window-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--w-text-strong);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .w-window-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .w-account-busy {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-account-done {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .w-account-done > svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--w-ok);
+  }
+
+  /* ── Before the first deploy: a modal from the Deploy button ─────────────────────────────── */
+
+  /* Dims the page and leaves it readable: the Deploy step is still what the person is on. */
+  .w-account-modal-overlay.stp-ui-dialog__overlay {
+    --stp-dialog-overlay: rgba(10, 13, 13, 0.64);
+
+    backdrop-filter: none;
+  }
+
+  .w-account-modal {
+    --stp-dialog-width: 520px;
+    --stp-dialog-padding: 28px;
+    --stp-dialog-background: var(--w-panel);
+    --stp-dialog-border: var(--w-line);
+    --stp-dialog-shadow: var(--w-shadow-float);
+    --stp-control-height: 40px;
+
+    color: var(--w-text);
+  }
+
+  .w-account-modal .stp-ui-dialog__header {
+    padding-bottom: 16px;
+  }
+
+  .w-account-modal .stp-ui-dialog__title {
+    color: var(--w-text-strong);
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .w-account-sent {
+    color: var(--w-muted);
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .w-account-sent {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .w-account-sent strong {
+    color: var(--w-text);
+    font-weight: 600;
+  }
+
+  .w-account-step.is-modal,
+  .w-account-rest {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .w-account-step.is-modal .stp-ui-button {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  /* The links stay the width of their words. */
+  .w-account-step.is-modal > .w-link {
+    align-self: flex-start;
+  }
+
+  /* What the person is done with, or cannot use while the sign-in window is open: in view, out of reach. */
+  .w-account [data-done] {
+    opacity: 0.45;
+  }
+
+  .w-account-modal :is(.w-account-stack, .w-account-step, .w-account-rest) {
+    transition: opacity var(--stp-motion-fast, 120ms) ease-out;
+  }
+
+  /* The one button that says what goes on reads at full strength. */
+  .w-account-modal .stp-ui-button[aria-busy='true'] {
+    opacity: 1;
+  }
+
+  /* In the divider's place and of its height, so the form does not move when the window opens. */
+  .w-window-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 12px;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-window-line .w-link {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .w-account-step.is-modal .stp-ui-text-field__control[inputmode='numeric'] {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2em;
+  }
+
+  .w-account-rest > .w-account-terms {
+    margin-top: -4px;
+  }
+
+  /* The two ways in that need no typing, first and under each other. */
+  .w-account-providers {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .w-account-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--w-subtle);
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .w-account-divider::before,
+  .w-account-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--w-line);
+  }
+
+  /* The form's button, which the form puts here: a button of the row like the others. */
+  .w-account-modal-slot {
+    display: contents;
+  }
+
+  @media (max-width: 760px) {
+    .w-account-modal {
+      --stp-dialog-padding: 20px;
+    }
+
+    .w-account.is-card {
+      padding: 14px 16px;
+    }
+
+    .w-account {
+      --w-account-small: 12px;
+    }
+
+    .w-account-or {
+      gap: 8px;
+    }
+
+    .w-account-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .w-account-fields > .w-account-submit.stp-ui-button {
+      margin-top: 0;
+    }
+
+    .w-account-code .stp-ui-text-field {
+      flex: 1;
+    }
+  }
+
+  /* Fingers: every control is at least 44 px tall. */
+  @media (max-width: 760px), (pointer: coarse) {
+    .w-account,
+    .w-next-row .w-account-step .stp-ui-button {
+      --stp-control-height: 44px;
+    }
+
+    .w-account-step {
+      gap: 14px;
+    }
+
+    .w-account-ways {
+      row-gap: 14px;
+    }
+
+    .w-account-ways:has(> .w-account-or) + * {
+      margin-top: 0;
+    }
+
+    .w-account button.w-link,
+    .w-account-way {
+      position: relative;
+    }
+
+    .w-account button.w-link::after,
+    .w-account-way::after {
+      content: '';
+      position: absolute;
+      inset: -12px -5px;
+    }
+  }
+}

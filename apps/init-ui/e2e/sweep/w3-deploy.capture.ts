@@ -8,12 +8,12 @@ import {
   choose,
   closeTip,
   continueToDeploy,
-  deployButton,
   fillSecrets,
   holdRequest,
   isReady,
   nextAction,
   openTip,
+  pressDeploy,
   readyToDeploy,
   targetChecked,
   toDeploy,
@@ -34,7 +34,7 @@ const stageField = ({ page }: FlowContext) => page.getByRole('textbox', { name: 
 const accountSelect = ({ page }: FlowContext) => page.getByTestId('aws-target-switch');
 const openMigrations = ({ page }: FlowContext) =>
   page.getByRole('button', { name: 'Change database migrations' }).click();
-const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS profile' });
+const anotherLogin = ({ page }: FlowContext) => page.getByRole('button', { name: 'Use another AWS account' });
 const typeKey = async ({ page }: FlowContext, secret: string) => {
   await page.getByRole('textbox', { name: 'Access key ID' }).fill('AKIAIOSFODNN7EXAMPLE');
   await page.getByRole('textbox', { name: 'Secret access key' }).fill(secret);
@@ -90,14 +90,14 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
   await targetChecked(page);
   await shoot({
     title: 'Deploy as it first opens',
-    note: 'The Next.js app needs two secrets and has database migrations. AWS works on this machine; nothing is deployed yet. They have done nothing on this step so far.'
+    note: 'The Next.js app needs two secrets and has database migrations. AWS works on this computer; nothing is deployed yet. They have done nothing on this step so far.'
   });
   await shoot({
     title: 'Deploy pressed with something missing',
     note: 'They pressed Deploy to dev before entering the Stripe key. The page took them to the empty field.',
     viewportOnly: true,
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.waitForTimeout(600);
     }
   });
@@ -113,7 +113,7 @@ flow('arriving', { ...NEW_CUSTOMER, aws: 'held', target: 'held' }, async (contex
     note: 'They pressed Deploy to dev. The secrets are saved in AWS first.',
     viewportOnly: true,
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.waitForTimeout(500);
     }
   });
@@ -329,7 +329,7 @@ flow('a secret that cannot be saved', { ...NEW_CUSTOMER, secrets: 'fail' }, asyn
     title: 'Secret could not be saved',
     note: 'They pressed Deploy to dev. Their AWS user may not write to Secrets Manager.',
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.getByText("Couldn't save secrets").first().waitFor();
     }
   });
@@ -416,7 +416,7 @@ flow('no Docker', { ...NEW_CUSTOMER, docker: false }, async (context) => {
   await toDeploy(page);
   await shoot({
     title: 'Migrations without Docker',
-    note: 'Docker is not running on this machine. They pressed Change beside Database migrations.',
+    note: 'Docker is not running on this computer. They pressed Change beside Database migrations.',
     reach: () => openMigrations(context)
   });
 });
@@ -429,11 +429,11 @@ flow('no AWS credentials', { ...NEW_CUSTOMER, aws: 'no-credentials' }, async (co
   await toDeploy(page);
   await shoot({
     title: 'No AWS credentials',
-    note: 'There is no AWS login on this machine. This is the Deploy step as it opens.'
+    note: 'There is no AWS login on this computer. This is the Deploy step as it opens.'
   });
   await shoot({
-    title: 'Connect AWS pressed',
-    note: 'They pressed the "Next: connect AWS" link.',
+    title: 'Sign in to AWS pressed',
+    note: 'They pressed the "Next: sign in to AWS" link.',
     viewportOnly: true,
     reach: async () => {
       await nextAction(page).click();
@@ -508,6 +508,76 @@ flow('no AWS credentials', { ...NEW_CUSTOMER, aws: 'no-credentials' }, async (co
   });
 });
 
+flow('company sign-in from the page', { ...NEW_CUSTOMER, aws: 'no-credentials', awsSso: 'held' }, async (context) => {
+  const { page, start, shoot } = context;
+  const wizard = await start();
+  await toDeploy(page);
+  await choose(page, /Through my company/);
+  await shoot({
+    title: 'Company start URL typed',
+    note: 'There is no AWS login on this computer. They chose to sign in through their company and typed its SSO start URL.',
+    reach: () => page.getByRole('textbox', { name: 'SSO start URL' }).fill('https://acme.awsapps.com/start')
+  });
+  await shoot({
+    title: 'Company sign-in running',
+    note: 'They pressed Sign in. The company sign-in page opened in another tab and waits for them there.',
+    viewportOnly: true,
+    reach: async () => {
+      await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+      await page.getByText('WDJB-MJHT').waitFor();
+    }
+  });
+  wizard.release('aws-sso');
+  await shoot({
+    title: 'Company accounts to choose',
+    note: 'They approved the sign-in in the other tab. They can use three AWS accounts.',
+    viewportOnly: true,
+    reach: () => page.getByText('Choose an account', { exact: true }).waitFor()
+  });
+  await shoot({
+    title: 'Company account and role chosen',
+    note: 'They chose the account Acme production; it offers three roles and AdministratorAccess is preselected.',
+    viewportOnly: true,
+    reach: async () => {
+      await page.getByText('Choose an account', { exact: true }).click();
+      await page.getByRole('option', { name: /Acme production/ }).click();
+      await page.locator('.w-path-body').getByText('AdministratorAccess').waitFor();
+    }
+  });
+  await shoot({
+    title: 'Company sign-in saved as a profile',
+    note: 'They pressed Use this account. The sign-in was saved as an AWS profile and the deploy uses it.',
+    reach: async () => {
+      await page.getByRole('button', { name: 'Use this account' }).click();
+      await page.getByRole('button', { name: 'Use this account' }).waitFor({ state: 'detached', timeout: 10_000 });
+      await targetChecked(page);
+    }
+  });
+});
+
+flow(
+  'company start URL refused',
+  { ...NEW_CUSTOMER, aws: 'no-credentials', awsSso: 'bad-start-url' },
+  async (context) => {
+    const { page, start, shoot } = context;
+    await start();
+    await toDeploy(page);
+    await shoot({
+      title: 'Company start URL refused',
+      note: 'They typed a start URL that AWS does not know and pressed Sign in.',
+      reach: async () => {
+        await choose(page, /Through my company/);
+        await page.getByRole('textbox', { name: 'SSO start URL' }).fill('https://acme.awsapps.com/start');
+        await page.getByRole('button', { name: 'Sign in to AWS', exact: true }).click();
+        await page
+          .getByText(/AWS refused the sign-in/)
+          .first()
+          .waitFor();
+      }
+    });
+  }
+);
+
 flow(
   'access key that cannot be saved',
   { ...NEW_CUSTOMER, aws: 'no-credentials', awsKeys: 'fail' },
@@ -554,11 +624,11 @@ flow('expired AWS session', { ...NEW_CUSTOMER, aws: 'rejected' }, async (context
   await toDeploy(page);
   await shoot({
     title: 'Expired AWS session',
-    note: 'The AWS session of the default profile expired. Two other profiles on this machine still work.'
+    note: 'The AWS session of the default profile expired. Two other profiles on this computer still work.'
   });
   await shoot({
     title: 'Expired session, another login opened',
-    note: 'They opened "Use another AWS profile".',
+    note: 'They opened "Use another AWS account".',
     reach: () => anotherLogin(context).click()
   });
   await shoot({
@@ -602,7 +672,7 @@ flow('AWS key not valid', { ...NEW_CUSTOMER, aws: 'invalid', singleProfile: true
   await toDeploy(context.page);
   await context.shoot({
     title: 'AWS key not valid',
-    note: 'The AWS key on this machine was deleted in AWS: AWS answers that the token is invalid.'
+    note: 'The AWS key on this computer was deleted in AWS: AWS answers that the token is invalid.'
   });
 });
 
@@ -656,7 +726,7 @@ flow('stack that appears', { ...NEW_CUSTOMER, target: 'appears' }, async (contex
     title: 'Deploy pressed, but the stack changed',
     note: 'They pressed Deploy to dev. Meanwhile a colleague deployed the same app to dev.',
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.waitForTimeout(2500);
     }
   });
@@ -946,8 +1016,8 @@ flow('back to Review and again', NEW_CUSTOMER, async (context) => {
     note: 'They pressed Deploy, went to Review while the secrets were being saved, and came back. The secrets are saved; nothing was deployed.',
     reach: async () => {
       const release = await holdRequest(page, 'secret');
-      await deployButton(page).click();
-      await page.getByRole('button', { name: 'Saving secrets…' }).filter({ visible: true }).waitFor();
+      await pressDeploy(page);
+      await page.getByRole('button', { name: 'Saving secrets' }).filter({ visible: true }).waitFor();
       await page
         .getByRole('navigation', { name: 'Wizard steps' })
         .getByRole('button', { name: /Review/ })
@@ -1007,7 +1077,7 @@ flow('requests that fail', NEW_CUSTOMER, async (context) => {
     note: 'They pressed Deploy to dev, but the CLI did not answer.',
     viewportOnly: true,
     reach: async () => {
-      await deployButton(page).click();
+      await pressDeploy(page);
       await page.getByText('start the deploy').filter({ visible: true }).first().waitFor();
     }
   });

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { CliError } from '@utils/errors';
 import type { DetectedAgent } from './agent/detect';
-import { agentOptions, canOpenBrowser, chooseAgent, runInit, type InitOutcome } from './run-init';
+import { agentOptions, canOpenBrowser, chooseAgent, isChosenByUse, runInit, type InitOutcome } from './run-init';
 import type { WizardState } from './server/wizard-server';
 
 const agent = (id: DetectedAgent['id'], executable = id): DetectedAgent => ({
@@ -26,6 +26,20 @@ describe('chooseAgent', () => {
   it('takes the best drivable agent, in detection order', () => {
     expect(chooseAgent([agent('claude-code'), agent('codex')])?.id).toBe('claude-code');
     expect(chooseAgent([agent('codex')])?.id).toBe('codex');
+  });
+
+  it('takes the agent used most on this computer, when it can be driven', () => {
+    expect(chooseAgent([agent('claude-code'), agent('codex')], 'auto', 'codex')?.id).toBe('codex');
+    // Its sessions are still there, but the agent is gone.
+    expect(chooseAgent([agent('claude-code')], 'auto', 'codex')?.id).toBe('claude-code');
+    expect(chooseAgent([agent('claude-code'), agent('codex')], 'claude-code', 'codex')?.id).toBe('claude-code');
+  });
+
+  it('says the count decided only when there was something to decide', () => {
+    expect(isChosenByUse([agent('claude-code'), agent('codex')], 'auto', 'codex')).toBe(true);
+    expect(isChosenByUse([agent('claude-code'), agent('codex')], 'auto', undefined)).toBe(false);
+    expect(isChosenByUse([agent('claude-code'), agent('copilot')], 'auto', 'claude-code')).toBe(false);
+    expect(isChosenByUse([agent('claude-code'), agent('codex')], 'codex', 'codex')).toBe(false);
   });
 
   it('does not pick an agent we cannot yet drive as a session', () => {
@@ -54,7 +68,7 @@ describe('chooseAgent', () => {
 });
 
 describe('agentOptions', () => {
-  it('offers the agents on this machine, then no agent, then the ones that are not installed', () => {
+  it('offers the agents on this computer, then no agent, then the ones that are not installed', () => {
     const options = agentOptions([agent('codex'), agent('copilot')], agent('codex'));
 
     expect(options.map(({ id, recommended, installed }) => ({ id, recommended, installed }))).toEqual([
@@ -64,6 +78,16 @@ describe('agentOptions', () => {
     ]);
     // Nothing can be started on an agent that is not there.
     expect(options.at(-1)?.models).toEqual([]);
+  });
+
+  it('puts the recommended agent first, and says when it is the one used most', () => {
+    const available = [agent('claude-code'), agent('codex')];
+    const [first, second] = agentOptions(available, agent('codex'), { isMostUsed: true });
+
+    expect(first).toMatchObject({ id: 'codex', recommended: true, mostUsed: true });
+    expect(second?.id).toBe('claude-code');
+    expect(second?.mostUsed).toBeUndefined();
+    expect(agentOptions(available, agent('claude-code'))[0]?.mostUsed).toBeUndefined();
   });
 
   it('recommends working without an agent when there is none', () => {
@@ -273,11 +297,12 @@ describe('without a browser', () => {
     'index.js': "const app = require('express')();\napp.listen(process.env.PORT);\n"
   };
 
-  it('ends with the command that deploys the file it wrote', async () => {
+  it('ends with the command that deploys the file it wrote, then that the deploy needs no Stacktape account', async () => {
     const { output, outcome } = await runHeadless(app);
     expect(output).toContain('Saved stacktape.yml. Nothing was deployed.');
-    expect(output.at(-1)).toMatch(/stacktape deploy --stage dev$/);
-    expect(outcome.nextSteps!.deployCommand).toEndWith(output.at(-1)!.trim());
+    expect(output.at(-3)).toMatch(/stacktape deploy --stage dev$/);
+    expect(outcome.nextSteps!.deployCommand).toEndWith(output.at(-3)!.trim());
+    expect(output.at(-1)).toStartWith('Stacktape deploys to your own AWS account using AWS credentials alone');
   });
 
   it.each(['stacktape.yml', 'stacktape.js'])(
@@ -285,7 +310,7 @@ describe('without a browser', () => {
     async (existing) => {
       const { output } = await runHeadless({ ...app, [existing]: '' });
       expect(output).toContain(`Saved stacktape.generated.yml without changing ${existing}. Nothing was deployed.`);
-      expect(output.at(-1)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
+      expect(output.at(-3)).toMatch(/stacktape deploy --config stacktape.generated.yml --stage dev$/);
     }
   );
 

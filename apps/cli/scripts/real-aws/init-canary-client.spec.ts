@@ -41,7 +41,7 @@ describe('init canary wizard client', () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => initialState(),
         onSignIn: () => undefined,
-        onConsoleConnection: () => undefined
+        onConnectConsole: () => undefined
       }
     });
 
@@ -76,7 +76,7 @@ describe('init canary wizard client', () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => initialState(),
         onSignIn: () => undefined,
-        onConsoleConnection: () => undefined
+        onConnectConsole: () => undefined
       }
     });
     const controller = new AbortController();

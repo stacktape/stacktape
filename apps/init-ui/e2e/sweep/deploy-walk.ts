@@ -57,11 +57,25 @@ export const readyToDeploy = async (page: Page) => {
   await isReady(page);
 };
 
+/** The choice between deploying with a Stacktape account or without one, which the Deploy button opens signed out. */
+export const accountModal = (page: Page) => page.locator('.w-account-modal');
+
+/** The modal's second button that deploys without an account. */
+export const withoutAccount = (page: Page) =>
+  accountModal(page).getByRole('button', { name: 'Deploy without an account', exact: true });
+
+/** Presses Deploy, and deploys without an account when the click asks how. */
+export const pressDeploy = async (page: Page) => {
+  await deployButton(page).click();
+  // The modal opens in the click's own render, so it is there by now or not at all.
+  if (await accountModal(page).isVisible()) await withoutAccount(page).click();
+};
+
 /** From the first screen to a click on Deploy. */
 export const deployFromStart = async (page: Page) => {
   await toDeploy(page);
   await readyToDeploy(page);
-  await deployButton(page).click();
+  await pressDeploy(page);
 };
 
 /** Opens a tooltip. */

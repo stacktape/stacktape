@@ -125,6 +125,31 @@ describe('runAgentSessionWithRetry', () => {
   });
 });
 
+describe('streaming the token count', () => {
+  it('reports the tokens while the agent runs, and keeps those of an attempt that failed', async () => {
+    const { events, hooks } = collectEvents();
+    const message = (id: string, input: number) =>
+      JSON.stringify({ type: 'assistant', message: { id, content: [], usage: { input_tokens: input } } });
+    let attempts = 0;
+
+    await runAgentSessionWithRetry(input(), hooks, {
+      provider: 'claude-code',
+      executable: 'claude',
+      retryDelaysMs: [1],
+      spawner: async ({ onStdoutLine }) => {
+        attempts += 1;
+        onStdoutLine?.(message(`first-${attempts}`, 1000));
+        if (attempts === 1) return { exitCode: 1, stdout: '', stderr: '529 overloaded_error', timedOut: false };
+        onStdoutLine?.(message(`second-${attempts}`, 500));
+        return claudeResult();
+      }
+    });
+
+    expect(attempts).toBe(2);
+    expect(events.flatMap((event) => (event.type === 'tokens' ? [event.total] : []))).toEqual([1000, 2000, 2500]);
+  });
+});
+
 describe('streaming tool calls', () => {
   it('reports each tool call while the agent runs, and once only', async () => {
     const { events, hooks } = collectEvents();

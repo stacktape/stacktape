@@ -16,7 +16,6 @@
  * Development tooling. Nothing here ships, and nothing here talks to AWS or the Stacktape API.
  */
 
-import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -25,6 +24,8 @@ import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema } from '@stacktape/con
 import { startWizardSession } from '../src/init/server/wizard-session';
 import { findWizardBundle } from '../src/init/run-init';
 import { INIT_TARGET_SCHEMA_VERSION } from '../src/init/deploy/stack-expectation';
+import { createWizardSignInDependencies } from '../src/commands/init/wizard-sign-in';
+import { createTestSignIn } from './init-wizard-fixture/test-sign-in';
 import type { SignInFailure, WizardSignInDependencies } from '../src/init/server/wizard-sign-in';
 
 const failed = process.argv.includes('--failed');
@@ -32,20 +33,17 @@ const signedOut = process.argv.includes('--signed-out');
 
 const SIGN_IN_CHEAT_SHEET = `
 Sign-in fixture. Nothing leaves this machine.
-  Sign in          opens a stand-in for the Console's /device page, which shows the code
-  approve-one      signs in to one organization
-  approve-three    leads to the organization choice
-  deny / expire    the "denied" and "expired" errors
-  unreachable      the "network" error
+  Continue with Google or GitHub opens a small "Test sign-in" window, with a button for each way it can end.
 `;
 
 /**
- * A stand-in for the Console's device page, the Stacktape API and the CLI's persisted state.
+ * A stand-in for the sign-in window's pages, the Stacktape API and the CLI's persisted state.
  *
  * Shaped like the real dependencies and slow enough that every waiting state can be seen. The account check below
  * reads `signedInAs`, the way the real one reads the key `saveApiKey` wrote.
  */
 const fixtureSignIn = () => {
+  const answerWindow = createTestSignIn({ sessionToken: (outcome) => (outcome === 'organizations' ? 'three' : 'one') });
   let signedInAs: { email: string; organization: string } | undefined;
 
   const pause = () => new Promise((settle) => setTimeout(settle, 500));
@@ -60,47 +58,23 @@ const fixtureSignIn = () => {
   };
 
   const dependencies: WizardSignInDependencies = {
-    start: async () => {
+    // The wizard's real window flow, against the stand-in page below.
+    startWindow: async (input) => {
       await pause();
-      let answer: (outcome: { ok: true; sessionToken: string } | SignInFailure) => void = () => {};
-      const completed = new Promise<{ ok: true; sessionToken: string } | SignInFailure>((settle) => {
-        answer = settle;
+      const server = createServer((request, response) => {
+        void (async () => {
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(chunk as Buffer);
+          if (!answerWindow(request, response, Buffer.concat(chunks).toString('utf8'))) response.writeHead(404).end();
+        })();
       });
-      const userCode = `${randomBytes(2).toString('hex')}-${randomBytes(2).toString('hex')}`.toUpperCase();
-      const page = createServer((request, response) => {
-        const outcome = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('outcome');
-        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        if (outcome === null) {
-          response.end(
-            `<body style="font-family: system-ui; padding: 40px"><h1>Stand-in for the Console's device page</h1>` +
-              `<p>Code: <strong>${userCode}</strong></p><p>` +
-              ['approve-one', 'approve-three', 'deny', 'expire', 'unreachable']
-                .map((choice) => `<a href="/?outcome=${choice}">${choice}</a>`)
-                .join(' &nbsp; ') +
-              '</p></body>'
-          );
-          return;
-        }
-        response.end('<body style="font-family: system-ui; padding: 40px"><p>Done. Return to the wizard.</p></body>');
-        page.close();
-        if (outcome === 'approve-one') answer({ ok: true, sessionToken: 'one' });
-        else if (outcome === 'approve-three') answer({ ok: true, sessionToken: 'three' });
-        else if (outcome === 'deny') answer(failure('denied'));
-        else if (outcome === 'expire') answer(failure('expired'));
-        else answer(failure('network'));
-      });
-      await new Promise<void>((listening) => page.listen(0, '127.0.0.1', () => listening()));
-      const verificationUri = `http://127.0.0.1:${(page.address() as AddressInfo).port}/`;
-      return {
-        ok: true,
-        userCode,
-        verificationUri,
-        verificationUriComplete: `${verificationUri}?user_code=${userCode}`,
-        expiresAt: Date.now() + 10 * 60 * 1000,
-        completed,
-        cancel: () => page.close()
-      };
+      await new Promise<void>((listening) => server.listen(0, '127.0.0.1', () => listening()));
+      // It serves one attempt, and must not keep the fixture running.
+      server.unref();
+      const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      return createWizardSignInDependencies({ endpoint }).startWindow!(input);
     },
+    start: async () => failure('failed', 'This fixture has no code sign-in. Open it on 127.0.0.1'),
     exchange: async (sessionToken) => {
       await pause();
       const organizations = organizationsBySession[sessionToken] ?? [];

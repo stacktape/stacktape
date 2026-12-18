@@ -1,89 +1,120 @@
 /**
- * The CLI's event stream, as something a person can watch.
+ * The CLI's `--agent` stream, as something a person can watch.
  *
- * The stream is the documented JSONL protocol (`tui-manager/output/jsonl-types.ts`): phases contain tracked
- * operations, operations nest (a Next.js build, then each of its functions), and CloudFormation reports its progress
- * inside the DEPLOY phase. The CLI server folds that progress into one entry per AWS resource (`deployment.resources`),
- * because the event list it sends is capped and a long deploy pushes its oldest ticks out.
+ * The stream is the documented JSONL protocol (`apps/cli/src/app/tui-manager/output/jsonl-types.ts`). Everything here
+ * comes from its own identity and facts, never from its sentences:
  *
- * This turns both into three views of one deploy: the phases with the steps each took, the AWS resources grouped by the
- * part of the app they belong to, and a log with times and levels.
+ * - activities by `id` and `parentId`, planned ahead by `plan` records (`pending`, then their result) and run as
+ *   `event` records (`started`, `running`, `completed` with a `result`);
+ * - which resource of the configuration an activity works for, from its `subject`;
+ * - what it made, from its `outcome`, and how far it is, from its `progress`;
+ * - the phases from `phase` records, and the stack operation from the `stack` record;
+ * - the AWS resources from `stack` and `resource` records, which the CLI server folds into one entry per resource
+ *   (`deployment.resources`, see `apps/cli/src/init/server/deploy-resources.ts`): the record list it sends is capped.
+ *
+ * From these it builds the deploy's phases, its activities and its log. `steps/run/deploy-view.ts` turns them into the
+ * rows the page shows.
  */
 
-export type DeployEvent = {
+export type DeploySubject = { resource: string; part?: string };
+
+export type DeployOutcome =
+  | {
+      kind: 'artifact';
+      artifact: 'lambda-zip' | 'container-image' | 'static-files' | 'layer';
+      bytes?: number;
+      zippedBytes?: number;
+      digest?: string;
+    }
+  | { kind: 'unchanged' }
+  | { kind: 'count'; unit: string; value: number };
+
+export type DeployProgress = { done: number; total: number; unit?: string };
+
+type DeployResult = 'success' | 'error' | 'warning' | 'skipped';
+
+/** One record of the stream as the page gets it: the fields of every record type, each optional. */
+export type DeployRecord = {
   type: string;
   ts?: string;
+  id?: string;
+  parentId?: string;
   phase?: string;
   eventType?: string;
-  status?: 'started' | 'running' | 'completed';
-  /** How a `completed` operation ended. Older CLIs leave it out: their completions are successes. */
-  result?: 'success' | 'error' | 'warning' | 'skipped';
+  /** `event`: started, running, completed; `plan`: pending or a result; `phase`: running or a result. */
+  status?: string;
   message?: string;
+  title?: string;
   instanceId?: string;
-  parentEventType?: string;
-  parentInstanceId?: string;
+  subject?: DeploySubject;
+  group?: boolean;
+  progress?: DeployProgress;
+  result?: DeployResult;
+  outcome?: DeployOutcome;
+  error?: string;
+  /** `stack`: what the CloudFormation operation does. */
+  action?: string;
   level?: string;
   source?: string;
   lines?: string[];
   ok?: boolean;
   code?: string;
-  detail?: {
-    kind?: string;
-    stackAction?: string;
-    percent?: number;
-    completedCount?: number;
-    totalPlanned?: number;
-    inProgressResources?: string[];
-    changeCounts?: { created: number; updated: number; deleted: number };
-  };
 };
 
-/** One AWS resource, as the CLI server folded CloudFormation's progress (`DeployResource` in `deploy-resources.ts`). */
+/** One AWS resource of the stack operation at its latest state (`DeployResource` in `deploy-resources.ts`). */
 export type DeployResource = {
   id: string;
   type?: string;
   action: 'CREATE' | 'UPDATE' | 'DELETE';
-  status: 'in-progress' | 'complete';
+  status: 'planned' | 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped';
+  /** The resource of the configuration it belongs to; absent for the stack's own resources. */
+  owner?: string;
+  expectedSeconds?: number;
+  reason?: string;
   startedAt?: string;
   endedAt?: string;
 };
 
-export type StepStatus = 'pending' | 'running' | 'done' | 'failed';
+export type ActivityStatus = 'pending' | 'running' | DeployResult;
 
-/** One thing a phase did: an operation, or one workload's build or upload, with the parts it did as children. */
-export type DeployStep = {
-  key: string;
-  label: string;
-  /** What the CLI said when it finished, when that says more than the label: "Container image · 228 MB". */
-  detail?: string;
-  /** The workload or artifact it worked on, as the CLI names it: `app`, `app.serverFunction`. */
-  instance?: string;
-  status: Exclude<StepStatus, 'pending'>;
+/** One piece of work: planned, running or over. A group is the work for one resource; its steps are its children. */
+export type DeployActivity = {
+  id: string;
+  parentId?: string;
+  phase?: string;
+  eventType: string;
+  title: string;
+  subject?: DeploySubject;
+  group: boolean;
+  /** A `plan` record announced it before it ran. */
+  planned: boolean;
+  status: ActivityStatus;
+  /** How it ended, in the CLI's words. */
+  message?: string;
+  outcome?: DeployOutcome;
+  /** The first line of what went wrong, when it failed. */
+  error?: string;
+  progress?: DeployProgress;
+  /** Epoch milliseconds. A group starts with its first step. */
   startedAt?: number;
   endedAt?: number;
-  children: DeployStep[];
+  /** The latest line it or one of its steps printed. */
+  lastOutput?: string;
+  children: string[];
 };
+
+export type StepStatus = 'pending' | 'running' | 'done' | 'warning' | 'failed' | 'skipped';
 
 export type DeployPhase = {
   id: string;
   label: string;
   status: StepStatus;
-  /** When the phase's first event arrived, in epoch milliseconds. */
+  /** Epoch milliseconds, from its `phase` records. */
   startedAt?: number;
-  /** When it was over: the next phase's start, or the deploy's last event for the last one. */
   endedAt?: number;
-  /** The most recent thing this phase said it was doing. */
-  message: string;
-  steps: DeployStep[];
 };
 
-export type CloudFormationProgress = {
-  action: 'create' | 'update' | 'delete' | 'rollback';
-  percent: number;
-  completed: number;
-  total: number;
-  inProgress: string[];
-};
+export type StackAction = 'create' | 'update' | 'delete' | 'rollback';
 
 export type LogLevel = 'info' | 'success' | 'warn' | 'error' | 'output';
 
@@ -96,28 +127,36 @@ export type LogEntry = {
   level: LogLevel;
   /** The phase the row belongs to. */
   phase?: string;
-  /** What wrote it: a workload (`app`), an AWS resource's type, or nothing for the CLI itself. */
+  /** What wrote it: a resource of the configuration, an AWS resource's type, or nothing for the CLI itself. */
   source?: string;
   text: string;
 };
 
 export type DeployModel = {
+  /** Every phase of a deploy, in order, the ones still ahead pending. */
   phases: DeployPhase[];
   /** The phase running now, or the last one that started. */
   current?: DeployPhase;
-  cloudformation?: CloudFormationProgress;
-  /** Every AWS resource the deploy reached, in the order it reached them. */
+  activities: ReadonlyMap<string, DeployActivity>;
+  /** Activities without a parent, in the order the stream first named them. */
+  roots: readonly string[];
+  /** The CloudFormation operation, once it started. `id` is the activity that runs it. */
+  stack?: { id: string; action: StackAction };
+  /** The stack operation's AWS resources, in its plan's order. */
   resources: DeployResource[];
   /** Warnings and errors, which are the log lines a person actually needs during a deploy. */
   notices: Array<{ level: string; message: string }>;
   log: LogEntry[];
-  /** When the first event arrived and when the last did, in epoch milliseconds. */
+  /** When the first record arrived and when the last did, in epoch milliseconds. */
   startedAt?: number;
   endedAt?: number;
 };
 
+/** The phase that connects the AWS account to the person's organization, when the deploy began with it. */
+export const CONNECT_PHASE = 'CONNECT';
+
 /** The phases of a deploy, in order. All are listed from the start, so the whole path is visible. */
-const DEPLOY_PHASES = ['INITIALIZE', 'BUILD_AND_PACKAGE', 'UPLOAD', 'DEPLOY', 'POST_DEPLOY'];
+export const DEPLOY_PHASES = ['INITIALIZE', 'BUILD_AND_PACKAGE', 'UPLOAD', 'DEPLOY', 'POST_DEPLOY'];
 
 const PHASE_LABELS: Record<string, string> = {
   INITIALIZE: 'Getting ready',
@@ -127,310 +166,340 @@ const PHASE_LABELS: Record<string, string> = {
   POST_DEPLOY: 'Finishing up'
 };
 
-const PHASE_ORDER = [...DEPLOY_PHASES, 'SUMMARY'];
-
 const humanize = (value: string): string => {
   const words = value.toLowerCase().replaceAll('_', ' ');
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 };
 
-const labelForPhase = (phase: string, action?: CloudFormationProgress['action']): string =>
-  phase === 'DEPLOY' && action === 'update'
-    ? 'Updating AWS resources'
-    : phase === 'DEPLOY' && (action === 'rollback' || action === 'delete')
-      ? 'Undoing AWS changes'
-      : (PHASE_LABELS[phase] ?? humanize(phase));
+/**
+ * What a phase is called. The CloudFormation phase says what it does to the app: create it, change it, or undo it. A
+ * deploy that changes only code (no `stack` record) updates it too.
+ */
+export const labelForPhase = (phase: string, action: StackAction | undefined, update = false): string => {
+  if (phase !== 'DEPLOY') return PHASE_LABELS[phase] ?? humanize(phase);
+  if (action === 'rollback' || action === 'delete') return 'Undoing AWS changes';
+  return action === 'update' || (action === undefined && update) ? 'Updating AWS resources' : PHASE_LABELS.DEPLOY!;
+};
 
 /**
- * What each operation is called in the steps. The CLI's own words name the action it started ("Loading
- * configuration") and often repeat it when done, so the steps use their own and keep the CLI's when it adds something.
+ * The model with the connection of the AWS account as its first phase. The CLI's own stream does not say it: the
+ * wizard connects before it starts the deploy.
  */
-const STEP_LABELS: Record<string, string> = {
-  LOAD_AWS_CREDENTIALS: 'AWS credentials',
-  LOAD_USER_DATA: 'Stacktape account',
-  LOAD_CONFIG_FILE: 'Configuration',
-  LOAD_METADATA_FROM_AWS: 'Current stack state',
-  INSTALL_DEPENDENCIES: 'Dependencies',
-  RESOLVE_CONFIG: 'CloudFormation template',
-  CREATE_RESOURCES_FOR_ARTIFACTS: 'Build storage',
-  SYNC_BUCKET: 'Static site files',
-  UPDATE_STACK: 'CloudFormation stack',
-  ROLLBACK_STACK: 'Rollback',
-  REFETCH_STACK_DATA: 'App addresses',
-  INVALIDATE_CACHE: 'CDN cache',
-  RUN_RELEASE_COMMAND: 'Release command',
-  DELETE_OBSOLETE_ARTIFACTS: 'Old builds',
-  RUN_SCRIPT: 'Custom script'
+export const withConnectionPhase = (
+  model: DeployModel,
+  connection: { status: 'running' | 'connected' | 'failed'; startedAt: string; endedAt?: string } | undefined,
+  label: string
+): DeployModel => {
+  if (connection === undefined) return model;
+  const phase: DeployPhase = {
+    id: CONNECT_PHASE,
+    label,
+    status: connection.status === 'running' ? 'running' : connection.status === 'connected' ? 'done' : 'failed',
+    startedAt: Date.parse(connection.startedAt),
+    ...(connection.endedAt === undefined ? {} : { endedAt: Date.parse(connection.endedAt) })
+  };
+  return {
+    ...model,
+    phases: [phase, ...model.phases],
+    ...(connection.status === 'running' ? { current: phase } : {})
+  };
 };
 
-/** What a workload's operations make, for its row: the last one it reported wins. */
-const WORK_KINDS: Record<string, string> = {
-  BUILD_NEXTJS_PROJECT: 'Next.js build',
-  BUNDLING_NEXTJS_FUNCTIONS: 'Next.js functions',
-  BUILD_SSR_WEB_PROJECT: 'Site build',
-  BUILD_HOSTING_BUCKET: 'Static site build',
-  BUILD_IMAGE: 'Docker image',
-  BUILD_CODE: 'Code bundle',
-  UPLOAD_IMAGE: 'Docker image',
-  UPLOAD_PACKAGE: 'Package'
-};
-
-/** Operations whose own rows would only repeat their parent's. */
-const FOLDED_INTO_PARENT = new Set([
-  'FETCH_STACK_DATA',
-  'FETCH_BUDGET_INFO',
-  'FETCH_DOMAIN_STATUSES',
-  'FETCH_PREVIOUS_ARTIFACTS'
-]);
-
-/** The CLI's finishing words, when they say more than "done": a size, a count, a profile. */
-const usefulDetail = (
-  eventType: string,
-  started: string | undefined,
-  message: string | undefined
-): string | undefined => {
-  if (message === undefined || message === '' || message === started) return undefined;
-  if (eventType === 'LOAD_AWS_CREDENTIALS') {
-    return message.replace(/^AWS credentials loaded\s*/i, '').replace(/^\((.*)\)$/, '$1') || undefined;
-  }
-  if (eventType === 'RESOLVE_CONFIG') return /\((\d+ AWS resources?)\)/.exec(message)?.[1];
-  if (eventType === 'INVALIDATE_CACHE') return 'Clear started';
-  if (
-    /^(Building code|Artifact uploaded|Container image uploaded|Deployment artifacts uploaded|Stack data refreshed|AWS metadata loaded|Deployment successful\.)$/.test(
-      message
-    )
-  ) {
-    return undefined;
-  }
-  return message;
-};
-
-const timeOf = (event: DeployEvent): number | undefined => {
-  if (event.ts === undefined) return undefined;
-  const time = Date.parse(event.ts);
+const timeOf = (record: { ts?: string }): number | undefined => {
+  if (record.ts === undefined) return undefined;
+  const time = Date.parse(record.ts);
   return Number.isNaN(time) ? undefined : time;
 };
 
-const epoch = (iso: string | undefined): number | undefined => {
+export const epoch = (iso: string | undefined): number | undefined => {
   if (iso === undefined) return undefined;
   const time = Date.parse(iso);
   return Number.isNaN(time) ? undefined : time;
 };
 
-/** "app.serverFunction" belongs to "app": a Next.js app's functions are parts of its build. */
-const rootInstance = (instance: string) => instance.split('.')[0]!;
+const phaseStatusOf = (status: string | undefined): StepStatus =>
+  status === 'running'
+    ? 'running'
+    : status === 'error'
+      ? 'failed'
+      : status === 'warning'
+        ? 'warning'
+        : status === 'skipped'
+          ? 'skipped'
+          : 'done';
 
-type MutableStep = DeployStep & { started?: string | undefined; kinds: string[]; failed?: boolean };
-
-const stepOf = (key: string, label: string, time: number | undefined, instance?: string): MutableStep => ({
-  key,
-  label,
-  status: 'running',
-  ...(time === undefined ? {} : { startedAt: time }),
-  ...(instance === undefined ? {} : { instance }),
-  children: [],
-  kinds: []
-});
-
-/**
- * "BUILD_CODE" done, "BUILD_IMAGE" running: the step is as far as its least finished operation. Once none runs, it
- * failed if one of them did.
- */
-const settle = (step: MutableStep, open: Set<string>) => {
-  step.status = open.size > 0 ? 'running' : step.failed ? 'failed' : 'done';
-};
-
-/** The level of a finished operation's log line: what its result says. */
-const completionLevel = (result: DeployEvent['result']): LogLevel =>
+/** The level of a finished activity's log line: what its result says. */
+const completionLevel = (result: DeployResult | undefined): LogLevel =>
   result === 'error' ? 'error' : result === 'warning' ? 'warn' : 'success';
 
-export const buildDeployModel = (
-  events: readonly DeployEvent[],
-  lines: readonly string[],
-  /**
-   * How the deploy stopped, once it has: the only way to know the last phase is over, and whether it is where the
-   * deploy broke.
-   */
-  stopped?: 'succeeded' | 'failed',
-  resources: readonly DeployResource[] = []
-): DeployModel => {
+const isEnded = (status: ActivityStatus) => status !== 'pending' && status !== 'running';
+
+export type BuildOptions = {
+  /** Raw lines the CLI printed outside the protocol. */
+  lines?: readonly string[];
+  /** How the deploy stopped, once it has: phases it never reached did not run. */
+  stopped?: 'succeeded' | 'failed';
+  resources?: readonly DeployResource[];
+  /** The deploy changes a stack that exists: the CloudFormation phase is named for it before the stack says. */
+  update?: boolean;
+};
+
+export const buildDeployModel = (records: readonly DeployRecord[], options: BuildOptions = {}): DeployModel => {
+  const { lines = [], stopped, resources = [], update = false } = options;
   const phases = new Map<string, DeployPhase>();
+  const activities = new Map<string, DeployActivity>();
+  const roots: string[] = [];
   const notices: Array<{ level: string; message: string }> = [];
   const log: LogEntry[] = [];
-  let latestPhaseId: string | undefined;
+  let stack: DeployModel['stack'];
+  let latestPhase: string | undefined;
+  let logPhase: string | undefined;
   let firstTime: number | undefined;
   let lastTime: number | undefined;
-  let cloudformation: CloudFormationProgress | undefined;
-  /** Per phase: its steps by key, and which operations of each are still open. */
-  const steps = new Map<string, Map<string, MutableStep>>();
-  const open = new Map<string, Set<string>>();
-  let logPhase: string | undefined;
 
-  const phaseOf = (id: string, time: number | undefined): DeployPhase => {
-    const existing = phases.get(id);
-    if (existing !== undefined) return existing;
-    const phase: DeployPhase = {
-      id,
-      label: labelForPhase(id),
-      status: 'running',
-      message: '',
-      steps: [],
-      ...(time === undefined ? {} : { startedAt: time })
-    };
-    phases.set(id, phase);
-    return phase;
-  };
-
-  const line = (entry: Omit<LogEntry, 'key' | 'kind' | 'phase'>) => {
+  const line = (entry: Omit<LogEntry, 'key' | 'kind' | 'phase'>, phase = logPhase) => {
     const last = log.at(-1);
-    // The CLI says the same more than once (each upload of an artifact): once is enough. A build's output stays whole.
+    // The CLI says the same more than once: once is enough. A build's output stays whole.
     if (entry.level !== 'output' && last?.kind === 'line' && last.text === entry.text && last.source === entry.source) {
       return;
     }
-    log.push({ key: `l${log.length}`, kind: 'line', ...(logPhase === undefined ? {} : { phase: logPhase }), ...entry });
+    log.push({ key: `l${log.length}`, kind: 'line', ...(phase === undefined ? {} : { phase }), ...entry });
   };
 
-  for (const event of events) {
-    const time = timeOf(event);
+  const section = (phase: string, time: number | undefined) => {
+    if (logPhase === phase) return;
+    logPhase = phase;
+    log.push({
+      key: `s${log.length}`,
+      kind: 'section',
+      phase,
+      level: 'info',
+      ...(time === undefined ? {} : { time }),
+      text: labelForPhase(phase, undefined, update)
+    });
+  };
+
+  /** The activity of a record, made the first time the stream names it. */
+  const activityOf = (record: DeployRecord): DeployActivity => {
+    const id = record.id!;
+    const existing = activities.get(id);
+    if (existing !== undefined) return existing;
+    const activity: DeployActivity = {
+      id,
+      ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
+      ...(record.phase === undefined ? {} : { phase: record.phase }),
+      eventType: record.eventType ?? '',
+      title: record.title ?? record.message ?? humanize(record.eventType ?? ''),
+      ...(record.subject === undefined ? {} : { subject: record.subject }),
+      group: record.group === true,
+      planned: record.type === 'plan',
+      status: 'pending',
+      children: []
+    };
+    activities.set(id, activity);
+    const parent = record.parentId === undefined ? undefined : activities.get(record.parentId);
+    if (parent === undefined) roots.push(id);
+    else parent.children.push(id);
+    return activity;
+  };
+
+  /** Who wrote a line: the resource of the configuration its activity works for. */
+  /** The resource an activity works for: its own subject, or the nearest of its parents'. */
+  const sourceOf = (activity: DeployActivity | undefined): string | undefined => {
+    for (
+      let at = activity;
+      at !== undefined;
+      at = at.parentId === undefined ? undefined : activities.get(at.parentId)
+    ) {
+      if (at.subject !== undefined) return at.subject.resource;
+    }
+    return undefined;
+  };
+
+  for (const record of records) {
+    const time = timeOf(record);
     if (time !== undefined) {
       firstTime ??= time;
       lastTime = time;
     }
 
-    if (event.type === 'log') {
-      if (event.message === undefined) continue;
-      const level: LogLevel = event.level === 'warn' ? 'warn' : event.level === 'error' ? 'error' : 'info';
-      if (level === 'warn' || level === 'error') notices.push({ level: event.level!, message: event.message });
-      line({ ...(time === undefined ? {} : { time }), level, text: event.message });
-      continue;
-    }
-
-    if (event.type === 'output') {
-      for (const text of event.lines ?? []) {
-        if (text.trim() === '') continue;
+    switch (record.type) {
+      case 'phase': {
+        if (record.phase === undefined) break;
+        const existing = phases.get(record.phase);
+        const phase: DeployPhase = existing ?? {
+          id: record.phase,
+          label: PHASE_LABELS[record.phase] ?? humanize(record.phase),
+          status: 'running'
+        };
+        phases.set(record.phase, phase);
+        phase.status = phaseStatusOf(record.status);
+        if (record.status === 'running') {
+          if (time !== undefined) phase.startedAt ??= time;
+          latestPhase = record.phase;
+          section(record.phase, time);
+        } else if (time !== undefined) {
+          phase.endedAt = time;
+        }
+        break;
+      }
+      case 'plan': {
+        if (record.id === undefined) break;
+        const activity = activityOf(record);
+        activity.planned = true;
+        if (record.title !== undefined) activity.title = record.title;
+        if (record.status === 'pending' || record.status === undefined) break;
+        activity.status = record.status as DeployResult;
+        if (record.message !== undefined) activity.message = record.message;
+        if (record.outcome !== undefined) activity.outcome = record.outcome;
+        if (record.error !== undefined) activity.error = record.error;
+        if (time !== undefined) activity.endedAt = time;
+        break;
+      }
+      case 'event': {
+        if (record.id === undefined) break;
+        const activity = activityOf(record);
+        if (record.phase !== undefined) {
+          activity.phase ??= record.phase;
+          section(record.phase, time);
+        }
+        if (record.subject !== undefined) activity.subject ??= record.subject;
+        if (record.status === 'started') {
+          if (!isEnded(activity.status)) activity.status = 'running';
+          if (time !== undefined) activity.startedAt ??= time;
+          if (!activity.planned && record.message !== undefined) activity.title = record.message;
+          // The start of a step inside a resource's build says little; its end says what it did.
+          if (record.message !== undefined && activity.parentId === undefined) {
+            line({ ...(time === undefined ? {} : { time }), level: 'info', text: record.message });
+          }
+        } else if (record.status === 'running') {
+          if (record.progress !== undefined) activity.progress = record.progress;
+        } else if (record.status === 'completed') {
+          activity.status = record.result ?? 'success';
+          if (record.message !== undefined) activity.message = record.message;
+          if (record.outcome !== undefined) activity.outcome = record.outcome;
+          if (record.error !== undefined) activity.error = record.error;
+          if (time !== undefined) {
+            activity.startedAt ??= time;
+            activity.endedAt = time;
+          }
+          const source = sourceOf(activity);
+          line({
+            ...(time === undefined ? {} : { time }),
+            level: completionLevel(record.result),
+            ...(source === undefined ? {} : { source }),
+            text: record.error ?? record.message ?? activity.title
+          });
+        }
+        break;
+      }
+      case 'output': {
+        const activity = record.id === undefined ? undefined : activities.get(record.id);
+        const source = sourceOf(activity);
+        for (const text of record.lines ?? []) {
+          if (text.trim() === '') continue;
+          if (activity !== undefined) activity.lastOutput = text.trim();
+          line({
+            ...(time === undefined ? {} : { time }),
+            level: 'output',
+            ...(source === undefined ? {} : { source }),
+            text
+          });
+        }
+        break;
+      }
+      case 'log': {
+        if (record.message === undefined) break;
+        const level: LogLevel = record.level === 'warn' ? 'warn' : record.level === 'error' ? 'error' : 'info';
+        if (level === 'warn' || level === 'error') notices.push({ level: record.level!, message: record.message });
+        line({ ...(time === undefined ? {} : { time }), level, text: record.message });
+        break;
+      }
+      case 'stack': {
+        const action = record.action;
+        if (record.id === undefined) break;
+        if (action === 'create' || action === 'update' || action === 'delete' || action === 'rollback') {
+          stack = { id: record.id, action };
+        }
+        break;
+      }
+      case 'result': {
         line({
           ...(time === undefined ? {} : { time }),
-          level: 'output',
-          ...(event.instanceId === undefined ? {} : { source: event.instanceId }),
-          text
+          level: record.ok === true ? 'success' : 'error',
+          text: record.ok === true ? 'Deploy finished' : (record.message ?? 'Deploy failed')
         });
+        break;
       }
-      continue;
-    }
-
-    if (event.type === 'result') {
-      line({
-        ...(time === undefined ? {} : { time }),
-        level: event.ok === true ? 'success' : 'error',
-        text: event.ok === true ? 'Deploy finished' : (event.message ?? 'Deploy failed')
-      });
-      continue;
-    }
-
-    if (event.type !== 'event' || event.phase === undefined || event.eventType === undefined) continue;
-
-    const phase = phaseOf(event.phase, time);
-    latestPhaseId = event.phase;
-    if (event.message !== undefined && event.status !== 'running') phase.message = event.message;
-
-    if (event.detail?.kind === 'cloudformation-progress') {
-      const action = event.detail.stackAction;
-      cloudformation = {
-        action: action === 'update' || action === 'delete' || action === 'rollback' ? action : 'create',
-        percent: Number(event.detail.percent ?? 0),
-        completed: Number(event.detail.completedCount ?? 0),
-        total: Number(event.detail.totalPlanned ?? 0),
-        inProgress: event.detail.inProgressResources ?? []
-      };
-      phase.message = event.message ?? phase.message;
-      // Each tick is folded per resource by the CLI server; the log shows the resources instead.
-      continue;
-    }
-
-    if (logPhase !== event.phase) {
-      logPhase = event.phase;
-      log.push({
-        key: `s${log.length}`,
-        kind: 'section',
-        phase: event.phase,
-        level: 'info',
-        ...(time === undefined ? {} : { time }),
-        text: phase.label
-      });
-    }
-    if (event.status !== 'running' && event.message !== undefined && !FOLDED_INTO_PARENT.has(event.eventType)) {
-      line({
-        ...(time === undefined ? {} : { time }),
-        level: event.status === 'completed' ? completionLevel(event.result) : 'info',
-        ...(event.instanceId === undefined ? {} : { source: event.instanceId }),
-        text: event.message
-      });
-    }
-
-    // ── Steps ──
-    if (FOLDED_INTO_PARENT.has(event.eventType) && event.parentEventType !== undefined) continue;
-    const phaseSteps = steps.get(event.phase) ?? new Map<string, MutableStep>();
-    steps.set(event.phase, phaseSteps);
-    const operation = `${event.eventType}::${event.instanceId ?? ''}`;
-
-    if (event.instanceId !== undefined && event.parentEventType !== undefined) {
-      // A workload's operation: one row per workload, with its functions as rows under it.
-      const root = rootInstance(event.instanceId);
-      const rowKey = `${event.parentEventType}::${root}`;
-      const row = phaseSteps.get(rowKey) ?? stepOf(rowKey, root, time, root);
-      phaseSteps.set(rowKey, row);
-      let target = row;
-      if (event.instanceId !== root) {
-        const childKey = `${rowKey}::${event.instanceId}`;
-        target =
-          (row.children.find((child) => child.key === childKey) as MutableStep | undefined) ??
-          stepOf(childKey, event.instanceId.slice(root.length + 1), time, event.instanceId);
-        if (!row.children.includes(target)) row.children.push(target);
-      }
-      const kind = WORK_KINDS[event.eventType];
-      if (kind !== undefined && target.kinds.at(-1) !== kind) target.kinds.push(kind);
-      const openSet = open.get(target.key) ?? new Set<string>();
-      open.set(target.key, openSet);
-      if (event.status === 'started') {
-        openSet.add(operation);
-        target.started = event.message;
-      } else if (event.status === 'completed') {
-        openSet.delete(operation);
-        if (event.result === 'error') target.failed = true;
-        const detail = usefulDetail(event.eventType, target.started, event.message);
-        if (detail !== undefined) target.detail = detail;
-        if (time !== undefined) target.endedAt = time;
-      }
-      settle(target, openSet);
-      if (target !== row) {
-        const rowOpen = open.get(row.key) ?? new Set<string>();
-        const childrenOpen = row.children.some((child) => child.status === 'running');
-        const childFailed = row.children.some((child) => child.status === 'failed');
-        row.status = childrenOpen || rowOpen.size > 0 ? 'running' : childFailed || row.failed ? 'failed' : 'done';
-        if (!childrenOpen && time !== undefined) row.endedAt = Math.max(row.endedAt ?? 0, time);
-      }
-      continue;
-    }
-
-    // A top-level operation. Its children (PACKAGE_ARTIFACTS's workloads) carry the detail; it is their container.
-    if (event.eventType === 'PACKAGE_ARTIFACTS' || event.eventType === 'UPLOAD_DEPLOYMENT_ARTIFACTS') continue;
-    const key = operation;
-    const step =
-      phaseSteps.get(key) ??
-      stepOf(key, STEP_LABELS[event.eventType] ?? humanize(event.eventType), time, event.instanceId);
-    phaseSteps.set(key, step);
-    if (event.status === 'started') step.started = event.message;
-    if (event.status === 'completed') {
-      step.status = event.result === 'error' ? 'failed' : 'done';
-      const detail = usefulDetail(event.eventType, step.started, event.message);
-      if (detail !== undefined) step.detail = detail;
-      if (time !== undefined) step.endedAt = time;
+      default:
+        break;
     }
   }
 
-  // ── The resources' own lines in the log, where they happened ──
-  const resourceLines: LogEntry[] = [];
-  for (const resource of resources) {
+  // A group's time is its steps' time, and a step's output is its group's latest line too.
+  const spanOf = (activity: DeployActivity): void => {
+    for (const childId of activity.children) {
+      const child = activities.get(childId);
+      if (child === undefined) continue;
+      spanOf(child);
+      if (child.startedAt !== undefined && (activity.startedAt === undefined || child.startedAt < activity.startedAt)) {
+        activity.startedAt = child.startedAt;
+      }
+      if (child.lastOutput !== undefined && child.status === 'running') activity.lastOutput = child.lastOutput;
+    }
+    if (activity.status === 'pending' && activity.startedAt !== undefined) activity.status = 'running';
+  };
+  for (const id of roots) spanOf(activities.get(id)!);
+
+  // The AWS resources' own lines in the log, where they happened.
+  const merged = mergeByTime(log, resourceLines(resources));
+  for (const text of lines) {
+    if (text.trim() !== '') merged.push({ key: `x${merged.length}`, kind: 'line', level: 'output', text });
+  }
+
+  // Every phase of a deploy, the ones ahead pending; once it stopped, those never reached did not run.
+  const listed = [...new Set([...DEPLOY_PHASES, ...phases.keys()])].map(
+    (id): DeployPhase =>
+      phases.get(id) ?? {
+        id,
+        label: PHASE_LABELS[id] ?? humanize(id),
+        status: stopped === undefined ? 'pending' : 'skipped'
+      }
+  );
+  for (const phase of listed) {
+    phase.label = labelForPhase(phase.id, stack?.action, update);
+    // The deploy ended while a phase ran: it ended there, with the deploy's outcome.
+    if (stopped !== undefined && phase.status === 'running') {
+      phase.status = stopped === 'failed' ? 'failed' : 'done';
+      if (phase.endedAt === undefined && lastTime !== undefined) phase.endedAt = lastTime;
+    }
+  }
+  for (const entry of merged) {
+    if (entry.kind === 'section' && entry.phase !== undefined) {
+      entry.text = listed.find((phase) => phase.id === entry.phase)?.label ?? entry.text;
+    }
+  }
+  const current =
+    listed.find((phase) => phase.status === 'running') ??
+    (latestPhase === undefined ? undefined : listed.find((phase) => phase.id === latestPhase));
+
+  return {
+    phases: listed,
+    ...(current === undefined ? {} : { current }),
+    activities,
+    roots,
+    ...(stack === undefined ? {} : { stack }),
+    resources: [...resources],
+    notices,
+    log: merged,
+    ...(firstTime === undefined ? {} : { startedAt: firstTime }),
+    ...(lastTime === undefined ? {} : { endedAt: lastTime })
+  };
+};
+
+/** One line per AWS resource for the log: the one that says it ended takes the place of the one that said it started. */
+const resourceLines = (resources: readonly DeployResource[]): LogEntry[] =>
+  resources.flatMap((resource): LogEntry[] => {
     const verb =
       resource.action === 'DELETE'
         ? ['Deleting', 'Deleted']
@@ -440,113 +509,35 @@ export const buildDeployModel = (
     const started = epoch(resource.startedAt);
     const ended = epoch(resource.endedAt);
     const source = resource.type;
-    const isDone = resource.status === 'complete' && ended !== undefined;
-    // One line per resource: the one that says it is done takes the place of the one that said it started.
-    if (started !== undefined && !isDone) {
-      resourceLines.push({
-        key: `r-${resource.id}-start`,
-        kind: 'line',
-        phase: 'DEPLOY',
-        time: started,
-        level: 'info',
-        ...(source === undefined ? {} : { source }),
-        text: `${verb[0]} ${resource.id}`
-      });
+    const common = { kind: 'line' as const, phase: 'DEPLOY', ...(source === undefined ? {} : { source }) };
+    if (resource.status === 'in-progress' && started !== undefined) {
+      return [{ ...common, key: `r-${resource.id}`, time: started, level: 'info', text: `${verb[0]} ${resource.id}` }];
     }
-    if (isDone) {
-      resourceLines.push({
-        key: `r-${resource.id}-end`,
-        kind: 'line',
-        phase: 'DEPLOY',
+    if (ended === undefined) return [];
+    if (resource.status === 'failed') {
+      return [
+        {
+          ...common,
+          key: `r-${resource.id}`,
+          time: ended,
+          level: 'error',
+          text: `${resource.id} failed${resource.reason === undefined ? '' : `: ${resource.reason}`}`
+        }
+      ];
+    }
+    if (resource.status !== 'complete') return [];
+    return [
+      {
+        ...common,
+        key: `r-${resource.id}`,
         time: ended,
         level: 'success',
-        ...(source === undefined ? {} : { source }),
-        // A time under a second says nothing about the resource; the log leaves it out.
-        text: `${verb[1]} ${resource.id}${started === undefined || ended - started < 1000 ? '' : ` in ${spokenDuration(ended - started)}`}`
-      });
-    }
-  }
-  const merged = mergeByTime(log, resourceLines);
-  for (const text of lines) {
-    if (text.trim() !== '')
-      merged.push({ key: `x${merged.length}`, kind: 'line', level: 'output', source: 'stderr', text });
-  }
+        text: `${verb[1]} ${resource.id}${started === undefined || ended - started < 1000 ? '' : ` in ${clock(ended - started)}`}`
+      }
+    ];
+  });
 
-  // ── Phases: every deploy phase, done once a later one has started ──
-  const failedPhase = stopped === 'failed' ? latestPhaseId : undefined;
-  const ids = [...phases.keys()];
-  const listed =
-    ids.every((id) => PHASE_ORDER.includes(id)) && stopped === undefined
-      ? [...new Set([...ids, ...DEPLOY_PHASES])]
-      : ids;
-  const ordered = listed
-    .filter((id) => id !== 'SUMMARY')
-    .map((id) => phases.get(id) ?? { id, label: labelForPhase(id), status: 'pending' as const, message: '', steps: [] })
-    .toSorted((left, right) => {
-      const leftIndex = PHASE_ORDER.indexOf(left.id);
-      const rightIndex = PHASE_ORDER.indexOf(right.id);
-      return (leftIndex < 0 ? PHASE_ORDER.length : leftIndex) - (rightIndex < 0 ? PHASE_ORDER.length : rightIndex);
-    });
-  const currentIndex = ordered.findIndex((phase) => phase.id === latestPhaseId);
-
-  for (const [index, phase] of ordered.entries()) {
-    if (phase.id === 'DEPLOY') phase.label = labelForPhase('DEPLOY', cloudformation?.action);
-    if (phase.startedAt === undefined && index > currentIndex) {
-      phase.status = 'pending';
-      continue;
-    }
-    const next = ordered.slice(index + 1).find((later) => later.startedAt !== undefined)?.startedAt;
-    const ended = next ?? (stopped === undefined ? undefined : lastTime);
-    if (ended !== undefined && phase.startedAt !== undefined) phase.endedAt = Math.max(phase.startedAt, ended);
-    phase.status =
-      phase.id === failedPhase
-        ? 'failed'
-        : stopped !== undefined || index < currentIndex
-          ? 'done'
-          : index === currentIndex
-            ? 'running'
-            : 'pending';
-    const phaseSteps = [...(steps.get(phase.id)?.values() ?? [])];
-    // A phase that is over has no step still running: the CLI does not always report the end of what it started.
-    phase.steps = phaseSteps.map((step) => finishStep(step, phase.status, phase.endedAt));
-  }
-
-  const current =
-    ordered.find((phase) => phase.status === 'running') ?? ordered.findLast((phase) => phase.status !== 'pending');
-  return {
-    phases: ordered,
-    ...(current === undefined ? {} : { current }),
-    ...(cloudformation === undefined ? {} : { cloudformation }),
-    resources: [...resources],
-    notices,
-    log: merged,
-    ...(firstTime === undefined ? {} : { startedAt: firstTime }),
-    ...(lastTime === undefined ? {} : { endedAt: lastTime })
-  };
-};
-
-const finishStep = (step: MutableStep, phaseStatus: StepStatus, phaseEnd: number | undefined): DeployStep => {
-  const { started: _started, kinds, failed: _failed, ...rest } = step;
-  const status: DeployStep['status'] =
-    rest.status === 'running' && phaseStatus === 'failed'
-      ? 'failed'
-      : rest.status === 'running' && phaseStatus === 'done'
-        ? 'done'
-        : rest.status;
-  const endedAt = status !== 'running' && rest.endedAt === undefined ? phaseEnd : rest.endedAt;
-  const { detail, ...withoutDetail } = rest;
-  const shownDetail = detail ?? (kinds.length > 0 && rest.children.length === 0 ? kinds.at(-1) : undefined);
-  return {
-    ...withoutDetail,
-    // A workload's row says what it made when the CLI did not: "Next.js build", "Docker image".
-    ...(shownDetail === undefined ? {} : { detail: shownDetail }),
-    status,
-    ...(endedAt === undefined ? {} : { endedAt }),
-    children: rest.children.map((child) => finishStep(child as MutableStep, phaseStatus, phaseEnd))
-  };
-};
-
-/** The event log and the resources' lines as one list in time order; lines without a time stay where they are. */
+/** The record log and the resources' lines as one list in time order; lines without a time stay where they are. */
 const mergeByTime = (base: LogEntry[], timed: LogEntry[]): LogEntry[] => {
   if (timed.length === 0) return [...base];
   const sorted = timed.toSorted((left, right) => (left.time ?? 0) - (right.time ?? 0));
@@ -568,7 +559,22 @@ const mergeByTime = (base: LogEntry[], timed: LogEntry[]): LogEntry[] => {
   return [...result, ...sorted.slice(next)];
 };
 
-/** "4 s", "1 min 12 s", "1 h 2 min": how long something took, said aloud. Under a second is "<1 s". */
+/** The activities under one, depth first. */
+export const descendantsOf = (model: Pick<DeployModel, 'activities'>, id: string): DeployActivity[] => {
+  const found: DeployActivity[] = [];
+  const visit = (parent: string) => {
+    for (const child of model.activities.get(parent)?.children ?? []) {
+      const activity = model.activities.get(child);
+      if (activity === undefined) continue;
+      found.push(activity);
+      visit(child);
+    }
+  };
+  visit(id);
+  return found;
+};
+
+/** "4 s", "1 min 12 s", "1 h 2 min": how long something took, said aloud in a sentence. Under a second is "<1 s". */
 export const spokenDuration = (milliseconds: number): string => {
   if (milliseconds < 1000) return '<1 s';
   const seconds = Math.round(milliseconds / 1000);
@@ -578,74 +584,11 @@ export const spokenDuration = (milliseconds: number): string => {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
 
-/** A running time as a clock: "0:42", "3:12", "1:02:05". */
+/** A time as a clock, the one way the deploy's steps write time: "0:04", "3:12", "1:02:05". */
 export const clock = (milliseconds: number): string => {
   const total = Math.max(0, Math.floor(milliseconds / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const rest = String(total % 60).padStart(2, '0');
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
-};
-
-const pascal = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-
-/** The stack's own resources (its network, roles and Stacktape's helpers) are grouped under this name. */
-export const SHARED_GROUP = '';
-
-export type ResourceGroup = {
-  /** The resource's name in the configuration, or `SHARED_GROUP`. */
-  name: string;
-  resources: DeployResource[];
-  status: 'running' | 'done' | 'failed';
-  done: number;
-  running: number;
-  startedAt?: number;
-  endedAt?: number;
-};
-
-/**
- * Which part of the app a logical ID belongs to. Stacktape builds logical IDs from the resource's name in PascalCase,
- * mostly at the start (`MainDatabaseDbInstance`) and sometimes inside (`DatabaseFreeStorageForMainDatabase0Alarm`).
- * Longer names are tried first, so `apiGateway` is not taken for `api`.
- */
-export const ownerOf = (id: string, names: readonly string[]): string => {
-  const ordered = names.toSorted((left, right) => right.length - left.length);
-  return (
-    ordered.find((name) => id.startsWith(pascal(name))) ??
-    ordered.find((name) => name.length >= 3 && id.includes(pascal(name))) ??
-    SHARED_GROUP
-  );
-};
-
-/** The resources by part of the app, in the configuration's order, with the stack's shared ones last. */
-export const groupResources = (
-  resources: readonly DeployResource[],
-  names: readonly string[],
-  failed = false
-): ResourceGroup[] => {
-  const groups = new Map<string, DeployResource[]>();
-  for (const resource of resources) {
-    const owner = ownerOf(resource.id, names);
-    groups.set(owner, [...(groups.get(owner) ?? []), resource]);
-  }
-  return [...names, SHARED_GROUP]
-    .filter((name) => groups.has(name))
-    .map((name) => {
-      const members = groups.get(name)!;
-      const running = members.filter((resource) => resource.status === 'in-progress').length;
-      const starts = members
-        .map((resource) => epoch(resource.startedAt) ?? epoch(resource.endedAt))
-        .filter((time) => time !== undefined);
-      const ends = members.map((resource) => epoch(resource.endedAt)).filter((time) => time !== undefined);
-      const group: ResourceGroup = {
-        name,
-        resources: members,
-        status: running > 0 ? (failed ? 'failed' : 'running') : 'done',
-        done: members.length - running,
-        running
-      };
-      if (starts.length > 0) group.startedAt = Math.min(...starts);
-      if (running === 0 && ends.length > 0) group.endedAt = Math.max(...ends);
-      return group;
-    });
 };

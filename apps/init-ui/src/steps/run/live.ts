@@ -68,13 +68,13 @@ export const isPublicDatabase = (resources: ConfigResources): boolean =>
     return accessibilityMode === undefined || accessibilityMode === 'internet';
   });
 
+export type PendingMigration = { command: string; database?: string; variable?: string };
+
 /**
  * A migration the person said they run themselves, so the new database has no tables yet: its command, the variable
  * the app reads the address from, and the database.
  */
-export const pendingMigration = (
-  state: WizardState
-): { command: string; database?: string; variable?: string } | undefined => {
+export const pendingMigration = (state: WizardState): PendingMigration | undefined => {
   const runnable = (state.composition?.gaps ?? []).map(runnableMigration).find((entry) => entry !== undefined);
   const decision = state.facts?.decisions.find((entry) => entry.kind === 'migration-timing-unknown');
   const isSelf = decision?.chosen === 'manual' || (decision === undefined && runnable !== undefined);

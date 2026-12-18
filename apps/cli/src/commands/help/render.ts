@@ -1,3 +1,4 @@
+import { ACCOUNT_STATEMENT } from '../../config/cli/account-statement';
 import { cliCommands, type StacktapeCommand } from '../../config/cli/commands';
 import {
   commandPositionals,
@@ -27,7 +28,7 @@ const groups: Record<string, readonly string[]> = {
     'package',
     'status'
   ],
-  Debug: ['logs', 'metrics', 'stack', 'incident', 'error', 'alarm', 'workflow', 'container', 'bastion', 'aws'],
+  Debug: ['logs', 'metrics', 'stack', 'incident', 'error', 'alarm', 'workflow', 'container', 'bastion', 'aws call'],
   Data: ['query', 'bucket', 'param', 'script', 'deployment-script', 'database'],
   Costs: ['cost', 'stage', 'spend'],
   Secrets: ['secret'],
@@ -38,6 +39,7 @@ const groups: Record<string, readonly string[]> = {
     'whoami',
     'org',
     'project',
+    'aws login',
     'aws-profile',
     'defaults',
     'domain',
@@ -74,7 +76,7 @@ export const renderHelp = (path?: string): string[] => {
       hints: 'Run stacktape help.'
     });
   if (!path) {
-    const lines = ['Usage: stacktape <command> [options]', ''];
+    const lines = ['Usage: stacktape <command> [options]', '', ACCOUNT_STATEMENT, ''];
     for (const [group, names] of Object.entries(groups)) {
       lines.push(
         `${group}:`,
@@ -103,6 +105,8 @@ export const renderHelp = (path?: string): string[] => {
     ''
   ];
   if (info) lines.push(summary(info.description), '');
+  // The help a coding agent reads before deploying says that no account is needed.
+  if (command === 'deploy' || command === 'init') lines.push(ACCOUNT_STATEMENT, '');
   if (children.length) lines.push('Commands:', ...children.map(commandRow), '');
   if (info) {
     if (positionals.length)

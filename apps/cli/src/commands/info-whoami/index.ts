@@ -112,6 +112,7 @@ export const commandInfoWhoami = async () => {
     organization: { id: data.organization.id, name: data.organization.name },
     role: roleLabel,
     isProjectScoped: extData.isProjectScoped,
+    isAwsAccountScoped: data.isAwsAccountScoped ?? false,
     connectedAwsAccounts: data.connectedAwsAccounts.map((acc) => ({
       id: acc.id,
       name: acc.name,

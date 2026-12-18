@@ -925,6 +925,8 @@ export type CandidateFactsResult = {
   /** Files the walk found, reused by the agent tooling so it never walks the tree twice. */
   files: readonly string[];
   truncated: boolean;
+  /** The files the scan opened, in the order it did. */
+  filesRead: readonly string[];
 };
 
 /** Every probe and the later enrichment share one read of each file, for this scan only. */
@@ -1000,7 +1002,21 @@ export const assembleCandidateFacts = async ({
   planner?: CommandPlanner;
 }): Promise<CandidateFactsResult> => {
   const listing = files === undefined ? await listRepositoryFiles(root) : { files: [...files], truncated: false };
-  const context = createProbeContext(root, listing.files);
+  const reader = createProbeContext(root, listing.files);
+  const filesRead = new Set<string>();
+  const context: ProbeContext = {
+    ...reader,
+    read: async (path) => {
+      const result = await reader.read(path);
+      if (result.kind === 'contents' || result.kind === 'names-only') filesRead.add(path);
+      return result;
+    },
+    readPrivileged: async (path) => {
+      const contents = await reader.readPrivileged(path);
+      if (contents !== null) filesRead.add(path);
+      return contents;
+    }
+  };
 
   // Probes are independent and every one of them is I/O, so they run together. Order is preserved
   // because the merge below resolves conflicts by probe order, and a scan whose result depends on
@@ -1320,5 +1336,5 @@ export const assembleCandidateFacts = async ({
     notes
   });
 
-  return { facts, files: listing.files, truncated: listing.truncated };
+  return { facts, files: listing.files, truncated: listing.truncated, filesRead: [...filesRead] };
 };

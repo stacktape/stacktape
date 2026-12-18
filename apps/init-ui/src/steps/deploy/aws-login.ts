@@ -1,4 +1,4 @@
-import type { WizardState } from '../../session';
+import type { WizardAwsProfile, WizardState } from '../../session';
 
 type Identity = NonNullable<WizardState['awsIdentity']>;
 
@@ -24,7 +24,7 @@ export const awsProblemOf = (identity: Extract<Identity, { available: false }>):
 };
 
 /** How the profile in use signs in, when the machine's AWS files say. */
-export const profileKind = (state: WizardState, identity: Identity): 'sso' | 'keys' | 'role' | 'other' | undefined =>
+export const profileKind = (state: WizardState, identity: Identity): WizardAwsProfile['kind'] | undefined =>
   state.awsProfiles?.available.find((profile) => profile.name === (identity.profile ?? 'default'))?.kind;
 
 /**
@@ -59,4 +59,17 @@ export const stackConsoleUrl = (region: string, stackName: string, stackId: stri
   return stackId === undefined
     ? `${base}?filteringText=${encodeURIComponent(stackName)}`
     : `${base}/stackinfo?stackId=${encodeURIComponent(stackId)}`;
+};
+
+/** What is wrong with a typed SSO start URL, before it is sent: it needs a host such as acme.awsapps.com. */
+export const ssoStartUrlProblem = (typed: string): string | undefined => {
+  const trimmed = typed.trim();
+  if (trimmed === '') return 'Enter your SSO start URL.';
+  try {
+    const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (url.protocol === 'https:' && url.hostname.includes('.')) return undefined;
+  } catch {
+    // Not a URL at all: the same answer as one without a host.
+  }
+  return 'Enter the whole address, like https://acme.awsapps.com/start.';
 };

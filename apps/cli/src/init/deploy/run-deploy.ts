@@ -17,7 +17,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { JsonlEvent } from '@application-services/tui-manager/output/jsonl-types';
-import { childCliCredentialEnvironment } from '@application-services/global-state-manager/runner-credentials';
+import {
+  childCliAccountEnvironment,
+  type AccountFreeRun
+} from '@application-services/global-state-manager/runner-credentials';
 import { getStackName } from '@stacktape/naming/stacks';
 import stripAnsi from 'strip-ansi';
 import { terminateChild } from '../terminate-child';
@@ -40,6 +43,8 @@ export type DeployRequest = {
   profile?: string;
   /** Connected Stacktape AWS account name, when more than one account is available. */
   awsAccount?: string;
+  /** Run as without a Stacktape account, although this machine may have an API key. */
+  accountFreeRun?: AccountFreeRun;
   /**
    * Leave whatever was created in place if this attempt fails.
    *
@@ -61,7 +66,10 @@ export type DeployHandle = {
   cancel: () => void;
 };
 
-type ResourceUrlRequest = Pick<DeployRequest, 'projectName' | 'stage' | 'region' | 'profile' | 'awsAccount'> & {
+type ResourceUrlRequest = Pick<
+  DeployRequest,
+  'projectName' | 'stage' | 'region' | 'profile' | 'awsAccount' | 'accountFreeRun'
+> & {
   resourceName: string;
 };
 
@@ -190,7 +198,12 @@ const readAddressParam = async ({
     ],
     {
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...process.env, ...childCliCredentialEnvironment(), STACKTAPE_INIT_MCP: '', FORCE_COLOR: '0' },
+      env: {
+        ...process.env,
+        ...childCliAccountEnvironment(request.accountFreeRun),
+        STACKTAPE_INIT_MCP: '',
+        FORCE_COLOR: '0'
+      },
       ...(process.platform === 'win32' && !self.command.includes('\\') ? { shell: true } : {})
     }
   );
@@ -294,7 +307,7 @@ export const inspectDeployTarget = async ({
     stdio: ['ignore', 'pipe', 'ignore'],
     env: {
       ...process.env,
-      ...childCliCredentialEnvironment(),
+      ...childCliAccountEnvironment(request.accountFreeRun),
       STACKTAPE_INIT_MCP: '',
       [INIT_TARGET_CHECK_ENV]: '1',
       [INIT_TARGET_EXPECTATION_ENV]: '',
@@ -382,7 +395,7 @@ export const startDeploy = ({
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      ...childCliCredentialEnvironment(),
+      ...childCliAccountEnvironment(request.accountFreeRun),
       STACKTAPE_INIT_MCP: '',
       [INIT_TARGET_CHECK_ENV]: '',
       [INIT_TARGET_EXPECTATION_ENV]:

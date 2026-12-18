@@ -23,6 +23,7 @@ export const recordedSessionSchema = z.object({
       z.discriminatedUnion('type', [
         z.object({ type: z.literal('tool-call'), name: z.string(), summary: z.string() }),
         z.object({ type: z.literal('text'), text: z.string() }),
+        z.object({ type: z.literal('tokens'), total: z.number() }),
         z.object({
           type: z.literal('usage'),
           usage: z.object({

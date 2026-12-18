@@ -212,6 +212,7 @@ export function IsometricDiagram({
   config,
   emptyState,
   animateConnectors,
+  connectorFlow,
   ariaLabel,
   className,
   style,
@@ -393,6 +394,7 @@ export function IsometricDiagram({
   return (
     <IsoRenderer
       animateConnectors={animateConnectors}
+      connectorFlow={connectorFlow}
       ariaLabel={ariaLabel}
       className={className}
       initialZoom={initialZoom}

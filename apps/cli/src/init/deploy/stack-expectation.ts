@@ -9,6 +9,7 @@ import type { Stack } from '@aws-sdk/client-cloudformation';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { CliError } from '@utils/errors';
+import { PARENT_IDENTIFIER_CUSTOM_CF, PARENT_IDENTIFIER_SHARED_GLOBAL } from 'src/config/constants';
 import { isFirstDeployOfStack } from '@domain-services/cloudformation-stack-manager/first-deploy';
 import { getStackName, getStacktapeStackInfoFromTemplateDescription } from '@stacktape/naming/stacks';
 import { outputNames } from '@stacktape/naming/stack-output-names';
@@ -62,6 +63,8 @@ export type DeployTargetExpectation =
   | (TargetIdentity & { expected: 'create' })
   | (TargetIdentity & { expected: 'update'; stackId: string });
 
+const INTERNAL_PARENTS: ReadonlySet<string> = new Set([PARENT_IDENTIFIER_SHARED_GLOBAL, PARENT_IDENTIFIER_CUSTOM_CF]);
+
 const tagValue = (stack: Stack, key: string): string | undefined => stack.Tags?.find((tag) => tag.Key === key)?.Value;
 
 /**
@@ -74,7 +77,10 @@ const deployedResources = (stack: Stack): Array<{ name: string; type: string }> 
   try {
     const { resources } = JSON.parse(output) as { resources?: Record<string, { resourceType?: unknown }> };
     return Object.entries(resources ?? {}).flatMap(([name, resource]) =>
-      typeof resource?.resourceType === 'string' ? [{ name, type: resource.resourceType }] : []
+      // The description also files the stack's own resources under two names of its own, which no configuration has.
+      typeof resource?.resourceType === 'string' && !INTERNAL_PARENTS.has(name)
+        ? [{ name, type: resource.resourceType }]
+        : []
     );
   } catch {
     return undefined;

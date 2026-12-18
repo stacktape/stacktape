@@ -16,6 +16,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { existsSync, rmSync } from 'node:fs';
 import { agentSubmissionSchema, type AgentSubmission } from '@stacktape/config-inference/facts/agent-submission';
 import { initSessionEnvVars } from '../mcp/session-server';
+import { createTokenCounter } from './token-count';
 import {
   TransportError,
   type AgentEvent,
@@ -206,10 +207,13 @@ export const runAgentSession = async (
       ? buildClaudeStdin(input.userPrompt)
       : combineCodexPrompt(input.systemPrompt, input.userPrompt);
 
-    // Tool calls go to the page as the agent makes them, so it can show the file being read; the rest of the stream
-    // is interpreted once the process has ended, as before.
+    // Tool calls and the tokens used so far go to the page as they come, so it can show both; the rest of the stream is
+    // interpreted once the process has ended, as before.
     let streamedToolCalls = 0;
+    const countTokens = createTokenCounter(options.provider);
     const onStdoutLine = (line: string) => {
+      const total = countTokens(line);
+      if (total !== undefined) hooks.onEvent({ type: 'tokens', total });
       const events = isClaude ? parseClaudeStream([line]).events : parseCodexStream([line]).events;
       for (const event of events) {
         if (event.type !== 'tool-call') continue;
@@ -298,10 +302,18 @@ export const runAgentSessionWithRetry = async (
   options: RunSessionOptions & { retryDelaysMs?: readonly number[] }
 ): Promise<SessionOutcome> => {
   const delays = options.retryDelaysMs ?? RETRY_DELAYS_MS;
+  // Each attempt counts its own tokens from zero, and the earlier ones were used too.
+  let earlierTokens = 0;
 
   for (let attempt = 0; ; attempt += 1) {
+    let attemptTokens = 0;
+    const onEvent = (event: AgentEvent) => {
+      if (event.type !== 'tokens') return hooks.onEvent(event);
+      attemptTokens = event.total;
+      hooks.onEvent({ type: 'tokens', total: earlierTokens + attemptTokens });
+    };
     try {
-      return await runAgentSession(input, hooks, options);
+      return await runAgentSession(input, { onEvent }, options);
     } catch (error) {
       // Cancellation must unwind the mission, rather than composing a scan-only config after Ctrl+C.
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
@@ -313,6 +325,7 @@ export const runAgentSessionWithRetry = async (
           errorMessage: error instanceof Error ? error.message : String(error)
         };
       }
+      earlierTokens += attemptTokens;
       const waitMs = delays[attempt]! * (transportError.rateLimited ? 3 : 1);
       await new Promise<void>((resolveDelay) => {
         const timer = setTimeout(resolveDelay, waitMs);

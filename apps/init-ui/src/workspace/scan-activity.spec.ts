@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isOverdue, scanActivity, scanTime } from './scan-activity';
+import { clockTime, isEnvironmentFile, isOverdue, scanActivity } from './scan-activity';
 
 describe('what the agent is doing', () => {
   it('names the file it reads, and says that of an environment file it gets the names only', () => {
@@ -11,15 +11,18 @@ describe('what the agent is doing', () => {
   });
 });
 
-describe('how long it takes', () => {
-  it('keeps the promise in sight, and says when it is broken', () => {
-    expect(scanTime(5, true)).toBe('0:05 of about 1 min');
-    expect(scanTime(60, true)).toBe('1:00 of about 1 min');
-    expect(scanTime(72, true)).toBe('1:12, longer than usual');
-    expect([isOverdue(60), isOverdue(61)]).toEqual([false, true]);
+describe('environment files', () => {
+  it('knows environment files, whose values the analysis never gets', () => {
+    for (const path of ['.env', 'api/.env.local', '.env.example', 'prod.env', '.envrc']) {
+      expect(isEnvironmentFile(path)).toBe(true);
+    }
+    for (const path of ['src/env.ts', 'environment.yml', '.env/readme.md']) expect(isEnvironmentFile(path)).toBe(false);
   });
+});
 
-  it('promises nothing for a read without an agent', () => {
-    expect(scanTime(3, false)).toBe('0:03');
+describe('how long it takes', () => {
+  it('is overdue once it takes longer than Start promised', () => {
+    expect([isOverdue(60), isOverdue(61)]).toEqual([false, true]);
+    expect([clockTime(5), clockTime(72)]).toEqual(['0:05', '1:12']);
   });
 });

@@ -82,8 +82,8 @@ export const migrationOptions = ({
           option(
             'release-command',
             withoutDocker
-              ? "Docker isn't running on this machine. Start Docker to use this option."
-              : `${runner === 'site' ? 'Docker builds an image on this machine to run it in AWS. ' : ''}If it fails, the deploy stops and the current version keeps serving.`,
+              ? "Docker isn't running on this computer. Start Docker to use this option."
+              : `${runner === 'site' ? 'Docker builds an image on this computer to run it in AWS. ' : ''}If it fails, the deploy stops and the current version keeps serving.`,
             withoutDocker
           )
         ]),
@@ -93,8 +93,8 @@ export const migrationOptions = ({
           option(
             'deploy-hook',
             runner === 'site'
-              ? 'Stacktape runs it from this machine without Docker. The first requests can hit the old tables.'
-              : 'Stacktape runs it from this machine. The first requests can hit the old tables.'
+              ? 'Stacktape runs it from this computer without Docker. The first requests can hit the old tables.'
+              : 'Stacktape runs it from this computer. The first requests can hit the old tables.'
           )
         ]),
     ...(chosen === 'service-startup'

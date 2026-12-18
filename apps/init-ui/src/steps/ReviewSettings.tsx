@@ -6,17 +6,15 @@ import {
   type SettingValue
 } from '@stacktape/config-inference/compose/resource-settings';
 import { RadioGroup } from '@stacktape/ui-react/radio-group';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
-import { getResourceVisual, RESOURCE_CATEGORY_COLORS } from '@stacktape/ui-react/resource-icon/catalog';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Switch } from '@stacktape/ui-react/switch';
 import { Tabs } from '@stacktape/ui-react/tabs';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
+import { Field } from '../components/Field';
 import { InfoTip } from '../components/InfoTip';
 import type { CostLine, WizardState } from '../session';
 import {
@@ -35,10 +33,6 @@ import { awsServiceOf, isKnownResourceType } from './review-model';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 type Resource = { type: string; properties: Record<string, unknown> };
-
-/** A resource's colour: its category's, the same the diagram paints it in. */
-export const categoryColor = (type: string): string =>
-  RESOURCE_CATEGORY_COLORS[getResourceVisual(type)?.category ?? 'neutral'];
 
 // ── One setting ─────────────────────────────────────────────────────────────────────────────────
 
@@ -256,7 +250,7 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
         save();
       }}
     >
-      <TextField
+      <Field
         aria-invalid={invalid}
         aria-label={setting.label}
         disabled={disabled}
@@ -264,7 +258,6 @@ function DomainField({ setting, value, disabled, onChange }: ControlProps) {
         onChange={(event) => setDraft(event.target.value)}
         placeholder="app.example.com"
         reserveMessageSpace={false}
-        spellCheck={false}
         value={draft}
       />
       <p className="rv-domain-note" data-tone={invalid ? 'error' : undefined} role={invalid ? 'alert' : undefined}>
@@ -475,6 +468,8 @@ export type ResourceSettingsProps = {
   pending: Readonly<Record<string, SettingValue>>;
   /** The setting a click on the picture pointed at. */
   markedSetting?: string | undefined;
+  /** Why the resource is there and how its code is built, before its settings. */
+  about: ReactNode;
   /** Settings of another resource that decide about this one (the database's network, for its access server). */
   related?: ReactNode;
   onSetting: (setting: string, value: SettingValue) => void;
@@ -496,6 +491,7 @@ export function ResourceSettings({
   filename,
   pending,
   markedSetting,
+  about,
   related,
   onSetting
 }: ResourceSettingsProps) {
@@ -546,7 +542,11 @@ export function ResourceSettings({
         <section aria-label={SETTING_GROUP_LABELS[group]} className="rv-group" key={group}>
           <h3 className="rv-group-title">
             {SETTING_GROUP_LABELS[group]}
-            {group === 'alerts' && <InfoTip about="alerts">{ALERTS_ABOUT}</InfoTip>}
+            {group === 'alerts' && (
+              <InfoTip about="alerts" size="small">
+                {ALERTS_ABOUT}
+              </InfoTip>
+            )}
           </h3>
           {inGroup.map(row)}
         </section>
@@ -562,6 +562,7 @@ export function ResourceSettings({
           {service !== undefined && <span> · {service}</span>}
         </p>
       )}
+      {isKnown && about}
       {groups(settings.filter((setting) => !setting.advanced))}
       {related}
       {settings.length === 0 && (
@@ -624,14 +625,5 @@ export function PriceHelp({
         upTo={price?.resourceUpTo?.[name]}
       />
     </InfoTip>
-  );
-}
-
-/** A resource's icon on a tile of its diagram colour. */
-export function ResourceTile({ type }: { type: string }) {
-  return (
-    <span aria-hidden className="rv-tile" style={{ '--rv-tone': categoryColor(type) } as CSSProperties}>
-      <ResourceIcon resourceType={type} size={20} />
-    </span>
   );
 }

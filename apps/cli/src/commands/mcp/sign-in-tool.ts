@@ -212,12 +212,14 @@ export const createSignInTool = ({
     }
   });
 
-  const isPending = () => starting || committing || confirming || flow.state().step === 'waiting';
+  /** Approved: the key is being issued, stored or checked. */
+  const isFinishing = () => committing || confirming || flow.state().step === 'finishing';
+  const isPending = () => starting || isFinishing() || flow.state().step === 'waiting';
 
   const describe = (): ToolOutput => {
     const state = flow.state();
     // Checked first: while the key is stored the flow still reads "waiting", and after it "signed out".
-    if (committing || confirming) {
+    if (isFinishing()) {
       return {
         ok: true,
         code: 'SIGN_IN_PENDING',
@@ -272,7 +274,7 @@ export const createSignInTool = ({
         nextActions: ['Call stacktape_sign_in action=status again for the link and the code.']
       };
     }
-    if (state.error) return failureOutput({ ...state.error, accountDetail });
+    if ('error' in state && state.error) return failureOutput({ ...state.error, accountDetail });
     if (signedInAs) {
       const who = [
         signedInAs.email,
@@ -392,7 +394,7 @@ export const createSignInTool = ({
           const state = flow.state();
           // A second start shows the attempt already in progress, so an agent that asks twice does not leave the user
           // with two codes of which only the newer one works.
-          if (committing || confirming) return describe();
+          if (isFinishing()) return describe();
           // A choice that failed may have outlived its approval; then only a new approval helps.
           if (state.step === 'needs-organization' && !state.error) return describe();
           if (state.step === 'waiting' && state.expiresAt - Date.now() > REUSE_MARGIN_MS) return describe();

@@ -8,6 +8,12 @@
 @layer components {
   /* ── Layout ──────────────────────────────────────────────────────────────────────────────── */
 
+  /* Laid out but not shown while the page waits for what decides how Secrets first shows; it rises in once that is in. */
+  .w-deploy[data-holding] {
+    visibility: hidden;
+    animation: none;
+  }
+
   .w-deploy-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -120,7 +126,7 @@
   }
 
   .w-check-title > .w-info {
-    margin-left: -3px;
+    --w-info-space: -2px;
   }
 
   .w-check.is-waiting .w-check-title {
@@ -148,6 +154,21 @@
   .w-target-another .w-check-meta,
   .w-stack-problem .w-check-meta {
     margin: 0;
+  }
+
+  /* Two states of one control in one place, so the cards under it do not move when it changes: the button and its
+     note, and the sign-in waiting in another tab. The place is as tall as the taller one. */
+  .w-same-place {
+    display: grid;
+  }
+
+  .w-same-place > * {
+    grid-area: 1 / 1;
+    align-self: start;
+  }
+
+  .w-same-place > .is-hidden {
+    visibility: hidden;
   }
 
   /* A button that asks AWS again, and what it found. */
@@ -496,184 +517,6 @@
     padding: 2px 14px 14px 44px;
   }
 
-  /* ── The secrets ─────────────────────────────────────────────────────────────────────────── */
-
-  .w-secrets {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .w-secret-list {
-    margin: 0;
-    padding: 0;
-    border-top: 1px solid var(--w-line);
-    list-style: none;
-  }
-
-  /* A row: the variable and where the code reads it, its value, and the one thing to do instead. */
-  .w-secret {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 300px) 52px;
-    gap: 4px 12px;
-    align-items: start;
-    padding: 9px 0;
-    border-bottom: 1px solid var(--w-line);
-    scroll-margin: 96px;
-  }
-
-  /* In AWS already: no field, and two things to do instead of one. The names stay lined up with the other rows. */
-  .w-secret.is-kept {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 248px) 104px;
-  }
-
-  .w-secret-more {
-    margin-top: 8px;
-  }
-
-  .w-secret-label {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-width: 0;
-    min-height: 36px;
-  }
-
-  /* The whole name, wrapped if it must: a cut-off variable name cannot be matched against the code. */
-  .w-secret-name {
-    color: var(--w-text);
-    font-family: var(--w-mono);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-secret-source {
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-secret-path {
-    font-family: var(--w-mono);
-    font-size: 11px;
-  }
-
-  .w-secret-source > span + .w-secret-random {
-    margin-left: 8px;
-  }
-
-  .w-secret-random {
-    color: var(--w-muted);
-    white-space: nowrap;
-  }
-
-  .w-secret-form {
-    min-width: 0;
-  }
-
-  .w-secret-form .stp-ui-text-field__message-slot {
-    padding-bottom: 2px;
-  }
-
-  .w-secret-eye {
-    display: grid;
-    width: 26px;
-    height: 26px;
-    margin-right: -8px;
-    padding: 0;
-    place-items: center;
-    border: none;
-    background: none;
-    color: var(--w-subtle);
-    cursor: pointer;
-  }
-
-  .w-secret-eye:hover {
-    color: var(--w-text);
-  }
-
-  .w-secret-saved {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 12px;
-    min-width: 0;
-    min-height: 36px;
-  }
-
-  .w-secret-value {
-    min-width: 0;
-    color: var(--w-muted);
-    font-family: var(--w-mono);
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
-
-  .w-secret-kept {
-    flex-basis: 100%;
-    color: var(--w-muted);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .w-secret-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 20px;
-  }
-
-  .w-secret-action {
-    justify-self: end;
-    min-height: 36px;
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .w-secret.is-left-out .w-secret-name {
-    color: var(--w-subtle);
-  }
-
-  .w-secret-out {
-    align-self: center;
-    margin: 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .w-secret-aside {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    color: var(--w-subtle);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .w-secret-aside .w-code {
-    font-size: 11px;
-  }
-
-  .w-secret-request {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .w-secret-request-text {
-    margin: 0;
-    padding: 10px 14px;
-    background: var(--w-well);
-    box-shadow: var(--w-shadow-field);
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-  }
-
   /* ── Notes ───────────────────────────────────────────────────────────────────────────────── */
 
   .w-deploy-notes {
@@ -783,7 +626,7 @@
 
   .w-summary-parts li {
     display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
     padding: 7px 0;
@@ -816,17 +659,6 @@
     color: var(--w-subtle);
     font-size: 12px;
     line-height: 16px;
-  }
-
-  /* A migration command can be long: it stays one line, whole in its title. */
-  .w-summary-part-command {
-    overflow: hidden;
-    color: var(--w-subtle);
-    font-family: var(--w-mono);
-    font-size: 12px;
-    line-height: 16px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .w-summary-part-price {
@@ -883,6 +715,13 @@
     color: var(--w-subtle);
   }
 
+  /* Connecting the AWS account: what the deploy does, and the switch for it under it, at the row's right edge. */
+  .w-summary-connect > dd {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
   .w-summary-notice {
     padding: 0 20px 14px;
   }
@@ -915,7 +754,7 @@
   .w-summary-foot .w-info,
   .w-summary-totals dd .w-info,
   .w-bar.is-deploy .w-bar-note .w-info {
-    margin-left: 5px;
+    --w-info-space: 6px;
   }
 
   /* A deploy that is starting keeps the button's colour: it is the one thing happening. */
@@ -1020,14 +859,9 @@
     white-space: normal;
   }
 
-  /* Wide enough for "Saving secrets…" and its dots, so the button stays where it is while it works. */
+  /* Wide enough for "Saving secrets" and its dots, so the button stays where it is while it works. */
   .w-bar.is-deploy .w-deploy-button {
     min-width: 184px;
-  }
-
-  /* The last word and the help mark after it go to the next line together. */
-  .w-keep {
-    white-space: nowrap;
   }
 
   /* A field the Deploy button goes to comes up between the header and the bar, not under them. */
@@ -1104,34 +938,6 @@
     }
 
     /* The name and what can be done share the first line; the value takes the whole width under them. */
-    .w-secret,
-    .w-secret.is-kept {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 4px 8px;
-    }
-
-    .w-secret-label {
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    .w-secret-actions,
-    .w-secret > .w-secret-action {
-      grid-row: 1;
-      grid-column: 2;
-    }
-
-    .w-secret-form,
-    .w-secret-saved,
-    .w-secret-out {
-      grid-row: 2;
-      grid-column: 1 / -1;
-    }
-
-    .w-secret-out {
-      padding-bottom: 4px;
-    }
-
     /* What the button does or waits for above it, then the price and the button on one line. */
     .w-bar.is-deploy .w-bar-inner {
       display: grid;
@@ -1199,11 +1005,6 @@
 
     .w-deploy .w-disclosure {
       padding-block: 11px;
-    }
-
-    .w-secret-eye {
-      width: 40px;
-      height: 40px;
     }
   }
 }

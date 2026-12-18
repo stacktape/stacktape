@@ -50,6 +50,11 @@ export const createSessionSecrets = (): SessionSecrets => ({
   csrfToken: createToken()
 });
 
+const ownHosts = (port: number) => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+
+/** Whether `Host` is this machine at the port this server listens on. */
+export const isOwnHost = (host: string | null, port: number): boolean => host !== null && ownHosts(port).includes(host);
+
 /**
  * Whether a request's `Origin` and `Host` name this server.
  *
@@ -79,8 +84,7 @@ export const isSameOrigin = ({
   secFetchSite?: string | null;
   isNavigation?: boolean;
 }): boolean => {
-  const expectedHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
-  if (host === null || !expectedHosts.includes(host)) {
+  if (!isOwnHost(host, port)) {
     return false;
   }
 
@@ -95,7 +99,7 @@ export const isSameOrigin = ({
   if (origin === null) {
     return isNavigation;
   }
-  return expectedHosts.some((expected) => origin === `http://${expected}`);
+  return ownHosts(port).some((expected) => origin === `http://${expected}`);
 };
 
 /**

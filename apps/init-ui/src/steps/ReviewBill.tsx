@@ -1,16 +1,19 @@
 import { RadioGroup } from '@stacktape/ui-react/radio-group';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Tooltip } from '@stacktape/ui-react/tooltip';
 import type { ResourceSetting } from '@stacktape/config-inference/compose/resource-settings';
 import { Fragment, useId, type ReactNode } from 'react';
-import { BiChevronRight, BiErrorCircle, BiFile, BiKey, BiLinkExternal, BiNetworkChart } from 'react-icons/bi';
+import { BiChevronRight, BiErrorCircle, BiFile, BiLinkExternal, BiNetworkChart } from 'react-icons/bi';
 import { AnimatedPrice } from '../components/AnimatedPrice';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
 import type { WizardState } from '../session';
-import { money, requestCount, SECRET_MONTHLY, secretsDetail, trafficExamples, type Estimate } from './review-costs';
+import { money, requestCount, trafficExamples, type Estimate } from './review-costs';
 import { isKnownResourceType, PUBLIC_DATABASE_ABOUT, resourceFacts } from './review-model';
-import { PriceHelp, ResourcePrice, ResourceTile } from './ReviewSettings';
+import type { Phrase } from './review-origin';
+import { OriginHint } from './ReviewOrigin';
+import { PriceHelp, ResourcePrice } from './ReviewSettings';
 
 type Price = NonNullable<NonNullable<WizardState['composition']>['price']>;
 
@@ -26,6 +29,8 @@ export type ResourceEntry = {
   name: string;
   resource: { type: string; properties: Record<string, unknown> };
   title: string;
+  /** Beside the name: how its code is built, or where it was found. */
+  origin?: Phrase | undefined;
   settings: ResourceSetting[];
 };
 
@@ -56,38 +61,39 @@ export type Choice = {
   onUse?: (() => void) | undefined;
 };
 
-/** A resource: what it is, what the money buys, its price. It opens in place to its settings (`children`). */
-export function ResourceLine({
-  entry,
+/** A line that opens in place to `children`: its icon, its name, a quiet line under it, and its price. */
+export function OpeningLine({
+  icon,
+  title,
+  detail,
   price,
-  hasNoPrice,
   isOpen,
-  isPointedAt,
-  isStatic,
+  isStatic = false,
+  isPointedAt = false,
+  isUnknown = false,
   onToggle,
   onPointAt,
-  lineRef,
+  buttonRef,
   children
 }: {
-  entry: ResourceEntry;
-  price: Price | undefined;
-  hasNoPrice: boolean;
+  icon: ReactNode;
+  title: ReactNode;
+  detail: ReactNode;
+  price: ReactNode;
   isOpen: boolean;
-  /** The pointer is on its node in the picture. */
-  isPointedAt: boolean;
   /** The analysis is not over: the line says what it found, and has nothing to open yet. */
-  isStatic: boolean;
+  isStatic?: boolean;
+  /** The pointer is on its node in the picture. */
+  isPointedAt?: boolean;
+  isUnknown?: boolean;
   onToggle: () => void;
-  /** The pointer came on the line, or left it: its node in the picture lights up. */
-  onPointAt: (isPointing: boolean) => void;
+  /** The pointer came on the line, or left it. */
+  onPointAt?: ((isPointing: boolean) => void) | undefined;
   /** Hands the line's button to the list, which keeps it in view while the line opens. */
-  lineRef: (name: string, element: HTMLButtonElement | null) => void;
+  buttonRef: (element: HTMLButtonElement | null) => void;
   children: ReactNode;
 }) {
   const id = useId();
-  const isKnown = isKnownResourceType(entry.resource.type);
-  const facts = resourceFacts(entry.resource, entry.settings);
-  const isPublic = facts.endsWith(' · public');
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any control of the line closes it.
     <li
@@ -106,11 +112,11 @@ export function ResourceLine({
       <div
         className="rv-row"
         data-hovered={isPointedAt ? 'true' : undefined}
-        data-unknown={isKnown ? undefined : 'true'}
+        data-unknown={isUnknown ? 'true' : undefined}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse' && !isStatic) onPointAt(true);
+          if (event.pointerType === 'mouse' && !isStatic) onPointAt?.(true);
         }}
-        onPointerLeave={() => onPointAt(false)}
+        onPointerLeave={() => onPointAt?.(false)}
       >
         <button
           aria-controls={`${id}-settings`}
@@ -119,28 +125,79 @@ export function ResourceLine({
           className="rv-row-toggle"
           disabled={isStatic}
           onClick={onToggle}
-          ref={(element) => lineRef(entry.name, element)}
+          ref={buttonRef}
           type="button"
         >
           <BiChevronRight aria-hidden className="rv-row-chevron" size={20} />
-          <ResourceTile type={entry.resource.type} />
+          {icon}
           <span className="rv-row-name">
-            <strong>{isKnown ? entry.title : entry.name}</strong>
-            <small>
-              {isPublic ? (
-                <>
-                  {facts.slice(0, -'public'.length)}
-                  <Tooltip content={PUBLIC_DATABASE_ABOUT} maxWidth={300} placement="bottom">
-                    <span className="rv-row-public">public</span>
-                  </Tooltip>
-                </>
-              ) : (
-                facts
-              )}
-            </small>
+            <span className="rv-row-title">{title}</span>
+            <small>{detail}</small>
           </span>
         </button>
         <span className="rv-row-price" id={`${id}-price`}>
+          {price}
+        </span>
+      </div>
+      <Expand className="rv-item-body" id={`${id}-settings`} isOpen={isOpen}>
+        {children}
+      </Expand>
+    </li>
+  );
+}
+
+/** A resource: what it is, what the money buys, its price. It opens in place to its settings (`children`). */
+export function ResourceLine({
+  entry,
+  price,
+  hasNoPrice,
+  isOpen,
+  isPointedAt,
+  isStatic,
+  onToggle,
+  onPointAt,
+  lineRef,
+  children
+}: {
+  entry: ResourceEntry;
+  price: Price | undefined;
+  hasNoPrice: boolean;
+  isOpen: boolean;
+  isPointedAt: boolean;
+  isStatic: boolean;
+  onToggle: () => void;
+  /** The pointer came on the line, or left it: its node in the picture lights up. */
+  onPointAt: (isPointing: boolean) => void;
+  lineRef: (name: string, element: HTMLButtonElement | null) => void;
+  children: ReactNode;
+}) {
+  const isKnown = isKnownResourceType(entry.resource.type);
+  const facts = resourceFacts(entry.resource, entry.settings);
+  const isPublic = facts.endsWith(' · public');
+  return (
+    <OpeningLine
+      buttonRef={(element) => lineRef(entry.name, element)}
+      detail={
+        isPublic ? (
+          <>
+            {facts.slice(0, -'public'.length)}
+            <Tooltip content={PUBLIC_DATABASE_ABOUT} maxWidth={300} placement="bottom">
+              <span className="rv-row-public">public</span>
+            </Tooltip>
+          </>
+        ) : (
+          facts
+        )
+      }
+      icon={<ResourceShape resourceType={entry.resource.type} size={32} />}
+      isOpen={isOpen}
+      isPointedAt={isPointedAt}
+      isStatic={isStatic}
+      isUnknown={!isKnown}
+      onPointAt={onPointAt}
+      onToggle={onToggle}
+      price={
+        <>
           {isOpen && isKnown && (
             <PriceHelp name={entry.name} price={price} settings={entry.settings} type={entry.resource.type} />
           )}
@@ -149,12 +206,17 @@ export function ResourceLine({
           ) : (
             <span className="rv-price rv-price--muted">Unknown</span>
           )}
-        </span>
-      </div>
-      <Expand className="rv-item-body" id={`${id}-settings`} isOpen={isOpen}>
-        {children}
-      </Expand>
-    </li>
+        </>
+      }
+      title={
+        <>
+          <strong>{isKnown ? entry.title : entry.name}</strong>
+          {isKnown && entry.origin !== undefined && <OriginHint phrase={entry.origin} />}
+        </>
+      }
+    >
+      {children}
+    </OpeningLine>
   );
 }
 
@@ -194,10 +256,13 @@ function PlainLine({
 
 /** After the resources: the stored secrets, what the stack shares, and what is not created. */
 export function OtherLines({
+  secrets,
   estimate,
   external,
   untouched
 }: {
+  /** The line of the stored secrets (`ReviewSecrets`). */
+  secrets: ReactNode;
   estimate: Estimate | undefined;
   external: readonly ExternalEntry[];
   /** The deployment tools whose setup stays as it is: "Vercel and Terraform". */
@@ -205,25 +270,7 @@ export function OtherLines({
 }) {
   return (
     <>
-      {estimate?.secrets !== undefined && (
-        <PlainLine
-          about={
-            <>
-              Each <code>$Secret</code> is stored in AWS Secrets Manager in your AWS account ($
-              {SECRET_MONTHLY.toFixed(2)}
-              /month each), including generated passwords. The Deploy step asks only for values you need to supply.
-            </>
-          }
-          detail={secretsDetail(estimate.secrets)}
-          icon={<BiKey size={18} />}
-          name={`${estimate.secrets.count} ${estimate.secrets.count === 1 ? 'secret' : 'secrets'}`}
-          price={
-            <span className="rv-price">
-              <AnimatedPrice text={estimate.secrets.text.replace('/mo', ' /mo')} />
-            </span>
-          }
-        />
-      )}
+      {secrets}
       {(estimate?.shared ?? []).map((part) => (
         <PlainLine
           about={part.about}
@@ -413,8 +460,8 @@ export function TotalDetails({
         </p>
       )}
       <p>
-        AWS list prices in {estimate.region}
-        {notIncluded !== undefined && <> · {notIncluded} not included</>}
+        AWS list prices in {estimate.region}. You can change the region on the Deploy step.
+        {notIncluded !== undefined && <> {notIncluded} not included.</>}
       </p>
       {estimate.usage && (
         <p>AWS bills requests, data sent to visitors, and growing storage separately based on usage.</p>
@@ -426,7 +473,7 @@ export function TotalDetails({
         <div className="rv-traffic">
           <p className="rv-traffic-title">
             With traffic
-            <InfoTip about="traffic estimates" isInBar placement="top-start">
+            <InfoTip about="traffic estimates" isInBar placement="top-start" size="small">
               These totals add the cost of requests lasting 100 ms each to the fixed estimate. AWS bills data sent to
               visitors separately.
             </InfoTip>

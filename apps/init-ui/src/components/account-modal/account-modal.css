@@ -1,0 +1,147 @@
+/*
+ * The account modal. With room for it, two columns: on the left, flush with the dialog's edges, the table of what an
+ * account adds; on the right the title, the form, its main button and the one without an account. The form's column is
+ * as tall as the table's, its buttons at the bottom, so neither ends in empty space. Without the room, the same three
+ * parts under each other: the title, which stays in view, the table's strongest rows, the form.
+ */
+
+@layer components {
+  .w-account-modal {
+    --stp-dialog-width: 640px;
+  }
+
+  /* On two lines, the title splits evenly. */
+  .w-account-modal .stp-ui-dialog__title {
+    text-wrap: balance;
+  }
+
+  .w-modal-panel {
+    margin: 0 calc(-1 * var(--stp-dialog-padding, 28px)) 22px;
+    padding: 16px var(--stp-dialog-padding, 28px);
+    border-block: 1px solid var(--w-line);
+    background: var(--w-chrome);
+  }
+
+  .w-modal-main {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .w-modal-main :is(.w-account-step.is-modal, .w-account-rest) {
+    gap: 16px;
+  }
+
+  .w-modal-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .w-modal-actions .stp-ui-button {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  .w-modal-actions:not(:has(.stp-ui-button, .w-modal-skip)) {
+    display: none;
+  }
+
+  /* What creating the account also does, over its button: the words at one edge, the way out of it at the other. */
+  .w-modal-connects {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 12px;
+    margin: 0;
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-modal-connects .w-info {
+    --w-info-space: 5px;
+  }
+
+  .w-modal-connects > .w-link {
+    color: var(--w-muted);
+    text-decoration-color: rgba(255, 255, 255, 0.3);
+  }
+
+  .w-modal-connects > .w-link:hover {
+    color: var(--w-text);
+  }
+
+  /* The button without an account, as large as the main one, its help mark at its end. */
+  .w-modal-skip {
+    position: relative;
+  }
+
+  .w-modal-skip > .w-info {
+    position: absolute;
+    top: calc(50% - 12px);
+    right: 8px;
+    margin: 0;
+  }
+
+  /* Two columns. The width is also `STACKED` in `Comparison.tsx`. */
+  @media (min-width: 1250px) {
+    .w-account-modal {
+      --w-modal-panel: 796px;
+      --stp-dialog-width: calc(var(--w-modal-panel) + 420px);
+    }
+
+    .w-account-modal .w-account-modal-body {
+      display: grid;
+      grid-template-columns: var(--w-modal-panel) minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+      column-gap: 32px;
+      /* The sign-up form's height, its tallest step, so that no step changes the modal's. */
+      min-height: 647px;
+      padding-left: 0;
+    }
+
+    /* The title heads the right column only. */
+    .w-account-modal .stp-ui-dialog__header {
+      position: static;
+      grid-column: 2;
+      margin: 0;
+      padding: 0 40px 14px 0;
+      background: none;
+    }
+
+    .w-modal-panel {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      margin: calc(-1 * var(--stp-dialog-padding, 28px)) 0;
+      padding: var(--stp-dialog-padding, 28px);
+      border-block: none;
+      border-right: 1px solid var(--w-line);
+    }
+
+    .w-modal-main {
+      grid-column: 2;
+    }
+
+    /* The form is as tall as the table: the room left goes half above the other ways in, half above the buttons. */
+    .w-modal-main > .w-account-stack,
+    .w-modal-main .w-account-rest {
+      flex: 1;
+    }
+
+    .w-modal-main .w-account-rest > .w-account-ways:not(:last-child) {
+      margin-top: auto;
+    }
+
+    .w-modal-main .w-account-rest > :last-child {
+      margin-bottom: auto;
+    }
+
+    .w-modal-actions {
+      margin-top: auto;
+    }
+  }
+}

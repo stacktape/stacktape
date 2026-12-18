@@ -47,6 +47,23 @@ export const useAnalyzerChoice = (
   };
 };
 
+/**
+ * Who reads the code, and what that means, in the one line under the picker: where the agent came from, or what is left
+ * to the person without one. Each is true before the analysis: the agent may turn out not to be needed at all.
+ */
+export const analyzerNote = ({ agent }: Pick<AnalyzerChoice, 'agent'>): string | undefined => {
+  if (agent === undefined) return undefined;
+  if (agent.id === 'none') {
+    return "Your code stays on this computer. You fill in any scan gaps, and AI won't suggest fixes if a deploy fails.";
+  }
+  const found = `We found ${agent.label} on this computer${agent.mostUsed === true ? ', and you use it most' : ''}.`;
+  return `${found} It runs only if needed, on your own plan.`;
+};
+
+/** The agent the CLI recommends. Working without one is what is left when there is none, not a recommendation. */
+const isRecommended = (agent: WizardAgentOption) =>
+  agent.recommended === true && agent.id !== 'none' && isInstalled(agent);
+
 const picked = (selected: unknown): string | undefined =>
   selected !== null && typeof selected === 'object' && !Array.isArray(selected)
     ? (selected as SelectOption<string>).value
@@ -98,8 +115,16 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
   if (choice.agents.length === 0) return null;
   const analyzers: Array<SelectOption<string>> = choice.agents.map((agent) => ({
     value: agent.id,
-    label: agent.label,
-    description: agent.description,
+    label: isRecommended(agent) ? (
+      <span className="w-analyzer-name">
+        {agent.label}
+        <span className="w-tape w-analyzer-badge">Recommended</span>
+      </span>
+    ) : (
+      agent.label
+    ),
+    searchText: isRecommended(agent) ? `${agent.label}, recommended` : agent.label,
+    description: agent.mostUsed === true ? `You use it most. ${agent.description}` : agent.description,
     ...(isInstalled(agent) ? {} : { isDisabled: true })
   }));
   return (
@@ -108,8 +133,14 @@ export function AnalyzerPicker({ choice, isDisabled }: { choice: AnalyzerChoice;
         className="w-analyzer-select"
         disabled={isDisabled}
         hideLabel
-        inlineLabel="Analyzer"
-        label="Analyzer"
+        inlineLabel={
+          // A phone has no room for the whole label beside the agent's name and its badge.
+          <>
+            <span className="w-analyzer-label">Analyze with</span>
+            <span className="w-analyzer-label is-short">With</span>
+          </>
+        }
+        label="Analyze with"
         name="analyzer"
         onChange={(selected) => {
           const id = picked(selected);

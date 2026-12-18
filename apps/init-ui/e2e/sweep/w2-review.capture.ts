@@ -204,39 +204,6 @@ flow('Review as it opens', SAAS, async (context) => {
     // oxlint-disable-next-line no-await-in-loop -- as above
     await closeOverlay(page);
   }
-  const region = page.getByRole('combobox', { name: 'Region' });
-  await shoot({
-    title: 'Review, region menu open',
-    note: 'They opened the Region select.',
-    overlay: true,
-    reach: () => openSelect(page, region)
-  });
-  await shoot({
-    title: 'Review, region menu searched',
-    note: 'They typed “virg” into the Region select.',
-    sizes: TWO,
-    overlay: true,
-    reach: async () => {
-      await region.fill('virg');
-      await pause(page, 300);
-    }
-  });
-  await shoot({
-    title: 'Review, region menu with nothing found',
-    note: 'They typed “slovakia” into the Region select: AWS has no region there.',
-    sizes: TWO,
-    overlay: true,
-    reach: async () => {
-      await region.fill('slovakia');
-      await pause(page, 300);
-    }
-  });
-  await region.fill('').catch(() => {});
-  await shootChange(context, {
-    title: 'Review, region changed',
-    note: 'They chose N. Virginia (us-east-1): prices and the file follow.',
-    reach: () => pick(page, /us-east-1/)
-  });
 });
 
 // ── A resource's settings ───────────────────────────────────────────────────────────────────────
@@ -847,7 +814,7 @@ flow('The CloudFormation view', SAAS, async (context) => {
         .context()
         .grantPermissions(['clipboard-write'])
         .catch(() => {});
-      await page.locator('.ws-editor-icon-button').click();
+      await page.locator('.ws-editor-copy').click();
       await pause(page, 200);
     }
   });
@@ -1270,15 +1237,6 @@ flow('Review: something goes wrong', SAAS, async (context) => {
       'the file could not be saved',
       'They pressed “Save and continue” and the file could not be written to disk.',
       () => continueButton(page).click()
-    ],
-    [
-      '/api/region',
-      'the region could not be changed',
-      'They changed the region and the CLI refused.',
-      async () => {
-        await openSelect(page, page.getByRole('combobox', { name: 'Region' }));
-        await pick(page, /us-east-1/);
-      }
     ],
     [
       '/api/setting',

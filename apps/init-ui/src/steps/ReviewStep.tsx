@@ -19,15 +19,16 @@ import {
   type ReactNode
 } from 'react';
 import { BiErrorCircle } from 'react-icons/bi';
-import { InfoTip } from '../components/InfoTip';
 import { Diagram } from '../components/lazy-diagram';
-import { RegionPicker } from '../components/RegionPicker';
 import { consequenceRank, DECISION_COPY, keptDependencyLabel } from '../decisions';
 import { resourceOrder } from '../part-names';
+import type { LoadEnvironment } from '../secret-drafts';
 import type { WizardState } from '../session';
 import { fileSleepOf } from '../stage-sleep';
 import type { ResourceStory } from '../workspace/resource-story';
 import { billOrder, estimateOf, optionPrice } from './review-costs';
+import { shortOrigin } from './review-origin';
+import { OriginDetails } from './ReviewOrigin';
 import {
   exposureOf,
   filenameFor,
@@ -46,6 +47,7 @@ import {
   type ExternalEntry,
   type ResourceEntry
 } from './ReviewBill';
+import { ReviewSecrets } from './ReviewSecrets';
 import { ResourceSettings, SettingRow } from './ReviewSettings';
 import './review.css';
 
@@ -65,12 +67,11 @@ const EXTERNAL_LABELS: Readonly<Record<string, string>> = {
   email: 'Email service'
 };
 
+/** The secrets' line among the resources' ones. No resource of a file has a name with spaces in it. */
+const SECRETS_LINE = 'the secrets';
+
 /** The choices looked at since the page was loaded. Kept outside the component: Review is left and come back to. */
 const LOOKED_AT = new Set<string>();
-
-/** The region a hand-edited file declares at its top level, when it says one plainly. */
-const regionIn = (yaml: string | undefined): string | undefined =>
-  yaml === undefined ? undefined : /^region:[ \t]*['"]?([a-z]{2}(?:-[a-z]+)+-\d)['"]?[ \t]*(?:#.*)?$/m.exec(yaml)?.[1];
 
 /** The picture's "public" mark under the pointer, when it is on one. */
 const publicBadgeAt = (event: PointerEvent<HTMLDivElement>): Element | null =>
@@ -103,9 +104,10 @@ const useEntries = (
         name,
         resource,
         title: stories[name]?.plainName ?? resourceTitle(resource),
+        origin: shortOrigin(state, name, resource),
         settings: settingsForResource(resource, context)
       })),
-    [resources, stories, context]
+    [state, resources, stories, context]
   );
 };
 
@@ -263,7 +265,7 @@ const useMoreBelow = (list: { current: HTMLElement | null }, parts: number): num
  * Review's left side: what gets created and what it costs, as one list that reads like a bill. Its total is in the bar
  * under it (`ReviewTotal`).
  *
- * Where it runs, a line per resource (dearest first), what else the price holds, and the choices for this app with what
+ * A line per resource (dearest first), what else the price holds, and the choices for this app with what
  * each option changes the price by. The list is also where the setup is changed: a resource's line
  * opens in place to its settings, one at a time, each with AWS's name under the plain one and the price of every
  * option. Every setting writes the file, and the picture beside the list follows.
@@ -283,7 +285,7 @@ export function ReviewBill({
   isFound,
   onSetting,
   onDecision,
-  onRegion
+  onLoadEnvironment
 }: {
   state: WizardState;
   /** What the file declares now: the edited text when it parses, the composition otherwise. */
@@ -303,7 +305,7 @@ export function ReviewBill({
   isFound: (resourceName: string) => boolean;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
-  onRegion: (region: string) => void;
+  onLoadEnvironment: LoadEnvironment;
 }) {
   const isScanning = scan?.status === 'running';
   const price =
@@ -470,7 +472,14 @@ export function ReviewBill({
     if (element === null) lines.current.delete(name);
     else lines.current.set(name, element);
   }, []);
-  useSteadyList(focus.selected, list, lines);
+  // One line is open at a time, the secrets' too.
+  const [areSecretsOpen, setSecretsOpen] = useState(false);
+  if (areSecretsOpen && focus.selected !== undefined) setSecretsOpen(false);
+  const toggleSecrets = () => {
+    if (focus.selected !== undefined) focus.select(focus.selected);
+    setSecretsOpen(!areSecretsOpen);
+  };
+  useSteadyList(focus.selected ?? (areSecretsOpen ? SECRETS_LINE : undefined), list, lines);
 
   // The files fade out where they are, though the list over them grows at that moment.
   const files = useRef<HTMLDivElement>(null);
@@ -481,10 +490,12 @@ export function ReviewBill({
   // A resource counts once its line is there to be read.
   const shownCount = useLater(bill.length, FOUND_MS);
   const lastFound = bill.at(-1)?.name;
-  // The resource being told is in view, however long the list, and so is the last one found.
+  // The resource being told is in view, however long the list, and so is the last one found. Only the list scrolls: a
+  // phone's page stays on the panel over it, which says what is going on.
   useEffect(() => {
     const name = focus.hovered ?? lastFound;
     if (!isScanning || name === undefined) return;
+    if (list.current === null || getComputedStyle(list.current).overflowY === 'visible') return;
     lines.current.get(name)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [isScanning, focus.hovered, lastFound, shownCount]);
   const below = useMoreBelow(list, bill.length + choices.length);
@@ -497,31 +508,12 @@ export function ReviewBill({
       data-scan={scan?.status}
       style={{ ['--rv-more-from' as string]: `${below ?? 0}px` }}
     >
-      {isScanning ? (
-        <div className="rv-place">
-          <span className="rv-place-name">AWS resources</span>
-          <span className="rv-place-found">{shownCount === 0 ? 'Scanning…' : `${shownCount} found`}</span>
-        </div>
-      ) : (
-        <div className="rv-place">
-          <span className="rv-place-name">
-            Region
-            <InfoTip about="region">
-              This sets where your app runs on AWS. Prices differ by region, and changing it updates your config file.
-            </InfoTip>
-          </span>
-          <div className="rv-place-control">
-            <RegionPicker
-              hideLabel
-              isDisabled={lockedReason !== undefined}
-              onChange={onRegion}
-              // A hand-edited file says its own region; the select shows what the file says.
-              value={regionIn(state.configEdit?.yaml) ?? state.region ?? 'eu-west-1'}
-              width="100%"
-            />
-          </div>
-        </div>
-      )}
+      {/* The list's name, level with the head of the panel beside it. While the analysis runs it counts what it found;
+          the head stays after it, so the lines under it do not move. */}
+      <div className="rv-place">
+        <span className="rv-place-name">AWS resources</span>
+        {isScanning && <span className="rv-place-found">{shownCount === 0 ? 'Scanning…' : `${shownCount} found`}</span>}
+      </div>
       {lockedReason !== undefined && !isScanning && (
         <output className="rv-locked">
           <BiErrorCircle aria-hidden size={15} />
@@ -544,6 +536,7 @@ export function ReviewBill({
               price={price}
             >
               <ResourceSettings
+                about={<OriginDetails name={entry.name} resource={entry.resource} state={state} />}
                 filename={filename}
                 hasNoPrice={hasNoPrice}
                 isLocked={lockedReason !== undefined}
@@ -578,7 +571,25 @@ export function ReviewBill({
             </ResourceLine>
           ))}
           {!isScanning && (
-            <OtherLines estimate={estimate} external={external} untouched={tools === '' ? undefined : tools} />
+            <OtherLines
+              estimate={estimate}
+              external={external}
+              secrets={
+                <ReviewSecrets
+                  buttonRef={(element) => lineRef(SECRETS_LINE, element)}
+                  estimate={estimate}
+                  filename={filename}
+                  isLocked={lockedReason !== undefined}
+                  isOpen={areSecretsOpen}
+                  onLoadEnvironment={onLoadEnvironment}
+                  onToggle={toggleSecrets}
+                  resources={resources}
+                  state={state}
+                  stories={stories}
+                />
+              }
+              untouched={tools === '' ? undefined : tools}
+            />
           )}
         </ul>
         {!isScanning && (
@@ -711,6 +722,8 @@ export function ReviewPicture({
           <Diagram
             ariaLabel={'Diagram of the proposed AWS resources'}
             config={config}
+            // The picture stands still, its arrows tell the direction; what the reader points at shows its traffic.
+            connectorFlow="pointed-at"
             emptyState={
               <p className="rv-diagram-empty">Your AWS setup appears here as Stacktape reads your project.</p>
             }

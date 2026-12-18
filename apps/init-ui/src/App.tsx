@@ -3,13 +3,24 @@ import { CommandLine } from '@stacktape/ui-react/command-line';
 import { CopyButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { AccountActions } from './components/AccountBox';
 import { Frame, StoppedBar, type Layout } from './components/Frame';
+import { groupedAccount } from './components/TargetFacts';
 import { setCrashScreen } from './crash-report';
 import { cli, stackCommand } from './deploy-commands';
-import { buildDeployModel, type DeployEvent } from './deploy-model';
+import { buildDeployModel, withConnectionPhase, type DeployRecord } from './deploy-model';
 import { pathFor, screenFor, useNavigation, type Screen, type Step } from './navigation';
-import { documentTitle } from './page-title';
-import { connect, LinkUsedError, SessionError, type ConnectionState, type Session, type WizardState } from './session';
+import { documentTitle, tabIcon } from './page-title';
+import {
+  connect,
+  LinkUsedError,
+  SessionError,
+  type AccessKey,
+  type ConnectionState,
+  type Session,
+  type WizardState
+} from './session';
+import { closeSignInWindow } from './sign-in-window';
 import { AnalyzeFailedStep } from './steps/AnalyzeFailedStep';
 import { DeployStep } from './steps/DeployStep';
 import { EmptyStep } from './steps/EmptyStep';
@@ -91,6 +102,9 @@ export function App() {
 
   const deploymentStatus = state?.deployment?.status;
   useEffect(() => setFileLine(undefined), [deploymentStatus]);
+  // The sign-in window goes with the step that needs it: signed in, cancelled, or the sign-in given up another way.
+  const needsSignInWindow = state?.signIn?.step === 'window' || state?.signIn?.step === 'waiting';
+  useEffect(() => (needsSignInWindow ? closeSignInWindow : undefined), [needsSignInWindow]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>, whenItFails: string) => {
     setBusy(label);
@@ -137,13 +151,19 @@ export function App() {
     const deployment = state?.deployment;
     return deployment === undefined
       ? undefined
-      : buildDeployModel(
-          deployment.events as DeployEvent[],
-          deployment.lines,
-          deployment.status === 'running' ? undefined : deployment.status === 'succeeded' ? 'succeeded' : 'failed',
-          deployment.resources ?? []
+      : withConnectionPhase(
+          buildDeployModel(deployment.events as DeployRecord[], {
+            lines: deployment.lines,
+            ...(deployment.status === 'running'
+              ? {}
+              : { stopped: deployment.status === 'succeeded' ? 'succeeded' : 'failed' }),
+            resources: deployment.resources ?? [],
+            update: state?.deployTarget?.status === 'updateable'
+          }),
+          deployment.connection,
+          `Connecting AWS account ${groupedAccount(deployment.connection?.accountId ?? '')} to Stacktape`
         );
-  }, [state?.deployment]);
+  }, [state?.deployment, state?.deployTarget?.status]);
 
   // The tab says where the run is, for someone who does something else while it works.
   const isWorking = !isStopped && (deploymentStatus === 'running' || deploymentStatus === 'repairing');
@@ -152,6 +172,10 @@ export function App() {
   useEffect(() => {
     document.title = title;
   }, [title]);
+  const icon = tabIcon(screen);
+  useEffect(() => {
+    document.querySelector('link[rel="icon"]')?.setAttribute('href', icon);
+  }, [icon]);
 
   if (failure !== undefined) {
     return (
@@ -184,6 +208,12 @@ export function App() {
   const isLocked = connection !== 'connected';
   const isDeployed = deploymentStatus !== undefined && deploymentStatus !== 'failed';
   const deployment = state.deployment;
+  const accountActions: AccountActions = {
+    onSignIn: (request) => session.signIn(request),
+    onRecheck: () =>
+      void run('recheck', () => session.recheck(), "Couldn't check if you're signed in to Stacktape. Try again."),
+    onShown: session.accountBoxShown
+  };
   const startAnalysis = (agentId: string, modelId: string, label = 'start') => {
     const again = Object.keys(state.composition?.resources ?? {}).length > 0;
     void run(label, () => session.start(agentId, modelId, again), "Couldn't start the analysis. Try again.");
@@ -192,13 +222,14 @@ export function App() {
   const deployTo = async (
     deployStage: string,
     region: string,
-    expected: Parameters<Session['deploy']>[2]
+    expected: Parameters<Session['deploy']>[2],
+    connectAwsAccount: boolean
   ): Promise<'started' | 'changed' | 'failed'> => {
     let isStarted = false;
     const isAnswered = await run(
       'deploy',
       async () => {
-        const next = await session.deploy(deployStage, region, expected);
+        const next = await session.deploy(deployStage, region, expected, connectAwsAccount);
         isStarted = next.deployment !== undefined && next.deployment.startedAt !== state.deployment?.startedAt;
       },
       "Couldn't start the deploy. Try again."
@@ -316,7 +347,6 @@ export function App() {
           onFormatChange={setFormat}
           openAtLine={fileLine}
           onSetting={(change) => void run('setting', () => session.setSetting(change), "Couldn't update that setting.")}
-          onRegion={(region) => void run('region', () => session.setRegion(region), "Couldn't switch to that region.")}
           onReturn={isDeployed ? () => go('run') : undefined}
           onRevealing={setRevealing}
           onStop={() =>
@@ -335,17 +365,14 @@ export function App() {
       )}
       {screen === 'deploy' && (
         <DeployStep
+          accountActions={accountActions}
           busy={busy}
           failure={
             actionFailure === undefined ? undefined : { label: actionFailure.action, message: actionFailure.text }
           }
           isLocked={isLocked}
           onAwsKeys={(id, secret) =>
-            void run(
-              'aws-keys',
-              () => session.saveAwsKeys(id, secret),
-              "Couldn't save your access keys. Try again, or configure AWS in your terminal."
-            )
+            void run('aws-keys', () => session.saveAwsKeys(id, secret), "Couldn't save your access keys. Try again.")
           }
           onAwsProfile={(profile) =>
             void run('aws-profile', () => session.setAwsProfile(profile), "Couldn't switch to that AWS profile.")
@@ -356,6 +383,7 @@ export function App() {
           onAwsSignIn={(action) =>
             void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
           }
+          onAwsSso={(request) => void run('aws-sso', () => session.awsSso(request), "Couldn't sign in to AWS.")}
           onCheckTarget={async (checkStage, region) => {
             try {
               await session.deploy(checkStage, region, { kind: 'check' });
@@ -402,6 +430,7 @@ export function App() {
       )}
       {screen === 'failed' && model !== undefined && deployment !== undefined && (
         <DeployFailedStep
+          accountActions={accountActions}
           busy={busy}
           model={model}
           onBackToDeploy={() => go('deploy')}
@@ -411,6 +440,9 @@ export function App() {
           }}
           isStopped={isStopped}
           onDeployAgain={() => deployAgain(deployment.stage, deployment.region)}
+          onAwsSignIn={(action) =>
+            void run('aws-sign-in', () => session.signInToAws(action), "Couldn't start AWS sign-in.")
+          }
           state={state}
         />
       )}
@@ -426,16 +458,14 @@ export function App() {
               `Couldn't add Stacktape to your coding agent. Try again, or run ${cli('mcp add')}.`
             )
           }
-          onConsoleConnection={async (action) => {
+          onConnectConsole={async () => {
             let next: WizardState | undefined;
             await run(
-              `console-${action}`,
+              'console-connect',
               async () => {
-                next = await session.consoleConnection(action);
+                next = await session.connectConsole();
               },
-              action === 'connect'
-                ? `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
-                : "Couldn't dismiss the Console prompt. Try again."
+              `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
             );
             return next;
           }}
@@ -446,10 +476,19 @@ export function App() {
               "Couldn't create the pipeline file. Check that your project folder is writable, then try again."
             )
           }
-          onRecheck={() =>
-            void run('recheck', () => session.recheck(), "Couldn't check if you're signed in to Stacktape. Try again.")
-          }
-          onSignIn={(request) => session.signIn(request)}
+          onPipelineAccess={async (newKey) => {
+            let accessKey: AccessKey | undefined;
+            await run(
+              'pipeline-access',
+              async () => {
+                ({ accessKey } = await session.pipelineAccess(newKey));
+              },
+              "Couldn't set up AWS access. Try again."
+            );
+            return accessKey;
+          }}
+          onRecheck={accountActions.onRecheck}
+          onSignIn={accountActions.onSignIn}
           state={state}
         />
       )}

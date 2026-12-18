@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
@@ -30,9 +31,11 @@ const TRPC_HTTP_STATUS: Record<string, number> = {
 export type ConsoleCall = { procedure: string; input: unknown };
 export type ConsoleHandler = (input: unknown) => unknown | Promise<unknown>;
 export type AuthCall = { path: string; body: unknown };
+type AuthAnswer = { status: number; body: unknown; headers?: Record<string, string> };
 export type AuthHandler = (
-  body: unknown
-) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+  body: unknown,
+  request: { headers: IncomingMessage['headers'] }
+) => AuthAnswer | Promise<AuthAnswer>;
 
 /** Procedures of the anonymous tRPC surface: they are answered without an API key. */
 const ANONYMOUS_PROCEDURES = new Set(['exchangeTokenForApiKey', 'stackPriceEstimation']);
@@ -95,7 +98,7 @@ export type LoopbackConsole = {
   authCalls: AuthCall[];
   unexpected: string[];
   on: (procedure: string, handler: ConsoleHandler) => void;
-  /** Answers `POST <endpoint>/auth<path>`, for example `/device/token`. */
+  /** Answers `POST <endpoint>/auth<path>`, for example `/device/token`, or a GET with `GET /device`. */
   onAuth: (path: string, handler: AuthHandler) => void;
   close: () => Promise<void>;
 };
@@ -130,15 +133,15 @@ export const startLoopbackConsole = async ({ identity }: { identity: CurrentUser
         // Recorded as the raw text: a scenario asserting on the body sees what was sent.
       }
       authCalls.push({ path, body });
-      const handler = request.method === 'POST' ? authHandlers.get(path) : undefined;
+      const handler = authHandlers.get(request.method === 'POST' ? path : `${request.method} ${path}`);
       if (!handler) {
         unexpected.push(`${request.method} ${url.pathname}`);
         response.writeHead(404, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'not_found' }));
         return;
       }
-      const answer = await handler(body);
-      response.writeHead(answer.status, { 'content-type': 'application/json' });
+      const answer = await handler(body, { headers: request.headers });
+      response.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
       response.end(JSON.stringify(answer.body));
       return;
     }
@@ -265,4 +268,147 @@ export const scriptDeviceAuthorization = (
     return { status: 400, body: { error: answer, error_description: `Loopback answer: ${answer}` } };
   });
   return { polls };
+};
+
+/** The six-digit code every loopback sign-up "emails". */
+export const LOOPBACK_EMAIL_CODE = '424242';
+const LOOPBACK_BROWSER_COOKIE = 'stacktape.session_token=browser-session-loopback-secret';
+
+/**
+ * Registers Better Auth's email routes on a loopback Console, with what decides the answer in production: an address
+ * that already has an account signs up without saying so, an unconfirmed one cannot sign in, a code counts only with
+ * the password of the sign-up, and a session cookie counts only with an Origin. Approving the device code of a
+ * signed-in person needs that cookie. `accounts` changes as people sign up.
+ */
+export const scriptEmailAccounts = (
+  api: LoopbackConsole,
+  {
+    accounts = new Map(),
+    passwordProblem
+  }: {
+    accounts?: Map<string, { password: string; isConfirmed: boolean; needsSecondFactor?: boolean }>;
+    /** Refuses a sign-up's password, as the check against leaked passwords does. */
+    passwordProblem?: { code: string; message: string };
+  } = {}
+) => {
+  const refuse = (status: number, code: string, message = code) => ({ status, body: { code, message } });
+  const signedIn = {
+    status: 200,
+    body: { user: {} },
+    headers: { 'set-cookie': `${LOOPBACK_BROWSER_COOKIE}; Path=/; HttpOnly` }
+  };
+  type Fields = { email: string; password: string; otp: string };
+  let codeAttempts = 0;
+  /** Device codes a signed-in person approved. */
+  let approvals = 0;
+
+  api.onAuth('/sign-up/email', (body) => {
+    const { email, password } = body as Fields;
+    if (passwordProblem) return refuse(400, passwordProblem.code, passwordProblem.message);
+    if (accounts.get(email)?.isConfirmed !== true) accounts.set(email, { password, isConfirmed: false });
+    codeAttempts = 0;
+    return { status: 200, body: { token: null } };
+  });
+  api.onAuth('/sign-in/email', (body) => {
+    const { email, password } = body as Fields;
+    const account = accounts.get(email);
+    if (account?.password !== password) return refuse(401, 'INVALID_EMAIL_OR_PASSWORD', 'Invalid email or password');
+    if (!account.isConfirmed) return refuse(403, 'EMAIL_NOT_VERIFIED', 'Email not verified');
+    if (account.needsSecondFactor === true) return { status: 200, body: { twoFactorRedirect: true } };
+    return signedIn;
+  });
+  api.onAuth('/email-otp/send-verification-otp', () => {
+    codeAttempts = 0;
+    return { status: 200, body: { success: true } };
+  });
+  api.onAuth('/email-otp/verify-email', (body) => {
+    const { email, password, otp } = body as Fields;
+    const account = accounts.get(email);
+    codeAttempts += 1;
+    if (codeAttempts > 3) return refuse(403, 'TOO_MANY_ATTEMPTS', 'Too many attempts');
+    if (account === undefined || otp !== LOOPBACK_EMAIL_CODE) return refuse(400, 'INVALID_OTP', 'Invalid OTP');
+    if (account.password !== password) return refuse(400, 'SIGN_UP_PASSWORD_MISMATCH');
+    account.isConfirmed = true;
+    return signedIn;
+  });
+
+  const withSession =
+    (answer: () => unknown): AuthHandler =>
+    (_body, { headers }) => {
+      if (headers.origin === undefined) return refuse(403, 'MISSING_OR_NULL_ORIGIN');
+      if (headers.cookie !== LOOPBACK_BROWSER_COOKIE) return refuse(401, 'UNAUTHORIZED');
+      return { status: 200, body: answer() };
+    };
+  api.onAuth(
+    'GET /device',
+    withSession(() => ({ status: 'pending' }))
+  );
+  api.onAuth(
+    '/device/approve',
+    withSession(() => {
+      approvals += 1;
+      return { success: true };
+    })
+  );
+  api.onAuth(
+    '/sign-out',
+    withSession(() => ({ success: true }))
+  );
+  return { accounts, approvals: () => approvals };
+};
+
+export const LOOPBACK_WINDOW_CODE = 'window-code-loopback-secret';
+export const LOOPBACK_WINDOW_ADDRESS = 'https://console.stacktape.test/auth/cli/start';
+
+/**
+ * Registers the sign-in window's routes on a loopback Console: `/cli/authorize` keeps what the CLI asked for, and
+ * `/cli/token` gives the session token once, for the code `returnAddress` hands out and the verifier of its challenge.
+ * `returnAddress` is the address the Console would send the window to after the person signed in, or said no.
+ */
+export const scriptWindowSignIn = (
+  api: LoopbackConsole,
+  { providers = ['google', 'github'], expiresIn = 600 }: { providers?: string[]; expiresIn?: number } = {}
+) => {
+  let asked: Record<string, string> | undefined;
+  let isCodeValid = false;
+  const refuse = (error: string) => ({ status: 400, body: { error, error_description: `Loopback answer: ${error}` } });
+
+  api.onAuth('/cli/authorize', (body) => {
+    const request = body as Record<string, string>;
+    if (
+      request.client_id !== 'stacktape-cli' ||
+      request.code_challenge_method !== 'S256' ||
+      !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/sign-in\/return$/.test(request.redirect_uri ?? '')
+    ) {
+      return refuse('invalid_request');
+    }
+    if (request.provider !== undefined && !providers.includes(request.provider)) return refuse('provider_unavailable');
+    asked = request;
+    return {
+      status: 200,
+      body: { url: `${LOOPBACK_WINDOW_ADDRESS}?through=${request.provider ?? 'console'}`, expires_in: expiresIn }
+    };
+  });
+  api.onAuth('/cli/token', (body) => {
+    const { code, code_verifier: verifier, redirect_uri: redirectUri, grant_type: grantType } = body as typeof asked;
+    const isRight =
+      isCodeValid &&
+      code === LOOPBACK_WINDOW_CODE &&
+      grantType === 'authorization_code' &&
+      redirectUri === asked?.redirect_uri &&
+      createHash('sha256').update(verifier).digest('base64url') === asked.code_challenge;
+    isCodeValid = false;
+    return isRight
+      ? { status: 200, body: { access_token: LOOPBACK_SESSION_TOKEN, token_type: 'Bearer', expires_in: 600 } }
+      : refuse('invalid_grant');
+  });
+  return {
+    asked: () => asked,
+    /** The address the window arrives at. `error` is the reason the Console gives instead of a code. */
+    returnAddress: ({ error, state = asked?.state }: { error?: string; state?: string } = {}) => {
+      isCodeValid = error === undefined;
+      const result = error === undefined ? { code: LOOPBACK_WINDOW_CODE } : { error };
+      return `${asked?.redirect_uri}?${new URLSearchParams({ ...result, state: state ?? '' })}`;
+    }
+  };
 };

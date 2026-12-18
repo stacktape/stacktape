@@ -1,7 +1,8 @@
+import { CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Tabs, type Tab } from '@stacktape/ui-react/tabs';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BiCheck, BiCheckCircle, BiChevronRight, BiCopy, BiErrorCircle } from 'react-icons/bi';
+import { BiCheckCircle, BiChevronRight, BiErrorCircle } from 'react-icons/bi';
 import type { Session } from '../session';
 import type { ResourceStory } from '../workspace/resource-story';
 import { resourceBlocks } from './config-blocks';
@@ -161,6 +162,7 @@ export function ConfigPanel({
     isBlocked,
     focus: selected
   });
+  const shownText = showsTemplate ? cf.ready?.text : text;
   const changeFormat = (next: ConfigFormat) => {
     onFormatChange(next);
     if (draft.isEdited && next !== language) draft.convert(next);
@@ -241,7 +243,16 @@ export function ConfigPanel({
               width="fit"
             />
           )}
-          <CopyButton text={showsTemplate ? cf.ready?.text : text} what={showsTemplate ? 'template' : 'file'} />
+          {shownText !== undefined && (
+            <CopyIconButton
+              className="ws-editor-copy"
+              // Its own button per view: the check mark of one is not shown on the other.
+              key={showsTemplate ? 'template' : 'file'}
+              label={`Copy ${showsTemplate ? 'template' : 'file'}`}
+              size={32}
+              value={shownText}
+            />
+          )}
         </div>
       )}
       <div className="ws-editor-body" inert={!isReview || view === 'diagram'}>
@@ -438,7 +449,7 @@ function TemplateStatusRow({ status }: { status: TemplateStatus }) {
     <div className="ws-status-row">
       <span
         className="ws-statusbar-note"
-        title="stacktape init compiles this template on your machine. Nothing is sent to AWS."
+        title="stacktape init compiles this template on your computer. Nothing is sent to AWS."
       >
         {status === 'compiling' ? (
           <>
@@ -457,30 +468,6 @@ function TemplateStatusRow({ status }: { status: TemplateStatus }) {
       </span>
       {typeof status === 'object' && <span className="ws-statusbar-hints ws-statusbar-readonly">Read-only</span>}
     </div>
-  );
-}
-
-function CopyButton({ text, what }: { text: string | undefined; what: 'file' | 'template' }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return (
-    <button
-      aria-label={copied ? 'Copied' : `Copy ${what}`}
-      className="ws-editor-icon-button"
-      disabled={text === undefined}
-      onClick={async () => {
-        if (text === undefined) return;
-        await navigator.clipboard?.writeText(text);
-        setCopied(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 1400);
-      }}
-      title={copied ? 'Copied' : `Copy ${what}`}
-      type="button"
-    >
-      {copied ? <BiCheck aria-hidden size={16} /> : <BiCopy aria-hidden size={15} />}
-    </button>
   );
 }
 

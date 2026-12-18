@@ -146,9 +146,9 @@
 @layer components {
   /* ── Pressed buttons ──────────────────────────────────────────────────────────────────────────
    * The loading dots run under the label instead of before it, so pressing a button changes neither its width nor the
-   * place of anything beside it. */
+   * place of anything beside it. A button as wide as its column has the room, so there they stand before the label. */
 
-  .stp-ui-button[aria-busy='true'] .stp-ui-button__spinner {
+  .stp-ui-button[aria-busy='true']:not(.w-deploy-button, .w-account-modal *) .stp-ui-button__spinner {
     --stp-ui-spinner-dot-size: 3px;
     position: absolute;
     top: 100%;
@@ -348,6 +348,15 @@
   /* What the keyboard goes to comes up above the bottom bar, not under it. */
   html {
     scroll-padding-bottom: calc(var(--w-bar-space, 0px) + 16px);
+  }
+
+  /*
+   * On the pages the window scrolls (Deploy, Live, the failures), the scrollbar's room is kept while nothing scrolls:
+   * otherwise a part that opens and makes the page taller brings the scrollbar in, the page gets narrower, and its
+   * centred column jumps sideways. A scrollbar that lies over the page (macOS, phones) takes no room anyway.
+   */
+  html:has(.w-main.is-form, .w-main > .r-run.is-live) {
+    scrollbar-gutter: stable;
   }
 
   /* The CLI has stopped: the page can be read, and nothing on it works or moves. */
@@ -756,23 +765,56 @@
   }
 
   /* The help mark: a `?` beside what it explains, as in the Console. */
+  /* The help mark (`InfoTip`): a 24 px square to hit around a 16 px glyph (14 px small). Its margins take back what
+     the square adds, so in a line it has the room of its glyph, and it sits on the line's middle. */
   .w-info {
+    --w-info-glyph: 16px;
+
     display: inline-flex;
     flex: none;
+    align-items: center;
     align-self: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 24px;
+    height: 24px;
+    /* The space before it, where a container's gap does not give it (`--w-info-space`). */
+    margin: calc((var(--w-info-glyph) - 24px) / 2);
+    margin-inline-start: calc(var(--w-info-space, 0px) + (var(--w-info-glyph) - 24px) / 2);
     padding: 0;
     border: none;
     border-radius: 50%;
     background: none;
     color: var(--w-subtle);
     cursor: help;
+    font: inherit;
     transition: color 120ms ease;
-    vertical-align: -2px;
+    /* In running text, its middle on the middle of the line: Montserrat's is 0.36em over the baseline, a little above
+       where `middle` puts it. In a flex line `align-self` does it. */
+    vertical-align: calc(0.36em - var(--w-info-glyph) / 2);
+  }
+
+  /* The last word and the help mark after it go to the next line together. */
+  .w-keep {
+    white-space: nowrap;
+  }
+
+  .w-info.is-small {
+    --w-info-glyph: 14px;
   }
 
   .w-info:hover,
   .w-info:focus-visible {
     color: var(--w-text);
+  }
+
+  /* A region's country, 3:2 with square corners, a hairline so a white flag keeps its edge on a dark surface. */
+  .w-flag {
+    display: block;
+    flex: none;
+    width: 21px;
+    height: 14px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
 
   .stp-ui-tooltip {
@@ -913,6 +955,11 @@
     align-items: baseline;
     gap: 6px;
     transition: color 400ms var(--w-ease);
+  }
+
+  /* "About", "From": a phone sets the figure in lines, where the gap does not reach. */
+  .w-bar-figure > small:first-child:not(:last-child) {
+    margin-right: var(--w-bar-lead-space, 0);
   }
 
   .w-bar-figure.is-changed {
@@ -1141,8 +1188,27 @@
   }
 
   .w-analyzer-select {
-    flex: 0 1 300px;
+    flex: 0 1 372px;
     min-width: 0;
+  }
+
+  .w-analyzer-label.is-short {
+    display: none;
+  }
+
+  /* The agent's name with the badge beside it, in the control as in its list. */
+  .w-analyzer-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .w-analyzer-badge {
+    flex: none;
+    background-color: var(--w-brand-soft);
+    color: var(--w-brand-text);
+    font-size: 11px;
   }
 
   .w-model-select {
@@ -1395,7 +1461,7 @@
 
   .w-quiet .w-info,
   .w-check-meta .w-info {
-    margin-left: 6px;
+    --w-info-space: 6px;
   }
 
   .w-terminal {
@@ -1434,9 +1500,20 @@
 
   /* ── Deploying ─────────────────────────────────────────────────────────────────────────────── */
 
-  /* The same height while it deploys and once it is live, so the picture under it stays where it is. */
+  /*
+   * The title is a row across the page; the picture and the panel beside it start on one line under it. The row has
+   * the same height while it deploys and once it is live, so nothing under it moves.
+   */
+  .w-run {
+    --w-run-head-h: 74px;
+
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
   .w-run-head {
-    min-height: 74px;
+    grid-column: 1 / -1;
+    min-height: var(--w-run-head-h);
   }
 
   .w-run-head .w-lede {
@@ -1491,11 +1568,6 @@
     border-bottom: 1px solid var(--w-line);
   }
 
-  /* Room for a long title or a long detail, whichever the moment needs, so nothing under it moves. */
-  .w-run-what {
-    min-height: 48px;
-  }
-
   .w-run-op {
     margin: 0;
     color: var(--w-text-strong);
@@ -1504,51 +1576,24 @@
     line-height: 24px;
   }
 
-  .w-run-op-detail {
-    display: -webkit-box;
-    min-height: 20px;
-    margin: 4px 0 0;
-    overflow: hidden;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-  }
-
-  /* A narrower panel gives the sentence its second line, and keeps it free when the sentence is short. */
-  @media (max-width: 1240px) {
-    .w-run-what {
-      min-height: 68px;
-    }
-
-    .w-run-op-detail {
-      -webkit-line-clamp: 2;
-    }
-  }
-
-  .w-run-time {
-    margin: 12px 0 10px;
-    color: var(--w-muted);
-    font-size: 13px;
-    line-height: 20px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .w-run-time strong {
-    margin-right: 8px;
-    color: var(--w-text);
-    font-weight: 600;
-  }
-
-  .w-run-time.is-late,
-  .w-run-time.is-late strong {
-    color: var(--w-warn);
-  }
-
   .w-run-now.is-failed .w-run-op {
     color: var(--w-error);
+  }
+
+  /* Something the deploy went on without: one line under the meter. */
+  .w-run-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 14px 0 0;
+    color: var(--w-warn);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-run-notice svg {
+    flex: none;
+    margin-top: 2px;
   }
 
   /* Whether the tab matters, at the foot of the panel: true, and only needed once. */
@@ -1564,44 +1609,13 @@
     line-height: 16px;
   }
 
-  .w-run-tab svg {
+  .w-run-tab > svg {
     flex: none;
     margin-top: 1px;
   }
 
-  .w-run-meter {
-    display: block;
-    width: 100%;
-    height: 3px;
-    margin: 0;
-    overflow: hidden;
-    border: none;
-    border-radius: var(--w-radius-chip);
-    background: var(--w-code-fill);
-    appearance: none;
-  }
-
-  .w-run-meter::-webkit-progress-bar {
-    background: var(--w-code-fill);
-  }
-
-  .w-run-meter::-webkit-progress-value {
-    border-radius: var(--w-radius-chip);
-    background: var(--w-brand);
-    transition: width 600ms var(--w-ease);
-  }
-
-  .w-run-meter::-moz-progress-bar {
-    border-radius: var(--w-radius-chip);
-    background: var(--w-brand);
-  }
-
-  .w-run-meter.is-failed::-webkit-progress-value {
-    background: var(--w-error);
-  }
-
-  .w-run-meter.is-failed::-moz-progress-bar {
-    background: var(--w-error);
+  .w-run-tab .w-info {
+    --w-info-space: 6px;
   }
 
   /* ── Live ──────────────────────────────────────────────────────────────────────────────────── */
@@ -1632,8 +1646,8 @@
     text-underline-offset: 5px;
   }
 
-  /* Each address is one row, the same for one or several: what it is over the address, and its own Open and Copy.
-   * The first is the one to open, so it is set larger with the primary button. */
+  /* Each address is one row, the same for one or several: the address with its copy button, and its own Open. The
+   * first is the one to open, so it is set larger with the primary button. */
   .w-live-addresses {
     display: flex;
     flex-direction: column;
@@ -1642,14 +1656,14 @@
     list-style: none;
   }
 
-  /* The buttons sit beside the address while it fits, and move under it when it does not, so it never breaks. */
+  /* The button sits beside the address while it fits, and moves under it when it does not, so it never breaks. */
   .w-live-addresses li {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px 16px;
-    padding: 16px 0;
+    padding: 18px 0;
   }
 
   .w-live-where {
@@ -1658,6 +1672,22 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+  }
+
+  .w-live-address {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .w-live-address .stp-ui-copy-button {
+    flex: none;
+    color: var(--w-subtle);
+  }
+
+  .w-live-address .stp-ui-copy-button:hover {
+    color: var(--w-text);
   }
 
   .w-live-addresses li + li {
@@ -1677,64 +1707,23 @@
     line-height: 26px;
   }
 
-  .w-live-row-actions {
-    display: inline-flex;
-    flex: none;
-    gap: 8px;
-  }
-
-  .w-live-row-actions .stp-ui-button:not(.w-big) {
+  .w-live-open {
     --stp-control-height: 32px;
     --stp-button-padding-x: 12px;
     font-size: 13px;
   }
 
-  /* Removing the deployment: its own quiet row at the end, away from the routine links. */
-  .w-manage {
-    margin-top: 32px;
-    padding-top: 18px;
-    border-top: 1px solid var(--w-line);
-  }
-
-  .w-manage-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px 24px;
-  }
-
-  .w-manage-title {
-    margin: 0 0 2px;
-    color: var(--w-muted);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-
-  .w-manage-head > .w-disclosure {
-    flex: none;
-  }
-
-  .w-manage .stp-ui-command-line {
-    margin-top: 10px;
-  }
-
-  /* A protected stack is removed in two steps, each with its command. */
-  .w-manage-steps {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    margin: 10px 0 0;
-    padding-left: 20px;
-    color: var(--w-muted);
-    font-size: 13px;
-  }
-
   .w-live-note {
-    margin: 16px 0 0;
+    margin: 16px 0;
     color: var(--w-muted);
     font-size: 13px;
     line-height: 20px;
+  }
+
+  .w-live-note.is-last {
+    margin-bottom: 4px;
+    padding-top: 14px;
+    border-top: 1px solid var(--w-line);
   }
 
   .w-next-title {
@@ -1755,17 +1744,19 @@
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);
     gap: 14px;
-    padding: 16px 20px;
+    padding: 14px 20px;
   }
 
   .w-next-row + .w-next-row {
     border-top: 1px solid var(--w-line);
   }
 
+  /* On the middle of the title and its one line of text. */
   .w-next-icon {
     display: grid;
     width: 32px;
     height: 32px;
+    margin-top: 5px;
     place-items: center;
     border-radius: var(--w-radius-small);
     background: var(--w-code-fill);
@@ -1777,27 +1768,21 @@
     color: var(--w-ok);
   }
 
-  /* The action at the first line, whatever the text under the title wraps to. */
+  .w-next-icon.is-needed {
+    background: var(--w-warn-soft);
+    color: var(--w-warn);
+  }
+
   .w-next-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 8px 16px;
-    min-height: 32px;
+    gap: 8px 24px;
+    min-height: 42px;
   }
 
   .w-next-head > div {
     min-width: 0;
-    padding-top: 2px;
-  }
-
-  /* A title alone: on the middle of its icon and its button. */
-  .w-next-head:not(:has(p)) {
-    align-items: center;
-  }
-
-  .w-next-head:not(:has(p)) > div {
-    padding-top: 0;
   }
 
   .w-next-row .stp-ui-button {
@@ -1806,11 +1791,18 @@
     font-size: 13px;
   }
 
-  .w-next-actions {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
+  .w-next-head .stp-ui-copy-button {
+    color: var(--w-subtle);
+  }
+
+  /* An opening row's chevron turns down with it. */
+  .w-next-head [aria-expanded] .w-chevron {
+    margin-right: -4px;
+    color: var(--w-subtle);
+  }
+
+  .w-next-head [aria-expanded='true'] .w-chevron {
+    transform: rotate(90deg);
   }
 
   .w-next-busy {
@@ -1837,8 +1829,7 @@
 
   /* The help mark right after the title's last word. */
   .w-next-row h3 .w-info {
-    margin-left: 6px;
-    vertical-align: -2px;
+    --w-info-space: 6px;
   }
 
   .w-next-row p {
@@ -1974,13 +1965,17 @@
     transition: grid-template-rows 240ms var(--w-ease);
   }
 
-  /* It clips while it moves; 4px of slack keeps the focus rings and shadows at its edges. */
+  /*
+   * It clips while it moves; 4px of slack keeps the focus rings and shadows at its edges. The slack is a clip margin,
+   * not a wider box: a box wider than its column made every scrolling area around it scroll sideways by 4px.
+   */
   .w-expand-inner {
     min-height: 0;
-    margin: -4px;
-    padding: 4px;
+    margin: -4px 0;
+    padding: 4px 0;
     /* Not `hidden`: that can still be scrolled, by focusing a field in it, and the content stays cut off. */
     overflow: clip;
+    overflow-clip-margin: 4px;
     opacity: 0;
     transition: opacity 120ms var(--w-ease);
   }
@@ -1988,6 +1983,12 @@
   .w-expand[data-open] > .w-expand-inner {
     opacity: 1;
     transition: opacity 180ms var(--w-ease);
+  }
+
+  /* Open or closed without moving, while a screen is first shown (see Expand). */
+  .w-expand[data-still],
+  .w-expand[data-still] > .w-expand-inner {
+    transition: none;
   }
 
   /* In a column spaced by gap (--w-expand-gap), the gap before it moves inside, so a closed part leaves no space. */
@@ -1999,6 +2000,26 @@
     content: '';
     display: block;
     height: var(--w-expand-gap, 0px);
+  }
+
+  /*
+   * A secret or password in a plain text field (see Field): dots, as a password field draws them, without the password
+   * field that makes browsers offer to save it. Chrome, Safari and Firefox 114+ draw the dots; an older browser shows
+   * nothing of the value rather than the value itself.
+   */
+  .w-concealed {
+    -webkit-text-security: disc;
+  }
+
+  @supports not (-webkit-text-security: disc) {
+    .w-concealed {
+      color: transparent;
+      caret-color: var(--w-text);
+    }
+
+    .w-concealed::placeholder {
+      color: var(--w-subtle);
+    }
   }
 
   /* The disclosure chevron: it points at what opens, and turns down once that is open. */
@@ -2398,6 +2419,11 @@
     }
 
     /* Deploying: the title, then the progress, then a compact picture of it. */
+    .w-run {
+      grid-template-rows: none;
+      row-gap: var(--w-gap);
+    }
+
     .w-run .w-pane {
       display: contents;
     }
@@ -2609,6 +2635,20 @@
       width: 100%;
     }
 
+    .w-analyzer-label {
+      display: none;
+    }
+
+    .w-analyzer-label.is-short {
+      display: inline;
+    }
+
+    /* The analyzer's line keeps the room of its longest wording, so the steps under it stay. */
+    .w-start-analyzer {
+      min-height: 66px;
+      text-wrap: pretty;
+    }
+
     .w-start-notes {
       min-height: 0;
       margin-top: 12px;
@@ -2678,6 +2718,8 @@
     }
 
     .w-bar-amount {
+      --w-bar-lead-space: 4px;
+
       font-size: 17px;
     }
 
@@ -2705,30 +2747,25 @@
       height: 24px;
     }
 
-    /* Why something failed, or what to do first, is read before the button that tries again. */
-    .w-next-row > :last-child:has(> .w-next-body) {
+    /* Why something failed, or what to do first, is read before the button that tries again. What a button opens comes
+     * after it, so the button stays under the finger. */
+    .w-next-row > :last-child:has(> .w-next-body):not(:has(> .w-next-head > [aria-expanded])) {
       display: flex;
       flex-direction: column;
       align-items: stretch;
     }
 
-    .w-next-row > :last-child:has(> .w-next-body) > .w-next-head {
+    .w-next-row > :last-child:has(> .w-next-body) > .w-next-head:not(:has(> [aria-expanded])) {
       display: contents;
     }
 
-    .w-next-row > :last-child:has(> .w-next-body) > .w-next-head > :last-child:not(:first-child) {
+    .w-next-row > :last-child:has(> .w-next-body) > .w-next-head > :last-child:not(:first-child, [aria-expanded]) {
       order: 1;
       align-self: flex-start;
       margin-top: 12px;
     }
 
-    .w-next-actions {
-      flex-direction: row;
-      align-items: center;
-      gap: 20px;
-    }
-
-    .w-next-head {
+    .w-next-head:not(:has(> .stp-ui-copy-button)) {
       flex-wrap: wrap;
     }
 
@@ -2746,7 +2783,7 @@
       padding: 16px;
     }
 
-    /* Each address: its name and the address, then its buttons under them. */
+    /* Each address: its name and the address, then its button under them. */
     .w-live-addresses .w-live-url,
     .w-live-addresses li.is-primary .w-live-url {
       font-size: 15px;
@@ -2763,10 +2800,6 @@
     .w-fix-actions .stp-ui-button__label {
       white-space: normal;
       text-align: left;
-    }
-
-    .w-manage-head {
-      flex-direction: column;
     }
 
     .w-run-now {

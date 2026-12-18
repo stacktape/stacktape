@@ -3,25 +3,27 @@ import { getResourceVisual } from '../resource-icon/catalog.js';
 
 type Appearance = { shape: IsoNodeShape; glyph?: IsoNodeGlyph };
 
-const SSR_WEB_TYPES = [
-  'nextjs-web',
-  'astro-web',
-  'nuxt-web',
-  'sveltekit-web',
-  'solidstart-web',
-  'tanstack-web',
-  'remix-web'
-];
+/** Server-rendered sites, each drawn with its framework's mark. */
+const SSR_WEB_GLYPHS: Record<string, IsoNodeGlyph> = {
+  'nextjs-web': 'nextjs',
+  'astro-web': 'astro',
+  'nuxt-web': 'nuxt',
+  'sveltekit-web': 'sveltekit',
+  'solidstart-web': 'solidstart',
+  'tanstack-web': 'tanstack',
+  'remix-web': 'remix'
+};
 
 /**
- * Which silhouette each resource type is drawn as. The silhouette carries the kind of resource; the colour, from the
- * shared resource catalog, carries its AWS category. A glyph is added only where one silhouette serves several types.
+ * Which silhouette each resource type is drawn as. The silhouette carries the AWS service, echoing its AWS icon where
+ * that works in isometric form; the colour, from the shared resource catalog, carries its AWS category. A glyph is
+ * added only where one silhouette serves several types, or for a site's framework.
  */
 const APPEARANCE: Record<string, Appearance> = {
   function: { shape: 'function', glyph: 'lambda' },
   'durable-workflow': { shape: 'function', glyph: 'flow' },
-  'deployment-script': { shape: 'function', glyph: 'lambda' },
-  'custom-resource-definition': { shape: 'function', glyph: 'lambda' },
+  'deployment-script': { shape: 'function', glyph: 'script' },
+  'custom-resource-definition': { shape: 'function', glyph: 'braces' },
   'edge-lambda-function': { shape: 'function', glyph: 'lambda' },
   'web-service': { shape: 'container' },
   'private-service': { shape: 'container' },
@@ -30,40 +32,42 @@ const APPEARANCE: Record<string, Appearance> = {
   convex: { shape: 'container' },
   'batch-job': { shape: 'batch' },
   bastion: { shape: 'server' },
-  'agentcore-runtime': { shape: 'agent', glyph: 'spark' },
+  'agentcore-runtime': { shape: 'agent' },
   'agentcore-browser': { shape: 'tool', glyph: 'browser' },
   'agentcore-code-interpreter': { shape: 'tool', glyph: 'code' },
   'aws-cdk-construct': { shape: 'construct' },
   'relational-database': { shape: 'database' },
   'dsql-database': { shape: 'database' },
   'mongo-db-atlas-cluster': { shape: 'database', glyph: 'leaf' },
-  'dynamo-db-table': { shape: 'key-value', glyph: 'table' },
-  redis: { shape: 'cache', glyph: 'bolt' },
-  'upstash-redis': { shape: 'cache', glyph: 'bolt' },
-  'agentcore-memory': { shape: 'cache', glyph: 'memory' },
-  'open-search-domain': { shape: 'search', glyph: 'search' },
+  'dynamo-db-table': { shape: 'key-value' },
+  redis: { shape: 'cache' },
+  'upstash-redis': { shape: 'cache' },
+  'agentcore-memory': { shape: 'memory' },
+  'open-search-domain': { shape: 'search' },
   'sqs-queue': { shape: 'queue' },
   'sns-topic': { shape: 'topic' },
-  'event-bus': { shape: 'topic' },
+  'event-bus': { shape: 'bus' },
   'kinesis-stream': { shape: 'stream' },
-  'kafka-cluster': { shape: 'stream' },
-  'state-machine': { shape: 'workflow', glyph: 'flow' },
+  'kafka-cluster': { shape: 'brokers' },
+  'state-machine': { shape: 'workflow' },
   schedule: { shape: 'schedule' },
   'email-sender': { shape: 'email' },
   bucket: { shape: 'bucket' },
   'efs-filesystem': { shape: 'filesystem' },
   'http-api-gateway': { shape: 'api' },
   'websocket-api-gateway': { shape: 'api', glyph: 'websocket' },
-  'appsync-api': { shape: 'api', glyph: 'graphql' },
+  'appsync-api': { shape: 'graph-api', glyph: 'graphql' },
   'agentcore-gateway': { shape: 'api', glyph: 'mcp' },
   'application-load-balancer': { shape: 'load-balancer' },
   'network-load-balancer': { shape: 'load-balancer' },
   'nat-gateway': { shape: 'nat' },
   cloudfront: { shape: 'cdn' },
-  'hosting-bucket': { shape: 'cdn' },
-  ...Object.fromEntries(SSR_WEB_TYPES.map((type) => [type, { shape: 'cdn' } satisfies Appearance])),
+  'hosting-bucket': { shape: 'hosting' },
+  ...Object.fromEntries(
+    Object.entries(SSR_WEB_GLYPHS).map(([type, glyph]) => [type, { shape: 'site', glyph } satisfies Appearance])
+  ),
   'web-app-firewall': { shape: 'firewall' },
-  'user-auth-pool': { shape: 'user-pool', glyph: 'person' },
+  'user-auth-pool': { shape: 'user-pool' },
   user: { shape: 'user' }
 };
 
@@ -96,18 +100,25 @@ export const SHAPE_HEIGHT_PX: Record<IsoNodeShape, number> = {
   database: 38,
   'key-value': 20,
   cache: 24,
+  // A shape that took over some types of an older one keeps that one's height, so the layout does not move.
+  memory: 24,
   search: 30,
   queue: 20,
   topic: 10,
+  bus: 10,
   stream: 12,
+  brokers: 12,
   workflow: 11,
   schedule: 8,
   email: 9,
   bucket: 30,
+  hosting: 31,
   filesystem: 19,
   api: 38,
+  'graph-api': 38,
   'load-balancer': 10,
   cdn: 31,
+  site: 31,
   nat: 12,
   firewall: 30,
   'user-pool': 15,

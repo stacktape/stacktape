@@ -76,7 +76,10 @@ export type ComposedConfig = {
 };
 
 export type Provenance = {
-  /** Why this resource exists, in the house voice, for the wizard and for a config comment. */
+  /**
+   * Why this resource exists, as a sentence or two the wizard's Review shows as they are: about this app, in words for
+   * its reader, with no property names of the configuration.
+   */
   reason: string;
   evidence: Citation[];
 };
@@ -821,11 +824,11 @@ const composeDependency = (
           ]
         }
       },
-      reason: `Your code connects to ${rdsEngine === 'mariadb' ? 'MariaDB' : dependencyLabel(dependency.kind)}.${
+      reason: `Your app uses a ${rdsEngine === 'mariadb' ? 'MariaDB' : dependencyLabel(dependency.kind)} database.${
         resolved.movedOffPin
-          ? ` AWS RDS no longer supports version ${dependency.engineVersion}, so this uses version ${resolved.version}.`
+          ? ` AWS no longer offers version ${dependency.engineVersion}, so this is version ${resolved.version}.`
           : ''
-      }${dependency.sizeHint?.instance?.startsWith('db.') === true ? ' The size comes from your deployment files.' : ''}`
+      }${dependency.sizeHint?.instance?.startsWith('db.') === true ? ' Its size comes from your deployment files.' : ''}`
     };
   }
 
@@ -848,7 +851,7 @@ const composeDependency = (
             defaultUserPassword: secretReference(projectName, dependency.name)
           }
         },
-        reason: 'Your code connects to Redis. On AWS this runs on Valkey, a Redis-compatible engine.'
+        reason: 'Your app uses Redis. On AWS it runs on Valkey, a compatible version, so your code works unchanged.'
       };
     case 'object-storage':
       return {
@@ -872,9 +875,9 @@ const composeDependency = (
               : {})
           }
         },
-        reason: `Your code reads and writes files in object storage.${
+        reason: `Your app keeps files in cloud storage.${
           browserUploadMethods.length > 0
-            ? ` Browsers upload directly using presigned URLs, so cross-origin ${browserUploadMethods.join(' and ')} requests are allowed.`
+            ? ` Browsers upload to it directly, so it accepts their ${browserUploadMethods.join(' and ')} requests.`
             : ''
         }`
       };
@@ -893,14 +896,14 @@ const composeDependency = (
             ...(streamType === undefined ? {} : { streamType })
           }
         },
-        reason: `${dependency.tableKey === undefined ? 'Your code uses DynamoDB' : 'Your deployment files declare this table and its key'}${dependency.tableKey === undefined && dependency.itemKey !== undefined ? ` and looks up items by ${dependency.itemKey.partitionKey}` : ''}.${
-          streamType === undefined ? '' : ' One of your functions listens to its change stream.'
+        reason: `${dependency.tableKey === undefined ? 'Your app uses DynamoDB' : 'Your deployment files declare this table and its key'}${dependency.tableKey === undefined && dependency.itemKey !== undefined ? ` and looks up items by ${dependency.itemKey.partitionKey}` : ''}.${
+          streamType === undefined ? '' : ' One of your functions runs when its items change.'
         }`
       };
     case 'event-bus':
       return {
         resource: { type: 'event-bus', properties: {} },
-        reason: 'Your code publishes events that one of your functions handles.'
+        reason: 'Your app publishes events that one of your functions handles.'
       };
     case 'websocket-api':
       return {
@@ -932,7 +935,7 @@ const composeDependency = (
               type: 'user-auth-pool',
               properties: userPoolProperties(dependency)
             },
-            reason: `Your code signs users in with Cognito, and your repository defines a user pool. This creates the pool and the app client for ${client}.`
+            reason: `Your app signs users in with Cognito. This creates the user pool your project defines, and the app client for ${client}.`
           }
         : {
             unsupported: `Stacktape didn't create a Cognito user pool for ${variables.join(' and ')}. Nothing in this repository creates that pool, so it likely already exists with users. Set ${variables.join(' and ')} to your pool's values before you deploy. If you want a new empty pool instead, add a user-auth-pool resource and set ${client} to $ResourceParam('<pool name>', 'clientId').`
@@ -942,7 +945,7 @@ const composeDependency = (
       return {
         // The states are written once the functions have their resource names; a placeholder until then.
         resource: { type: 'state-machine', properties: { definition: PLACEHOLDER_DEFINITION } },
-        reason: 'Your code runs a Step Functions workflow.'
+        reason: 'Your app runs a Step Functions workflow.'
       };
     case 'queue': {
       const settings = dependency.queueSettings;
@@ -963,19 +966,19 @@ const composeDependency = (
         },
         reason:
           settings?.fifo === true
-            ? 'Your deployment files declare a FIFO queue. It keeps message order and removes duplicates.'
-            : 'Your code sends or reads messages with Amazon SQS.'
+            ? 'Your deployment files declare a FIFO queue, which keeps messages in order and drops duplicates.'
+            : 'Your app sends or reads messages through an Amazon SQS queue.'
       };
     }
     case 'topic':
       return {
         resource: { type: 'sns-topic', properties: {} },
-        reason: 'Your code publishes messages to an SNS topic.'
+        reason: 'Your app publishes messages to an Amazon SNS topic.'
       };
     case 'search':
       return {
         resource: { type: 'open-search-domain', properties: {} },
-        reason: 'Your code queries a search index.'
+        reason: 'Your app queries a search index.'
       };
     case 'email':
       return {
@@ -1004,7 +1007,7 @@ const composeDependency = (
           type: 'mongo-db-atlas-cluster',
           properties: { clusterTier: 'M10' }
         },
-        reason: 'Your code connects to MongoDB.'
+        reason: 'Your app uses a MongoDB database.'
       };
     default:
       return {
@@ -1247,7 +1250,7 @@ export const composeConfig = ({
         if (resources[sqliteVolumeName] === undefined) {
           resources[sqliteVolumeName] = { type: 'efs-filesystem', properties: { backupEnabled: true } };
           provenance[sqliteVolumeName] = {
-            reason: `Your app stores data in a SQLite file. This disk mounts at ${SQLITE_DIRECTORIES['persistent-volume']} and keeps the file through deploys and restarts.`,
+            reason: `Your app keeps its data in a SQLite file. This disk is at ${SQLITE_DIRECTORIES['persistent-volume']}, so the file survives deploys and restarts.`,
             evidence: dependency.evidence.slice(0, 3)
           };
         }
@@ -1414,7 +1417,7 @@ export const composeConfig = ({
     };
     provenance[bastionResourceName] = {
       reason:
-        'Your database has no public address, so this small server lets your local database tools connect over an encrypted tunnel.',
+        'Your database has no public address. Through this small server, the database tools on your computer can reach it over an encrypted tunnel.',
       evidence: facts.dependencies
         .filter((dependency) => {
           const resourceName = dependencyResourceNames.get(dependency.name);
@@ -1469,7 +1472,7 @@ export const composeConfig = ({
       properties: {}
     };
     provenance[httpApiGatewayName] = {
-      reason: 'Your functions handle HTTP routes, so they share one pay-per-request API gateway.',
+      reason: 'Your functions answer HTTP requests. They share this one address, and you pay per request.',
       evidence: httpTriggeredServices.flatMap((service) => service.evidence).slice(0, 3)
     };
   }
@@ -1896,7 +1899,7 @@ export const composeConfig = ({
     }
     provenance[name] = {
       reason: servesUrl
-        ? `${classification.reason} Its URL is public, so anyone with the address can call it. Set url.authMode to AWS_IAM to require signed requests.`
+        ? `${classification.reason} Its URL is public, so anyone with the address can call it.`
         : classification.reason,
       evidence: classification.evidence
     };
@@ -1943,7 +1946,7 @@ export const composeConfig = ({
         persistentVolumeResources.set(volume.name, filesystemName);
         resources[filesystemName] = { type: 'efs-filesystem', properties: { backupEnabled: true } };
         provenance[filesystemName] = {
-          reason: `Your Compose file defines a ${volume.name} volume, so this disk keeps those files through deploys and restarts. It starts empty, so copy any existing files over if your app needs them.`,
+          reason: `Your Compose file keeps files in the ${volume.name} volume. This disk keeps them on AWS across deploys and restarts. It starts empty.`,
           evidence: service.evidence.slice(0, 2)
         };
       }

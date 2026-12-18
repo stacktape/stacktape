@@ -93,11 +93,13 @@ export const fsPaths = {
   stackInfoDirectory({ workingDir, directoryName }: { workingDir: string; directoryName: string }) {
     return join(workingDir, directoryName || '.stacktape-stack-info');
   },
+  /** Where the AWS SDK and CLI read credentials: `AWS_SHARED_CREDENTIALS_FILE`, else `~/.aws/credentials`. */
   awsCredentialsFilePath() {
-    return join(getHomeDir(), '.aws/credentials');
+    return process.env.AWS_SHARED_CREDENTIALS_FILE || join(getHomeDir(), '.aws/credentials');
   },
+  /** Where the AWS SDK and CLI read profiles: `AWS_CONFIG_FILE`, else `~/.aws/config`. */
   awsConfigFilePath() {
-    return join(getHomeDir(), '.aws/config');
+    return process.env.AWS_CONFIG_FILE || join(getHomeDir(), '.aws/config');
   },
   stackInfoCommandOutFile({ outputFileName, outputFormat }: { outputFileName: string; outputFormat: 'json' | 'yml' }) {
     return join(process.cwd(), outputFileName || `stack-info.${outputFormat}`);

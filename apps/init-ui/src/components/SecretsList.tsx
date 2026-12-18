@@ -1,9 +1,9 @@
 import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiHide, BiShow } from 'react-icons/bi';
 import {
+  draftOf,
   generateSecretValue,
   isShownValue,
   isUnreachable,
@@ -17,6 +17,8 @@ import {
 } from '../secrets-model';
 import { FIELD } from '../steps/deploy/deploy-readiness';
 import { Expand } from './Expand';
+import { Field } from './Field';
+import './secrets-list.css';
 
 /** Rows that already have their value fold under one line from this many. */
 const FOLD_FROM = 4;
@@ -44,6 +46,7 @@ export function SecretsList({
   canLeaveOut,
   filename,
   showMissing,
+  emptyText,
   pendingName,
   onDraft,
   onReplace,
@@ -62,7 +65,7 @@ export function SecretsList({
   /** What this page saved, for the values people read (a setting, a password). */
   savedHere: ReadonlyMap<string, string>;
   failures: Readonly<Record<string, string>>;
-  /** The resource that reads each, when more than one does. */
+  /** The resource that reads each, where the page says it. */
   readers: ReadonlyMap<string, string>;
   environmentFile: string | undefined;
   /** Prints a saved value in a terminal. */
@@ -74,6 +77,8 @@ export function SecretsList({
   filename: string;
   /** Deploy was pressed: the empty rows say they are needed. */
   showMissing: boolean;
+  /** In an empty field, instead of what kind of value it takes. */
+  emptyText?: string;
   /** The secret that is being left out or added back. */
   pendingName: string | undefined;
   onDraft: (name: string, draft: SecretDraft) => void;
@@ -88,7 +93,7 @@ export function SecretsList({
     filled.some(
       (entry) =>
         failures[entry.name] !== undefined ||
-        (showMissing && !inAws.has(entry.name) && (drafts[entry.name]?.value ?? '').trim() === '')
+        (showMissing && !inAws.has(entry.name) && (draftOf(drafts, entry.name)?.value ?? '').trim() === '')
     );
   // Skipping or adding one changes its row in place: it stays where it was, and the focus stays on it.
   const list = useRef<HTMLDivElement>(null);
@@ -120,7 +125,8 @@ export function SecretsList({
   const row = (entry: SecretEntry) => (
     <SecretRow
       canLeaveOut={canLeaveOut}
-      draft={drafts[entry.name]}
+      draft={draftOf(drafts, entry.name)}
+      emptyText={emptyText}
       entry={entry}
       environmentFile={environmentFile}
       failure={failures[entry.name]}
@@ -209,6 +215,7 @@ const focusNextEmpty = (event: KeyboardEvent<HTMLInputElement>) => {
 function SecretRow({
   entry,
   draft,
+  emptyText,
   isInAws,
   isReplacing,
   savedHere,
@@ -227,6 +234,7 @@ function SecretRow({
 }: {
   entry: SecretEntry;
   draft: SecretDraft | undefined;
+  emptyText: string | undefined;
   isInAws: boolean;
   isReplacing: boolean;
   savedHere: string | undefined;
@@ -336,24 +344,23 @@ function SecretRow({
         </div>
       ) : (
         <div className="w-secret-form">
-          <TextField
+          <Field
             aria-label={`Value for ${entry.variable}`}
-            autoComplete="off"
             disabled={isLocked}
             id={FIELD.secret(entry.name)}
             onChange={(event) => onDraft({ value: event.target.value, origin: 'typed' })}
             onKeyDown={focusNextEmpty}
             placeholder={
-              entry.kind === 'outside'
+              emptyText ??
+              (entry.kind === 'outside'
                 ? /ur[li]$/i.test(entry.variable)
                   ? 'Service URL'
                   : 'host.example.com'
                 : entry.kind === 'setting'
                   ? 'Value'
-                  : 'Secret value'
+                  : 'Secret value')
             }
             reserveMessageSpace={false}
-            spellCheck={false}
             trailing={
               isEmpty ? undefined : isShown ? (
                 draft?.origin === 'random' ? (
@@ -370,7 +377,7 @@ function SecretRow({
                 </button>
               )
             }
-            type={isShown || isRevealed ? 'text' : 'password'}
+            isConcealed={!isShown && !isRevealed}
             value={value}
             {...(problem !== undefined
               ? { message: problem, messageTone: 'error' as const }

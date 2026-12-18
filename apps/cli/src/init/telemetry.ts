@@ -15,6 +15,7 @@
 import { ANALYTICS_EVENTS, type ProductAnalyticsEventMap } from '@stacktape/analytics/events';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { captureTelemetryEvent, reportInitPageCrash } from '@utils/telemetry';
+import type { StacktapeAccount } from './deploy/stacktape-account';
 import type { PageCrash } from './server/page-crash';
 import type { WizardProblems, WizardState } from './server/wizard-server';
 
@@ -113,6 +114,39 @@ export const initTelemetryEvent = (
     existing_deployment_tools: (facts.existingDeployments ?? []).map((deployment) => deployment.tool),
     ...(agentSkipped === true ? { agent_skipped: true } : {})
   };
+};
+
+/**
+ * Reports the rest of this process's telemetry as the signed-in person. A wizard learns who that is from a child
+ * process, and can be signed in to while it runs.
+ */
+export const reportTelemetryAs = ({ signedIn, userId, organizationId }: StacktapeAccount): void => {
+  globalStateManager.telemetryReporter =
+    signedIn && userId !== undefined
+      ? { userId, ...(organizationId === undefined ? {} : { organizationId }) }
+      : undefined;
+};
+
+/** What the sign-up box of the wizard reports: which screen it was on, and how someone signed in there. */
+export type InitAccountEvent = {
+  [
+    Name in
+      | typeof ANALYTICS_EVENTS.initAccountBoxShown
+      | typeof ANALYTICS_EVENTS.initAccountSignedUp
+      | typeof ANALYTICS_EVENTS.initAccountSignedIn
+      | typeof ANALYTICS_EVENTS.initDeployStartedWithoutAccount
+  ]: {
+    name: Name;
+    properties: ProductAnalyticsEventMap[Name];
+  };
+}[
+  | typeof ANALYTICS_EVENTS.initAccountBoxShown
+  | typeof ANALYTICS_EVENTS.initAccountSignedUp
+  | typeof ANALYTICS_EVENTS.initAccountSignedIn
+  | typeof ANALYTICS_EVENTS.initDeployStartedWithoutAccount];
+
+export const reportInitAccountEvent = ({ name, properties }: InitAccountEvent): void => {
+  void captureTelemetryEvent(name, properties).catch(() => {});
 };
 
 /** Send the session summary. Fire-and-forget by design. */

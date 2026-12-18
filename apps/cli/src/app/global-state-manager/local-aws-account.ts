@@ -2,6 +2,7 @@ import type { GlobalStateConnectedAwsAccount } from './types';
 import type { AwsCredentialIdentity, Pluggable } from '@aws-sdk/types';
 import { CliError } from '@utils/errors';
 import { createFetchHandler } from 'src/aws/fetch-handler';
+import { awsLoginCommand } from './aws-sign-in';
 
 /**
  * Stack commands deploy into a connected AWS account. When the user has selected local AWS credentials (`--profile`,
@@ -206,7 +207,7 @@ export const localAwsCredentialsUnavailable = ({ profile, cause }: { profile: st
         message: `Could not load AWS credentials from ${localCredentialsLabel(profile)}: ${errorText(cause)}.`,
         hints: [
           profile
-            ? `Check profile "${profile}" in your AWS config, or log in again ("aws sso login --profile ${profile}" for SSO).`
+            ? `Check profile "${profile}" in your AWS config. For an SSO profile, sign in again with "${awsLoginCommand(profile)}".`
             : 'Set AWS_PROFILE or pass --profile, or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.'
         ],
         cause
@@ -252,12 +253,14 @@ const resolveProfileAccountId = async ({
   try {
     return await withTimeout(sources.profileCallerAccount(profile), timeoutMs);
   } catch (cause) {
+    // The sign-in already said what happened and what to run.
+    if (cause instanceof CliError && cause.category === 'CREDENTIALS') throw cause;
     const sso = isSsoProfile(data) || /\bsso\b/i.test(errorText(cause));
     throw unresolved({
       selector,
       cause,
       hint: sso
-        ? `Run "aws sso login --profile ${profile}", or pass --aws-account <name>.`
+        ? `Run "${awsLoginCommand(profile)}", or pass --aws-account <name>.`
         : `Check the credentials of profile "${profile}", ${selector.removal}, or pass --aws-account <name>.`
     });
   }

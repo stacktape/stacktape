@@ -20,6 +20,40 @@ export const rememberEnvironmentApiKey = (apiKey: string | undefined) => {
 export const childCliCredentialEnvironment = (): Record<string, string> =>
   environmentApiKey === undefined ? {} : { STACKTAPE_API_KEY: environmentApiKey };
 
+/**
+ * A run that ignores this machine's Stacktape API key, set by the init wizard for a person who is signed in while the
+ * AWS account they deploy to is not connected to their organization. The run works as without an account, on local AWS
+ * credentials, so signing up never changes a deploy. The IDs only say whom its telemetry belongs to.
+ */
+export type AccountFreeRun = { userId?: string; organizationId?: string };
+
+const ACCOUNT_FREE_RUN_ENV = 'STP_ACCOUNT_FREE_RUN';
+
+/**
+ * The account-free run this process is, if it is one. Left in the environment: a CLI that a hook of this run starts is
+ * part of the same run.
+ */
+export const readAccountFreeRun = (environment: NodeJS.ProcessEnv = process.env): AccountFreeRun | undefined => {
+  const value = environment[ACCOUNT_FREE_RUN_ENV];
+  if (!value) return undefined;
+  try {
+    const { userId, organizationId } = JSON.parse(value) as Record<string, unknown>;
+    return {
+      ...(typeof userId === 'string' && userId !== '' ? { userId } : {}),
+      ...(typeof organizationId === 'string' && organizationId !== '' ? { organizationId } : {})
+    };
+  } catch {
+    // Still account-free: whatever set the variable asked for that.
+    return {};
+  }
+};
+
+/** The credentials of a child CLI process: as this one, or none at all for an account-free run. */
+export const childCliAccountEnvironment = (accountFreeRun: AccountFreeRun | undefined): Record<string, string> =>
+  accountFreeRun === undefined
+    ? childCliCredentialEnvironment()
+    : { [ACCOUNT_FREE_RUN_ENV]: JSON.stringify(accountFreeRun) };
+
 /** Consume credentials before project code runs. No key or descriptor is inherited by CLI children. */
 export const consumeRunnerCredentials = () => {
   const descriptor = process.env.STACKTAPE_API_KEY_FD;

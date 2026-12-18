@@ -62,7 +62,7 @@ type WizardExistingDeployment = {
 type WizardModelOption = { id: string; label: string; description: string };
 
 /** An AWS profile on this machine, as `~/.aws` declares it: its name, how it signs in, and its region. */
-export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
+export type WizardAwsProfile = { name: string; kind: 'sso' | 'login' | 'keys' | 'role' | 'other'; region?: string };
 
 export type WizardAgentOption = {
   id: string;
@@ -71,12 +71,17 @@ export type WizardAgentOption = {
   description: string;
   models: WizardModelOption[];
   recommended?: boolean;
+  /** Recommended because it is the agent used most on this machine, out of several. */
+  mostUsed?: true;
   /** One Stacktape can drive that is not on this machine: shown so people know it exists, never started. */
   installed?: false;
 };
 
-/** What went wrong at the current sign-in step. `code` selects the way out the panel offers. */
+/** What went wrong at the current sign-in step. `code` selects the way out the panel offers, or the field it is about. */
 export type WizardSignInError = { code: string; message: string };
+
+/** Where the sign-in window goes: straight to a provider, or to the Console's sign-in page with every method. */
+export type SignInProvider = 'google' | 'github' | 'console';
 
 /**
  * Where signing in to Stacktape from this page has got to, one step at a time.
@@ -86,7 +91,18 @@ export type WizardSignInError = { code: string; message: string };
  */
 export type WizardSignIn =
   | { step: 'signed-out'; error?: WizardSignInError }
-  /** Waiting for approval in the Console tab. The addresses are here so the tab can be opened again. */
+  /** Waiting for the sign-in window, which comes back to the CLI on its own. */
+  | {
+      step: 'window';
+      provider: SignInProvider;
+      address: string;
+      /** Milliseconds since the epoch. */
+      expiresAt: number;
+    }
+  /**
+   * Waiting for approval of a code on the Console's page: this page is not open on the CLI's own address, or the
+   * Console does not know the window yet. The addresses are here so the page can be opened again.
+   */
   | {
       step: 'waiting';
       userCode: string;
@@ -95,10 +111,53 @@ export type WizardSignIn =
       /** Milliseconds since the epoch. */
       expiresAt: number;
     }
-  | { step: 'needs-organization'; organizations: Array<{ id: string; name: string }>; error?: WizardSignInError };
+  /** Waiting for the code emailed to an address that is not confirmed yet. `codesSent` counts them, from 1. */
+  | { step: 'confirm-code'; email: string; codesSent: number; error?: WizardSignInError }
+  | { step: 'needs-organization'; organizations: Array<{ id: string; name: string }>; error?: WizardSignInError }
+  /** Signed in; the CLI is saving the API key and checking the account. */
+  | { step: 'finishing' };
 
-/** One step of signing in, as sent to the CLI. The route names the step; the rest is its body. */
-export type SignInRequest = { route: 'start' | 'cancel' } | { route: 'organization'; organizationId: string };
+/**
+ * One step of signing in, as sent to the CLI. The route names the step; the rest is its body. A password or a code goes
+ * to the CLI on this machine, which sends it to Stacktape and to nothing else.
+ */
+export type SignInRequest =
+  | { route: 'cancel' | 'resend' }
+  | { route: 'start'; provider: SignInProvider }
+  | { route: 'sign-up' | 'sign-in'; email: string; password: string }
+  | { route: 'code'; code: string }
+  | { route: 'organization'; organizationId: string };
+
+/** The screens that show the sign-up box. */
+export type AccountBoxScreen = 'deploy' | 'deploy_failed';
+
+export type AwsSignInAction = 'start' | 'cancel' | 'browser' | { code: string };
+
+export type AwsSsoRequest =
+  | { action: 'start'; startUrl: string; region: string }
+  | { action: 'cancel' }
+  | { action: 'account'; accountId: string }
+  | { action: 'save'; accountId: string; roleName: string };
+
+/** The AWS identity a written pipeline deploys as, and how far creating it has got. */
+export type PipelineAccess = {
+  kind: 'role' | 'user';
+  /** The role's or the user's name. */
+  name: string;
+  accountId: string;
+  /** What to store as `AWS_DEPLOY_ROLE_ARN`, for a role. */
+  roleArn?: string;
+  /** `manual`: this session cannot create it, so the page names what to create in the IAM console. */
+  status: 'offered' | 'working' | 'done' | 'failed' | 'manual';
+  detail?: string;
+  /** The access key made for the user, by its id. Its secret was shown once and is not kept. */
+  accessKeyId?: string;
+  /** The user has an access key already, made earlier: another one can be made. */
+  keyExists?: true;
+};
+
+/** A new access key, shown once. */
+export type AccessKey = { accessKeyId: string; secretAccessKey: string };
 
 export type WizardState = {
   /** Server-assigned, increasing on every update. See `publish` below for what it is for. */
@@ -129,6 +188,10 @@ export type WizardState = {
     /** What those cost. It follows a moment later, and not at all without an estimate. */
     price?: PriceEstimate;
   };
+  /** What the scan read before any agent ran: how many files, and the first of them by name. Set once it is done. */
+  scan?: { fileCount: number; files: string[] };
+  /** The tokens the agent has used in this analysis. Absent when it did not run, or does not say. */
+  analysisTokens?: number;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   preferences?: DeploymentPreferences;
@@ -175,19 +238,28 @@ export type WizardState = {
   /** Whether Docker answers on this machine, which a release command on an SSR site needs. Absent until checked. */
   docker?: { available: boolean };
   /**
-   * Whether this machine is signed in to Stacktape. Nothing in the wizard needs it: signed out, the deploy runs on this
+   * Whether this machine is signed in to Stacktape. Deploying works either way: signed out, the deploy runs on this
    * machine's AWS credentials alone. Absent while checking. `email` and `organization` are present when the account
-   * check could name them.
+   * check could name them. `deploysThroughConsole` is `false` while the AWS account is not connected to that
+   * organization: the deploy then runs as it does signed out, and the Console does not record it. `connectsOnDeploy`:
+   * the Deploy button connects that AWS account first, unless the page asks it not to.
    */
-  stacktapeAccount?: { signedIn: boolean; detail: string; email?: string; organization?: string };
+  stacktapeAccount?: {
+    signedIn: boolean;
+    detail: string;
+    email?: string;
+    organization?: string;
+    deploysThroughConsole?: boolean;
+    connectsOnDeploy?: boolean;
+  };
   /** The sign-in step to render while signed out. Absent when this CLI cannot sign in from the page. */
   signIn?: WizardSignIn;
   /**
    * The Console after a successful deploy. `linked`: the deploy ran signed in, so the stage is already there. Any other
-   * status belongs to a deploy that ran without an account, and says how far connecting it has got.
+   * status belongs to a deploy that ran without a Console connection, and says how far connecting it has got.
    */
   consoleConnection?:
-    | { status: 'linked' | 'offered' | 'dismissed' | 'signing-in' | 'connecting' | 'connected' }
+    | { status: 'linked' | 'offered' | 'signing-in' | 'connecting' | 'connected' }
     | { status: 'failed'; detail: string };
   /**
    * Connecting the coding agent picked on the Start step to Stacktape, offered once a deploy has succeeded. It changes
@@ -212,6 +284,8 @@ export type WizardState = {
     authSummary: string;
     requiredSecrets: Array<{ name: string; description: string }>;
     existingPath?: string;
+    /** The AWS identity the pipeline deploys as, in the account the page deploys to. Absent until that is known. */
+    access?: PipelineAccess;
   };
   /** The deploy, once one has been asked for. `events` is the CLI's own JSONL stream. */
   deployment?: {
@@ -247,10 +321,17 @@ export type WizardState = {
     }>;
     /** A failed attempt left its progress standing (a retry over an existing stack). It still bills. */
     keptPartialProgress?: boolean;
+    /**
+     * What AWS is doing with a failed attempt it undoes (deleting a first deploy, putting an update back), looked at
+     * after the deploy ended. `failed`: AWS could not undo it. Absent when it is not undone, or nothing could look.
+     */
+    rollback?: 'running' | 'done' | 'failed';
     /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
     repairStep?: 'reading' | 'waiting';
     /** Typed deployed-resource URLs, by resource; never inferred from build or application logs. */
     urls?: Array<{ resourceName: string; url: string }>;
+    /** Connecting the AWS account to the person's organization, the deploy's first step. `failed`: it went on without. */
+    connection?: { status: 'running' | 'connected' | 'failed'; accountId: string; startedAt: string; endedAt?: string };
   };
   /** Exact CloudFormation target observed with the credentials the deploy command will use. */
   deployTarget?:
@@ -305,9 +386,25 @@ export type WizardState = {
     failures?: Record<string, string>;
   };
   /** Signing in to AWS from this page with a profile that uses SSO: still running, or how it failed. */
-  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
-  /** Whether the AWS CLI is on this machine. Present only while no AWS credentials work. */
-  awsCli?: { installed: boolean };
+  awsSignIn?:
+    | { status: 'running'; way?: 'browser'; url?: string; code?: string; needsCode?: boolean; codeProblem?: string }
+    | { status: 'failed'; way?: 'browser'; reason?: 'denied' | 'timeout' | 'permission' | 'other'; detail: string };
+  /**
+   * Setting up a profile that signs in through a company's IAM Identity Center from this page: the form, the sign-in
+   * running with the address and code to approve, then the account and the role to choose.
+   */
+  awsSso?: {
+    step: 'form' | 'signing-in' | 'choosing' | 'saving';
+    startUrl: string;
+    region: string;
+    url?: string;
+    code?: string;
+    accounts?: Array<{ id: string; name?: string }>;
+    accountId?: string;
+    /** The roles in `accountId`; absent while they load. */
+    roles?: string[];
+    problem?: { field?: 'startUrl' | 'region' | 'account' | 'role'; detail: string };
+  };
   /** Saving pasted AWS keys as a profile on this machine. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /**
@@ -437,14 +534,6 @@ export type TemplatePreview =
   | { status: 'failed'; config: string; error: string }
   | { status: 'unavailable'; detail: string };
 
-export type FileView =
-  | { path: string; status: 'shown'; text: string; lineCount: number; truncated: boolean; masked: boolean }
-  | {
-      path: string;
-      status: 'not-shown';
-      reason: 'not-seen' | 'outside' | 'missing' | 'not-a-file' | 'too-large' | 'binary';
-    };
-
 /** The repository's file names, as the CLI lists them for the scan (no dependencies, build output or ignored files). */
 export type RepositoryTree = { files: string[]; truncated: boolean };
 
@@ -468,7 +557,7 @@ const STOPPED_AFTER_MS = 4000;
 const takeTokenFromFragment = (): string | undefined => {
   const match = /(?:^|[#&])token=([^&]+)/.exec(window.location.hash);
   if (match === null) return undefined;
-  window.history.replaceState(null, '', window.location.pathname);
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
   return decodeURIComponent(match[1]!);
 };
 
@@ -493,10 +582,17 @@ export type Session = {
   deploy: (
     stage: string,
     region: string,
-    expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string }
+    expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string },
+    /** Connect the AWS account to the person's organization first, where `connectsOnDeploy` says it would. */
+    connectAwsAccount?: boolean
   ) => Promise<WizardState>;
   /** Write a deployment pipeline for the project's git host. */
   pipeline: (stage: string, region: string) => Promise<WizardState>;
+  /**
+   * Create the AWS identity the pipeline deploys as. An access key made for a user comes back here once, and nowhere
+   * else: the caller shows it and lets it go.
+   */
+  pipelineAccess: (newKey: boolean) => Promise<{ accessKey?: AccessKey }>;
   /** Connect the coding agent picked on the Start step to Stacktape, at user level. */
   connectCodingAgent: () => Promise<WizardState>;
   /** Re-check AWS credentials and the Stacktape sign-in, after the user fixed one in a terminal. */
@@ -505,11 +601,13 @@ export type Session = {
   setRegion: (region: string) => Promise<WizardState>;
   /** Take one step of signing in to Stacktape. What it led to is in the returned state's `signIn`. */
   signIn: (request: SignInRequest) => Promise<WizardState>;
+  /** Says that the sign-up box is on the screen, for the CLI to count. Nothing waits for it. */
+  accountBoxShown: (screen: AccountBoxScreen) => void;
   /**
    * Accept the Console offer after a deploy (sign in when needed, then connect the AWS account), or set it aside.
    * Accepting while signed out starts the sign-in, so the returned state carries its first step.
    */
-  consoleConnection: (action: 'connect' | 'dismiss') => Promise<WizardState>;
+  connectConsole: () => Promise<WizardState>;
   answer: (questionId: string, value: string) => Promise<WizardState>;
   /** Replaces the generated configuration with hand-edited text, or goes back to the generated one with `null`. */
   setConfigText: (edit: ConfigTextEdit) => Promise<WizardState>;
@@ -524,8 +622,13 @@ export type Session = {
   confirmSecrets: (confirmed: boolean) => Promise<WizardState>;
   /** Asks AWS again which of the secrets the configuration reads exist. */
   checkSecrets: () => Promise<WizardState>;
-  /** Signs in to AWS on this machine with the profile the deploy uses, or stops a sign-in still running. */
-  signInToAws: (action: 'start' | 'cancel') => Promise<WizardState>;
+  /**
+   * Signs in to AWS on this machine: again with the profile the deploy uses (`start`), for the first time on AWS's own
+   * sign-in page (`browser`), with the code that page showed (`code`), or stops a sign-in still running.
+   */
+  signInToAws: (action: AwsSignInAction) => Promise<WizardState>;
+  /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
+  awsSso: (request: AwsSsoRequest) => Promise<WizardState>;
   /** Saves pasted AWS access keys as a profile on this machine and checks the identity again. */
   saveAwsKeys: (accessKeyId: string, secretAccessKey: string) => Promise<WizardState>;
   /** Deploys with another AWS profile on this machine. The identity and the target are checked again. */
@@ -534,8 +637,6 @@ export type Session = {
   setAwsConnectedAccount: (name: string) => Promise<WizardState>;
   /** Removes a secret from the configuration (the variables that read it), or puts it back. */
   dismissSecret: (name: string, dismissed: boolean) => Promise<WizardState>;
-  /** The text of a file the analysis read or cited, for the evidence it shows. Read-only. */
-  readFile: (path: string) => Promise<FileView>;
   /** The repository's file names, for the tree the scan draws. Names only. */
   readTree: () => Promise<RepositoryTree>;
   /**
@@ -628,11 +729,11 @@ export const connect = async (): Promise<Session> => {
       publish((await wrote.json()) as WizardState);
       return current;
     },
-    deploy: async (stage, region, expected) => {
+    deploy: async (stage, region, expected, connectAwsAccount = false) => {
       const deploying = await fetch('/api/deploy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken },
-        body: JSON.stringify({ stage, region, expected })
+        body: JSON.stringify({ stage, region, expected, connectAwsAccount })
       });
       if (!deploying.ok) {
         const problem = (await deploying.json().catch(() => ({}))) as { error?: string };
@@ -656,6 +757,13 @@ export const connect = async (): Promise<Session> => {
       }
       publish((await written.json()) as WizardState);
       return current;
+    },
+    pipelineAccess: async (newKey) => {
+      const answered = await post('/api/pipeline-access', { newKey });
+      if (!answered.ok) throw new SessionError("Couldn't set up AWS access. Try again.");
+      const { state: next, accessKey } = (await answered.json()) as { state: WizardState; accessKey?: AccessKey };
+      publish(next);
+      return accessKey === undefined ? {} : { accessKey };
     },
     connectCodingAgent: async () => {
       const connected = await fetch('/api/coding-agent-setup', {
@@ -751,17 +859,17 @@ export const connect = async (): Promise<Session> => {
       publish((await stepped.json()) as WizardState);
       return current;
     },
-    consoleConnection: async (action) => {
-      const changed = await fetch(`/api/console-connection/${action}`, {
+    accountBoxShown: (screen) =>
+      void fetch(`/api/account-box/${screen}`, { method: 'POST', headers: { 'x-csrf-token': csrfToken } }).catch(
+        () => {}
+      ),
+    connectConsole: async () => {
+      const changed = await fetch('/api/console-connection/connect', {
         method: 'POST',
         headers: { 'x-csrf-token': csrfToken }
       });
       if (!changed.ok) {
-        throw new SessionError(
-          action === 'connect'
-            ? `Couldn't connect to the Console. Try again, or run ${cli('connect')}.`
-            : "Couldn't dismiss the Console prompt. Try again."
-        );
+        throw new SessionError(`Couldn't connect to the Console. Try again, or run ${cli('connect')}.`);
       }
       publish((await changed.json()) as WizardState);
       return current;
@@ -795,9 +903,24 @@ export const connect = async (): Promise<Session> => {
       publish((await checked.json()) as WizardState);
       return current;
     },
+    awsSso: async (request) => {
+      const answered = await post('/api/aws-sso', request);
+      if (!answered.ok) {
+        const problem = (await answered.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't sign in to AWS. Try again.");
+      }
+      publish((await answered.json()) as WizardState);
+      return current;
+    },
     signInToAws: async (action) => {
-      const started = await post(`/api/aws-sign-in/${action}`, {});
-      if (!started.ok) throw new SessionError("Couldn't start AWS sign-in.");
+      const started =
+        typeof action === 'object'
+          ? await post('/api/aws-sign-in/code', { code: action.code })
+          : await post(`/api/aws-sign-in/${action}`, {});
+      if (!started.ok) {
+        const problem = (await started.json().catch(() => ({}))) as { error?: string };
+        throw new SessionError(problem.error ?? "Couldn't start AWS sign-in.");
+      }
       publish((await started.json()) as WizardState);
       return current;
     },
@@ -805,9 +928,7 @@ export const connect = async (): Promise<Session> => {
       const saved = await post('/api/aws-keys', { accessKeyId, secretAccessKey });
       if (!saved.ok) {
         const problem = (await saved.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(
-          problem.error ?? "Couldn't save your access keys. Check them, or configure AWS in your terminal."
-        );
+        throw new SessionError(problem.error ?? "Couldn't save your access keys.");
       }
       publish((await saved.json()) as WizardState);
       return current;
@@ -856,13 +977,6 @@ export const connect = async (): Promise<Session> => {
       // `current`, not `next`: the reply may already have been superseded by the stream, and the
       // caller should be told what the page is showing rather than what this request happened to see.
       return current;
-    },
-    readFile: async (path) => {
-      const read = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
-        headers: { 'x-csrf-token': csrfToken }
-      });
-      if (!read.ok) throw new SessionError("Couldn't read the file. Check your terminal and try again.");
-      return (await read.json()) as FileView;
     },
     readTemplate: async () => {
       const read = await fetch('/api/template', { headers: { 'x-csrf-token': csrfToken } });

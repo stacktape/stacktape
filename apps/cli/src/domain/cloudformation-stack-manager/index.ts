@@ -1850,23 +1850,36 @@ class StackManager {
       tuiManager.clearCancelDeployment();
     };
 
+    /**
+     * A failure the CLI sees before CloudFormation does, as the numbered entry of the failure text: the resource of the
+     * configuration on the first line, as in the entries CloudFormation's own failures get.
+     */
     const getEarlyStartupFailureMessage = () => {
-      const failedEcsPoller = Object.values(this.#ecsDeploymentStatusPoller).find((poller) => poller.hasFailedTask);
-      if (failedEcsPoller) {
-        const details = failedEcsPoller.getFailureMessage();
-        return details
-          ? `Service failed to start\n\n${details}`
-          : 'Service failed to start. Check ECS task logs for details.';
+      const nameOf = (cfLogicalName: string) =>
+        calculatedStackOverviewManager.findStpParentNameOfCfResource({ cfLogicalName }) || cfLogicalName;
+      const failedEcs = Object.entries(this.#ecsDeploymentStatusPoller).find(([, poller]) => poller.hasFailedTask);
+      if (failedEcs) {
+        const [logicalId, poller] = failedEcs;
+        const name = nameOf(logicalId);
+        const details = poller.getFailureMessage();
+        return `${name}\n     ${
+          details
+            ? `Service ${name} failed to start\n\n${details}`
+            : `Service ${name} failed to start. Check ECS task logs for details.`
+        }`;
       }
 
-      const failedLambdaPoller = Object.values(this.#lambdaProvisionedConcurrencyPoller).find(
-        (poller) => poller.hasFailure
+      const failedLambda = Object.entries(this.#lambdaProvisionedConcurrencyPoller).find(
+        ([, poller]) => poller.hasFailure
       );
-      if (failedLambdaPoller) {
-        const details = failedLambdaPoller.getFailureMessage();
-        return details
-          ? `Lambda provisioned concurrency failed\n\n${details}`
-          : 'Lambda provisioned concurrency failed. Check CloudWatch logs for details.';
+      if (failedLambda) {
+        const [logicalId, poller] = failedLambda;
+        const details = poller.getFailureMessage();
+        return `${nameOf(logicalId)}\n     ${
+          details
+            ? `Lambda provisioned concurrency failed\n\n${details}`
+            : 'Lambda provisioned concurrency failed. Check CloudWatch logs for details.'
+        }`;
       }
 
       return undefined;
@@ -2282,10 +2295,18 @@ class StackManager {
           const earlyFailureMessage = getEarlyStartupFailureMessage();
           if (earlyFailureMessage) {
             cleanupMonitoring();
+            // CloudFormation keeps waiting for a container that starts and exits, for up to three hours, and holds the
+            // stack for that long. An update that rolls back is cancelled here, so the rollback this failure reports
+            // starts now, as the deletion of a failed first deploy does (`deleteArtifactStoreOfFailedFirstDeploy`).
+            if (cfStackAction === 'update' && this.rollsBackOnFailure) {
+              await awsSdkManager.cloudFormation.cancelUpdate(this.#stackName).catch((error) => {
+                tuiManager.debug(`Could not cancel the failing update: ${error}`);
+              });
+            }
             return reject(
               new ExpectedError(
                 'STACK',
-                `Stack action ${this.stackActionType} failed.\n\n  1.\n     ${earlyFailureMessage}`,
+                `Stack action ${this.stackActionType} failed.\n\n  1. ${earlyFailureMessage}`,
                 cfStackAction === 'create' || cfStackAction === 'update'
                   ? getHintsAfterStackFailureOperation({
                       cfStackAction,
