@@ -10,7 +10,8 @@ import { STACKTAPE_TRPC_API_ENDPOINT } from '../../../config/params';
 import {
   ALARM_DELIVERY_MARKER_PREFIX,
   ALARM_STAGE_SLEEPS_ENV,
-  DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE
+  DURABLE_WORKFLOW_RUN_METRIC_NAMESPACE,
+  PERMISSIONS_BOUNDARY_ENV
 } from '../../../config/constants';
 import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
 import { sesManager } from '@domain-services/ses-manager';
@@ -80,7 +81,8 @@ export const getStacktapeServiceLambdaEnvironment = ({
   globallyUniqueStackHash,
   stage,
   consoleConnected,
-  alarmsQuietWhileAsleep = false
+  alarmsQuietWhileAsleep = false,
+  permissionsBoundaryArn
 }: {
   stackName: string;
   projectName: string;
@@ -90,6 +92,8 @@ export const getStacktapeServiceLambdaEnvironment = ({
   consoleConnected: boolean;
   /** The stack sleeps and has alarms: the Lambda sends no alarm while the stage sleeps. */
   alarmsQuietWhileAsleep?: boolean;
+  /** For an account connected with deploy limits: the boundary of the roles the Lambda creates. */
+  permissionsBoundaryArn?: string;
 }) => {
   return [
     {
@@ -118,6 +122,7 @@ export const getStacktapeServiceLambdaEnvironment = ({
     },
     ...(consoleConnected ? [{ name: 'STACKTAPE_TRPC_API_ENDPOINT', value: STACKTAPE_TRPC_API_ENDPOINT }] : []),
     ...(alarmsQuietWhileAsleep ? [{ name: ALARM_STAGE_SLEEPS_ENV, value: 'true' }] : []),
+    ...(permissionsBoundaryArn ? [{ name: PERMISSIONS_BOUNDARY_ENV, value: permissionsBoundaryArn }] : []),
     {
       name: 'NODE_OPTIONS',
       value: '--enable-source-maps'
@@ -137,6 +142,30 @@ export const getStacktapeServiceLambdaEnvironment = ({
     ...(IS_DEV ? [{ name: 'DEV_MODE', value: String(IS_DEV) }] : [])
   ];
 };
+
+/**
+ * The roles the service Lambda creates (edge functions, uptime prober) must carry the boundary in an account connected
+ * with deploy limits, and roles it made before the account had them get it before their policies change.
+ */
+export const getStacktapeServiceLambdaPermissionsBoundaryStatements = ({
+  permissionsBoundaryArn,
+  stackContext
+}: {
+  permissionsBoundaryArn: string | undefined;
+  stackContext: StackContext;
+}): StpIamRoleStatement[] =>
+  permissionsBoundaryArn
+    ? [
+        {
+          Effect: 'Allow',
+          Resource: [
+            arns.iamRole({ accountId: stackContext.accountId, roleAwsName: `${stackContext.stackName}-*` }),
+            `arn:${getAwsPartition(stackContext.region)}:iam::${stackContext.accountId}:role/${helperLambdaAwsResourceNames.uptimeProberRole()}`
+          ],
+          Action: ['iam:PutRolePermissionsBoundary']
+        }
+      ]
+    : [];
 
 export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
   activeConfig,

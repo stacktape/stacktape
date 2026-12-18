@@ -32,6 +32,7 @@ import {
   ValidateTemplateCommand
 } from '@aws-sdk/client-cloudformation';
 import { CliError } from '@utils/errors';
+import { applyPermissionsBoundary } from './permissions-boundary';
 import { wait } from '@utils/misc';
 import { parseYaml } from '@utils/yaml';
 
@@ -71,17 +72,32 @@ const findOldestUsableTimestamp = (events: StackEvent[]): Date | undefined => {
 export class AwsCloudFormationStacks {
   readonly #createClient: CloudFormationClientFactory;
   readonly #getErrorHandler: ErrorHandlerFactory;
+  readonly #getPermissionsBoundary: () => string | undefined;
 
   constructor({
     createClient,
-    getErrorHandler
+    getErrorHandler,
+    getPermissionsBoundary = () => undefined
   }: {
     createClient: CloudFormationClientFactory;
     getErrorHandler: ErrorHandlerFactory;
+    /**
+     * The boundary every role in the account must carry, for an account connected with deploy limits. Templates sent in
+     * the request body get it here; the stack's own template gets it when it is finalized.
+     */
+    getPermissionsBoundary?: () => string | undefined;
   }) {
     this.#createClient = createClient;
     this.#getErrorHandler = getErrorHandler;
+    this.#getPermissionsBoundary = getPermissionsBoundary;
   }
+
+  #body = (template: CloudFormationTemplate) => {
+    const boundary = this.#getPermissionsBoundary();
+    return JSON.stringify(
+      boundary ? applyPermissionsBoundary(JSON.parse(JSON.stringify(template)), boundary) : template
+    );
+  };
 
   validateTemplate = ({ templateBody, templateUrl }: { templateUrl?: string; templateBody?: string }) => {
     return this.#createClient()
@@ -104,7 +120,7 @@ export class AwsCloudFormationStacks {
   create = (template: CloudFormationTemplate, stackParams: CreateStackInput) => {
     const handleError = this.#getErrorHandler('Failed to initiate stack creation.');
     return this.#createClient()
-      .send(new CreateStackCommand({ ...stackParams, TemplateBody: JSON.stringify(template) }))
+      .send(new CreateStackCommand({ ...stackParams, TemplateBody: this.#body(template) }))
       .catch(handleError);
   };
 
@@ -118,11 +134,11 @@ export class AwsCloudFormationStacks {
 
   /** Shared-resource orchestration handles CloudFormation races itself, so errors intentionally remain unwrapped. */
   createSharedStack = (template: CloudFormationTemplate, stackParams: CreateStackInput) =>
-    this.#createClient().send(new CreateStackCommand({ ...stackParams, TemplateBody: JSON.stringify(template) }));
+    this.#createClient().send(new CreateStackCommand({ ...stackParams, TemplateBody: this.#body(template) }));
 
   /** Shared stacks are small enough to update from TemplateBody and do not use the deployment artifact bucket. */
   updateSharedStack = (template: CloudFormationTemplate, stackParams: UpdateStackInput) =>
-    this.#createClient().send(new UpdateStackCommand({ ...stackParams, TemplateBody: JSON.stringify(template) }));
+    this.#createClient().send(new UpdateStackCommand({ ...stackParams, TemplateBody: this.#body(template) }));
 
   update = (templateUrl: string, stackParams: UpdateStackInput) => {
     const handleError = this.#getErrorHandler('Failed to initiate stack update.');

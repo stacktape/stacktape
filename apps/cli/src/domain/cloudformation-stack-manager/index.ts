@@ -575,6 +575,42 @@ class StackManager {
     return this.stackActionType !== 'dev' && isFailedStackStatus(this.existingStackDetails?.StackStatus);
   }
 
+  /**
+   * The deployed template with the connection's permissions boundary on the roles that lack it, for an account connected
+   * with deploy limits whose stack has such roles (deployed before the account had the limits, through another
+   * connection, or without one). Deployed with rollback off before the deploy itself: once the deployed template has the
+   * boundary, a failed deploy rolls back to it. Rolling back to a template without the boundary would fail, because the
+   * connection may not remove a boundary. Undefined when no such step is needed.
+   */
+  getTemplateBeforeBoundary = (): { template: CloudFormationTemplate; roles: string[] } | undefined => {
+    const boundary = configManager.permissionsBoundaryArn;
+    const deployed = templateManager.oldTemplate;
+    const status = this.existingStackDetails?.StackStatus;
+    if (!boundary || !deployed || !status || isFailedStackStatus(status) || status.endsWith('_IN_PROGRESS')) {
+      return undefined;
+    }
+    const existing = new Set(
+      this.existingStackResources
+        .filter(({ PhysicalResourceId }) => PhysicalResourceId)
+        .map(({ LogicalResourceId }) => LogicalResourceId)
+    );
+    const roles = Object.entries(deployed.Resources ?? {})
+      .filter(
+        ([logicalId, resource]) =>
+          resource?.Type === 'AWS::IAM::Role' &&
+          existing.has(logicalId) &&
+          (resource.Properties as { PermissionsBoundary?: unknown } | undefined)?.PermissionsBoundary !== boundary
+      )
+      .map(([logicalId]) => logicalId);
+    if (!roles.length) return undefined;
+    const template = JSON.parse(JSON.stringify(deployed)) as CloudFormationTemplate;
+    for (const logicalId of roles) {
+      const resource = template.Resources[logicalId]!;
+      resource.Properties = { ...(resource.Properties as object), PermissionsBoundary: boundary };
+    }
+    return { template, roles };
+  };
+
   /** Existing resources this deploy's update replaces, recorded by {@link planUpdate}. */
   #replacedResources: string[] = [];
 
@@ -1048,8 +1084,15 @@ class StackManager {
    * `allowExpressMode` lets an update that only adds EventBridge rules use CloudFormation's express mode; see
    * `chooseUpdateDeploymentMode`.
    */
-  deployStack = async (templateUrl: string, { finishWhenCleanupStarts = false, allowExpressMode = false } = {}) => {
-    const stackParams = this.getStackParams();
+  deployStack = async (
+    templateUrl: string,
+    {
+      finishWhenCleanupStarts = false,
+      allowExpressMode = false,
+      disableRollback = false
+    }: { finishWhenCleanupStarts?: boolean; allowExpressMode?: boolean; disableRollback?: boolean } = {}
+  ) => {
+    const stackParams = { ...this.getStackParams(), ...(disableRollback && { DisableRollback: true }) };
     // Continuing a failed stack keeps its own rollback rules, so it keeps the standard mode.
     const deploymentMode =
       allowExpressMode && !this.continuesFailedStack

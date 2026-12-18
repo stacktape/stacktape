@@ -166,6 +166,7 @@ export const getConfigManagerContext = (stackContext: StackContext): ConfigManag
     resolver: getConfigResolverContext(stackContext),
     stack: stackContext,
     consoleConnected: !globalStateManager.isAccountFree,
+    permissionsBoundaryArn: globalStateManager.permissionsBoundaryArn,
     preview: readPreviewContext({
       command: globalStateManager.command,
       flag: globalStateManager.args.preview,
@@ -252,7 +253,8 @@ const loadLocalAwsCredentials = async ({
     region: globalStateManager.region,
     getErrorHandlerFn: getErrorHandler,
     plugins: [loggingPlugin, retryPlugin, redirectPlugin],
-    printer: tuiManager
+    printer: tuiManager,
+    getPermissionsBoundary: () => globalStateManager.permissionsBoundaryArn
   });
   endSdkInit();
 };
@@ -801,7 +803,8 @@ export const initializeStackServicesForDevPhase1 = async () => {
       region: globalStateManager.region,
       getErrorHandlerFn: getErrorHandler,
       plugins: [loggingPlugin, retryPlugin, redirectPlugin],
-      printer: tuiManager
+      printer: tuiManager,
+      getPermissionsBoundary: () => globalStateManager.permissionsBoundaryArn
     });
   }
 
@@ -1038,7 +1041,8 @@ export const loadUserCredentials = async () => {
     region: globalStateManager.region,
     getErrorHandlerFn: getErrorHandler,
     plugins: [loggingPlugin, retryPlugin, redirectPlugin],
-    printer: tuiManager
+    printer: tuiManager,
+    getPermissionsBoundary: () => globalStateManager.permissionsBoundaryArn
   });
   loadUserDataActivity.succeed({
     message: `Signed in as ${globalStateManager.userData.name} (${globalStateManager.organizationData.name})`

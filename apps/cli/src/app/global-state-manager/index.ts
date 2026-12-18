@@ -384,6 +384,21 @@ export class GlobalStateManager {
     return Boolean(this.#chosenAwsAccount);
   }
 
+  /**
+   * The policy every IAM role created in the target AWS account must carry as its permissions boundary: set for an
+   * account connected with deploy limits, whatever credentials the command uses. Undefined before an account is chosen.
+   */
+  get permissionsBoundaryArn(): string | undefined {
+    if (this.localTargetAwsAccount || this.localCredentialsProvider || !this.connectedAwsAccounts?.length)
+      return undefined;
+    try {
+      return this.targetAwsAccount.deployLimitsPolicyArn ?? undefined;
+    } catch {
+      // No account chosen yet: the command reports that itself when it needs one.
+      return undefined;
+    }
+  }
+
   get targetAwsAccount(): GlobalStateConnectedAwsAccount {
     if (this.localTargetAwsAccount) {
       return this.localTargetAwsAccount;
@@ -765,7 +780,11 @@ export class GlobalStateManager {
     // loading method API
     const loadCredentialsUsingApi = async (): Promise<LoadedAwsCredentials> => {
       const { credentials } = await timeAsync('credentials:console', () =>
-        stacktapeTrpcApiManager.apiClient.awsAccountCredentials({ awsAccountName: this.targetAwsAccount.name })
+        stacktapeTrpcApiManager.apiClient.awsAccountCredentials({
+          awsAccountName: this.targetAwsAccount.name,
+          // This CLI puts the connection's limits policy on the roles it creates (see `permissionsBoundaryArn`).
+          supportsDeployLimits: true
+        })
       );
       return { ...credentials, expiration: new Date(credentials.expiration), source: 'api' } as LoadedAwsCredentials;
     };

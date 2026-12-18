@@ -8,6 +8,7 @@ import { deployedStackOverviewManager } from '@domain-services/deployed-stack-ov
 import { consoleLinks } from '@stacktape/naming/console-links';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudformationChildResources } from '@utils/stack-info-map';
+import { explainDeployLimitsDenial } from 'src/aws/permissions-boundary';
 
 export const cfFailedEventHandlers: {
   eventMatchFunction: (event: StackEvent) => boolean;
@@ -19,6 +20,14 @@ export const cfFailedEventHandlers: {
     }
   ) => Promise<{ errorMessage: string; hints?: string[] }>;
 }[] = [
+  // An action the connection's deploy limits refuse, such as creating an `AWS::IAM::User`.
+  {
+    eventMatchFunction: (event) => !!explainDeployLimitsDenial(event.ResourceStatusReason),
+    handlerFunction: async (event) => ({
+      errorMessage: `Resource ${tuiManager.colorize('red', event.LogicalResourceId)} of type ${event.ResourceType} failed: ${event.ResourceStatusReason}`,
+      hints: [explainDeployLimitsDenial(event.ResourceStatusReason)!]
+    })
+  },
   {
     eventMatchFunction: (event) => {
       return event.ResourceStatusReason.includes(

@@ -20,6 +20,7 @@ import { helperLambdaAwsResourceNames } from '@stacktape/naming/helper-lambda-re
 import { shortHash } from '@stacktape/naming/short-hash';
 import { tagNames } from '@stacktape/naming/tag-names';
 import { getAssumeRolePolicyDocumentForFunctionRole } from 'src/aws/iam';
+import { PERMISSIONS_BOUNDARY_ENV } from 'src/config/constants';
 import { wait } from '@utils/misc';
 
 const PROBER_RUNTIME = 'nodejs22.x';
@@ -305,6 +306,8 @@ const ensureProberRole = async () => {
     try {
       const newRole = await iamApi.createRole({
         RoleName: roleName,
+        // In an AWS account connected with deploy limits, every role created there must carry this boundary.
+        PermissionsBoundary: process.env[PERMISSIONS_BOUNDARY_ENV] || undefined,
         AssumeRolePolicyDocument: JSON.stringify(getAssumeRolePolicyDocumentForFunctionRole()),
         Description: 'Role used by the Stacktape uptime prober functions in every region of this account.'
       });
@@ -315,6 +318,14 @@ const ensureProberRole = async () => {
         throw creationError;
       }
       roleArn = (await iamApi.getRole({ RoleName: roleName })).Role!.Arn!;
+    }
+  }
+  // A role made before the account had deploy limits gets the boundary first, or IAM refuses the policy.
+  const boundary = process.env[PERMISSIONS_BOUNDARY_ENV];
+  if (boundary && !created) {
+    const { Role } = await iamApi.getRole({ RoleName: roleName });
+    if (Role?.PermissionsBoundary?.PermissionsBoundaryArn !== boundary) {
+      await iamApi.putRolePermissionsBoundary({ RoleName: roleName, PermissionsBoundary: boundary });
     }
   }
   await iamApi.putRolePolicy({

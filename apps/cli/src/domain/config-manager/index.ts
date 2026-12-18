@@ -121,6 +121,7 @@ import {
   getStacktapeServiceLambdaEcsRedeployInducedStatements,
   getStacktapeServiceLambdaEnvironment,
   getStacktapeServiceLambdaIssueDetectionStatements,
+  getStacktapeServiceLambdaPermissionsBoundaryStatements,
   getStacktapeServiceLambdaTracingStatements,
   getStacktapeServiceLambdaUptimeMonitoringStatements
 } from './utils/lambdas';
@@ -206,6 +207,7 @@ export class ConfigManager {
   /** What the Console knows of the stage, for the guardrails that stop production stages only. */
   #consoleStageTypes: Pick<ConfigManagerInitContext, 'consoleStageType' | 'deployedStageType'> = {};
   #consoleConnected = true;
+  #permissionsBoundaryArn: string | undefined;
   /** Names chosen in `customDomains` under stacktape-app.com, lifted out of the configuration's lists. */
   #chosenStacktapeAppDomains: ChosenStacktapeAppDomains = new Map();
   #previewDefaults: PreviewDefaults | undefined;
@@ -299,6 +301,7 @@ export class ConfigManager {
       deployedStageType: context.deployedStageType
     };
     candidate.#consoleConnected = context.consoleConnected ?? true;
+    candidate.#permissionsBoundaryArn = context.permissionsBoundaryArn;
     // Reuse what discovery loaded rather than loading the configuration again, so a TypeScript config and its
     // transform side channel are produced by exactly one execution of the user's module.
     const discoveredConfig = this.#getDiscoveredConfigFor(context.resolver);
@@ -399,6 +402,10 @@ export class ConfigManager {
    */
   get consoleConnected() {
     return this.#consoleConnected;
+  }
+
+  get permissionsBoundaryArn() {
+    return this.#permissionsBoundaryArn;
   }
 
   /** What a preview deploy added to the configuration; `undefined` when the command is not a preview deploy. */
@@ -2896,7 +2903,8 @@ export class ConfigManager {
       stackName: this.stackContext.stackName,
       stage: this.stackContext.stage,
       consoleConnected: this.#consoleConnected,
-      alarmsQuietWhileAsleep: this.alarmsQuietWhileAsleep
+      alarmsQuietWhileAsleep: this.alarmsQuietWhileAsleep,
+      permissionsBoundaryArn: this.#permissionsBoundaryArn
     });
   }
 
@@ -2925,6 +2933,10 @@ export class ConfigManager {
         accountId: this.stackContext.accountId,
         deploymentBucketName: awsResourceNames.deploymentBucket(this.globallyUniqueStackHash),
         region: this.stackContext.region
+      }),
+      ...getStacktapeServiceLambdaPermissionsBoundaryStatements({
+        permissionsBoundaryArn: this.#permissionsBoundaryArn,
+        stackContext: this.stackContext
       }),
       ...getStacktapeServiceLambdaTracingStatements({
         // Dev stacks skip both the instrumentation and the Transaction Search custom resource, so
