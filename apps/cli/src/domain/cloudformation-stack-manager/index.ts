@@ -1612,7 +1612,7 @@ class StackManager {
     };
     const templateDiff = cfStackAction === 'update' ? templateManager.getOldTemplateDiff() : undefined;
     const changeLists = formatChangeSummary({ cfStackAction, templateDiff }).lists;
-    const { totalSeconds } = getStackDeploymentEstimate({
+    const { totalSeconds, resourceEstimatesSeconds } = getStackDeploymentEstimate({
       cfStackAction,
       template: cfStackAction === 'create' ? createdTemplate : templateManager.template,
       oldTemplate: templateManager.oldTemplate,
@@ -1627,7 +1627,10 @@ class StackManager {
       cfStackAction,
       this.#plannedStackResources({ cfStackAction, createdTemplate, changeLists }).map((resource) => ({
         ...resource,
-        ...(ownerOf(resource.logicalId) && { owner: ownerOf(resource.logicalId) })
+        ...(ownerOf(resource.logicalId) && { owner: ownerOf(resource.logicalId) }),
+        ...(resourceEstimatesSeconds[resource.logicalId] && {
+          expectedSeconds: resourceEstimatesSeconds[resource.logicalId]
+        })
       }))
     );
     const recordResource = (event: StackEvent, status: 'in-progress' | 'complete' | 'failed' | 'skipped') => {
