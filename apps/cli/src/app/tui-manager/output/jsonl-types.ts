@@ -16,6 +16,9 @@
  * - `resource`: one of those AWS resources changes.
  * - `log`, `result`: messages and the command's single final outcome.
  *
+ * `plan`, `phase`, `stack` and `resource` records appear only on stdout. The stack operation log that Stacktape keeps
+ * for the Console holds the other types, because the Console's deployment log shows records it does not know as text.
+ *
  * Copy these types into any consumer that needs to parse the output.
  */
 

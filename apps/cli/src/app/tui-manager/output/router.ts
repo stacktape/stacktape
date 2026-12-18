@@ -29,7 +29,10 @@ const createJsonlSink = ({ stdout }: { stdout: boolean }): OutputSink => {
         record.type === 'stack' ||
         record.type === 'resource'
       ) {
-        serialized = jsonlEmitter.emitStructured({ ...record, stdout });
+        // Only on the --agent stdout. The collected stack operation log is the Console's deployment log, which shows
+        // every record it does not know as raw text; these types stay out of it until the Console reads them.
+        if (stdout) jsonlEmitter.emitStructured({ ...record, stdout });
+        return;
       }
 
       if (serialized) {

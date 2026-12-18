@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import {
   operationProgress,
   operationSession,
@@ -7,6 +7,7 @@ import {
 } from '@application-services/operation-manager';
 import { normalizeCliError } from '@application-services/application-manager';
 import { tuiManager } from '@application-services/tui-manager';
+import { logCollectorStream } from '@utils/log-collector';
 import type { JsonlEvent, JsonlEventEvent, JsonlPlanEvent } from './jsonl-types';
 
 /**
@@ -290,6 +291,22 @@ describe('a deploy on the --agent wire', () => {
         expect.objectContaining({ phase, status: 'success' })
       )
     );
+  });
+
+  test('keeps the new record types out of the stack operation log the Console reads', async () => {
+    const collected: string[] = [];
+    const collect = spyOn(logCollectorStream, 'write').mockImplementation((line: string) => {
+      collected.push(line);
+      return true;
+    });
+    try {
+      await playDeploy();
+    } finally {
+      collect.mockRestore();
+    }
+    const types = new Set(collected.map((line) => (JSON.parse(line) as JsonlEvent).type));
+    expect([...types].toSorted()).toEqual(['event', 'output', 'result']);
+    expect(new Set(records().map((record) => record.type))).toContain('plan');
   });
 
   test('a failing build marks only itself and what contains it as failed', async () => {
