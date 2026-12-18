@@ -4432,7 +4432,8 @@ export const lanes: readonly Lane[] = [
       'apps/init-ui/e2e/first-time.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
       'apps/init-ui/e2e/deploy-live.spec.ts',
-      'apps/init-ui/e2e/deploy-panel.spec.ts'
+      'apps/init-ui/e2e/deploy-panel.spec.ts',
+      'apps/init-ui/e2e/deploy-recording.spec.ts'
     ],
     requires: ['chromium'],
     release: 'every-candidate',
@@ -5061,6 +5062,7 @@ export const slices: readonly Slice[] = [
       'apps/init-ui/src/steps/run/target.spec.ts',
       'apps/init-ui/e2e/deploy-live.spec.ts',
       'apps/init-ui/e2e/deploy-panel.spec.ts',
+      'apps/init-ui/e2e/deploy-recording.spec.ts',
       'apps/init-ui/e2e/first-time.spec.ts',
       'apps/init-ui/e2e/frame.spec.ts',
       'apps/init-ui/e2e/sign-in-window.spec.ts',
