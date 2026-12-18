@@ -18,10 +18,16 @@ import { fsPaths } from 'src/config/runtime-paths';
 const FUNCTIONS = ['orders', 'payments'] as const;
 const FAILING = 'payments';
 
+// Module mocks last for the whole process, which other spec files can share: outside this test they are the real
+// functions.
+let active = false;
+
 // The shared build: each function's bundle as the bundler leaves it, with nothing shared.
 mock.module('@stacktape/packaging/split-bundler/bundler', () => ({
   ...realBundler,
-  buildSplitBundle: async ({ entrypoints }: { entrypoints: { name: string; distFolderPath: string }[] }) => {
+  buildSplitBundle: async (options: Parameters<typeof realBundler.buildSplitBundle>[0]) => {
+    if (!active) return realBundler.buildSplitBundle(options);
+    const { entrypoints } = options;
     for (const { distFolderPath } of entrypoints) {
       await mkdir(distFolderPath, { recursive: true });
       await writeFile(join(distFolderPath, 'index.mjs'), 'export const handler = async () => ({ ok: true });\n');
@@ -42,7 +48,9 @@ mock.module('@stacktape/packaging/split-bundler/bundler', () => ({
 // One function's archive fails.
 mock.module('./timed-archive', () => ({
   ...realArchive,
-  archiveItem: async ({ absoluteSourcePath }: { absoluteSourcePath: string }) => {
+  archiveItem: async (input: Parameters<typeof realArchive.archiveItem>[0]) => {
+    if (!active) return realArchive.archiveItem(input);
+    const { absoluteSourcePath } = input;
     if (absoluteSourcePath.includes(FAILING)) throw new Error(`ENOSPC: no space left on device, write`);
     await writeFile(`${absoluteSourcePath}.zip`, 'zip');
     return `${absoluteSourcePath}.zip`;
@@ -59,6 +67,7 @@ const configure = (values: Record<string, unknown>) => {
 };
 
 beforeEach(async () => {
+  active = true;
   operationProgress.setSilentMode(false);
   operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
   buildFolder = await mkdtemp(join(tmpdir(), 'stp-split-failure-'));
@@ -66,6 +75,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  active = false;
   mock.restore();
   for (const key of overridden.splice(0)) delete (configManager as unknown as Record<string, unknown>)[key];
   await rm(buildFolder, { recursive: true, force: true });
