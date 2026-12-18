@@ -12,26 +12,57 @@
  *
  *   bun --preload scripts/network-guard-preload.ts scripts/init-wizard-fixture/server.ts '<scenario JSON>'
  *
- * The first stdout line is `{"url": "...", "consoleOrigin": "..."}`. Held steps wait for a line on stdin: `scan` finishes a held scan,
- * `deploy` lets a held deploy finish. Closing stdin stops the server.
+ * The first stdout line is `{"url": "...", "consoleOrigin": "...", "clock": {"origin": ..., "speed": ...}}`, with
+ * `"origin"` (the wizard's own) too when `url` is the address of `startAt`. Held steps wait for a line on stdin: `scan`
+ * finishes a held scan, `deploy` lets a held deploy finish. Closing stdin stops the server.
  */
 
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { ConnectedAwsAccount } from '../../src/init/deploy/stacktape-account';
 import type { WizardServer } from '../../src/init/server/wizard-server';
 import { createInterface } from 'node:readline';
 import type { CompositionResult } from '@stacktape/config-inference/compose';
 import type { ProjectFacts } from '@stacktape/config-inference/facts';
+import { clockShimSource, installVirtualClock, type VirtualClock } from './clock-shim';
 import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
+import { addressesIn, replayRecording } from './recording-replay';
 import { createTestSignIn } from './test-sign-in';
 
 export type WizardFixtureScenario = {
-  /** A recorded scan in `projects/`, e.g. `saas-starter`. */
-  project: string;
+  /** A recorded scan in `projects/`, e.g. `saas-starter`. Needed unless `factsFile` is given. */
+  project?: string;
+  /**
+   * Absolute paths of a recorded scan and the files it read, in place of `projects/<project>.json` and
+   * `projects/<project>.files.json`: a project that is not in this repository. The configuration is composed from these
+   * facts, so a `deployRecording` of that project names the same resources.
+   */
+  factsFile?: string;
+  filesFile?: string;
+  /**
+   * Absolute path of a recorded deploy: the stdout of `stacktape deploy --agent`, one JSON record per line. Every deploy
+   * of the session replays it at its recorded pace (see `speed`), and its `result` record is the outcome, as the wizard
+   * reads it from the real child. Lines that are not JSON reach the page as raw output. Public addresses come from the
+   * result's stack info, else they are made up as for any fixture deploy. A recording of an update needs
+   * `target: 'updateable'`, so the wizard deploys to an existing stack.
+   */
+  deployRecording?: string;
+  /**
+   * How many times faster than real time the session runs: `Date` in this process and on the page (the fixture serves
+   * the page with `clock-shim.ts` loaded first) runs this much faster, and a `deployRecording` plays this much faster,
+   * so every time the page shows is the recording's. Waits of this fixture and AWS polling stay real. Defaults to 1.
+   */
+  speed?: number;
+  /**
+   * `deploying`: opening `url` shows the deploy already running from its first record. The fixture reads the project
+   * (instantly), writes the configuration, saves every secret it reads with a placeholder value and checks the target,
+   * signed out of Stacktape unless `account` says otherwise; the deploy starts when a browser opens `url`, which then
+   * leads it to the wizard, signed in to its session.
+   */
+  startAt?: 'deploying';
   /** Coding agents this machine offers besides "Files only". */
   agents?: Array<'claude-code' | 'codex'>;
   /** The agent this computer used most lately, as if its session files said so. */
@@ -72,10 +103,12 @@ export type WizardFixtureScenario = {
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
   /**
-   * What AWS does with a deploy that failed: without it the attempt is undone at once. `timed` takes eight seconds,
+   * What AWS does with a deploy that failed: without it the attempt is undone at once. `timed` takes `rollbackSeconds`,
    * `held` waits until `rollback` arrives on stdin, and `fails` takes three seconds and then cannot undo it.
    */
   rollback?: 'timed' | 'held' | 'fails';
+  /** How long a `timed` rollback takes, in the session's (virtual, see `speed`) seconds. Defaults to 8. */
+  rollbackSeconds?: number;
   /**
    * `held` stops before the slowest AWS resource (a database, usually) is created, until `deploy` arrives on stdin,
    * then succeeds.
@@ -173,6 +206,35 @@ export type WizardFixtureScenario = {
   cliCommand?: string;
 };
 
+/** The address on the stand-in API that starts the deploy of `startAt` and leads the browser to it. */
+const OPEN_WIZARD_PATH = '/open-wizard';
+
+const scenarioArgument = JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario;
+/** The session's clock, put in place before any session code runs, so every time it takes is on it. */
+const clock: VirtualClock = { origin: Date.now(), speed: scenarioArgument.speed ?? 1 };
+if (!(clock.speed > 0)) throw new Error('The scenario speed must be a positive number.');
+if (clock.speed !== 1) installVirtualClock(clock);
+
+/**
+ * The page's bundle with the virtual clock loaded before anything else, for a session that runs faster than real time:
+ * the files are linked, only `index.html` is new. The page's strict CSP allows only its own scripts, so the clock is a
+ * file beside them.
+ */
+const bundleOnClock = async (bundle: string): Promise<string> => {
+  const directory = await mkdtemp(join(tmpdir(), 'stacktape-wizard-bundle-'));
+  for (const name of await readdir(bundle)) {
+    if (name !== 'index.html') await symlink(join(bundle, name), join(directory, name));
+  }
+  await writeFile(join(directory, 'clock-shim.js'), clockShimSource(clock, { timers: true }));
+  const page = await readFile(join(bundle, 'index.html'), 'utf8');
+  if (!page.includes('<head>')) throw new Error('The wizard bundle has no <head> to load the clock in.');
+  await writeFile(
+    join(directory, 'index.html'),
+    page.replace('<head>', '<head><script src="/clock-shim.js"></script>')
+  );
+  return directory;
+};
+
 const connectedAccountsOf = ({ connectedAccounts = [] }: WizardFixtureScenario): ConnectedAwsAccount[] =>
   connectedAccounts.map((name, index) => ({
     name,
@@ -199,12 +261,99 @@ const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
   };
 };
 
+/**
+ * Takes a session to the Deploy button through its own HTTP API, as the page would: reads the project, writes the
+ * configuration, saves each secret it reads with a placeholder value and checks the target. Spends the session's
+ * one-time token, so the browser gets the session's cookie from the returned answer of `OPEN_WIZARD_PATH` instead: the
+ * first request there starts the deploy, every request is led to the wizard, which opens on the deploy's progress.
+ */
+const prepareDeploy = async (wizard: WizardServer) => {
+  const address = new URL(wizard.url);
+  const { origin } = address;
+  const token = /token=([^&]+)/.exec(address.hash)?.[1] ?? '';
+  const handshake = await fetch(`${origin}/api/handshake?token=${token}`, { method: 'POST', headers: { origin } });
+  if (!handshake.ok) throw new Error(`startAt: the handshake answered ${handshake.status}.`);
+  const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
+  const { csrfToken } = (await handshake.json()) as { csrfToken: string };
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${origin}${path}`, {
+      method: 'POST',
+      headers: { origin, cookie, 'content-type': 'application/json', 'x-csrf-token': csrfToken },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error(`startAt: ${path} answered ${response.status}: ${await response.text()}`);
+  };
+  type State = ReturnType<WizardServer['current']>;
+  const reach = async (what: string, isThere: (state: State) => boolean) => {
+    const giveUpAt = performance.now() + 20_000;
+    while (!isThere(wizard.current())) {
+      if (performance.now() > giveUpAt) throw new Error(`startAt: the session never got to ${what}.`);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+
+  // The agent the Start step offers first.
+  const agent =
+    wizard.current().agents?.find((option) => option.recommended === true && option.installed !== false) ??
+    wizard.current().agents?.find((option) => option.id === 'none');
+  await post('/api/start', { agentId: agent?.id ?? 'none', modelId: agent?.models[0]?.id ?? 'default' });
+  await reach('Review', (state) => state.phase === 'reviewing' && state.composition !== undefined);
+  await post('/api/write', { format: 'yaml' });
+  await reach('a written configuration', (state) => state.configFile !== undefined);
+  // Database passwords (`$Secret('name.password')`) are made by the deploy; the others are asked for on the page.
+  // The state's composition is the page's to read; only its text matters here.
+  const composition = wizard.current().composition as { configText?: { yaml?: string } } | undefined;
+  const yaml = composition?.configText?.yaml ?? '';
+  const secretNames = new Set([...yaml.matchAll(/\$Secret\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1]!));
+  for (const name of secretNames) {
+    if (!name.endsWith('.password')) await post('/api/secret', { name, value: 'replayed-placeholder', replace: true });
+  }
+  const stage = 'dev';
+  const region = wizard.current().configFile?.region ?? wizard.current().region ?? 'eu-west-1';
+  await post('/api/deploy', { stage, region, expected: { kind: 'check' } });
+  const target = wizard.current().deployTarget;
+  if (target?.status !== 'absent' && target?.status !== 'updateable') {
+    throw new Error(
+      `startAt: the target check found ${JSON.stringify(target)}; set \`target\` to absent or updateable.`
+    );
+  }
+  const expected =
+    target.status === 'updateable' ? { kind: 'update', stackId: target.stackId } : ({ kind: 'create' } as const);
+
+  let deployStarted = false;
+  return async (response: import('node:http').ServerResponse) => {
+    if (!deployStarted) {
+      deployStarted = true;
+      await post('/api/deploy', { stage, region, expected });
+    }
+    if (wizard.current().deployment === undefined) {
+      response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('The session did not start the deploy. See the fixture output.');
+      return;
+    }
+    response.writeHead(302, {
+      // Cookies are kept by host, not port: this one reaches the wizard's own port.
+      'set-cookie': `${cookie}; Path=/; HttpOnly; SameSite=Strict`,
+      location: `${origin}/#run`,
+      'cache-control': 'no-store'
+    });
+    response.end();
+  };
+};
+
 // Wrapped rather than top-level awaits: the CLI's TypeScript settings do not allow them in scripts.
 const main = async (
   scenario: WizardFixtureScenario
 ): Promise<{ server: WizardServer; close: () => Promise<void>; consoleOrigin: string }> => {
   const fixtureDirectory = import.meta.dir;
-  const bundle = process.env.STACKTAPE_WIZARD_BUNDLE ?? join(fixtureDirectory, '..', '..', '..', 'init-ui', 'dist');
+  const builtBundle =
+    process.env.STACKTAPE_WIZARD_BUNDLE ?? join(fixtureDirectory, '..', '..', '..', 'init-ui', 'dist');
+  const bundle = clock.speed === 1 ? builtBundle : await bundleOnClock(builtBundle);
+  if (scenario.startAt === 'deploying') {
+    // Nothing to watch before the deploy: the scan is instant, and the deploy runs without a Stacktape account.
+    scenario.scan = 'instant';
+    scenario.account ??= 'signed-out';
+  }
 
   const stdinLines = createInterface({ input: process.stdin });
   const waiting = new Map<string, Array<() => void>>();
@@ -251,6 +400,10 @@ const main = async (
       for await (const chunk of request) chunks.push(chunk as Buffer);
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       const path = url.pathname;
+      if (path === OPEN_WIZARD_PATH && openWizard !== undefined) {
+        await openWizard(response);
+        return;
+      }
       const json = (status: number, body: unknown) => {
         response.writeHead(status, { 'content-type': 'application/json' });
         response.end(JSON.stringify(body));
@@ -410,6 +563,8 @@ const main = async (
     return { url: `http://127.0.0.1:${address.port}`, close: () => server.close() };
   };
 
+  /** Answers the address of `startAt`, once the session is ready for it. */
+  let openWizard: ((response: import('node:http').ServerResponse) => Promise<void>) | undefined;
   const stacktapeApi = await startStacktapeApi();
   // Read once at module load by the API client, so it is set before anything below imports it.
   process.env.STP_CUSTOM_TRPC_API_ENDPOINT = stacktapeApi.url;
@@ -432,14 +587,17 @@ const main = async (
   const versionJson = (await import('@generated/db-engine-versions/versions.json', { with: { type: 'json' } })).default;
 
   // Parsed like a submitted scan, so a recording made before a field was added gets that field's default.
+  if (scenario.project === undefined && scenario.factsFile === undefined) {
+    throw new Error('The scenario names neither a project nor a factsFile.');
+  }
   const recordedFacts = JSON.parse(
-    readFileSync(join(fixtureDirectory, 'projects', `${scenario.project}.json`), 'utf8')
+    readFileSync(scenario.factsFile ?? join(fixtureDirectory, 'projects', `${scenario.project}.json`), 'utf8')
   ) as { uncertainties?: unknown[] };
   const facts: ProjectFacts = projectFactsSchema.parse({
     ...recordedFacts,
     uncertainties: [...(recordedFacts.uncertainties ?? []), ...(scenario.uncertainties ?? [])]
   });
-  const projectName = scenario.projectName ?? scenario.project;
+  const projectName = scenario.projectName ?? scenario.project ?? basename(scenario.factsFile!, '.json');
   const repositoryRoot = await mkdtemp(join(tmpdir(), `stacktape-wizard-${projectName}-`));
   const repositoryPath = `/home/dev/code/${projectName}`;
   if (scenario.existingConfig === true) {
@@ -456,7 +614,8 @@ const main = async (
   /** The files the recorded scan read and cited, from `record-files.ts`. Absent for a project with nothing to show. */
   const recordedFiles = (() => {
     try {
-      return JSON.parse(readFileSync(join(fixtureDirectory, 'projects', `${scenario.project}.files.json`), 'utf8')) as {
+      const path = scenario.filesFile ?? join(fixtureDirectory, 'projects', `${scenario.project}.files.json`);
+      return JSON.parse(readFileSync(path, 'utf8')) as {
         timeline: Array<{ kind: string; label: string }>;
         files: Record<string, string[]>;
         /**
@@ -485,7 +644,8 @@ const main = async (
     await writeFile(join(repositoryRoot, path), lines.join('\n'));
   }
 
-  const ACCOUNT_ID = '481516234200';
+  // Recordings carry the account ID that stands in for every real one, so the page shows one account throughout.
+  const ACCOUNT_ID = scenario.deployRecording === undefined ? '481516234200' : '123456789012';
   /** The AWS profiles on this machine: each its own account, as a developer with a work and a personal login has. */
   const PROFILES = [
     {
@@ -656,7 +816,8 @@ const main = async (
             nearbyApps: Object.keys(nearbyAppKinds),
             nearbyAppKinds,
             // The folder's own run, which reads a project with an app.
-            openFolder: async () => (await main({ ...scenario, project: 'saas-starter' })).server
+            openFolder: async () =>
+              (await main({ ...scenario, project: 'saas-starter', factsFile: undefined, filesFile: undefined })).server
           };
         })()
       : {}),
@@ -980,7 +1141,7 @@ const main = async (
         const isUndoing =
           scenario.rollback === 'held'
             ? !rollbackReleased
-            : sinceFailure < (scenario.rollback === 'timed' ? 8000 : 3000);
+            : sinceFailure < (scenario.rollback === 'timed' ? (scenario.rollbackSeconds ?? 8) * 1000 : 3000);
         const update = scenario.target === 'updateable';
         if (isUndoing || scenario.rollback === 'fails') {
           return {
@@ -1021,7 +1182,18 @@ const main = async (
       }
       return { ...identity, status: 'absent' };
     },
-    deploy: async ({ configFile, stage, region, profile, awsAccount, accountFreeRun, onEvent, onCommand }) => {
+    deploy: async ({
+      configFile,
+      stage,
+      region,
+      profile,
+      awsAccount,
+      accountFreeRun,
+      urlResourceNames,
+      onEvent,
+      onLine,
+      onCommand
+    }) => {
       // Signed out, or with the AWS account not connected, the deploy runs on AWS credentials alone and gets AWS
       // addresses, not Stacktape default domains.
       const accountFree =
@@ -1040,6 +1212,36 @@ const main = async (
       const resources = Object.entries(
         composeConfig({ facts, projectName, engineVersions: versionJson.rds }).config.resources
       );
+      // One address per public resource, as the CLI reads them from the deployed stack.
+      const madeUpAddresses = () =>
+        resources
+          .filter(([, resource]) => /^(web-service|hosting-bucket|[a-z-]+-web)$/.test(resource.type))
+          .map(([resourceName], index) => ({
+            resourceName,
+            url: accountFree
+              ? `https://${['d3k9x2a7b1c4qe', 'd1f6m0zr8t5wyb', 'd2p4h7ns3c9kvu'][index % 3]}.cloudfront.net`
+              : `https://${projectName}-dev-${['7f3a9c', '2b81e4', 'c05d17'][index % 3]}.stacktape-app.com`
+          }));
+      if (scenario.deployRecording !== undefined) {
+        const recorded = await replayRecording({
+          path: scenario.deployRecording,
+          speed: clock.speed,
+          emit: onEvent,
+          onLine
+        });
+        stackFailedAt = recorded.code === 'STACK_ERROR' ? Date.now() : undefined;
+        // The wizard reads addresses after a success, and after a hook that failed with the app already running.
+        const isUp = recorded.ok || recorded.code === 'AFTER_DEPLOY_HOOK_FAILED';
+        const carried = addressesIn(recorded.data, urlResourceNames);
+        return {
+          ok: recorded.ok,
+          code: recorded.code,
+          message: recorded.message,
+          ...(isUp && scenario.publicAddresses !== false
+            ? { urls: carried.length > 0 ? carried : madeUpAddresses() }
+            : {})
+        };
+      }
       const resourceNames = resources.map(([name]) => name);
       // The app container is what fails to start; the bucket or database beside it never does.
       const failedResource =
@@ -1081,18 +1283,8 @@ const main = async (
         ok: result.ok,
         code: result.code,
         message: result.message,
-        // One address per public resource, as the CLI reads them from the deployed stack.
         ...((result.ok || result.code === 'AFTER_DEPLOY_HOOK_FAILED') && scenario.publicAddresses !== false
-          ? {
-              urls: resources
-                .filter(([, resource]) => /^(web-service|hosting-bucket|[a-z-]+-web)$/.test(resource.type))
-                .map(([resourceName], index) => ({
-                  resourceName,
-                  url: accountFree
-                    ? `https://${['d3k9x2a7b1c4qe', 'd1f6m0zr8t5wyb', 'd2p4h7ns3c9kvu'][index % 3]}.cloudfront.net`
-                    : `https://${projectName}-dev-${['7f3a9c', '2b81e4', 'c05d17'][index % 3]}.stacktape-app.com`
-                }))
-            }
+          ? { urls: madeUpAddresses() }
           : {})
       };
     },
@@ -1121,18 +1313,27 @@ const main = async (
     staticRoot: bundle
   });
 
+  if (scenario.startAt === 'deploying') openWizard = await prepareDeploy(session.server);
+
   const close = async () => {
     await session.close();
     stacktapeApi.close();
     await rm(repositoryRoot, { recursive: true, force: true });
+    if (bundle !== builtBundle) await rm(bundle, { recursive: true, force: true });
   };
   stdinLines.on('close', () => void close().then(() => process.exit(0)));
   return { server: session.server, close, consoleOrigin: stacktapeApi.url };
 };
 
-void main(JSON.parse(process.argv[2] ?? '{}') as WizardFixtureScenario).then(({ server, close, consoleOrigin }) => {
+void main(scenarioArgument).then(({ server, close, consoleOrigin }) => {
   // The stand-in API also serves the pages the sign-in window shows.
-  console.log(JSON.stringify({ url: server.url, consoleOrigin }));
+  console.log(
+    JSON.stringify(
+      scenarioArgument.startAt === undefined
+        ? { url: server.url, consoleOrigin, clock }
+        : { url: `${consoleOrigin}${OPEN_WIZARD_PATH}`, origin: new URL(server.url).origin, consoleOrigin, clock }
+    )
+  );
   process.on('SIGTERM', () => void close().then(() => process.exit(0)));
   process.on('SIGINT', () => void close().then(() => process.exit(0)));
 });

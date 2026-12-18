@@ -9,7 +9,19 @@ import { test as base } from '@playwright/test';
  * `apps/cli/scripts/init-wizard-fixture/server.ts`, which documents each field.
  */
 export type WizardScenario = {
-  project: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'compose-app' | 'empty';
+  /** Needed unless `factsFile` is given. */
+  project?: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'compose-app' | 'empty';
+  /** Absolute paths of a recorded scan and its files, for a project not in `projects/`. */
+  factsFile?: string;
+  filesFile?: string;
+  /** Absolute path of a recorded `stacktape deploy --agent` stream that every deploy replays. */
+  deployRecording?: string;
+  /** How many times faster than real time the session's clocks, and a recording, run. */
+  speed?: number;
+  /** `deploying`: the URL opens on a deploy that starts as the page opens, with nothing clicked. */
+  startAt?: 'deploying';
+  /** How long a `timed` rollback takes, in the session's seconds. */
+  rollbackSeconds?: number;
   agents?: Array<'claude-code' | 'codex'>;
   /** The agent this computer used most lately. */
   mostUsedAgent?: 'claude-code' | 'codex';
@@ -63,7 +75,7 @@ export type WizardScenario = {
 };
 
 export type ScriptedWizard = {
-  /** The URL the CLI would open, with the one-time token in its fragment. */
+  /** The URL the CLI would open, with the one-time token in its fragment; with `startAt`, the address that opens it. */
   url: string;
   origin: string;
   /** Where the pages of the sign-in window come from. */
@@ -112,12 +124,12 @@ const startScriptedWizard = async (
   child.stderr.on('data', (chunk: Buffer) => {
     stderr += chunk.toString('utf8');
   });
-  const started = await new Promise<{ url: string; consoleOrigin: string }>((resolve, reject) => {
+  const started = await new Promise<{ url: string; origin?: string; consoleOrigin: string }>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`The wizard fixture did not start.\n${stderr}`)), 20_000);
     createInterface({ input: child.stdout }).once('line', (line) => {
       clearTimeout(timer);
       try {
-        resolve(JSON.parse(line) as { url: string; consoleOrigin: string });
+        resolve(JSON.parse(line) as { url: string; origin?: string; consoleOrigin: string });
       } catch {
         reject(new Error(`Unexpected fixture output: ${line}\n${stderr}`));
       }
@@ -129,7 +141,8 @@ const startScriptedWizard = async (
     child,
     wizard: {
       url: started.url,
-      origin: new URL(started.url).origin,
+      // `startAt` hands out an address of its own, which leads to the wizard's.
+      origin: started.origin ?? new URL(started.url).origin,
       consoleOrigin: new URL(started.consoleOrigin).origin,
       release: (step) => child.stdin.write(`${step}\n`),
       stop: async () => {

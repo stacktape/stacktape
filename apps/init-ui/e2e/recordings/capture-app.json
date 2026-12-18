@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "services": [
+    {
+      "name": "api",
+      "path": ".",
+      "language": "typescript",
+      "exposesHttp": false,
+      "longLivedConnections": "none",
+      "executionModel": "per-request",
+      "functionEntrypoint": "src/api.ts",
+      "functionTriggers": [],
+      "environmentVariables": [],
+      "evidence": [{ "field": "functionEntrypoint", "file": "src/api.ts", "line": 1, "quote": "export const handler" }],
+      "source": "probe"
+    },
+    {
+      "name": "worker",
+      "path": ".",
+      "processType": "worker",
+      "language": "typescript",
+      "exposesHttp": false,
+      "longLivedConnections": "none",
+      "executionModel": "long-running",
+      "startCommand": "node dist/worker.js",
+      "containerEntrypoint": "src/worker.ts",
+      "functionTriggers": [],
+      "environmentVariables": [],
+      "evidence": [{ "field": "containerEntrypoint", "file": "src/worker.ts", "line": 1, "quote": "setInterval(" }],
+      "source": "probe"
+    }
+  ]
+}
