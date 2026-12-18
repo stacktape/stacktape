@@ -36,6 +36,11 @@ export type ConfigManagerInitContext = Readonly<{
    * the stack gets nothing that reports to the Console. Absent means connected.
    */
   consoleConnected?: boolean;
+  /**
+   * The permissions boundary every IAM role in the target account must carry, for an account connected with deploy
+   * limits. The service Lambda gets it for the roles it creates; absent leaves the stack as without limits.
+   */
+  permissionsBoundaryArn?: string;
   /** Set when whoever runs the command marks it as a preview deploy (`--preview`, `STACKTAPE_PREVIEW`). */
   preview?: PreviewContext;
 }>;

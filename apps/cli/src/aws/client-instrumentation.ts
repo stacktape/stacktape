@@ -1,4 +1,5 @@
 import type { ValidatedAwsCredentials } from './credentials';
+import { explainDeployLimitsDenial } from './permissions-boundary';
 import type { TuiManager } from '@application-services/tui-manager';
 import { timeAsync } from '@utils/timings';
 
@@ -32,6 +33,8 @@ export const createAwsErrorHandler =
   };
 
 const getHintsForAWSError = (err: Error, credentials: () => ValidatedAwsCredentials, profile: () => string) => {
+  const deployLimits = explainDeployLimitsDenial(`${err}`);
+  if (deployLimits) return [deployLimits];
   const hints = [];
   const lowerCasedError = `${err}`.toLowerCase();
   const isPotentiallyWrongProfileError =

@@ -1,4 +1,5 @@
 import { keepDatabaseProtectionForCommand } from './database-protection';
+import { applyPermissionsBoundary } from 'src/aws/permissions-boundary';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 
@@ -325,6 +326,8 @@ export const finalizeTemplate = async () => {
     deployedTemplate: templateManager.oldTemplate,
     invocationId: calculatedStackOverviewManager.context.invocationId
   });
+  // After every override, transform and addition, so roles from `cloudformationResources` and CDK constructs get it too.
+  applyPermissionsBoundary(templateManager.template, configManager.permissionsBoundaryArn);
 
   validateFargateCapacityTransitions({
     previousTemplate: templateManager.oldTemplate,
@@ -429,6 +432,8 @@ export const prepareTemplateForDeploy = async ({
   createNewResourcesThroughServiceLambda();
   await useDistributionInputsPreparedDuringBuild();
   await applyDeployDecisions?.(templateManager.template);
+  // Again for anything the steps since finalization added; roles that already have it keep it.
+  applyPermissionsBoundary(templateManager.template, configManager.permissionsBoundaryArn);
   assertNoUnresolvedPlaceholders(templateManager.getTemplate());
 
   await Promise.all([

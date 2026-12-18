@@ -116,6 +116,7 @@ import {
   readPreviewContext
 } from '@domain-services/config-manager/utils/preview-defaults';
 import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
+import { addBoundaryToDeployedRoles } from '../_utils/deploy-limits';
 
 type DeployOperation = Awaited<ReturnType<typeof initializeDeployOperation>>;
 
@@ -135,11 +136,12 @@ type FullDeployOperation = {
     ) => Promise<{ warningMessages?: string[]; resourcesDeletedInBackground?: number }>;
     deployStack: (
       templateUrl: string,
-      options: { finishWhenCleanupStarts: boolean; allowExpressMode?: boolean }
+      options: { finishWhenCleanupStarts: boolean; allowExpressMode?: boolean; disableRollback?: boolean }
     ) => Promise<{ warningMessages?: string[]; resourcesDeletedInBackground?: number }>;
     /** CloudFormation rolls this deploy back when it fails. */
     rollsBackOnFailure: boolean;
     getTemplateBeforeReplacing: () => { template: object; removedResources: string[] } | undefined;
+    getTemplateBeforeBoundary: () => { template: object; roles: string[] } | undefined;
     stackActionType: string;
   };
   tui: Pick<DeployOperation['tui'], 'info' | 'warn'>;
@@ -993,6 +995,7 @@ export const prepareArtifactsForStackDeployment = async ({
 
 export const performFullDeploy = async ({ deploymentArtifacts, stack, tui }: FullDeployOperation) => {
   try {
+    await addBoundaryToDeployedRoles({ deploymentArtifacts, stack, tui });
     // Continuing a failed first deploy cannot replace resources, so the ones to replace are deleted first and the full
     // template then creates them again.
     const beforeReplacing = stack.getTemplateBeforeReplacing();

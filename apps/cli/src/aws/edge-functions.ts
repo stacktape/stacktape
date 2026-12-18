@@ -30,16 +30,21 @@ const isNotFound = (error: unknown) =>
 export class AwsEdgeFunctions {
   readonly #createLambdaClient: () => LambdaClient;
   readonly #createIamClient: () => IAMClient;
+  readonly #getPermissionsBoundary: () => string | undefined;
 
   constructor({
     createLambdaClient,
-    createIamClient
+    createIamClient,
+    getPermissionsBoundary = () => undefined
   }: {
     createLambdaClient: () => LambdaClient;
     createIamClient: () => IAMClient;
+    /** The boundary every role in the account must carry, for an account connected with deploy limits. */
+    getPermissionsBoundary?: () => string | undefined;
   }) {
     this.#createLambdaClient = createLambdaClient;
     this.#createIamClient = createIamClient;
+    this.#getPermissionsBoundary = getPermissionsBoundary;
   }
 
   functionExists = async ({ functionName }: { functionName: string }) => {
@@ -67,6 +72,7 @@ export class AwsEdgeFunctions {
       new CreateRoleCommand({
         RoleName: roleName,
         Description: description,
+        PermissionsBoundary: this.#getPermissionsBoundary(),
         AssumeRolePolicyDocument: JSON.stringify(getAssumeRolePolicyDocumentForFunctionRole())
       })
     );

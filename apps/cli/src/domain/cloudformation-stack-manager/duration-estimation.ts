@@ -28,56 +28,6 @@ const getInstanceSizeBonusSeconds = (instanceClass?: string) => {
   return 60;
 };
 
-const resourceTypesToSkip = new Set([
-  'AWS::IAM::Role',
-  'AWS::IAM::Policy',
-  'AWS::IAM::InstanceProfile',
-  'AWS::Logs::LogGroup',
-  'AWS::Logs::SubscriptionFilter',
-  'AWS::EC2::SecurityGroup',
-  'AWS::EC2::RouteTable',
-  'AWS::EC2::Route',
-  'AWS::EC2::Subnet',
-  'AWS::EC2::VPC',
-  'AWS::EC2::InternetGateway',
-  'AWS::EC2::VPCGatewayAttachment',
-  'AWS::EC2::SubnetRouteTableAssociation',
-  'AWS::EC2::LaunchTemplate',
-  'AWS::EC2::EIP',
-  'AWS::S3::BucketPolicy',
-  'AWS::SQS::QueuePolicy',
-  'AWS::Lambda::Permission',
-  'AWS::Lambda::EventInvokeConfig',
-  'AWS::CloudWatch::Alarm',
-  'AWS::ApplicationAutoScaling::ScalableTarget',
-  'AWS::ApplicationAutoScaling::ScalingPolicy',
-  'AWS::Route53::RecordSet'
-]);
-
-const applyActionMultiplier = ({
-  baseSeconds,
-  action,
-  updateMultiplier,
-  deleteMultiplier,
-  minSeconds
-}: {
-  baseSeconds: number;
-  action: 'create' | 'update' | 'delete' | 'rollback';
-  updateMultiplier?: number;
-  deleteMultiplier?: number;
-  minSeconds?: number;
-}) => {
-  if (action === 'update') {
-    const result = Math.round(baseSeconds * (updateMultiplier ?? 0.7));
-    return Math.max(minSeconds ?? 20, result);
-  }
-  if (action === 'delete' || action === 'rollback') {
-    const result = Math.round(baseSeconds * (deleteMultiplier ?? 0.3));
-    return Math.max(minSeconds ?? 20, result);
-  }
-  return baseSeconds;
-};
-
 const getDeregistrationDelaySeconds = (attributes: any) => {
   if (!Array.isArray(attributes)) return 0;
   const value = attributes.find((attr) => attr?.Key === 'deregistration_delay.timeout_seconds')?.Value;
@@ -103,43 +53,49 @@ const getOptimisticStabilizationRatio = (resourceType?: string) => {
   return optimisticStabilizationTypes.has(resourceType) ? 0.7 : 1;
 };
 
-const resourceTypeEstimateSeconds: {
-  [resourceType: string]: ({
-    resourceProps,
-    oldResourceProps,
-    action
-  }: {
-    resourceProps?: any;
-    oldResourceProps?: any;
-    action: 'create' | 'update' | 'delete' | 'rollback';
-  }) => number;
-} = {
-  'AWS::EC2::Instance': ({ action }) => applyActionMultiplier({ baseSeconds: 40, action, updateMultiplier: 0.5 }),
+type EstimatedAction = 'create' | 'update' | 'delete' | 'rollback';
+type Estimator = (input: { resourceProps?: any; oldResourceProps?: any; action: EstimatedAction }) => number;
+
+/**
+ * The seconds a create, an update and a delete usually take. A rollback undoes a change, which takes about as long as
+ * a delete.
+ */
+const takes =
+  (create: number, update: number, remove: number): Estimator =>
+  ({ action }) =>
+    action === 'create' ? create : action === 'update' ? update : remove;
+
+/**
+ * How long CloudFormation usually takes for one resource, from its first IN_PROGRESS event to its COMPLETE event.
+ *
+ * The numbers are the 75th percentile of 61,762 resource operations in 821 stacks (eu-west-1, October to December
+ * 2026), rounded to five seconds. A type that stayed under ten seconds has no entry and counts as instant: 64 of the
+ * 118 types seen. An update nobody measured is taken to last as long as a create.
+ *
+ * The databases and caches measured were of the smallest sizes. What a larger size, a second availability zone or more
+ * nodes add is an assumption, and so is every entry marked "not measured".
+ */
+const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::RDS::DBInstance': ({ resourceProps, oldResourceProps, action }) => {
+    // An instance of an Aurora cluster: 460 s to create, 610 s to delete.
+    if (resourceProps?.DBClusterIdentifier) return takes(460, 460, 610)({ action });
+    // A db.t4g.micro with 20 GB: 580 s to create, 95 s to delete.
     const allocatedStorage = getNumberOrUndefined(resourceProps?.AllocatedStorage) || 20;
-    const multiAz = resourceProps?.MultiAZ === true;
-    const instanceClass = resourceProps?.DBInstanceClass;
-    const storageBonus = clamp(allocatedStorage * 3, 0, 600);
-    const baseSeconds = 900 + (multiAz ? 600 : 0) + storageBonus + getInstanceSizeBonusSeconds(instanceClass);
+    const baseSeconds =
+      520 +
+      clamp(allocatedStorage * 3, 0, 600) +
+      (resourceProps?.MultiAZ === true || resourceProps?.MultiAZ === 'true' ? 600 : 0) +
+      getInstanceSizeBonusSeconds(resourceProps?.DBInstanceClass);
     const oldVersion = getStringValue(oldResourceProps?.EngineVersion);
     const newVersion = getStringValue(resourceProps?.EngineVersion);
     const versionChangePenalty = oldVersion && newVersion && oldVersion !== newVersion ? 1200 : 0;
-    if (action === 'delete' || action === 'rollback') {
-      return Math.max(180, Math.round(baseSeconds * 0.3));
-    }
-    if (action === 'update') {
-      return Math.max(600, Math.round(baseSeconds * 1.3) + versionChangePenalty);
-    }
-    return baseSeconds + versionChangePenalty;
-  },
-  'AWS::RDS::DBCluster': ({ resourceProps, action }) => {
-    const engineMode = resourceProps?.EngineMode;
-    const isServerless = engineMode === 'serverless' || !!resourceProps?.ServerlessV2ScalingConfiguration;
-    const baseSeconds = 900 + (isServerless ? 300 : 0);
-    if (action === 'delete' || action === 'rollback') return Math.max(180, Math.round(baseSeconds * 0.3));
-    if (action === 'update') return Math.max(420, Math.round(baseSeconds * 1.2));
+    if (action === 'delete' || action === 'rollback') return 95;
+    // Not measured: the updates seen changed nothing on the instance itself.
+    if (action === 'update') return Math.round(baseSeconds * 1.3) + versionChangePenalty;
     return baseSeconds;
   },
+  'AWS::RDS::DBCluster': takes(35, 35, 60),
+  // Two domains measured: 735 s to create, 845 s to delete.
   'AWS::OpenSearchService::Domain': ({ resourceProps, action }) => {
     const instanceCount = getNumberOrUndefined(resourceProps?.ClusterConfig?.InstanceCount) || 1;
     const dedicatedMasterCount = getNumberOrUndefined(resourceProps?.ClusterConfig?.DedicatedMasterCount) || 0;
@@ -147,217 +103,157 @@ const resourceTypeEstimateSeconds: {
     const multiAz =
       resourceProps?.ClusterConfig?.ZoneAwarenessEnabled || resourceProps?.ClusterConfig?.MultiAZWithStandbyEnabled;
     const baseSeconds =
-      1500 +
+      735 +
       clamp((instanceCount - 1) * 240, 0, 1800) +
       clamp(dedicatedMasterCount * 180, 0, 900) +
       clamp(warmCount * 120, 0, 900) +
       (multiAz ? 300 : 0);
-    if (action === 'delete' || action === 'rollback') return Math.max(240, Math.round(baseSeconds * 0.25));
-    if (action === 'update') return Math.max(600, Math.round(baseSeconds * 1.1));
+    if (action === 'delete' || action === 'rollback') return 845;
     return baseSeconds;
   },
+  // One cache.t4g.micro node: 365 s to create, 210 s to delete.
   'AWS::ElastiCache::ReplicationGroup': ({ resourceProps, action }) => {
     const nodeGroups = getNumberOrUndefined(resourceProps?.NumNodeGroups);
     const replicasPerNodeGroup = getNumberOrUndefined(resourceProps?.ReplicasPerNodeGroup);
     const cacheClusters = getNumberOrUndefined(resourceProps?.NumCacheClusters);
     const shardCount = nodeGroups || 1;
     const replicas = replicasPerNodeGroup ?? (cacheClusters ? Math.max(cacheClusters - 1, 0) : 0);
-    const baseSeconds = 600 + clamp(shardCount * 180, 0, 1200) + clamp(replicas * 120, 0, 1200);
-    return applyActionMultiplier({
-      baseSeconds,
-      action,
-      updateMultiplier: 1.2,
-      deleteMultiplier: 0.35,
-      minSeconds: 120
-    });
+    const baseSeconds = 185 + clamp(shardCount * 180, 0, 1200) + clamp(replicas * 120, 0, 1200);
+    if (action === 'delete' || action === 'rollback') return Math.max(210, Math.round(baseSeconds * 0.6));
+    return baseSeconds;
   },
-  // Measured in eu-west-1 on 29 Oct 2026: created in 123 s and deleted in 242 s.
-  'AWS::ElastiCache::ServerlessCache': ({ action }) =>
-    applyActionMultiplier({ baseSeconds: 150, action, updateMultiplier: 0.5, deleteMultiplier: 1.7, minSeconds: 60 }),
-  // Measured with a serverless cache: created in 1-7 s, deleted in 61 s each once the cache is gone.
-  'AWS::ElastiCache::User': ({ action }) =>
-    applyActionMultiplier({ baseSeconds: 10, action, deleteMultiplier: 6, minSeconds: 10 }),
-  'AWS::ElastiCache::UserGroup': ({ action }) =>
-    applyActionMultiplier({ baseSeconds: 10, action, deleteMultiplier: 6, minSeconds: 10 }),
-  'AWS::EFS::FileSystem': ({ action }) => applyActionMultiplier({ baseSeconds: 300, action, updateMultiplier: 1.1 }),
-  'AWS::EFS::MountTarget': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::EFS::AccessPoint': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::DynamoDB::GlobalTable': ({ resourceProps, action }) => {
-    const replicaCount = getArrayLength(resourceProps?.Replicas) || 1;
-    const baseSeconds = 240 + clamp((replicaCount - 1) * 120, 0, 600);
-    return applyActionMultiplier({
-      baseSeconds,
-      action,
-      updateMultiplier: 1.1,
-      deleteMultiplier: 0.35,
-      minSeconds: 60
-    });
-  },
-  'AWS::DynamoDB::Table': ({ resourceProps, action }) => {
-    const billingMode = resourceProps?.BillingMode;
-    const baseSeconds = 90 + (billingMode === 'PROVISIONED' ? 30 : 0);
-    return applyActionMultiplier({
-      baseSeconds,
-      action,
-      updateMultiplier: 1.1,
-      deleteMultiplier: 0.35,
-      minSeconds: 30
-    });
-  },
+  'AWS::ElastiCache::ServerlessCache': takes(125, 125, 245),
+  // Deleted only once the cache is gone.
+  'AWS::ElastiCache::User': takes(0, 0, 60),
+  'AWS::ElastiCache::UserGroup': takes(40, 40, 60),
+  // Neither the number of domain names nor anything else measured changes it.
+  'AWS::CloudFront::Distribution': takes(190, 125, 175),
+  'AWS::CloudFront::VpcOrigin': takes(550, 550, 425),
   'AWS::ECS::Service': ({ resourceProps, action }) => {
-    const desired = getNumberOrUndefined(resourceProps?.DesiredCount) || 1;
-    const deploymentController = resourceProps?.DeploymentController?.Type;
-    const gracePeriod = getNumberOrUndefined(resourceProps?.HealthCheckGracePeriodSeconds) || 0;
+    const extraTasks = Math.max(0, (getNumberOrUndefined(resourceProps?.DesiredCount) || 1) - 1);
+    const behindLoadBalancer = Array.isArray(resourceProps?.LoadBalancers) && resourceProps.LoadBalancers.length > 0;
     const usesFargate =
       resourceProps?.LaunchType === 'FARGATE' ||
       (Array.isArray(resourceProps?.CapacityProviderStrategy) &&
-        resourceProps?.CapacityProviderStrategy.some((provider) =>
+        resourceProps.CapacityProviderStrategy.some((provider) =>
           String(provider?.CapacityProvider || '')
             .toUpperCase()
             .includes('FARGATE')
         ));
-    if (action === 'delete' || action === 'rollback') return 120;
-    const healthOverhead = gracePeriod + 60;
-    const baseSeconds =
-      180 +
-      clamp(desired * healthOverhead, 0, 2400) +
-      (usesFargate ? 60 : 0) +
-      (deploymentController === 'CODE_DEPLOY' ? 300 : 0);
-    if (action === 'update') {
-      const imagePullSeconds = usesFargate ? 90 : 45;
-      const minHealthyPercent =
-        getNumberOrUndefined(resourceProps?.DeploymentConfiguration?.MinimumHealthyPercent) || 100;
-      const deploymentWaves = minHealthyPercent >= 100 ? 2 : 1;
-      const waveSeconds = gracePeriod + imagePullSeconds + 60;
-      const estimated = 180 + clamp(desired * waveSeconds * deploymentWaves, 0, 3000);
-      return Math.max(180, estimated);
+    // A service behind a load balancer waits for its targets to drain.
+    if (action === 'delete' || action === 'rollback') {
+      return behindLoadBalancer && resourceProps?.HealthCheckGracePeriodSeconds !== undefined ? 445 : 160;
     }
-    return baseSeconds;
+    // Not measured: CodeDeploy shifts traffic on top of the deployment.
+    const blueGreenSeconds = resourceProps?.DeploymentController?.Type === 'CODE_DEPLOY' ? 300 : 0;
+    const perExtraTaskSeconds = clamp(extraTasks * 30, 0, 600);
+    // The new tasks start, become healthy, and the old ones stop.
+    if (action === 'update') return (behindLoadBalancer ? 205 : 265) + perExtraTaskSeconds + blueGreenSeconds;
+    // On EC2 capacity the instances start first.
+    return (usesFargate ? 95 : 265) + perExtraTaskSeconds + blueGreenSeconds;
   },
+  // Not measured.
   'Stacktape::ECSBlueGreenV1::Service': ({ resourceProps, action }) => {
     const desired = getNumberOrUndefined(resourceProps?.DesiredCount) || 1;
     const baseSeconds = 420 + clamp(desired * 120, 0, 2400);
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 1, deleteMultiplier: 0.4, minSeconds: 120 });
+    return action === 'delete' || action === 'rollback' ? Math.max(120, Math.round(baseSeconds * 0.4)) : baseSeconds;
   },
+  'AWS::ECS::Cluster': takes(0, 0, 10),
+  'AWS::ECS::CapacityProvider': takes(0, 0, 10),
+  'AWS::ECS::ClusterCapacityProviderAssociations': takes(15, 15, 20),
+  // One instance: 135 s to create, 115 s to delete.
   'AWS::AutoScaling::AutoScalingGroup': ({ resourceProps, action }) => {
     const desired = Math.max(
       getNumberOrUndefined(resourceProps?.DesiredCapacity) || 0,
       getNumberOrUndefined(resourceProps?.MinSize) || 0,
       1
     );
-    const baseSeconds = 180 + clamp(desired * 90, 0, 1800);
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 1, deleteMultiplier: 0.4, minSeconds: 60 });
+    const baseSeconds = 45 + clamp(desired * 90, 0, 1800);
+    return action === 'delete' || action === 'rollback' ? Math.max(115, Math.round(baseSeconds * 0.85)) : baseSeconds;
   },
-  'AWS::Batch::ComputeEnvironment': ({ resourceProps, action }) => {
-    const computeResources = resourceProps?.ComputeResources || {};
-    const vcpus =
-      getNumberOrUndefined(computeResources?.DesiredvCpus) || getNumberOrUndefined(computeResources?.MinvCpus) || 0;
-    const type = computeResources?.Type;
-    const vcpuBonus = clamp(Math.ceil(vcpus / 4) * 120, 0, 1800);
-    const baseSeconds = (type === 'FARGATE' || type === 'FARGATE_SPOT' ? 300 : 600) + vcpuBonus;
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 1, deleteMultiplier: 0.4, minSeconds: 120 });
-  },
-  'AWS::Batch::JobQueue': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::Batch::JobDefinition': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::EC2::NatGateway': ({ action }) => applyActionMultiplier({ baseSeconds: 180, action, deleteMultiplier: 0.4 }),
-  'AWS::EC2::NetworkInterface': ({ action }) => applyActionMultiplier({ baseSeconds: 20, action }),
-  'AWS::AutoScaling::LifecycleHook': ({ action }) => applyActionMultiplier({ baseSeconds: 15, action }),
-  'AWS::SSM::Parameter': ({ action }) => applyActionMultiplier({ baseSeconds: 15, action }),
-  'AWS::EC2::VPCEndpoint': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action, deleteMultiplier: 0.4 }),
-  'AWS::ElasticLoadBalancingV2::LoadBalancer': ({ resourceProps, action }) => {
-    const type = resourceProps?.Type;
-    const baseSeconds = 150 + (type === 'network' ? 60 : 0);
-    if (action === 'delete' || action === 'rollback') {
-      const delay = getDeregistrationDelaySeconds(resourceProps?.LoadBalancerAttributes);
-      return Math.max(90, Math.round(baseSeconds * 0.5) + delay);
-    }
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 0.8 });
-  },
-  'AWS::ElasticLoadBalancingV2::TargetGroup': ({ resourceProps, action }) => {
-    const baseSeconds = 60;
-    if (action === 'delete' || action === 'rollback') {
-      const delay = getDeregistrationDelaySeconds(resourceProps?.TargetGroupAttributes);
-      return Math.max(30, Math.round(baseSeconds * 0.4) + delay);
-    }
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 0.8 });
-  },
-  'AWS::ElasticLoadBalancingV2::Listener': ({ action }) => applyActionMultiplier({ baseSeconds: 45, action }),
-  'AWS::ElasticLoadBalancingV2::ListenerRule': ({ action }) => applyActionMultiplier({ baseSeconds: 20, action }),
-  'AWS::ElasticLoadBalancingV2::ListenerCertificate': ({ action }) =>
-    applyActionMultiplier({ baseSeconds: 20, action }),
-  'AWS::CloudFront::Distribution': ({ resourceProps, action }) => {
-    const aliases = getArrayLength(resourceProps?.DistributionConfig?.Aliases) || 0;
-    const baseSeconds = 900 + clamp(aliases * 120, 0, 1200);
-    if (action === 'delete' || action === 'rollback') return Math.max(300, Math.round(baseSeconds * 0.35));
-    if (action === 'update') return Math.max(600, Math.round(baseSeconds * 0.7));
-    return baseSeconds;
-  },
-  'AWS::CloudFront::Function': ({ action }) => applyActionMultiplier({ baseSeconds: 45, action }),
-  'AWS::CloudFront::CachePolicy': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::CloudFront::OriginRequestPolicy': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::CloudFront::CloudFrontOriginAccessIdentity': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::Lambda::Function': ({ resourceProps, action }) => {
-    const memory = getNumberOrUndefined(resourceProps?.MemorySize) || 128;
-    const vpcConfig = resourceProps?.VpcConfig;
-    const storage = getNumberOrUndefined(resourceProps?.EphemeralStorage?.Size) || 512;
-    const baseSeconds = 60 + (memory >= 1024 ? 20 : 0) + (vpcConfig ? 60 : 0) + (storage > 512 ? 20 : 0);
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 0.7, deleteMultiplier: 0.4, minSeconds: 20 });
-  },
+  'AWS::EC2::Instance': takes(15, 35, 30),
+  'AWS::IAM::InstanceProfile': takes(135, 135, 0),
+  'AWS::IAM::Role': takes(25, 15, 15),
+  'AWS::IAM::Policy': takes(15, 15, 0),
+  'AWS::IAM::ManagedPolicy': takes(15, 15, 0),
+  // A function in a VPC waits for its network interfaces: 230 s against 10 s.
+  'AWS::Lambda::Function': ({ resourceProps, action }) =>
+    resourceProps?.VpcConfig ? takes(230, 230, 130)({ action }) : takes(10, 10, 0)({ action }),
   'AWS::Lambda::Alias': ({ resourceProps, action }) => {
     const provisioned = getNumberOrUndefined(
       resourceProps?.ProvisionedConcurrencyConfig?.ProvisionedConcurrentExecutions
     );
-    if (!provisioned) return 30;
+    if (!provisioned) return takes(0, 25, 0)({ action });
+    // Not measured.
     const baseSeconds = 120 + clamp(provisioned * 3, 0, 300);
-    return applyActionMultiplier({ baseSeconds, action, updateMultiplier: 0.9, deleteMultiplier: 0.4, minSeconds: 30 });
+    return action === 'delete' || action === 'rollback' ? 30 : baseSeconds;
   },
-  'AWS::CodeDeploy::DeploymentGroup': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::CodeDeploy::Application': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::ServiceDiscovery::PrivateDnsNamespace': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::ServiceDiscovery::Service': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::KinesisFirehose::DeliveryStream': ({ action }) => applyActionMultiplier({ baseSeconds: 180, action }),
-  'AWS::Events::Archive': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::Events::EventBus': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::Events::Rule': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::Scheduler::Schedule': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::ApiGatewayV2::Api': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::ApiGatewayV2::Integration': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::ApiGatewayV2::Route': ({ action }) => applyActionMultiplier({ baseSeconds: 20, action }),
-  'AWS::ApiGatewayV2::Authorizer': ({ action }) => applyActionMultiplier({ baseSeconds: 40, action }),
-  'AWS::ApiGatewayV2::Stage': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::ApiGatewayV2::DomainName': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::ApiGatewayV2::ApiMapping': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::ApiGatewayV2::VpcLink': ({ action }) => applyActionMultiplier({ baseSeconds: 180, action }),
-  'AWS::Cognito::UserPool': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::Cognito::UserPoolClient': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::Cognito::UserPoolDomain': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::Cognito::UserPoolIdentityProvider': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::Cognito::UserPoolUICustomizationAttachment': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::SNS::Topic': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::SNS::Subscription': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::SQS::Queue': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::ECS::Cluster': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::ECS::CapacityProvider': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::ECS::ClusterCapacityProviderAssociations': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::ECS::TaskDefinition': ({ action }) => applyActionMultiplier({ baseSeconds: 15, action }),
-  'AWS::StepFunctions::StateMachine': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::Lambda::EventSourceMapping': ({ action }) => applyActionMultiplier({ baseSeconds: 45, action }),
-  'AWS::Kinesis::StreamConsumer': ({ action }) => applyActionMultiplier({ baseSeconds: 60, action }),
-  'AWS::SSM::Association': ({ action }) => applyActionMultiplier({ baseSeconds: 120, action }),
-  'AWS::SSM::Document': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::S3::Bucket': ({ action }) => {
-    if (action === 'delete' || action === 'rollback') return 300;
-    return applyActionMultiplier({ baseSeconds: 20, action });
+  'AWS::Lambda::EventSourceMapping': takes(20, 20, 10),
+  'AWS::ApiGatewayV2::VpcLink': takes(130, 130, 15),
+  'AWS::ElasticLoadBalancingV2::LoadBalancer': ({ resourceProps, action }) => {
+    if (action === 'delete' || action === 'rollback') {
+      return 60 + getDeregistrationDelaySeconds(resourceProps?.LoadBalancerAttributes);
+    }
+    // Not measured: a network load balancer.
+    return 125 + (resourceProps?.Type === 'network' ? 60 : 0);
   },
-  'AWS::ECR::Repository': ({ action }) => applyActionMultiplier({ baseSeconds: 30, action }),
-  'AWS::Budgets::Budget': ({ action }) => applyActionMultiplier({ baseSeconds: 20, action }),
+  'AWS::ElasticLoadBalancingV2::TargetGroup': ({ resourceProps, action }) =>
+    action === 'delete' || action === 'rollback'
+      ? getDeregistrationDelaySeconds(resourceProps?.TargetGroupAttributes)
+      : 15,
+  'AWS::ElasticLoadBalancingV2::Listener': takes(0, 0, 60),
+  'AWS::EC2::NatGateway': takes(115, 115, 65),
+  'AWS::EC2::VPC': takes(15, 0, 0),
+  'AWS::EC2::InternetGateway': takes(15, 15, 0),
+  'AWS::EC2::VPCGatewayAttachment': takes(0, 0, 110),
+  'AWS::EC2::RouteTable': takes(10, 10, 0),
+  'AWS::EC2::SubnetRouteTableAssociation': takes(0, 0, 15),
+  'AWS::EC2::EIP': takes(15, 15, 0),
+  'AWS::EC2::NetworkInterface': takes(10, 10, 0),
+  // A gateway endpoint takes seconds. Not measured: an interface endpoint.
+  'AWS::EC2::VPCEndpoint': ({ resourceProps, action }) =>
+    resourceProps?.VpcEndpointType === 'Interface' ? takes(120, 120, 50)({ action }) : 0,
+  'AWS::EFS::MountTarget': takes(95, 95, 15),
+  'AWS::ServiceDiscovery::PrivateDnsNamespace': takes(40, 40, 40),
+  'AWS::SQS::Queue': takes(65, 65, 60),
+  'AWS::SQS::QueuePolicy': takes(30, 30, 30),
+  'AWS::SNS::Topic': takes(0, 0, 45),
+  'AWS::Events::Rule': takes(60, 0, 30),
+  'AWS::S3::Bucket': takes(15, 15, 0),
+  'AWS::DynamoDB::Table': takes(15, 15, 10),
+  'AWS::DynamoDB::GlobalTable': ({ resourceProps, action }) => {
+    // Not measured: each further replica.
+    const replicaCount = getArrayLength(resourceProps?.Replicas) || 1;
+    return action === 'delete' || action === 'rollback' ? 10 : 25 + clamp((replicaCount - 1) * 120, 0, 600);
+  },
+  // A Fargate environment takes seconds to create. Not measured: one on EC2.
+  'AWS::Batch::ComputeEnvironment': ({ resourceProps, action }) => {
+    if (action === 'delete' || action === 'rollback') return 75;
+    const type = resourceProps?.ComputeResources?.Type;
+    return type === 'FARGATE' || type === 'FARGATE_SPOT' ? 0 : 300;
+  },
+  'AWS::Batch::JobQueue': takes(0, 0, 80),
+  'AWS::StepFunctions::StateMachine': takes(15, 15, 45),
+  'AWS::SSM::Document': takes(30, 30, 30),
+  'AWS::Cognito::UserPoolDomain': takes(0, 0, 20),
+  'AWS::ApplicationAutoScaling::ScalingPolicy': takes(10, 10, 0),
+  // Seen once each.
+  'AWS::BedrockAgentCore::Runtime': takes(210, 205, 200),
+  'AWS::BedrockAgentCore::RuntimeEndpoint': takes(205, 205, 200),
+  'AWS::BedrockAgentCore::Memory': takes(0, 0, 135),
+  // Not measured.
+  'AWS::KinesisFirehose::DeliveryStream': takes(180, 180, 60),
+  'AWS::Events::Archive': takes(60, 60, 20),
+  'AWS::Kinesis::StreamConsumer': takes(60, 60, 20),
+  'AWS::Cognito::UserPoolIdentityProvider': takes(120, 120, 40),
   'AWS::CloudFormation::WaitCondition': ({ resourceProps }) => {
     const timeoutSeconds = getNumberOrUndefined(resourceProps?.Timeout) || 300;
     return Math.max(30, timeoutSeconds);
-  },
-  'AWS::CloudFormation::WaitConditionHandle': ({ action }) =>
-    applyActionMultiplier({ baseSeconds: 10, action, updateMultiplier: 0.5, deleteMultiplier: 0.5 })
+  }
 };
+
+/** Custom resources run a function of the stack: 5 s to create or delete, 10 s to update. */
+const customResourceSeconds = takes(5, 10, 5);
 
 const getResourceEstimateSeconds = ({
   resourceType,
@@ -368,17 +264,13 @@ const getResourceEstimateSeconds = ({
   resourceType?: string;
   resourceProps?: any;
   oldResourceProps?: any;
-  action: 'create' | 'update' | 'delete' | 'rollback';
+  action: EstimatedAction;
 }) => {
-  if (!resourceType || resourceTypesToSkip.has(resourceType)) return 0;
+  if (!resourceType) return 0;
   if (resourceType === 'AWS::CloudFormation::CustomResource' || resourceType.startsWith('Custom::')) {
-    if (action === 'delete' || action === 'rollback') return 60;
-    if (action === 'update') return 90;
-    return 60;
+    return customResourceSeconds({ action });
   }
-  const estimator = resourceTypeEstimateSeconds[resourceType];
-  if (!estimator) return 0;
-  return estimator({ resourceProps, oldResourceProps, action });
+  return resourceTypeEstimateSeconds[resourceType]?.({ resourceProps, oldResourceProps, action }) ?? 0;
 };
 
 const getSubReferences = (value: string, resourceNames: Set<string>) => {
@@ -567,12 +459,18 @@ export const getStackDeploymentEstimate = ({
       })
     ])
   );
+  // An update creates the resources it adds and deletes the ones it removes.
+  const actionFor = (logicalName: string): EstimatedAction => {
+    if (cfStackAction !== 'update' || !oldTemplate?.Resources || !template?.Resources) return cfStackAction;
+    if (!oldTemplate.Resources[logicalName]) return 'create';
+    return template.Resources[logicalName] ? 'update' : 'delete';
+  };
   Object.entries(resources).forEach(([logicalName, resource]) => {
     const seconds = getResourceEstimateSeconds({
       resourceType: resource?.Type,
       resourceProps: resource?.Properties,
       oldResourceProps: oldTemplate?.Resources?.[logicalName]?.Properties,
-      action: cfStackAction
+      action: actionFor(logicalName)
     });
     allResourceEstimatesSeconds[logicalName] = seconds;
     if (seconds > 0) {

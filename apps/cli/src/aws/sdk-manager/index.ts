@@ -102,6 +102,7 @@ export class AwsSdkManager {
   #apiGatewayAccount?: AwsApiGatewayAccount;
   printer?: Printer;
   #getErrorHandler: (message: string) => (err: Error) => never = defaultGetErrorFunction;
+  #getPermissionsBoundary: () => string | undefined = () => undefined;
 
   init({
     credentials,
@@ -109,7 +110,8 @@ export class AwsSdkManager {
     region,
     plugins,
     getErrorHandlerFn,
-    printer
+    printer,
+    getPermissionsBoundary
   }: {
     credentials: AwsClientContextInput['credentials'];
     endpoint?: string;
@@ -117,8 +119,14 @@ export class AwsSdkManager {
     plugins?: AwsClientContextInput['plugins'];
     getErrorHandlerFn?: (message: string) => (err: Error) => never;
     printer?: Printer | undefined;
+    /**
+     * The permissions boundary of every IAM role in the account, for an account connected with deploy limits. Roles the
+     * CLI creates or changes directly and templates it sends in a request get it.
+     */
+    getPermissionsBoundary?: () => string | undefined;
   }) {
     this.#context = createAwsClientContext({ credentials, endpoint, plugins, region });
+    this.#getPermissionsBoundary = getPermissionsBoundary ?? (() => undefined);
     this.#getErrorHandler = getErrorHandlerFn || defaultGetErrorFunction;
     this.printer = printer;
     this.#parameterStore = new AwsParameterStore({
@@ -146,7 +154,8 @@ export class AwsSdkManager {
     });
     this.#cloudFormation = new AwsCloudFormationStacks({
       createClient: (clientRegion) => this.#cloudformation(clientRegion),
-      getErrorHandler: this.#getErrorHandler
+      getErrorHandler: this.#getErrorHandler,
+      getPermissionsBoundary: () => this.#getPermissionsBoundary()
     });
     this.#cloudFormationRegistry = new AwsCloudFormationRegistry({
       createClient: () => this.#cloudformation(),
@@ -162,7 +171,8 @@ export class AwsSdkManager {
     this.#iam = new AwsIam({
       createClient: () => this.#iamClient(),
       getErrorHandler: this.#getErrorHandler,
-      printer
+      printer,
+      getPermissionsBoundary: () => this.#getPermissionsBoundary()
     });
     this.#sts = new AwsSts({
       createClient: () => this.#stsClient(),
@@ -184,7 +194,8 @@ export class AwsSdkManager {
     });
     this.#edgeFunctions = new AwsEdgeFunctions({
       createLambdaClient: () => this.#applyPlugins(new LambdaClient(this.#getClientArgs({ region: 'us-east-1' }))),
-      createIamClient: () => this.#iamClient()
+      createIamClient: () => this.#iamClient(),
+      getPermissionsBoundary: () => this.#getPermissionsBoundary()
     });
     this.#ecs = new AwsEcs({
       createClient: () => this.#ecsClient(),

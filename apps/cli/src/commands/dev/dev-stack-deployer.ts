@@ -32,6 +32,7 @@ import {
   getCfResourceParamOutput
 } from '@domain-services/config-manager/built-in-directives';
 import { potentiallyPromptBeforeOperation } from '../_utils/common';
+import { addBoundaryToDeployedRoles } from '../_utils/deploy-limits';
 import {
   endInternalWorkflowRuns,
   featuresOfConfig,
@@ -377,6 +378,11 @@ export const deployDevStack = async ({
   // Deploy the stack
   operationProgress.setPhase('DEPLOY');
   try {
+    await addBoundaryToDeployedRoles({
+      deploymentArtifacts: deploymentArtifactManager,
+      stack: stackManager,
+      tui: tuiManager
+    });
     const { warningMessages } = await stackManager.deployStack(deploymentArtifactManager.cloudformationTemplateUrl);
     warningMessages?.forEach((msg) => {
       tuiManager.warn(msg);

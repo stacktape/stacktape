@@ -82,7 +82,9 @@ export const selectStackProgress = (
     const removed = resources.filter(
       (resource) =>
         resource.cleanup?.status === 'complete' ||
-        (resource.status === 'complete' && (resource.completedSequence ?? 0) > (stack.cleanupSequence ?? Infinity))
+        (resource.action === 'DELETE' &&
+          resource.status === 'complete' &&
+          (resource.completedSequence ?? 0) > (stack.cleanupSequence ?? Infinity))
     );
     const removing = resources.filter(
       (resource) => resource.status === 'in-progress' || resource.cleanup?.status === 'in-progress'

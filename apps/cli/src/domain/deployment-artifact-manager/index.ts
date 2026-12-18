@@ -99,6 +99,8 @@ import type { KeptFunctionCode } from './kept-function-code';
 import type { KeptImage } from './kept-image';
 import { templateManager } from '@domain-services/template-manager';
 import { keepServiceLambdaCodeForRollback } from '@domain-services/template-manager/service-lambda-created-resources';
+import { getStacktapeServiceLambdaPermissionsBoundaryStatements } from '@domain-services/config-manager/utils/lambdas';
+import { applyPermissionsBoundaryToRollback } from 'src/aws/permissions-boundary';
 import {
   DEPLOYMENT_BUCKET_CORS_RULES,
   getDeploymentBucketPolicy
@@ -1905,6 +1907,24 @@ class DeploymentArtifactManager {
     }
     // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
     keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
+    // An older release can also predate the limits of Stacktape's access to the account: it gets the current boundary.
+    const boundaryArn = globalStateManager.permissionsBoundaryArn;
+    if (boundaryArn) {
+      applyPermissionsBoundaryToRollback({
+        template,
+        boundaryArn,
+        serviceLambdaLogicalName: cfLogicalNames.lambda('stacktapeServiceLambda', true),
+        serviceLambdaStatements: getStacktapeServiceLambdaPermissionsBoundaryStatements({
+          permissionsBoundaryArn: boundaryArn,
+          stackContext: {
+            // The boundary is a policy of the target account: arn:aws:iam::<account>:policy/<name>.
+            accountId: boundaryArn.split(':')[4]!,
+            stackName: globalStateManager.targetStack.stackName,
+            region: globalStateManager.region
+          }
+        }) as { Effect: string; Action: string[]; Resource: string[] }[]
+      });
+    }
     const copies: Promise<unknown>[] = [];
     // Read before the loop below gives the restored code and layers the keys of the new release.
     const sharedLayerUsers = this.#sharedLayerUsersOfRollback(template);

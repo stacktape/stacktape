@@ -20,6 +20,7 @@ import { helperLambdaAwsResourceNames } from '@stacktape/naming/helper-lambda-re
 import { shortHash } from '@stacktape/naming/short-hash';
 import { tagNames } from '@stacktape/naming/tag-names';
 import { getAssumeRolePolicyDocumentForFunctionRole } from 'src/aws/iam';
+import { PERMISSIONS_BOUNDARY_ENV } from 'src/config/constants';
 import { wait } from '@utils/misc';
 
 const PROBER_RUNTIME = 'nodejs22.x';
@@ -81,7 +82,7 @@ export const uptimeMonitoring: ServiceLambdaResolver<StpServiceCustomResourcePro
     return { data: {} };
   }
 
-  const roleArn = await ensureProberRole();
+  const roleArn = await ensureProberRole(currentProps.permissionsBoundaryArn || process.env[PERMISSIONS_BOUNDARY_ENV]);
   await settleAcrossRegions(
     currentProps.regionAssignments.map((assignment) => async () => {
       const previousAssignment = previousProps?.regionAssignments.find(({ region }) => region === assignment.region);
@@ -290,7 +291,11 @@ const schedulePermissionExists = async ({ lambda, functionName }: { lambda: Lamb
   }
 };
 
-const ensureProberRole = async () => {
+/**
+ * `boundary` is set where Stacktape's access to the AWS account is limited. It is a property of the resource, so a changed
+ * boundary updates the resource and the role made earlier gets it.
+ */
+const ensureProberRole = async (boundary: string | undefined) => {
   const roleName = helperLambdaAwsResourceNames.uptimeProberRole();
   let roleArn: string;
   let created = false;
@@ -305,6 +310,8 @@ const ensureProberRole = async () => {
     try {
       const newRole = await iamApi.createRole({
         RoleName: roleName,
+        // Where Stacktape's access to the AWS account is limited, every role created there must carry this boundary.
+        PermissionsBoundary: boundary || undefined,
         AssumeRolePolicyDocument: JSON.stringify(getAssumeRolePolicyDocumentForFunctionRole()),
         Description: 'Role used by the Stacktape uptime prober functions in every region of this account.'
       });
@@ -315,6 +322,13 @@ const ensureProberRole = async () => {
         throw creationError;
       }
       roleArn = (await iamApi.getRole({ RoleName: roleName })).Role!.Arn!;
+    }
+  }
+  // A role made before Stacktape's access was limited gets the boundary first, or IAM refuses the policy.
+  if (boundary && !created) {
+    const { Role } = await iamApi.getRole({ RoleName: roleName });
+    if (Role?.PermissionsBoundary?.PermissionsBoundaryArn !== boundary) {
+      await iamApi.putRolePermissionsBoundary({ RoleName: roleName, PermissionsBoundary: boundary });
     }
   }
   await iamApi.putRolePolicy({
