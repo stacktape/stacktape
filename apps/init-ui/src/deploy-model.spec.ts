@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   buildDeployModel,
   clock,
@@ -173,6 +175,77 @@ describe('the steps of a phase', () => {
     ];
     expect(buildDeployModel(events, [], 'failed').phases[0]!.steps.map((step) => step.status)).toEqual(['failed']);
     expect(buildDeployModel(events, [], 'succeeded').phases[0]!.steps.map((step) => step.status)).toEqual(['done']);
+  });
+
+  it('fails a step whose operation ended in error, and keeps a workload that ended in error failed', () => {
+    const model = buildDeployModel(
+      [
+        event({ phase: 'BUILD_AND_PACKAGE', eventType: 'PACKAGE_ARTIFACTS', message: 'Packaging workloads' }),
+        ...['api', 'worker'].flatMap((instanceId) => [
+          event({
+            phase: 'BUILD_AND_PACKAGE',
+            eventType: 'BUILD_CODE',
+            instanceId,
+            parentEventType: 'PACKAGE_ARTIFACTS'
+          }),
+          event({
+            phase: 'BUILD_AND_PACKAGE',
+            eventType: 'BUILD_CODE',
+            status: 'completed',
+            instanceId,
+            parentEventType: 'PACKAGE_ARTIFACTS',
+            message: instanceId === 'api' ? 'Could not resolve "./missing"' : 'Lambda bundle · 1 MB',
+            result: instanceId === 'api' ? 'error' : 'success'
+          })
+        ]),
+        event({
+          phase: 'BUILD_AND_PACKAGE',
+          eventType: 'RESOLVE_CONFIG',
+          message: 'Preparing infrastructure template'
+        }),
+        event({
+          phase: 'BUILD_AND_PACKAGE',
+          eventType: 'RESOLVE_CONFIG',
+          status: 'completed',
+          message: 'Template prepared with a warning',
+          result: 'warning'
+        })
+      ],
+      [],
+      'failed'
+    );
+    const phase = model.phases.find(({ id }) => id === 'BUILD_AND_PACKAGE')!;
+    expect(phase.steps.map((step) => [step.label, step.status])).toEqual([
+      ['api', 'failed'],
+      ['worker', 'done'],
+      ['CloudFormation template', 'done']
+    ]);
+    expect(model.log.filter(({ kind }) => kind === 'line').map(({ level, text }) => [level, text])).toContainEqual([
+      'error',
+      'Could not resolve "./missing"'
+    ]);
+    expect(model.log.map(({ level, text }) => [level, text])).toContainEqual([
+      'warn',
+      'Template prepared with a warning'
+    ]);
+  });
+
+  it('shows the stack step of a real failed deploy as failed', () => {
+    // A live `--agent` deploy whose CloudFormation update failed, as the CLI server forwards it to the page.
+    const events = readFileSync(join(import.meta.dir, '__fixtures__/deploy-failure.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as DeployEvent);
+    const model = buildDeployModel(events, [], 'failed');
+
+    const deploy = model.phases.find(({ id }) => id === 'DEPLOY')!;
+    expect(deploy.status).toBe('failed');
+    expect(deploy.steps.find(({ key }) => key.startsWith('UPDATE_STACK'))?.status).toBe('failed');
+    expect(model.phases.filter(({ id }) => id !== 'DEPLOY').map(({ status }) => status)).toEqual([
+      'done',
+      'done',
+      'done'
+    ]);
   });
 });
 
