@@ -121,7 +121,11 @@ export type ActivityDetail = { kind: 'script'; name: string; trigger?: string; t
 
 export type StackAction = 'create' | 'update' | 'delete' | 'rollback';
 export type StackResourceAction = 'CREATE' | 'UPDATE' | 'DELETE';
-export type StackResourceStatus = 'planned' | 'in-progress' | 'complete' | 'failed' | 'skipped';
+/**
+ * `cancelled`: CloudFormation stopped the resource, or never started it, because another resource failed. `skipped`:
+ * CloudFormation left it as it was (a resource a delete retains, or a planned change that turned out to be none).
+ */
+export type StackResourceStatus = 'planned' | 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped';
 
 /** One AWS resource a stack operation touches. */
 export type StackResource = {

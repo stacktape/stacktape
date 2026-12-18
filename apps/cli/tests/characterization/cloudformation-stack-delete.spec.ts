@@ -131,9 +131,11 @@ const withDeleteFixture = async (
           return true;
         }
       ),
-      spyOn(awsSdkManager.cloudFormation, 'getEvents').mockImplementation(async () => {
+      spyOn(awsSdkManager.cloudFormation, 'getNewestEventTime').mockImplementation(async () => {
         if (priorEvents instanceof Error) throw priorEvents;
-        return priorEvents as never;
+        return priorEvents
+          .map(({ Timestamp }) => Timestamp)
+          .sort((first, second) => second.getTime() - first.getTime())[0];
       }),
       spyOn(awsSdkManager.lambda, 'functionUrlExists').mockResolvedValue(true),
       spyOn(awsSdkManager.lambda, 'deleteFunctionUrl').mockImplementation(async ({ functionName, qualifier }) => {
@@ -977,7 +979,10 @@ describe('early database and cache deletes', () => {
         [{ Timestamp: new Date('2026-10-29T11:59:50Z') }, { Timestamp: previousAttemptFailedAt }],
         previousAttemptFailedAt
       ],
-      // Nothing recent: anything older than the monitor's window is never read.
+      // An attempt of an hour ago: the monitor can look that far back when the machine's clock is off, and the
+      // boundary is AWS's own time, not the machine's.
+      [[{ Timestamp: new Date('2026-10-29T11:00:00Z') }], new Date('2026-10-29T11:00:00Z')],
+      // A stack without a single event (CloudFormation always lists some).
       [[], new Date('2026-10-29T11:59:58Z')]
     ] as const) {
       await withDeleteFixture(
