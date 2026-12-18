@@ -263,7 +263,11 @@ export type JsonlResourceEvent = {
   logicalId: string;
   resourceType?: string;
   action: JsonlStackResourceAction;
-  status: 'in-progress' | 'complete' | 'failed' | 'skipped';
+  /**
+   * `cancelled`: CloudFormation stopped the resource, or never started it, because another resource failed; it is not
+   * a cause of the failure. `skipped`: CloudFormation left the resource as it was.
+   */
+  status: 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped';
   /** The configuration resource it belongs to; absent for resources the stack owns itself. */
   owner?: string;
   /** CloudFormation's reason, on a failure. */

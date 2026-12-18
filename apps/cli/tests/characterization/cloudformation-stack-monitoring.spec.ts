@@ -16,6 +16,7 @@ import { globalStateManager } from '../../src/app/global-state-manager';
 import { operationProgress, operationSession, selectStackProgress } from '../../src/app/operation-manager';
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import * as time from '../../src/utils/time';
+import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
 
 const stackName = 'monitor-test';
@@ -73,7 +74,7 @@ const withMonitor = async (
     updatedTemplate
   }: {
     startedAfter?: Date;
-    action?: 'update' | 'delete';
+    action?: 'create' | 'update' | 'delete';
     finishWhenCleanupStarts?: boolean;
     removedResources?: string[];
     operationId?: string;
@@ -112,6 +113,8 @@ const withMonitor = async (
     }) as typeof setInterval);
     const clear = spyOn(globalThis, 'clearInterval').mockImplementation(() => {});
     const now = spyOn(time, 'getAwsSynchronizedTime').mockResolvedValue(new Date(started));
+    // The monitor waits a second between its last reads of the events when a failure has no cause yet.
+    const waited = spyOn(misc, 'wait').mockResolvedValue(undefined);
     const events = spyOn(awsSdkManager.cloudFormation, 'getEvents').mockResolvedValue([]);
     const getDetails = spyOn(awsSdkManager.cloudFormation, 'getDetails').mockResolvedValue(
       stackDetails('UPDATE_IN_PROGRESS')
@@ -125,6 +128,7 @@ const withMonitor = async (
     try {
       const activity = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating stack' });
       const monitoring = stackManager.monitorStack(action, stackName, activity, {
+        ...(action === 'create' && { createdTemplate: updatedTemplate ?? { Resources: {} } }),
         ...(updatedTemplate && { updatedTemplate }),
         finishWhenCleanupStarts,
         operationId,
@@ -153,7 +157,7 @@ const withMonitor = async (
         getDetails
       });
     } finally {
-      for (const spy of [interval, clear, now, events, getDetails]) spy.mockRestore();
+      for (const spy of [interval, clear, now, waited, events, getDetails]) spy.mockRestore();
       stackManager.existingStackResources = [];
     }
   });
@@ -966,5 +970,193 @@ describe('an update that replaces resources', () => {
 
   test('a deployed stack left in UPDATE_FAILED is not changed and is recovered first', () => {
     expect(() => plan('UPDATE_FAILED', { deployed: true })).toThrow(/cannot do while it continues a failed deploy/);
+  });
+});
+
+describe('reading the events of one operation', () => {
+  const lambda = (memory: number) => ({ Type: 'AWS::Lambda::Function', Properties: { MemorySize: memory } });
+  const functions = (memory: number, names = ['ApiFunction', 'WorkerFunction', 'MailFunction']) => ({
+    Resources: Object.fromEntries(names.map((name) => [name, lambda(memory)]))
+  });
+  const threeUpdates = { recordProgress: true, deployedTemplate: functions(512), updatedTemplate: functions(1024) };
+  const statusOf = (logicalId: string) => operationSession.store.getSnapshot().stack?.resources[logicalId]?.status;
+  const because = (event: MonitoredStackEvent, ResourceStatusReason: string) => ({ ...event, ResourceStatusReason });
+  const ofOperation = (event: MonitoredStackEvent, OperationId: string) => ({ ...event, OperationId });
+  const notFound = 'Resource handler returned message: "Function not found: arn:aws:lambda:eu-west-1:1:function:x"';
+
+  test('a resource CloudFormation only cancelled is not a failed one, and neither is one it never started', async () => {
+    // The order CloudFormation reported a real failed update in (18 Dec 2026): the cancelled resource had no event
+    // before its UPDATE_FAILED, and the rollback is an operation of its own.
+    await withMonitor(async ({ monitoring, poll, events }) => {
+      events.mockResolvedValue([
+        ofOperation(resourceEvent('ApiFunction', 'UPDATE_COMPLETE', 9), 'rollback'),
+        ofOperation(stackEvent('UPDATE_ROLLBACK_IN_PROGRESS', 7), 'rollback'),
+        ofOperation(
+          because(resourceEvent('WorkerFunction', 'UPDATE_FAILED', 6), 'Resource update cancelled'),
+          'update'
+        ),
+        ofOperation(because(resourceEvent('ApiFunction', 'UPDATE_FAILED', 6), notFound), 'update'),
+        ofOperation(resourceEvent('ApiFunction', 'UPDATE_IN_PROGRESS', 5), 'update'),
+        ofOperation(stackEvent('UPDATE_IN_PROGRESS', 1), 'update')
+      ]);
+      await poll();
+      const failure = await monitoring.then(
+        () => undefined,
+        (error: Error) => error
+      );
+      expect(failure?.message).toContain('Function not found');
+      expect(failure?.message).not.toContain('cancelled');
+      expect(['ApiFunction', 'WorkerFunction', 'MailFunction'].map(statusOf)).toEqual([
+        'failed',
+        'cancelled',
+        'cancelled'
+      ]);
+    }, threeUpdates);
+  });
+
+  test('an update the user cancelled says so, instead of failing without a reason', async () => {
+    await withMonitor(async ({ monitoring, poll, events }) => {
+      const previousTargetStack = globalStateManager.targetStack;
+      globalStateManager.targetStack = { ...previousTargetStack, stackName };
+      events.mockResolvedValue([
+        because(stackEvent('UPDATE_ROLLBACK_IN_PROGRESS', 7), 'User Initiated'),
+        because(resourceEvent('ApiFunction', 'UPDATE_FAILED', 6), 'Resource update cancelled'),
+        resourceEvent('ApiFunction', 'UPDATE_IN_PROGRESS', 5),
+        stackEvent('UPDATE_IN_PROGRESS', 1)
+      ]);
+      try {
+        await poll();
+        await expect(monitoring).rejects.toThrow('cancelled by the user');
+      } finally {
+        globalStateManager.targetStack = previousTargetStack;
+      }
+    }, threeUpdates);
+  });
+
+  test('a failure known only from the status of the stack gets its cause from one more read of the events', async () => {
+    await withMonitor(async ({ monitoring, poll, events, getDetails }) => {
+      const start = ofOperation(stackEvent('UPDATE_IN_PROGRESS', 1), 'update');
+      events.mockResolvedValue([start]);
+      await poll();
+      // The polls see nothing more. The read since the start of the operation lists what happened, the rollback's
+      // own events included.
+      events.mockImplementation(async (_stack, since) =>
+        since.getTime() < start.Timestamp.getTime()
+          ? []
+          : [
+              ofOperation(resourceEvent('ApiFunction', 'UPDATE_COMPLETE', 9), 'rollback'),
+              ofOperation(because(resourceEvent('ApiFunction', 'UPDATE_FAILED', 6), notFound), 'update'),
+              ofOperation(resourceEvent('ApiFunction', 'UPDATE_IN_PROGRESS', 5), 'update'),
+              start
+            ]
+      );
+      getDetails.mockResolvedValue({
+        ...stackDetails('UPDATE_ROLLBACK_IN_PROGRESS'),
+        StackStatusReason: 'The following resource(s) failed to update: [ApiFunction].'
+      });
+      await poll(2);
+      await expect(monitoring).rejects.toThrow('Function not found');
+      expect(statusOf('ApiFunction')).toBe('failed');
+    }, threeUpdates);
+  });
+
+  test('after a success nothing stays open: unfinished is complete, untouched needed no change', async () => {
+    await withMonitor(
+      async ({ monitoring, poll, events }) => {
+        events.mockResolvedValue([
+          stackEvent('UPDATE_COMPLETE_CLEANUP_IN_PROGRESS', 9),
+          resourceEvent('WorkerFunction', 'UPDATE_IN_PROGRESS', 6),
+          resourceEvent('ApiFunction', 'UPDATE_COMPLETE', 6),
+          resourceEvent('ApiFunction', 'UPDATE_IN_PROGRESS', 5),
+          stackEvent('UPDATE_IN_PROGRESS', 1)
+        ]);
+        await poll();
+        await expect(monitoring).resolves.toEqual({ resourcesDeletedInBackground: 1 });
+        expect(['ApiFunction', 'WorkerFunction', 'MailFunction'].map(statusOf)).toEqual([
+          'complete',
+          'complete',
+          'skipped'
+        ]);
+        // CloudFormation deletes it after the update has ended.
+        expect(statusOf('OldFunction')).toBe('planned');
+      },
+      {
+        ...threeUpdates,
+        deployedTemplate: functions(512, ['ApiFunction', 'WorkerFunction', 'MailFunction', 'OldFunction']),
+        finishWhenCleanupStarts: true
+      }
+    );
+  });
+
+  test('the newest start is this operation, also when older operations are in the window', async () => {
+    await withMonitor(async ({ settled, poll, events }) => {
+      events.mockResolvedValue([
+        stackEvent('UPDATE_IN_PROGRESS', 30),
+        stackEvent('UPDATE_COMPLETE', 10),
+        stackEvent('UPDATE_IN_PROGRESS', 1)
+      ]);
+      await poll(2);
+      expect(settled()).toBe('pending');
+    });
+  });
+
+  test('a start older than the first window is found by looking further back', async () => {
+    await withMonitor(async ({ monitoring, settled, poll, events }) => {
+      // The machine's clock runs ahead of AWS's, so the first window starts after the operation did.
+      events.mockImplementation(async (_stack, since) =>
+        since.getTime() < started.getTime() - 60_000
+          ? [stackEvent('UPDATE_COMPLETE', -30), stackEvent('UPDATE_IN_PROGRESS', -40)]
+          : []
+      );
+      await poll(10);
+      expect(settled()).toBe('pending');
+      await poll();
+      await expect(monitoring).resolves.toEqual({});
+    });
+  });
+
+  test('an operation whose start never shows up fails instead of waiting forever', async () => {
+    await withMonitor(async ({ monitoring, poll }) => {
+      await poll(60);
+      await expect(monitoring).rejects.toThrow('its start did not appear in the stack events');
+    });
+  });
+
+  test('a creation that CloudFormation rolls back fails with the cause', async () => {
+    await withMonitor(
+      async ({ monitoring, poll, events }) => {
+        events.mockResolvedValue([
+          because(stackEvent('ROLLBACK_IN_PROGRESS', 7), 'The following resource(s) failed to create: [ApiFunction].'),
+          because(resourceEvent('ApiFunction', 'CREATE_FAILED', 6), notFound),
+          resourceEvent('ApiFunction', 'CREATE_IN_PROGRESS', 5),
+          stackEvent('CREATE_IN_PROGRESS', 1)
+        ]);
+        await poll();
+        await expect(monitoring).rejects.toThrow('Function not found');
+      },
+      { action: 'create' }
+    );
+  });
+
+  test('one failed read of the events does not end the monitoring; reads failing for a minute do', async () => {
+    const clock = spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      await withMonitor(async ({ monitoring, settled, poll, events }) => {
+        events.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND cloudformation.eu-west-1.amazonaws.com'));
+        await poll();
+        expect(settled()).toBe('pending');
+        events.mockResolvedValue([stackEvent('UPDATE_IN_PROGRESS', 1)]);
+        await poll();
+        events.mockRejectedValue(new Error('getaddrinfo ENOTFOUND cloudformation.eu-west-1.amazonaws.com'));
+        await poll();
+        expect(settled()).toBe('pending');
+        clock.mockReturnValue(61_000);
+        // After five minutes every other poll is skipped; a minute is not that long.
+        await poll();
+        await expect(monitoring).rejects.toThrow('ENOTFOUND');
+      });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

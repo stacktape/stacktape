@@ -5333,6 +5333,7 @@ export const slices: readonly Slice[] = [
       'apps/cli/src/domain/cloudformation-stack-manager/mask-change-set-secrets.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replace-in-failed-stack.spec.ts',
       'apps/cli/src/domain/cloudformation-stack-manager/replacements.spec.ts',
+      'apps/cli/src/domain/cloudformation-stack-manager/duration-estimation.spec.ts',
       'apps/cli/src/aws/cloudformation.spec.ts',
       'apps/cli/src/aws/ecs-contracts.spec.ts',
       'apps/cli/src/aws/permissions-boundary.spec.ts',

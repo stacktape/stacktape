@@ -404,6 +404,38 @@ export class OperationProgress {
     });
   }
 
+  /**
+   * Closes the resources of a finished create or update that CloudFormation's events left open. After a success, a
+   * resource still in progress is complete and a planned one needed no change. After a failure, a planned one was never
+   * started. Resources an update removes stay as they are: CloudFormation deletes them after the update has ended.
+   */
+  stackOperationSettled(activity: Activity, outcome: 'succeeded' | 'failed') {
+    if (this.silent || !this.isLive(activity)) return;
+    const stack = this.session.store.getSnapshot().stack;
+    if (stack?.activityId !== activity.id) return;
+    for (const logicalId of stack.resourceOrder) {
+      const resource = stack.resources[logicalId];
+      if (!resource || resource.action === 'DELETE') continue;
+      const status =
+        resource.status === 'planned'
+          ? outcome === 'succeeded'
+            ? 'skipped'
+            : 'cancelled'
+          : resource.status === 'in-progress' && outcome === 'succeeded'
+            ? 'complete'
+            : undefined;
+      if (!status) continue;
+      this.session.journal.append({
+        type: 'stack-resource',
+        logicalId,
+        action: resource.action,
+        status,
+        ...(resource.type !== undefined && { resourceType: resource.type }),
+        ...(resource.owner !== undefined && { owner: resource.owner })
+      });
+    }
+  }
+
   private isLive(activity: Activity) {
     return !!this.session.store.getSnapshot().activities[activity.id];
   }

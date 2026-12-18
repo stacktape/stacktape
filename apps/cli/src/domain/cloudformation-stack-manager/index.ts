@@ -100,6 +100,25 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 
 const EVENT_POLLING_INTERVAL_MS = 1000;
 const SLOWER_EVENT_POLLING_AFTER_MS = 5 * 60_000;
+// The start of an operation is looked for in the last 20 seconds of events. A machine whose clock runs ahead of AWS's
+// (and that could not read AWS's) finds nothing there, so after this many polls the search reaches further back.
+const POLLS_BEFORE_LOOKING_FURTHER_BACK = 10;
+const FURTHER_BACK_MS = 15 * 60_000;
+const POLLS_BEFORE_GIVING_UP_ON_THE_START = 60;
+// The end of an operation can be known from the stack's status before the event that explains it is listed.
+const READS_FOR_A_MISSING_CAUSE = 3;
+const GIVE_UP_ON_FAILING_EVENT_READS_AFTER_MS = 60_000;
+
+/**
+ * CloudFormation stops the resources it was changing once one of them fails, and reports each as failed with a reason
+ * such as "Resource creation cancelled". Such a resource is not a cause of the failure.
+ */
+/** CloudFormation lists events newest first. Events of one instant keep the order they happened in. */
+const oldestFirst = (events: MonitoredStackEvent[]) =>
+  events.toReversed().sort((first, second) => first.Timestamp.getTime() - second.Timestamp.getTime());
+
+const isCancellation = ({ ResourceStatusReason }: Pick<StackEvent, 'ResourceStatusReason'>) =>
+  !!ResourceStatusReason?.includes('cancelled');
 const BACKGROUND_DELETE_CHECK_INTERVAL_MS = 3000;
 
 /** Convert CloudFormation stack status to human-readable form */
@@ -897,11 +916,11 @@ class StackManager {
     // therefore this policy is not valid during stack creation.
     // eslint-disable-next-line
     const { StackPolicyBody, ...onCreateParams } = stackParams;
-    const { StackId } = await awsSdkManager.cloudFormation.create(template, {
+    const { StackId, OperationId } = await awsSdkManager.cloudFormation.create(template, {
       ...onCreateParams,
       ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
     });
-    await this.monitorStack('create', StackId, activity, { createdTemplate: template });
+    await this.monitorStack('create', StackId, activity, { createdTemplate: template, operationId: OperationId });
   };
 
   waitForStackToBeReadyForOperation = async ({
@@ -1068,13 +1087,14 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
-        const { StackId } = await awsSdkManager.cloudFormation.createFromUrl(templateUrl, {
+        const { StackId, OperationId } = await awsSdkManager.cloudFormation.createFromUrl(templateUrl, {
           ...stackParams,
           ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
         });
         this.createdStackId = StackId;
         const result = await this.monitorStack('create', StackId, updateStackActivity, {
-          createdTemplate: templateManager.template
+          createdTemplate: templateManager.template,
+          operationId: OperationId
         });
         updateStackActivity.succeed({ message: 'Deployment successful.' });
         return result;
@@ -1165,10 +1185,12 @@ class StackManager {
     return operationProgress.run(
       { kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' },
       async (updateStackActivity) => {
-        const { skipped } = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
+        const updateResult = await awsSdkManager.cloudFormation.update(templateUrl, stackParams);
+        const { skipped } = updateResult;
         if (!skipped) {
           const result = await this.monitorStack('update', stackName, updateStackActivity, {
-            updatedTemplate: template
+            updatedTemplate: template,
+            operationId: 'OperationId' in updateResult ? updateResult.OperationId : undefined
           });
           updateStackActivity.succeed({ message: 'Deployment successful.' });
           return result;
@@ -1562,20 +1584,19 @@ class StackManager {
     const resourcesToSkip = globalStateManager.args.resourcesToSkip
       ? [...new Set(globalStateManager.args.resourcesToSkip)]
       : undefined;
+    let operationId: string | undefined;
     if (
       this.existingStackDetails.StackStatus === StackStatus.UPDATE_FAILED ||
       this.existingStackDetails.StackStatus === StackStatus.CREATE_FAILED
     ) {
-      await awsSdkManager.cloudFormation.rollback(this.#stackName, {
-        roleArn
-      });
+      ({ OperationId: operationId } = await awsSdkManager.cloudFormation.rollback(this.#stackName, { roleArn }));
     } else if (this.existingStackDetails.StackStatus === StackStatus.UPDATE_ROLLBACK_FAILED) {
       await awsSdkManager.cloudFormation.continueRollback(this.#stackName, {
         roleArn,
         resourcesToSkip
       });
     }
-    return this.monitorStack('rollback', this.existingStackDetails.StackId, rollbackStackActivity);
+    return this.monitorStack('rollback', this.existingStackDetails.StackId, rollbackStackActivity, { operationId });
   };
 
   monitorStack = async (
@@ -1627,7 +1648,7 @@ class StackManager {
       canFinishDeleteInBackground?: (pending: PendingDelete[]) => Promise<PendingDelete[] | undefined>;
     } = {}
   ): Promise<StackMonitoringResult> => {
-    const handledEvents: string[] = [];
+    const handledEvents = new Set<string>();
     const potentialErrorCausingEvents: { [logicalResourceId: string]: StackEvent } = {};
     const completeResources = new Set<string>();
     // Resources a delete leaves in place because of their DeletionPolicy.
@@ -1689,7 +1710,10 @@ class StackManager {
         })
       }))
     );
-    const recordResource = (event: StackEvent, status: 'in-progress' | 'complete' | 'failed' | 'skipped') => {
+    const recordResource = (
+      event: StackEvent,
+      status: 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped'
+    ) => {
       const owner = ownerOf(event.LogicalResourceId);
       operationProgress.stackResource(activity, {
         logicalId: event.LogicalResourceId,
@@ -1702,9 +1726,52 @@ class StackManager {
       });
     };
 
+    /**
+     * The CloudFormation operation being monitored, known from its start event at the latest. The rollback after a
+     * failure is another operation with its own ID, so the resources it touches are not taken for this operation's.
+     * (The rollback after a cancel can keep the ID; there the order of the events tells them apart.)
+     */
+    let monitoredOperationId = operationId;
+    const belongsToOperation = (event: StackEvent) =>
+      !monitoredOperationId || !event.OperationId || event.OperationId === monitoredOperationId;
+    /** `react` starts the watchers of slow resources; an operation that has ended needs none. */
+    const handleResourceEvent = (event: MonitoredStackEvent, { react }: { react: boolean }) => {
+      // arbitrary reaction to event (used for i.e detecting where to start polling for ecs service status)
+      if (react) this.#reactToEvent({ stackEvent: event });
+      const { ResourceStatus: status, LogicalResourceId } = event;
+      if (status.endsWith('IN_PROGRESS')) {
+        // A resource can start again after it completed, such as one an update replaces.
+        completeResources.delete(LogicalResourceId);
+        recordResource(event, 'in-progress');
+      } else if (
+        status.endsWith('COMPLETE') &&
+        // UPDATE_ROLLBACK_COMPLETE during an update only says that the resource whose update failed was rolled back.
+        // It still caused the failure, so the error remains.
+        (status !== ResourceStatus.UPDATE_ROLLBACK_COMPLETE || cfStackAction !== 'update')
+      ) {
+        if (!completeResources.has(LogicalResourceId)) recordResource(event, 'complete');
+        completeResources.add(LogicalResourceId);
+        delete potentialErrorCausingEvents[LogicalResourceId];
+      } else if (status.endsWith('FAILED')) {
+        // A failed resource fails the operation only when the stack says so: the cleanup after an update retries
+        // deletions. The events are kept and used once the operation has failed.
+        potentialErrorCausingEvents[LogicalResourceId] = event;
+        recordResource(event, isCancellation(event) ? 'cancelled' : 'failed');
+      } else if (status === ResourceStatus.DELETE_SKIPPED) {
+        skippedResources.add(LogicalResourceId);
+        recordResource(event, 'skipped');
+      }
+      if (cfStackAction === 'delete' && !resourceDeletesStarted) {
+        resourceDeletesStarted = true;
+        onResourceDeletesStarted?.();
+      }
+    };
+
     let fetchSince = await getAwsSynchronizedTime();
     fetchSince.setSeconds(fetchSince.getSeconds() - 20);
     let lastStackActionTimestamp: Date;
+    let pollsWithoutStart = 0;
+    let eventReadsFailingSince: number | undefined;
     let eventBatchEvaluationInProgress = false;
     let cleanupAfterSuccessfulUpdateInProgress = false;
 
@@ -1834,9 +1901,74 @@ class StackManager {
       });
     };
 
+    const lookFurtherBackForTheStart = () => {
+      pollsWithoutStart++;
+      if (pollsWithoutStart === POLLS_BEFORE_LOOKING_FURTHER_BACK) {
+        fetchSince = new Date(fetchSince.getTime() - FURTHER_BACK_MS);
+      }
+      if (pollsWithoutStart >= POLLS_BEFORE_GIVING_UP_ON_THE_START) {
+        throw new Error('CloudFormation accepted the operation, but its start did not appear in the stack events.');
+      }
+    };
+    const startCleanup = () => {
+      cleanupAfterSuccessfulUpdateInProgress = true;
+      completeResources.clear();
+      operationProgress.stackCleanupStarted(activity);
+    };
+    const hasFailureCause = () => Object.values(potentialErrorCausingEvents).some((event) => !isCancellation(event));
+    /**
+     * Reads the operation's events once more, up to the stack event that ends it (`isEnd`). A poll can miss events
+     * CloudFormation lists late, and an end known only from the stack's status comes with no events at all. Without
+     * them a failure has no cause and finished resources stay in progress.
+     */
+    const catchUpOnEvents = async (isEnd: (stackStatus: StackStatus) => boolean, { needsCause = false } = {}) => {
+      if (!lastStackActionTimestamp) return;
+      for (let read = 1; read <= READS_FOR_A_MISSING_CAUSE; read++) {
+        const events = oldestFirst(await awsSdkManager.cloudFormation.getEvents(stackId, lastStackActionTimestamp));
+        let endListed = false;
+        for (const event of events) {
+          if (event.Timestamp <= lastStackActionTimestamp) continue;
+          if (this.#isCloudformationStackEvent({ stackEvent: event })) {
+            if (isEnd(event.ResourceStatus as StackStatus)) {
+              endListed = true;
+              break;
+            }
+            if (
+              cfStackAction === 'update' &&
+              !cleanupAfterSuccessfulUpdateInProgress &&
+              (event.ResourceStatus as string) === StackStatus.UPDATE_COMPLETE_CLEANUP_IN_PROGRESS
+            ) {
+              startCleanup();
+            }
+            continue;
+          }
+          if (handledEvents.has(event.EventId) || !belongsToOperation(event)) continue;
+          handleResourceEvent(event, { react: false });
+          handledEvents.add(event.EventId);
+        }
+        if (endListed || !needsCause || hasFailureCause() || read === READS_FOR_A_MISSING_CAUSE) return;
+        await wait(1000);
+      }
+    };
+    /** Closes what the events left open, for an operation that creates or updates resources. */
+    const settleResources = (outcome: 'succeeded' | 'failed') => {
+      if (cfStackAction === 'create' || cfStackAction === 'update') {
+        operationProgress.stackOperationSettled(activity, outcome);
+      }
+    };
+
     const result: StackMonitoringResult = await new Promise((resolve, reject) => {
-      const finishWhileCleanupRuns = () => {
+      const isSuccess = (stackStatus: StackStatus) =>
+        this.#stackStatusSignalsStackOperationSuccess({ stackStatus, cfStackAction });
+      const isFailure = (stackStatus: StackStatus) =>
+        this.#stackStatusSignalsStackOperationFailure({ stackStatus, cfStackAction });
+      const catchUp = (...args: Parameters<typeof catchUpOnEvents>) =>
+        catchUpOnEvents(...args).catch((err) => tuiManager.debug(`Could not read the stack events once more: ${err}`));
+      const finishWhileCleanupRuns = async () => {
         cleanupMonitoring();
+        await catchUp(signalsEarlyFinish);
+        settleResources('succeeded');
+        handleProgress();
         const resourcesToDelete = countResourcesDeletedDuringCleanup(templateDiff);
         resolve(resourcesToDelete ? { resourcesDeletedInBackground: resourcesToDelete } : {});
       };
@@ -1852,6 +1984,9 @@ class StackManager {
       // operations to be executed after we detect stack operation success
       const afterStackOperationSuccess = async () => {
         cleanupMonitoring();
+        await catchUp(isSuccess);
+        settleResources('succeeded');
+        handleProgress();
         // add warning message if there were failed deletions during CLEANUP after UPDATE_COMPLETE
         if (cleanupAfterSuccessfulUpdateInProgress && Object.keys(potentialErrorCausingEvents).length) {
           const handledStackErrors = await this.#handleFailedEvents({
@@ -1869,7 +2004,10 @@ class StackManager {
 
       const afterStackOperationFailure = async (failedStackStatus?: StackStatus) => {
         cleanupMonitoring();
-        if (!Object.keys(potentialErrorCausingEvents).length && latestStackStatusReason) {
+        await catchUp(isFailure, { needsCause: true });
+        settleResources('failed');
+        handleProgress();
+        if (!hasFailureCause() && latestStackStatusReason) {
           potentialErrorCausingEvents[this.#stackName] = {
             StackId: stackId,
             StackName: this.#stackName,
@@ -1884,8 +2022,7 @@ class StackManager {
 
         recordFailedStackResources(
           Object.values(potentialErrorCausingEvents).flatMap(({ ResourceType, ResourceStatusReason }) =>
-            // CloudFormation cancels the rest of the stack once one resource fails.
-            ResourceStatusReason?.includes('cancelled') ? [] : [ResourceType]
+            isCancellation({ ResourceStatusReason }) ? [] : [ResourceType]
           )
         );
         const handledFailedEvents = await this.#handleFailedEvents({ potentialErrorCausingEvents });
@@ -1941,28 +2078,38 @@ class StackManager {
           if (stackStatusError) throw stackStatusError;
           const stackStatus = latestStackStatus;
           latestStackStatus = undefined;
-          // we are only fetching for new events "fetchSince"
-          const stackEvents = await awsSdkManager.cloudFormation.getEvents(stackId, fetchSince).catch((err) => {
-            // if there was an error when fetching stack events we cancel entire interval
+          let stackEvents: MonitoredStackEvent[];
+          try {
+            // we are only fetching for new events "fetchSince", and go from oldest to newest
+            stackEvents = oldestFirst(await awsSdkManager.cloudFormation.getEvents(stackId, fetchSince));
+            eventReadsFailingSince = undefined;
+          } catch (err) {
+            // One failed read (the network dropping, a throttled request) is not the operation failing, which goes on
+            // in AWS either way. The next poll reads again; only reads that keep failing stop the monitoring.
+            eventReadsFailingSince ??= performance.now();
+            if (performance.now() - eventReadsFailingSince < GIVE_UP_ON_FAILING_EVENT_READS_AFTER_MS) {
+              tuiManager.debug(`Could not read the stack events, reading again: ${err}`);
+              eventBatchEvaluationInProgress = false;
+              return;
+            }
             cleanupMonitoring();
             reject(err);
-            throw err;
-          });
+            return;
+          }
           // A quiet stack may have finished without us seeing the completion event, so check its status more often.
           if (!stackEvents.length || fetchNumber % 4 === 0) refreshStackStatus();
           ++fetchNumber;
-          // we are reversing to go from oldest to newest
-          stackEvents.reverse();
           // if there are no new events, check stack status as fallback to detect if operation completed
           // this is critical - without this check, the monitoring could hang indefinitely if completion events are missed
           if (!stackEvents.length) {
             if (lastStackActionTimestamp) handleProgress();
-            if (signalsEarlyFinish(stackStatus)) return finishWhileCleanupRuns();
+            else lookFurtherBackForTheStart();
+            if (signalsEarlyFinish(stackStatus)) return await finishWhileCleanupRuns();
             if (this.#stackStatusSignalsStackOperationSuccess({ stackStatus, cfStackAction })) {
-              return afterStackOperationSuccess();
+              return await afterStackOperationSuccess();
             }
             if (this.#stackStatusSignalsStackOperationFailure({ stackStatus, cfStackAction })) {
-              return afterStackOperationFailure(stackStatus);
+              return await afterStackOperationFailure(stackStatus);
             }
             const leftToBackground = await pendingDeletesLeftToBackground();
             if (leftToBackground) return finishDeleteInBackground(leftToBackground);
@@ -1971,7 +2118,8 @@ class StackManager {
           }
           if (!lastStackActionTimestamp) {
             // we are searching for event which denotes beginning of action that should take place (i.e CREATE_IN_PROGRESS UPDATE_IN_PROGRESS...)
-            const lastStackEvent = stackEvents.find((stackEvent) => {
+            // The newest one: this request was accepted last, so an older start is an earlier operation's.
+            const lastStackEvent = stackEvents.findLast((stackEvent) => {
               return (
                 this.#isCloudformationStackEvent({ stackEvent }) &&
                 (!operationId || !stackEvent.OperationId || stackEvent.OperationId === operationId) &&
@@ -1984,10 +2132,12 @@ class StackManager {
             });
             // if we were not able to find last stack action, the action have not started yet.
             if (!lastStackEvent) {
+              lookFurtherBackForTheStart();
               eventBatchEvaluationInProgress = false;
               return;
             }
             lastStackActionTimestamp = lastStackEvent.Timestamp;
+            monitoredOperationId ??= lastStackEvent.OperationId;
           }
           // setting new fetch since to the time of the newest fetched event
           fetchSince = new Date(stackEvents[stackEvents.length - 1].Timestamp);
@@ -1995,13 +2145,14 @@ class StackManager {
           fetchSince.setSeconds(fetchSince.getSeconds() - 2);
           // filter handled events and events which are older than event that denotes beginning of action
           const filteredEvents = stackEvents.filter(
-            (e) => !handledEvents.includes(e.EventId) && e.Timestamp > lastStackActionTimestamp
+            (e) =>
+              !handledEvents.has(e.EventId) &&
+              e.Timestamp > lastStackActionTimestamp &&
+              (this.#isCloudformationStackEvent({ stackEvent: e }) || belongsToOperation(e))
           );
           // handle new events
           for (const event of filteredEvents) {
-            // arbitrary reaction to event (used for i.e detecting where to start polling for ecs service status)
-            this.#reactToEvent({ stackEvent: event });
-            const { ResourceStatus: status, LogicalResourceId } = event;
+            const { LogicalResourceId } = event;
             // cloudformation stack resource gets special treatment
             if (this.#isCloudformationStackEvent({ stackEvent: event })) {
               // if event signals that desired operation is complete
@@ -2012,7 +2163,7 @@ class StackManager {
                 })
               ) {
                 handleProgress();
-                return afterStackOperationSuccess();
+                return await afterStackOperationSuccess();
               }
               // if event signals that desired stack operation failed
               if (
@@ -2023,11 +2174,9 @@ class StackManager {
               ) {
                 // if there are no potential errors associated with specific resources, then the error is probably for stack as a whole (i.e when stack update is canceled)
                 // in this case the error message included in stack error event is relevant
-                if (!Object.keys(potentialErrorCausingEvents).length) {
-                  potentialErrorCausingEvents[LogicalResourceId] = event;
-                }
+                if (!hasFailureCause()) potentialErrorCausingEvents[LogicalResourceId] = event;
                 handleProgress();
-                return afterStackOperationFailure(event.ResourceStatus as StackStatus);
+                return await afterStackOperationFailure(event.ResourceStatus as StackStatus);
               }
               // if we are performing update and cleanup is happening after successful update
               if (
@@ -2042,59 +2191,24 @@ class StackManager {
                 );
                 if (signalsEarlyFinish(event.ResourceStatus as StackStatus) && !cleanupAlreadyFinished) {
                   handleProgress();
-                  return finishWhileCleanupRuns();
+                  return await finishWhileCleanupRuns();
                 }
-                cleanupAfterSuccessfulUpdateInProgress = true;
-                completeResources.clear();
-                operationProgress.stackCleanupStarted(activity);
+                startCleanup();
               }
-            } else if (status.endsWith('IN_PROGRESS')) {
-              // A resource can start again after it completed, such as one an update replaces.
-              completeResources.delete(LogicalResourceId);
-              recordResource(event, 'in-progress');
+            } else {
+              handleResourceEvent(event, { react: true });
             }
-            // if the new event says that some resource is complete, we add event into completedResources
-            // however if some resource
-            else if (
-              status.endsWith('COMPLETE') &&
-              // if we get UPDATE_ROLLBACK_COMPLETE during update operation we ignore it
-              // it is only information that the resource whose update failed was rolled back - however it was still the cause for update failure and error remains
-              (status !== ResourceStatus.UPDATE_ROLLBACK_COMPLETE || cfStackAction !== 'update')
-            ) {
-              if (!completeResources.has(LogicalResourceId)) recordResource(event, 'complete');
-              completeResources.add(LogicalResourceId);
-              delete potentialErrorCausingEvents[LogicalResourceId];
-            }
-            // if status of resource is failed, we should not fail entire operation
-            // cloudformation can and does successfully retry a lot of operations which fail on first try
-            else if (status && status.endsWith('FAILED')) {
-              // we collect all potential error events
-              // we only deal with them if the entire operation fails ^^^
-              potentialErrorCausingEvents[LogicalResourceId] = event;
-              recordResource(event, 'failed');
-            } else if (status === ResourceStatus.DELETE_SKIPPED) {
-              skippedResources.add(LogicalResourceId);
-              recordResource(event, 'skipped');
-            }
-            if (
-              cfStackAction === 'delete' &&
-              !resourceDeletesStarted &&
-              !this.#isCloudformationStackEvent({ stackEvent: event })
-            ) {
-              resourceDeletesStarted = true;
-              onResourceDeletesStarted?.();
-            }
-            handledEvents.push(event.EventId);
+            handledEvents.add(event.EventId);
           }
           handleProgress();
           // additional checking for stack status
           // if we somehow missed a cloudformation event signaling stack operation end, then operation might be hanging
-          if (signalsEarlyFinish(stackStatus)) return finishWhileCleanupRuns();
+          if (signalsEarlyFinish(stackStatus)) return await finishWhileCleanupRuns();
           if (this.#stackStatusSignalsStackOperationSuccess({ stackStatus, cfStackAction })) {
-            return afterStackOperationSuccess();
+            return await afterStackOperationSuccess();
           }
           if (this.#stackStatusSignalsStackOperationFailure({ stackStatus, cfStackAction })) {
-            return afterStackOperationFailure(stackStatus);
+            return await afterStackOperationFailure(stackStatus);
           }
           const earlyFailureMessage = getEarlyStartupFailureMessage();
           if (earlyFailureMessage) {
@@ -2238,8 +2352,14 @@ class StackManager {
     cfStackAction: 'create' | 'update' | 'delete' | 'rollback';
   }) => {
     return (
+      // A failed creation ends in CREATE_FAILED without rollback, is deleted with `OnFailure: DELETE`, and is rolled
+      // back by CloudFormation's own default.
       (cfStackAction === 'create' &&
-        (stackStatus === StackStatus.CREATE_FAILED || stackStatus === StackStatus.DELETE_IN_PROGRESS)) ||
+        (stackStatus === StackStatus.CREATE_FAILED ||
+          stackStatus === StackStatus.DELETE_IN_PROGRESS ||
+          stackStatus === StackStatus.ROLLBACK_IN_PROGRESS ||
+          stackStatus === StackStatus.ROLLBACK_COMPLETE ||
+          stackStatus === StackStatus.ROLLBACK_FAILED)) ||
       (cfStackAction === 'update' &&
         (stackStatus === StackStatus.UPDATE_FAILED || stackStatus === StackStatus.UPDATE_ROLLBACK_IN_PROGRESS)) ||
       (cfStackAction === 'delete' && stackStatus === StackStatus.DELETE_FAILED) ||
@@ -2262,13 +2382,7 @@ class StackManager {
   }): Promise<{ errorMessage: string; hints?: string[] }[]> => {
     // not all off the error events are relevant
     // we filter out those which are relevant for the user
-    const relevantErrorEvents = Object.values(potentialErrorCausingEvents).filter(({ ResourceStatusReason }) => {
-      // Cancellation is only a collateral from something else failing during create/update - we can ignore
-      if (ResourceStatusReason.includes('cancelled')) {
-        return false;
-      }
-      return true;
-    });
+    const relevantErrorEvents = Object.values(potentialErrorCausingEvents).filter((event) => !isCancellation(event));
     const handled = await Promise.all(
       relevantErrorEvents.map(async (event) => {
         if (isPreDeploymentValidationFailure(event) && event.OperationId) {
