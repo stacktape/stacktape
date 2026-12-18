@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { ZipArchive } from 'archiver';
 import { listArchiveEntries } from '../src/artifact/archive-entries';
-import type { ArchiveItem, PackagingProgressLogger, RunDocker, RunRailpackPrepare } from '../src/runtime-contracts';
+import type { ArchiveItem, PackagingActivity, RunDocker, RunRailpackPrepare } from '../src/runtime-contracts';
 import { buildSplitBundle } from '../src/split-bundler/bundler';
 import { assignChunksToLayers } from '../src/split-bundler/layer-assignment';
 import { createLayerArtifacts } from '../src/split-bundler/layer-builder';
@@ -245,12 +245,32 @@ export const run = async (
 export const runDocker: RunDocker = (commands, options) =>
   run('docker', commands, options?.cwd, options?.env ? { ...Bun.env, ...options.env } : undefined);
 
-export const progressLogger: PackagingProgressLogger = {
-  eventContext: { instanceId: 'synthetic-e2e' },
-  startEvent: () => undefined,
-  updateEvent: () => undefined,
-  finishEvent: () => undefined
+/** An activity handle that records nothing, for builds outside the CLI. */
+export const createNoopActivity = (instance: string | undefined = 'synthetic-e2e'): PackagingActivity => {
+  let ended = false;
+  const activity: PackagingActivity = {
+    instance,
+    subject: undefined,
+    get ended() {
+      return ended;
+    },
+    child: (spec) => createNoopActivity(spec.instance ?? instance),
+    run: async (spec, work) => work(createNoopActivity(spec.instance ?? instance)),
+    update: () => undefined,
+    succeed: () => {
+      ended = true;
+    },
+    skip: () => {
+      ended = true;
+    },
+    fail: () => {
+      ended = true;
+    }
+  };
+  return activity;
 };
+
+export const activity = createNoopActivity();
 
 export const createPackagingError = ({ message, cause }: { message: string; cause?: unknown }) =>
   new Error(message, { cause });

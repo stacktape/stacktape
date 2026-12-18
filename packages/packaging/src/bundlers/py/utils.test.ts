@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { PackagingProgressLogger } from '../../runtime-contracts';
+import type { PackagingActivity } from '../../runtime-contracts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildPythonLambda } from '../../buildpacks/py-lambda-buildpack';
 import { canInstallRequirementsWithoutSource, getPythonUvDependencySelectorBuildArgs } from './utils';
+import { createNoopActivity } from '../../../scripts/e2e-helpers';
 
 const createPackagingError = ({ message }: { message: string }) => new Error(message);
 
@@ -15,12 +16,7 @@ afterEach(async () => {
   temporaryDirectories.length = 0;
 });
 
-const progressLogger: PackagingProgressLogger = {
-  eventContext: {},
-  startEvent: () => {},
-  updateEvent: () => {},
-  finishEvent: () => {}
-};
+const activity: PackagingActivity = createNoopActivity();
 
 describe('Python uv dependency selectors', () => {
   test('rejects selector names that cannot be safely expanded by the Dockerfile shell', () => {
@@ -52,7 +48,7 @@ describe('Python uv dependency selectors', () => {
         invocationId: 'test',
         existingDigests: [],
         python: { packageManagerFile: 'services/api/requirements/prod.txt', uvWithGroups: ['prod'] },
-        progressLogger,
+        activity,
         createPackagingError,
         runDocker: async () => {
           throw new Error('Docker must not run for a rejected configuration');

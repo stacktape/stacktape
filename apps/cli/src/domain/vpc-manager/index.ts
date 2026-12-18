@@ -1,7 +1,7 @@
 import { importValue, ref, select, split } from '@stacktape/cloudformation/intrinsics';
 import type { StpResource } from '@domain-services/config-manager/resolved-types/resources';
 import type { Subnet, Vpc } from '@aws-sdk/client-ec2';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getStackName } from '@stacktape/naming/stacks';
 import { getSharedNetworkExportName } from '@stacktape/naming/shared-stacks';
@@ -167,10 +167,7 @@ class VpcManager {
 
     const resourcesRequiringPrivateSubnet = params?.resourcesRequiringPrivateSubnet || [];
 
-    await operationReporter.startEvent({
-      eventType: 'LOAD_VPC_INFO',
-      description: 'Loading VPC information'
-    });
+    const loadVpcInfoActivity = operationProgress.start({ kind: 'LOAD_VPC_INFO', title: 'Loading VPC information' });
 
     let vpcId: string;
 
@@ -274,14 +271,7 @@ class VpcManager {
       });
     }
 
-    await operationReporter.finishEvent({
-      eventType: 'LOAD_VPC_INFO',
-      data: {
-        vpcId,
-        publicSubnetCount: this.#publicSubnets.length,
-        privateSubnetCount: this.#privateSubnets.length
-      }
-    });
+    loadVpcInfoActivity.succeed();
   };
 
   getVpcId = () => {

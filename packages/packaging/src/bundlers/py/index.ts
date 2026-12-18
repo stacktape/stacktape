@@ -37,7 +37,7 @@ export const buildPythonArtifact = async ({
   additionalDigestInput,
   lambdaZip,
   distIndexFilePath,
-  progressLogger,
+  activity,
   existingDigests,
   languageSpecificConfig,
   requiresGlibcBinaries,
@@ -62,9 +62,9 @@ export const buildPythonArtifact = async ({
   pinLocalBaseImage?: PinLocalBaseImage | undefined;
   warn?: ((message: string) => void) | undefined;
 }): Promise<LanguageBundleOutput> => {
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const artifactFileSelection = await resolveArtifactFileSelection({ cwd, includeFiles, lambdaZip });
   const dependencyFilePath = resolvePythonDependencyFile({
@@ -120,10 +120,7 @@ export const buildPythonArtifact = async ({
   });
   reportSourceFiles?.(sourceFiles);
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -138,9 +135,9 @@ export const buildPythonArtifact = async ({
       }
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_CODE', description: 'Building code' });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: 'Building code' });
   const alpine = !requiresGlibcBinaries;
   const baseImage = getPythonArtifactBaseImage({ pythonVersion, alpine, target });
   const entryPathInArtifact = transformToUnixPath(relative(dependencyRootPath, rawEntryfilePath));
@@ -215,7 +212,7 @@ export const buildPythonArtifact = async ({
       );
     }
   }
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   return {
     ...(distIndexFilePath !== undefined ? { distIndexFilePath } : {}),

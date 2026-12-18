@@ -1,10 +1,5 @@
 import { packagingMessages } from '../../runtime-contracts';
-import type {
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger,
-  RunDocker,
-  StpBuildpackInput
-} from '../../runtime-contracts';
+import type { CreatePackagingError, PackagingActivity, RunDocker, StpBuildpackInput } from '../../runtime-contracts';
 import type { CreateBundleOutput } from '../../runtime-contracts';
 import { isAbsolute, join, relative } from 'node:path';
 import { buildDotnetArtifactDockerfile, DOTNET_ASSEMBLY_NAME_FILE } from '../../docker/dockerfiles';
@@ -35,7 +30,7 @@ export const buildDotnetArtifact = async ({
   additionalDigestInput,
   lambdaZip,
   distIndexFilePath,
-  progressLogger,
+  activity,
   existingDigests,
   languageSpecificConfig,
   dockerBuildOutputArchitecture,
@@ -50,7 +45,7 @@ export const buildDotnetArtifact = async ({
   dotnetVersion: SupportedDotnetVersion;
   rawEntryfilePath: string;
   distIndexFilePath?: string | undefined;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   languageSpecificConfig?: DotnetBuildpackConfig | undefined;
   createPackagingError: CreatePackagingError;
   runDocker: RunDocker;
@@ -79,9 +74,9 @@ export const buildDotnetArtifact = async ({
   const projectFileRelative = transformToUnixPath(relative(buildRootPath, resolvedProjectFile));
   const fallbackAssemblyName = getDotnetAssemblyName(resolvedProjectFile);
 
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const artifactFileSelection = await resolveArtifactFileSelection({
     cwd,
@@ -114,10 +109,7 @@ export const buildDotnetArtifact = async ({
   });
   reportSourceFiles?.(sourceFiles);
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -128,12 +120,9 @@ export const buildDotnetArtifact = async ({
       assemblyName: fallbackAssemblyName
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({
-    eventType: 'BUILD_CODE',
-    description: 'Building code'
-  });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: 'Building code' });
   const dockerfileContents = buildDotnetArtifactDockerfile({
     dotnetVersion,
     projectFilePath: projectFileRelative,
@@ -171,7 +160,7 @@ export const buildDotnetArtifact = async ({
     description: '.NET assembly',
     createPackagingError
   });
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   return {
     ...(distIndexFilePath !== undefined ? { distIndexFilePath } : {}),

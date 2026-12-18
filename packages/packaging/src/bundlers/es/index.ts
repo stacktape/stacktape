@@ -708,7 +708,7 @@ export const createEsBundle = async ({
   externals = [],
   additionalDigestInput,
   existingDigests,
-  progressLogger,
+  activity,
   excludeDependencies = [],
   includeFiles = [],
   excludeFiles = [],
@@ -758,7 +758,7 @@ export const createEsBundle = async ({
   // The entry file's own package (`backend/package.json` beside `backend/src/index.js`) is what the bundle resolves
   // against; the installer walks up from there to a workspace root when there is one.
   const entrypointDirectory = dirname(resolve(cwd, entryfilePath));
-  await installDependencies({ rootProjectDirPath: entrypointDirectory, progressLogger });
+  await installDependencies({ rootProjectDirPath: entrypointDirectory, activity });
 
   const distIndexFilePath = join(distFolderPath, 'index.js');
   // A Lambda ZIP keeps its maps outside the package unless the configuration keeps them in (see
@@ -769,7 +769,7 @@ export const createEsBundle = async ({
   const buildDescription = hasSharedLayerExternals
     ? 'Re-building code without dependencies in shared layer'
     : 'Building code';
-  await progressLogger.startEvent({ eventType: 'BUILD_CODE', description: buildDescription });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: buildDescription });
 
   // The lockfile of the project the entry file belongs to, which need not be the configuration's directory.
   const projectRoot = (await findProjectRoot(entrypointDirectory)) || cwd;
@@ -819,7 +819,7 @@ export const createEsBundle = async ({
     ? await takeSourceMapsOutOfPackage({ packagePath: distFolderPath, runtimeRoot: '/var/task', directories: [''] })
     : undefined;
 
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   const [includedSourceFiles, excludedSourceFiles] = await Promise.all([
     includeFiles.length > 0 ? getMatchingFilesByGlob({ globPattern: includeFiles, cwd }) : [],
@@ -888,9 +888,9 @@ export const createEsBundle = async ({
   let digest = 'dev-mode-no-digest';
 
   if (!skipDigestCalculation) {
-    await progressLogger.startEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      description: 'Calculating checksum for caching'
+    const calculateChecksumStep = activity.child({
+      kind: 'CALCULATE_CHECKSUM',
+      title: 'Calculating checksum for caching'
     });
     const explicitlyIncludedFilesDigestHex = explicitlyIncludedFilesDigest.digest('hex');
     digest = await getBundleDigest({
@@ -912,10 +912,7 @@ export const createEsBundle = async ({
       createPackagingError
     });
     if (existingDigests.includes(digest)) {
-      await progressLogger.finishEvent({
-        eventType: 'CALCULATE_CHECKSUM',
-        finalMessage: packagingMessages.unchanged
-      });
+      calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
       return {
         digest,
         outcome: 'skipped' as const,
@@ -926,12 +923,12 @@ export const createEsBundle = async ({
         resolvedModules: allModules
       };
     }
-    await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+    calculateChecksumStep.succeed();
   }
 
-  await progressLogger.startEvent({
-    eventType: 'RESOLVE_DEPENDENCIES',
-    description: dependencyPlan?.packagesToInstallForLambda.length
+  const resolveDependenciesStep = activity.child({
+    kind: 'RESOLVE_DEPENDENCIES',
+    title: dependencyPlan?.packagesToInstallForLambda.length
       ? `Installing ${dependencyPlan.packagesToInstallForLambda.map((dependency) => dependency.name).join(', ')} for Lambda`
       : 'Resolving dependencies'
   });
@@ -962,7 +959,7 @@ export const createEsBundle = async ({
     outputSourceMapsTo && !lambdaZip && rm(packagedSourceMapPath, { force: true })
   ]);
   await removeExplicitlyExcludedFiles({ createPackagingError, excludeFiles, outputDirectory: distFolderPath });
-  await progressLogger.finishEvent({ eventType: 'RESOLVE_DEPENDENCIES' });
+  resolveDependenciesStep.succeed();
 
   return {
     distIndexFilePath,

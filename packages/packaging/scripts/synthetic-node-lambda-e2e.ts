@@ -24,7 +24,7 @@ import {
   assertRunOutput,
   buildSplitProjectWithLayers,
   createPackagingError,
-  progressLogger,
+  activity,
   run,
   runDocker,
   write
@@ -466,7 +466,7 @@ try {
       entryfilePath: join(project, 'src', `${name}.ts`),
       distFolderPath: join(buildRoot, 'functions', name),
       existingDigests: [],
-      progressLogger,
+      activity,
       invocationId: 'synthetic-node-lambda-e2e',
       sizeLimit: 250,
       nodeVersion: 24,

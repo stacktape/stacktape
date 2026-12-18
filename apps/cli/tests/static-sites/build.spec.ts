@@ -2,27 +2,31 @@ import { expect, test } from 'bun:test';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { buildHostingBucket } from '@stacktape/packaging/web/hosting-bucket-build';
 import { assertProcessSucceeded, runProcess } from '../../scripts/qualification/process';
 
-type FinishedEvent = { eventType: string; finalMessage?: string; status?: string };
+/** The activities of the session that ended, as the CLI's journal holds them. */
+const finishedActivities = () =>
+  Object.values(operationSession.store.getSnapshot().activities).filter(
+    (activity) => activity.status !== 'running' && activity.status !== 'pending'
+  );
 
 /** Runs the real build module on a copy of the fixture, with the product's own process environment. */
 const buildFixtureSite = async ({ root, command }: { root: string; command: string }) => {
-  const finished: FinishedEvent[] = [];
+  operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
   await cp(join(import.meta.dir, 'fixtures/site'), join(root, 'frontend'), { recursive: true });
   const result = buildHostingBucket({
     name: 'website',
     cwd: root,
     build: { workingDirectory: 'frontend', command },
-    progressLogger: {
-      eventContext: {},
-      startEvent() {},
-      updateEvent() {},
-      finishEvent(event) {
-        finished.push(event as FinishedEvent);
-      }
-    },
+    activity: operationProgress.declare({
+      kind: 'PACKAGE_WORKLOAD',
+      title: 'Packaging website',
+      instance: 'website',
+      subject: { resource: 'website' },
+      group: true
+    }),
     createPackagingError: ({ message }) => new Error(message),
     executeProcess: async (command, args, options) => {
       const result = await runProcess({
@@ -37,7 +41,7 @@ const buildFixtureSite = async ({ root, command }: { root: string; command: stri
       return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
     }
   });
-  return { result, finished };
+  return { result };
 };
 
 test('a nested static project builds chained commands and serves its deep page and compiled asset', async () => {
@@ -85,12 +89,14 @@ test('a nested static project builds chained commands and serves its deep page a
 test('a failing build command stops packaging with the build output instead of publishing stale files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'stacktape-static-build-failure-'));
   try {
-    const { result, finished } = await buildFixtureSite({
+    const { result } = await buildFixtureSite({
       root,
       command: `bun run prepare-site && bun -e "console.error('Cannot resolve ./release'); process.exit(2)"`
     });
     await expect(result).rejects.toThrow(/Failed to build hosting bucket "website"[\s\S]*Cannot resolve \.\/release/);
-    expect(finished).toContainEqual(expect.objectContaining({ eventType: 'BUILD_HOSTING_BUCKET', status: 'error' }));
+    expect(finishedActivities()).toContainEqual(
+      expect.objectContaining({ eventType: 'BUILD_HOSTING_BUCKET', status: 'error', subject: { resource: 'website' } })
+    );
     expect(await Bun.file(join(root, 'frontend/dist/index.html')).exists()).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });

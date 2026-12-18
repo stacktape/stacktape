@@ -1,7 +1,7 @@
 import { getRelayedLocalResourceNames } from '@domain-services/dev-network/placement';
 import { randomUUID } from 'node:crypto';
 import { publicFlag } from '../../config/cli/public-names';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { applicationManager } from '@application-services/application-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -1459,7 +1459,7 @@ export const commandDev = async () => {
           status: 'started',
           message: devStackDeployMessage
         });
-        operationReporter.setSilentMode(false);
+        operationProgress.setSilentMode(false);
         try {
           ({ startingStreamMappings } = await deployDevStack({
             configFingerprint: desiredDevStackConfigFingerprint,
@@ -1475,13 +1475,13 @@ export const commandDev = async () => {
           });
           throw err;
         } finally {
-          operationReporter.setSilentMode(true);
+          operationProgress.setSilentMode(true);
         }
       } else {
         // Interactive mode: use TUI to show deployment progress.
         // Set a header that explains this is an automatic dev-stack setup step.
         tuiManager.info(`${devStackDeployMessage}.`);
-        operationReporter.setSilentMode(false);
+        operationProgress.setSilentMode(false);
         tuiManager.showCommandHeader({
           action: 'DEPLOYING DEV STACK',
           projectName: stackContext.projectName,
@@ -1496,7 +1496,7 @@ export const commandDev = async () => {
           }));
         } finally {
           await tuiManager.stop();
-          operationReporter.setSilentMode(true);
+          operationProgress.setSilentMode(true);
         }
       }
     } catch (error) {

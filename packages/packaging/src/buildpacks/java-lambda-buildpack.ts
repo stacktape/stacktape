@@ -50,7 +50,7 @@ export const getJavaLambdaHandler = ({
 };
 
 export const buildJavaLambda = async ({
-  progressLogger,
+  activity,
   name,
   entryfilePath,
   sizeLimit,
@@ -88,7 +88,7 @@ export const buildJavaLambda = async ({
     sourcePath: rootSourcePath,
     entryfilePath: absoluteEntryfilePath,
     name,
-    progressLogger,
+    activity,
     rawEntryfilePath: absoluteEntryfilePath,
     cwd,
     languageSpecificConfig,
@@ -108,7 +108,7 @@ export const buildJavaLambda = async ({
     sizeLimit,
     archiveItem: otherProps.archiveItem,
     createPackagingError: otherProps.createPackagingError,
-    progressLogger
+    activity
   });
 
   return {

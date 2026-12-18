@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter, type LoggableEventType } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { configManager } from '@domain-services/config-manager';
@@ -277,10 +277,10 @@ export const recordCompletedReleaseCommands = async ({ bucketName }: { bucketNam
 
 /**
  * Prints the output of the commands while they run. A fast deployment and a CloudFormation operation both use it, so the
- * output looks the same. Lines are output of the activity that runs the commands (`eventType`), so the dashboard shows
- * them while it runs; a line that arrives before it starts or after it ended prints as a message.
+ * output looks the same. `output` adds lines to the activity that runs the commands, so the dashboard shows them while
+ * it runs, and says whether it took them; a line it does not take prints as a message.
  */
-export const startReleaseCommandLogs = async ({ eventType }: { eventType: LoggableEventType }) => {
+export const startReleaseCommandLogs = async ({ output }: { output: (lines: string[]) => boolean }) => {
   const { stackName } = globalStateManager.targetStack;
   const groups = plan
     .filter(() => !skipped)
@@ -307,7 +307,7 @@ export const startReleaseCommandLogs = async ({ eventType }: { eventType: Loggab
               seen.add(eventId);
               groupsWithOutput.add(logGroupName);
               const line = `[release ${label}] ${(message ?? '').trimEnd()}`;
-              if (!operationReporter.appendEventOutput({ eventType, lines: [line], stream: 'stdout' })) {
+              if (!output([line])) {
                 tuiManager.info(line);
               }
             }
@@ -368,11 +368,13 @@ export const runReleaseCommandsDirectly = async ({
   if (!due.length) return;
   const { stackName } = globalStateManager.targetStack;
   const ecs = awsSdkManager.ecs.client();
-  await operationReporter.startEvent({
-    eventType: 'RUN_RELEASE_COMMAND',
-    description: `Running release command${due.length === 1 ? '' : 's'}`
+  const runReleaseCommandActivity = operationProgress.start({
+    kind: 'RUN_RELEASE_COMMAND',
+    title: `Running release command${due.length === 1 ? '' : 's'}`
   });
-  const logs = await startReleaseCommandLogs({ eventType: 'RUN_RELEASE_COMMAND' });
+  const logs = await startReleaseCommandLogs({
+    output: (lines) => runReleaseCommandActivity.output(lines, 'stdout')
+  });
   const startedBy = releaseTaskStartedBy(globalStateManager.invocationId);
   try {
     for (const { release } of due) {
@@ -430,5 +432,5 @@ export const runReleaseCommandsDirectly = async ({
   } finally {
     await logs.stop();
   }
-  await operationReporter.finishEvent({ eventType: 'RUN_RELEASE_COMMAND', finalMessage: 'Release command finished' });
+  runReleaseCommandActivity.succeed({ message: 'Release command finished' });
 };

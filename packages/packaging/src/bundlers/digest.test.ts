@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { PackagingProgressLogger } from '../runtime-contracts';
+import type { PackagingActivity } from '../runtime-contracts';
 import { chmod, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { buildRubyLambda } from '../buildpacks/rb-lambda-buildpack';
 import { getHashFromMultipleFiles } from '../fs/files';
 import { STACKTAPE_BUILDPACK_IMPLEMENTATION_VERSION } from './constants';
 import { getBundleDigestFromGlobs } from './digest';
+import { createNoopActivity } from '../../scripts/e2e-helpers';
 
 const temporaryDirectories: string[] = [];
 
@@ -168,12 +169,7 @@ describe('source-set bundle digest', () => {
       writeFile(join(sourcePath, 'bin', 'tool'), '#!/bin/sh\necho tool\n')
     ]);
     await chmod(join(sourcePath, 'bin', 'tool'), 0o644);
-    const progressLogger: PackagingProgressLogger = {
-      eventContext: {},
-      startEvent: () => {},
-      updateEvent: () => {},
-      finishEvent: () => {}
-    };
+    const activity: PackagingActivity = createNoopActivity();
 
     const build = (platform: NodeJS.Platform, existingDigests: string[]) =>
       withPlatform(platform, async () => {
@@ -186,7 +182,7 @@ describe('source-set bundle digest', () => {
           distFolderPath: join(root, 'dist', 'handler'),
           invocationId: 'test',
           existingDigests,
-          progressLogger,
+          activity,
           createPackagingError: ({ message }) => new Error(message),
           // Docker's local exporter for an artifact without gems: the build context becomes the artifact.
           runDocker: async (args) => {

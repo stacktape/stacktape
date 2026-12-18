@@ -1,5 +1,5 @@
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
@@ -82,8 +82,8 @@ export const commandConnect = async () => {
         hints: 'Ask an Owner or Admin of the organization to run `stacktape connect` with credentials for this account.'
       });
     }
-    await operationReporter.startEvent({ eventType: 'CONNECT_AWS_ACCOUNT', description: 'Connecting AWS account' });
     await connectAwsAccount({
+      activity: operationProgress.start({ kind: 'CONNECT_AWS_ACCOUNT', title: 'Connecting AWS account' }),
       organizationId: organization.id,
       organizationName: organization.name,
       localCredentials,

@@ -26,7 +26,7 @@ import { tuiManager, UserCancelledError } from '@application-services/tui-manage
 import { devTuiManager } from '@application-services/tui-manager/dev/manager';
 import { CliError, getErrorDetails } from '@utils/errors';
 import { packagingMessages } from '@stacktape/packaging/runtime-contracts';
-import type { TtyView } from '@application-services/operation-manager';
+import { operationProgress, type Activity, type TtyView } from '@application-services/operation-manager';
 import { exec } from '@utils/exec';
 
 plugin(createStacktapeOpenTuiBuildPlugin());
@@ -60,44 +60,46 @@ const CF_RESOURCES = [
   'CertificateValidation'
 ];
 
+const CF_TYPE = 'AWS::CloudFormation::Resource';
+/** The demo's change counts: the first three resources are created, the last two deleted, the rest updated. */
+const cfAction = (index: number) =>
+  index < 3 ? 'CREATE' : index >= CF_RESOURCES.length - 2 ? ('DELETE' as const) : ('UPDATE' as const);
+
 const runInitializePhase = async () => {
   tuiManager.setPhase('INITIALIZE');
-  tuiManager.startEvent({ eventType: 'LOAD_CONFIG_FILE', description: 'Loading configuration' });
-  await sleep(400);
-  tuiManager.finishEvent({ eventType: 'LOAD_CONFIG_FILE', finalMessage: 'Configuration loaded (stacktape.ts)' });
+  await operationProgress.run({ kind: 'LOAD_CONFIG_FILE', title: 'Loading configuration' }, async (config) => {
+    await sleep(400);
+    config.succeed({ message: 'Configuration loaded (stacktape.ts)' });
+  });
 
-  tuiManager.startEvent({ eventType: 'FETCH_STACK_DATA', description: 'Fetching stack data' });
-  tuiManager.startEvent({ eventType: 'FETCH_PREVIOUS_ARTIFACTS', description: 'Fetching previous artifacts' });
+  const stackData = operationProgress.start({ kind: 'FETCH_STACK_DATA', title: 'Fetching stack data' });
+  const artifacts = operationProgress.start({ kind: 'FETCH_PREVIOUS_ARTIFACTS', title: 'Fetching previous artifacts' });
   await sleep(700);
-  tuiManager.finishEvent({ eventType: 'FETCH_STACK_DATA', finalMessage: 'Stack data fetched' });
+  stackData.succeed({ message: 'Stack data fetched' });
   await sleep(250);
-  tuiManager.finishEvent({ eventType: 'FETCH_PREVIOUS_ARTIFACTS', finalMessage: 'Previous artifacts fetched' });
+  artifacts.succeed({ message: 'Previous artifacts fetched' });
 
   // A captured before:deploy hook. Stream mode keeps this in native scrollback
   // as a labeled block; dashboard mode attaches it to the activity details.
-  tuiManager.startEvent({
-    eventType: 'RUN_SCRIPT',
-    description: 'Running hook db-migrate',
-    instanceId: 'beforeDeploy-db-migrate',
+  const hook = operationProgress.start({
+    kind: 'RUN_SCRIPT',
+    title: 'Running hook db-migrate',
+    instance: 'beforeDeploy-db-migrate',
     label: 'db-migrate',
     detail: { kind: 'script', name: 'db-migrate', trigger: 'beforeDeploy', target: 'local' }
   });
   const migrateLines = ['$ prisma migrate deploy', '2 migrations found', 'applying 20260801_add_orders_table'];
   for (const line of migrateLines) {
-    tuiManager.appendEventOutput({ eventType: 'RUN_SCRIPT', instanceId: 'beforeDeploy-db-migrate', lines: [line] });
+    hook.output([line]);
     await sleep(450);
   }
-  tuiManager.finishEvent({
-    eventType: 'RUN_SCRIPT',
-    instanceId: 'beforeDeploy-db-migrate',
-    finalMessage: 'Hook db-migrate finished (2 migrations applied)'
-  });
+  hook.succeed({ message: 'Hook db-migrate finished (2 migrations applied)' });
   tuiManager.finishPhase();
 };
 
 const runPackagePhase = async () => {
   tuiManager.setPhase('BUILD_AND_PACKAGE');
-  tuiManager.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Packaging workloads' });
+  const packaging = operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' });
 
   const workloads = [
     { id: 'web-service', outcome: 'Vite build · 2.7 MB gzipped · 265 files', buildMs: 3600 },
@@ -106,33 +108,23 @@ const runPackagePhase = async () => {
   ];
   // Unchanged workloads share the same semantic outcome.
   const cachedWorkloads = ['mailer', 'cron-cleanup', 'image-resizer', 'webhook-handler', 'audit-trail'];
-  for (const workload of workloads) {
-    tuiManager.startEvent({
-      eventType: 'BUILD_CODE',
-      description: 'Identifying shared resources',
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: workload.id,
-      label: workload.id.replace(/-default$/, '')
-    });
-  }
-  for (const name of cachedWorkloads) {
-    tuiManager.startEvent({
-      eventType: 'BUILD_CODE',
-      description: 'Identifying shared resources',
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: name,
-      label: name
-    });
-  }
+  const buildStep = (id: string, label: string) =>
+    packaging
+      .declare({
+        kind: 'PACKAGE_WORKLOAD',
+        title: `Packaging ${label}`,
+        instance: id,
+        subject: { resource: label },
+        group: true
+      })
+      .child({ kind: 'BUILD_CODE', title: 'Identifying shared resources', label });
+  const builds = new Map(
+    workloads.map((workload) => [workload.id, buildStep(workload.id, workload.id.replace(/-default$/, ''))])
+  );
+  const cachedBuilds = cachedWorkloads.map((name) => buildStep(name, name));
   await sleep(500);
-  for (const name of cachedWorkloads) {
-    tuiManager.finishEvent({
-      eventType: 'BUILD_CODE',
-      parentEventType: 'PACKAGE_ARTIFACTS',
-      instanceId: name,
-      finalMessage: packagingMessages.unchanged
-    });
-  }
+  for (const build of cachedBuilds)
+    build.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
 
   // Output drips in over time: stream mode writes it durably while dashboard
   // mode keeps it attached to the selected activity.
@@ -148,39 +140,24 @@ const runPackagePhase = async () => {
   ];
   const dripOutput = (async () => {
     for (const line of dockerLines) {
-      tuiManager.appendEventOutput({
-        eventType: 'BUILD_CODE',
-        parentEventType: 'PACKAGE_ARTIFACTS',
-        instanceId: 'web-service',
-        lines: [line]
-      });
+      builds.get('web-service')!.output([line]);
       await sleep(420);
     }
   })();
 
   await Promise.all(
     workloads.map(async (workload, index) => {
+      const build = builds.get(workload.id)!;
       await sleep(workload.buildMs / 2);
-      tuiManager.updateEvent({
-        eventType: 'BUILD_CODE',
-        parentEventType: 'PACKAGE_ARTIFACTS',
-        instanceId: workload.id,
-        additionalMessage: 'bundling'
-      });
+      build.update({ note: 'bundling' });
       await sleep(workload.buildMs / 2 + index * 150);
-      tuiManager.finishEvent({
-        eventType: 'BUILD_CODE',
-        parentEventType: 'PACKAGE_ARTIFACTS',
-        instanceId: workload.id,
-        finalMessage: workload.outcome
-      });
+      build.succeed({ message: workload.outcome });
     })
   );
 
   await dripOutput;
-  tuiManager.finishEvent({
-    eventType: 'PACKAGE_ARTIFACTS',
-    finalMessage: `Packaged ${workloads.length + cachedWorkloads.length} workloads · ${workloads.length} built · ${cachedWorkloads.length} unchanged`
+  packaging.succeed({
+    message: `Packaged ${workloads.length + cachedWorkloads.length} workloads · ${workloads.length} built · ${cachedWorkloads.length} unchanged`
   });
   tuiManager.info('Infrastructure changes: 3 resources to update (plan 01b11a735dfe)');
   tuiManager.finishPhase();
@@ -188,56 +165,56 @@ const runPackagePhase = async () => {
 
 const runUploadPhase = async () => {
   tuiManager.setPhase('UPLOAD');
-  tuiManager.startEvent({ eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS', description: 'Uploading deployment artifacts' });
-  for (const artifact of ['web-service', 'api-lambda', 'worker']) {
-    tuiManager.startEvent({
-      eventType: 'UPLOAD_PACKAGE',
-      description: 'Uploading artifact',
-      parentEventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      instanceId: artifact,
-      label: artifact
-    });
-  }
-  for (const artifact of ['web-service', 'api-lambda', 'worker']) {
+  const uploads = operationProgress.start({
+    kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
+    title: 'Uploading deployment artifacts'
+  });
+  const artifacts = ['web-service', 'api-lambda', 'worker'].map((artifact) =>
+    uploads.child({
+      kind: 'UPLOAD_PACKAGE',
+      title: 'Uploading artifact',
+      instance: artifact,
+      label: artifact,
+      subject: { resource: artifact }
+    })
+  );
+  for (const artifact of artifacts) {
     await sleep(500);
-    tuiManager.finishEvent({
-      eventType: 'UPLOAD_PACKAGE',
-      parentEventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
-      instanceId: artifact,
-      finalMessage: 'Artifact uploaded'
-    });
+    artifact.succeed({ message: 'Artifact uploaded' });
   }
-  tuiManager.finishEvent({ eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS', finalMessage: 'Artifacts uploaded (45.0 MB)' });
+  uploads.succeed({ message: 'Artifacts uploaded (45.0 MB)' });
   tuiManager.finishPhase();
 };
 
-const emitCfProgress = ({ completed, cleanup = false }: { completed: number; cleanup?: boolean }) => {
+/** Starts the demo's CloudFormation update, with every resource planned. */
+const startCfUpdate = () => {
+  const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating CloudFormation stack' });
+  operationProgress.stackOperation(
+    stack,
+    'update',
+    CF_RESOURCES.map((logicalId, index) => ({ logicalId, type: CF_TYPE, action: cfAction(index) }))
+  );
+  return stack;
+};
+
+/** `completed` resources are done and the next three in progress, or the update cleans up. */
+const emitCfProgress = (stack: Activity, { completed, cleanup = false }: { completed: number; cleanup?: boolean }) => {
   const total = CF_RESOURCES.length;
-  const inProgress = cleanup ? [] : CF_RESOURCES.slice(completed, Math.min(completed + 3, total));
-  tuiManager.updateEvent({
-    eventType: 'UPDATE_STACK',
-    additionalMessage: cleanup ? 'Cleaning up' : `Progress: ${completed}/${total}`,
-    detail: {
-      kind: 'cloudformation-progress',
-      stackAction: 'update',
-      status: cleanup ? 'cleanup' : 'active',
-      completedCount: completed,
-      totalPlanned: total,
-      inProgressCount: inProgress.length,
-      inProgressResources: inProgress,
-      inProgressDetails: inProgress.map((name) => ({
-        name,
-        action: 'UPDATE',
-        resourceType: 'AWS::CloudFormation::Resource'
-      })),
-      recentlyCompleted:
-        completed > 0 && !cleanup
-          ? [{ name: CF_RESOURCES[completed - 1], action: 'UPDATE', resourceType: 'AWS::CloudFormation::Resource' }]
-          : [],
-      waitingResources: cleanup ? [] : CF_RESOURCES.slice(completed + 3, completed + 6),
-      changeCounts: { created: 3, updated: 9, deleted: 2 }
-    }
-  });
+  if (cleanup) {
+    operationProgress.stackCleanupStarted(stack);
+    stack.update({ note: 'Cleaning up' });
+    return;
+  }
+  const resource = (index: number, status: 'in-progress' | 'complete') =>
+    operationProgress.stackResource(stack, {
+      logicalId: CF_RESOURCES[index],
+      resourceType: CF_TYPE,
+      action: cfAction(index),
+      status
+    });
+  if (completed > 0) resource(completed - 1, 'complete');
+  for (let index = completed; index < Math.min(completed + 3, total); index++) resource(index, 'in-progress');
+  stack.update({ note: `Progress: ${completed}/${total}`, progress: { done: completed, total, unit: 'resources' } });
 };
 
 const runDeploy = async () => {
@@ -258,39 +235,31 @@ const runDeploy = async () => {
   await runUploadPhase();
 
   tuiManager.setPhase('DEPLOY');
-  tuiManager.startEvent({ eventType: 'UPDATE_STACK', description: 'Updating CloudFormation stack' });
+  const stack = startCfUpdate();
   for (let completed = 0; completed <= CF_RESOURCES.length; completed++) {
-    emitCfProgress({ completed });
+    emitCfProgress(stack, { completed });
     await sleep(600);
   }
-  emitCfProgress({ completed: CF_RESOURCES.length, cleanup: true });
+  emitCfProgress(stack, { completed: CF_RESOURCES.length, cleanup: true });
   await sleep(900);
-  tuiManager.finishEvent({
-    eventType: 'UPDATE_STACK',
-    finalMessage: 'Stack updated (3 created, 9 updated, 2 deleted)'
-  });
+  stack.succeed({ message: 'Stack updated (3 created, 9 updated, 2 deleted)' });
   tuiManager.finishPhase();
 
   tuiManager.setPhase('POST_DEPLOY');
-  tuiManager.startEvent({ eventType: 'DELETE_OBSOLETE_ARTIFACTS', description: 'Deleting obsolete artifacts' });
+  const obsolete = operationProgress.start({ kind: 'DELETE_OBSOLETE_ARTIFACTS', title: 'Deleting obsolete artifacts' });
   // An after:deploy hook that succeeds but slowly — finishes with `warning`
   // status so the slowness is stated permanently in the record.
-  tuiManager.startEvent({
-    eventType: 'RUN_SCRIPT',
-    description: 'Running hook notify-slack',
-    instanceId: 'afterDeploy-notify-slack',
+  const hook = operationProgress.start({
+    kind: 'RUN_SCRIPT',
+    title: 'Running hook notify-slack',
+    instance: 'afterDeploy-notify-slack',
     label: 'notify-slack',
     detail: { kind: 'script', name: 'notify-slack', trigger: 'afterDeploy', target: 'local' }
   });
   await sleep(600);
-  tuiManager.finishEvent({ eventType: 'DELETE_OBSOLETE_ARTIFACTS', finalMessage: 'Obsolete artifacts deleted' });
+  obsolete.succeed({ message: 'Obsolete artifacts deleted' });
   await sleep(1800);
-  tuiManager.finishEvent({
-    eventType: 'RUN_SCRIPT',
-    instanceId: 'afterDeploy-notify-slack',
-    status: 'warning',
-    finalMessage: 'Hook notify-slack finished slowly (4.2s) — check the webhook endpoint'
-  });
+  hook.warn({ message: 'Hook notify-slack finished slowly (4.2s) — check the webhook endpoint' });
   tuiManager.finishPhase();
 
   tuiManager.setPendingCompletion({
@@ -315,16 +284,12 @@ const runFail = async () => {
   await runUploadPhase();
 
   tuiManager.setPhase('DEPLOY');
-  tuiManager.startEvent({ eventType: 'UPDATE_STACK', description: 'Updating CloudFormation stack' });
+  const stack = startCfUpdate();
   for (let completed = 0; completed <= 5; completed++) {
-    emitCfProgress({ completed });
+    emitCfProgress(stack, { completed });
     await sleep(600);
   }
-  tuiManager.finishEvent({
-    eventType: 'UPDATE_STACK',
-    status: 'error',
-    finalMessage: 'Stack update failed — rolled back'
-  });
+  stack.fail(undefined, { message: 'Stack update failed — rolled back' });
 
   const error = new CliError({
     category: 'STACK',
@@ -355,7 +320,7 @@ const runCancel = async () => {
 
   let cancelled = false;
   tuiManager.setPhase('DEPLOY');
-  tuiManager.startEvent({ eventType: 'UPDATE_STACK', description: 'Updating CloudFormation stack' });
+  const stack = startCfUpdate();
   tuiManager.setCancelDeployment({
     message: 'Deployment in progress.',
     onCancel: () => {
@@ -365,7 +330,7 @@ const runCancel = async () => {
 
   for (let completed = 0; completed <= CF_RESOURCES.length; completed++) {
     if (cancelled) break;
-    emitCfProgress({ completed });
+    emitCfProgress(stack, { completed });
     // Slow ticks so there is time to press `c` (or Ctrl+C) mid-deploy.
     await sleep(2500);
   }
@@ -373,23 +338,16 @@ const runCancel = async () => {
   if (cancelled) {
     tuiManager.updateCancelDeployment({ isCancelling: true });
     for (let remaining = 4; remaining >= 0; remaining--) {
-      tuiManager.updateEvent({
-        eventType: 'UPDATE_STACK',
-        additionalMessage: `Rolling back — ${remaining} resources remaining`
-      });
+      stack.update({ note: `Rolling back — ${remaining} resources remaining` });
       await sleep(900);
     }
-    tuiManager.finishEvent({
-      eventType: 'UPDATE_STACK',
-      status: 'warning',
-      finalMessage: 'Stack rolled back to previous state'
-    });
+    stack.warn({ message: 'Stack rolled back to previous state' });
     await tuiManager.stop();
     return;
   }
 
   tuiManager.clearCancelDeployment();
-  tuiManager.finishEvent({ eventType: 'UPDATE_STACK', finalMessage: 'Stack updated' });
+  stack.succeed({ message: 'Stack updated' });
   tuiManager.finishPhase();
   tuiManager.setPendingCompletion({ success: true, message: 'DEPLOYED', links: [] });
   tuiManager.commitPendingCompletion();
@@ -445,8 +403,8 @@ const runScript = async () => {
   tuiManager.start();
   tuiManager.setPhase('INITIALIZE');
 
-  tuiManager.startEvent({ eventType: 'BUILD_CODE', description: 'Running script build-web' });
-  tuiManager.startEvent({ eventType: 'SYNC_BUCKET', description: 'Running script sync-assets' });
+  const buildWeb = operationProgress.start({ kind: 'BUILD_CODE', title: 'Running script build-web' });
+  const syncAssets = operationProgress.start({ kind: 'SYNC_BUCKET', title: 'Running script sync-assets' });
 
   const webLines = [
     '> vite build',
@@ -467,17 +425,17 @@ const runScript = async () => {
   await Promise.all([
     (async () => {
       for (const line of webLines) {
-        tuiManager.appendEventOutput({ eventType: 'BUILD_CODE', lines: [line] });
+        buildWeb.output([line]);
         await sleep(450);
       }
-      tuiManager.finishEvent({ eventType: 'BUILD_CODE', finalMessage: 'build-web finished' });
+      buildWeb.succeed({ message: 'build-web finished' });
     })(),
     (async () => {
       for (const line of syncLines) {
-        tuiManager.appendEventOutput({ eventType: 'SYNC_BUCKET', lines: [line] });
+        syncAssets.output([line]);
         await sleep(650);
       }
-      tuiManager.finishEvent({ eventType: 'SYNC_BUCKET', finalMessage: 'sync-assets finished' });
+      syncAssets.succeed({ message: 'sync-assets finished' });
     })()
   ]);
 
@@ -491,12 +449,12 @@ const runSwitch = async () => {
   tuiManager.start({ phases: 'deploy' });
   await tuiManager.promptConfirm({ message: 'Start the view handoff showcase?', defaultValue: true });
   tuiManager.setPhase('BUILD_AND_PACKAGE');
-  tuiManager.startEvent({ eventType: 'BUILD_CODE', description: 'Building view-handoff fixture' });
+  const build = operationProgress.start({ kind: 'BUILD_CODE', title: 'Building view-handoff fixture' });
   for (let step = 1; step <= 12; step++) {
-    tuiManager.updateEvent({ eventType: 'BUILD_CODE', additionalMessage: `step ${step}/12` });
+    build.update({ note: `step ${step}/12`, progress: { done: step, total: 12 } });
     await sleep(500);
   }
-  tuiManager.finishEvent({ eventType: 'BUILD_CODE', finalMessage: 'View-handoff fixture built' });
+  build.succeed({ message: 'View-handoff fixture built' });
   tuiManager.setPendingCompletion({ success: true, message: 'HANDOFFS FINISHED', links: [] });
   tuiManager.commitPendingCompletion();
   await tuiManager.stop();
@@ -506,9 +464,9 @@ const runInteractiveChild = async () => {
   tuiManager.showCommandHeader({ ...HEADER, action: 'RUNNING SCRIPT: interactive-child' });
   tuiManager.start({ phases: 'deploy' });
   tuiManager.setPhase('BUILD_AND_PACKAGE');
-  tuiManager.startEvent({
-    eventType: 'RUN_SCRIPT',
-    description: 'Running interactive child',
+  const script = operationProgress.start({
+    kind: 'RUN_SCRIPT',
+    title: 'Running interactive child',
     label: 'interactive-child',
     detail: { kind: 'script', name: 'interactive-child', target: 'local' }
   });
@@ -523,7 +481,7 @@ const runInteractiveChild = async () => {
       { stdioMode: 'inherit' }
     ).then(() => undefined)
   );
-  tuiManager.finishEvent({ eventType: 'RUN_SCRIPT', finalMessage: 'Script interactive-child finished' });
+  script.succeed({ message: 'Script interactive-child finished' });
   tuiManager.setPendingCompletion({ success: true, message: 'CHILD FINISHED', links: [] });
   tuiManager.commitPendingCompletion();
   await tuiManager.stop();

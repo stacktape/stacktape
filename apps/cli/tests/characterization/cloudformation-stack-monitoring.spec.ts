@@ -13,7 +13,7 @@ import {
 import { templateManager } from '../../src/domain/template-manager';
 import { deploymentArtifactManager } from '../../src/domain/deployment-artifact-manager';
 import { globalStateManager } from '../../src/app/global-state-manager';
-import { operationReporter } from '../../src/app/operation-manager';
+import { operationProgress, operationSession, selectStackProgress } from '../../src/app/operation-manager';
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import * as time from '../../src/utils/time';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
@@ -68,8 +68,7 @@ const withMonitor = async (
     onResourceDeletesStarted,
     canFinishDeleteInBackground,
     stackResources = [],
-    agent = false,
-    onProgress = () => {}
+    recordProgress = false
   }: {
     startedAfter?: Date;
     action?: 'update' | 'delete';
@@ -80,13 +79,13 @@ const withMonitor = async (
     canFinishDeleteInBackground?: (pending: PendingDelete[]) => Promise<PendingDelete[] | undefined>;
     /** The stack's resources before a delete: logical ID and type. */
     stackResources?: [string, string][];
-    /** Runs as `--agent`, which reports progress in the machine-readable shape. */
-    agent?: boolean;
-    onProgress?: (progress: { message: string; detail?: unknown }) => void;
+    /** Records the progress in the session's journal; otherwise the monitor runs silent. */
+    recordProgress?: boolean;
   } = {}
 ) => {
   await withCredentiallessSynthesisBoundary(async () => {
-    operationReporter.setSilentMode(true);
+    operationProgress.setSilentMode(!recordProgress);
+    if (recordProgress) operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
     templateManager.template = { Resources: {} };
     templateManager.oldTemplate = {
       Resources: Object.fromEntries(
@@ -94,7 +93,7 @@ const withMonitor = async (
       )
     };
     globalStateManager.rawCommands = ['deploy'];
-    globalStateManager.rawArgs = { region: 'eu-west-1', ...(agent ? { agent: true } : {}) };
+    globalStateManager.rawArgs = { region: 'eu-west-1' };
     let pollOnce: (() => Promise<void>) | undefined;
     let pollingIntervalMs: number | undefined;
     const interval = spyOn(globalThis, 'setInterval').mockImplementation(((
@@ -118,7 +117,8 @@ const withMonitor = async (
       PhysicalResourceId: `${LogicalResourceId}-id`
     })) as typeof stackManager.existingStackResources;
     try {
-      const monitoring = stackManager.monitorStack(action, stackName, onProgress, {
+      const activity = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Updating stack' });
+      const monitoring = stackManager.monitorStack(action, stackName, activity, {
         finishWhenCleanupStarts,
         operationId,
         startedAfter,
@@ -152,8 +152,8 @@ const withMonitor = async (
   });
 };
 
-test('in agent mode, each resource in progress reports its type and since when, and each finished one its type', async () => {
-  const reports: Array<{ detail?: unknown }> = [];
+test('each resource in progress is recorded with its type and since when, and each finished one with its type', async () => {
+  const progress = () => selectStackProgress(operationSession.store.getSnapshot());
   await withMonitor(
     async ({ poll, events }) => {
       events.mockResolvedValue([
@@ -161,7 +161,7 @@ test('in agent mode, each resource in progress reports its type and since when, 
         stackEvent('UPDATE_IN_PROGRESS', 1)
       ]);
       await poll();
-      expect(reports.at(-1)?.detail).toMatchObject({
+      expect(progress()).toMatchObject({
         kind: 'cloudformation-progress',
         inProgressResources: ['AppCdnDistribution0'],
         inProgressDetails: [
@@ -179,15 +179,20 @@ test('in agent mode, each resource in progress reports its type and since when, 
         stackEvent('UPDATE_IN_PROGRESS', 1)
       ]);
       await poll();
-      expect(reports.at(-1)?.detail).toMatchObject({
+      expect(progress()).toMatchObject({
         inProgressResources: [],
         inProgressDetails: [],
         recentlyCompleted: [
           { name: 'AppCdnDistribution0', action: 'UPDATE', resourceType: 'AWS::CloudFront::Distribution' }
         ]
       });
+      expect(operationSession.store.getSnapshot().stack?.resources.AppCdnDistribution0).toMatchObject({
+        type: 'AWS::CloudFront::Distribution',
+        action: 'UPDATE',
+        status: 'complete'
+      });
     },
-    { agent: true, onProgress: (progress) => reports.push(progress) }
+    { recordProgress: true }
   );
 });
 

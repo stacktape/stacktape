@@ -672,7 +672,11 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     await runReleaseCommandsDirectly({ registerTaskDefinition: registerReleaseTaskDefinition });
   }
   // CloudFormation runs the commands while it updates the stack.
-  const releaseCommandLogs = fastDeployPlan ? undefined : await startReleaseCommandLogs({ eventType: 'UPDATE_STACK' });
+  const releaseCommandLogs = fastDeployPlan
+    ? undefined
+    : await startReleaseCommandLogs({
+        output: (lines) => stack.stackOperationActivity?.output(lines, 'stdout') ?? false
+      });
   // A long command, or a paused machine, can outlast the lock. An operation that lost it must not overwrite the newer one.
   await lock.confirm();
   const workflowVersionsBefore = await readWorkflowVersionsBeforeSwitch(template.getTemplate());

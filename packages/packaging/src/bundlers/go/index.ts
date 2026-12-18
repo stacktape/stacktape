@@ -1,10 +1,5 @@
 import { packagingMessages } from '../../runtime-contracts';
-import type {
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger,
-  RunDocker,
-  StpBuildpackInput
-} from '../../runtime-contracts';
+import type { CreatePackagingError, PackagingActivity, RunDocker, StpBuildpackInput } from '../../runtime-contracts';
 import type { CreateBundleOutput } from '../../runtime-contracts';
 import { relative } from 'node:path';
 import { buildGoArtifactDockerfile } from '../../docker/dockerfiles';
@@ -30,7 +25,7 @@ export const buildGoArtifact = async ({
   additionalDigestInput,
   lambdaZip,
   distIndexFilePath,
-  progressLogger,
+  activity,
   existingDigests,
   rawEntryfilePath,
   requiresGlibcBinaries,
@@ -44,14 +39,14 @@ export const buildGoArtifact = async ({
   sourcePath: string;
   artifactSourcePath?: string | undefined;
   distIndexFilePath?: string | undefined;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   rawEntryfilePath: string;
   createPackagingError: CreatePackagingError;
   runDocker: RunDocker;
 }): Promise<LanguageBundleOutput> => {
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const artifactFileSelection = await resolveArtifactFileSelection({ cwd: _cwd, includeFiles, lambdaZip });
   const digest = await getBundleDigest({
@@ -74,10 +69,7 @@ export const buildGoArtifact = async ({
   });
   reportSourceFiles?.(sourceFiles);
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -87,9 +79,9 @@ export const buildGoArtifact = async ({
       languageSpecificBundleOutput: {}
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_CODE', description: 'Building code' });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: 'Building code' });
   const entryfilePathRelative = transformToUnixPath(relative(sourcePath, rawEntryfilePath));
   const artifactSourcePathRelative = transformToUnixPath(relative(sourcePath, artifactSourcePath)) || '.';
   const dockerfileContents = buildGoArtifactDockerfile({
@@ -118,7 +110,7 @@ export const buildGoArtifact = async ({
     description: 'Go bootstrap executable',
     createPackagingError
   });
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   return {
     ...(distIndexFilePath !== undefined ? { distIndexFilePath } : {}),

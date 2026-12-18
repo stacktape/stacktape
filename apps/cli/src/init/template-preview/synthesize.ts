@@ -2,7 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { applicationManager } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter, operationSession } from '@application-services/operation-manager';
+import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
@@ -74,7 +74,7 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
     configManager.reset();
     templateManager.reset();
     operationSession.reset();
-    operationReporter.setSilentMode(true);
+    operationProgress.setSilentMode(true);
     await applicationManager.init();
 
     globalStateManager.operationStart = new Date();

@@ -1,4 +1,4 @@
-import type { LoggableEventType, ProgressReporter as ProgressLogger } from '@application-services/operation-manager';
+import type { PackagingActivity } from '@stacktape/packaging/runtime-contracts';
 import { formatDuration, stripAnsi } from './format/text';
 import { glyphs } from './ui/glyphs';
 
@@ -313,33 +313,61 @@ export class MultiSpinner {
   }
 }
 
-export const createSpinnerProgressLogger = (
-  spinner: Spinner,
-  instanceId: string,
-  parentEventType: LoggableEventType = 'PACKAGE_ARTIFACTS'
-): ProgressLogger & { getLastFinalMessage: () => string | undefined } => {
-  let lastDescription = '';
-  let lastFinalMessage: string | undefined;
+/** A packaging activity shown on one spinner, for dev mode. Every step of the build updates the same spinner. */
+export type SpinnerActivity = PackagingActivity & {
+  begin: () => void;
+  /** The final message of the last step that ended with one, such as the size of the image. */
+  readonly lastMessage: string | undefined;
+};
 
-  return {
-    get eventContext() {
-      return { instanceId, parentEventType };
-    },
-    startEvent: async ({ description }: { description: string }) => {
-      lastDescription = description;
-      spinner.update(description);
-    },
-    updateEvent: async ({ additionalMessage }: { additionalMessage?: string }) => {
-      if (additionalMessage) {
-        spinner.update(`${lastDescription} ${additionalMessage}`);
+export const createSpinnerActivity = (spinner: Spinner, instance: string): SpinnerActivity => {
+  const shared: { lastMessage: string | undefined } = { lastMessage: undefined };
+  const make = (title: string | undefined, subject: PackagingActivity['subject']): SpinnerActivity => {
+    let ended = false;
+    let currentTitle = title ?? '';
+    const end = (end?: { message?: string | undefined }) => {
+      if (ended) return;
+      ended = true;
+      if (end?.message) {
+        shared.lastMessage = end.message;
+        spinner.update(end.message);
       }
-    },
-    finishEvent: async ({ finalMessage }: { finalMessage?: string }) => {
-      if (finalMessage) {
-        lastFinalMessage = finalMessage;
-        spinner.update(finalMessage);
-      }
-    },
-    getLastFinalMessage: () => lastFinalMessage
+    };
+    const activity: SpinnerActivity = {
+      instance,
+      subject,
+      get ended() {
+        return ended;
+      },
+      get lastMessage() {
+        return shared.lastMessage;
+      },
+      begin: () => {},
+      child: (spec) => {
+        spinner.update(spec.title);
+        return make(spec.title, spec.subject ?? subject);
+      },
+      run: async (spec, work) => {
+        const child = activity.child(spec);
+        try {
+          const result = await work(child);
+          if (!child.ended) child.succeed();
+          return result;
+        } catch (error) {
+          if (!child.ended) child.fail(error);
+          throw error;
+        }
+      },
+      update: ({ title: nextTitle, note }) => {
+        if (ended) return;
+        if (nextTitle) currentTitle = nextTitle;
+        if (nextTitle || note) spinner.update(note ? `${currentTitle} ${note}` : currentTitle);
+      },
+      succeed: end,
+      skip: end,
+      fail: (_error, failure) => end(failure)
+    };
+    return activity;
   };
+  return make(undefined, undefined);
 };

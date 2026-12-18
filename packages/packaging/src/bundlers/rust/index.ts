@@ -1,10 +1,5 @@
 import { packagingMessages } from '../../runtime-contracts';
-import type {
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger,
-  RunDocker,
-  StpBuildpackInput
-} from '../../runtime-contracts';
+import type { CreatePackagingError, PackagingActivity, RunDocker, StpBuildpackInput } from '../../runtime-contracts';
 import type { CreateBundleOutput } from '../../runtime-contracts';
 import objectHash from 'object-hash';
 import { buildRustArtifactDockerfile, CARGO_LAMBDA_IMAGE } from '../../docker/dockerfiles';
@@ -31,7 +26,7 @@ export const buildRustArtifact = async ({
   cwd,
   additionalDigestInput,
   lambdaZip,
-  progressLogger,
+  activity,
   existingDigests,
   rawEntryfilePath,
   dockerBuildOutputArchitecture,
@@ -44,14 +39,14 @@ export const buildRustArtifact = async ({
   sourcePath: string;
   packageName: string;
   binaryName: string;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   rawEntryfilePath: string;
   createPackagingError: CreatePackagingError;
   runDocker: RunDocker;
 }): Promise<LanguageBundleOutput> => {
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const architecture = dockerBuildOutputArchitecture === 'linux/arm64' ? 'arm64' : 'x86_64';
   const artifactFileSelection = await resolveArtifactFileSelection({ cwd, includeFiles, lambdaZip });
@@ -77,12 +72,12 @@ export const buildRustArtifact = async ({
   });
   reportSourceFiles?.(sourceFiles);
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM', finalMessage: packagingMessages.unchanged });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return { digest, outcome: 'skipped', distFolderPath, sourceFiles, languageSpecificBundleOutput: {} };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_CODE', description: 'Building code' });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: 'Building code' });
   await runDockerArtifactBuild({
     dockerfileContents: buildRustArtifactDockerfile({ packageName, binaryName, architecture }),
     sourcePath,
@@ -103,7 +98,7 @@ export const buildRustArtifact = async ({
     description: 'Rust bootstrap executable',
     createPackagingError
   });
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   return { distFolderPath, digest, outcome: 'bundled', sourceFiles, languageSpecificBundleOutput: {} };
 };

@@ -1,3 +1,4 @@
+import { createDetachedActivity } from '@application-services/operation-manager/progress';
 import { basename, join } from 'node:path';
 import { HELPER_LAMBDA_NAMES, type HelperLambdaName } from '@config';
 import { buildSupervisor } from './build-supervisor';
@@ -137,14 +138,7 @@ export const packageHelperLambdas = async ({
       bundleAwsSdk: bundleAwsSdk || alwaysBundleAwsSdk,
       ...(outputModuleFormat && { outputModuleFormat }),
       distFolderPath: join(buildFolderPath ?? lambdasDistFolderPath, name),
-      progressLogger: {
-        startEvent: () => {},
-        finishEvent: () => {},
-        updateEvent: () => {},
-        get eventContext() {
-          return { instanceId: name };
-        }
-      },
+      activity: createDetachedActivity(),
       archiveItem,
       createPackagingError: createCliPackagingError,
       installDependencies: dependencyInstaller.install,

@@ -1,5 +1,5 @@
 import { getAtt } from '@stacktape/cloudformation/intrinsics';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { ParameterNotFound } from '@aws-sdk/client-ssm';
 import { configManager } from '@domain-services/config-manager';
 import { stpErrors } from '@errors';
@@ -24,9 +24,9 @@ class ThirdPartyProviderManager {
     requireUpstashCredentialsParameter: boolean;
   }) => {
     if (requireAtlasCredentialsParameter || requireUpstashCredentialsParameter) {
-      await operationReporter.startEvent({
-        eventType: 'LOAD_PROVIDER_CREDENTIALS',
-        description: 'Load provider credentials'
+      const loadProviderCredentialsActivity = operationProgress.start({
+        kind: 'LOAD_PROVIDER_CREDENTIALS',
+        title: 'Load provider credentials'
       });
       if (requireAtlasCredentialsParameter) {
         try {
@@ -63,9 +63,7 @@ class ThirdPartyProviderManager {
         }
       }
 
-      await operationReporter.finishEvent({
-        eventType: 'LOAD_PROVIDER_CREDENTIALS'
-      });
+      loadProviderCredentialsActivity.succeed();
     }
   };
 

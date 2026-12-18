@@ -11,7 +11,7 @@ import {
   type SkippedImageBuildReason
 } from '@domain-services/deployment-artifact-manager/kept-image';
 import { applicationManager } from '@application-services/application-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -227,7 +227,7 @@ export const deployDevStack = async ({
 }): Promise<{ startingStreamMappings: StartingStreamMapping[] }> => {
   tuiManager.info('Deploying dev stack...');
 
-  operationReporter.setPhase('BUILD_AND_PACKAGE');
+  operationProgress.setPhase('BUILD_AND_PACKAGE');
 
   // Set dev stack metadata
   calculatedStackOverviewManager.addStackMetadata({
@@ -371,11 +371,11 @@ export const deployDevStack = async ({
   }
 
   // Upload artifacts
-  operationReporter.setPhase('UPLOAD');
+  operationProgress.setPhase('UPLOAD');
   await deploymentArtifactManager.uploadAllArtifacts({ includeTemplates: true });
 
   // Deploy the stack
-  operationReporter.setPhase('DEPLOY');
+  operationProgress.setPhase('DEPLOY');
   try {
     const { warningMessages } = await stackManager.deployStack(deploymentArtifactManager.cloudformationTemplateUrl);
     warningMessages?.forEach((msg) => {

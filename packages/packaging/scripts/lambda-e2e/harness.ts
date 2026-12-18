@@ -2,13 +2,13 @@ import { chmod, cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PackagingOutput } from '../../src/runtime-contracts';
-import { archiveItem, createPackagingError, progressLogger, run, runDocker } from '../e2e-helpers';
+import { archiveItem, createPackagingError, activity, run, runDocker } from '../e2e-helpers';
 
 export const actions = {
   existingDigests: [],
   dockerBuildOutputArchitecture: 'linux/amd64' as const,
   invocationId: 'language-lambda-e2e',
-  progressLogger,
+  activity,
   createPackagingError,
   runDocker,
   archiveItem,

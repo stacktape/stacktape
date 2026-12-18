@@ -73,7 +73,7 @@ import {
   createPackagingError,
   createRailpackPrepare,
   findRailpackBinary,
-  progressLogger,
+  activity,
   RAILPACK_FRONTEND_IMAGE,
   run,
   runDocker,
@@ -452,7 +452,7 @@ const buildEsImage = async ({
   const output = await buildJsBundleImage({
     existingDigests,
     invocationId: runId,
-    progressLogger,
+    activity,
     createPackagingError,
     runDocker,
     cwd: project,
@@ -666,7 +666,7 @@ const buildPythonProject = ({
   buildPythonArtifact({
     existingDigests,
     invocationId: runId,
-    progressLogger,
+    activity,
     createPackagingError,
     runDocker: pythonRunDocker({ owned: true, onBuild }),
     cwd: project,
@@ -801,7 +801,7 @@ const packageContextImage = async (label: string, existingDigests: string[]): Pr
     buildContextPath: 'context',
     dockerfilePath: CONTEXT_DOCKERFILE,
     dockerBuildOutputArchitecture: 'linux/amd64',
-    progressLogger,
+    activity,
     existingDigests,
     buildDockerImage: async ({ buildContextPath, dockerfilePath }) => {
       const started = performance.now();
@@ -1002,7 +1002,7 @@ const packageRailpackImage = async (
   const output = await buildUsingRailpack({
     name: imageTag,
     cwd: project,
-    progressLogger,
+    activity,
     existingDigests,
     dockerBuildOutputArchitecture: 'linux/amd64',
     railpackFrontendImage: RAILPACK_FRONTEND_IMAGE,

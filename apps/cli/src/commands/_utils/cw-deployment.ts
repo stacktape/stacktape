@@ -22,7 +22,7 @@ import {
   getEcsReleaseTaskDefinition,
   getReleaseImageContainerName
 } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/release-command';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, type Activity } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { getTaskDefinitionTemplateOverrideFns } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads';
 import {
@@ -330,39 +330,39 @@ export const updateEcsService = async ({
   newCfTaskDefinition,
   blueGreen,
   ecsTaskDefinition,
-  ecsService
-}: Awaited<ReturnType<typeof getECSHotswapInformation>>): Promise<{ finishedWhen?: RollingUpdateFinish }> => {
+  ecsService,
+  parent
+}: Awaited<ReturnType<typeof getECSHotswapInformation>> & {
+  /** The hotswap update this service's update belongs to. */
+  parent?: Activity;
+}): Promise<{ finishedWhen?: RollingUpdateFinish }> => {
   if (await codeSwapSwap({ workload, ecsServiceArn, newCfTaskDefinition, blueGreen, ecsTaskDefinition, ecsService }))
     return {};
   await codeSwapResolveRole(newCfTaskDefinition, workload.name);
-  const updateWorkloadLogger = operationReporter.createChildLogger({
-    parentEventType: 'HOTSWAP_UPDATE',
-    instanceId: workload.name,
-    label: workload.name
-  });
+  const step = (kind: 'REGISTER_ECS_TASK_DEFINITION' | 'UPDATE_ECS_SERVICE', title: string) =>
+    operationProgress.start(
+      { kind, title, instance: workload.name, label: workload.name, subject: { resource: workload.nameChain[0]! } },
+      parent
+    );
   // The deployment status poller ignores deployments that started before this time. Reading AWS's clock is a request
   // of its own, so it runs while the task definition is registered.
   const updateStartTime = ecsService.needsUpdate ? getAwsSynchronizedTime() : undefined;
   let { taskDefinitionArn } = ecsTaskDefinition.currentState;
   if (ecsTaskDefinition.needsUpdate) {
-    await updateWorkloadLogger.startEvent({
-      eventType: 'REGISTER_ECS_TASK_DEFINITION',
-      description: 'Registering new task definition'
-    });
-    ({ taskDefinitionArn } = await awsSdkManager.ecs.registerTaskDefinition({
-      cloudformationEcsTaskDefinition: newCfTaskDefinition
-    }));
-    await updateWorkloadLogger.finishEvent({
-      eventType: 'REGISTER_ECS_TASK_DEFINITION',
-      finalMessage: 'New task definition registered'
-    });
+    const registerStep = step('REGISTER_ECS_TASK_DEFINITION', 'Registering new task definition');
+    try {
+      ({ taskDefinitionArn } = await awsSdkManager.ecs.registerTaskDefinition({
+        cloudformationEcsTaskDefinition: newCfTaskDefinition
+      }));
+    } catch (error) {
+      registerStep.fail(error);
+      throw error;
+    }
+    registerStep.succeed({ message: 'New task definition registered' });
   }
 
   if (ecsService.needsUpdate) {
-    await updateWorkloadLogger.startEvent({
-      eventType: 'UPDATE_ECS_SERVICE',
-      description: 'Updating ECS service'
-    });
+    const updateStep = step('UPDATE_ECS_SERVICE', 'Updating ECS service');
     const clusterName = ecsServiceArn.split('/')[1];
     const { stackName } = globalStateManager.targetStack;
     let finishedWhen: RollingUpdateFinish = 'rollout-completed';
@@ -485,9 +485,8 @@ export const updateEcsService = async ({
     } finally {
       statusPoller.stopPolling();
     }
-    await updateWorkloadLogger.finishEvent({
-      eventType: 'UPDATE_ECS_SERVICE',
-      finalMessage: {
+    updateStep.succeed({
+      message: {
         'rollout-completed': 'Service updated (new version running)',
         // The load balancer and API Gateway start routing to the new containers within seconds; no AWS API shows when.
         'new-targets-healthy':

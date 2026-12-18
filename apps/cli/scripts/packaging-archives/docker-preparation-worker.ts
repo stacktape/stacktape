@@ -27,7 +27,7 @@ import type { StacktapeConfig } from '@stacktape/config';
 import type { Pluggable } from '@aws-sdk/types';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -178,7 +178,7 @@ const main = async () => {
     };
   };
 
-  operationReporter.setSilentMode(true);
+  operationProgress.setSilentMode(true);
   globalStateManager.operationStart = new Date();
   globalStateManager.rawCommands = [request.command];
   globalStateManager.rawArgs = {

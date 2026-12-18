@@ -1,3 +1,4 @@
+import { createDetachedActivity } from '@application-services/operation-manager';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -205,10 +206,9 @@ describe("the runner's completed install", () => {
     // npm ci would delete this file with the rest of node_modules.
     await writeFile(join(directory, 'node_modules', 'sentinel'), 'installed by the runner');
     runnerInstalled(directory, 'package-lock.json');
-    const noop = async () => {};
     await dependencyInstaller.install({
       rootProjectDirPath: join(directory, 'packages', 'functions'),
-      progressLogger: { eventContext: {}, startEvent: noop, updateEvent: noop, finishEvent: noop } as never
+      activity: createDetachedActivity()
     });
     expect(await readFile(join(directory, 'node_modules', 'sentinel'), 'utf8')).toBe('installed by the runner');
     const marker = JSON.parse(

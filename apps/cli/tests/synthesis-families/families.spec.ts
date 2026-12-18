@@ -17,7 +17,7 @@ import { configManager } from '@domain-services/config-manager';
 import { ec2Manager } from '@domain-services/ec2-manager';
 import { vpcManager } from '@domain-services/vpc-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress, operationSession } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { updateEcsService } from '../../src/commands/_utils/cw-deployment';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -835,12 +835,11 @@ describe('container rolling deployment family', () => {
           }
         ]
       };
-      const logger = operationReporter.createChildLogger({
-        parentEventType: 'HOTSWAP_UPDATE',
-        instanceId: workload.name
-      });
-      const loggerSpy = spyOn(operationReporter, 'createChildLogger').mockReturnValue(logger);
-      const finishSpy = spyOn(logger, 'finishEvent');
+      // Synthesis runs silent; this update is recorded to check how it ended.
+      const wasSilent = operationProgress.isSilent;
+      operationProgress.setSilentMode(false);
+      operationSession.reset({ preset: 'deploy', showPhaseHeaders: false });
+      const hotswap = operationProgress.start({ kind: 'HOTSWAP_UPDATE', title: 'Updating code directly' });
       const startSpy = spyOn(awsSdkManager.ecs, 'startRollingUpdate').mockResolvedValue({ deploymentId: 'ecs-svc/2' });
       const waitSpy = spyOn(awsSdkManager.ecs, 'waitForRollingUpdate').mockResolvedValue({
         finishedWhen: 'new-instances-discoverable'
@@ -852,15 +851,22 @@ describe('container rolling deployment family', () => {
           ecsServiceArn: 'arn:aws:ecs:eu-west-1:123456789999:service/cluster/apiWeb',
           blueGreen: false,
           ecsTaskDefinition: { needsUpdate: false, currentState: { taskDefinitionArn: 'arn:task:1' } },
-          ecsService: { needsUpdate: true, currentState: {} }
+          ecsService: { needsUpdate: true, currentState: {} },
+          parent: hotswap
         } as unknown as Parameters<typeof updateEcsService>[0]);
         expect(waitSpy).toHaveBeenCalledWith({
           ecsServiceArn: 'arn:aws:ecs:eu-west-1:123456789999:service/cluster/apiWeb',
           deploymentId: 'ecs-svc/2',
           allowUncheckedDiscovery: !supervisor
         });
-        expect(finishSpy).toHaveBeenCalledWith({
-          eventType: 'UPDATE_ECS_SERVICE',
+        const state = operationSession.store.getSnapshot();
+        const serviceUpdate = Object.values(state.activities).find(
+          (activity) => activity.eventType === 'UPDATE_ECS_SERVICE'
+        );
+        expect(serviceUpdate).toMatchObject({
+          parentActivityId: hotswap.id,
+          status: 'success',
+          subject: { resource: 'apiWeb' },
           finalMessage: supervisor
             ? "New version healthy and registered with API Gateway's service discovery; traffic moves to it within seconds. Old containers drain in the background"
             : "New task running and registered with API Gateway's service discovery; application health is unchecked. Old containers drain in the background"
@@ -868,8 +874,7 @@ describe('container rolling deployment family', () => {
       } finally {
         waitSpy.mockRestore();
         startSpy.mockRestore();
-        finishSpy.mockRestore();
-        loggerSpy.mockRestore();
+        operationProgress.setSilentMode(wasSilent);
       }
     }
   );

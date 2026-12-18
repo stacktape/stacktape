@@ -1,10 +1,5 @@
 import { packagingMessages } from '../../runtime-contracts';
-import type {
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger,
-  RunDocker,
-  StpBuildpackInput
-} from '../../runtime-contracts';
+import type { CreatePackagingError, PackagingActivity, RunDocker, StpBuildpackInput } from '../../runtime-contracts';
 import type { CreateBundleOutput } from '../../runtime-contracts';
 import { buildJavaArtifactDockerfile } from '../../docker/dockerfiles';
 import { remove } from 'fs-extra';
@@ -36,7 +31,7 @@ export const buildJavaArtifact = async ({
   additionalDigestInput,
   lambdaZip,
   distIndexFilePath,
-  progressLogger,
+  activity,
   existingDigests,
   languageSpecificConfig,
   dockerBuildOutputArchitecture,
@@ -54,14 +49,14 @@ export const buildJavaArtifact = async ({
   target?: 'container' | 'lambda' | undefined;
   rawEntryfilePath: string;
   distIndexFilePath?: string | undefined;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   languageSpecificConfig?: JavaBuildpackConfig | undefined;
   createPackagingError: CreatePackagingError;
   runDocker: RunDocker;
 }): Promise<LanguageBundleOutput> => {
-  await progressLogger.startEvent({
-    eventType: 'CALCULATE_CHECKSUM',
-    description: 'Calculating checksum for caching'
+  const calculateChecksumStep = activity.child({
+    kind: 'CALCULATE_CHECKSUM',
+    title: 'Calculating checksum for caching'
   });
   const artifactFileSelection = await resolveArtifactFileSelection({ cwd: _cwd, includeFiles, lambdaZip });
 
@@ -87,10 +82,7 @@ export const buildJavaArtifact = async ({
   });
   reportSourceFiles?.(sourceFiles);
   if (existingDigests.includes(digest)) {
-    await progressLogger.finishEvent({
-      eventType: 'CALCULATE_CHECKSUM',
-      finalMessage: packagingMessages.unchanged
-    });
+    calculateChecksumStep.succeed({ message: packagingMessages.unchanged, outcome: { kind: 'unchanged' } });
     return {
       digest,
       outcome: 'skipped' as const,
@@ -105,9 +97,9 @@ export const buildJavaArtifact = async ({
       }
     };
   }
-  await progressLogger.finishEvent({ eventType: 'CALCULATE_CHECKSUM' });
+  calculateChecksumStep.succeed();
 
-  await progressLogger.startEvent({ eventType: 'BUILD_CODE', description: 'Building code' });
+  const buildCodeStep = activity.child({ kind: 'BUILD_CODE', title: 'Building code' });
   const moduleRootPath = findNearestProjectRoot({
     cwd: sourcePath,
     entryfilePath: rawEntryfilePath,
@@ -186,7 +178,7 @@ export const buildJavaArtifact = async ({
       hint: 'Check entryfilePath, the selected Maven/Gradle module, and excludeFiles.'
     });
   }
-  await progressLogger.finishEvent({ eventType: 'BUILD_CODE' });
+  buildCodeStep.succeed();
 
   return {
     ...(distIndexFilePath !== undefined ? { distIndexFilePath } : {}),

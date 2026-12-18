@@ -9,7 +9,7 @@ import type { StacktapeRecordedCommand } from '@config';
 import { applicationManager } from '@application-services/application-manager';
 import { commandLifecycle } from '@application-services/command-lifecycle';
 import { globalStateManager } from '@application-services/global-state-manager';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { takeStackLockAtStart, type StackLockOperation } from '@domain-services/stack-operation-lock';
@@ -216,12 +216,14 @@ const loadLocalTargetStackContext = async () => {
  */
 const loadLocalAwsContext = async ({
   lookUpAccount,
-  callerIdentity = false
+  callerIdentity = false,
+  fallback
 }: {
   lookUpAccount: boolean;
   callerIdentity?: boolean;
+  fallback?: (error: unknown) => string | undefined;
 }) => {
-  await loadLocalAwsCredentials({ lookUpAccount, callerIdentity });
+  await loadLocalAwsCredentials({ lookUpAccount, callerIdentity, fallback });
   await loadLocalTargetStackContext();
 };
 
@@ -231,16 +233,18 @@ const loadLocalAwsContext = async ({
  */
 const loadLocalAwsCredentials = async ({
   lookUpAccount,
-  callerIdentity = false
+  callerIdentity = false,
+  fallback
 }: {
   lookUpAccount: boolean;
   callerIdentity?: boolean;
+  fallback?: (error: unknown) => string | undefined;
 }) => {
   const credentialsProvider = await globalStateManager.prepareLocalAwsCredentials();
   if (callerIdentity) {
-    await globalStateManager.resolveLocalCallerIdentity();
+    await globalStateManager.resolveLocalCallerIdentity({ fallback });
   } else if (lookUpAccount) {
-    await globalStateManager.resolveLocalAwsAccount();
+    await globalStateManager.resolveLocalAwsAccount({ fallback });
   }
   const endSdkInit = startTiming('context:aws-sdk-init');
   awsSdkManager.init({
@@ -312,7 +316,6 @@ export const initializePackageOperation = async () => {
   if (!isRemoteRunnerDeployInvocation() && configManager.hostNodeDependenciesRequired) {
     await dependencyInstaller.install({
       rootProjectDirPath: globalStateManager.workingDir,
-      progressLogger: operationReporter,
       phase: 'INITIALIZE'
     });
   }
@@ -369,7 +372,7 @@ export const initializeStackOperationLifecycle = async ({
     stageName: globalStateManager.stage || 'stage',
     region: globalStateManager.region || 'region'
   });
-  operationReporter.setPhase('INITIALIZE');
+  operationProgress.setPhase('INITIALIZE');
 
   let globalConfig: GlobalConfigResponse | undefined;
   // Without an API key, every stack command runs account-free: local AWS credentials and nothing sent to Stacktape.
@@ -419,16 +422,19 @@ export const initializeStackOperationLifecycle = async ({
     await loadLocalTargetStackContext();
   } else {
     // `synth` and `validate` need only the account; a command that uses the stack needs the caller too.
-    await loadLocalAwsContext({ lookUpAccount: true, callerIdentity: requiresControlPlane }).catch(async (error) => {
+    await loadLocalAwsContext({
+      lookUpAccount: true,
+      callerIdentity: requiresControlPlane,
+      fallback: (error) =>
+        canUseConnectedAwsAccountInstead(error)
+          ? 'No local AWS credentials found. Using the AWS account connected in the Stacktape Console.'
+          : undefined
+    }).catch(async (error) => {
       if (!canUseConnectedAwsAccountInstead(error)) throw error;
       // Signed in, on a machine without AWS credentials (a sandbox, a container): `deploy` works there with the
       // account connected in the Console, so `synth` and `validate` do too. More than one connected account still
       // needs `--aws-account`, and the Console error says so.
       globalStateManager.discardLocalAwsCredentials();
-      await operationReporter.finishEvent({
-        eventType: 'LOAD_AWS_CREDENTIALS',
-        finalMessage: 'No local AWS credentials found. Using the AWS account connected in the Stacktape Console.'
-      });
       await loadUserCredentials();
       await loadLocalTargetStackContext();
     });
@@ -440,87 +446,91 @@ export const initializeStackOperationLifecycle = async ({
     configManager.applyGlobalConfig(globalConfig);
   }
 
-  // Start the parent event for loading AWS metadata
-  await operationReporter.startEvent({
-    eventType: 'LOAD_METADATA_FROM_AWS',
-    description: 'Loading metadata from AWS',
+  const loadMetadataFromAwsActivity = operationProgress.start({
+    kind: 'LOAD_METADATA_FROM_AWS',
+    title: 'Loading metadata from AWS',
     phase: 'INITIALIZE'
   });
 
   // we are using allSettled instead of all because we want all operations to finish before throwing (especially startStackOperationRecording)
   // at the same time we want to make execution as fast and parallel as possible
-  await settleAllBeforeThrowing([
-    stackManager.init({
-      stackName: globalStateManager.targetStack.stackName,
-      commandModifiesStack,
-      commandRequiresDeployedStack,
-      parentEventType: 'LOAD_METADATA_FROM_AWS',
-      takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
-      whileLoadingResourceDetails: () =>
-        Promise.all([
-          templateManager
-            .init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
-            .then(() =>
-              domainManager.loadDefaultDomainsInfo({
-                stackName: stackContext.stackName,
-                deployedTemplate: stackManager.existingStackDetails ? templateManager.oldTemplate : undefined,
-                fromControlPlane: usesConsole,
-                // The configuration is loaded above, so the names the stack needs are known.
-                addresses: configManager.stacktapeAppAddresses
-              })
-            ),
-          deploymentArtifactManager.init({
-            packagingSource: packagingManager,
-            accountId: globalStateManager.targetAwsAccount.awsAccountId,
-            globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash,
-            stackActionType: stackManager.stackActionType,
-            parentEventType: 'LOAD_METADATA_FROM_AWS'
-          })
-        ])
-    }),
-    ec2Manager.init({
-      instanceTypes: configManager.allUsedEc2InstanceTypes,
-      openSearchInstanceTypes: configManager.allUsedOpenSearchVersionsAndInstanceTypes
-    }),
-    vpcManager.init({
-      reuseVpc: configManager.reuseVpcConfig,
-      resourcesRequiringPrivateSubnet: configManager.allResourcesRequiringPrivateSubnets
-    }),
-    budgetManager.init({ parentEventType: 'LOAD_METADATA_FROM_AWS' }),
-    domainManager.init({
-      domains: configManager.allUsedDomainsInConfig,
-      fromParameterStore: true,
-      parentEventType: 'LOAD_METADATA_FROM_AWS'
-    }),
-    ...(usesConsole
-      ? [
-          startStackOperationRecording({
-            stackName: globalStateManager.targetStack.stackName,
-            projectName: globalStateManager.targetStack.projectName
-          })
-        ]
-      : []),
-    sesManager.init({ identities: configManager.allEmailsUsedInAlertNotifications }),
-    thirdPartyProviderManager.init({
-      requireAtlasCredentialsParameter: configManager.requireAtlasCredentialsParameter,
-      requireUpstashCredentialsParameter: configManager.requireUpstashCredentialsParameter
-    }),
-    notificationManager.init({ consoleApiAccess: usesConsole })
-  ]);
-  await Promise.all([
-    deployedStackOverviewManager.init({
-      stackDetails: stackManager.existingStackDetails,
-      stackResources: stackManager.existingStackResources,
-      budgetInfo: budgetManager.getBudgetInfoForSpecifiedStack({ stackName: globalStateManager.targetStack.stackName })
-    }),
-    calculatedStackOverviewManager.init({ context: stackContext }),
-    cloudfrontManager.init(),
-    packagingManager.init(),
-    cloudformationRegistryManager.init()
-  ]);
-
-  // Finish the parent event for loading AWS metadata
-  await operationReporter.finishEvent({ eventType: 'LOAD_METADATA_FROM_AWS', finalMessage: 'AWS metadata loaded' });
+  try {
+    await settleAllBeforeThrowing([
+      stackManager.init({
+        stackName: globalStateManager.targetStack.stackName,
+        commandModifiesStack,
+        commandRequiresDeployedStack,
+        parent: loadMetadataFromAwsActivity,
+        takeStackLock: stackLockOperation && takeStackLockAtStart(stackLockOperation),
+        whileLoadingResourceDetails: () =>
+          Promise.all([
+            templateManager
+              .init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
+              .then(() =>
+                domainManager.loadDefaultDomainsInfo({
+                  stackName: stackContext.stackName,
+                  deployedTemplate: stackManager.existingStackDetails ? templateManager.oldTemplate : undefined,
+                  fromControlPlane: usesConsole,
+                  // The configuration is loaded above, so the names the stack needs are known.
+                  addresses: configManager.stacktapeAppAddresses
+                })
+              ),
+            deploymentArtifactManager.init({
+              packagingSource: packagingManager,
+              accountId: globalStateManager.targetAwsAccount.awsAccountId,
+              globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash,
+              stackActionType: stackManager.stackActionType,
+              parent: loadMetadataFromAwsActivity
+            })
+          ])
+      }),
+      ec2Manager.init({
+        instanceTypes: configManager.allUsedEc2InstanceTypes,
+        openSearchInstanceTypes: configManager.allUsedOpenSearchVersionsAndInstanceTypes
+      }),
+      vpcManager.init({
+        reuseVpc: configManager.reuseVpcConfig,
+        resourcesRequiringPrivateSubnet: configManager.allResourcesRequiringPrivateSubnets
+      }),
+      budgetManager.init({ parent: loadMetadataFromAwsActivity }),
+      domainManager.init({
+        domains: configManager.allUsedDomainsInConfig,
+        fromParameterStore: true,
+        parent: loadMetadataFromAwsActivity
+      }),
+      ...(usesConsole
+        ? [
+            startStackOperationRecording({
+              stackName: globalStateManager.targetStack.stackName,
+              projectName: globalStateManager.targetStack.projectName
+            })
+          ]
+        : []),
+      sesManager.init({ identities: configManager.allEmailsUsedInAlertNotifications }),
+      thirdPartyProviderManager.init({
+        requireAtlasCredentialsParameter: configManager.requireAtlasCredentialsParameter,
+        requireUpstashCredentialsParameter: configManager.requireUpstashCredentialsParameter
+      }),
+      notificationManager.init({ consoleApiAccess: usesConsole })
+    ]);
+    await Promise.all([
+      deployedStackOverviewManager.init({
+        stackDetails: stackManager.existingStackDetails,
+        stackResources: stackManager.existingStackResources,
+        budgetInfo: budgetManager.getBudgetInfoForSpecifiedStack({
+          stackName: globalStateManager.targetStack.stackName
+        })
+      }),
+      calculatedStackOverviewManager.init({ context: stackContext }),
+      cloudfrontManager.init(),
+      packagingManager.init(),
+      cloudformationRegistryManager.init()
+    ]);
+  } catch (error) {
+    loadMetadataFromAwsActivity.fail(error);
+    throw error;
+  }
+  loadMetadataFromAwsActivity.succeed({ message: 'AWS metadata loaded' });
   // A deploy without the Console builds no default domains, so it would remove the ones the stack serves its URLs on.
   if (commandModifiesStack && globalStateManager.isAccountFree && domainManager.deployedStackHasDefaultDomains) {
     throw new CliError({
@@ -538,7 +548,6 @@ export const initializeStackOperationLifecycle = async ({
   if (!isRemoteRunnerDeployInvocation() && configManager.hostNodeDependenciesRequired) {
     await dependencyInstaller.install({
       rootProjectDirPath: globalStateManager.workingDir,
-      progressLogger: operationReporter,
       phase: 'INITIALIZE'
     });
   }
@@ -623,7 +632,7 @@ export const initializeDeployOperation = async ({
   deployedStackOverview: deployedStackOverviewManager,
   deploymentArtifacts: deploymentArtifactManager,
   lifecycle: commandLifecycle,
-  progress: operationReporter,
+  progress: operationProgress,
   notification: notificationManager,
   packaging: packagingManager,
   prepareTemplateForDeploy,
@@ -661,7 +670,7 @@ export const initializeStackServicesForLocalResolve = async () => {
     stageName: globalStateManager.stage || 'stage',
     region: globalStateManager.region || 'region'
   });
-  operationReporter.setPhase('INITIALIZE');
+  operationProgress.setPhase('INITIALIZE');
 
   await loadUserCredentials();
   await recordStackOperationStart();
@@ -763,7 +772,7 @@ const DEFAULT_LOCAL_REGION = 'us-east-1';
  */
 export const initializeStackServicesForDevPhase1 = async () => {
   // Suppress operation progress - dev mode has its own long-running dashboard.
-  operationReporter.setSilentMode(true);
+  operationProgress.setSilentMode(true);
 
   const isLocalOnlyMode = globalStateManager.args.disableEmulation;
 
@@ -948,7 +957,7 @@ export const initializeDeleteOperation = async () => {
     stageName: globalStateManager.stage || 'stage',
     region: globalStateManager.region || 'region'
   });
-  operationReporter.setPhase('INITIALIZE');
+  operationProgress.setPhase('INITIALIZE');
 
   const operation = await initializeStackServicesForWorkingWithDeployedStack({
     commandModifiesStack: true,
@@ -970,7 +979,7 @@ export const initializeDeleteOperation = async () => {
     deploymentArtifacts: deploymentArtifactManager,
     deployedStackOverview: deployedStackOverviewManager,
     lifecycle: commandLifecycle,
-    progress: operationReporter,
+    progress: operationProgress,
     notification: notificationManager,
     stack: stackManager,
     template: templateManager,
@@ -987,7 +996,7 @@ export const initializeRollbackOperation = async () => ({
   })),
   deployedStackOverview: deployedStackOverviewManager,
   deploymentArtifacts: deploymentArtifactManager,
-  progress: operationReporter,
+  progress: operationProgress,
   stack: stackManager,
   tui: tuiManager
 });
@@ -1016,7 +1025,7 @@ export const loadUserCredentials = async () => {
       workingDir: globalStateManager.workingDir
     });
   }
-  await operationReporter.startEvent({ eventType: 'LOAD_USER_DATA', description: 'Loading user data' });
+  const loadUserDataActivity = operationProgress.start({ kind: 'LOAD_USER_DATA', title: 'Loading user data' });
 
   // First, ensure AWS account is connected (may prompt user to connect if no accounts)
   // This must happen before loadUserCredentials because that accesses targetAwsAccount
@@ -1031,9 +1040,8 @@ export const loadUserCredentials = async () => {
     plugins: [loggingPlugin, retryPlugin, redirectPlugin],
     printer: tuiManager
   });
-  await operationReporter.finishEvent({
-    eventType: 'LOAD_USER_DATA',
-    finalMessage: `Signed in as ${globalStateManager.userData.name} (${globalStateManager.organizationData.name})`
+  loadUserDataActivity.succeed({
+    message: `Signed in as ${globalStateManager.userData.name} (${globalStateManager.organizationData.name})`
   });
 
   return Object.freeze({

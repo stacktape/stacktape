@@ -1,8 +1,14 @@
 import { setSpinnerQuiet } from './spinner';
-import type { DeploymentPhase, LoggableEventType } from '@application-services/operation-manager';
 import type { LogLevel } from 'src/config/cli/types';
 import { CliError, type HandledError } from '@utils/errors';
-import { operationSession, type OperationRecord, type TtyView } from '@application-services/operation-manager';
+import {
+  legacyActivityFields,
+  operationSession,
+  selectActivityStackProgress,
+  type DeploymentPhase,
+  type OperationRecord,
+  type TtyView
+} from '@application-services/operation-manager';
 import { ARE_NOTIFICATIONS_DISABLED, IS_DEV, NOTIFICATION_MIN_DURATION_MS } from '@config';
 import { tuiDebug } from './debug';
 import { glyphs } from './ui/glyphs';
@@ -20,7 +26,6 @@ import {
   shouldWriteTerminalControlSequences,
   type OutputMode
 } from './output/mode';
-import type { JsonlEventDetail } from './output/jsonl-types';
 import type { OutputRecord } from './output/record';
 import { OutputRouter } from './output/router';
 import { ConsoleInterceptor, JsonlStdioGuard } from './output/stdio-guard';
@@ -36,12 +41,12 @@ import { PresentationController } from './runtime/presentation-controller';
 import { interactionCoordinator } from './interaction/coordinator';
 import {
   createSpinner,
-  createSpinnerProgressLogger,
+  createSpinnerActivity,
   MultiSpinner,
   setSpinnerAgentMode,
   setSpinnerTuiMessageSink
 } from './spinner';
-import type { TuiDeploymentHeader, TuiEventStatus, TuiLink, TuiMessageType, TuiSelectOption } from './types';
+import type { TuiDeploymentHeader, TuiLink, TuiMessageType, TuiSelectOption } from './types';
 
 export { UserCancelledError };
 export type { Spinner } from './spinner';
@@ -361,12 +366,9 @@ class TuiManager {
     return new MultiSpinner(this.colorize.bind(this));
   }
 
-  createSpinnerProgressLogger(
-    spinner: ReturnType<typeof createSpinner>,
-    instanceId: string,
-    parentEventType: LoggableEventType = 'PACKAGE_ARTIFACTS'
-  ) {
-    return createSpinnerProgressLogger(spinner, instanceId, parentEventType);
+  /** A packaging activity shown on `spinner`; see `createSpinnerActivity`. */
+  createSpinnerActivity(spinner: ReturnType<typeof createSpinner>, instance: string) {
+    return createSpinnerActivity(spinner, instance);
   }
 
   info(message: string) {
@@ -401,6 +403,7 @@ class TuiManager {
 
   private routeOperationRecord(record: OperationRecord) {
     const state = operationSession.store.getSnapshot();
+    if (record.type === 'session-configured') this.stackProgressSequence = 0;
     if (record.type === 'message') {
       this.emitOutputRecord({
         type: 'log',
@@ -422,66 +425,67 @@ class TuiManager {
       this.emitOutputRecord({ type: 'progress', phase: record.phase, message: `Entering phase ${record.phase}` });
       return;
     }
+    if (
+      record.type !== 'activity-output' &&
+      record.type !== 'activity-started' &&
+      record.type !== 'activity-updated' &&
+      record.type !== 'activity-finished'
+    ) {
+      return;
+    }
+    const activity = record.type === 'activity-started' ? record.activity : state.activities[record.activityId];
+    // Groups are internal: their steps stand in their place on the wire, as in the terminal.
+    if (!activity || activity.group) return;
+    const correlation = { eventType: activity.eventType, ...legacyActivityFields(state, activity) };
     if (record.type === 'activity-output') {
-      const activity = state.activities[record.activityId];
-      if (!activity) return;
       this.emitOutputRecord({
         type: 'output',
         ...(record.stream === 'diagnostic' ? {} : { stream: record.stream }),
-        eventType: activity.eventType,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId,
+        ...correlation,
         lines: record.lines
       });
       return;
     }
     if (record.type === 'activity-started') {
-      const activity = record.activity;
       this.emitOutputRecord({
         type: 'event',
         phase: activity.phase,
-        eventType: activity.eventType,
         status: 'started',
         message: activity.description,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId
+        ...correlation
       });
       return;
     }
     if (record.type === 'activity-updated') {
-      const activity = state.activities[record.activityId];
-      if (!activity || (!record.additionalMessage && record.detail === undefined)) return;
+      const stackProgress = selectActivityStackProgress(state, activity, {
+        completedSince: this.stackProgressSequence,
+        completedUntil: record.sequence
+      });
+      if (stackProgress) this.stackProgressSequence = record.sequence;
+      if (!record.additionalMessage && !stackProgress) return;
       this.emitOutputRecord({
         type: 'event',
         phase: activity.phase,
-        eventType: activity.eventType,
         status: 'running',
         message: record.additionalMessage ?? activity.description,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId,
-        detail: record.detail as JsonlEventDetail | undefined
+        ...correlation,
+        ...(stackProgress && { detail: stackProgress })
       });
       return;
     }
-    if (record.type === 'activity-finished') {
-      const activity = state.activities[record.activityId];
-      if (!activity) return;
-      this.emitOutputRecord({
-        type: 'event',
-        phase: activity.phase,
-        eventType: activity.eventType,
-        status: 'completed',
-        message: activity.finalMessage ?? activity.description,
-        instanceId: activity.instanceId,
-        parentEventType: activity.parentEventType,
-        parentInstanceId: activity.parentInstanceId,
-        detail: record.detail as JsonlEventDetail | undefined
-      });
-    }
+    // Declared work that never began has no start on the wire, so it gets no end either.
+    if (!activity.begun) return;
+    this.emitOutputRecord({
+      type: 'event',
+      phase: activity.phase,
+      status: 'completed',
+      message: activity.finalMessage ?? activity.description,
+      ...correlation
+    });
   }
+
+  /** The journal sequence of the last stack progress on the wire: `recentlyCompleted` lists what completed since. */
+  private stackProgressSequence = 0;
 
   emitCollectorLog({
     level,
@@ -585,54 +589,6 @@ class TuiManager {
 
   finishPhase() {
     this.stateSink.finishPhase();
-  }
-
-  startEvent(params: {
-    eventType: LoggableEventType;
-    description: string;
-    phase?: DeploymentPhase;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    label?: string;
-    detail?: unknown;
-  }) {
-    this.stateSink.startEvent(params);
-  }
-
-  updateEvent(params: {
-    eventType: LoggableEventType;
-    additionalMessage?: string;
-    detail?: JsonlEventDetail;
-    description?: string;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    label?: string;
-  }) {
-    this.stateSink.updateEvent(params);
-  }
-
-  finishEvent(params: {
-    eventType: LoggableEventType;
-    finalMessage?: string;
-    detail?: JsonlEventDetail;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-    instanceId?: string;
-    status?: TuiEventStatus;
-  }) {
-    this.stateSink.finishEvent(params);
-  }
-
-  appendEventOutput(params: {
-    eventType: LoggableEventType;
-    lines: string[];
-    instanceId?: string;
-    parentEventType?: LoggableEventType;
-    parentInstanceId?: string;
-  }) {
-    this.stateSink.appendEventOutput(params);
   }
 
   setPendingCompletion(params: { success: boolean; message: string; links: TuiLink[]; consoleUrl?: string }) {
@@ -759,7 +715,7 @@ class TuiManager {
     const { prettyStackTrace, errorType, errorTrackingId } = error.details;
     const isExpected = error instanceof CliError;
 
-    const lastEventType = operationSession.reporter.lastActivity?.eventType;
+    const lastEventType = operationSession.lastActivity?.eventType;
     const errorMessage =
       !IS_DEV && !isExpected
         ? `An unexpected error occurred.${lastEventType ? ` Last captured event: ${lastEventType}.` : ''}`

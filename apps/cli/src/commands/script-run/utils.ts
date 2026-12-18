@@ -2,7 +2,7 @@ import type { Script } from '@domain-services/config-manager/resolved-types/reso
 import type { ScriptFn } from '@utils/scripts';
 import type { SsmPortForwardingTunnel } from '@utils/ssm-session';
 import { join, resolve } from 'node:path';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -111,10 +111,10 @@ const getBastionScriptExecutionFn = ({
     const scriptDescription = `${hookTrigger ? `(${hookTrigger} hook) ` : ''}${resolvedScriptDefinition.scriptName}`;
     const eventInstanceId = `${hookTrigger || 'manual'}-${resolvedScriptDefinition.scriptName}`;
 
-    operationReporter.startEvent({
-      eventType: 'RUN_SCRIPT',
-      description: `Running script ${scriptDescription} on bastion ${bastionResourceStpName}`,
-      instanceId: eventInstanceId,
+    const runScriptActivity = operationProgress.start({
+      kind: 'RUN_SCRIPT',
+      title: `Running script ${scriptDescription} on bastion ${bastionResourceStpName}`,
+      instance: eventInstanceId,
       label: resolvedScriptDefinition.scriptName,
       detail: {
         kind: 'script',
@@ -140,18 +140,9 @@ const getBastionScriptExecutionFn = ({
         instanceId: bastionInstanceId,
         cwd: resolvedScriptDefinition.properties.cwd
       });
-      operationReporter.finishEvent({
-        eventType: 'RUN_SCRIPT',
-        instanceId: eventInstanceId,
-        finalMessage: `Script ${scriptDescription} finished`
-      });
+      runScriptActivity.succeed({ message: `Script ${scriptDescription} finished` });
     } catch (err) {
-      operationReporter.finishEvent({
-        eventType: 'RUN_SCRIPT',
-        instanceId: eventInstanceId,
-        status: 'error',
-        finalMessage: `Script ${scriptDescription} failed`
-      });
+      runScriptActivity.fail(undefined, { message: `Script ${scriptDescription} failed` });
       throw new ExpectedError(
         'SCRIPT',
         `Failed to execute ${hookTrigger ? `(${hookTrigger} hook) ` : ''}script ${tuiManager.colorize(
@@ -317,10 +308,10 @@ const getLocalScriptExecutionFn = ({
     const scriptDisplayName = `${hookTrigger ? `(${hookTrigger} hook) ` : ''}${resolvedScriptDefinition.scriptName}`;
     const eventInstanceId = `${hookTrigger || 'manual'}-${resolvedScriptDefinition.scriptName}`;
 
-    operationReporter.startEvent({
-      eventType: 'RUN_SCRIPT',
-      description: `Running script ${scriptDisplayName}`,
-      instanceId: eventInstanceId,
+    const runScriptActivity = operationProgress.start({
+      kind: 'RUN_SCRIPT',
+      title: `Running script ${scriptDisplayName}`,
+      instance: eventInstanceId,
       label: resolvedScriptDefinition.scriptName,
       detail: {
         kind: 'script',
@@ -336,12 +327,7 @@ const getLocalScriptExecutionFn = ({
       stdioMode === 'capture'
         ? (rawLine: string, stream: 'stdout' | 'stderr') => {
             const line = maskSecrets(rawLine);
-            operationReporter.appendEventOutput({
-              eventType: 'RUN_SCRIPT',
-              instanceId: eventInstanceId,
-              lines: [line],
-              stream
-            });
+            runScriptActivity.output([line], stream);
             forwardOutputLine?.(line, stream);
           }
         : undefined;
@@ -353,11 +339,7 @@ const getLocalScriptExecutionFn = ({
           ? `script at ${join(globalStateManager.workingDir, authored)}`
           : `command '${authored}'`;
 
-      operationReporter.updateEvent({
-        eventType: 'RUN_SCRIPT',
-        instanceId: eventInstanceId,
-        additionalMessage: `Running ${currentDescription}`
-      });
+      runScriptActivity.update({ note: `Running ${currentDescription}` });
 
       try {
         const env = getEnv();
@@ -385,12 +367,7 @@ const getLocalScriptExecutionFn = ({
               });
         await (stdioMode === 'inherit' ? tuiManager.withTerminalLease(run) : run());
       } catch (err) {
-        operationReporter.finishEvent({
-          eventType: 'RUN_SCRIPT',
-          instanceId: eventInstanceId,
-          status: 'error',
-          finalMessage: `Script ${scriptDisplayName} failed`
-        });
+        runScriptActivity.fail(undefined, { message: `Script ${scriptDisplayName} failed` });
         await Promise.all(tunnels.map((tunnel) => tunnel.kill()));
         const { timedOut, processTreeStopped, survivingPids } = (err ?? {}) as {
           timedOut?: boolean;
@@ -406,11 +383,7 @@ const getLocalScriptExecutionFn = ({
       }
     }
 
-    operationReporter.finishEvent({
-      eventType: 'RUN_SCRIPT',
-      instanceId: eventInstanceId,
-      finalMessage: `Script ${scriptDisplayName} finished`
-    });
+    runScriptActivity.succeed({ message: `Script ${scriptDisplayName} finished` });
     await Promise.all(tunnels.map((tunnel) => tunnel.kill()));
   };
 };

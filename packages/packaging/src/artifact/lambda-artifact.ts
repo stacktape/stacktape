@@ -1,8 +1,4 @@
-import type {
-  ArchiveItem,
-  CreatePackagingError,
-  PackagingProgressLogger as ProgressLogger
-} from '../runtime-contracts';
+import type { ArchiveItem, CreatePackagingError, PackagingActivity } from '../runtime-contracts';
 import { packagingMessages } from '../runtime-contracts';
 import { rename } from 'fs-extra';
 import { getFileSizeBytes, getFolderSizeBytes } from '../fs/files';
@@ -14,7 +10,7 @@ export const createLambdaZipArtifact = async ({
   distFolderPath,
   digest,
   sizeLimit,
-  progressLogger,
+  activity,
   finalMessageSuffix,
   archiveItem,
   createPackagingError
@@ -24,7 +20,7 @@ export const createLambdaZipArtifact = async ({
   digest: string;
   /** Lambda's limit for the unzipped function and its layers, in MB. Code deployed from S3 has no zipped limit. */
   sizeLimit?: number | undefined;
-  progressLogger: ProgressLogger;
+  activity: PackagingActivity;
   finalMessageSuffix?: string | undefined;
   archiveItem: ArchiveItem;
   createPackagingError: CreatePackagingError;
@@ -39,10 +35,7 @@ export const createLambdaZipArtifact = async ({
     });
   }
 
-  await progressLogger.startEvent({
-    eventType: 'ZIP_PACKAGE',
-    description: 'Getting folder size and zipping package'
-  });
+  const zipPackageStep = activity.child({ kind: 'ZIP_PACKAGE', title: 'Getting folder size and zipping package' });
 
   await archiveItem({
     absoluteSourcePath: distFolderPath,
@@ -58,9 +51,15 @@ export const createLambdaZipArtifact = async ({
   await rename(originalZipPath, adjustedZipPath);
 
   const suffix = finalMessageSuffix ? ` ${finalMessageSuffix}` : '';
-  await progressLogger.finishEvent({
-    eventType: 'ZIP_PACKAGE',
-    finalMessage: `${packagingMessages.lambdaBundle({ size: `${unzippedSize} MB`, zippedSize: `${zippedSize} MB` })}${suffix}`
+  zipPackageStep.succeed({
+    message: `${packagingMessages.lambdaBundle({ size: `${unzippedSize} MB`, zippedSize: `${zippedSize} MB` })}${suffix}`,
+    outcome: {
+      kind: 'artifact',
+      artifact: 'lambda-zip',
+      bytes: unzippedSizeBytes,
+      zippedBytes: zippedSizeBytes,
+      digest
+    }
   });
 
   return {

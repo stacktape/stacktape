@@ -1,6 +1,6 @@
 import { stacktapeConsoleUrl } from 'src/config/params';
 import { canAskForConfirmation } from './agent-mode';
-import { operationReporter } from '@application-services/operation-manager';
+import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -121,10 +121,7 @@ export const promptCiCdSetupAfterDeploy = async (): Promise<void> => {
     return;
   }
 
-  await operationReporter.startEvent({
-    eventType: 'SETUP_CICD',
-    description: 'Setting up CI/CD'
-  });
+  const setupCicdActivity = operationProgress.start({ kind: 'SETUP_CICD', title: 'Setting up CI/CD' });
 
   try {
     // Check if git provider is connected
@@ -135,10 +132,7 @@ export const promptCiCdSetupAfterDeploy = async (): Promise<void> => {
     });
 
     if (!gitProviderConnection) {
-      await operationReporter.updateEvent({
-        eventType: 'SETUP_CICD',
-        additionalMessage: `${providerName} not connected`
-      });
+      setupCicdActivity.update({ note: `${providerName} not connected` });
 
       tuiManager.info(`To enable CI/CD, you need to connect your ${providerName} account.`);
 
@@ -154,29 +148,18 @@ export const promptCiCdSetupAfterDeploy = async (): Promise<void> => {
           repository: gitInfo.repository
         });
         if (!gitProviderConnection) {
-          await operationReporter.finishEvent({
-            eventType: 'SETUP_CICD',
-            status: 'warning',
-            finalMessage: `${providerName} connection not completed`
-          });
+          setupCicdActivity.warn({ message: `${providerName} connection not completed` });
           tuiManager.hint('You can set up Git deployments later in the Stacktape Console.');
           return;
         }
       } else {
-        await operationReporter.finishEvent({
-          eventType: 'SETUP_CICD',
-          status: 'warning',
-          finalMessage: 'Skipped - provider not connected'
-        });
+        setupCicdActivity.warn({ message: 'Skipped - provider not connected' });
         tuiManager.hint('You can set up Git deployments later in the Stacktape Console.');
         return;
       }
     }
 
-    await operationReporter.updateEvent({
-      eventType: 'SETUP_CICD',
-      additionalMessage: 'Creating deployment configuration'
-    });
+    setupCicdActivity.update({ note: 'Creating deployment configuration' });
 
     // Find AWS account connection ID
     const awsAccount = globalStateManager.connectedAwsAccounts?.find(
@@ -184,11 +167,7 @@ export const promptCiCdSetupAfterDeploy = async (): Promise<void> => {
     );
 
     if (!awsAccount) {
-      await operationReporter.finishEvent({
-        eventType: 'SETUP_CICD',
-        status: 'error',
-        finalMessage: 'AWS account not found'
-      });
+      setupCicdActivity.fail(undefined, { message: 'AWS account not found' });
       return;
     }
 
@@ -207,17 +186,10 @@ export const promptCiCdSetupAfterDeploy = async (): Promise<void> => {
       provider: gitInfo.provider.toUpperCase() as 'GITHUB' | 'GITLAB' | 'BITBUCKET'
     });
 
-    await operationReporter.finishEvent({
-      eventType: 'SETUP_CICD',
-      finalMessage: `CI/CD configured - pushes to '${gitInfo.branch}' will auto-deploy`
-    });
+    setupCicdActivity.succeed({ message: `CI/CD configured - pushes to '${gitInfo.branch}' will auto-deploy` });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    await operationReporter.finishEvent({
-      eventType: 'SETUP_CICD',
-      status: 'error',
-      finalMessage: `CI/CD setup failed: ${message}`
-    });
+    setupCicdActivity.fail(undefined, { message: `CI/CD setup failed: ${message}` });
     tuiManager.hint('You can set up Git deployments later in the Stacktape Console.');
   }
 };

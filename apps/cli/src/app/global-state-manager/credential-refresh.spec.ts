@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { operationReporter, operationSession } from '@application-services/operation-manager';
+import { operationSession } from '@application-services/operation-manager';
 import { GlobalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { resetAwsClockSync } from '@utils/time';
 
 class TestGlobalStateManager extends GlobalStateManager {
   runScheduledRefresh = () => this.refreshCredentialsAfterTimeout();
+  failCredentialLoading = (error: Error) => {
+    this.loadAndValidateAwsCredentials = async () => {
+      throw error;
+    };
+  };
   scheduleRefresh = (expiration: Date) => this.scheduleCredentialRefresh(expiration);
 }
 
@@ -32,17 +37,14 @@ describe.serial('automatic AWS credential refresh', () => {
       operationSession.reset();
       manager.stopCredentialRefresh();
     });
-    manager.loadValidatedAwsCredentials = async () => {
-      operationReporter.startEvent({ eventType: 'LOAD_AWS_CREDENTIALS', description: 'Loading AWS credentials' });
-      throw new Error('temporary refresh failure');
-    };
+    manager.failCredentialLoading(new Error('temporary refresh failure'));
 
     await expect(manager.runScheduledRefresh()).resolves.toBeUndefined();
 
     const activity = Object.values(operationSession.store.getSnapshot().activities).find(
       ({ eventType }) => eventType === 'LOAD_AWS_CREDENTIALS'
     );
-    expect(activity?.status).not.toBe('running');
+    expect(activity?.status).toBe('warning');
     expect(activity?.finalMessage).toBe('Automatic AWS credential refresh failed.');
     expect(manager.credentials).toBe(credentials);
     expect(manager.credentialsRefreshTimeout).toBeDefined();
@@ -72,7 +74,6 @@ describe.serial('automatic AWS credential refresh', () => {
     const originalFetch = globalThis.fetch;
     const originalSetTimeout = globalThis.setTimeout;
     const originalWarn = tuiManager.warn;
-    const originalFinishEvent = operationReporter.finishEvent;
     globalThis.fetch = Object.assign(
       async () => new Response(null, { headers: { date: synchronizedNow.toUTCString() } }),
       { preconnect: originalFetch.preconnect }
@@ -83,12 +84,10 @@ describe.serial('automatic AWS credential refresh', () => {
       return originalSetTimeout(callback, 2_147_483_647, ...callbackArgs);
     }) as typeof setTimeout;
     tuiManager.warn = () => undefined;
-    operationReporter.finishEvent = async () => undefined;
     restores.push(() => {
       globalThis.fetch = originalFetch;
       globalThis.setTimeout = originalSetTimeout;
       tuiManager.warn = originalWarn;
-      operationReporter.finishEvent = originalFinishEvent;
       manager.stopCredentialRefresh();
     });
 

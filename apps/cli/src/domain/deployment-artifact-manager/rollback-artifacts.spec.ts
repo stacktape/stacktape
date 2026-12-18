@@ -5,7 +5,6 @@ import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
-import { operationReporter } from '@application-services/operation-manager';
 import { deploymentArtifactManager as manager } from './index';
 import { CLOUD_MAP_DRAIN_IMAGES, cloudMapDrainImageTag } from './cloud-map-drain-image';
 import { getCfTemplateS3Key, getStpTemplateS3Key, PRICE_BASELINE_UNKNOWN_METADATA_KEY } from './artifact-names';
@@ -175,9 +174,7 @@ describe('cleanup keeps the artifacts in use', () => {
       ),
       spyOn(manager, 'deleteObjectsFromDeploymentBucket').mockImplementation(async (keys) => {
         deletedObjects.push(...keys);
-      }),
-      spyOn(operationReporter, 'startEvent').mockImplementation(async () => {}),
-      spyOn(operationReporter, 'finishEvent').mockImplementation(async () => {})
+      })
     );
     Object.defineProperty(stackManager, 'nextVersion', { configurable: true, value: 'v000030' });
   });

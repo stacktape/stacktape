@@ -6,7 +6,7 @@ import { createLambdaZipArtifact } from '../artifact/lambda-artifact';
 import { findGoProjectRoots } from './project-root';
 
 export const buildGoLambda = async ({
-  progressLogger,
+  activity,
   name,
   entryfilePath,
   sizeLimit,
@@ -21,7 +21,7 @@ export const buildGoLambda = async ({
     distFolderPath: otherProps.distFolderPath,
     lambdaZip: true,
     sourcePath: absoluteSourcePath,
-    progressLogger,
+    activity,
     name,
     entryfilePath: absoluteEntryfilePath,
     rawEntryfilePath: absoluteEntryfilePath,
@@ -40,7 +40,7 @@ export const buildGoLambda = async ({
     sizeLimit,
     archiveItem: otherProps.archiveItem,
     createPackagingError: otherProps.createPackagingError,
-    progressLogger
+    activity
   });
 
   return {

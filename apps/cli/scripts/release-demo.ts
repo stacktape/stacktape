@@ -28,7 +28,7 @@ import { stringify } from 'yaml';
 import type { StacktapeConfig } from '@stacktape/config';
 import { createStacktapeOpenTuiBuildPlugin } from '@scripts/support/opentui-loader';
 import { globalStateManager } from '@application-services/global-state-manager';
-import type { LoggableEventType } from '@application-services/operation-manager';
+import { operationProgress, type ChildActivitySpec } from '@application-services/operation-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { devTuiManager } from '@application-services/tui-manager/dev/manager';
 import { configManager } from '@domain-services/config-manager';
@@ -230,36 +230,33 @@ const printChangePlan = ({
 /** The first events of every deploy (global-state-manager, config-manager and cloudformation-stack-manager). */
 const runInitialize = async ({ firstDeploy, pace = 1 }: { firstDeploy: boolean; pace?: number }) => {
   tuiManager.setPhase('INITIALIZE');
-  tuiManager.startEvent({ eventType: 'LOAD_AWS_CREDENTIALS', description: 'Loading AWS credentials' });
+  const credentials = operationProgress.start({ kind: 'LOAD_AWS_CREDENTIALS', title: 'Loading AWS credentials' });
   await sleep(250 * pace);
-  tuiManager.finishEvent({
-    eventType: 'LOAD_AWS_CREDENTIALS',
-    finalMessage: `AWS credentials loaded for AWS account ${ACCOUNT_ID} (standard AWS credential chain)`
+  credentials.succeed({
+    message: `AWS credentials loaded for AWS account ${ACCOUNT_ID} (standard AWS credential chain)`
   });
-  tuiManager.startEvent({ eventType: 'LOAD_CONFIG_FILE', description: 'Loading configuration' });
+  const configFile = operationProgress.start({ kind: 'LOAD_CONFIG_FILE', title: 'Loading configuration' });
   await sleep(200 * pace);
-  tuiManager.finishEvent({ eventType: 'LOAD_CONFIG_FILE' });
-  tuiManager.startEvent({ eventType: 'LOAD_METADATA_FROM_AWS', description: 'Loading metadata from AWS' });
-  const children: { eventType: LoggableEventType; description: string; instanceId: string }[] = [
-    { eventType: 'FETCH_STACK_DATA', description: 'Fetching stack data', instanceId: 'Stack data' },
-    { eventType: 'FETCH_BUDGET_INFO', description: 'Fetching budget info', instanceId: 'Cost budgets' },
-    { eventType: 'FETCH_DOMAIN_STATUSES', description: 'Fetching domain statuses', instanceId: 'Domain statuses' },
+  configFile.succeed();
+  const metadata = operationProgress.start({ kind: 'LOAD_METADATA_FROM_AWS', title: 'Loading metadata from AWS' });
+  const children: ChildActivitySpec[] = [
+    { kind: 'FETCH_STACK_DATA', title: 'Fetching stack data', instance: 'Stack data' },
+    { kind: 'FETCH_BUDGET_INFO', title: 'Fetching budget info', instance: 'Cost budgets' },
+    { kind: 'FETCH_DOMAIN_STATUSES', title: 'Fetching domain statuses', instance: 'Domain statuses' },
     ...(firstDeploy
       ? []
       : [
           {
-            eventType: 'FETCH_PREVIOUS_ARTIFACTS' as const,
-            description: 'Fetching previous deployment artifacts',
-            instanceId: 'Previous artifacts'
+            kind: 'FETCH_PREVIOUS_ARTIFACTS' as const,
+            title: 'Fetching previous deployment artifacts',
+            instance: 'Previous artifacts'
           }
         ])
   ];
-  for (const child of children) tuiManager.startEvent({ ...child, parentEventType: 'LOAD_METADATA_FROM_AWS' });
+  const fetches = children.map((child) => metadata.child(child));
   await sleep(500 * pace);
-  for (const { eventType, instanceId } of children) {
-    tuiManager.finishEvent({ eventType, instanceId, parentEventType: 'LOAD_METADATA_FROM_AWS' });
-  }
-  tuiManager.finishEvent({ eventType: 'LOAD_METADATA_FROM_AWS', finalMessage: 'AWS metadata loaded' });
+  for (const fetch of fetches) fetch.succeed();
+  metadata.succeed({ message: 'AWS metadata loaded' });
   tuiManager.finishPhase();
   // commands/deploy/index.ts: without an account, error tracking is off.
   tuiManager.info('Error tracking: off (error tracking needs the Stacktape Console).');
@@ -276,36 +273,42 @@ const runPackage = async ({
   /** Runs once the image build is under way. */
   whileBuilding?: () => void;
 }) => {
-  tuiManager.startEvent({ eventType: 'PACKAGE_ARTIFACTS', description: 'Packaging workloads' });
-  const child = { parentEventType: 'PACKAGE_ARTIFACTS', instanceId: 'api', label: 'api' } as const;
-  tuiManager.startEvent({
-    ...child,
-    eventType: 'BUILD_IMAGE',
-    description: 'Detecting the build with Railpack and calculating checksum for caching'
-  });
+  const packaging = operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging workloads' });
+  const build = packaging
+    .declare({
+      kind: 'PACKAGE_WORKLOAD',
+      title: 'Packaging api',
+      instance: 'api',
+      subject: { resource: 'api' },
+      group: true
+    })
+    .child({
+      kind: 'BUILD_IMAGE',
+      title: 'Detecting the build with Railpack and calculating checksum for caching',
+      label: 'api'
+    });
   await waitShowing(buildMs * 0.3, AWS_WAIT_MS.imageBuild * 0.1);
-  tuiManager.updateEvent({ ...child, eventType: 'BUILD_IMAGE', description: 'Building docker image with Railpack' });
+  build.update({ title: 'Building docker image with Railpack' });
   whileBuilding?.();
   await waitShowing(buildMs * 0.7, AWS_WAIT_MS.imageBuild * 0.9);
-  tuiManager.finishEvent({
-    ...child,
-    eventType: 'BUILD_IMAGE',
-    finalMessage: packagingMessages.containerImage(imageSizeMb)
+  build.succeed({
+    message: packagingMessages.containerImage(imageSizeMb),
+    outcome: { kind: 'artifact', artifact: 'container-image', bytes: Math.round(imageSizeMb * 1024 * 1024) }
   });
-  tuiManager.finishEvent({ eventType: 'PACKAGE_ARTIFACTS', finalMessage: 'Packaged 1 workload' });
-  tuiManager.startEvent({ eventType: 'RESOLVE_CONFIG', description: 'Preparing infrastructure template' });
+  packaging.succeed({ message: 'Packaged 1 workload' });
+  const template = operationProgress.start({ kind: 'RESOLVE_CONFIG', title: 'Preparing infrastructure template' });
   await sleep(300);
-  tuiManager.finishEvent({
-    eventType: 'RESOLVE_CONFIG',
-    finalMessage: 'Infrastructure template prepared (38 AWS resources)'
-  });
+  template.succeed({ message: 'Infrastructure template prepared (38 AWS resources)' });
 };
 
 const runUpload = async ({ ms }: { ms: number }) => {
   tuiManager.setPhase('UPLOAD');
-  tuiManager.startEvent({ eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS', description: 'Uploading deployment artifacts' });
+  const uploads = operationProgress.start({
+    kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS',
+    title: 'Uploading deployment artifacts'
+  });
   await waitShowing(ms, AWS_WAIT_MS.upload);
-  tuiManager.finishEvent({ eventType: 'UPLOAD_DEPLOYMENT_ARTIFACTS', finalMessage: 'Deployment artifacts uploaded' });
+  uploads.succeed({ message: 'Deployment artifacts uploaded' });
 };
 
 /** CloudFormation progress, in the shape cloudformation-stack-manager reports it. */
@@ -321,44 +324,41 @@ const runStackProgress = async ({
   showsAsMs: number;
 }) => {
   tuiManager.setPhase('DEPLOY');
-  tuiManager.startEvent({ eventType: 'UPDATE_STACK', description: 'Deploying infrastructure resources' });
+  const stack = operationProgress.start({ kind: 'UPDATE_STACK', title: 'Deploying infrastructure resources' });
   setClockRate(showsAsMs / (stepMs * (resources.length + 1)));
-  const counts =
-    action === 'create'
-      ? { created: resources.length, updated: 0, deleted: 0 }
-      : { created: 0, updated: resources.length, deleted: 0 };
+  const resourceAction = action === 'create' ? 'CREATE' : 'UPDATE';
+  operationProgress.stackOperation(
+    stack,
+    action,
+    resources.map((logicalId) => ({ logicalId, action: resourceAction }))
+  );
   for (let completed = 0; completed <= resources.length; completed++) {
-    const inProgress = resources.slice(completed, completed + 2);
-    tuiManager.updateEvent({
-      eventType: 'UPDATE_STACK',
-      additionalMessage: `Progress: ${completed}/${resources.length}`,
-      detail: {
-        kind: 'cloudformation-progress',
-        stackAction: action,
-        status: 'active',
-        completedCount: completed,
-        totalPlanned: resources.length,
-        inProgressCount: inProgress.length,
-        inProgressResources: inProgress,
-        inProgressDetails: inProgress.map((name) => ({ name, action: action === 'create' ? 'CREATE' : 'UPDATE' })),
-        recentlyCompleted:
-          completed > 0 ? [{ name: resources[completed - 1], action: action === 'create' ? 'CREATE' : 'UPDATE' }] : [],
-        waitingResources: resources.slice(completed + 2, completed + 5),
-        changeCounts: counts
-      } as never
+    if (completed > 0) {
+      operationProgress.stackResource(stack, {
+        logicalId: resources[completed - 1],
+        action: resourceAction,
+        status: 'complete'
+      });
+    }
+    for (const logicalId of resources.slice(completed, completed + 2)) {
+      operationProgress.stackResource(stack, { logicalId, action: resourceAction, status: 'in-progress' });
+    }
+    stack.update({
+      note: `Progress: ${completed}/${resources.length}`,
+      progress: { done: completed, total: resources.length, unit: 'resources' }
     });
     await sleep(stepMs);
   }
   setClockRate(1);
-  tuiManager.finishEvent({ eventType: 'UPDATE_STACK', finalMessage: 'Deployment successful.' });
+  stack.succeed({ message: 'Deployment successful.' });
   tuiManager.finishPhase();
 };
 
 const runPostDeploy = async () => {
   tuiManager.setPhase('POST_DEPLOY');
-  tuiManager.startEvent({ eventType: 'REFETCH_STACK_DATA', description: 'Fetching stack data' });
+  const refetch = operationProgress.start({ kind: 'REFETCH_STACK_DATA', title: 'Fetching stack data' });
   await sleep(400);
-  tuiManager.finishEvent({ eventType: 'REFETCH_STACK_DATA', finalMessage: 'Stack data refreshed' });
+  refetch.succeed({ message: 'Stack data refreshed' });
   tuiManager.finishPhase();
 };
 
@@ -422,14 +422,14 @@ const runDeployNoAccount = async () => {
   await runInitialize({ firstDeploy: true });
   // commands/deploy/index.ts creates a new stack's bucket and repository while the workloads build.
   tuiManager.setPhase('BUILD_AND_PACKAGE');
-  tuiManager.startEvent({
-    eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS',
-    description: 'Creating the deployment bucket and image repository'
+  const artifactResources = operationProgress.start({
+    kind: 'CREATE_RESOURCES_FOR_ARTIFACTS',
+    title: 'Creating the deployment bucket and image repository'
   });
   await runPackage({
     imageSizeMb: 187.4,
     buildMs: 2000,
-    whileBuilding: () => tuiManager.finishEvent({ eventType: 'CREATE_RESOURCES_FOR_ARTIFACTS' })
+    whileBuilding: () => artifactResources.succeed()
   });
   await printPrice({ newConfig: config() });
   printChangePlan({
@@ -482,23 +482,19 @@ const findFullDeployReason = (previous: Record<string, unknown>, next: Record<st
 /** The direct update of the web service (commands/deploy/fast-deploy.ts, commands/_utils/cw-deployment.ts). */
 const runFastUpdate = async ({ ms }: { ms: number }) => {
   tuiManager.setPhase('DEPLOY');
-  tuiManager.startEvent({ eventType: 'HOTSWAP_UPDATE', description: 'Updating code directly' });
-  const child = { parentEventType: 'HOTSWAP_UPDATE', instanceId: 'api', label: 'api' } as const;
-  tuiManager.startEvent({
+  const hotswap = operationProgress.start({ kind: 'HOTSWAP_UPDATE', title: 'Updating code directly' });
+  const child = { instance: 'api', label: 'api', subject: { resource: 'api' } };
+  const register = hotswap.child({
     ...child,
-    eventType: 'REGISTER_ECS_TASK_DEFINITION',
-    description: 'Registering new task definition'
+    kind: 'REGISTER_ECS_TASK_DEFINITION',
+    title: 'Registering new task definition'
   });
   await sleep(500);
-  tuiManager.finishEvent({
-    ...child,
-    eventType: 'REGISTER_ECS_TASK_DEFINITION',
-    finalMessage: 'New task definition registered'
-  });
-  tuiManager.startEvent({ ...child, eventType: 'UPDATE_ECS_SERVICE', description: 'Updating ECS service' });
+  register.succeed({ message: 'New task definition registered' });
+  const update = hotswap.child({ ...child, kind: 'UPDATE_ECS_SERVICE', title: 'Updating ECS service' });
   await waitShowing(ms, AWS_WAIT_MS.ecsRollout);
-  tuiManager.finishEvent({ ...child, eventType: 'UPDATE_ECS_SERVICE' });
-  tuiManager.finishEvent({ eventType: 'HOTSWAP_UPDATE', finalMessage: fastDeploySummary(1) });
+  update.succeed();
+  hotswap.succeed({ message: fastDeploySummary(1) });
   tuiManager.finishPhase();
 };
 

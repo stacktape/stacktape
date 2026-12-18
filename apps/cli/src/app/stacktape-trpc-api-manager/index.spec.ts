@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { createDetachedActivity } from '@application-services/operation-manager';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -135,7 +136,7 @@ test('a recorded build failure names the source position without the source line
     distFolderPath: join(cwd, '.stacktape', 'dist'),
     existingDigests: [],
     invocationId: 'test',
-    progressLogger: { eventContext: {}, startEvent: () => {}, updateEvent: () => {}, finishEvent: () => {} },
+    activity: createDetachedActivity(),
     minify: false,
     nodeTarget: '24',
     sourceMaps: 'disabled',
