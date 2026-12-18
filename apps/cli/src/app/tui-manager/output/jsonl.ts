@@ -28,8 +28,8 @@ class JsonlEmitter {
   }
 
   /** Two events are duplicates when everything but the timestamp matches. */
-  private getEventDedupeKey(event: Omit<JsonlEventEvent, 'ts'>) {
-    return JSON.stringify(event);
+  private getEventDedupeKey(record: Omit<JsonlEventEvent, 'ts'>) {
+    return JSON.stringify(record);
   }
 
   private sanitizeData(data: Record<string, unknown> | undefined, maxSize: number): JsonlData | undefined {
