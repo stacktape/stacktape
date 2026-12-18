@@ -34,7 +34,13 @@ export type ActivitySpec = {
   group?: boolean;
 };
 
-export type ChildActivitySpec = Omit<ActivitySpec, 'phase'>;
+export type ChildActivitySpec = Omit<ActivitySpec, 'phase'> & {
+  /**
+   * Work the parent starts but does not wait for, such as a layer's publication that an upload starts: the parent's end
+   * leaves it running, and it can begin after the parent ended. It ends with its own work.
+   */
+  outlivesParent?: boolean;
+};
 export type ActivityUpdate = {
   title?: string;
   note?: string;
@@ -179,7 +185,7 @@ class ActivityHandle implements Activity {
     return true;
   }
 
-  private makeChild(spec: ChildActivitySpec, begun: boolean): ActivityHandle {
+  private makeChild({ outlivesParent, ...spec }: ChildActivitySpec, begun: boolean): ActivityHandle {
     const inherited = this.isGroup
       ? {
           ...(spec.instance === undefined && this.instance !== undefined && { instance: this.instance }),
@@ -188,9 +194,9 @@ class ActivityHandle implements Activity {
       : {};
     const handle = this.progress.createActivity(
       { ...spec, ...inherited, phase: this.phase },
-      { begun, parentId: this.id, epoch: this.state === 'ended' ? -1 : this.epoch }
+      { begun, parentId: this.id, epoch: this.state === 'ended' && !outlivesParent ? -1 : this.epoch }
     );
-    if (this.state !== 'ended') this.children.push(handle);
+    if (this.state !== 'ended' && !outlivesParent) this.children.push(handle);
     return handle;
   }
 

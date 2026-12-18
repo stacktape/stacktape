@@ -329,23 +329,24 @@ export const resolveSharedLayerVersions = async (
       const endPublish = startTiming('fast-deploy:publish-layer', {
         layer: layer.layerNumber
       });
-      const { LayerVersionArn } = await operationProgress.run(
-        {
-          kind: 'PUBLISH_LAYER_VERSION',
-          title: 'Publishing layer version',
-          instance: `shared-layer-${layer.layerNumber}`,
-          label: `shared layer ${layer.layerNumber}`
-        },
-        () =>
-          awsSdkManager.lambda.publishLayerVersion({
-            layerName: layer.layerName,
-            description: describeFastDeploymentLayerVersion(layer.description, layer.identity),
-            compatibleRuntimes: layer.compatibleRuntimes,
-            artifactBucketName: deploymentArtifactManager.deploymentBucketName,
-            artifactS3Key: layer.s3Key
-          }),
-        parent
-      );
+      const publish = () =>
+        awsSdkManager.lambda.publishLayerVersion({
+          layerName: layer.layerName,
+          description: describeFastDeploymentLayerVersion(layer.description, layer.identity),
+          compatibleRuntimes: layer.compatibleRuntimes,
+          artifactBucketName: deploymentArtifactManager.deploymentBucketName,
+          artifactS3Key: layer.s3Key
+        });
+      const spec = {
+        kind: 'PUBLISH_LAYER_VERSION' as const,
+        title: 'Publishing layer version',
+        instance: `shared-layer-${layer.layerNumber}`,
+        label: `shared layer ${layer.layerNumber}`
+      };
+      // The uploads start a publication and finish without waiting for it: it ends with its own result.
+      const { LayerVersionArn } = parent
+        ? await parent.run({ ...spec, outlivesParent: true }, publish)
+        : await operationProgress.run(spec, publish);
       endPublish();
       arns.set(layer.layerNumber, LayerVersionArn);
     })
