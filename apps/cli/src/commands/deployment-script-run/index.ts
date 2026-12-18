@@ -42,11 +42,12 @@ export const commandDeploymentScriptRun = async () => {
     payload: scriptParametersResolvedLocally
   });
   const resultMessage = getScriptResultMessage({ stpResourceName: resourceName, response });
-  runDeploymentScriptActivity.succeed({ message: resultMessage });
-
   if (response.FunctionError) {
-    throw new CliError({ category: 'SCRIPT', code: 'DEPLOYMENT_SCRIPT_FAILED', message: resultMessage });
+    const error = new CliError({ category: 'SCRIPT', code: 'DEPLOYMENT_SCRIPT_FAILED', message: resultMessage });
+    runDeploymentScriptActivity.fail(error, { message: resultMessage });
+    throw error;
   }
+  runDeploymentScriptActivity.succeed({ message: resultMessage });
   return { success: true, returnedPayload: response.Payload };
 };
 
