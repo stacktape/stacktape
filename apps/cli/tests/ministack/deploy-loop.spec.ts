@@ -522,6 +522,7 @@ describe('failed deployment artifacts', () => {
             stack: {
               rollsBackOnFailure: true,
               getTemplateBeforeReplacing: () => undefined,
+              getTemplateBeforeBoundary: () => undefined,
               stackActionType: 'update',
               createStack: async () => {
                 throw new Error('The stack exists.');
@@ -585,6 +586,7 @@ test('repairing UPDATE_FAILED removes abandoned attempts while retaining the dep
       stack: {
         rollsBackOnFailure: false,
         getTemplateBeforeReplacing: () => undefined,
+        getTemplateBeforeBoundary: () => undefined,
         stackActionType: 'update',
         createStack: async () => {
           throw new Error('The stack exists.');

@@ -390,6 +390,7 @@ export class ConfigManager {
     this.#securityScanning = candidate.#securityScanning;
     this.#consoleStageTypes = candidate.#consoleStageTypes;
     this.#consoleConnected = candidate.#consoleConnected;
+    this.#permissionsBoundaryArn = candidate.#permissionsBoundaryArn;
     this.#chosenStacktapeAppDomains = candidate.#chosenStacktapeAppDomains;
     this.#cliRemoteResourceNames = candidate.#cliRemoteResourceNames;
     this.#previewDefaults = candidate.#previewDefaults;
@@ -434,6 +435,7 @@ export class ConfigManager {
     this.#securityScanning = {};
     this.#consoleStageTypes = {};
     this.#consoleConnected = true;
+    this.#permissionsBoundaryArn = undefined;
     this.#chosenStacktapeAppDomains = new Map();
     this.#previewDefaults = undefined;
     this.#sleepOffForProduction = undefined;
