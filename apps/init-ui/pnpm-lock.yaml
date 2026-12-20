@@ -7,8 +7,8 @@ settings:
 catalogs:
   default:
     '@types/bun':
-      specifier: 1.4.0
-      version: 1.4.0
+      specifier: 1.5.0
+      version: 1.5.0
     '@types/react':
       specifier: 19.2.18
       version: 19.2.18
@@ -88,7 +88,7 @@ importers:
         version: 4.3.3(vite@8.4.3(@types/node@26.2.0)(jiti@2.7.0)(yaml@2.9.1))
       '@types/bun':
         specifier: 'catalog:'
-        version: 1.4.0
+        version: 1.5.0
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18
@@ -332,8 +332,8 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@types/bun@1.4.0':
-    resolution: {integrity: sha512-K+lZULY23vRgK/CfTjFIV+tyifaNdSMlPh9j+6mQ/cLfpOznLyAuzgV/JQysyECpkBQLVMSyvjlr2fBUSA9wFQ==}
+  '@types/bun@1.5.0':
+    resolution: {integrity: sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ==}
 
   '@types/node@26.2.0':
     resolution: {integrity: sha512-5IviulTZeRNp2vAJ514cc/HUlY5nZ9fCbq9DMyC52BrhFZACo3nI0R7qBxhQmo/d27NFe96ur/b7Wwxklda+kg==}
@@ -368,8 +368,8 @@ packages:
   '@vscode/l10n@0.0.18':
     resolution: {integrity: sha512-KYSIHVmslkaCDyw013pphY+d7x1qV8IZupYfeIfzNA+nsaWHbn5uPuQRvdRFsa9zFzGeudPuoGoZ1Op4jrJXIQ==}
 
-  bun-types@1.4.0:
-    resolution: {integrity: sha512-iIKw23BspnQQYd3prITOBxeUsxBHnwzX6YJfGMuNOZzeNcMmVqzIIVGRm1l69ogaPQmb4wB6BN8mA5bE9YuC5Q==}
+  bun-types@1.5.0:
+    resolution: {integrity: sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w==}
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
@@ -895,9 +895,9 @@ snapshots:
       tailwindcss: 4.3.3
       vite: 8.4.3(@types/node@26.2.0)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@types/bun@1.4.0':
+  '@types/bun@1.5.0':
     dependencies:
-      bun-types: 1.4.0
+      bun-types: 1.5.0
 
   '@types/node@26.2.0':
     dependencies:
@@ -921,9 +921,10 @@ snapshots:
 
   '@vscode/l10n@0.0.18': {}
 
-  bun-types@1.4.0:
+  bun-types@1.5.0:
     dependencies:
       '@types/node': 26.2.0
+      undici-types: 8.3.0
 
   csstype@3.2.3: {}
 

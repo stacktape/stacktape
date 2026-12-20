@@ -7,8 +7,8 @@ settings:
 catalogs:
   default:
     '@types/bun':
-      specifier: 1.4.0
-      version: 1.4.0
+      specifier: 1.5.0
+      version: 1.5.0
     typescript:
       specifier: 6.0.3
       version: 6.0.3
@@ -52,21 +52,21 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: 'catalog:'
-        version: 1.4.0
+        version: 1.5.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
 
 packages:
 
-  '@types/bun@1.4.0':
-    resolution: {integrity: sha512-K+lZULY23vRgK/CfTjFIV+tyifaNdSMlPh9j+6mQ/cLfpOznLyAuzgV/JQysyECpkBQLVMSyvjlr2fBUSA9wFQ==}
+  '@types/bun@1.5.0':
+    resolution: {integrity: sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ==}
 
   '@types/node@26.1.2':
     resolution: {integrity: sha512-Vu4a5UFA9rIIFJ7rB/Vaafh9lrCQszopTCx6KjFboXTGQbPNasehVR5TEiithSDGyd1DEiUByggTZsg8jukeIg==}
 
-  bun-types@1.4.0:
-    resolution: {integrity: sha512-iIKw23BspnQQYd3prITOBxeUsxBHnwzX6YJfGMuNOZzeNcMmVqzIIVGRm1l69ogaPQmb4wB6BN8mA5bE9YuC5Q==}
+  bun-types@1.5.0:
+    resolution: {integrity: sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w==}
 
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
@@ -82,17 +82,18 @@ packages:
 
 snapshots:
 
-  '@types/bun@1.4.0':
+  '@types/bun@1.5.0':
     dependencies:
-      bun-types: 1.4.0
+      bun-types: 1.5.0
 
   '@types/node@26.1.2':
     dependencies:
       undici-types: 8.3.0
 
-  bun-types@1.4.0:
+  bun-types@1.5.0:
     dependencies:
       '@types/node': 26.1.2
+      undici-types: 8.3.0
 
   typescript@6.0.3: {}
 
