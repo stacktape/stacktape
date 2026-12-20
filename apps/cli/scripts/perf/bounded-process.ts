@@ -204,7 +204,7 @@ export const runBoundedProcess = async ({
     microseconds === undefined ? null : Math.round(Number(microseconds) / 100) / 10;
   return {
     exitCode: child.signalCode ? null : exitCode,
-    signal: child.signalCode ?? null,
+    signal: child.signalCode?.toString() ?? null,
     timedOut,
     abandoned: !exited,
     drainTimedOut: !drained,

@@ -448,6 +448,9 @@ export const buildBinaryFile = async ({
     compile: {
       target: compileTarget,
       outfile: outputPath,
+      // Leaves Bun's own command line out of the executable. Without it every archive exceeds its size limit
+      // (`verify-candidate-assets.ts`), because the Bun 1.5 runtime is about 50 MiB larger than 1.4's.
+      trim: true,
       autoloadTsconfig: true,
       autoloadPackageJson: true
     },

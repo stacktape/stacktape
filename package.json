@@ -98,7 +98,7 @@
     "*.astro": "dprint fmt --allow-no-files"
   },
   "engines": {
-    "bun": "1.4.4",
+    "bun": "1.5.0",
     "node": ">=24.15.0"
   },
   "packageManager": "pnpm@11.17.0"
