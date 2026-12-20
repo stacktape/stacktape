@@ -167,7 +167,8 @@ describe('artifact identity', () => {
     expect(resolveBunOutputPath('/home/dev/app/out', '../../../../home/dev/app/src/a.ts')).toBe(
       '/home/dev/app/src/a.ts'
     );
-    // Bun on Windows, working directory on D: and the project on C: (the CI runner's layout).
+    // Bun on Windows, working directory on D: and the project on C: (the CI runner's layout), as Bun 1.5 and 1.4 write it.
+    expect(resolveBunOutputPath('D:\\work\\out', 'C:/Users/dev/app/src/a.ts')).toBe('C:\\Users\\dev\\app\\src\\a.ts');
     expect(resolveBunOutputPath('D:\\work\\out', '../../C:/Users/dev/app/src/a.ts')).toBe(
       'C:\\Users\\dev\\app\\src\\a.ts'
     );

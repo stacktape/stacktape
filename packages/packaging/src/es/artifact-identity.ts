@@ -34,10 +34,10 @@ const WINDOWS_DRIVE = /^[a-z]:[\\/]/i;
 const pathsFor = (path: string) => (WINDOWS_DRIVE.test(path) ? win32 : posix);
 
 /**
- * The absolute path Bun means by `path`, written relative to `resolveFrom` (its output directory). On Windows, Bun
- * records a file on another drive than its working directory as `..` segments up to the root followed by the file's
- * own absolute path, such as `../../C:/app/src/handler.ts`; resolving that against the output directory would put it
- * under the output directory (`C:/out/../C:/app/…`), so the climb is dropped and the absolute path kept.
+ * The absolute path Bun means by `path`, written relative to `resolveFrom` (its output or working directory). On
+ * Windows, Bun records a file on another drive than its working directory by its own absolute path, such as
+ * `C:/app/src/handler.ts`; Bun 1.4 also put `..` segments up to the root in front of it. Resolving that against
+ * `resolveFrom` would put it under that directory (`D:/out/C:/app/…`), so any climb is dropped and the absolute path kept.
  */
 export const resolveBunOutputPath = (resolveFrom: string, path: string): string => {
   const unix = toPosix(path).replace(/^(?:\.\.\/)+(?=[a-z]:\/)/i, '');
