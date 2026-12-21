@@ -109,3 +109,30 @@ test('a dialog whose text scrolls can be scrolled from the keyboard', async ({ p
   await page.keyboard.press('Tab');
   await expect(page.getByRole('dialog', { name: 'Tall dialog' }).getByRole('button', { name: 'Save' })).toBeFocused();
 });
+
+test('a link-style button reads as part of its sentence and acts without submitting the form', async ({ page }) => {
+  await page.goto('/');
+  const sentence = page.getByRole('form', { name: 'Sentence with actions' }).locator('p');
+  const action = page.getByRole('button', { name: 'Try again' });
+  const look = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        font: `${style.fontSize} ${style.fontWeight} ${style.fontFamily} ${style.lineHeight}`,
+        line: `${style.textDecorationLine} ${style.textDecorationStyle}`,
+        padding: style.padding,
+        background: style.backgroundColor
+      };
+    });
+  const [inSentence, button] = await Promise.all([look(sentence), look(action)]);
+  // The host's element reset sits in `base`: the shared look must win over it, and the font must be the sentence's.
+  expect(button.font).toBe(inSentence.font);
+  expect(button.line).toBe('underline dotted');
+  expect(button.padding).toBe('0px');
+  expect(button.background).toBe('rgba(0, 0, 0, 0)');
+  await action.hover();
+  await expect.poll(async () => (await look(action)).line).toBe('underline solid');
+  await action.click();
+  await expect(page.getByLabel('Retry count')).toHaveText('1');
+  expect(page.url()).not.toContain('?');
+});

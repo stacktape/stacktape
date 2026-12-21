@@ -25,6 +25,10 @@ feature styles with large lazy dependencies may ship a separate stylesheet besid
   Console still carries its own `StepNumber` until it switches.
 - `link` with `tone="text"` is a link inside running text: dotted underline, solid on hover. `.stp-ui-text-links` gives
   every plain `a` inside a container the same look, for text an application does not render link by link.
+- `link-button` is a `<button>` with that look, for an action inside a sentence that does not navigate ("Try again",
+  "Not now"). It takes the sentence's font and the host's focus ring; `tone="muted"` is the quieter action beside a
+  heading or under a list. A host matches its own links through `--stp-link-underline` and `--stp-link-muted-color`, not
+  by restyling it; a host's unlayered element reset must leave `.stp-ui-link-button` out, as the Console's does.
 - `install-platform` detects the visitor's operating system and CPU architecture so the website and documentation
   preselect the matching installer. It is browser detection only; each application keeps its own install commands.
 - `config-editor` is the editor frame: view navigation, panels, overlays and fullscreen layout. The host supplies the

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '../../src/button/Button.tsx';
 import { Dialog } from '../../src/dialog/Dialog.tsx';
+import { LinkButton } from '../../src/link-button/LinkButton.tsx';
 import { Select } from '../../src/select/Select.tsx';
 import { Switch } from '../../src/switch/Switch.tsx';
 import { Tabs } from '../../src/tabs/Tabs.tsx';
@@ -22,6 +23,7 @@ function Gallery() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [innerOpen, setInnerOpen] = useState(false);
   const [section, setSection] = useState('overview');
+  const [retryCount, setRetryCount] = useState(0);
 
   return (
     <main>
@@ -86,6 +88,14 @@ function Gallery() {
         <Button variant="secondary">Apply</Button>
         <Switch checked={enabled} label="Scanning" onCheckedChange={setEnabled} />
       </section>
+      <form aria-label="Sentence with actions" onSubmit={(event) => event.preventDefault()}>
+        <p style={{ fontSize: 15, fontWeight: 500 }}>
+          The list could not load.{' '}
+          <LinkButton onClick={() => setRetryCount((count) => count + 1)}>Try again</LinkButton> or{' '}
+          <LinkButton tone="muted">dismiss it</LinkButton>.
+        </p>
+      </form>
+      <output aria-label="Retry count">{retryCount}</output>
       <Tabs
         activation="manual"
         ariaLabel="Sections"
