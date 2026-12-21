@@ -180,6 +180,9 @@
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/default-domain-cert.ts": {
+    "@typescript-eslint/no-shadow": {
+      "count": 1
+    },
     "complexity": {
       "count": 1
     }
@@ -340,13 +343,16 @@
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/user-pool-details.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 5
+      "count": 6
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-tagger/index.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 2
+    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     }
@@ -365,6 +371,9 @@
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/ecs-maintenance/index.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 3
+    },
     "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
@@ -1505,9 +1514,6 @@
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 11
     },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     },
@@ -1805,9 +1811,6 @@
     }
   },
   "apps/cli/scripts/perf/packaging-harness.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
@@ -5181,7 +5184,7 @@
   },
   "apps/cli/src/domain/cloudformation-registry-manager/index.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 10
+      "count": 8
     }
   },
   "apps/cli/src/domain/cloudformation-stack-manager/background-delete.ts": {
@@ -5365,7 +5368,7 @@
       "count": 5
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 52
+      "count": 45
     },
     "@typescript-eslint/no-shadow": {
       "count": 23
@@ -6025,6 +6028,9 @@
     }
   },
   "apps/cli/src/domain/domain-manager/index.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -6088,7 +6094,7 @@
       "count": 21
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 18
+      "count": 17
     },
     "complexity": {
       "count": 3

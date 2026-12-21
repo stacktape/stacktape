@@ -1,7 +1,8 @@
 // Part of `pnpm check:static`. Fails when, compared with origin/main, a rule has more recorded lint problems in
-// eslint-suppressions.json, or the code has more comments that switch a check off (`eslint-disable`, `@ts-ignore`,
-// ...). It checks the public repository and, when it is mounted, the private Console, each against its own
-// origin/main. Fixing problems and pruning the record is how both numbers go down; see docs/development.md#lint.
+// eslint-suppressions.json, or the code has more comments that switch a check off: lint disable comments and
+// TypeScript's ignore and expect-error directives. It checks the public repository and, when it is mounted, the
+// private Console, each against its own origin/main. Fixing problems and pruning the record is how both numbers go
+// down; see docs/development.md#lint.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

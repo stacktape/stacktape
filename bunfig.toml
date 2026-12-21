@@ -224,6 +224,14 @@ perf = "error"
 "@typescript-eslint/ban-ts-comment" = ["error", { "ts-expect-error" = "allow-with-description" }]
 "bun:test/no-disabled-tests" = "error"
 "bun:test/no-focused-tests" = "error"
+# no-focused-tests does not know node:test, which the workspace scripts use.
+"no-restricted-properties" = [
+  "error",
+  { object = "test", property = "only", message = "A focused test skips every other test in the file." },
+  { object = "it", property = "only", message = "A focused test skips every other test in the file." },
+  { object = "describe", property = "only", message = "A focused test skips every other test in the file." },
+  { object = "suite", property = "only", message = "A focused test skips every other test in the file." }
+]
 "eqeqeq" = ["error", "always", { null = "ignore" }]
 "no-eval" = "error"
 "no-var" = "error"
