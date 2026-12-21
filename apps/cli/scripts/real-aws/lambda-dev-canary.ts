@@ -535,7 +535,7 @@ const startAgent = async (
   return { seconds: (Date.now() - started) / 1000, output: run.output, tokenFile };
 };
 
-type AgentResponse = { ok: boolean; code: string; message?: string; data?: Record<string, any> };
+type AgentResponse = { ok: boolean; code: string; message?: string; data?: Record<string, unknown> };
 
 /** Calls the dev agent the way a coding agent does: loopback, its session token, JSON for POST. */
 const callAgent = async (agent: { port: number; tokenFile: string }, method: 'GET' | 'POST', path: string) => {

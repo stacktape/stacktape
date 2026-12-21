@@ -172,7 +172,7 @@ export const firstDifference = (
 export type NormalizedIssue = Record<string, unknown> & { code: string; path: Path; message: string };
 
 /** An issue without the rejected input: every other field, and each union branch's issues in branch order. */
-export const normalizeIssue = (issue: Record<string, any>): NormalizedIssue => {
+export const normalizeIssue = (issue: Record<string, unknown>): NormalizedIssue => {
   const normalized: Record<string, unknown> = {};
   for (const key of Object.keys(issue).toSorted()) {
     if (key === 'input' || key === 'inst') continue;

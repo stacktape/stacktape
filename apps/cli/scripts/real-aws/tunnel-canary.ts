@@ -171,7 +171,7 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
     stdout: 'pipe',
     stderr: 'pipe'
   });
-  const records: Array<CliRecord & { receivedAt: number; event?: Record<string, any> }> = [];
+  const records: Array<CliRecord & { receivedAt: number; event?: Record<string, unknown> }> = [];
   let text = '';
   const waiters = new Set<() => void>();
   const read = async (stream: ReadableStream<Uint8Array>) => {
@@ -186,7 +186,7 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
         text += `${line}\n`;
         try {
           const record = JSON.parse(line) as CliRecord;
-          let event: Record<string, any> | undefined;
+          let event: Record<string, unknown> | undefined;
           if (record.type === 'log' && record.message?.startsWith('{')) {
             try {
               event = JSON.parse(record.message);

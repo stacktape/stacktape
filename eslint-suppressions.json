@@ -721,7 +721,7 @@
   },
   "apps/cli/scripts/code-generation/validate-config-string.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -752,7 +752,7 @@
   },
   "apps/cli/scripts/code-generation/validator-differential.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 10
+      "count": 9
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -941,10 +941,10 @@
   },
   "apps/cli/scripts/dev.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/scripts/e2e-mcp/capture-catalogs.ts": {
@@ -1015,11 +1015,6 @@
       "count": 2
     }
   },
-  "apps/cli/scripts/generate-completions.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/generate-db-engine-versions-json.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -1076,7 +1071,7 @@
   },
   "apps/cli/scripts/init-e2e/harness.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
@@ -2042,9 +2037,6 @@
     }
   },
   "apps/cli/scripts/real-aws/lambda-dev-canary.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 34
     },
@@ -2261,9 +2253,6 @@
     }
   },
   "apps/cli/scripts/real-aws/tunnel-canary.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 10
     },
@@ -2281,9 +2270,6 @@
     }
   },
   "apps/cli/scripts/real-aws/tunnel-websockets-canary.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 6
     },
@@ -2426,10 +2412,10 @@
   },
   "apps/cli/scripts/smoke-config-resolution.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 10
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 10
+      "count": 3
     }
   },
   "apps/cli/scripts/starter-projects/run-starter-tests.ts": {
@@ -2452,7 +2438,7 @@
   },
   "apps/cli/scripts/support/github-api.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 1
     },
     "@typescript-eslint/no-shadow": {
       "count": 2
@@ -2463,7 +2449,7 @@
   },
   "apps/cli/scripts/support/github-file-manipulation.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -2509,17 +2495,11 @@
     }
   },
   "apps/cli/scripts/validate-ts-config.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     }
   },
   "apps/cli/scripts/validate-ts-examples.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }
