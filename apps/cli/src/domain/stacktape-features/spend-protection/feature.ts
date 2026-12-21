@@ -46,7 +46,7 @@ const DEFAULT_MINIMUM_USD_PER_HOUR = 1;
 
 const isFargate = (workload: StpContainerWorkload) => !workload.resources.instanceTypes?.length;
 
-const configError = (message: string) =>
+const spendProtectionError = (message: string) =>
   new CliError({
     category: 'CONFIG_VALIDATION',
     code: 'CONFIG_SPEND_PROTECTION_INVALID',
@@ -205,17 +205,17 @@ export const getSpendSettings = (context: FeatureContext): SpendProtectionSettin
   const timesNormal = alarm.timesNormal ?? DEFAULT_TIMES_NORMAL;
   const minimumUsdPerHour = alarm.minimumUsdPerHour ?? DEFAULT_MINIMUM_USD_PER_HOUR;
   if (!(timesNormal >= 1.5 && timesNormal <= 1000)) {
-    throw configError(
+    throw spendProtectionError(
       `\`stackConfig.spendProtection.alarm.timesNormal\` is ${timesNormal}. Use a number from 1.5 to 1000: how many times its normal a resource must spend before it alerts.`
     );
   }
   if (!(minimumUsdPerHour >= 0 && minimumUsdPerHour <= 100_000)) {
-    throw configError(
+    throw spendProtectionError(
       `\`stackConfig.spendProtection.alarm.minimumUsdPerHour\` is ${minimumUsdPerHour}. Use a number of US dollars an hour, 0 or more.`
     );
   }
   if (option.stop !== undefined && !['never', 'ask', 'automatic'].includes(option.stop)) {
-    throw configError(`\`stackConfig.spendProtection.stop\` must be \`never\`, \`ask\` or \`automatic\`.`);
+    throw spendProtectionError(`\`stackConfig.spendProtection.stop\` must be \`never\`, \`ask\` or \`automatic\`.`);
   }
   const [foreignResource, foreignFunction] = (process.env[SPEND_TEST_FOREIGN_TARGET_ENV] ?? '').split('=');
   const testForeignTarget =
