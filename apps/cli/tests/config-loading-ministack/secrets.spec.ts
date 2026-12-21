@@ -56,7 +56,14 @@ const loadConfig = async (
         deployedStackOverviewManager,
         stackManager: {
           getExistingResourceDetails: stackManager.getExistingResourceDetails,
-          existingStackDetails: { ...defined(stackManager.existingStackDetails, 'the existing stack'), stackOutput }
+          // No stack is loaded here: the directives only read the outputs.
+          existingStackDetails: {
+            StackName: 'secret-config-test',
+            CreationTime: new Date(0),
+            StackStatus: 'CREATE_COMPLETE',
+            ...stackManager.existingStackDetails,
+            stackOutput
+          }
         },
         templateManager: template
       },
