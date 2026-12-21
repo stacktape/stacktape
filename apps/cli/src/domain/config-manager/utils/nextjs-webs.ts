@@ -127,7 +127,7 @@ export const buildNextjsWebNestedResources = ({
     releaseCommand: _releaseCommand,
     ...restProps
   } = nextjsWeb;
-  // eslint-disable-next-line
+  // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
   const propsCheck: Record<string, never> = restProps;
 
   const serverCachingOptions: CdnCachingOptions = {

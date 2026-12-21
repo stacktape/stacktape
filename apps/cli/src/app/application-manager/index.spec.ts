@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CliError, ExpectedError } from '@utils/errors';
+import { type CliError, ExpectedError } from '@utils/errors';
 import { normalizeCliError } from './index';
 
 describe('normalizeCliError', () => {

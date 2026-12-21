@@ -11,6 +11,24 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/workspace/session-freshness.ts\" --hook",
             "timeout": 45,
             "statusMessage": "Comparing this checkout with origin/main"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/workspace/agent-check.ts\" --session-start",
+            "timeout": 15,
+            "statusMessage": "Noting the files that already have uncommitted changes"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/workspace/agent-check.ts\" --hook",
+            "timeout": 60,
+            "statusMessage": "Linting and type checking the changed files"
           }
         ]
       }

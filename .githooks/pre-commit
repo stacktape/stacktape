@@ -8,6 +8,9 @@ cd "$repository_root" || exit 1
 # unstaged changes is checked in its staged version and left alone on disk: if it needs a change, the commit
 # stops and names the file. Both commands read the root bunfig.toml, also for commits inside apps/console.
 bun fmt --no-script --staged || exit 1
+# Type-aware rules need generated files that a fresh checkout does not have yet. This creates the missing ones, so
+# the hook does not report problems that come only from their absence, and returns at once when they are there.
+node "$public_root/scripts/workspace/lint-type-inputs.ts" || exit 1
 bun lint --no-script --staged --fix || exit 1
 # bun lint cannot parse .astro files: this lints the staged frontmatter and inline scripts of each one.
 node "$public_root/scripts/workspace/lint-astro.ts" --staged || exit 1

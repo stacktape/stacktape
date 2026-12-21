@@ -939,7 +939,7 @@ class StackManager {
     // stack policy body includes information about protected resources
     // these are not created during "creation" of the stack, rather at the first update.
     // therefore this policy is not valid during stack creation.
-    // eslint-disable-next-line
+    // eslint-disable-next-line no-unused-vars -- the stack policy is set after the stack is created.
     const { StackPolicyBody, ...onCreateParams } = stackParams;
     const { StackId, OperationId } = await awsSdkManager.cloudFormation.create(template, {
       ...onCreateParams,

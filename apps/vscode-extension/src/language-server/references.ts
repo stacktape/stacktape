@@ -3,7 +3,7 @@ import {
   Diagnostic,
   DiagnosticSeverity,
   LocationLink,
-  Position,
+  type Position,
   Range,
   TextEdit,
   type CompletionList,

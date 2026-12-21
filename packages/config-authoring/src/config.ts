@@ -1,10 +1,10 @@
 import { isDeferredCfFormat, resolveDeferredCfFormat } from './deferred-cf-format.js';
 import { isProductionStageName } from '@stacktape/console-api/stages';
 import { getEmbeddedDirectives } from './directive-expressions.js';
-import { REFERENCE_TARGETS } from './reference-targets.js';
+import { type REFERENCE_TARGETS } from './reference-targets.js';
 import { CHILD_RESOURCES } from './child-resources.js';
 import { getStpNameForResource } from '@stacktape/naming/stacktape-resource-names';
-import { RESOURCES_CONVERTIBLE_TO_CLASSES } from './class-config.js';
+import { type RESOURCES_CONVERTIBLE_TO_CLASSES } from './class-config.js';
 import type { AlarmDefinitionBase, AlarmTrigger } from '@stacktape/config/alarms';
 import type { StacktapeConfig } from '@stacktape/config';
 import type { StacktapeResourceType } from '@stacktape/config/resource-types';

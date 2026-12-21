@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CliError } from '@utils/errors';
+import { type CliError } from '@utils/errors';
 import { scopeToStackWithoutOutputs, summarizeStackEvents } from './stack-without-outputs';
 
 const stackName = 'shop-dev';

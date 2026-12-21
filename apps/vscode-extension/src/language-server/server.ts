@@ -2,9 +2,9 @@ import { dirname, resolve } from 'node:path';
 import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import {
   CodeLens,
-  CompletionList,
+  type CompletionList,
   createConnection,
-  Hover,
+  type Hover,
   MarkedString,
   MarkupContent,
   ProposedFeatures,
