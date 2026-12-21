@@ -401,7 +401,7 @@ const measureContainerShape = async (options: Options, states: State[]) => {
   const containerStates = states.filter((state): state is 'cold' | 'unchanged' | 'shared' =>
     ['cold', 'unchanged', 'shared'].includes(state)
   );
-  const results = [];
+  const results: (ReturnType<typeof summarizeState> & { digestChangedFromColdBuild: boolean | null })[] = [];
   let coldDigest: string | undefined;
   try {
     for (const state of containerStates) {
@@ -557,7 +557,7 @@ const createReport = async ({
   states: State[];
   includeDocker: boolean;
 }) => {
-  const lambdaShapes = [];
+  const lambdaShapes: Awaited<ReturnType<typeof measureLambdaShape>>[] = [];
   for (const functions of functionCounts) lambdaShapes.push(await measureLambdaShape(options, functions, states));
   const container = includeDocker ? await measureContainerShape(options, states) : null;
   const allSamples = [
