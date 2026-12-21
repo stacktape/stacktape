@@ -158,7 +158,7 @@ const resolveAgentCoreRuntimes = () => {
         },
         RoleArn: getAtt(roleLogicalName, 'Arn'),
         Tags: getAgentCoreTags(runtime.tags)
-      }) as any,
+      }),
       nameChain
     });
 
@@ -186,7 +186,7 @@ const resolveAgentCoreRuntimes = () => {
           Description: endpoint.description,
           Name: awsResourceNames.agentCoreRuntimeEndpoint(stackName, name, endpoint.name),
           Tags: getAgentCoreTags(runtime.tags)
-        }) as any,
+        }),
         nameChain
       });
     });
@@ -249,7 +249,7 @@ const resolveAgentCoreMemories = () => {
         EncryptionKeyArn: memory.encryptionKeyArn,
         MemoryStrategies: memory.memoryStrategies,
         Tags: getAgentCoreTags(memory.tags)
-      }) as any,
+      }),
       nameChain: memory.nameChain
     });
     calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
@@ -340,7 +340,7 @@ const resolveAgentCoreGateways = () => {
               }
             }
           }
-        }) as any,
+        }),
         nameChain
       });
     });
@@ -431,7 +431,7 @@ const resolveAgentCoreBrowsers = () => {
             : undefined
         },
         Tags: getAgentCoreTags(browser.tags)
-      }) as any,
+      }),
       nameChain: browser.nameChain
     });
     addAgentCoreIdArnParams(browser.nameChain, cfLogicalName, 'BrowserId', 'BrowserArn');
@@ -462,7 +462,7 @@ const resolveAgentCoreCodeInterpreters = () => {
         ExecutionRoleArn: getAtt(roleLogicalName, 'Arn'),
         NetworkConfiguration: { NetworkMode: 'PUBLIC' },
         Tags: getAgentCoreTags(codeInterpreter.tags)
-      }) as any,
+      }),
       nameChain: codeInterpreter.nameChain
     });
     addAgentCoreIdArnParams(codeInterpreter.nameChain, cfLogicalName, 'CodeInterpreterId', 'CodeInterpreterArn');
@@ -615,7 +615,7 @@ const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCo
       activeConfig: configManager,
       stpResourceReference: requirePresent(tool.function, `function of gateway tool ${tool.name}`),
       referencedFrom: gateway.name,
-      referencedFromType: gateway.type as any
+      referencedFromType: gateway.type
     }).cfLogicalName,
     'Arn'
   );

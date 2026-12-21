@@ -2,7 +2,7 @@ import type { ResourceLookup } from './resource-lookup';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type { HelperLambdaPackaging } from '@domain-services/packaging-manager/types';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
-import type { StpWorkloadType } from '@domain-services/config-manager/resolved-types/resources';
+import type { StpResourceType } from '@domain-services/config-manager/resolved-types/resources';
 import type { StackContext } from '@domain-services/stack-context';
 import { shouldDeployResourceInDevMode } from '@domain-services/config-manager/dev-mode';
 import { IS_DEV } from '../../../config/random';
@@ -1082,7 +1082,8 @@ export const resolveReferenceToLambdaFunction = ({
 }: {
   activeConfig: ResourceLookup;
   referencedFrom: string;
-  referencedFromType?: StpWorkloadType | 'alarm';
+  /** The type of the resource that references the function: a workload, an alarm or an AgentCore gateway. */
+  referencedFromType?: StpResourceType | 'alarm';
   stpResourceReference: string;
 }) => {
   return getPropsOfResourceReferencedInConfig({
