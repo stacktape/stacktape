@@ -1,6 +1,7 @@
 import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { Button } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -191,9 +192,9 @@ export function AwsConnect({
           {others.map((other, index) => (
             <Fragment key={other.name}>
               {index > 0 && ', '}
-              <button className="w-link" disabled={isLocked} onClick={() => onProfile(other.name)} type="button">
+              <LinkButton disabled={isLocked} onClick={() => onProfile(other.name)}>
                 {other.name}
-              </button>
+              </LinkButton>
             </Fragment>
           ))}
         </p>
@@ -461,11 +462,7 @@ function NoAccount({ onUseKeys }: { onUseKeys: () => void }) {
           for a user with the AdministratorAccess policy.
         </Step>
         <Step>
-          Come back and paste the key under{' '}
-          <button className="w-link" onClick={onUseKeys} type="button">
-            With an access key
-          </button>
-          .
+          Come back and paste the key under <LinkButton onClick={onUseKeys}>With an access key</LinkButton>.
         </Step>
       </ol>
     </Disclosure>

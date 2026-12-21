@@ -1,5 +1,6 @@
 import { migrationRunnerOf } from '@stacktape/config-inference/compose/first-deploy';
 import { Button } from '@stacktape/ui-react/button';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
@@ -615,25 +616,17 @@ export function DeployStep({
       <span className="w-error-text" role="alert">
         Couldn't save {notSaved.length === 1 ? 'a secret' : `${notSaved.length} secrets`} in AWS.
       </span>{' '}
-      <button
-        className="w-link"
-        onClick={() => goTo({ section: 'secrets', field: FIELD.secret(notSaved[0]!.name), text: '' })}
-        type="button"
-      >
+      <LinkButton onClick={() => goTo({ section: 'secrets', field: FIELD.secret(notSaved[0]!.name), text: '' })}>
         See why
-      </button>
+      </LinkButton>
     </>
   ) : (
     <>
       {migrationNote !== undefined && !isUpdate && (
         <>
-          <button
-            className="w-link"
-            onClick={() => goTo({ section: 'migrations', field: 'deploy-migrations', text: '' })}
-            type="button"
-          >
+          <LinkButton onClick={() => goTo({ section: 'migrations', field: 'deploy-migrations', text: '' })}>
             Set up migrations
-          </button>{' '}
+          </LinkButton>{' '}
           first, or your app starts with no tables.{' '}
         </>
       )}
@@ -847,9 +840,9 @@ export function DeployStep({
                     <p className="w-check-meta">
                       {withCode(plainList(plan.entries.map((entry) => `\`${entry.name}\``)))}{' '}
                       {plan.entries.length === 1 ? 'is' : 'are'} marked as already in AWS.{' '}
-                      <button className="w-link" onClick={() => onConfirmSecrets(false)} type="button">
+                      <LinkButton onClick={() => onConfirmSecrets(false)}>
                         Enter {plan.entries.length === 1 ? 'it' : 'them'} here instead
-                      </button>
+                      </LinkButton>
                     </p>
                   ) : (
                     <>

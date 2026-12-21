@@ -5467,7 +5467,7 @@
       "count": 1
     },
     "react/forbid-elements": {
-      "count": 6
+      "count": 3
     }
   },
   "apps/init-ui/src/components/SignInPanel.tsx": {
@@ -5667,7 +5667,7 @@
       "count": 2
     },
     "react/forbid-elements": {
-      "count": 7
+      "count": 4
     }
   },
   "apps/init-ui/src/steps/ReviewBill.tsx": {
@@ -5728,7 +5728,7 @@
       "count": 2
     },
     "react/forbid-elements": {
-      "count": 4
+      "count": 2
     },
     "stacktape/no-duplicate-ui-component": {
       "count": 1
@@ -5740,11 +5740,6 @@
     }
   },
   "apps/init-ui/src/steps/deploy/Notes.tsx": {
-    "react/forbid-elements": {
-      "count": 1
-    }
-  },
-  "apps/init-ui/src/steps/deploy/Section.tsx": {
     "react/forbid-elements": {
       "count": 1
     }
@@ -5779,7 +5774,7 @@
       "count": 1
     },
     "react/forbid-elements": {
-      "count": 4
+      "count": 2
     }
   },
   "apps/init-ui/src/steps/run/DeployLog.tsx": {
