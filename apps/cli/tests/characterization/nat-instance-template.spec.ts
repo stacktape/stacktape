@@ -30,7 +30,7 @@ const createConfig = ({ nat, joinDefaultVpc = true }: { nat?: Nat; joinDefaultVp
     projectName: 'characterization',
     stage: 'baseline',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'synth',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }

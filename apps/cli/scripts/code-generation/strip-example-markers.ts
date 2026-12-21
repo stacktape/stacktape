@@ -41,12 +41,14 @@ export const cleanExampleText = (description: string): string => {
 // VS Code and the Red Hat YAML extension render schema `description` as (mostly) plain text in hovers,
 // but `markdownDescription` as full Markdown — headings (`####`), bold, and fenced code blocks. The
 // `description` field is kept for other consumers (docs enhancer, llm-docs, zod `.describe()`).
-export const stripExampleMarkersInSchema = (node: any): any => {
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+const stripNode = (node: unknown): void => {
   if (Array.isArray(node)) {
-    node.forEach(stripExampleMarkersInSchema);
-    return node;
+    node.forEach(stripNode);
+    return;
   }
-  if (node && typeof node === 'object') {
+  if (isRecord(node)) {
     if (typeof node.description === 'string') {
       if (node.description.includes('```')) node.description = cleanExampleText(node.description);
       node.markdownDescription = node.description;
@@ -55,8 +57,13 @@ export const stripExampleMarkersInSchema = (node: any): any => {
       // Skip the STRING description/markdownDescription of this node (handled above), but still recurse
       // into child VALUES — including a config property literally named `description`/`markdownDescription`.
       if ((key === 'description' || key === 'markdownDescription') && typeof node[key] === 'string') continue;
-      stripExampleMarkersInSchema(node[key]);
+      stripNode(node[key]);
     }
   }
-  return node;
+};
+
+/** Strips the example markers from every description in `schema`, in place, and returns it. */
+export const stripExampleMarkersInSchema = <Schema>(schema: Schema): Schema => {
+  stripNode(schema);
+  return schema;
 };

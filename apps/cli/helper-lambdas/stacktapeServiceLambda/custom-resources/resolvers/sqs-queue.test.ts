@@ -3,7 +3,9 @@ import { SQSClient } from '@aws-sdk/client-sqs';
 import { getAttributeUpdate, getQueueAttributes, sqsQueue, sqsQueueSettings } from './sqs-queue';
 import { sqsQueuePolicy } from './sqs-queue-policy';
 
-type Command = { constructor: { name: string }; input: Record<string, any> };
+type Command = { constructor: { name: string }; input: Record<string, unknown> };
+/** A `SetQueueAttributes` command, with the input fields the fake reads. */
+type PolicyCommand = { input: { QueueUrl?: string; Attributes?: Record<string, string> } };
 
 const awsError = (name: string) => Object.assign(new Error(name), { name });
 const url = 'https://sqs.eu-west-1.amazonaws.com/123456789012/app-prod-jobs';
@@ -85,7 +87,7 @@ describe('queue attributes', () => {
 });
 
 describe('sqsQueue', () => {
-  const calls: { name: string; input: Record<string, any> }[] = [];
+  const calls: { name: string; input: Record<string, unknown> }[] = [];
   let existing: string | undefined;
   let createFailures: string[] = [];
   const original = { ...sqsQueueSettings };
@@ -96,7 +98,7 @@ describe('sqsQueue', () => {
     calls.length = 0;
     existing = undefined;
     createFailures = [];
-    stub = spyOn(SQSClient.prototype, 'send').mockImplementation((async (command: Command) => {
+    stub = spyOn(SQSClient.prototype, 'send').mockImplementation(async (command: Command) => {
       const name = command.constructor.name.replace('Command', '');
       calls.push({ name, input: command.input });
       if (name === 'GetQueueUrl') {
@@ -117,7 +119,7 @@ describe('sqsQueue', () => {
         existing = undefined;
       }
       return {};
-    }) as any);
+    });
   });
   afterEach(() => {
     stub.mockRestore();
@@ -181,15 +183,15 @@ describe('sqsQueue', () => {
 });
 
 describe('sqsQueuePolicy', () => {
-  const calls: Record<string, any>[] = [];
+  const calls: PolicyCommand['input'][] = [];
   let stub: { mockRestore: () => void };
   beforeEach(() => {
     calls.length = 0;
-    stub = spyOn(SQSClient.prototype, 'send').mockImplementation((async (command: Command) => {
+    stub = spyOn(SQSClient.prototype, 'send').mockImplementation(async (command: PolicyCommand) => {
       calls.push(command.input);
       if (command.input.QueueUrl === 'gone') throw awsError('QueueDoesNotExist');
       return {};
-    }) as any);
+    });
   });
   afterEach(() => stub.mockRestore());
 
@@ -204,7 +206,7 @@ describe('sqsQueuePolicy', () => {
     );
     expect(updated.physicalResourceId).toBe('q1#policy');
     await sqsQueuePolicy({ PolicyDocument: '{"a":2}', Queues: ['q2', 'gone'] }, undefined, 'Delete', 'q1#policy');
-    expect(calls.map(({ QueueUrl, Attributes }) => [QueueUrl, Attributes.Policy])).toEqual([
+    expect(calls.map(({ QueueUrl, Attributes }) => [QueueUrl, Attributes?.Policy])).toEqual([
       ['q1', '{"a":1}'],
       ['q2', '{"a":2}'],
       ['q1', ''],

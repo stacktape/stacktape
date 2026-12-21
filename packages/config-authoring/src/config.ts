@@ -13,7 +13,7 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 
 // Private symbols for internal methods - not accessible from outside
 // Use Symbol.for() so it can be accessed across modules (crucial for npm package interop)
-const getParamReferenceSymbol = Symbol.for('stacktape:getParamReference');
+export const getParamReferenceSymbol = Symbol.for('stacktape:getParamReference');
 const getTypeSymbol = Symbol.for('stacktape:getType');
 const getPropertiesSymbol = Symbol.for('stacktape:getProperties');
 const getReferencedResourceSymbol = Symbol.for('stacktape:getReferencedResource');
@@ -174,15 +174,15 @@ export class BaseResource<Type extends StacktapeResourceType = StacktapeResource
  * E.g., { SmsConfiguration: { ExternalId: 'value' } } becomes { 'SmsConfiguration.ExternalId': 'value' }
  * Preserves arrays, non-plain objects, and map-like objects with special keys as leaf values.
  */
-function flattenToDotNotation(obj: any, prefix = ''): Record<string, any> {
-  const result: Record<string, any> = {};
+function flattenToDotNotation(obj: Record<string, unknown>, prefix = ''): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
 
   for (const key in obj) {
     const value = obj[key];
     const newKey = prefix ? `${prefix}.${key}` : key;
 
     // Check if value is a plain object (not array, not null, not special types)
-    if (value !== null && typeof value === 'object' && !Array.isArray(value) && value.constructor === Object) {
+    if (isRecord(value) && !Array.isArray(value) && value.constructor === Object) {
       // Preserve map-like objects with non-path-safe keys (for example
       // RDS parameter names like "rds.allowed_extensions" or OpenSearch options).
       // This prevents splitting literal keys into nested paths later.
@@ -210,17 +210,17 @@ const transformChildResourceProperties = ({
 }: {
   resourceName: string;
   resourceType: string;
-  values: Record<string, any>;
+  values: Record<string, unknown>;
   operation: 'override' | 'transform';
-  transformValue: (value: any, currentValue: any) => any;
-}): Record<string, any> => {
+  transformValue: (value: unknown, currentValue: unknown) => unknown;
+}): Record<string, unknown> => {
   const propertyNameMap = new Map(
     (CHILD_RESOURCES[resourceType as StacktapeResourceType] || []).map((childResource) => [
       childResource.logicalName.name,
       childResource
     ])
   );
-  const result: Record<string, any> = {};
+  const result: Record<string, unknown> = {};
   const unsupported = (propertyName: string) =>
     new Error(
       `${operation === 'override' ? 'Override' : 'Transform'} of property ${propertyName} of resource ${resourceName} is not supported.\n\n` +
@@ -265,18 +265,30 @@ const transformChildResourceProperties = ({
 };
 
 /** Transform user-friendly override property names to CloudFormation logical names. */
-function transformOverridesToLogicalNames(resourceName: string, resourceType: string, overrides: any): any {
+function transformOverridesToLogicalNames(
+  resourceName: string,
+  resourceType: string,
+  overrides: Record<string, unknown>
+): Record<string, unknown> {
   return transformChildResourceProperties({
     resourceName,
     resourceType,
     values: overrides,
     operation: 'override',
-    transformValue: (value, currentValue = {}) => ({ ...currentValue, ...flattenToDotNotation(value) })
+    // Each child resource's override is an object of property paths; several keys can name the same child.
+    transformValue: (value, currentValue) => ({
+      ...(isRecord(currentValue) ? currentValue : {}),
+      ...(isRecord(value) ? flattenToDotNotation(value) : {})
+    })
   });
 }
 
 /** Transform user-friendly transform property names to CloudFormation logical names. */
-function transformTransformsToLogicalNames(resourceName: string, resourceType: string, transforms: any): any {
+function transformTransformsToLogicalNames(
+  resourceName: string,
+  resourceType: string,
+  transforms: Record<string, unknown>
+): Record<string, unknown> {
   return transformChildResourceProperties({
     resourceName,
     resourceType,
@@ -604,6 +616,9 @@ export const isCompiledStacktapeConfig = (value: unknown): value is CompiledStac
   (value as Partial<CompiledStacktapeConfig>).format === 'stacktape-compiled-config' &&
   (value as Partial<CompiledStacktapeConfig>).version === 1;
 
+/** Any object; its properties are read by name. */
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
+
 /** The key of each resource in `resources` and of each script in `scripts`. */
 type ReferenceNames = ReadonlyMap<unknown, string>;
 
@@ -638,7 +653,7 @@ const getRegisteredResourceName = (resource: BaseResource, names: ReferenceNames
   return name;
 };
 
-const getRegisteredScriptName = (script: object, names: ReferenceNames): string => {
+const getRegisteredScriptName = (script: unknown, names: ReferenceNames): string => {
   const name = names.get(script);
   if (name === undefined) {
     throw new Error(
@@ -696,7 +711,7 @@ export const transformConfigWithResources = (config: AuthoringStacktapeConfig): 
 /**
  * Transforms environment object to array format. A list is already in that format, but its values may be references.
  */
-const transformEnvironment = (env: any, names: ReferenceNames): any => {
+const transformEnvironment = (env: unknown, names: ReferenceNames): unknown => {
   if (!env || typeof env !== 'object' || Array.isArray(env)) {
     return transformValue(env, names);
   }
@@ -709,7 +724,7 @@ const transformEnvironment = (env: any, names: ReferenceNames): any => {
 };
 
 /** Transforms a concise secret map to the runtime container shape. */
-const transformSecrets = (secrets: any, names: ReferenceNames): any => {
+const transformSecrets = (secrets: unknown, names: ReferenceNames): unknown => {
   if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) {
     return transformValue(secrets, names);
   }
@@ -726,12 +741,12 @@ const transformSecrets = (secrets: any, names: ReferenceNames): any => {
 const transformResourceDefinitions = (
   resources: AuthoringStacktapeConfig['resources'],
   names: ReferenceNames
-): { resources: StacktapeConfig['resources']; transforms: Record<string, ResourceTransform> } => {
+): { resources: Record<string, unknown> | undefined; transforms: Record<string, ResourceTransform> } => {
   if (!resources || typeof resources !== 'object') {
-    return { resources: resources as unknown as StacktapeConfig['resources'], transforms: {} };
+    return { resources, transforms: {} };
   }
 
-  const result: any = {};
+  const result: Record<string, unknown> = {};
   const collectedTransforms: Record<string, ResourceTransform> = {};
   for (const key in resources) {
     const resource = resources[key];
@@ -754,11 +769,11 @@ const transformResourceDefinitions = (
         properties = authoredPropertiesWithoutTransforms;
       }
       const compiledOverrides =
-        overrides && typeof overrides === 'object' && !Array.isArray(overrides)
+        isRecord(overrides) && !Array.isArray(overrides)
           ? transformOverridesToLogicalNames(key, type, overrides)
           : overrides;
       const compiledTransforms =
-        transforms && typeof transforms === 'object' && !Array.isArray(transforms)
+        isRecord(transforms) && !Array.isArray(transforms)
           ? transformTransformsToLogicalNames(key, type, transforms)
           : transforms;
       result[key] = {
@@ -769,7 +784,7 @@ const transformResourceDefinitions = (
       collectResourceTransforms(compiledTransforms, collectedTransforms, key);
     } else {
       const transformedResource = transformValue(resource, names);
-      if (transformedResource?.transforms !== undefined) {
+      if (isRecord(transformedResource) && transformedResource.transforms !== undefined) {
         collectResourceTransforms(transformedResource.transforms, collectedTransforms, key);
         delete transformedResource.transforms;
       }
@@ -801,12 +816,12 @@ const collectResourceTransforms = (
 /**
  * Transforms script definitions (values in the scripts object)
  */
-const transformScriptDefinitions = (scripts: any, names: ReferenceNames): any => {
-  if (!scripts || typeof scripts !== 'object') {
+const transformScriptDefinitions = (scripts: unknown, names: ReferenceNames): unknown => {
+  if (!scripts || !isRecord(scripts)) {
     return scripts;
   }
 
-  const result: any = {};
+  const result: Record<string, unknown> = {};
   for (const key in scripts) {
     const script = scripts[key];
     if (isBaseTypeProperties(script)) {
@@ -821,7 +836,7 @@ const transformScriptDefinitions = (scripts: any, names: ReferenceNames): any =>
   return result;
 };
 
-const transformValue = (value: any, names: ReferenceNames = new Map()): any => {
+const transformValue = (value: unknown, names: ReferenceNames = new Map()): unknown => {
   if (value === null || value === undefined) {
     return value;
   }
@@ -864,7 +879,7 @@ const transformValue = (value: any, names: ReferenceNames = new Map()): any => {
 
   // Transform Alarm class to plain object
   if (isAlarm(value)) {
-    const result: any = {
+    const result: Record<string, unknown> = {
       trigger: transformValue(value.trigger, names)
     };
     if (value.evaluation !== undefined) {
@@ -888,8 +903,8 @@ const transformValue = (value: any, names: ReferenceNames = new Map()): any => {
   }
 
   // Transform objects
-  if (typeof value === 'object') {
-    const result: any = {};
+  if (isRecord(value)) {
+    const result: Record<string, unknown> = {};
     for (const key in value) {
       // Special handling for authoring-friendly environment and secret maps.
       if (key === 'environment' || key === 'injectEnvironment') {

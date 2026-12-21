@@ -148,7 +148,7 @@ describe('diagram scene model', () => {
             - type: efs
               properties:
                 efsFilesystemName: sqliteData
-`) as any;
+`);
     const mounts = (volumeMounts: boolean) =>
       buildDiagramTopology({ parsedConfig, volumeMounts })!
         .edges.filter((edge) => edge.to === 'sqliteData')
@@ -177,7 +177,7 @@ describe('diagram scene model', () => {
     type: redis-cluster
   access:
     type: bastion
-`) as any;
+`);
     const tunnels = (bastionTunnels: boolean) =>
       buildDiagramTopology({ parsedConfig, bastionTunnels })!
         .edges.filter((edge) => edge.from === 'access')
@@ -196,7 +196,7 @@ describe('diagram scene model', () => {
     properties:
       connectTo:
         - mainDatabase
-`) as any;
+`);
     const titled = buildDiagramModel({
       parsedConfig,
       infrastructure: false,
@@ -220,7 +220,7 @@ describe('diagram scene model', () => {
     properties:
       connectTo:
         - mainDatabase
-`) as any;
+`);
     const tag = (textScale: number) =>
       buildDiagramModel({ parsedConfig, infrastructure: false, textScale })!.layoutNodes.get('backend')!.tag!;
 
@@ -239,7 +239,7 @@ describe('diagram scene model', () => {
 
   serviceB:
     type: web-service
-`) as any
+`)
     });
 
     expect(topology).not.toBeNull();
@@ -262,7 +262,7 @@ describe('diagram scene model', () => {
 
   cache:
     type: redis
-`) as any
+`)
     });
 
     // Stacktape has no data/isolated subnet tier and accessibility modes only change
@@ -272,7 +272,7 @@ describe('diagram scene model', () => {
     expect(internetDb!.subnet).toBe('public');
     expect(internetDb!.accessNote).toContain('internet');
     expect(cache!.subnet).toBe('public');
-    expect(topology!.nodes.every((node) => node.subnet !== ('data' as any))).toBe(true);
+    expect(topology!.nodes.map((node) => node.subnet)).not.toContain('data');
   });
 
   test('gives private services an internal ALB without a user edge', () => {
@@ -286,7 +286,7 @@ describe('diagram scene model', () => {
 
   publicApp:
     type: web-service
-`) as any
+`)
     });
 
     const internalAlb = topology!.nodes.find((node) => node.id === 'internalApi--alb');
@@ -315,7 +315,7 @@ describe('diagram scene model', () => {
 
   uploads:
     type: bucket
-`) as any
+`)
     });
 
     expect(topology!.edges.some((edge) => edge.from === 'ordersTable' && edge.to === 'processor')).toBe(true);
@@ -333,7 +333,7 @@ describe('diagram scene model', () => {
 
   dataTable:
     type: dynamo-db-table
-`) as any
+`)
     });
 
     expect(topology!.nodes.some((node) => node.id === 'web--server' && node.resourceType === 'function')).toBe(true);
@@ -361,7 +361,7 @@ describe('diagram scene model', () => {
 
   jobQueue:
     type: sqs-queue
-`) as any
+`)
     });
 
     expect(topology).not.toBeNull();
@@ -380,7 +380,7 @@ describe('diagram scene model', () => {
         enabled: true
       loadBalancing:
         type: application-load-balancer
-`) as any
+`)
     });
 
     expect(topology).not.toBeNull();
@@ -404,7 +404,7 @@ describe('diagram scene model', () => {
 
   table:
     type: dynamo-db-table
-`) as any
+`)
     });
 
     expect(topology).not.toBeNull();

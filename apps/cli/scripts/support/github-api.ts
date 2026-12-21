@@ -14,6 +14,16 @@ export class GitHubApiError extends Error {
   }
 }
 
+const hasProperty = <Key extends string>(value: unknown, key: Key): value is Record<Key, unknown> =>
+  typeof value === 'object' && value !== null && key in value;
+
+/** The message of a failed request; Octokit throws an `Error`. */
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : undefined);
+
+/** The HTTP status Octokit's `RequestError` carries. */
+const statusOf = (error: unknown) =>
+  hasProperty(error, 'status') && typeof error.status === 'number' ? error.status : undefined;
+
 // Validate GitHub token from environment variable
 const getGitHubToken = (): string => {
   const token =
@@ -39,7 +49,7 @@ const ThrottledOctokit = Octokit.plugin(retry, throttling);
 export const octokit = new ThrottledOctokit({
   auth: GITHUB_AUTH_TOKEN,
   throttle: {
-    onRateLimit: (retryAfter: number, options: any, octokit: Octokit, retryCount: number) => {
+    onRateLimit: (retryAfter, options, octokit, retryCount) => {
       octokit.log.warn(`Rate limit hit for ${options.method} ${options.url}`);
       // Retry twice on rate limit
       if (retryCount < 2) {
@@ -48,7 +58,7 @@ export const octokit = new ThrottledOctokit({
       }
       return false;
     },
-    onSecondaryRateLimit: (retryAfter: number, options: any, octokit: Octokit, retryCount: number) => {
+    onSecondaryRateLimit: (retryAfter, options, octokit, retryCount) => {
       octokit.log.warn(`Secondary rate limit hit for ${options.method} ${options.url}`);
       // Retry once on secondary rate limit
       if (retryCount < 1) {
@@ -80,8 +90,8 @@ export const createRepository = async ({ name }: { name: string }) => {
       has_projects: false,
       has_wiki: false
     });
-  } catch (error: any) {
-    throw new GitHubApiError(`Failed to create repository '${name}': ${error.message}`, error.status, error);
+  } catch (error) {
+    throw new GitHubApiError(`Failed to create repository '${name}': ${messageOf(error)}`, statusOf(error), error);
   }
 };
 
@@ -91,8 +101,8 @@ export const getRepository = async ({ name }: { name: string }) => {
       owner: 'stacktape',
       repo: name
     });
-  } catch (error: any) {
-    throw new GitHubApiError(`Failed to get repository '${name}': ${error.message}`, error.status, error);
+  } catch (error) {
+    throw new GitHubApiError(`Failed to get repository '${name}': ${messageOf(error)}`, statusOf(error), error);
   }
 };
 
@@ -102,11 +112,11 @@ export const getReleaseByTag = async ({ tag }: { tag: string }) => {
       ...defaultParams,
       tag
     });
-  } catch (error: any) {
-    if (error.status === 404) {
+  } catch (error) {
+    if (statusOf(error) === 404) {
       return null; // Release doesn't exist
     }
-    throw new GitHubApiError(`Failed to get release '${tag}': ${error.message}`, error.status, error);
+    throw new GitHubApiError(`Failed to get release '${tag}': ${messageOf(error)}`, statusOf(error), error);
   }
 };
 
@@ -119,13 +129,16 @@ export const createRelease = async ({ body, tag, prerelease }: { tag: string; bo
       draft: false,
       prerelease: prerelease || false
     });
-  } catch (error: any) {
+  } catch (error) {
     // If release already exists, fetch and return it
+    const data =
+      hasProperty(error, 'response') && hasProperty(error.response, 'data') ? error.response.data : undefined;
+    const [firstError]: unknown[] = hasProperty(data, 'errors') && Array.isArray(data.errors) ? data.errors : [];
     const isAlreadyExists =
-      error.status === 422 &&
-      (error.response?.data?.errors?.[0]?.code === 'already_exists' ||
-        error.response?.data?.code === 'already_exists' ||
-        error.message?.includes('already_exists'));
+      statusOf(error) === 422 &&
+      ((hasProperty(firstError, 'code') && firstError.code === 'already_exists') ||
+        (hasProperty(data, 'code') && data.code === 'already_exists') ||
+        messageOf(error)?.includes('already_exists'));
 
     if (isAlreadyExists) {
       const existingRelease = await getReleaseByTag({ tag });
@@ -133,7 +146,7 @@ export const createRelease = async ({ body, tag, prerelease }: { tag: string; bo
         return existingRelease;
       }
     }
-    throw new GitHubApiError(`Failed to create release '${tag}': ${error.message}`, error.status, error);
+    throw new GitHubApiError(`Failed to create release '${tag}': ${messageOf(error)}`, statusOf(error), error);
   }
 };
 
@@ -153,7 +166,11 @@ export const uploadReleaseAsset = async ({
       name: assetName,
       data: data as any
     });
-  } catch (error: any) {
-    throw new GitHubApiError(`Failed to upload release asset '${assetName}': ${error.message}`, error.status, error);
+  } catch (error) {
+    throw new GitHubApiError(
+      `Failed to upload release asset '${assetName}': ${messageOf(error)}`,
+      statusOf(error),
+      error
+    );
   }
 };

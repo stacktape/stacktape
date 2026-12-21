@@ -48,9 +48,9 @@ export type LeverClients = {
 
 export const createLeverClients = (config: LambdaClientConfig): LeverClients => ({
   lambda: new LambdaClient(config),
-  sqs: new SQSClient(config as any),
-  cloudWatch: new CloudWatchClient(config as any),
-  scheduler: new SchedulerClient(config as any)
+  sqs: new SQSClient(config),
+  cloudWatch: new CloudWatchClient(config),
+  scheduler: new SchedulerClient(config)
 });
 
 /** The physical IDs of the stack's resources by logical ID, from `ListStackResources`. */

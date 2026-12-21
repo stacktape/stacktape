@@ -246,7 +246,7 @@ for await (const line of lines) {
             { name: 'stacktape_cli', arguments: { action: 'run', command, args } },
             { timeout: 180_000 }
           )
-        ).structuredContent as { ok: boolean; code: string; data?: Record<string, any> };
+        ).structuredContent as { ok: boolean; code: string; data?: { cli?: { result?: unknown } } };
       const target = { stage: STAGE, region: ministack.region, projectName: project.projectName, awsAccount: ACCOUNT };
 
       const param = await call('param:get', { ...target, resourceName: 'database', paramName: 'connectionString' });

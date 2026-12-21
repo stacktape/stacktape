@@ -34,7 +34,7 @@ const literalsOf = (s: any): unknown[] => {
   if (d.type === 'enum') return Object.values(d.entries ?? d.values ?? {});
   return [];
 };
-const objectShape = (core: any): Record<string, any> | undefined =>
+const objectShape = (core: any): Record<string, unknown> | undefined =>
   def(core).type === 'object' ? (core.shape ?? def(core).shape) : undefined;
 
 const leafIssues = (value: unknown, schema: any, path: string): ConfigIssue[] => {

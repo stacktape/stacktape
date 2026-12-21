@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { SSMClient } from '@aws-sdk/client-ssm';
+import { DeleteParametersCommand, PutParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { sensitiveData } from './sensitive-data';
-
-type Command = { constructor: { name: string }; input: Record<string, any> };
 
 const awsError = (name: string) => Object.assign(new Error(name), { name });
 const param = (name: string) => ({ ssmParameterName: `/stp/eu-west-1/app-dev/${name}`, value: `value-${name}` });
@@ -19,24 +17,21 @@ describe('sensitiveData', () => {
   beforeEach(() => {
     stored.clear();
     deleteError = undefined;
-    stub = spyOn(SSMClient.prototype, 'send').mockImplementation((async (command: Command) => {
-      switch (command.constructor.name) {
-        case 'PutParameterCommand':
-          stored.add(command.input.Name);
-          return {};
-        case 'AddTagsToResourceCommand':
-          return {};
-        case 'DeleteParametersCommand': {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-          if (deleteError) throw deleteError;
-          const names: string[] = command.input.Names;
-          const deleted = names.filter((name) => stored.delete(name));
-          return { DeletedParameters: deleted, InvalidParameters: names.filter((name) => !deleted.includes(name)) };
-        }
-        default:
-          throw new Error(`Unexpected ${command.constructor.name}`);
+    stub = spyOn(SSMClient.prototype, 'send').mockImplementation(async (command: { constructor: { name: string } }) => {
+      if (command instanceof PutParameterCommand) {
+        if (command.input.Name) stored.add(command.input.Name);
+        return {};
       }
-    }) as any);
+      if (command.constructor.name === 'AddTagsToResourceCommand') return {};
+      if (command instanceof DeleteParametersCommand) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (deleteError) throw deleteError;
+        const names = command.input.Names ?? [];
+        const deleted = names.filter((name) => stored.delete(name));
+        return { DeletedParameters: deleted, InvalidParameters: names.filter((name) => !deleted.includes(name)) };
+      }
+      throw new Error(`Unexpected ${command.constructor.name}`);
+    });
   });
 
   afterEach(() => stub.mockRestore());
@@ -45,7 +40,7 @@ describe('sensitiveData', () => {
     const props = Array.from({ length: 12 }, (_, index) => param(`p${index}`));
     props.forEach(({ ssmParameterName }) => stored.add(ssmParameterName));
 
-    await sensitiveData(props, undefined, 'Delete', 'stpservicecustomresource', {} as any, {} as any);
+    await sensitiveData(props, undefined, 'Delete', 'stpservicecustomresource');
 
     expect([...stored]).toEqual([]);
   });
@@ -53,7 +48,7 @@ describe('sensitiveData', () => {
   test('a parameter that is already gone does not fail the stack delete', async () => {
     stored.add(param('kept').ssmParameterName);
 
-    await sensitiveData([param('kept'), param('gone')], undefined, 'Delete', 'id', {} as any, {} as any);
+    await sensitiveData([param('kept'), param('gone')], undefined, 'Delete', 'id');
 
     expect([...stored]).toEqual([]);
   });
@@ -61,16 +56,14 @@ describe('sensitiveData', () => {
   test('a delete SSM refuses fails the operation instead of reporting success', async () => {
     deleteError = awsError('AccessDeniedException');
 
-    await expect(sensitiveData([param('a')], undefined, 'Delete', 'id', {} as any, {} as any)).rejects.toThrow(
-      'AccessDeniedException'
-    );
+    await expect(sensitiveData([param('a')], undefined, 'Delete', 'id')).rejects.toThrow('AccessDeniedException');
   });
 
   test('an update deletes the parameters it no longer has, and waits for them', async () => {
     const previous = [param('a'), param('removed')];
     previous.forEach(({ ssmParameterName }) => stored.add(ssmParameterName));
 
-    await sensitiveData([param('a'), param('b')], previous, 'Update', 'id', {} as any, {} as any);
+    await sensitiveData([param('a'), param('b')], previous, 'Update', 'id');
 
     expect([...stored].sort()).toEqual([param('a').ssmParameterName, param('b').ssmParameterName]);
   });

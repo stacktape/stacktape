@@ -55,7 +55,7 @@ describe('CloudFormation authoring helpers', () => {
   });
 });
 
-const getTransformedResourceOverrides = (overrides: Record<string, any>) => {
+const getTransformedResourceOverrides = (overrides: Record<string, Record<string, unknown>>) => {
   const resource = new RelationalDatabase({
     credentials: { masterUserName: 'x', masterUserPassword: 'y' },
     engine: new AuroraServerlessV2EnginePostgresql({
@@ -80,7 +80,7 @@ const getTransformedResourceOverrides = (overrides: Record<string, any>) => {
     user: { id: '', name: '', email: '' }
   });
 
-  return (config.resources.auroraPostgresDatabase as { overrides: Record<string, unknown> }).overrides;
+  return (config.resources.auroraPostgresDatabase as { overrides: Record<string, Record<string, unknown>> }).overrides;
 };
 
 describe('class config overrides transformation', () => {
@@ -93,9 +93,9 @@ describe('class config overrides transformation', () => {
       }
     });
 
-    const logicalOverrideValue = Object.values(overrides)[0] as Record<string, any>;
-    expect(logicalOverrideValue.Parameters).toEqual({ 'rds.allowed_extensions': '*' });
-    expect(logicalOverrideValue['Parameters.rds.allowed_extensions']).toBeUndefined();
+    const [logicalOverrideValue] = Object.values(overrides);
+    expect(logicalOverrideValue?.Parameters).toEqual({ 'rds.allowed_extensions': '*' });
+    expect(logicalOverrideValue?.['Parameters.rds.allowed_extensions']).toBeUndefined();
   });
 
   test('preserves non-path-safe keys in map-like override values', () => {
@@ -107,9 +107,9 @@ describe('class config overrides transformation', () => {
       }
     });
 
-    const logicalOverrideValue = Object.values(overrides)[0] as Record<string, any>;
-    expect(logicalOverrideValue.Parameters).toEqual({ 'notify-keyspace-events': 'AKE' });
-    expect(logicalOverrideValue['Parameters.notify-keyspace-events']).toBeUndefined();
+    const [logicalOverrideValue] = Object.values(overrides);
+    expect(logicalOverrideValue?.Parameters).toEqual({ 'notify-keyspace-events': 'AKE' });
+    expect(logicalOverrideValue?.['Parameters.notify-keyspace-events']).toBeUndefined();
   });
 
   test('still flattens regular nested override objects', () => {
@@ -123,14 +123,14 @@ describe('class config overrides transformation', () => {
       }
     });
 
-    const logicalOverrideValue = Object.values(overrides)[0] as Record<string, any>;
-    expect(logicalOverrideValue['SecurityGroupIngress.0.Description']).toBe('hello');
+    const [logicalOverrideValue] = Object.values(overrides);
+    expect(logicalOverrideValue?.['SecurityGroupIngress.0.Description']).toBe('hello');
   });
 });
 
 describe('TypeScript authoring compilation', () => {
   test('returns serializable config and executable transforms from one compilation', () => {
-    const finalTransform = <Template extends { Resources: Record<string, any> }>(template: Template): Template =>
+    const finalTransform = <Template extends { Resources: Record<string, unknown> }>(template: Template): Template =>
       template;
     const compiled = defineConfig(() => {
       const uploads = new Bucket({
@@ -208,14 +208,14 @@ describe('TypeScript authoring compilation', () => {
       command: 'synth',
       awsProfile: ''
     });
-    const handlerProperties = config.resources.handler!.properties as Record<string, any>;
+    const handlerProperties = config.resources.handler!.properties as Record<string, unknown>;
     const workflowProperties = config.resources.workflow!.properties as Record<string, unknown>;
 
     expect(handlerProperties.connectTo).toEqual(['database']);
     expect(handlerProperties.environment).toEqual([
       { name: 'DATABASE_URL', value: "$ResourceParam('database','connectionString')" }
     ]);
-    expect(handlerProperties.events[0].properties.httpApiGatewayName).toBe('api');
+    expect(handlerProperties.events).toMatchObject([{ properties: { httpApiGatewayName: 'api' } }]);
     expect(workflowProperties.connectTo).toEqual(['handler']);
   });
 
@@ -260,7 +260,7 @@ describe('TypeScript authoring compilation', () => {
     const seed = new LocalScript({ executeCommand: 'bun run seed.ts', connectTo: [uploads] });
 
     const { config } = compileAuthoringConfig({ resources: { api, handler, uploads }, scripts: { seed } });
-    const handlerProperties = config.resources.handler!.properties as Record<string, any>;
+    const handlerProperties = config.resources.handler!.properties as Record<string, unknown>;
 
     expect(handlerProperties.events).toEqual([
       {
@@ -342,7 +342,8 @@ describe('TypeScript authoring compilation', () => {
       'provisioner'
     );
     expect(
-      ((config.resources.api!.properties as Record<string, any>).cdn.edgeFunctions as Record<string, unknown>).onRequest
+      (config.resources.api!.properties as { cdn: { edgeFunctions: Record<string, unknown> } }).cdn.edgeFunctions
+        .onRequest
     ).toBe('edgeHandler');
 
     for (const resourceType of [

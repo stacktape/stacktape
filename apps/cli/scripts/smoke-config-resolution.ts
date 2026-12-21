@@ -17,25 +17,25 @@ const smokeAuthoringParams: ConfigRunParams = {
 };
 
 const setSmokeState = () => {
-  (globalStateManager as any).rawCommands = ['synth'];
-  (globalStateManager as any).rawArgs = {
+  globalStateManager.rawCommands = ['synth'];
+  globalStateManager.rawArgs = {
     projectName: 'smoke',
     stage: 'tst',
     region: 'eu-west-1',
     configPath: smokeConfigPath,
     currentWorkingDirectory: dirname(smokeConfigPath)
-  } as any;
-  (globalStateManager as any).configPath = smokeConfigPath;
+  };
+  globalStateManager.configPath = smokeConfigPath;
   (globalStateManager as any).persistedState = {
     cliArgsDefaults: {},
     otherDefaults: {}
   };
-  (globalStateManager as any).awsConfigFileContent = {};
-  (globalStateManager as any).userData = {
+  globalStateManager.awsConfigFileContent = {};
+  globalStateManager.userData = {
     id: 'smoke-user',
     name: 'Smoke User',
     email: 'smoke@example.com'
-  } as any;
+  };
   (globalStateManager as any).targetStack = {
     projectName: 'smoke',
     stage: 'tst'

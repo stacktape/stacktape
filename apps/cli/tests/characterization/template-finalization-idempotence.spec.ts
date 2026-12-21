@@ -5,6 +5,7 @@ import { templateManager } from '@domain-services/template-manager';
 import { finalizeTemplate } from '@domain-services/template-manager/finalize';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { Bucket, LambdaFunction, JsBundleLambdaPackaging, defineConfig } from '@stacktape/config-authoring';
+import { defined } from '../defined';
 import { synthesizeFixture, withCredentiallessSynthesisBoundary } from './synthesis-fixture';
 
 /**
@@ -43,20 +44,23 @@ const createFixtureConfig = () =>
 
     return {
       resources: { files, api },
-      finalTransform: (template) => ({
-        ...template,
-        Metadata: {
-          ...template.Metadata,
-          // Also appends: the marker list counts how many times the whole-template transform ran.
-          FinalTransformPasses: [...(((template.Metadata as any)?.FinalTransformPasses as unknown[]) || []), 'applied']
-        }
-      })
+      finalTransform: (template) => {
+        const passes = template.Metadata?.FinalTransformPasses;
+        return {
+          ...template,
+          Metadata: {
+            ...template.Metadata,
+            // Also appends: the marker list counts how many times the whole-template transform ran.
+            FinalTransformPasses: [...(Array.isArray(passes) ? passes : []), 'applied']
+          }
+        };
+      }
     };
   })({
     projectName: 'characterization',
     stage: 'finalization',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'deploy',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -79,10 +83,11 @@ const finalizeInOneInvocation = async ({
     synthesisContext: { stackName: `characterization-${stage}`, stage },
     beforeFinalize: () => {
       templateManager.addFinalTemplateOverrideFn(async (template) => {
-        const bucket = template.Resources[cfLogicalNames.bucket('files')] as any;
+        const bucket = defined(template.Resources[cfLogicalNames.bucket('files')], 'the files bucket');
+        const digests = bucket.Metadata?.ArtifactDigests;
         bucket.Metadata = {
           ...(bucket.Metadata || {}),
-          ArtifactDigests: [...((bucket.Metadata?.ArtifactDigests as string[]) || []), artifactState.digest]
+          ArtifactDigests: [...(Array.isArray(digests) ? digests : []), artifactState.digest]
         };
       });
     }
@@ -114,8 +119,8 @@ describe('finalizing a template more than once in one invocation', () => {
     // baseline they stay at one.
     expect(bucketOf(first).Properties.Tags).toEqual([NON_IDEMPOTENT_TAG]);
     expect(bucketOf(second).Properties.Tags).toEqual([NON_IDEMPOTENT_TAG]);
-    expect((first.Metadata as any).FinalTransformPasses).toEqual(['applied']);
-    expect((second.Metadata as any).FinalTransformPasses).toEqual(['applied']);
+    expect(first.Metadata?.FinalTransformPasses).toEqual(['applied']);
+    expect(second.Metadata?.FinalTransformPasses).toEqual(['applied']);
     expect(bucketOf(first).Metadata.ArtifactDigests).toHaveLength(1);
     expect(bucketOf(second).Metadata.ArtifactDigests).toHaveLength(1);
   });

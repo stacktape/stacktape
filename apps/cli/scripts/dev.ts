@@ -76,8 +76,8 @@ const tryAcquireDevBuildLock = async () => {
       })
     );
     return true;
-  } catch (err: any) {
-    if (err?.code !== 'EEXIST') {
+  } catch (err) {
+    if (!(typeof err === 'object' && err !== null && 'code' in err && err.code === 'EEXIST')) {
       throw err;
     }
 
@@ -241,7 +241,7 @@ if (import.meta.main) {
   runDev()
     .finally(async () => {
       if (process.env.STP_DEBUG_ACTIVE_HANDLES === '1') {
-        const activeResources = (process as any).getActiveResourcesInfo?.() || [];
+        const activeResources = process.getActiveResourcesInfo?.() || [];
         const activeHandles = ((process as any)._getActiveHandles?.() || []).map(
           (h: any) => h?.constructor?.name || 'Unknown'
         );

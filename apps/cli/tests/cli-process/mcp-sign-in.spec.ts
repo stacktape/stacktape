@@ -39,7 +39,7 @@ type Output = {
   ok: boolean;
   code: string;
   message: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   rawTail?: string;
   nextActions?: string[];
 };

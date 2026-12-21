@@ -4,7 +4,7 @@ import { writeFile } from 'fs-extra';
 
 // Build a schema-like structure from cli-definition for compatibility
 const buildCliSchema = () => {
-  const schema: Record<string, { description: string; args: Record<string, any> }> = {};
+  const schema: Record<string, { description: string; args: Record<string, unknown> }> = {};
   for (const cmd of cliCommands) {
     const info = getCommandInfo(cmd);
     schema[cmd] = {

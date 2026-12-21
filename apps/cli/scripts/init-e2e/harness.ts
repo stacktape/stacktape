@@ -397,7 +397,7 @@ export const lockPnpmDependencies = async (sandbox: InitSandbox) => {
 export type PackagedProject = {
   accountId: string;
   templatePath: string;
-  template: Record<string, any>;
+  template: Record<string, unknown>;
   /** `image` is the local image packaging built for the job; its name is per project, stage and job. */
   packagedWorkloads: Array<{ jobName: string; digest: string; image: string }>;
 };
@@ -430,7 +430,7 @@ export const packageOffline = async ({
     return {
       accountId: packaged.accountId,
       templatePath,
-      template: parseYaml(await readFile(templatePath, 'utf8')) as Record<string, any>,
+      template: parseYaml(await readFile(templatePath, 'utf8')) as Record<string, unknown>,
       packagedWorkloads: packaged.details.packagedWorkloads.map((workload) => {
         if (!isRecord(workload) || typeof workload.jobName !== 'string' || typeof workload.digest !== 'string') {
           throw new Error('Packaging did not return a workload name and digest.');
@@ -460,7 +460,7 @@ type ContainerDefinition = {
 };
 
 /** The container definition the deployed service would run for a packaged job, from the synthesized template. */
-export const containerDefinitionFor = (template: Record<string, any>, jobName: string): ContainerDefinition => {
+export const containerDefinitionFor = (template: Record<string, unknown>, jobName: string): ContainerDefinition => {
   for (const resource of Object.values<any>(template.Resources ?? {})) {
     if (resource?.Type !== 'AWS::ECS::TaskDefinition') continue;
     for (const container of (resource.Properties?.ContainerDefinitions ?? []) as ContainerDefinition[]) {

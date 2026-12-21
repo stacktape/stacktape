@@ -100,7 +100,7 @@ const synthesizeRewrites = (choices: typeof validChoices) =>
       projectName: 'characterization',
       stage: 'baseline',
       region: 'eu-west-1',
-      cliArgs: {} as any,
+      cliArgs: {},
       command: 'synth',
       awsProfile: '',
       user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -111,7 +111,17 @@ const synthesizeRewrites = (choices: typeof validChoices) =>
 const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kind) => {
   const distribution = Object.values(template.Resources).find(
     (resource) => (resource as { Type: string }).Type === 'AWS::CloudFront::Distribution'
-  ) as { Properties: { DistributionConfig: { CacheBehaviors: Record<string, any>[] } } };
+  ) as {
+    Properties: {
+      DistributionConfig: {
+        CacheBehaviors: {
+          PathPattern: string;
+          CachePolicyId: { Ref: string };
+          OriginRequestPolicyId: { Ref: string };
+        }[];
+      };
+    };
+  };
   const behavior = defined(
     distribution.Properties.DistributionConfig.CacheBehaviors.find(
       (cacheBehavior) => cacheBehavior.PathPattern === path
@@ -119,7 +129,12 @@ const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kin
     `the cache behavior of ${path}`
   );
   const policyId = kind === 'cacheKeyParameters' ? behavior.CachePolicyId : behavior.OriginRequestPolicyId;
-  const policy = template.Resources[policyId.Ref] as { Properties: Record<string, any> };
+  const policy = template.Resources[policyId.Ref] as {
+    Properties: {
+      CachePolicyConfig: { ParametersInCacheKeyAndForwardedToOrigin: Record<string, unknown> };
+      OriginRequestPolicyConfig: Record<string, unknown>;
+    };
+  };
   return kind === 'cacheKeyParameters'
     ? policy.Properties.CachePolicyConfig.ParametersInCacheKeyAndForwardedToOrigin
     : policy.Properties.OriginRequestPolicyConfig;

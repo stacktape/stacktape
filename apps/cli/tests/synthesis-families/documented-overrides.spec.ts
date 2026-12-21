@@ -193,14 +193,14 @@ describe('documented overrides', () => {
       compiledConfig: config({ [instanceId]: { 'Properties.mode': 'strict' } }),
       workingDir
     });
-    expect((template.Resources[instanceId] as { Properties: Record<string, any> }).Properties.Properties).toEqual({
+    expect((template.Resources[instanceId] as { Properties: Record<string, unknown> }).Properties.Properties).toEqual({
       mode: 'strict'
     });
     const bareKey = await synthesizeFixture({
       compiledConfig: config({ [instanceId]: { Properties: { mode: 'lenient' } } }),
       workingDir
     });
-    expect((bareKey.Resources[instanceId] as { Properties: Record<string, any> }).Properties.Properties).toEqual({
+    expect((bareKey.Resources[instanceId] as { Properties: Record<string, unknown> }).Properties.Properties).toEqual({
       mode: 'lenient'
     });
   });

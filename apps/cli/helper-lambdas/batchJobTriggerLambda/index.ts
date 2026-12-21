@@ -2,7 +2,7 @@ import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 
 const sfnClient = new SFNClient({ apiVersion: '2016-11-23' });
 
-export default async (event: any, context: { awsRequestId: any }) => {
+export default async (event: unknown, context: { awsRequestId: string }) => {
   const batchJobNameBase = process.env.BATCH_JOB_NAME_BASE;
   if (batchJobNameBase === undefined) {
     throw new Error('The batch job trigger is missing its BATCH_JOB_NAME_BASE setting.');

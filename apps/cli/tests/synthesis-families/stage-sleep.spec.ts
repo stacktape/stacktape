@@ -592,7 +592,7 @@ describe('one config with sleep, deployed to a stage that counts as production',
     expect(configManager.stacktapeFeatures.map(({ definition }) => definition.feature)).not.toContain('stage-power');
     // The stored config has no `sleep` either, so `stacktape cost` and the Console do not price the stage as sleeping.
     expect(defined(configManager.config, 'the config').stackConfig?.sleep).toBeUndefined();
-    expect((configManager.rawConfig as any).stackConfig.sleep).toBeUndefined();
+    expect(configManager.rawConfig?.stackConfig?.sleep).toBeUndefined();
     expect(planSleepOfConfig(configManager.rawConfig)).toBeUndefined();
     expect(describeSleepOffForProduction(configManager.sleepOffForProduction!)).toBe(notice);
   });
