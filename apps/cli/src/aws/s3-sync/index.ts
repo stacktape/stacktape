@@ -24,7 +24,7 @@ import type {
 } from '@aws-sdk/client-s3';
 import { S3 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
-import { Pend, stringMatchesGlob } from '@utils/misc';
+import { Pend, stringMatchesGlob, valueText } from '@utils/misc';
 import fsExtra from 'fs-extra';
 import mime from 'mime';
 import StreamSink from 'streamsink';
@@ -372,7 +372,7 @@ export class S3Sync {
           return;
         }
         errorOccurred = true;
-        reject(err instanceof Error ? err : new Error(String(err)));
+        reject(err instanceof Error ? err : new Error(valueText(err)));
       };
 
       this.s3
