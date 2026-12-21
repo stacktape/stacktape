@@ -418,13 +418,7 @@ test('reports a function that takes the name of one that three other files impor
     'src/e.ts': 'export const formatSize = (kilobytes: number) => `${kilobytes} KB`;\n',
     'src/f.ts': "const pad = (text: string) => text.padEnd(8, ' ');\nexport const f = () => pad('x');\n",
     // A copy gets the copy message only.
-    'src/g.ts': `${formatSize.replace('export ', '')}export const g = () => formatSize(5);\n`,
-    // Code cannot import the scripts that share a name, so it is told to rename.
-    'scripts/support.ts': 'export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\n',
-    'scripts/x.ts': "import { wait } from './support';\nawait wait(1);\n",
-    'scripts/y.ts': "import { wait } from './support';\nawait wait(2);\n",
-    'scripts/z.ts': "import { wait } from './support';\nawait wait(3);\n",
-    'src/h.ts': "const wait = (step: string) => ({ type: 'wait', step });\nexport const h = () => wait('check');\n"
+    'src/g.ts': `${formatSize.replace('export ', '')}export const g = () => formatSize(5);\n`
   });
   const findings = lint(root);
   assert.deepEqual(
@@ -432,7 +426,6 @@ test('reports a function that takes the name of one that three other files impor
     [
       ['src/d.ts', 1],
       ['src/g.ts', 1],
-      ['src/h.ts', 1],
       ['src/shared/format.ts', 1]
     ]
   );
@@ -441,9 +434,35 @@ test('reports a function that takes the name of one that three other files impor
     /^formatSize has the name of formatSize in .*src\/shared\/format\.ts:1, which 3 other files import\. If this one does the same job, import that one instead; if not, give this one another name\.$/
   );
   assert.match(findings[1]!.message, /^formatSize repeats formatSize in .*src\/shared\/format\.ts:1\./);
+});
+
+test('does not report product code for a name that only files it may not import share', (context) => {
+  const wait = 'export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    // Scripts share `wait`; product code may not import a script.
+    'scripts/support.ts': wait,
+    'scripts/x.ts': "import { wait } from './support';\nawait wait(1);\n",
+    'scripts/y.ts': "import { wait } from './support';\nawait wait(2);\n",
+    'scripts/z.ts': "import { wait } from './support';\nawait wait(3);\n",
+    'src/h.ts': "const wait = (step: string) => ({ type: 'wait', step });\nexport const h = () => wait('check');\n",
+    // A module that runs code when imported shares `retry`; nobody can import it without running that code.
+    'src/entry.ts': 'export const retry = (times: number) => times + 1;\nconsole.log(retry(1));\n',
+    'src/p.ts': "import { retry } from './entry';\nexport const p = () => retry(2);\n",
+    'src/q.ts': "import { retry } from './entry';\nexport const q = () => retry(3);\n",
+    'src/r.ts': "import { retry } from './entry';\nexport const r = () => retry(4);\n",
+    'src/s.ts': "const retry = (step: string) => `${step} again`;\nexport const s = () => retry('check');\n",
+    // A script may import the scripts' `wait`, so a script with another `wait` is still told.
+    'scripts/w.ts': "const wait = (step: string) => step;\nexport const w = () => wait('check');\n"
+  });
+  const findings = lint(root);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [['scripts/w.ts', 1]]
+  );
   assert.match(
-    findings[2]!.message,
-    /^wait has the name of wait in .*scripts\/support\.ts:1, which 3 other files import\. Give this one another name/
+    findings[0]!.message,
+    /^wait has the name of wait in .*scripts\/support\.ts:1, which 3 other files import\./
   );
 });
 

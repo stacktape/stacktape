@@ -73,8 +73,9 @@ fails. Later work fixes the recorded ones, so the record only shrinks.
 `stacktape/no-reimplemented-helper` reports a top-level function with the name and the body of one that the same
 package, or an export of a workspace package it depends on, already has. Import the existing function instead of copying
 it. Tests, fixtures and starter projects may keep their own copies. It also reports a function that is not exported and
-has the name of a function that another module of the package exports and at least three other files import from there:
-import that one if it does the same job, or give the new one another name.
+has the name of a function that another module of the package exports, at least three other files import from there, and
+the file could import itself (product code is not told about a name that only scripts share): import that one if it does
+the same job, or give the new one another name.
 
 `bun lint` reads the record nearest to its working directory, so lint a Console file from `apps/console`, or use
 `pnpm lint`.

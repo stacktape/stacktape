@@ -1191,8 +1191,10 @@ const importerIndex = (root) => {
 const sharedImporters = 3;
 
 /**
- * The exported functions of the package's other files that have the name of the given function and that at least
- * `sharedImporters` other files import from their module, the most imported first.
+ * The exported functions of the package's other files that have the name of the given function, that at least
+ * `sharedImporters` other files import from their module, and that the file could import itself, the most imported
+ * first. A name shared where the file may not import it, such as by scripts when the file is product code, is no reason
+ * to rename a function.
  */
 export const sharedNamesakes = (file, fn) => {
   const root = packageRootOf(file);
@@ -1210,15 +1212,9 @@ export const sharedNamesakes = (file, fn) => {
           ).length
         }))
     )
-    .filter((candidate) => candidate.importers >= sharedImporters)
+    .filter((candidate) => candidate.importers >= sharedImporters && !obstacleTo(file, candidate))
     .toSorted((a, b) => b.importers - a.importers || display(a.file).localeCompare(display(b.file)));
 };
-
-/** What the message about a taken name tells the author to do. */
-export const namesakeAdviceFor = (file, namesake) =>
-  obstacleTo(file, namesake)
-    ? 'Give this one another name, so that it is not taken for that one.'
-    : 'If this one does the same job, import that one instead; if not, give this one another name.';
 
 export const noReimplementedHelperRule = {
   meta: {
@@ -1230,7 +1226,8 @@ export const noReimplementedHelperRule = {
     messages: {
       copy: '{{name}} repeats {{name}} in {{original}}:{{line}}. {{advice}}',
       takenName:
-        '{{name}} has the name of {{name}} in {{original}}:{{line}}, which {{importers}} other files import. {{advice}}'
+        '{{name}} has the name of {{name}} in {{original}}:{{line}}, which {{importers}} other files import. ' +
+        'If this one does the same job, import that one instead; if not, give this one another name.'
     },
     schema: []
   },
@@ -1253,8 +1250,7 @@ export const noReimplementedHelperRule = {
           name: fn.name,
           original: display(namesake.file),
           line: namesake.line,
-          importers: namesake.importers,
-          advice: namesakeAdviceFor(file, namesake)
+          importers: namesake.importers
         }
       });
     };
