@@ -108,7 +108,7 @@ const runAutoAwsConnection = async (
     );
 
     // 4. Wait for stack creation (with progress updates)
-    const terminalStatuses = new Set([
+    const terminalStatuses = new Set<StackStatus>([
       StackStatus.CREATE_COMPLETE,
       StackStatus.CREATE_FAILED,
       StackStatus.ROLLBACK_COMPLETE,
@@ -129,7 +129,7 @@ const runAutoAwsConnection = async (
         connectAwsAccountActivity.update({ note: `Creating connection stack (${seconds}s)...` });
       }
 
-      if (stackStatus && terminalStatuses.has(stackStatus as any)) {
+      if (stackStatus && terminalStatuses.has(stackStatus)) {
         break;
       }
     }

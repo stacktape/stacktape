@@ -26,32 +26,37 @@ export type PreviewResourceChange = {
   changedChildCount: number;
 };
 
+/** Removes the `version` of a custom resource's nested properties, which changes on every deploy. */
+const deleteNestedVersion = (properties: object, name: 'defaultDomain' | 'defaultDomainCert') => {
+  const nested = name in properties ? properties[name] : undefined;
+  if (typeof nested === 'object' && nested !== null && 'version' in nested && nested.version !== undefined) {
+    Reflect.deleteProperty(nested, 'version');
+  }
+};
+
 const normalizePreviewTemplate = (template: CloudFormationTemplate): CloudFormationTemplate => {
   const normalizedTemplate = serialize(template);
 
   delete normalizedTemplate.Outputs?.[outputNames.deploymentVersion()];
 
-  Object.values(normalizedTemplate.Resources || {}).forEach((resource: any) => {
-    if (!resource?.Properties) {
+  Object.values(normalizedTemplate.Resources || {}).forEach((resource) => {
+    const properties = resource?.Properties;
+    if (!properties) {
       return;
     }
 
-    delete resource.Properties.forceUpdate;
+    Reflect.deleteProperty(properties, 'forceUpdate');
 
     if (
       resource.Type === 'AWS::CloudFormation::CustomResource' ||
       (typeof resource.Type === 'string' && resource.Type.startsWith('Custom::'))
     ) {
-      const meaningfulPropKeys = Object.keys(resource.Properties).filter((key) => key !== 'ServiceToken');
+      const meaningfulPropKeys = Object.keys(properties).filter((key) => key !== 'ServiceToken');
       if (meaningfulPropKeys.length === 1 && meaningfulPropKeys[0] === 'version') {
-        delete resource.Properties.version;
+        Reflect.deleteProperty(properties, 'version');
       }
-      if (resource.Properties.defaultDomain?.version !== undefined) {
-        delete resource.Properties.defaultDomain.version;
-      }
-      if (resource.Properties.defaultDomainCert?.version !== undefined) {
-        delete resource.Properties.defaultDomainCert.version;
-      }
+      deleteNestedVersion(properties, 'defaultDomain');
+      deleteNestedVersion(properties, 'defaultDomainCert');
     }
   });
 

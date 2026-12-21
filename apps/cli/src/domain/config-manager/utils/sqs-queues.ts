@@ -106,7 +106,7 @@ export const getAllQueuePolicyStatements = ({
   activeConfig: ConfigManager;
   resource: StpSqsQueue;
 }) => {
-  const result: (SqsQueuePolicyStatement & { Resource: any })[] = [
+  const result: (SqsQueuePolicyStatement & { Resource: string[] })[] = [
     ...(resource.policyStatements || []).map((statement) => ({
       ...statement,
       Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')]

@@ -936,7 +936,7 @@ class TuiManager {
     ok: boolean;
     code: string;
     message: string;
-    data?: Record<string, any>;
+    data?: Record<string, unknown>;
   }) {
     this.emitOutputRecord({ type: 'result', ok, code, message, data });
   }

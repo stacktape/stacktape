@@ -241,7 +241,7 @@ export class AwsLambda {
     asynchronous
   }: {
     lambdaResourceName: string;
-    payload: Record<string, any>;
+    payload: unknown;
     asynchronous?: boolean;
   }): Promise<InvokeLambdaReturnValue> => {
     const errorHandler = this.#getErrorHandler(`Failed to invoke function ${lambdaResourceName}.`);

@@ -17,7 +17,7 @@ const printProjects = ({
       thisMonthCosts: { currencyCode: string; total: number };
       previousMonthCosts: { currencyCode: string; total: number };
     }>;
-    undeployedStages: Array<{ name?: string; [key: string]: any }>;
+    undeployedStages: Array<{ name?: string; [key: string]: unknown }>;
   }>;
 }) => {
   if (projects.length === 0) {

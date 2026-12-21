@@ -6,7 +6,7 @@ import { lowerCaseFirstCharacterOfObjectKeys, serialize } from '@utils/misc';
 import isEqual from 'lodash/isEqual';
 import orderBy from 'lodash/orderBy';
 
-type Properties = Record<string, any>;
+type Properties = Record<string, unknown>;
 type Resource = { Properties?: Properties } & Record<string, unknown>;
 
 const propertiesOf = (change: ResourceDifference): { before: Properties; after: Properties } => ({
@@ -32,8 +32,9 @@ export const isImageOnlyTaskDefinitionChange = (
   change: ResourceDifference,
   isBuiltImage: (image: string) => boolean
 ) => {
-  const imagesOf = (properties: Properties): unknown[] =>
-    (properties.ContainerDefinitions ?? []).map(({ Image }: { Image: unknown }) => Image);
+  const containersOf = (properties: Properties): { Image?: unknown }[] =>
+    Array.isArray(properties.ContainerDefinitions) ? properties.ContainerDefinitions : [];
+  const imagesOf = (properties: Properties): unknown[] => containersOf(properties).map(({ Image }) => Image);
   const before = imagesOf(propertiesOf(change).before);
   const changedImagesAreBuilt = imagesOf(propertiesOf(change).after).every(
     (image, index) =>
@@ -48,7 +49,7 @@ export const isImageOnlyTaskDefinitionChange = (
     changedImagesAreBuilt &&
     differsOnlyIn(change, (properties) => ({
       ...properties,
-      ContainerDefinitions: (properties.ContainerDefinitions ?? []).map(({ Image: _image, ...container }) => container)
+      ContainerDefinitions: containersOf(properties).map(({ Image: _image, ...container }) => container)
     }))
   );
 };
@@ -90,11 +91,13 @@ export const isContentOnlyLayerChange = (change: ResourceDifference) =>
  * the only change, this returns the script's trigger; otherwise it returns undefined.
  */
 export const getTriggerOfUnchangedDeploymentScript = (change: ResourceDifference): string | undefined => {
-  const { after } = propertiesOf(change);
-  if (!after.scriptFunction || !differsOnlyIn(change, ({ forceUpdate: _timestamp, ...properties }) => properties)) {
+  const { scriptFunction } = propertiesOf(change).after;
+  if (!scriptFunction || !differsOnlyIn(change, ({ forceUpdate: _timestamp, ...properties }) => properties)) {
     return undefined;
   }
-  return after.scriptFunction.triggerType;
+  const triggerType =
+    typeof scriptFunction === 'object' && 'triggerType' in scriptFunction ? scriptFunction.triggerType : undefined;
+  return typeof triggerType === 'string' ? triggerType : undefined;
 };
 
 const BLUE_GREEN_ORDERED_RESOURCE_TYPES = new Set<string>([

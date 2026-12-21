@@ -131,11 +131,11 @@ describe('permissions boundary of roles in an account connected with deploy limi
     expect(result.Resources.ServiceLambda!.Properties).toMatchObject({
       Environment: { Variables: { STACK_NAME: 's', STP_PERMISSIONS_BOUNDARY: BOUNDARY } }
     });
-    const role = result.Resources.ServiceLambdaRole!.Properties as any;
-    expect(role.PermissionsBoundary).toBe(BOUNDARY);
-    expect(role.Policies[0].PolicyDocument.Statement).toEqual([{ Effect: 'Allow' }, statement]);
+    const role = result.Resources.ServiceLambdaRole!.Properties;
+    expect(role).toHaveProperty('PermissionsBoundary', BOUNDARY);
+    expect(role).toHaveProperty(['Policies', 0, 'PolicyDocument', 'Statement'], [{ Effect: 'Allow' }, statement]);
     // Applying it again, as a later step may, adds nothing twice.
     applyPermissionsBoundaryToRollback({ template: result, boundaryArn: BOUNDARY, ...options });
-    expect(role.Policies[0].PolicyDocument.Statement).toHaveLength(2);
+    expect(role).toHaveProperty(['Policies', 0, 'PolicyDocument', 'Statement', 'length'], 2);
   });
 });
