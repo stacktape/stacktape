@@ -3,7 +3,10 @@ import { type AssumeRoleCommand, STSClient } from '@aws-sdk/client-sts';
 import { tuiManager } from '@application-services/tui-manager';
 import { AwsSdkManager } from '../../src/aws/sdk-manager';
 import type { AwsSts } from '../../src/aws/identity';
-import type { Pluggable } from '@aws-sdk/types';
+import type { AwsClientContextInput } from 'src/aws/context';
+
+/** A plugin the SDK manager applies to every client it creates. */
+type ClientPlugin = NonNullable<AwsClientContextInput['plugins']>[number];
 
 type InitArguments = Parameters<AwsSdkManager['init']>[0];
 
@@ -99,7 +102,7 @@ describe.serial('AWS SDK manager', () => {
 
     test.serial('normalizes credentials into a provider without copying the credential object', async () => {
       const credentials = credentialsFor('ONE');
-      const plugins: Pluggable<any, any>[] = [];
+      const plugins: ClientPlugin[] = [];
       const { getErrorHandlerFn } = recordingErrorHandler();
 
       const manager = new AwsSdkManager();
@@ -143,7 +146,7 @@ describe.serial('AWS SDK manager', () => {
     });
 
     test.serial('resets optional arguments omitted on re-initialization back to their defaults', () => {
-      const explicitPlugins: Pluggable<any, any>[] = [];
+      const explicitPlugins: ClientPlugin[] = [];
       const manager = new AwsSdkManager();
 
       manager.init({

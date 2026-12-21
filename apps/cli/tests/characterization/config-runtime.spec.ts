@@ -35,7 +35,7 @@ const fixtureAuthoringParams: ConfigRunParams = {
   projectName: 'explicit-authoring-context',
   stage: 'explicit-stage',
   region: 'us-west-2',
-  cliArgs: {} as any,
+  cliArgs: {},
   command: 'synth',
   awsProfile: '',
   user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -84,21 +84,21 @@ beforeAll(async () => {
   await cp(fixturePackages, fixtureNodeModules, { recursive: true });
 
   for (const key of stateKeys) {
-    originalState[key] = (globalStateManager as any)[key];
+    originalState[key] = globalStateManager[key];
   }
 
-  (globalStateManager as any).rawCommands = ['synth'];
-  (globalStateManager as any).rawArgs = {
+  globalStateManager.rawCommands = ['synth'];
+  globalStateManager.rawArgs = {
     projectName: 'characterization',
     stage: 'test',
     region: 'eu-west-1',
     configPath: fixturePath,
     currentWorkingDirectory: dirname(fixturePath)
   };
-  (globalStateManager as any).configPath = fixturePath;
+  globalStateManager.configPath = fixturePath;
   (globalStateManager as any).persistedState = { cliArgsDefaults: {}, otherDefaults: {} };
-  (globalStateManager as any).awsConfigFileContent = {};
-  (globalStateManager as any).userData = {
+  globalStateManager.awsConfigFileContent = {};
+  globalStateManager.userData = {
     id: 'test-user',
     name: 'Test User',
     email: 'test@example.com'
@@ -110,9 +110,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const key of stateKeys) {
-    (globalStateManager as any)[key] = originalState[key];
-  }
+  Object.assign(globalStateManager, originalState);
 
   await rm(fixtureNodeModules, { force: true, recursive: true });
 });
@@ -164,7 +162,7 @@ const getInitContext = ({
     projectName: stack.projectName,
     stage,
     region: stack.region,
-    cliArgs: {} as any,
+    cliArgs: {},
     command: stack.command,
     awsProfile: '',
     user: undefined
@@ -691,13 +689,13 @@ describe('configuration runtime contract', () => {
       configManager.reset();
       operationSession.reset();
       operationProgress.setSilentMode(true);
-      (globalStateManager as any).rawArgs = {
+      globalStateManager.rawArgs = {
         stage: 'test',
         region: 'eu-west-1',
         configPath: executionFixturePath,
         currentWorkingDirectory: dirname(executionFixturePath)
       };
-      (globalStateManager as any).configPath = executionFixturePath;
+      globalStateManager.configPath = executionFixturePath;
       (globalStateManager as any).targetStack = undefined;
       globalStateManager.localTargetAwsAccount = {
         id: 'execution-account',

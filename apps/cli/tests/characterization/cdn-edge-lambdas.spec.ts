@@ -39,7 +39,7 @@ const createConfig = ({ customHeaders }: { customHeaders: boolean }) =>
     projectName: 'characterization',
     stage: 'baseline',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'synth',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -99,8 +99,9 @@ describe('CDN edge Lambdas', () => {
   test('edge Lambda properties carry no local artifact path, which changes on every command', async () => {
     const template = await synthesize({ customHeaders: true });
     for (const logicalName of [requestLambda, responseLambda]) {
-      const { edgeLambda } = (template.Resources[logicalName] as { Properties: { edgeLambda: Record<string, any> } })
-        .Properties;
+      const { edgeLambda } = (
+        template.Resources[logicalName] as { Properties: { edgeLambda: Record<string, unknown> } }
+      ).Properties;
       expect(edgeLambda.artifactS3Key).toBeString();
       expect(JSON.stringify(edgeLambda)).not.toContain('artifactPath');
     }
@@ -148,7 +149,7 @@ const synthesizeOrigins = async ({
     projectName: 'characterization',
     stage: 'baseline',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'synth',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -289,7 +290,7 @@ describe('create only associated origin-request helpers', () => {
       projectName: 'characterization',
       stage: 'baseline',
       region: 'eu-west-1',
-      cliArgs: {} as any,
+      cliArgs: {},
       command: 'synth',
       awsProfile: '',
       user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }

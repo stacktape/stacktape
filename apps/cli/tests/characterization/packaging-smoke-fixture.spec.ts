@@ -28,7 +28,7 @@ const { config: smokeConfig } = getPackagingSmokeConfig({
   projectName: 'stacktape-v4-packaging-smoke',
   stage: 'dev',
   region: 'eu-west-1',
-  cliArgs: {} as any,
+  cliArgs: {},
   command: 'synth',
   awsProfile: '',
   user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }

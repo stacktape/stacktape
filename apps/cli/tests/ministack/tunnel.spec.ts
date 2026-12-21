@@ -12,6 +12,9 @@ import { loadIngress, serveFunctionUrl, type IngressModule } from '../../src/dom
 import { createLeaseStore, trackAwsClock } from '../../src/domain/tunnel/lease';
 import { MESSAGE_VISIBILITY_SECONDS, RESPONSE_CHUNK_BYTES, responseItemKey } from '../../src/domain/tunnel/protocol';
 
+/** What the test application's `/echo` route answers with: the request as the application received it. */
+type EchoedRequest = { method: string; url: string; headers: Record<string, string>; body: string };
+
 /**
  * The tunnel end to end without AWS: the real ingress source behind a local stand-in for its function URL, the real
  * client, and the AWS SDK of both against MiniStack's SQS and DynamoDB. A local HTTP server plays the developer's app.
@@ -245,7 +248,7 @@ describe('a tunnel through the real ingress and client', () => {
     test('GET passes the method, path, query and visitor, with the local host name', async () => {
       const response = await call('/echo?a=1&a=2&b=%20x', { headers: { 'x-custom': 'yes' } });
       expect(response.status).toBe(200);
-      const echoed = (await response.json()) as Record<string, any>;
+      const echoed = (await response.json()) as EchoedRequest;
       expect(echoed.method).toBe('GET');
       expect(echoed.url).toBe('/echo?a=1&a=2&b=%20x');
       expect(echoed.headers.host).toBe(`localhost:${appPort}`);
@@ -266,7 +269,7 @@ describe('a tunnel through the real ingress and client', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ hello: 'world' })
       });
-      const posted = (await post.json()) as Record<string, any>;
+      const posted = (await post.json()) as EchoedRequest;
       expect(posted.method).toBe('POST');
       expect(JSON.parse(posted.body)).toEqual({ hello: 'world' });
       expect(posted.headers['content-type']).toBe('application/json');
@@ -276,7 +279,7 @@ describe('a tunnel through the real ingress and client', () => {
       // Random bytes do not compress, so this takes several queue messages.
       const upload = randomBytes(600 * 1024);
       const response = await call('/echo', { method: 'PUT', body: upload });
-      const echoed = (await response.json()) as Record<string, any>;
+      const echoed = (await response.json()) as Record<string, unknown>;
       expect(echoed.bodyLength).toBe(upload.length);
       expect(echoed.bodySha256).toBe(createHash('sha256').update(upload).digest('hex'));
     });

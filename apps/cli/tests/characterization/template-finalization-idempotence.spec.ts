@@ -56,7 +56,7 @@ const createFixtureConfig = () =>
     projectName: 'characterization',
     stage: 'finalization',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'deploy',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }

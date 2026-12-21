@@ -27,7 +27,7 @@ const compileStack = ({ partitionKey, versioning, generateClientSecret }: StackO
     projectName: 'characterization',
     stage: 'baseline',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'synth',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
