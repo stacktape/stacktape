@@ -943,7 +943,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/scripts/packaging-archives/asset-replacer-s3-fixture.ts": {
@@ -979,7 +979,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/scripts/packaging-archives/docker-preparation-worker.ts": {
@@ -1031,7 +1031,7 @@
       "count": 3
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/cli/scripts/packaging-archives/lambda-runtime.ts": {
@@ -1070,7 +1070,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/cli/scripts/packaging-archives/previous-format.ts": {
@@ -1089,7 +1089,7 @@
       "count": 8
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/scripts/packaging-archives/split-project-fixture.ts": {
@@ -4768,9 +4768,6 @@
   "apps/cli/src/domain/tunnel/index.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    },
-    "stacktape/no-reimplemented-helper": {
-      "count": 1
     }
   },
   "apps/cli/src/domain/tunnel/ingress-harness.ts": {
@@ -4820,9 +4817,6 @@
   "apps/cli/src/domain/tunnel/relay-transport.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
-    },
-    "stacktape/no-reimplemented-helper": {
-      "count": 1
     }
   },
   "apps/cli/src/domain/tunnel/websocket.ts": {

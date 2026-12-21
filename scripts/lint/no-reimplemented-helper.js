@@ -53,6 +53,8 @@ export const isCheckedPath = (relativePath) => {
 
 // ----- Function bodies --------------------------------------------------------------------------------------------
 
+// Keys that say nothing about what runs: positions, and what only the type checker reads. `raw` stays, because the raw
+// text of a template is what `String.raw` returns; `declare` stays, because a declared class field is not created.
 const skippedKeys = new Set([
   'start',
   'end',
@@ -60,19 +62,17 @@ const skippedKeys = new Set([
   'loc',
   'parent',
   'type',
-  'raw',
   'typeAnnotation',
   'returnType',
   'typeParameters',
   'typeArguments',
-  'optional',
   'definite',
-  'declare',
   'accessibility',
   'override',
-  'readonly',
-  'decorators'
+  'readonly'
 ]);
+// `optional` marks a type (`a?: T`) everywhere except on `a?.b` and `a?.()`, where it decides what runs.
+const optionalAtRunTime = new Set(['MemberExpression', 'CallExpression']);
 // Expressions that only tell the type checker something: their value is the inner expression.
 const transparent = new Set([
   'TSAsExpression',
@@ -82,13 +82,26 @@ const transparent = new Set([
   'TSInstantiationExpression',
   'ParenthesizedExpression'
 ]);
+// TypeScript syntax that becomes code: enums, namespaces with values, parameter properties, `import x = require()`.
+const runtimeTypeScript = new Set([
+  'TSParameterProperty',
+  'TSEnumDeclaration',
+  'TSEnumBody',
+  'TSEnumMember',
+  'TSModuleDeclaration',
+  'TSModuleBlock',
+  'TSImportEqualsDeclaration',
+  'TSExternalModuleReference',
+  'TSExportAssignment'
+]);
 const isTypeOnly = (node) =>
-  node.type.startsWith('TS') && !transparent.has(node.type) && node.type !== 'TSParameterProperty';
+  node.type.startsWith('TS') && !transparent.has(node.type) && !runtimeTypeScript.has(node.type);
 
 /** The child nodes and values of a syntax tree node that say what it does, without positions and types. */
 const childKeys = (node) => {
   const keys = [];
-  for (const key in node) if (!skippedKeys.has(key)) keys.push(key);
+  for (const key in node)
+    if (!skippedKeys.has(key) && (key !== 'optional' || optionalAtRunTime.has(node.type))) keys.push(key);
   return keys;
 };
 
@@ -148,32 +161,66 @@ const namesProperty = (node, key) =>
   (key === 'name' && (node.type === 'JSXAttribute' || node.type === 'JSXNamespacedName')) ||
   key === 'label';
 
+// Globals whose value depends on the file that uses them.
+const fileGlobals = new Set(['__dirname', '__filename']);
+
+/** Whether a call loads a module by its specifier, as `require('./x')` and `require.resolve('./x')` do. */
+const isRequireCall = (node) =>
+  node.type === 'CallExpression' &&
+  (node.callee.name === 'require' ||
+    (node.callee.type === 'MemberExpression' && node.callee.object.name === 'require'));
+
 /**
  * A text that is equal for two functions exactly when they do the same thing: the syntax tree without positions,
  * types and comments, with the function's own variables numbered and every name from its module (an import, a
- * constant, another function) replaced by what it refers to, as `moduleBinding(name)` says.
+ * constant, another function) replaced by what it refers to, as `moduleBinding(name)` says. What depends on the file
+ * itself, `import.meta`, `__dirname` or a module specifier that is not a fixed relative path, is equal to nothing in
+ * another file; a relative specifier is replaced by the module it names.
  */
-const bodyFingerprint = (declared, selfName, moduleBinding) => {
+const bodyFingerprint = (declared, selfName, moduleBinding, file) => {
   const fn = canonicalFunction(declared);
   const names = localNames(fn);
   if (selfName && !names.has(selfName)) names.set(selfName, '$self');
   const parts = [];
+  const thisFile = `{file ${file}}`;
   const identifier = (node, isKey) => {
     if (isKey) return `.${node.name}`;
-    return names.get(node.name) ?? moduleBinding(node.name) ?? `.${node.name}`;
+    const own = names.get(node.name) ?? moduleBinding(node.name);
+    if (own) return own;
+    return fileGlobals.has(node.name) ? thisFile : `.${node.name}`;
   };
-  const emit = (node, isKey = false) => {
-    if (node === null || node === undefined) parts.push('_');
-    else if (Array.isArray(node)) {
-      parts.push('[');
-      for (const child of node) emit(child);
-      parts.push(']');
-    } else if (typeof node !== 'object') parts.push(JSON.stringify(node) ?? String(node));
-    else if (transparent.has(node.type)) emit(node.expression);
+  const specifier = (node) => {
+    const value =
+      node?.type === 'Literal'
+        ? node.value
+        : node?.type === 'TemplateLiteral' && !node.expressions.length
+          ? node.quasis[0].value.cooked
+          : undefined;
+    if (typeof value !== 'string') return thisFile;
+    return `{module ${file ? importTarget(file, value) : value}}`;
+  };
+  /** `import.meta`, `import()` and `require()`: what they mean depends on the file. Whether the node was one of them. */
+  const emitModuleOperation = (node) => {
+    if (node.type === 'MetaProperty' && node.meta.name === 'import') parts.push(thisFile);
+    else if (node.type === 'ImportExpression') {
+      parts.push('(ImportExpression', specifier(node.source));
+      emit(node.options);
+      parts.push(')');
+    } else if (isRequireCall(node)) {
+      parts.push('(require');
+      emit(node.callee);
+      parts.push(specifier(node.arguments[0]));
+      emit(node.arguments.slice(1));
+      parts.push(')');
+    } else return false;
+    return true;
+  };
+  const emitNode = (node, isKey) => {
+    if (transparent.has(node.type)) emit(node.expression);
     else if (typeof node.type === 'string' && isTypeOnly(node)) parts.push('T');
     else if (node.type === 'Identifier' || node.type === 'JSXIdentifier') parts.push(identifier(node, isKey));
     else if (node.type === 'Literal') parts.push(node.raw ?? JSON.stringify(node.value) ?? 'literal');
-    else {
+    else if (!emitModuleOperation(node)) {
       parts.push(`(${node.type ?? ''}`);
       for (const key of childKeys(node)) {
         parts.push(`${key}:`);
@@ -182,42 +229,80 @@ const bodyFingerprint = (declared, selfName, moduleBinding) => {
       parts.push(')');
     }
   };
+  const emit = (node, isKey = false) => {
+    if (node === null || node === undefined) parts.push('_');
+    else if (Array.isArray(node)) {
+      parts.push('[');
+      for (const child of node) emit(child);
+      parts.push(']');
+    } else if (typeof node === 'object') emitNode(node, isKey);
+    else parts.push(JSON.stringify(node) ?? String(node));
+  };
   emit(fn);
   return createHash('sha1').update(parts.join(' ')).digest('base64');
 };
 
-/** The module an import names: a package specifier, or a portable absolute path without extension and `/index`. */
-export const importTarget = (file, specifier) => {
-  if (!specifier.startsWith('.')) return specifier;
-  return path.posix
-    .join(path.posix.dirname(portablePath(file)), specifier)
+/** The name every import of a module shares: its portable absolute path without extension and `/index`. */
+export const moduleKey = (file) =>
+  portablePath(file)
     .replace(/\.[cm]?[jt]sx?$/, '')
     .replace(/\/index$/, '');
+
+/** The module an import names: a package specifier, or the module key of a relative path. */
+export const importTarget = (file, specifier) => {
+  if (!specifier.startsWith('.')) return specifier;
+  return moduleKey(path.posix.join(path.posix.dirname(portablePath(file)), specifier));
 };
 
 /** The fingerprint of fixed data, compared as the body of a function that returns it. */
 const dataFingerprint = (node) => bodyFingerprint({ params: [], body: node }, undefined, () => undefined);
 
-/** Whether an expression is fixed data: literals, and arrays and objects of literals. */
+/** Whether an expression is a primitive value written out: a string, number, boolean or `null`, or a plain template. */
+const isPrimitiveLiteral = (node) => {
+  if (!node) return false;
+  if (transparent.has(node.type)) return isPrimitiveLiteral(node.expression);
+  if (node.type === 'Literal') return !node.regex;
+  if (node.type === 'TemplateLiteral') return node.expressions.length === 0;
+  if (node.type === 'UnaryExpression') return isPrimitiveLiteral(node.argument);
+  return false;
+};
+
+/** Whether an expression is an array or object literal whose elements and values are literals themselves. */
+const isLiteralTree = (node, element) => {
+  if (!node) return false;
+  if (node.type === 'ArrayExpression') return node.elements.every(element);
+  if (node.type === 'ObjectExpression')
+    return node.properties.every(
+      (property) => property.type === 'Property' && !property.computed && element(property.value)
+    );
+  return false;
+};
+
+const isDeepLiteral = (node) => isPrimitiveLiteral(node) || isLiteralTree(node, isDeepLiteral);
+const isAsConst = (node) =>
+  node.type === 'TSAsExpression' &&
+  node.typeAnnotation?.type === 'TSTypeReference' &&
+  node.typeAnnotation.typeName?.name === 'const';
+const isFreezeCall = (node) =>
+  node.type === 'CallExpression' &&
+  node.callee.type === 'MemberExpression' &&
+  node.callee.object.name === 'Object' &&
+  node.callee.property.name === 'freeze' &&
+  node.arguments.length === 1;
+
+/**
+ * Whether a module constant holds data no code can change, so that two modules holding the same data hold the same
+ * thing: a primitive, a literal tree marked `as const`, or a frozen array or object of primitives. Any other array or
+ * object can be written to, so it is state of its own module.
+ */
 const isFixedData = (node) => {
   if (!node) return false;
-  if (transparent.has(node.type)) return isFixedData(node.expression);
-  switch (node.type) {
-    case 'Literal':
-      return !node.regex;
-    case 'TemplateLiteral':
-      return node.expressions.length === 0;
-    case 'UnaryExpression':
-      return isFixedData(node.argument);
-    case 'ArrayExpression':
-      return node.elements.every(isFixedData);
-    case 'ObjectExpression':
-      return node.properties.every(
-        (property) => property.type === 'Property' && !property.computed && isFixedData(property.value)
-      );
-    default:
-      return false;
-  }
+  if (isPrimitiveLiteral(node)) return true;
+  if (node.type === 'ParenthesizedExpression' || node.type === 'TSSatisfiesExpression')
+    return isFixedData(node.expression);
+  if (isAsConst(node)) return isDeepLiteral(node.expression);
+  if (isFreezeCall(node)) return isLiteralTree(node.arguments[0], isPrimitiveLiteral);
+  return false;
 };
 
 const importedName = (specifier) => {
@@ -273,7 +358,7 @@ const moduleBindingsOf = (program, file) => {
     // A function that calls back into one being compared: its own fingerprint would never finish.
     if (resolving.has(name)) return `{recursive ${name}}`;
     resolving.add(name);
-    const signature = `{function ${bodyFingerprint(declaration.fn, name, binding)}}`;
+    const signature = `{function ${bodyFingerprint(declaration.fn, name, binding, file)}}`;
     resolving.delete(name);
     if (resolving.size === 0) declaration.signature = signature;
     return signature;
@@ -303,10 +388,180 @@ const patternIdentifiers = (pattern) => {
 
 const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression';
 
-// Top-level statements that only declare something. Any other statement, such as a call or a loop, runs when the
-// module is imported; an `if`, such as `if (import.meta.main)`, is taken to guard a script's entry code.
-const declaringStatement =
-  /^(Import|Export(Named|Default|All))Declaration$|^(Function|Class|Variable)Declaration$|^TS|^IfStatement$|^EmptyStatement$/;
+// ----- What a module does when it is imported ----------------------------------------------------------------------
+
+// Calls that only build a value, so that making them at the top of a module is no work: these globals, any function of
+// `Math` and `Intl`, and these functions of Node's built-in modules (all of `node:path`). Any other call may do work.
+const valueBuilders = new Set([
+  'Symbol',
+  'Symbol.for',
+  'Set',
+  'Map',
+  'WeakMap',
+  'WeakSet',
+  'RegExp',
+  'URL',
+  'URLSearchParams',
+  'Error',
+  'TextEncoder',
+  'TextDecoder',
+  'Number',
+  'String',
+  'Boolean',
+  'BigInt',
+  'Date',
+  'parseInt',
+  'parseFloat',
+  'encodeURIComponent',
+  'decodeURIComponent',
+  'Object.freeze',
+  'Object.keys',
+  'Object.values',
+  'Object.entries',
+  'Object.fromEntries',
+  'Array.from',
+  'Array.of',
+  'Array.isArray',
+  'String.raw',
+  'JSON.stringify',
+  'JSON.parse',
+  'Number.parseInt',
+  'Number.parseFloat'
+]);
+const valueNamespaces = new Set(['Math', 'Intl']);
+const valueModules = new Map([
+  ['path', undefined],
+  ['url', ['fileURLToPath', 'pathToFileURL']],
+  ['util', ['promisify', 'format']]
+]);
+const callTypes = new Set(['CallExpression', 'NewExpression', 'TaggedTemplateExpression']);
+const alwaysRuns = new Set(['AwaitExpression', 'ImportExpression', 'Decorator', 'StaticBlock']);
+
+const calleeName = (callee) => {
+  if (callee?.type === 'Identifier') return callee.name;
+  if (callee?.type === 'MemberExpression' && !callee.computed && callee.object.type === 'Identifier')
+    return `${callee.object.name}.${callee.property.name}`;
+  return undefined;
+};
+
+/** Whether a function a module imports only builds a value: one of `valueModules`. */
+const importBuildsValue = (imported, member) => {
+  const builtIn = imported.from?.replace(/^node:/, '').replace(/\/(posix|win32)$/, '');
+  if (!builtIn || !valueModules.has(builtIn)) return false;
+  const functions = valueModules.get(builtIn);
+  const name = imported.name === 'default' || imported.name === '*' ? member : imported.name;
+  return Boolean(name) && (!functions || functions.includes(name));
+};
+
+/** Whether a call only builds a value: a global or built-in function above, which the module does not replace. */
+const buildsValue = (node, moduleNames) => {
+  const name = calleeName(node.type === 'TaggedTemplateExpression' ? node.tag : node.callee);
+  if (!name) return false;
+  const [head, member] = name.split('.');
+  const imported = moduleNames.get(head);
+  if (imported) return importBuildsValue(imported, member);
+  if (moduleNames.has(head)) return false;
+  return valueBuilders.has(name) || (member !== undefined && valueNamespaces.has(head));
+};
+
+/** Whether evaluating a node calls code. Function bodies run only when called, and instance fields when constructed. */
+const callsCode = (node, moduleNames) => {
+  if (Array.isArray(node)) return node.some((child) => callsCode(child, moduleNames));
+  if (!node || typeof node !== 'object') return false;
+  if (typeof node.type === 'string') {
+    if (functionTypes.has(node.type) || isTypeOnly(node)) return false;
+    if (alwaysRuns.has(node.type)) return true;
+    if (callTypes.has(node.type) && !buildsValue(node, moduleNames)) return true;
+    if (node.type === 'MethodDefinition' || (node.type === 'PropertyDefinition' && !node.static))
+      return (node.computed && callsCode(node.key, moduleNames)) || callsCode(node.decorators, moduleNames);
+  }
+  return childKeys(node).some((key) => callsCode(node[key], moduleNames));
+};
+
+const entryChecks = new Set(['import.meta.main', 'require.main', 'process.argv']);
+/** Whether an `if` asks whether the module is the program being run: `import.meta.main`, `require.main`, `process.argv`. */
+const isEntryGuard = (node) => {
+  if (Array.isArray(node)) return node.some(isEntryGuard);
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'MemberExpression' && !node.computed) {
+    const owner = node.object.type === 'MetaProperty' ? 'import.meta' : node.object.name;
+    if (entryChecks.has(`${owner}.${node.property.name}`)) return true;
+  }
+  return childKeys(node).some((key) => isEntryGuard(node[key]));
+};
+
+/** The names a top-level statement declares, each with the module and name it imports, if it is an import. */
+const namesDeclaredBy = (statement) => {
+  if (statement.type === 'ImportDeclaration')
+    return statement.specifiers.map((specifier) => [
+      specifier.local.name,
+      { from: statement.source.value, name: importedName(specifier) }
+    ]);
+  const declaration = statement.declaration ?? statement;
+  if (declaration.type === 'VariableDeclaration')
+    return declaration.declarations.flatMap((declarator) =>
+      patternIdentifiers(declarator.id).map((id) => [id.name, undefined])
+    );
+  return declaration.id?.name ? [[declaration.id.name, undefined]] : [];
+};
+
+const statementRuns = (statement, moduleNames) => {
+  if (statement.directive) return false;
+  switch (statement.type) {
+    case 'ImportDeclaration':
+    case 'ExportAllDeclaration':
+    case 'EmptyStatement':
+    case 'FunctionDeclaration':
+      return false;
+    case 'IfStatement':
+      return !isEntryGuard(statement.test);
+    case 'ExportNamedDeclaration':
+    case 'ExportDefaultDeclaration':
+      return callsCode(statement.declaration, moduleNames);
+    case 'VariableDeclaration':
+    case 'ClassDeclaration':
+      return callsCode(statement, moduleNames);
+    default:
+      return statement.type.startsWith('TS') ? callsCode(statement, moduleNames) : true;
+  }
+};
+
+/**
+ * Whether importing a module runs code: a top-level statement that is not a declaration, or a declaration that calls
+ * something other than a global that only builds a value. Code under `if (import.meta.main)` and the like runs only
+ * when the module is the program.
+ */
+const importRunsCode = (program) => {
+  const moduleNames = new Map(program.body.flatMap(namesDeclaredBy));
+  return program.body.some((statement) => statementRuns(statement, moduleNames));
+};
+
+const exportName = (node) => node.name ?? node.value;
+
+/**
+ * The modules a module imports or re-exports from at its top level, without type-only ones; the module and name behind
+ * each name it imports; and for each name it re-exports with `export { x }` or `export { x } from`, the local name and
+ * the module it comes from.
+ */
+const linksOf = (program, file) => {
+  const imports = new Set();
+  const importedNames = Object.create(null);
+  const reexports = Object.create(null);
+  for (const statement of program.body) {
+    const source = typeof statement.source?.value === 'string' ? importTarget(file, statement.source.value) : undefined;
+    if (statement.importKind === 'type' || statement.exportKind === 'type') continue;
+    if (source) imports.add(source);
+    if (statement.type === 'ImportDeclaration')
+      for (const specifier of statement.specifiers)
+        if (specifier.importKind !== 'type')
+          importedNames[specifier.local.name] = { from: source, name: importedName(specifier) };
+    if (statement.type === 'ExportNamedDeclaration')
+      for (const specifier of statement.specifiers ?? [])
+        if (specifier.exportKind !== 'type')
+          reexports[exportName(specifier.exported)] = { local: exportName(specifier.local), from: source };
+  }
+  return { imports: [...imports], importedNames, reexports };
+};
 
 /** The line (1-based) of each offset in a text; the offsets must be in ascending order. */
 const linesOf = (text, offsets) => {
@@ -324,7 +579,8 @@ const linesOf = (text, offsets) => {
 
 /**
  * The functions declared at the top level of a module, `function name() {}` and `const name = () => {}` (also
- * exported), with where each name is, and whether the module runs code when it is imported. `fingerprintOf(index)`
+ * exported), with where each name is, whether the module runs code when it is imported, and what it imports and
+ * re-exports (see `linksOf`). `fingerprintOf(index)`
  * computes the fingerprint of the function at that index when it is needed: most functions are never compared.
  */
 export const moduleFacts = (text, file) => {
@@ -340,16 +596,14 @@ export const moduleFacts = (text, file) => {
         if (declarator.id.type === 'Identifier' && isFunction(declarator.init))
           found.push({ name: declarator.id.name, id: declarator.id, fn: declarator.init, exported });
   }
-  const runsOnImport = program.body.some(
-    (statement) => !declaringStatement.test(statement.type) && !statement.directive
-  );
   const lines = linesOf(
     text,
     found.map(({ id }) => id.start)
   );
   let bindings;
   return {
-    runsOnImport,
+    runsOnImport: importRunsCode(program),
+    ...linksOf(program, file),
     functions: found.map(({ name, id, exported }, index) => ({
       name,
       exported,
@@ -359,7 +613,7 @@ export const moduleFacts = (text, file) => {
     })),
     fingerprintOf: (index) => {
       bindings ??= moduleBindingsOf(program, file);
-      return bodyFingerprint(found[index].fn, found[index].name, bindings);
+      return bodyFingerprint(found[index].fn, found[index].name, bindings, file);
     }
   };
 };
@@ -379,7 +633,6 @@ const functionStart =
     '[$A-Z_a-z][$\\w]*'
   );
 const topLevelName = new RegExp(String.raw`^(?:export\s+(?:default\s+)?)?${functionStart}`, 'gm');
-const exportedName = new RegExp(String.raw`^export\s+(?:default\s+)?${functionStart}`, 'gm');
 
 export const declaredNames = (text) => {
   const names = new Set();
@@ -545,18 +798,48 @@ const recordOf = (file) => {
   return record;
 };
 
+const contentHash = (text) => createHash('sha1').update(text).digest('base64');
+
 /** The names of the functions a file on disk declares at the top level, as the cheap first pass finds them. */
 const namesInFile = (file) => {
   const record = recordOf(file);
   if (!record) return [];
   if (!record.names) {
-    record.names = [...declaredNames(readText(file) ?? '')];
+    const text = readText(file) ?? '';
+    record.names = [...declaredNames(text)];
+    record.hash = contentHash(text);
     cacheChanged = true;
   }
   return record.names;
 };
 
-const noFacts = { runsOnImport: false, functions: [], fingerprintOf: () => undefined };
+const noFacts = {
+  runsOnImport: false,
+  imports: [],
+  importedNames: {},
+  reexports: {},
+  functions: [],
+  fingerprintOf: () => undefined
+};
+
+/**
+ * The record for the text `bun lint` gives the rule. It is the file on disk, except with `--staged`, which lints the
+ * staged text: what the rule learns from that is kept for this process only, keyed by the text.
+ */
+const stagedRecords = new Map();
+const recordOfText = (file, text) => {
+  const disk = recordOf(file);
+  if (disk) {
+    if (disk.hash === undefined) {
+      disk.hash = contentHash(readText(file) ?? '');
+      cacheChanged = true;
+    }
+    if (disk.hash === contentHash(text)) return disk;
+  }
+  const key = `${file}\0${contentHash(text)}`;
+  if (!stagedRecords.has(key)) stagedRecords.set(key, {});
+  return stagedRecords.get(key);
+};
 
 /**
  * The top-level functions of a file and whether it runs code when imported. `text` is the text of the file being
@@ -565,18 +848,23 @@ const noFacts = { runsOnImport: false, functions: [], fingerprintOf: () => undef
  * parsed again only when another name is asked for later.
  */
 const factsOfFile = (file, text, name) => {
-  const record = recordOf(file) ?? {};
+  const record = (text === undefined ? recordOf(file) : recordOfText(file, text)) ?? {};
   const missing = !record.functions || record.functions.some((fn) => fn.name === name && fn.fingerprint === undefined);
   if (missing) {
     let facts = noFacts;
+    const source = text ?? readText(file) ?? '';
     try {
-      facts = moduleFacts(text ?? readText(file) ?? '', file);
+      facts = moduleFacts(source, file);
     } catch {
       // A file the parser cannot read has nothing to compare with; `bun lint` reports it itself.
     }
     const index = packageIndexes.get(packageRootOf(file));
     const wanted = (fn) => fn.name === name || (index?.get(fn.name)?.length ?? 0) > 1;
+    record.hash ??= contentHash(source);
     record.runsOnImport = facts.runsOnImport;
+    record.imports = facts.imports;
+    record.importedNames = facts.importedNames;
+    record.reexports = facts.reexports;
     record.functions = facts.functions.map((fn, position) =>
       wanted(fn) ? { ...fn, fingerprint: facts.fingerprintOf(position) } : fn
     );
@@ -608,7 +896,44 @@ const exportSource = (root, target) => {
   return ['.ts', '.tsx', '.js', '.mjs', '.jsx'].map((extension) => base + extension).find((file) => existsSync(file));
 };
 
-/** For each name a workspace package exports from its own modules, the module specifiers and files it comes from. */
+const moduleExtensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+/** The file of a module key, when it is a file and not a package specifier. */
+const fileOfModule = (key) => {
+  if (!key?.startsWith('/') && !/^[A-Za-z]:\//.test(key ?? '')) return undefined;
+  for (const base of [key, `${key}/index`])
+    for (const extension of moduleExtensions) if (existsSync(base + extension)) return path.resolve(base + extension);
+  return undefined;
+};
+
+const own = (object, key) => (object && Object.hasOwn(object, key) ? object[key] : undefined);
+const maxLinks = 8;
+
+/** Where the function a module exports as `name` is declared, following `export { x } from` and `export { x }`. */
+const declarationOfExport = (file, name, depth = 0) => {
+  if (depth > maxLinks) return undefined;
+  const facts = factsOfFile(file);
+  if (facts.functions.some((fn) => fn.name === name && fn.exported)) return { file, local: name };
+  const link = own(facts.reexports, name);
+  if (!link) return undefined;
+  if (!link.from) return declarationOfLocal(file, link.local, depth + 1);
+  const target = fileOfModule(link.from);
+  return target && declarationOfExport(target, link.local, depth + 1);
+};
+
+/** Where the function a module knows as `name` is declared: in the module, or behind the import of that name. */
+const declarationOfLocal = (file, name, depth) => {
+  if (depth > maxLinks) return undefined;
+  const facts = factsOfFile(file);
+  if (facts.functions.some((fn) => fn.name === name)) return { file, local: name };
+  const link = own(facts.importedNames, name);
+  const target = link && fileOfModule(link.from);
+  return target && declarationOfExport(target, link.name, depth + 1);
+};
+
+/**
+ * For each name a workspace package exports, the module specifier to import it from, and the file and name of the
+ * function behind it.
+ */
 const exportIndexes = new Map();
 const exportIndex = (root) => {
   if (!exportIndexes.has(root)) {
@@ -620,11 +945,16 @@ const exportIndex = (root) => {
       const file = exportSource(root, target);
       if (!file) continue;
       const specifier = subpath === '.' ? manifest.name : `${manifest.name}/${subpath.replace(/^\.\//, '')}`;
-      const text = readText(file) ?? '';
-      for (const match of text.matchAll(exportedName)) {
-        const name = match[1] ?? match[2];
+      const facts = factsOfFile(file);
+      const names = new Set([
+        ...facts.functions.filter((fn) => fn.exported).map((fn) => fn.name),
+        ...Object.keys(facts.reexports ?? {})
+      ]);
+      for (const name of names) {
+        const declaration = declarationOfExport(file, name);
+        if (!declaration) continue;
         if (!byName.has(name)) byName.set(name, []);
-        byName.get(name).push({ file, specifier });
+        byName.get(name).push({ ...declaration, specifier });
       }
     }
     exportIndexes.set(root, byName);
@@ -688,13 +1018,21 @@ export const forbiddingRule = (from, to) => {
 const scriptFile = /(^|\/)scripts\//;
 const helperFolder = /(^|\/)(_?utils|support|shared|lib)\//;
 
-/** Why `file` should not import `original`, if there is a reason. */
+/**
+ * Why `file` should not import `original`, if there is a reason: an architecture rule forbids it, product code would
+ * import a script, importing it runs code, or the original's module imports `file` already, so the import would close
+ * a cycle. Only direct imports are checked for the cycle: a longer one costs a parse of every module on the way. A
+ * workspace package's export is checked against the architecture rules only.
+ */
 const obstacleTo = (file, original) => {
-  if (original.specifier) return undefined;
   const rule = forbiddingRule(file, original.file);
   if (rule) return { kind: 'architecture', rule };
+  // A workspace package's declared export is made to be imported; what it runs when imported is its own business.
+  if (original.specifier) return undefined;
   if (scriptFile.test(display(original.file)) && !scriptFile.test(display(file))) return { kind: 'script' };
-  if (factsOfFile(original.file).runsOnImport) return { kind: 'entry' };
+  const facts = factsOfFile(original.file);
+  if (facts.runsOnImport) return { kind: 'entry' };
+  if ((facts.imports ?? []).includes(moduleKey(file))) return { kind: 'cycle' };
   return undefined;
 };
 
@@ -702,7 +1040,7 @@ const obstacleTo = (file, original) => {
  * The original to point at: one the file can import, from a dependency's exports, exported, in a helper folder, then
  * the shortest path.
  */
-const preferred = (file, candidates) =>
+export const preferred = (file, candidates) =>
   candidates
     .map((candidate) => ({ ...candidate, obstacle: obstacleTo(file, candidate) }))
     .toSorted(
@@ -726,8 +1064,7 @@ const commonFolder = (a, b) => {
 };
 
 /** What the message tells the author to do. */
-const adviceFor = (file, original) => {
-  if (original.specifier) return `Import it from ${original.specifier} instead of keeping a copy.`;
+export const adviceFor = (file, original) => {
   const home = commonFolder(file, original.file);
   switch (original.obstacle?.kind) {
     case 'architecture':
@@ -739,7 +1076,13 @@ const adviceFor = (file, original) => {
       return 'Code outside scripts does not import scripts: export this one and import it in that script instead.';
     case 'entry':
       return `That file runs code when it is imported. Move the function to a module under ${home} and import it in both.`;
+    case 'cycle':
+      return (
+        'That file imports this one, so importing it back would make a cycle. Move the function to a module under ' +
+        `${home} and import it in both.`
+      );
     default:
+      if (original.specifier) return `Import it from ${original.specifier} instead of keeping a copy.`;
       return original.exported
         ? 'Import it from there instead of keeping a copy.'
         : 'Export it there and import it, instead of keeping a copy.';
@@ -749,16 +1092,16 @@ const adviceFor = (file, original) => {
 /** The functions of the same name in the package's other files and in the exports of its workspace dependencies. */
 export const sameNamedFunctions = (file, fn) => {
   const root = packageRootOf(file);
-  const named = (other) =>
-    factsOfFile(other, undefined, fn.name)
-      .functions.filter((candidate) => candidate.name === fn.name)
+  const named = (other, name) =>
+    factsOfFile(other, undefined, name)
+      .functions.filter((candidate) => candidate.name === name)
       .map((candidate) => ({ ...candidate, file: other }));
-  const local = (packageIndex(root).get(fn.name) ?? []).filter((other) => other !== file).flatMap(named);
+  const local = (packageIndex(root).get(fn.name) ?? [])
+    .filter((other) => other !== file)
+    .flatMap((other) => named(other, fn.name));
   const exported = workspaceDependencies(root).flatMap((dependency) =>
-    (exportIndex(dependency).get(fn.name) ?? []).flatMap(({ file: other, specifier }) =>
-      named(other)
-        .filter((candidate) => candidate.exported)
-        .map((candidate) => ({ ...candidate, specifier }))
+    (exportIndex(dependency).get(fn.name) ?? []).flatMap(({ file: other, local: name, specifier }) =>
+      named(other, name).map((candidate) => ({ ...candidate, specifier }))
     )
   );
   return [...local, ...exported];
@@ -810,7 +1153,7 @@ export const noReimplementedHelperRule = {
             messageId: 'copy',
             data: {
               name: fn.name,
-              original: original.specifier ?? display(original.file),
+              original: display(original.file),
               line: original.line,
               advice: adviceFor(file, original)
             }

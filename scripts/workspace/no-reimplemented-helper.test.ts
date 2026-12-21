@@ -7,11 +7,13 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  adviceFor,
   declaredNames,
   forbiddingRule,
   importTarget,
   isCheckedPath,
-  portablePath
+  portablePath,
+  preferred
 } from '../lint/no-reimplemented-helper.js';
 
 const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -45,8 +47,8 @@ const project = (context: TestContext, files: Record<string, string>) => {
 
 type Finding = { file: string; line: number; message: string };
 
-const lint = (root: string): Finding[] => {
-  const result = spawnSync('bun', ['lint', '--no-script', '-f', 'json', '.'], { cwd: root, encoding: 'utf8' });
+const lint = (root: string, targets = ['.']): Finding[] => {
+  const result = spawnSync('bun', ['lint', '--no-script', '-f', 'json', ...targets], { cwd: root, encoding: 'utf8' });
   const report = JSON.parse(result.stdout) as {
     filePath: string;
     messages: { ruleId: string; line: number; message: string }[];
@@ -62,6 +64,7 @@ const lint = (root: string): Finding[] => {
 
 const isRecord = "(value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null";
 const pkg = (name: string, extra: object = {}) => JSON.stringify({ name, ...extra });
+const git = (root: string, ...args: string[]) => assert.equal(spawnSync('git', args, { cwd: root }).status, 0);
 
 test('reports a copy in both files, also when parameters, types and the function form differ', (context) => {
   const root = project(context, {
@@ -232,6 +235,167 @@ test('reads Windows paths the same way as Linux paths', () => {
   assert.equal(importTarget('C:\\repo\\src\\nested\\b.ts', '../one/index.ts'), 'C:/repo/src/one');
   assert.equal(importTarget('/repo/src/nested/b.ts', '../one/index.ts'), '/repo/src/one');
   assert.equal(importTarget('C:\\repo\\src\\a.ts', '@t/text'), '@t/text');
+});
+
+test('code that runs differently is not a copy, even when only a mark differs', (context) => {
+  const root = project(context, {
+    'package.json': pkg('app'),
+    // `a?.b.c` throws when `a.b` is undefined, `a.b?.c` returns undefined.
+    'src/a.ts': 'export const output = (value: { b?: { c: number } }) => value?.b!.c;\n',
+    'src/b.ts': 'export const output = (value: { b?: { c: number } }) => value.b?.c;\n',
+    // String.raw returns the raw text, and `\\d` and `d` are the same once cooked.
+    'src/c.ts': 'export const digits = () => String.raw`\\d+`;\n',
+    'src/d.ts': 'export const digits = () => String.raw`d+`;\n',
+    // Enum values are code.
+    'src/e.ts': 'export const level = () => {\n  enum Level { Low = 1 }\n  return Level.Low;\n};\n',
+    'src/f.ts': 'export const level = () => {\n  enum Level { Low = 2 }\n  return Level.Low;\n};\n',
+    // A declared field is not created; a field without `declare` is.
+    'src/g.ts': 'export const shape = () => Object.keys(new (class { declare size: number })());\n',
+    'src/h.ts': 'export const shape = () => Object.keys(new (class { size: number })());\n'
+  });
+  assert.deepEqual(lint(root), []);
+});
+
+test('a module array or object counts as state unless nothing can change it', (context) => {
+  const check = 'export const check = (name: string) => {\n  results.push(name);\n};\n';
+  const level = 'export const level = (index: 0 | 1) => LEVELS[index];\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    'src/a.ts': `const results: string[] = [];\n${check}`,
+    'src/b.ts': `const results: string[] = [];\n${check}`,
+    'src/c.ts': `const LEVELS = ['low', 'high'] as const;\n${level}`,
+    'src/d.ts': `const LEVELS = ['low', 'high'] as const;\n${level}`,
+    'src/e.ts': `const LEVELS = Object.freeze(['low', 'high']);\n${level.replace('level', 'frozen')}`,
+    'src/f.ts': `const LEVELS = Object.freeze(['low', 'high']);\n${level.replace('level', 'frozen')}`
+  });
+  assert.deepEqual(
+    lint(root).map(({ file }) => file),
+    ['src/c.ts', 'src/d.ts', 'src/e.ts', 'src/f.ts']
+  );
+});
+
+test('a relative import, require or import.meta belongs to its own file', (context) => {
+  const root = project(context, {
+    'package.json': pkg('app'),
+    'src/a/load.ts': "export const load = () => import('./index');\n",
+    'src/b/load.ts': "export const load = () => import('./index');\n",
+    'src/a/here.ts': 'export const here = () => import.meta.dir;\n',
+    'src/b/here.ts': 'export const here = () => import.meta.dir;\n',
+    'src/a/config.ts': "export const config = () => require('./config.json');\n",
+    'src/b/config.ts': "export const config = () => require('./config.json');\n",
+    'src/a/folder.ts': 'export const folder = () => __dirname;\n',
+    'src/b/folder.ts': 'export const folder = () => __dirname;\n',
+    // The same module from two folders is the same import.
+    'src/a/shared.ts': "export const shared = () => import('../shared/index.ts');\n",
+    'src/b/shared.ts': "export const shared = () => import('../shared');\n"
+  });
+  assert.deepEqual(
+    lint(root).map(({ file }) => file),
+    ['src/a/shared.ts', 'src/b/shared.ts']
+  );
+});
+
+test('a dependency export that the architecture rules forbid is not offered as an import', () => {
+  const at = (file: string) => path.join(workspaceRoot, file);
+  const original = preferred(at('packages/naming/src/a.ts'), [
+    { file: at('apps/cli/src/utils/b.ts'), line: 3, exported: true, specifier: 'stacktape/utils' }
+  ]);
+  assert.match(
+    adviceFor(at('packages/naming/src/a.ts'), original),
+    /^This file may not import from there \(packages-do-not-import-apps\)\. Keep one copy in a module both files may import, under \., and import it in both\.$/
+  );
+});
+
+test('does not advise an import that would close a cycle', (context) => {
+  const pad = "export const pad = (text: string) => text.padStart(8, ' ');\n";
+  const root = project(context, {
+    'package.json': pkg('app'),
+    'src/lines.ts': pad,
+    'src/scan.ts': `import { pad as padLine } from './lines';\n${pad}export const both = (text: string) => padLine(pad(text));\n`
+  });
+  const messages = Object.fromEntries(lint(root).map(({ file, message }) => [file, message]));
+  assert.match(
+    messages['src/lines.ts']!,
+    /scan\.ts:2\. That file imports this one, so importing it back would make a cycle\. Move the function to a module under .*src and import it in both\./
+  );
+  assert.match(messages['src/scan.ts']!, /lines\.ts:1\. Import it from there instead of keeping a copy\./);
+});
+
+test('a module whose top level calls something runs code when imported', (context) => {
+  const pascal = 'export const pascal = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);\n';
+  const reads = (file: string) =>
+    project(context, {
+      'package.json': pkg('app'),
+      'src/a.ts': pascal,
+      [file]: pascal
+    });
+  const replay = reads('src/replay.ts');
+  writeFileSync(
+    path.join(replay, 'src', 'replay.ts'),
+    `import { readFileSync } from 'node:fs';\nconst catalog = JSON.parse(readFileSync('catalog.json', 'utf8'));\n${pascal}export const size = () => catalog.length;\n`
+  );
+  assert.match(
+    lint(replay).find(({ file }) => file === 'src/a.ts')!.message,
+    /replay\.ts:3\. That file runs code when it is imported\./
+  );
+  // Building a value is not work: `join`, `Math.max`, `new Set()` and code under an entry-point check.
+  const paths = reads('src/paths.ts');
+  writeFileSync(
+    path.join(paths, 'src', 'paths.ts'),
+    [
+      "import { join } from 'node:path';",
+      "const root = join(import.meta.dir, '..');",
+      'const widest = Math.max(1, 2);',
+      'const seen = new Set<string>();',
+      pascal,
+      'if (import.meta.main) console.log(root, widest, seen);'
+    ].join('\n')
+  );
+  assert.match(
+    lint(paths).find(({ file }) => file === 'src/a.ts')!.message,
+    /paths\.ts:5\. Import it from there instead of keeping a copy\./
+  );
+});
+
+test('the staged text of a file is not remembered as the file on disk', (context) => {
+  const copy = `export const isRecord = ${isRecord};\n`;
+  const other = 'export const isRecord = (value: unknown) => value !== undefined;\n';
+  const root = project(context, { 'package.json': pkg('app'), 'src/a.ts': copy, 'src/b.ts': copy });
+  git(root, 'add', '.');
+  // The staged b.ts is a copy; the one on disk is not.
+  writeFileSync(path.join(root, 'src', 'b.ts'), other);
+  assert.deepEqual(
+    lint(root, ['--staged']).map(({ file }) => file),
+    ['src/b.ts']
+  );
+  assert.deepEqual(lint(root), []);
+  // The other order: the file on disk first, then its staged text.
+  assert.deepEqual(
+    lint(root, ['--staged']).map(({ file }) => file),
+    ['src/b.ts']
+  );
+});
+
+test('follows a re-export to the function behind it', (context) => {
+  const isThing = "export const isThing = (value: unknown) => typeof value === 'object' && value !== null;\n";
+  const root = project(context, {
+    'app/package.json': pkg('app', { dependencies: { '@t/lib': 'workspace:*' } }),
+    'app/src/a.ts': isThing,
+    'app/src/b.ts': isThing.replaceAll('isThing', 'isOther'),
+    'lib/package.json': pkg('@t/lib', { exports: { './tooling': './src/tooling.ts', './more': './src/more.ts' } }),
+    'lib/src/config.ts': `${isThing}${isThing.replaceAll('isThing', 'isOther')}`,
+    'lib/src/tooling.ts': "export { isThing } from './config.ts';\n",
+    'lib/src/more.ts': "import { isOther } from './config';\nexport { isOther };\n"
+  });
+  mkdirSync(path.join(root, 'app', 'node_modules', '@t'), { recursive: true });
+  symlinkSync(path.join(root, 'lib'), path.join(root, 'app', 'node_modules', '@t', 'lib'));
+  const findings = lint(root).filter(({ file }) => file.startsWith('app/'));
+  assert.deepEqual(
+    findings.map(({ file }) => file),
+    ['app/src/a.ts', 'app/src/b.ts']
+  );
+  assert.match(findings[0]!.message, /Import it from @t\/lib\/tooling instead of keeping a copy\./);
+  assert.match(findings[1]!.message, /Import it from @t\/lib\/more instead of keeping a copy\./);
 });
 
 test('finds the functions a module declares at the top level, also with a type annotation', () => {
