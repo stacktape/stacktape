@@ -30,7 +30,7 @@ import { agentLog } from './agent-logger';
 import { createCleanupHook } from './cleanup-utils';
 import { DevBoxConnection, openDevBoxRelaySession } from './dev-box';
 import { getLocalEmulateableResources, getRelayedLocalResource } from './local-resources';
-import { getResourceParamReferences } from './resource-references';
+import { getResourceParamReferences, type ResourceWithEnvironment } from './resource-references';
 import { reportDevStartup } from './startup-progress';
 import { holdRelayPresence, listRelaySessions, pingRelay, setStageLostHandler } from './tunnel-manager';
 import { formatTimeWithZone } from '@utils/formatting';
@@ -92,7 +92,7 @@ export const getDevNetworkDemand = ({ noTunnel }: { noTunnel: boolean }) => {
         (resource.configParentResourceType === 'function' || resource.configParentResourceType === 'durable-workflow')
       )
   );
-  const usedLocalResources = (resource: { connectTo?: string[] }, environmentOwner: unknown) =>
+  const usedLocalResources = (resource: { connectTo?: string[] }, environmentOwner: ResourceWithEnvironment) =>
     [...new Set([...(resource.connectTo || []), ...getResourceParamReferences(environmentOwner)])].filter((name) =>
       localNames.has(name)
     );

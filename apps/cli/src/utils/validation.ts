@@ -1,6 +1,6 @@
 import { CliError } from './errors';
 
-export const validateEnvVariableValue = (propertyName: string, value: any) => {
+export const validateEnvVariableValue = (propertyName: string, value: unknown) => {
   const type = typeof value;
   if (!['number', 'string', 'boolean'].includes(type)) {
     throw new CliError({

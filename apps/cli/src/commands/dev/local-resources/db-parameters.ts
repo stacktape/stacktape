@@ -1,3 +1,5 @@
+import type { MysqlLoggingOptions, PostgresLoggingOptions } from '@stacktape/config/relational-databases';
+import type { ResourceOverrides } from '@stacktape/config/shared';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { DescribeEngineDefaultParametersCommand, RDSClient } from '@aws-sdk/client-rds';
@@ -60,47 +62,38 @@ const getParameterGroupFamily = (engineType: string, version: string): string | 
 
 const getStacktapeLoggingParameters = (resource: {
   engine: { type: string };
-  logging?: { engineSpecificOptions?: Record<string, any> };
+  logging?: { engineSpecificOptions?: PostgresLoggingOptions | MysqlLoggingOptions };
 }): DbParameterSet => {
   const normalizedEngine = normalizeEngineType(resource.engine.type);
   const params: DbParameterSet = {};
 
-  if (normalizedEngine === 'aurora-postgresql' || normalizedEngine === 'postgres') {
-    const opts = resource.logging?.engineSpecificOptions as
-      | {
-          log_connections?: boolean;
-          log_disconnections?: boolean;
-          log_lock_waits?: boolean;
-          log_min_duration_statement?: number;
-          log_statement?: string;
-        }
-      | undefined;
+  // The engine decides which of the two option sets the config holds.
+  const opts = resource.logging?.engineSpecificOptions ?? {};
 
-    params.log_connections = opts?.log_connections ? 'on' : 'off';
-    params.log_disconnections = opts?.log_disconnections ? 'on' : 'off';
-    params.log_lock_waits = opts?.log_lock_waits ? 'on' : 'off';
+  if (normalizedEngine === 'aurora-postgresql' || normalizedEngine === 'postgres') {
+    params.log_connections = 'log_connections' in opts && opts.log_connections ? 'on' : 'off';
+    params.log_disconnections = 'log_disconnections' in opts && opts.log_disconnections ? 'on' : 'off';
+    params.log_lock_waits = 'log_lock_waits' in opts && opts.log_lock_waits ? 'on' : 'off';
     params.log_min_duration_statement =
-      opts?.log_min_duration_statement !== undefined ? String(opts.log_min_duration_statement) : '10000';
-    params.log_statement = opts?.log_statement || 'ddl';
+      'log_min_duration_statement' in opts && opts.log_min_duration_statement !== undefined
+        ? String(opts.log_min_duration_statement)
+        : '10000';
+    params.log_statement = ('log_statement' in opts && opts.log_statement) || 'ddl';
   }
 
   if (normalizedEngine === 'aurora-mysql' || normalizedEngine === 'mysql' || normalizedEngine === 'mariadb') {
-    const opts = resource.logging?.engineSpecificOptions as
-      | {
-          long_query_time?: number;
-        }
-      | undefined;
+    const longQueryTime = 'long_query_time' in opts ? opts.long_query_time : undefined;
 
     params.log_output = 'FILE';
     params.general_log = '0';
-    params.slow_query_log = opts?.long_query_time === -1 ? '0' : '1';
-    params.long_query_time = opts?.long_query_time !== undefined ? String(opts.long_query_time) : '10';
+    params.slow_query_log = longQueryTime === -1 ? '0' : '1';
+    params.long_query_time = longQueryTime !== undefined ? String(longQueryTime) : '10';
   }
 
   return params;
 };
 
-const getUserOverrideParameters = (resource: { overrides?: Record<string, Record<string, any>> }): DbParameterSet => {
+const getUserOverrideParameters = (resource: { overrides?: ResourceOverrides }): DbParameterSet => {
   const params: DbParameterSet = {};
 
   if (!resource.overrides) return params;
@@ -108,8 +101,8 @@ const getUserOverrideParameters = (resource: { overrides?: Record<string, Record
   // Look for parameter group overrides in the overrides object
   // The key format is typically: <ResourceName>AwsRdsDbParameterGroup
   for (const [key, overrides] of Object.entries(resource.overrides)) {
-    if (key.includes('ParameterGroup') && (overrides as Record<string, any>).Parameters) {
-      Object.assign(params, (overrides as Record<string, any>).Parameters);
+    if (key.includes('ParameterGroup') && overrides.Parameters) {
+      Object.assign(params, overrides.Parameters);
     }
   }
 
@@ -256,7 +249,7 @@ export const getLocalDbParameters = async ({
   Object.assign(mergedParams, stpParams);
 
   // 3. Apply user overrides
-  const userOverrides = getUserOverrideParameters(db as any);
+  const userOverrides = getUserOverrideParameters(db);
   Object.assign(mergedParams, userOverrides);
 
   // 4. Filter to only applicable params for Docker

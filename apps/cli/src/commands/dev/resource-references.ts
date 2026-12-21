@@ -1,11 +1,18 @@
 import { getDirectiveParams, getIsDirective, startsLikeGetParamDirective } from '@utils/directives';
 
+/** The parts of a resource that can hold environment variables. */
+export type ResourceWithEnvironment = {
+  environment?: unknown;
+  containers?: { environment?: unknown }[];
+  injectEnvironment?: unknown;
+};
+
 /** Extract resource names referenced via $ResourceParam directives in environment variables */
-export const getResourceParamReferences = (configResource: any): string[] => {
+export const getResourceParamReferences = (configResource: ResourceWithEnvironment | undefined): string[] => {
   if (!configResource) return [];
   const references: string[] = [];
 
-  const scanValue = (value: any) => {
+  const scanValue = (value: unknown) => {
     if (typeof value === 'string' && getIsDirective(value) && startsLikeGetParamDirective(value)) {
       try {
         const params = getDirectiveParams('ResourceParam', value);
@@ -18,12 +25,12 @@ export const getResourceParamReferences = (configResource: any): string[] => {
     }
   };
 
-  const scanEnvVars = (environment: any) => {
+  const scanEnvVars = (environment: unknown) => {
     if (!environment) return;
     // Handle array format: [{ name: 'VAR', value: '$ResourceParam(...)' }]
     if (Array.isArray(environment)) {
       for (const envVar of environment) {
-        scanValue(envVar.value);
+        scanValue(typeof envVar === 'object' && envVar !== null && 'value' in envVar ? envVar.value : undefined);
       }
     }
     // Handle object format: { VAR: '$ResourceParam(...)' }

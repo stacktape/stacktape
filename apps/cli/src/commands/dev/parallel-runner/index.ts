@@ -112,7 +112,7 @@ type WorkloadInfo = {
   resourceType: string;
   sourceFiles: string[];
   rebuild: () => Promise<void>;
-  envVars?: Record<string, string>;
+  envVars?: Record<string, unknown>;
   /** A frontend whose dev server loads changed code itself; rebuild all leaves it running while it runs. */
   reloadsCodeItself?: boolean;
 };
@@ -182,11 +182,14 @@ export const runParallelWorkloads = async (
   // All resources run - no filtering needed in new dev mode
   const filteredResources = resources;
 
-  const usesWebSocketGateway = filteredResources.some((resource) =>
-    getConfigResource(resource.name, resource.type)?.events?.some(
-      (event: { type?: string }) => event.type === 'websocket-api-gateway'
-    )
-  );
+  const usesWebSocketGateway = filteredResources.some((resource) => {
+    const configResource = getConfigResource(resource.name, resource.type);
+    return (
+      configResource &&
+      'events' in configResource &&
+      configResource.events?.some((event: { type?: string }) => event.type === 'websocket-api-gateway')
+    );
+  });
   if (usesWebSocketGateway) {
     tuiManager.info(
       'WebSocket gateways stay deployed during dev. Stacktape hot-swaps their Lambda handlers; connect to the displayed wss:// URL.'
@@ -198,9 +201,7 @@ export const runParallelWorkloads = async (
   for (const resource of filteredResources) {
     const configResource = getConfigResource(resource.name, resource.type);
     // From connectTo
-    if (configResource?.connectTo) {
-      configResource.connectTo.forEach((c: string) => allReferencedResources.add(c));
-    }
+    getConnectTo(configResource)?.forEach((c) => allReferencedResources.add(c));
     // From $ResourceParam directives in environment variables
     const envVarRefs = getResourceParamReferences(configResource);
     envVarRefs.forEach((ref) => allReferencedResources.add(ref));
@@ -310,14 +311,12 @@ export const runParallelWorkloads = async (
   const bastionStpName = getDeployedBastionStpName();
   if (bastionStpName && deployedResourceNames.length > 0) {
     for (const resource of filteredResources) {
-      const configResource = getConfigResource(resource.name, resource.type);
-      if (configResource?.connectTo) {
-        const resourceDeployedConnectTo = configResource.connectTo.filter((c: string) =>
-          deployedResourceNames.includes(c)
-        );
+      const connectTo = getConnectTo(getConfigResource(resource.name, resource.type));
+      if (connectTo) {
+        const resourceDeployedConnectTo = connectTo.filter((c: string) => deployedResourceNames.includes(c));
         if (resourceDeployedConnectTo.length > 0) {
           const tunnels = await getBastionTunnelsForResource({
-            resource: { ...configResource, connectTo: resourceDeployedConnectTo },
+            connectTo: resourceDeployedConnectTo,
             bastionStpName
           });
           state.tunnels.push(...tunnels);
@@ -339,7 +338,7 @@ export const runParallelWorkloads = async (
   // A frontend gets the local variables of the resources in its own `connectTo`, as its deployed server would, and
   // its dev server does not inherit the others, which dev mode sets on its own process.
   const getFrontendEnv = (resource: { name: string; type: string }) => {
-    const connectTo: string[] = getConfigResource(resource.name, resource.type)?.connectTo ?? [];
+    const connectTo: string[] = getConnectTo(getConfigResource(resource.name, resource.type)) ?? [];
     const connectedEnvVars: Record<string, string> = Object.assign(
       {},
       ...connectTo.map((name) => localEnvVarsByResource.get(name) ?? {}),
@@ -515,7 +514,7 @@ const openRelayTunnels = async ({
   }
 };
 
-const getConfigResource = (name: string, type: string): any => {
+const getConfigResource = (name: string, type: string) => {
   if (type === 'function') {
     return configManager.functions.find((f) => f.name === name);
   }
@@ -545,6 +544,10 @@ const getConfigResource = (name: string, type: string): any => {
   }
   return configManager.allContainerWorkloads.find((r) => r.nameChain[0] === name);
 };
+
+/** The resources a dev resource names in its `connectTo`; a hosting bucket has none. */
+const getConnectTo = (configResource: ReturnType<typeof getConfigResource>) =>
+  configResource && 'connectTo' in configResource ? configResource.connectTo : undefined;
 
 type LocalWorkloadInfoResult = {
   envVars: Record<string, string>;
@@ -662,7 +665,7 @@ const allocateContainerPortBindings = async (
     });
     const containerDefinition = configManager.allContainerWorkloadContainers.find((job) => job.jobName === jobName);
     const containerPorts = (containerDefinition?.events || [])
-      .map((event: any) => event.properties.containerPort)
+      .map((event) => event.properties.containerPort)
       .filter((port: number | undefined) => typeof port === 'number' && port > 0) as number[];
 
     const primaryPort = containerPorts[0];
@@ -754,7 +757,7 @@ const startContainerWorkload = async (
     ]
   };
 
-  const ports = (containerDefinition.events || []).map((event: any) => event.properties.containerPort);
+  const ports = (containerDefinition.events || []).map((event) => event.properties.containerPort);
   const primaryPort = ports[0];
   const hostPortOffset = portBinding?.hostPortOffset || 0;
   const hostPorts = ports.map((port: number) => port + hostPortOffset);
@@ -775,8 +778,14 @@ const startContainerWorkload = async (
   const firstEventType = containerDefinition.events?.[0]?.type;
   const servesHttp =
     firstEventType !== undefined && ['application-load-balancer', 'http-api-gateway'].includes(firstEventType);
-  const packagingProperties = (containerDefinition.packaging as any)?.properties ?? {};
-  const startCommand = [packagingProperties.startCommand, packagingProperties.command].flat().filter(Boolean).join(' ');
+  const packagingProperties = containerDefinition.packaging?.properties ?? {};
+  const startCommand = [
+    'startCommand' in packagingProperties ? packagingProperties.startCommand : undefined,
+    'command' in packagingProperties ? packagingProperties.command : undefined
+  ]
+    .flat()
+    .filter(Boolean)
+    .join(' ');
   const startupChangesData = startCommandMayChangeData(startCommand);
   const portSwitches: Awaited<ReturnType<typeof startPortSwitch>>[] = [];
 
@@ -872,7 +881,7 @@ const startContainerWorkload = async (
     stopping: boolean;
     stderr: () => string;
     /** What the run received, to mask its secret values where its output is quoted. */
-    environment: Record<string, string>;
+    environment: Record<string, unknown>;
     /** The copy of the build's bundle the run mounts (see `snapshotRunBundle`). */
     bundle?: string;
   };
@@ -946,11 +955,11 @@ const startContainerWorkload = async (
    */
   const launchContainer = async (
     image: PrepareImageResult,
-    containerEnvironment: Record<string, any>,
+    containerEnvironment: Record<string, unknown>,
     name: string,
     bundle?: string
   ): Promise<ContainerRun> => {
-    const command = (containerDefinition.packaging as any)?.properties?.command;
+    const command = 'command' in packagingProperties ? packagingProperties.command : undefined;
     const mountedBundle =
       bundle ??
       (image.distFolderPath
@@ -1086,7 +1095,7 @@ const startContainerWorkload = async (
   // A container that fails to build, exits or never serves reports the workload's error, and the session keeps running
   // so that a rebuild can fix it.
   let imageResult: PrepareImageResult | undefined;
-  let environment: Record<string, any> | undefined;
+  let environment: Record<string, unknown> | undefined;
   try {
     [imageResult, environment] = await Promise.all([
       buildImage().then((image) => {
@@ -1148,7 +1157,7 @@ const startContainerWorkload = async (
   const restartPrevious = async (
     previous: ContainerRun,
     previousImageId: string | undefined,
-    containerEnvironment: Record<string, any>,
+    containerEnvironment: Record<string, unknown>,
     failure: string
   ): Promise<never> => {
     if (!previousImageId || applicationManager.isInterrupted) throw new ExpectedError('DOCKER', failure);
@@ -1191,7 +1200,7 @@ const startContainerWorkload = async (
    * does not serve in time, the previous one keeps serving. When it exits while the previous one stops, the previous
    * build starts again. The two runs alternate between two container names.
    */
-  const replaceBesideCurrent = async (image: PrepareImageResult, containerEnvironment: Record<string, any>) => {
+  const replaceBesideCurrent = async (image: PrepareImageResult, containerEnvironment: Record<string, unknown>) => {
     await openPortSwitches();
     const previous = route.current && !route.current.exited ? route.current : undefined;
     const previousImageId = previous && (await inspectDockerContainer(previous.name)).Image;
@@ -1236,7 +1245,7 @@ const startContainerWorkload = async (
    * On the host network, two runs cannot listen on one port: the previous container stops first. When the new one exits
    * before it serves, or right after, the previous image starts again.
    */
-  const replaceInPlace = async (image: PrepareImageResult, containerEnvironment: Record<string, any>) => {
+  const replaceInPlace = async (image: PrepareImageResult, containerEnvironment: Record<string, unknown>) => {
     const previous = route.current && !route.current.exited ? route.current : undefined;
     const previousImageId = previous && (await inspectDockerContainer(previous.name)).Image;
     if (previous) await stopRun(previous);
@@ -1479,7 +1488,7 @@ const getFunctionIntegrationInfo = (resourceName: string): { url?: string; statu
   }
 
   // Find HTTP API Gateway integration first (most common, has URL)
-  const httpApiEvent = functionConfig.events.find((e: any) => e.type === 'http-api-gateway') as
+  const httpApiEvent = functionConfig.events.find((e) => e.type === 'http-api-gateway') as
     | HttpApiIntegration
     | undefined;
   if (httpApiEvent) {
@@ -1756,9 +1765,7 @@ const startFunctionWorkload = async (resourceName: string, stackContext: StackCo
     resourceType: 'function',
     // A build that failed before it knew its files (a JavaScript bundle) leaves the entry file to watch.
     sourceFiles:
-      packagingOutput?.sourceFiles?.map((f: any) => f.path) ??
-      attemptedSourceFiles ??
-      getFunctionEntryFiles(resourceName),
+      packagingOutput?.sourceFiles?.map((f) => f.path) ?? attemptedSourceFiles ?? getFunctionEntryFiles(resourceName),
     rebuild: async () => {
       const inRebuildPhase = devTuiManager.inRebuildPhase;
 
@@ -1814,7 +1821,7 @@ const startFunctionWorkload = async (resourceName: string, stackContext: StackCo
         const { sourceFiles } = result.packagingOutput;
         // A function build that succeeded always reports the files it read.
         if (!sourceFiles) throw new Error(`The build of ${resourceName} reported no source files.`);
-        workload.sourceFiles = sourceFiles.map((f: any) => f.path);
+        workload.sourceFiles = sourceFiles.map((f) => f.path);
       }
     }
   });
@@ -1949,7 +1956,7 @@ const runBeforeDevHooks = async () => {
     const startTime = Date.now();
     try {
       const executableFn = getExecutableScriptFunction({
-        scriptDefinition: { ...scriptDefinition, scriptName: hookName } as any,
+        scriptDefinition: { ...scriptDefinition, scriptName: hookName },
         hookTrigger: 'beforeDev'
       });
       await executableFn({ hookType: 'before' });
@@ -1986,7 +1993,7 @@ export const rebuildAllWorkloads = (): Promise<RebuildResult> =>
 /**
  * Get environment variables for a specific workload
  */
-export const getWorkloadEnvVars = (name: string): Record<string, string> | null => {
+export const getWorkloadEnvVars = (name: string): Record<string, unknown> | null => {
   const workload = state.workloads.get(name);
   return workload?.envVars || getFrontendEnvironment(name) || null;
 };

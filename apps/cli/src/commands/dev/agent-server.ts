@@ -86,7 +86,7 @@ import type { FunctionNotInSession, ImageNotInSession } from './functions-not-in
 /** What the dev command tells the agent about workload environments; injected to avoid an import cycle. */
 export type AgentWorkloadEnvironment = {
   /** The environment a locally running workload received, or null when it is not tracked. */
-  getEnvVars: (name: string) => Record<string, string> | null;
+  getEnvVars: (name: string) => Record<string, unknown> | null;
   /** Names of the workload's variables whose configured value reads a secret (`$Secret`, `$SsmParam`). */
   getSecretEnvNames: (name: string) => ReadonlySet<string>;
 };
@@ -2544,8 +2544,8 @@ const getFunctionSecretEnvNames = (name: string): Set<string> => {
   return getSecretSourcedEnvNames(configManager.functions.find((fn) => fn.name === name));
 };
 
-const createMaskerOf = (environments: { name: string; environment: Record<string, string> | null }[]) => {
-  const merged: Record<string, string> = {};
+const createMaskerOf = (environments: { name: string; environment: Record<string, unknown> | null }[]) => {
+  const merged: Record<string, unknown> = {};
   const secretNames = new Set<string>();
   for (const { name, environment } of environments) {
     const secret = new Set([...workloadEnvironment.getSecretEnvNames(name), ...getFunctionSecretEnvNames(name)]);
@@ -2563,7 +2563,7 @@ const createMaskerOf = (environments: { name: string; environment: Record<string
 const createSessionMasker = () => createMaskerOf(getKnownEnvironments());
 
 const createSessionLogMasker = (): ((text: string) => string) => {
-  let environments: Array<Record<string, string> | null> = [];
+  let environments: Array<Record<string, unknown> | null> = [];
   let mask = createEnvironmentMasker({});
   return (text) => {
     const known = getKnownEnvironments();
