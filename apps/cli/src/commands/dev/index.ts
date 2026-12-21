@@ -1097,7 +1097,7 @@ export const commandDev = async () => {
     requested: normalizeListArg(args.public),
     running: devCompatibleResources,
     configuredTypes: Object.fromEntries(
-      Object.entries(configManager.config.resources ?? {}).map(([name, resource]) => [name, resource.type])
+      Object.entries(configManager.loadedConfig.resources ?? {}).map(([name, resource]) => [name, resource.type])
     )
   });
   const publicUrlPassword = resolvePublicUrlPassword({
@@ -1390,7 +1390,7 @@ export const commandDev = async () => {
   // none: an update adds the outputs that local workloads read.
   const missingLocalOutputs = stackManager.existingStackDetails
     ? findMissingLocalCfResourceOutputs({
-        references: findLocalCfResourceReferences(configManager.config),
+        references: findLocalCfResourceReferences(configManager.loadedConfig),
         isDeployed: (resourceName) => Boolean(stackManager.getExistingResourceDetails(resourceName)),
         outputs: stackManager.lastDeploymentStackOutput
       })
@@ -1511,7 +1511,7 @@ export const commandDev = async () => {
     // Refresh stack details after deployment
     await stackManager.refetchStackDetails(stackContext.stackName);
     await deployedStackOverviewManager.refreshStackInfoMap({
-      stackDetails: stackManager.existingStackDetails,
+      stackDetails: stackManager.deployedStackDetails,
       stackResources: stackManager.existingStackResources
     });
   }

@@ -125,7 +125,7 @@ export const deployWithEc2Runner = async () => {
 
   await Promise.all([stackManager.refetchStackDetails(stackContext.stackName), budgetManager.loadBudgets()]);
   await deployedStackOverviewManager.refreshStackInfoMap({
-    stackDetails: stackManager.existingStackDetails,
+    stackDetails: stackManager.deployedStackDetails,
     stackResources: stackManager.existingStackResources,
     budgetInfo: budgetManager.getBudgetInfoForSpecifiedStack({ stackName: stackContext.stackName })
   });

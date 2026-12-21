@@ -234,7 +234,7 @@ export const assertStageAwakeFor = async ({ needs }: { needs: (string | undefine
   // The command resolves the bastion's instance and the services' tasks from the stack it loaded before the wake.
   await stackManager.refetchStackDetails(stackName);
   await deployedStackOverviewManager.refreshStackInfoMap({
-    stackDetails: stackManager.existingStackDetails,
+    stackDetails: stackManager.deployedStackDetails,
     stackResources: stackManager.existingStackResources
   });
   const took = tookSeconds < 60 ? `${tookSeconds} s` : `${Math.floor(tookSeconds / 60)} min ${tookSeconds % 60} s`;

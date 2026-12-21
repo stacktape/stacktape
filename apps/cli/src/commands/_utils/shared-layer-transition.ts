@@ -19,7 +19,11 @@ import {
   describeFastDeploymentLayerVersion,
   replaceSharedLayerArns
 } from '@domain-services/deployment-artifact-manager/shared-layers';
-import type { getLambdaFunctionHotswapInformation, SharedLayerHotswapInformation } from './fn-deployment';
+import {
+  type getLambdaFunctionHotswapInformation,
+  packagedLambdaCode,
+  type SharedLayerHotswapInformation
+} from './fn-deployment';
 
 type FunctionUpdate = ReturnType<typeof getLambdaFunctionHotswapInformation>;
 
@@ -110,7 +114,7 @@ export const prepareSharedLayerTransitions = async (
         : Buffer.from(
             await awsSdkManager.s3.getObjectBytes({
               bucketName: deploymentArtifactManager.deploymentBucketName,
-              s3Key: fn.artifactInfo.s3Key
+              s3Key: packagedLambdaCode(fn.artifactInfo).s3Key
             })
           )
     );

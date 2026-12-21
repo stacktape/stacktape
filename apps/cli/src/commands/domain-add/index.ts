@@ -172,10 +172,12 @@ export const commandDomainAdd = async () => {
       certs.findIndex((comparedCert) => comparedCert?.CertificateArn === cert.CertificateArn) === index
   );
   if (certsNeedingValidationRecord.length) {
+    if (!zoneInfo) throw new Error(`The hosted zone of ${apexDomain} is missing.`);
+    const hostedZoneId = requireAwsField(zoneInfo.HostedZone?.Id, 'HostedZone.Id');
     await Promise.all(
       certsNeedingValidationRecord.map((cert) =>
         awsSdkManager.domains.upsertCertificateValidationRecord(
-          requireAwsField(zoneInfo.HostedZone?.Id, 'HostedZone.Id'),
+          hostedZoneId,
           requireAwsField(
             cert.DomainValidationOptions?.find((domainValOpt) => domainValOpt.ResourceRecord)?.ResourceRecord,
             'ResourceRecord'

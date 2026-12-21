@@ -140,7 +140,7 @@ type FullDeployOperation = {
     rollsBackOnFailure: boolean;
     getTemplateBeforeReplacing: () => { template: object; removedResources: string[] } | undefined;
     getTemplateBeforeBoundary: () => { template: object; roles: string[] } | undefined;
-    stackActionType: string;
+    stackActionType: string | undefined;
   };
   tui: Pick<DeployOperation['tui'], 'info' | 'warn'>;
 };
@@ -331,14 +331,14 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const inSharedNetwork = stageNetwork.decision.kind === 'shared';
   // Priced locally while the workloads build: the new config against the deployed one, with the same prices.
   const stackPrice = startStackPriceEstimate({
-    config: config.config,
+    config: config.loadedConfig,
     region: stackContext.region,
     sharedNetwork: inSharedNetwork,
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
     deployedTemplate: template.oldTemplate,
     globalAlarms: config.globalConfigAlarms,
     suggestSleepFor: deploySuggestsSleep({
-      sleep: config.config.stackConfig?.sleep,
+      sleep: config.loadedConfig.stackConfig?.sleep,
       preview: Boolean(
         readPreviewContext({ command: 'deploy', flag: globalStateManager.args.preview, env: process.env[PREVIEW_ENV] })
       ),
@@ -778,7 +778,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     });
     obsoleteArtifactDeletion.catch(() => {});
     await deployedStackOverview.refreshStackInfoMap({
-      stackDetails: stack.existingStackDetails,
+      stackDetails: stack.deployedStackDetails,
       stackResources: stack.existingStackResources,
       budgetInfo: budget.getBudgetInfoForSpecifiedStack({ stackName: stackContext.stackName })
     });

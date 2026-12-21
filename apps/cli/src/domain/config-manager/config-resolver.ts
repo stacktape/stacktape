@@ -682,7 +682,8 @@ export class ConfigResolver {
 
     const params = await Promise.all(
       directive.params.map(async (param) => {
-        if (param.value !== null) {
+        // A literal is never null, so only a directive argument is looked up.
+        if (param.value !== null || !param.isDirective) {
           return param.value;
         }
         return this.#getDirectiveValue(resolution, param.definition);
@@ -742,6 +743,7 @@ export class ConfigResolver {
 
     while (resolution.queue.length) {
       const directive = resolution.queue.pop();
+      if (!directive) break;
       let outcome: QueuedDirectiveOutcome;
       try {
         outcome = await this.#processQueuedDirective(resolution, directive);

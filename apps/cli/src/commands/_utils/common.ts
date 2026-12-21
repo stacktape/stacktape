@@ -157,9 +157,10 @@ export const potentiallyPromptBeforeOperation = async ({
       operation: stackManager.stackActionType
     })
   ) {
-    const stackName = requireAwsField(stackManager.existingStackDetails.StackName, 'StackName');
-    const created = stackManager.existingStackDetails.CreationTime?.toLocaleString();
-    const updated = stackManager.existingStackDetails.LastUpdatedTime?.toLocaleString();
+    const { deployedStackDetails } = stackManager;
+    const stackName = requireAwsField(deployedStackDetails.StackName, 'StackName');
+    const created = deployedStackDetails.CreationTime?.toLocaleString();
+    const updated = deployedStackDetails.LastUpdatedTime?.toLocaleString();
     tuiManager.warn(
       [
         `About to ${stackManager.stackActionType === 'delete' ? 'delete' : 'update'} stack:`,
@@ -226,7 +227,7 @@ const isPromptBeforeOperationNeeded = ({
       };
     };
   }[];
-  operation: StackActionType;
+  operation: StackActionType | undefined;
 }) => {
   const args = globalStateManager.args as StacktapeCliArgs;
   // Only --yes confirms. Agent mode selects output and interaction; it does not approve the operation.

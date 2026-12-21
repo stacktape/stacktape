@@ -142,17 +142,23 @@ export const buildAndUpdateFunctionCode = async (
     sharedLayers: []
   });
 
+  // A function packaged again has a built archive and the object it is uploaded to.
+  const { artifactName, artifactPath } = artifactInfo;
+  const code = packagedLambdaCode(artifactInfo);
+  if (!artifactPath) throw new Error(`Function ${artifactName} has no built archive to upload.`);
+  const upload = { artifactName, artifactPath, s3Key: code.s3Key };
+
   // Upload phase
   const uploadSpinner = devMode ? tuiManager.createSpinner({ text: 'Uploading to S3' }) : null;
 
   if (devMode) {
-    await deploymentArtifactManager.uploadLambda(artifactInfo);
+    await deploymentArtifactManager.uploadLambda(upload);
   } else {
     await operationProgress.run(
       { kind: 'UPLOAD_DEPLOYMENT_ARTIFACTS', title: 'Uploading deployment artifacts' },
       async (uploads) => {
         await deploymentArtifactManager.uploadLambda({
-          ...artifactInfo,
+          ...upload,
           activity: uploads.declare({
             kind: 'UPLOAD_PACKAGE',
             title: 'Uploading artifact',
@@ -181,7 +187,7 @@ export const buildAndUpdateFunctionCode = async (
     workloadName: lambdaProps.name,
     nameChain: lambdaProps.nameChain,
     lambdaResourceName,
-    artifactInfo,
+    artifactInfo: code,
     aliasName,
     durable,
     devMode,
@@ -251,6 +257,20 @@ export const getSharedLayerHotswapInformation = (): SharedLayerHotswapInformatio
       }
     ];
   });
+
+/** The object and digest of a function's code. Only a function this command did not package has neither. */
+export const packagedLambdaCode = ({
+  artifactName,
+  s3Key,
+  digest
+}: {
+  artifactName: string;
+  s3Key: string | null;
+  digest: string | null;
+}) => {
+  if (!s3Key || !digest) throw new Error(`Function ${artifactName} has no packaged code.`);
+  return { s3Key, digest };
+};
 
 export const getLambdaFunctionHotswapInformation = ({
   lambdaProps,

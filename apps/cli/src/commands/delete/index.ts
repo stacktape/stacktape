@@ -201,7 +201,7 @@ type DeleteExecutionOperation = {
       onDeleteRequested: () => Promise<unknown>;
       finishInBackground: boolean;
     }) => Promise<{ deletionContinuesInBackground?: PendingDelete[] } | undefined>;
-    existingStackDetails: { EnableTerminationProtection?: boolean; StackStatus?: string };
+    existingStackDetails: { EnableTerminationProtection?: boolean; StackStatus?: string } | undefined;
     existingStackResources: EnrichedStackResourceInfo[];
   };
   stackName: string;
@@ -313,7 +313,7 @@ export const commandDelete = async () => {
     prepareDatabaseResizes: () =>
       prepareDatabaseResizesForDelete({
         bucketName: deploymentArtifactManager.deploymentBucketName,
-        stackId: stack.existingStackDetails.StackId!,
+        stackId: stack.deployedStackDetails.StackId!,
         stackResources: stack.existingStackResources
       }),
     lifecycle,
@@ -415,7 +415,9 @@ export const executeDeleteOperation = async ({
 }: DeleteExecutionOperation) => {
   progress.setPhase('DEPLOY');
 
-  if (stack.existingStackDetails.EnableTerminationProtection) {
+  const stackDetails = stack.existingStackDetails;
+  if (!stackDetails) throw new Error(`Stack ${stackName} does not exist.`);
+  if (stackDetails.EnableTerminationProtection) {
     throw new ExpectedError(
       'STACK',
       `Unable to delete stack "${tui.colorize('red', stackName)}". Termination protection is enabled on the stack.`,
@@ -431,13 +433,13 @@ export const executeDeleteOperation = async ({
   const protectedResources = findDeletionProtectedResources({
     resources: stack.existingStackResources,
     template: deployedTemplate,
-    stackStatus: stack.existingStackDetails.StackStatus,
+    stackStatus: stackDetails.StackStatus,
     resourceNameOf
   });
   if (protectedResources.length) {
     throw getDeletionProtectionError({
       stackName,
-      stackStatus: stack.existingStackDetails.StackStatus,
+      stackStatus: stackDetails.StackStatus,
       region,
       awsAccountId,
       resources: protectedResources

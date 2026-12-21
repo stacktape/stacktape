@@ -1,8 +1,22 @@
 import type { CertificateDetail } from '@domain-services/domain-manager/types';
 import { parse } from 'tldts';
+import { ExpectedError } from './errors';
 
 /** Null for a name without a registrable domain, such as `localhost` or an IP address. */
 export const getApexDomain = (fullDomainName: string): string | null => parse(fullDomainName).domain;
+
+/** The apex domain of a domain a stack uses. Stacktape manages DNS and certificates by apex domain. */
+export const requireApexDomain = (fullDomainName: string): string => {
+  const apexDomain = getApexDomain(fullDomainName);
+  if (!apexDomain) {
+    throw new ExpectedError(
+      'CONFIG',
+      `Domain ${fullDomainName} has no registrable domain.`,
+      'Use a domain name you can register, such as api.example.com.'
+    );
+  }
+  return apexDomain;
+};
 
 export const normalizeDomainName = (domainName: string): string => domainName.replace(/\.$/, '').toLowerCase();
 

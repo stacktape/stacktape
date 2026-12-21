@@ -12,6 +12,7 @@ import {
   findLambdaOutsideFastPathUsingLayers,
   getLambdaFunctionHotswapInformation,
   getSharedLayerHotswapInformation,
+  packagedLambdaCode,
   resolveSharedLayerVersions,
   type SharedLayerHotswapInformation,
   updateFunctionCode
@@ -219,6 +220,7 @@ export const performFastDeploy = async ({
           }
           const { updatedLayerArns: arns, tagUpdatedFunction } = await updateFunctionCode({
             ...update,
+            artifactInfo: packagedLambdaCode(update.artifactInfo),
             transitionalLayerArns,
             layerFirst,
             deferFinalTags: recordRelease,

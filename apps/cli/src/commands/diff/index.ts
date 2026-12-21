@@ -141,7 +141,7 @@ export const commandDiff = async () => {
 
   const stageNetwork = await prepareStageNetwork({ stage: stackContext.stage, mode: 'preview' });
   const stackPrice = startStackPriceEstimate({
-    config: config.config,
+    config: config.loadedConfig,
     region: stackContext.region,
     sharedNetwork: stageNetwork.decision.kind === 'shared',
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
