@@ -1,4 +1,4 @@
-import type { ResolvedIamRoleStatement } from '../../../_utils/role-helpers';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { requirePresent } from '../../../_utils/require-present';
 import { configManager } from '@domain-services/config-manager';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';

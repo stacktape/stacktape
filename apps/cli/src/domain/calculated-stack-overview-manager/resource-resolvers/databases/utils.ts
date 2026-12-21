@@ -809,8 +809,8 @@ export const getDatabaseDeletionProtectionCustomResource = ({
   return getStpServiceCustomResource<'setDatabaseDeletionProtection'>({
     setDatabaseDeletionProtection: {
       ...(isAuroraEngine(engine.type)
-        ? { clusterId: ref(cfLogicalNames.auroraDbCluster(name)) as unknown as string }
-        : { instanceId: ref(cfLogicalNames.dbInstance(name)) as unknown as string })
+        ? { clusterId: ref(cfLogicalNames.auroraDbCluster(name)) }
+        : { instanceId: ref(cfLogicalNames.dbInstance(name)) })
     }
   });
 };

@@ -6,20 +6,15 @@ import type {
   ContainerWorkloadContainerPackaging,
   LambdaPackaging
 } from '@stacktape/config/deployment-artifacts';
-import type {
-  ContainerWorkloadContainer,
-  ContainerWorkloadResourcesConfig
-} from '@stacktape/config/multi-container-workloads';
+import type { ContainerWorkloadResourcesConfig } from '@stacktape/config/multi-container-workloads';
+import type { StpContainerWorkloadContainer } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 
 /**
  * Every packaging `type` literal. `buildpack` and `js-bundle` name a Lambda packaging on a function and a container
  * packaging on a service; the resource decides which, so code branching on the literal alone must also know the
  * target.
  */
-export type SupportedPackagingType =
-  | ContainerWorkloadContainerPackaging['type']
-  | BatchJobContainerPackaging['type']
-  | LambdaPackaging['type'];
+export type SupportedPackagingType = ContainerWorkloadContainerPackaging['type'] | LambdaPackaging['type'];
 
 /** What a packaging builds: a Lambda archive or a container image. Decided by the resource, not by the config. */
 export type PackagingTarget = 'lambda' | 'container';
@@ -49,7 +44,7 @@ export type AllSupportedPackagingConfig =
   | BatchJobContainerPackaging
   | LambdaPackaging;
 
-export type EnrichedCwContainerProps = ContainerWorkloadContainer & {
+export type EnrichedCwContainerProps = StpContainerWorkloadContainer & {
   workloadName: string;
   workloadType: StpWorkloadType;
   jobName: string;

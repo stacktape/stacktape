@@ -64,7 +64,8 @@ import {
 import { getEfsAccessPoint } from '../_utils/efs';
 import { getEfsMountTargetSubnetIds } from '../efs-filesystems/utils';
 import { getResourcesNeededForLogForwarding } from '../_utils/log-forwarding';
-import { getAtlasMongoRoleAssociatedUserResource, type ResolvedIamRoleStatement } from '../_utils/role-helpers';
+import { getAtlasMongoRoleAssociatedUserResource } from '../_utils/role-helpers';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { resolveApplicationLoadBalancerEvents } from './events/application-load-balancer';
 import { resolveAppSyncApiEvents } from './events/appsync-api';
 import { resolveCloudwatchAlarmEvents } from './events/cloudwatch-alarm';

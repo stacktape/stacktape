@@ -4,6 +4,7 @@ import type {
   DefinedStacktapeConfig,
   ConfigRunParams
 } from './config.js';
+import type { StacktapeConfig } from '@stacktape/config';
 import { compileAuthoringConfig, getConfigSettings, isCompiledStacktapeConfig } from './config.js';
 import { renderTypescriptConfig } from './typescript-source.js';
 import { parseYaml, stringifyToYaml } from './yaml.js';
@@ -57,7 +58,7 @@ const containsNonSerializable = (value: unknown, path = ''): string | null => {
 /**
  * @throws Error if config contains functions or non-serializable values
  */
-const configObjectToYaml = (config: Record<string, unknown>): string => {
+const configObjectToYaml = (config: object): string => {
   // Check for non-serializable content
   const nonSerializable = containsNonSerializable(config);
   if (nonSerializable) {
@@ -71,7 +72,7 @@ const configObjectToYaml = (config: Record<string, unknown>): string => {
  * Validates that a config object can be serialized to YAML (no dynamic content).
  * @throws Error if config contains non-serializable content
  */
-const validateSerializable = (config: Record<string, unknown>): void => {
+const validateSerializable = (config: object): void => {
   const nonSerializable = containsNonSerializable(config);
   if (nonSerializable) {
     throw new Error(`Config contains dynamic/non-serializable content: ${nonSerializable}`);
@@ -82,12 +83,9 @@ const validateSerializable = (config: Record<string, unknown>): void => {
  * Converts a TypeScript config (with classes) to a plain serialized config object.
  * Handles both defineConfig style (function) and plain object configs.
  */
-type ConfigExport = Record<string, unknown> | DefinedStacktapeConfig;
+type ConfigExport = AuthoringStacktapeConfig | CompiledStacktapeConfig | DefinedStacktapeConfig;
 
-const typescriptConfigToObject = (
-  configOrFn: ConfigExport,
-  params: Partial<ConfigRunParams> = {}
-): Record<string, unknown> => {
+const typescriptConfigToObject = (configOrFn: ConfigExport, params: Partial<ConfigRunParams> = {}): StacktapeConfig => {
   // A config that declares its settings runs with them, the way the CLI runs it without overriding flags.
   const settings = Object.fromEntries(
     Object.entries(getConfigSettings(configOrFn) ?? {}).filter(([, value]) => value !== undefined)
@@ -95,12 +93,12 @@ const typescriptConfigToObject = (
   const mergedParams: ConfigRunParams = { ...DEFAULT_CONFIG_PARAMS, ...settings, ...params };
 
   // If it's a function (from defineConfig), call it
-  const configOrCompiled: Record<string, unknown> | CompiledStacktapeConfig =
+  const configOrCompiled: AuthoringStacktapeConfig | CompiledStacktapeConfig =
     typeof configOrFn === 'function' ? configOrFn(mergedParams) : configOrFn;
 
   const compiledConfig = isCompiledStacktapeConfig(configOrCompiled)
     ? configOrCompiled
-    : compileAuthoringConfig(configOrCompiled as unknown as AuthoringStacktapeConfig);
+    : compileAuthoringConfig(configOrCompiled);
   const transformedResources = Object.keys(compiledConfig.transforms);
   if (transformedResources.length) {
     throw new Error(
@@ -112,7 +110,7 @@ const typescriptConfigToObject = (
   if (compiledConfig.finalTransform) {
     throw new Error('Cannot convert a final template transform from TypeScript to YAML.');
   }
-  return compiledConfig.config as unknown as Record<string, unknown>;
+  return compiledConfig.config;
 };
 
 /**

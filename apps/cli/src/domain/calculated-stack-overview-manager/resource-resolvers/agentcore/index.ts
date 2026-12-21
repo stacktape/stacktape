@@ -39,7 +39,8 @@ import type {
   AgentCoreRuntimeEndpointConfig
 } from '@stacktape/config/agentcore';
 import type { JsBundleSharedProps, PrebuiltImageCwPackagingProps } from '@stacktape/config/deployment-artifacts';
-import type { CloudformationTag, EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import type { CloudformationTag, EnvironmentVar } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 
 const BEDROCK_AGENTCORE_PRINCIPAL = 'bedrock-agentcore.amazonaws.com';
 const PENDING_IMAGE_URI = '000000000000.dkr.ecr.us-east-1.amazonaws.com/pending:pending';
@@ -391,7 +392,7 @@ const resolveAgentCoreBrowsers = () => {
                   getBrowserRecordingS3BucketArn({
                     ...browser.recording,
                     bucketName: recordingBucketName
-                  }) as unknown as string
+                  })
                 ]
               },
               {
@@ -400,7 +401,7 @@ const resolveAgentCoreBrowsers = () => {
                   getBrowserRecordingS3ObjectArn({
                     ...browser.recording,
                     bucketName: recordingBucketName
-                  }) as unknown as string
+                  })
                 ]
               }
             ]
@@ -474,7 +475,7 @@ const getAgentCoreExecutionRole = ({
 }: {
   stpResourceName: string;
   roleSuffix: string;
-  iamRoleStatements?: StpIamRoleStatement[];
+  iamRoleStatements?: ResolvedIamRoleStatement[];
   accessToResourcesRequiringRoleChanges?: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices?: never[];
 }) =>
@@ -602,10 +603,10 @@ const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCo
   );
 };
 
-const getGatewayToolIamStatements = (gateway: StpAgentCoreGateway): StpIamRoleStatement[] =>
+const getGatewayToolIamStatements = (gateway: StpAgentCoreGateway): ResolvedIamRoleStatement[] =>
   (gateway.tools || []).map((tool) => ({
     Action: ['lambda:InvokeFunction'],
-    Resource: [getGatewayToolLambdaArn(tool, gateway) as unknown as string]
+    Resource: [getGatewayToolLambdaArn(tool, gateway)]
   }));
 
 const getAuthorizerConfiguration = (authorizer?: AgentCoreJwtAuthorizerConfig) =>

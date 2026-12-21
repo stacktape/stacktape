@@ -1,3 +1,4 @@
+import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
@@ -51,7 +52,7 @@ export const getNoAccessSecurityGroup = ({
   /** The stage's function group the function gets otherwise (`getVpcLambdaSecurityGroup`). */
   stageGroupCfLogicalName: string;
   deployedTemplate?: CloudFormationTemplate;
-}): string | undefined => {
+}): string | Intrinsic | undefined => {
   const groupId = vpcManager.isSharedNetwork ? vpcManager.noAccessSecurityGroupId : undefined;
   if (!groupId || connectedTo.length || getStageGroupAdmitters().length) return undefined;
   const deployedGroups = (

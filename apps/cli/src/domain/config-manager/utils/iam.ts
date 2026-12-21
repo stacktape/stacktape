@@ -7,9 +7,7 @@ export const getStacktapeOriginRequestLambdaIamStatement = (buckets: {
 }) => {
   return {
     Resource: Object.keys(buckets)
-      .map((bucketStpName) => [
-        join('', [getAtt(cfLogicalNames.bucket(bucketStpName), 'Arn'), '/*']) as unknown as string
-      ])
+      .map((bucketStpName) => [join('', [getAtt(cfLogicalNames.bucket(bucketStpName), 'Arn'), '/*'])])
       .flat(),
     Action: ['s3:GetObject']
   };

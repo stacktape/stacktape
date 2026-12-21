@@ -109,7 +109,7 @@ export const getAllQueuePolicyStatements = ({
   const result: (SqsQueuePolicyStatement & { Resource: any })[] = [
     ...(resource.policyStatements || []).map((statement) => ({
       ...statement,
-      Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string]
+      Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')]
     }))
   ];
   activeConfig.allLambdasTriggerableUsingEvents.forEach(({ events, name: lambdaStpName }) => {
@@ -125,7 +125,7 @@ export const getAllQueuePolicyStatements = ({
               Service: 'events.amazonaws.com'
             },
             Action: ['sqs:SendMessage'],
-            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
+            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')],
             Condition: {
               ArnEquals: {
                 'aws:SourceArn': getAtt(cfLogicalNames.eventBusRule(lambdaStpName, index), 'Arn')
@@ -144,7 +144,7 @@ export const getAllQueuePolicyStatements = ({
               Service: 'sns.amazonaws.com'
             },
             Action: ['sqs:SendMessage'],
-            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
+            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')],
             Condition: {
               ArnEquals: {
                 'aws:SourceArn': topicArn
@@ -166,7 +166,7 @@ export const getAllQueuePolicyStatements = ({
             Service: 'events.amazonaws.com'
           },
           Action: ['sqs:SendMessage'],
-          Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
+          Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')],
           Condition: {
             ArnEquals: {
               'aws:SourceArn': getAtt(cfLogicalNames.eventBusRule(resource.name, index), 'Arn')

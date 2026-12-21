@@ -778,7 +778,7 @@ export class ConfigManager {
     );
   }
 
-  get containerWorkloads() {
+  get containerWorkloads(): StpContainerWorkload[] {
     const fromConvex = this.convexes.flatMap((c) => {
       const out: StpContainerWorkload[] = [c._nestedResources.backendContainerWorkload];
       if (c._nestedResources.dashboardContainerWorkload) {
@@ -3105,10 +3105,7 @@ export class ConfigManager {
     return this.atlasMongoClusters.length
       ? [
           {
-            vpcPeeringConnectionId: getAtt(
-              cfLogicalNames.atlasMongoProjectVpcNetworkPeering(),
-              'ConnectionId'
-            ) as unknown as string
+            vpcPeeringConnectionId: getAtt(cfLogicalNames.atlasMongoProjectVpcNetworkPeering(), 'ConnectionId')
           }
         ]
       : [];

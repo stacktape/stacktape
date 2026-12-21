@@ -1,8 +1,10 @@
 import type { HelperLambdaPackaging } from '@domain-services/packaging-manager/types';
 import type { EdgeLambdaFunction, EdgeLambdaFunctionProps } from '@stacktape/config/edge-lambda-functions';
 import type { NextjsWeb } from '@stacktape/config/nextjs-web';
+import type { ResolvedIamRoleStatement } from './shared';
 
-export type StpEdgeLambdaFunction = EdgeLambdaFunctionProps & {
+export type StpEdgeLambdaFunction = Omit<EdgeLambdaFunctionProps, 'iamRoleStatements'> & {
+  iamRoleStatements?: ResolvedIamRoleStatement[];
   name: string;
   type: EdgeLambdaFunction['type'];
   configParentResourceType: EdgeLambdaFunction['type'] | NextjsWeb['type'];

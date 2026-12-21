@@ -2,7 +2,7 @@ import { requirePresent } from '../require-present';
 import { UnexpectedError } from '@utils/errors';
 import type { Dimension, MetricDataQuery } from '@stacktape/cloudformation/resources/aws-cloudwatch-alarm';
 import { ref } from '@stacktape/cloudformation/intrinsics';
-import type { AlarmAffectedResourceInfo } from '@domain-services/config-manager/resolved-types/alarms';
+import type { AlarmAffectedResourceInfoTemplate } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { StpRelationalDatabase } from '@domain-services/config-manager/resolved-types/relational-databases';
 import type { StpResource } from '@domain-services/config-manager/resolved-types/resources';
@@ -123,7 +123,7 @@ export const getAffectedResourceInfo = ({
 }: {
   alarm: AlarmDefinition;
   resource: StpResource;
-}): AlarmAffectedResourceInfo => {
+}): AlarmAffectedResourceInfoTemplate => {
   switch (alarm.trigger.type) {
     case 'lambda-duration':
     case 'lambda-error-rate':
@@ -135,7 +135,7 @@ export const getAffectedResourceInfo = ({
           awsLambdaName: (resource as StpLambdaFunction).resourceName,
           tab: 'monitoring',
           alias: (resource as StpLambdaFunction).aliasLogicalName && awsResourceNames.lambdaStpAlias()
-        }) as unknown as string
+        })
       };
     }
     case 'database-connection-count':
@@ -150,7 +150,7 @@ export const getAffectedResourceInfo = ({
         : ref(cfLogicalNames.dbInstance(resource.name));
       return {
         displayName: resource.nameChain.join('.'),
-        link: cfEvaluatedLinks.relationalDatabase(dbIdentifier, isCluster, 'monitoring') as unknown as string
+        link: cfEvaluatedLinks.relationalDatabase(dbIdentifier, isCluster, 'monitoring')
       };
     }
     case 'http-api-gateway-error-rate':
@@ -159,7 +159,7 @@ export const getAffectedResourceInfo = ({
         displayName: resource.nameChain.join('.'),
         link: cfEvaluatedLinks.httpApiGateway({
           apiId: ref(cfLogicalNames.httpApi(resource.name))
-        }) as unknown as string
+        })
       };
     }
     case 'application-load-balancer-error-rate':

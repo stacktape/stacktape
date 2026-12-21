@@ -21,7 +21,8 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudFormationLogRetentionDays } from '@utils/cloudformation';
 import { getAssumeRolePolicyDocumentForFunctionRole } from 'src/aws/iam';
-import { getPoliciesForRoles, type ResolvedIamRoleStatement } from '../_utils/role-helpers';
+import { getPoliciesForRoles } from '../_utils/role-helpers';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import {
   getLambdaLogResourceArnsForPermissions,
   getLogGroupPolicyDocumentStatements

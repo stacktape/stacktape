@@ -1,4 +1,4 @@
-import { importValue, ref, select, split } from '@stacktape/cloudformation/intrinsics';
+import { importValue, ref, select, split, type Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { StpResource } from '@domain-services/config-manager/resolved-types/resources';
 import type { Subnet, Vpc } from '@aws-sdk/client-ec2';
 import { operationProgress } from '@application-services/operation-manager';
@@ -13,8 +13,15 @@ import { CliError } from '@utils/errors';
 import { configErrors } from '@domain-services/config-manager/errors';
 import { vpcErrors } from './errors';
 
+/**
+ * A subnet or VPC as the stack uses it. A preview of a stage whose shared network does not exist yet holds the
+ * network's exports in place of the IDs (`sharedNetworkPlaceholders`).
+ */
+type StackSubnet = Omit<Subnet, 'SubnetId'> & { SubnetId?: string | Intrinsic };
+type StackVpc = Omit<Vpc, 'VpcId'> & { VpcId?: string | Intrinsic };
+
 type SubnetDetails = {
-  subnet: Subnet;
+  subnet: StackSubnet;
 };
 
 /** The shared non-production network as its stack outputs describe it (see `domain/shared-network`). */
@@ -27,7 +34,7 @@ export type SharedNetwork = {
   /** The public IP of the shared NAT, when the stage uses it. */
   natPublicIp?: string;
   /** The group of functions that connect to nothing private (`shared-network/no-access-group.ts`); network version 3. */
-  noAccessSecurityGroupId?: string;
+  noAccessSecurityGroupId?: string | Intrinsic;
 };
 
 /** A security group ingress rule without its source. */
@@ -37,11 +44,11 @@ type IngressPorts = { FromPort: number; ToPort: number; IpProtocol: string; Desc
 const sharedNetworkPlaceholders = () => {
   const subnets = (exportName: 'public-subnet-ids' | 'private-subnet-ids') =>
     [0, 1, 2].map((index) => ({
-      SubnetId: select(index, split(',', importValue(getSharedNetworkExportName(exportName)))) as unknown as string,
+      SubnetId: select(index, split(',', importValue(getSharedNetworkExportName(exportName)))),
       AvailabilityZone: `zone-${index}`
     }));
   return {
-    vpc: { VpcId: importValue(getSharedNetworkExportName('vpc-id')) as unknown as string, CidrBlock: '10.231.0.0/16' },
+    vpc: { VpcId: importValue(getSharedNetworkExportName('vpc-id')), CidrBlock: '10.231.0.0/16' },
     publicSubnets: subnets('public-subnet-ids'),
     privateSubnets: subnets('private-subnet-ids'),
     noAccessSecurityGroupId: sharedNetworkNoAccessGroupPlaceholder()
@@ -50,7 +57,7 @@ const sharedNetworkPlaceholders = () => {
 
 /** The no-access group of a network that a preview has yet to see in version 3: its export, which a deploy replaces. */
 export const sharedNetworkNoAccessGroupPlaceholder = () =>
-  importValue(getSharedNetworkExportName('no-access-security-group-id')) as unknown as string;
+  importValue(getSharedNetworkExportName('no-access-security-group-id'));
 
 // Helper function to validate VPC CIDR is within RFC 1918 private IP ranges
 const isPrivateCidr = (cidrBlock: string): boolean => {
@@ -82,10 +89,10 @@ const isPrivateCidr = (cidrBlock: string): boolean => {
 
 class VpcManager {
   name = this.constructor.name;
-  #vpc: Vpc | null = null;
+  #vpc: StackVpc | null = null;
   #publicSubnets: SubnetDetails[] = [];
   #privateSubnets: SubnetDetails[] = [];
-  #shared: { usesNat: boolean; natPublicIp?: string; noAccessSecurityGroupId?: string } | null = null;
+  #shared: { usesNat: boolean; natPublicIp?: string; noAccessSecurityGroupId?: string | Intrinsic } | null = null;
 
   /**
    * Places the stack's networked resources in the shared non-production network, or back in a VPC of its own
@@ -305,7 +312,7 @@ class VpcManager {
 
   getKafkaSubnetIds = () => {
     if (this.#publicSubnets.length === 0) return this.getPublicSubnetIds();
-    const subnetsByAvailabilityZone = new Map<string, string>();
+    const subnetsByAvailabilityZone = new Map<string, string | Intrinsic>();
     this.#publicSubnets.forEach(({ subnet }) => {
       if (
         subnet.SubnetId &&
@@ -336,7 +343,7 @@ class VpcManager {
    */
   getSubnetIdPerAvailabilityZone = ({ includePrivateSubnets }: { includePrivateSubnets: boolean }) => {
     if (this.#publicSubnets.length === 0) return this.getPublicSubnetIds();
-    const subnetsByAvailabilityZone = new Map<string, string>();
+    const subnetsByAvailabilityZone = new Map<string, string | Intrinsic>();
     [...this.#publicSubnets, ...(includePrivateSubnets ? this.#privateSubnets : [])].forEach(({ subnet }) => {
       if (subnet.SubnetId && subnet.AvailabilityZone && !subnetsByAvailabilityZone.has(subnet.AvailabilityZone)) {
         subnetsByAvailabilityZone.set(subnet.AvailabilityZone, subnet.SubnetId);

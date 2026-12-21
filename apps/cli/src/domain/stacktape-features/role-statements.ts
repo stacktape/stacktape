@@ -1,6 +1,6 @@
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import { tagNames } from '@stacktape/naming/tag-names';
 
@@ -84,7 +84,7 @@ export const stackResource = {
   }
 };
 
-type ScopedStatement = StpIamRoleStatement & { Condition?: Record<string, Record<string, unknown>> };
+type ScopedStatement = ResolvedIamRoleStatement & { Condition?: Record<string, Record<string, unknown>> };
 
 /** What each statement built here refers to. Kept beside the statement, so the statement itself stays plain IAM. */
 const builtStatements = new WeakMap<
@@ -115,7 +115,7 @@ export const allowOnStackResources = ({
 }: {
   actions: string[];
   resources: StackResourceArn[];
-}): StpIamRoleStatement => {
+}): ResolvedIamRoleStatement => {
   assertSpecificActions(actions);
   if (!resources.length) throw new Error('Name at least one resource of the stack.');
   if (resources.some((resource) => !builtResources.has(resource))) {
@@ -132,7 +132,7 @@ export const allowOnStackResources = ({
   const statement: ScopedStatement = {
     Effect: 'Allow',
     Action: actions,
-    Resource: resources.map(({ arn }) => arn) as unknown as string[],
+    Resource: resources.map(({ arn }) => arn),
     // The role may set its own tags on the stack's resources, and never the ones that say whose a resource is.
     ...(tagging.length && {
       Condition: { 'ForAllValues:StringNotLike': { 'aws:TagKeys': OWNERSHIP_TAG_KEY_PATTERNS } }
@@ -172,7 +172,7 @@ export const allowOnResourcesTaggedWithStack = ({
   /** ARN patterns in this account and region, as `Fn::Sub` text, for example `arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:*`. */
   resourceArnPatterns: string[];
   stackName: string;
-}): StpIamRoleStatement => {
+}): ResolvedIamRoleStatement => {
   assertSpecificActions(actions);
   const tagging = actions.find(isTaggingAction);
   if (tagging) {
@@ -197,7 +197,7 @@ export const allowOnResourcesTaggedWithStack = ({
   const statement: ScopedStatement = {
     Effect: 'Allow',
     Action: actions,
-    Resource: resourceArnPatterns.map((pattern) => sub(pattern)) as unknown as string[],
+    Resource: resourceArnPatterns.map((pattern) => sub(pattern)),
     // Equal, not "like": "app-prod" never matches the tag of "app-prod-eu".
     Condition: { StringEquals: { [`aws:ResourceTag/${tagNames.stackName()}`]: stackName } }
   };
@@ -215,7 +215,7 @@ export const allowOnResourcesTaggedWithStack = ({
  */
 export const ACTIONS_WITHOUT_RESOURCE_LEVEL_PERMISSIONS: readonly string[] = [];
 
-export const allowUnscopedActions = ({ actions }: { actions: string[] }): StpIamRoleStatement => {
+export const allowUnscopedActions = ({ actions }: { actions: string[] }): ResolvedIamRoleStatement => {
   assertSpecificActions(actions);
   const unlisted = actions.find((action) => !ACTIONS_WITHOUT_RESOURCE_LEVEL_PERMISSIONS.includes(action));
   if (unlisted) {
@@ -278,7 +278,7 @@ export const allowReadOnly = ({
 }: {
   actions: string[];
   resources?: (string | Intrinsic)[];
-}): StpIamRoleStatement => {
+}): ResolvedIamRoleStatement => {
   assertSpecificActions(actions);
   const unlisted = actions.find((action) => !READ_ONLY_ACTIONS.includes(action));
   if (unlisted) {
@@ -286,7 +286,7 @@ export const allowReadOnly = ({
       `"${unlisted}" is not in READ_ONLY_ACTIONS. Add it there if it only reads state, sizes, counts or metrics. An action that returns a secret, a credential or environment values is never added; one that changes something goes through allowOnStackResources.`
     );
   }
-  const statement: ScopedStatement = { Effect: 'Allow', Action: actions, Resource: resources as unknown as string[] };
+  const statement: ScopedStatement = { Effect: 'Allow', Action: actions, Resource: resources };
   builtStatements.set(statement, { kind: 'read-only', cfLogicalNames: [] });
   return statement;
 };
@@ -294,7 +294,7 @@ export const allowReadOnly = ({
 /** The namespace of the metrics the checks and workflows write in the customer's account. */
 export const COST_METRIC_NAMESPACE = 'Stacktape/Cost';
 
-export const allowCostMetrics = (): StpIamRoleStatement => {
+export const allowCostMetrics = (): ResolvedIamRoleStatement => {
   const statement: ScopedStatement = {
     Effect: 'Allow',
     Action: ['cloudwatch:PutMetricData'],
@@ -317,7 +317,7 @@ export const assertStackScopedStatements = ({
 }: {
   /** Named in the error, for example `the stage-power workflow`. */
   owner: string;
-  statements: StpIamRoleStatement[];
+  statements: ResolvedIamRoleStatement[];
   template: Pick<CloudFormationTemplate, 'Resources'>;
   readOnly?: boolean;
 }) => {

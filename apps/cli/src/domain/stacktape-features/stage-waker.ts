@@ -3,7 +3,7 @@ import type { StpHelperLambdaFunction } from '@domain-services/config-manager/re
 import { STAGE_RUNTIME_ENV } from '@helper-lambdas/stage-runtime/contracts';
 import { STAGE_WAKER_ENV, type StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import { sub } from '@stacktape/cloudformation/intrinsics';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { HelperLambdaDetails } from '@utils/helper-lambdas';
@@ -95,7 +95,7 @@ export const getStageWakerFunction = (
         name: STAGE_RUNTIME_ENV.workflowAliasArns,
         value: transformIntoCloudformationSubstitutedString({
           'stage-power': workflowAliasArn(workflow)
-        }) as unknown as string
+        })
       },
       ...(awsNameTargetGroups.length
         ? [{ name: STAGE_WAKER_ENV.awsNameTargetGroups, value: awsNameTargetGroups.join(',') }]
@@ -112,12 +112,12 @@ export const getStageWakerFunction = (
 export const getStageWakerStatements = (
   context: FeatureContext,
   workflow: StpHelperLambdaFunction
-): StpIamRoleStatement[] => [
+): ResolvedIamRoleStatement[] => [
   ...getRecordStatements(context, { lease: false }),
   {
     Effect: 'Allow',
     Action: ['lambda:InvokeFunction'],
-    Resource: [workflowAliasArn(workflow) as unknown as string]
+    Resource: [workflowAliasArn(workflow)]
   }
 ];
 

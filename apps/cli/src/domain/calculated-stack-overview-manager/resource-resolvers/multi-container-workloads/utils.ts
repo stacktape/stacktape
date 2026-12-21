@@ -90,7 +90,7 @@ import type {
   ContainerWorkloadServiceConnectIntegration
 } from '@stacktape/config/events';
 import type { ContainerEfsMount, ContainerWorkloadContainer } from '@stacktape/config/multi-container-workloads';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { DEFAULT_CONTAINER_NODE_VERSION } from '@stacktape/packaging/bundlers/constants';
 import {
   getContainerSecretIamResources,
@@ -194,7 +194,7 @@ export const getEcsTaskRole = ({
   devTrustStatement
 }: {
   workloadName: string;
-  iamRoleStatements: StpIamRoleStatement[] | undefined;
+  iamRoleStatements: ResolvedIamRoleStatement[] | undefined;
   accessToResourcesRequiringRoleChanges: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices: never[];
   mountedEfsFilesystems: StpEfsFilesystem[];
