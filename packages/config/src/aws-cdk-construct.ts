@@ -40,5 +40,5 @@ export interface AwsCdkConstructProps {
    * This object is forwarded as the third argument (`props`) to your construct class. Use `$ResourceParam()` and `$Secret()`
    * directives here to pass dynamic values from other resources in your stack.
    */
-  constructProperties?: any;
+  constructProperties?: unknown;
 }

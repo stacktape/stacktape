@@ -153,8 +153,8 @@ export interface AgentCoreGatewayTool {
 export interface AgentCoreToolDefinition {
   name: string;
   description?: string;
-  inputSchema: any;
-  outputSchema?: any;
+  inputSchema: unknown;
+  outputSchema?: unknown;
 }
 
 

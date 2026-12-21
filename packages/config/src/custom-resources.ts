@@ -34,7 +34,7 @@ export interface CustomResourceInstanceProps {
   /**
    * #### Key-value pairs passed to the Lambda function during create/update/delete events.
    */
-  resourceProperties: { [name: string]: any };
+  resourceProperties: { [name: string]: unknown };
 }
 
 export interface CustomResourceDefinitionProps extends ResourceAccessProps {

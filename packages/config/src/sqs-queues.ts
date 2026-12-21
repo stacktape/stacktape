@@ -161,11 +161,11 @@ export interface SqsQueuePolicyStatement {
   /**
    * #### Optional conditions for when this statement applies (e.g., restrict by source ARN or IP range).
    */
-  Condition?: any;
+  Condition?: unknown;
   /**
    * #### Who gets access: AWS account ID, IAM ARN, or `"*"` for everyone. E.g., `{ "Service": "sns.amazonaws.com" }`.
    */
-  Principal: any;
+  Principal: unknown;
 }
 
 

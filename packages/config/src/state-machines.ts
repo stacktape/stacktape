@@ -141,7 +141,7 @@ export interface Operator {
   TimestampGreaterThanEquals?: string;
   TimestampLessThan?: string;
   TimestampLessThanEquals?: string;
-  [k: string]: any;
+  [k: string]: unknown;
 }
 
 
@@ -172,19 +172,19 @@ export interface StateMachineMap {
   /** #### The workflow that runs for each item. */
   ItemProcessor?: StateMachineItemProcessor;
   Parameters?: {
-    [k: string]: any;
+    [k: string]: unknown;
   };
   Retry?: {
     ErrorEquals: string[];
     IntervalSeconds?: number;
     MaxAttempts?: number;
     BackoffRate?: number;
-    [k: string]: any;
+    [k: string]: unknown;
   }[];
   Catch?: {
     ErrorEquals: string[];
     Next: string;
-    [k: string]: any;
+    [k: string]: unknown;
   }[];
   /** Other Amazon States Language fields are passed to AWS unchanged. */
   [field: string]: unknown;
@@ -206,12 +206,12 @@ export interface Parallel {
     IntervalSeconds?: number;
     MaxAttempts?: number;
     BackoffRate?: number;
-    [k: string]: any;
+    [k: string]: unknown;
   }[];
   Catch?: {
     ErrorEquals: string[];
     Next: string;
-    [k: string]: any;
+    [k: string]: unknown;
   }[];
   /** Other Amazon States Language fields are passed to AWS unchanged. */
   [field: string]: unknown;
@@ -227,9 +227,9 @@ export interface Pass {
   InputPath?: string | null;
   ResultPath?: string | null;
   Parameters?: {
-    [k: string]: any;
+    [k: string]: unknown;
   };
-  Result?: any;
+  Result?: unknown;
   /** Other Amazon States Language fields are passed to AWS unchanged. */
   [field: string]: unknown;
 }
@@ -284,7 +284,7 @@ export interface Task {
   Resource:
     | string
     | {
-        [k: string]: any;
+        [k: string]: unknown;
       };
   ResultPath?: string | null;
   Retry?: {
@@ -292,17 +292,17 @@ export interface Task {
     IntervalSeconds?: number;
     MaxAttempts?: number;
     BackoffRate?: number;
-    [k: string]: any;
+    [k: string]: unknown;
   }[];
   Catch?: {
     ErrorEquals: string[];
     Next: string;
-    [k: string]: any;
+    [k: string]: unknown;
   }[];
   TimeoutSeconds?: number;
   HeartbeatSeconds?: number;
   Parameters?: {
-    [k: string]: any;
+    [k: string]: unknown;
   };
   /** Other Amazon States Language fields are passed to AWS unchanged. */
   [field: string]: unknown;

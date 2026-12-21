@@ -7101,11 +7101,6 @@
   },
   "packages/config/src/agentcore.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "packages/config/src/aws-cdk-construct.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -7114,24 +7109,9 @@
       "count": 1
     }
   },
-  "packages/config/src/config.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "packages/config/src/custom-resources.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "packages/config/src/deployment-script.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "packages/config/src/events.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 5
     }
   },
   "packages/config/src/relational-database-engines.ts": {
@@ -7151,17 +7131,7 @@
   },
   "packages/config/src/shared.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/config/src/sqs-queues.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/config/src/state-machines.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 1
     }
   },
   "packages/config/src/user-pools.ts": {
