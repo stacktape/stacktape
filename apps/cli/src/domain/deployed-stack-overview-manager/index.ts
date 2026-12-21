@@ -191,15 +191,17 @@ class DeployedStackOverviewManager {
     budgetInfo?: BudgetInfo;
   }) => {
     const stackData: StackInfoMap = JSON.parse(stackDetails.stackOutput[outputNames.stackInfoMap()]);
+    // Without a time (a stack never updated has no update time) the value is an invalid date, which JSON writes as null.
+    const toDate = (time: Date | undefined) => new Date(time ?? Number.NaN);
     await this.#resolveSensitiveParametersLocally(stackData);
     return {
       ...stackData,
       metadata: {
         [stackMetadataNames.name()]: { showDuringPrint: true, value: stackDetails.StackName },
-        [stackMetadataNames.createdTime()]: { showDuringPrint: false, value: new Date(stackDetails.CreationTime) },
+        [stackMetadataNames.createdTime()]: { showDuringPrint: false, value: toDate(stackDetails.CreationTime) },
         [stackMetadataNames.lastUpdatedTime()]: {
           showDuringPrint: false,
-          value: new Date(stackDetails.LastUpdatedTime)
+          value: toDate(stackDetails.LastUpdatedTime)
         },
         ...(budgetInfo?.actualSpend
           ? {
@@ -229,7 +231,7 @@ class DeployedStackOverviewManager {
       stackInfoMapResources: stackInfoMap.resources,
       applyFn: ({ resource }) => {
         for (const param of Object.values(resource.referencableParams ?? {})) {
-          if (param.ssmParameterName) targets.push({ name: param.ssmParameterName, param });
+          if (param?.ssmParameterName) targets.push({ name: param.ssmParameterName, param });
         }
       }
     });
@@ -375,9 +377,14 @@ class DeployedStackOverviewManager {
         ({ LogicalResourceId }) =>
           LogicalResourceId === cfLogicalNames.bastionEc2AutoscalingGroup(bastionResourceStpName)
       )
-      .asgDetail.Instances.sort(
-        ({ LaunchTemplate: { Version: v1 } }, { LaunchTemplate: { Version: v2 } }) => Number(v2) - Number(v1)
-      )[0].InstanceId;
+      ?.asgDetail?.Instances?.sort(
+        (instance1, instance2) => Number(instance2.LaunchTemplate?.Version) - Number(instance1.LaunchTemplate?.Version)
+      )[0]?.InstanceId;
+    if (!bastionInstanceId) {
+      throw new Error(
+        `Bastion ${bastionResourceStpName} has no running instance in stack ${globalStateManager.targetStack.stackName}.`
+      );
+    }
     return { bastionInstanceId, bastionResourceStpName };
   };
 
@@ -386,17 +393,22 @@ class DeployedStackOverviewManager {
     const targetResource = this.getStpResource({ nameChain: [targetInfo.targetStpName] });
 
     const { bastionInstanceId } = this.resolveBastionInstanceInfo(targetInfo.bastionStpName);
+    const paramValue = (name: StacktapeResourceReferenceableParam) => {
+      const param = targetResource?.referencableParams[name];
+      if (!param) throw new Error(`Resource ${targetInfo.targetStpName} has no ${name} in its deployed stack info.`);
+      return param.value;
+    };
     if (
       targetResource?.resourceType === 'relational-database' ||
       isDeployedRedisResourceType(targetResource?.resourceType ?? '')
     ) {
       allPortForwardingTargets.push({
         bastionInstanceId,
-        remoteHost: String(targetResource.referencableParams.host.value),
-        remotePort: Number(targetResource.referencableParams.port.value),
+        remoteHost: String(paramValue('host')),
+        remotePort: Number(paramValue('port')),
         label: 'primary',
         targetStpName: targetInfo.targetStpName,
-        additionalStringToSubstitute: String(targetResource.referencableParams.connectionString.value),
+        additionalStringToSubstitute: String(paramValue('connectionString')),
         affectedReferencableParams: ['host', 'port', 'connectionString', 'jdbcConnectionString']
       });
       if (targetResource.referencableParams.readerHost) {
@@ -405,11 +417,13 @@ class DeployedStackOverviewManager {
           remoteHost: String(targetResource.referencableParams.readerHost.value),
           // Node-based caches serve readers on the primary port; serverless Redis serves them on its own port.
           remotePort: Number(
-            (targetResource.referencableParams.readerPort ?? targetResource.referencableParams.port).value
+            targetResource.referencableParams.readerPort
+              ? targetResource.referencableParams.readerPort.value
+              : paramValue('port')
           ),
           label: 'reader',
           targetStpName: targetInfo.targetStpName,
-          additionalStringToSubstitute: String(targetResource.referencableParams.readerConnectionString.value),
+          additionalStringToSubstitute: String(paramValue('readerConnectionString')),
           affectedReferencableParams: [
             'readerHost',
             'readerPort',
@@ -427,7 +441,7 @@ class DeployedStackOverviewManager {
             allPortForwardingTargets.push({
               bastionInstanceId,
               remoteHost: replicaHost,
-              remotePort: Number(targetResource.referencableParams.port.value),
+              remotePort: Number(paramValue('port')),
               targetStpName: targetInfo.targetStpName,
               label: `replica-${index}`,
               affectedReferencableParams: [
@@ -441,14 +455,14 @@ class DeployedStackOverviewManager {
       }
     }
     if (targetResource?.resourceType === 'mongo-db-atlas-cluster') {
-      const [host, port] = String(targetResource.referencableParams.connectionString.value).split('/')[2].split(':');
+      const [host, port] = String(paramValue('connectionString')).split('/')[2].split(':');
       allPortForwardingTargets.push({
         bastionInstanceId,
         remoteHost: host,
         remotePort: Number(port) || 27017,
         label: 'primary',
         targetStpName: targetInfo.targetStpName,
-        additionalStringToSubstitute: `${targetResource.referencableParams.connectionString.value}:27017`,
+        additionalStringToSubstitute: `${paramValue('connectionString')}:27017`,
         affectedReferencableParams: ['connectionString']
       });
     }
@@ -456,7 +470,7 @@ class DeployedStackOverviewManager {
       targetResource?.resourceType === 'private-service' ||
       targetResource?.resourceType === 'application-load-balancer'
     ) {
-      const host = String(targetResource.referencableParams.domain.value);
+      const host = String(paramValue('domain'));
       const allExposedPorts = new Set(
         ((targetResource.outputs || {}) as StacktapeResourceOutput<'application-load-balancer'>).integrations.map(
           ({ listenerPort }) => listenerPort
@@ -482,8 +496,8 @@ class DeployedStackOverviewManager {
       const deployedResourceInfo = this.getStpResource({ nameChain: [stpResourceName] });
       // console.log(JSON.stringify(deployedResourceInfo, null, 2));
       if (deployedResourceInfo) {
-        Object.entries(deployedResourceInfo.referencableParams || {}).forEach(([paramName, { value }]) => {
-          envVars[injectedParameterEnvVarName(stpResourceName, paramName)] = value;
+        Object.entries(deployedResourceInfo.referencableParams || {}).forEach(([paramName, param]) => {
+          if (param) envVars[injectedParameterEnvVarName(stpResourceName, paramName)] = param.value;
         });
       }
     });
@@ -743,7 +757,7 @@ class DeployedStackOverviewManager {
       .filter(
         ([, { links, referencableParams }]) =>
           Object.keys(links).length ||
-          Object.entries(referencableParams).filter(([, { showDuringPrint }]) => showDuringPrint).length
+          Object.entries(referencableParams).filter(([, param]) => param?.showDuringPrint).length
       )
       .map(([stpResourceName, resource]) => ({ nameChain: [stpResourceName], ...resource }));
 

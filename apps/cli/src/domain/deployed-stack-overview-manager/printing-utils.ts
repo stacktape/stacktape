@@ -147,22 +147,23 @@ export const getResourceInfoLines = ({
   outputs: StackInfoMapResource['outputs'];
   showSensitiveValues: boolean;
 }): { lines: string[]; containsSensitiveValues: boolean } => {
-  const linesToPrint = [];
+  const linesToPrint: string[] = [];
   linesToPrint.push(tuiManager.colorize('cyan', nameChain.join('.')));
   let containsSensitiveValues = false;
   const referencableParamLines = Object.entries(referencableParams)
     .filter(
-      ([paramName, { showDuringPrint }]) =>
-        showDuringPrint &&
+      ([paramName, param]) =>
+        param?.showDuringPrint &&
         !(globalStateManager.command !== 'info:stack' && (paramName.endsWith('Arn') || paramName.endsWith('arn')))
     )
-    .map(([paramName, { value, ssmParameterName }]) => {
+    .map(([paramName, param]) => {
+      const ssmParameterName = param?.ssmParameterName;
       if (ssmParameterName) {
         containsSensitiveValues = true;
       }
       return `${tuiManager.colorize('blue', `${paramName}`)}: ${
         !ssmParameterName || (ssmParameterName && showSensitiveValues)
-          ? value
+          ? param?.value
           : tuiManager.colorize('gray', '<<HIDDEN>>')
       }`;
     });
