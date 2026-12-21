@@ -853,7 +853,7 @@ export const formatProjectScanForOutput = (
   scan: Awaited<ReturnType<typeof scanStacktapeProject>>,
   includeDetails?: boolean
 ): Record<string, unknown> => {
-  if (includeDetails) return scan as unknown as Record<string, unknown>;
+  if (includeDetails) return scan;
 
   const summarizeConfig = (candidate: (typeof scan.configCandidates)[number]) => ({
     path: candidate.path,

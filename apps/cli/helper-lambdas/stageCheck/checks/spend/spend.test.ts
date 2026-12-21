@@ -44,7 +44,7 @@ const settings = buildStageSettingsRecord({
   stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
   stageType: { type: 'non-production', source: 'name', positivelyNonProduction: true },
   alertChannels: [{ type: 'console-channel', properties: { channelName: 'ops' } }],
-  features: { 'spend-stop': spend as unknown as Record<string, unknown> }
+  features: { 'spend-stop': spend }
 });
 
 /**
@@ -135,7 +135,7 @@ const tick = async ({
     time: new Date(NOW),
     generation: 2,
     settings,
-    featureSettings: spend as unknown as Record<string, unknown>,
+    featureSettings: spend,
     state: JSON.parse(state.get()!).features['spend-stop'],
     signal: new AbortController().signal,
     deadline: NOW + 10_000,

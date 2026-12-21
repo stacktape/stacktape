@@ -22,7 +22,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import type { SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { BucketPolicyIamRoleStatement } from '@stacktape/config/buckets';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { WEBSOCKET_API_STAGE_NAME } from '@domain-services/config-manager/utils/websocket-api-gateways';
 import { getSharedEmailConfigurationSetName } from '@stacktape/naming/shared-stacks';
 import type { StpEmailSender } from '@domain-services/config-manager/resolved-types/email-senders';
@@ -71,14 +71,6 @@ export const getFormattedRuleStatements = (
     Condition,
     Principal: (PrincipalProps as BucketPolicyIamRoleStatement).Principal
   }));
-
-/**
- * A statement Stacktape builds itself. Unlike a statement written in the config, its `Resource` can be a single ARN or
- * a CloudFormation intrinsic.
- */
-export type ResolvedIamRoleStatement = Omit<StpIamRoleStatement, 'Resource'> & {
-  Resource: string | Intrinsic | (string | Intrinsic)[];
-};
 
 type StatementProps = {
   stacktapeResourceName: string;
@@ -176,7 +168,10 @@ const getSubmitJobStatement = (
   };
 };
 
-const getStatementsForAccessingBatchJobs = (statementProps: StatementProps, hasGpu: boolean): StpIamRoleStatement[] => [
+const getStatementsForAccessingBatchJobs = (
+  statementProps: StatementProps,
+  hasGpu: boolean
+): ResolvedIamRoleStatement[] => [
   getSubmitJobStatement(statementProps, true, hasGpu),
   getSubmitJobStatement(statementProps, false, hasGpu),
   {
@@ -187,7 +182,7 @@ const getStatementsForAccessingBatchJobs = (statementProps: StatementProps, hasG
   {
     Effect: 'Allow',
     Action: ['states:StartExecution', 'states:StopExecution', 'states:ListExecutions'],
-    Resource: [ref(cfLogicalNames.batchStateMachine(statementProps.stacktapeResourceName)) as unknown as string]
+    Resource: [ref(cfLogicalNames.batchStateMachine(statementProps.stacktapeResourceName))]
   },
   {
     Effect: 'Allow',
@@ -202,16 +197,16 @@ const getStatementsForAccessingBatchJobs = (statementProps: StatementProps, hasG
         'execution',
         select(6, split(':', ref(cfLogicalNames.batchStateMachine(statementProps.stacktapeResourceName)))),
         '*'
-      ]) as unknown as string
+      ])
     ]
   }
 ];
 
-const getStatementsForAccessingStateMachine = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingStateMachine = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['states:StartExecution', 'states:StopExecution', 'states:ListExecutions', 'states:DescribeExecution'],
-    Resource: [ref(cfLogicalNames.stateMachine(statementProps.stacktapeResourceName)) as unknown as string]
+    Resource: [ref(cfLogicalNames.stateMachine(statementProps.stacktapeResourceName))]
   },
   {
     Effect: 'Allow',
@@ -226,35 +221,33 @@ const getStatementsForAccessingStateMachine = (statementProps: StatementProps): 
         'execution',
         select(6, split(':', ref(cfLogicalNames.stateMachine(statementProps.stacktapeResourceName)))),
         '*'
-      ]) as unknown as string
+      ])
     ]
   }
 ];
 
-const getStatementsForAccessingEventBus = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingEventBus = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
-    Resource: [getAtt(cfLogicalNames.eventBus(statementProps.stacktapeResourceName), 'Arn') as unknown as string],
+    Resource: [getAtt(cfLogicalNames.eventBus(statementProps.stacktapeResourceName), 'Arn')],
     Action: ['events:PutEvents'],
     Effect: 'Allow'
   }
 ];
 
-const getStatementsForAccessingBucket = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingBucket = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
-    Resource: [getAtt(cfLogicalNames.bucket(statementProps.stacktapeResourceName), 'Arn') as unknown as string],
+    Resource: [getAtt(cfLogicalNames.bucket(statementProps.stacktapeResourceName), 'Arn')],
     Action: ['s3:ListBucket', 's3:GetBucket*'],
     Effect: 'Allow'
   },
   {
-    Resource: [
-      join('', [getAtt(cfLogicalNames.bucket(statementProps.stacktapeResourceName), 'Arn'), '/*']) as unknown as string
-    ],
+    Resource: [join('', [getAtt(cfLogicalNames.bucket(statementProps.stacktapeResourceName), 'Arn'), '/*'])],
     Action: ['s3:*Object*', 's3:Abort*', 's3:*MultipartUpload*'],
     Effect: 'Allow'
   }
 ];
 
-const getStatementsForAccessingDynamoTable = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingDynamoTable = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: [
@@ -271,37 +264,29 @@ const getStatementsForAccessingDynamoTable = (statementProps: StatementProps): S
       'dynamodb:PutItem'
     ],
     Resource: [
-      getAtt(cfLogicalNames.dynamoGlobalTable(statementProps.stacktapeResourceName), 'Arn') as unknown as string,
-      join('', [
-        getAtt(cfLogicalNames.dynamoGlobalTable(statementProps.stacktapeResourceName), 'Arn'),
-        '/index/*'
-      ]) as unknown as string
+      getAtt(cfLogicalNames.dynamoGlobalTable(statementProps.stacktapeResourceName), 'Arn'),
+      join('', [getAtt(cfLogicalNames.dynamoGlobalTable(statementProps.stacktapeResourceName), 'Arn'), '/index/*'])
     ]
   }
 ];
 
-const getStatementsForAccessingOpenSearchDomain = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingOpenSearchDomain = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['es:ESHttp*'],
-    Resource: [
-      join('', [
-        getAtt(cfLogicalNames.openSearchDomain(statementProps.stacktapeResourceName), 'Arn'),
-        '/*'
-      ]) as unknown as string
-    ]
+    Resource: [join('', [getAtt(cfLogicalNames.openSearchDomain(statementProps.stacktapeResourceName), 'Arn'), '/*'])]
   }
 ];
 
-const getStatementsForAccessingUserAuthPool = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingUserAuthPool = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['cognito-idp:*'],
-    Resource: [getAtt(cfLogicalNames.userPool(statementProps.stacktapeResourceName), 'Arn') as unknown as string]
+    Resource: [getAtt(cfLogicalNames.userPool(statementProps.stacktapeResourceName), 'Arn')]
   }
 ];
 
-const getStatementsForAccessingSqsQueue = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingSqsQueue = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: [
@@ -314,11 +299,11 @@ const getStatementsForAccessingSqsQueue = (statementProps: StatementProps): StpI
       'sqs:ReceiveMessage',
       'sqs:SendMessage'
     ],
-    Resource: [getAtt(cfLogicalNames.sqsQueue(statementProps.stacktapeResourceName), 'Arn') as unknown as string]
+    Resource: [getAtt(cfLogicalNames.sqsQueue(statementProps.stacktapeResourceName), 'Arn')]
   }
 ];
 
-const getStatementsForAccessingSnsTopic = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingSnsTopic = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: [
@@ -329,11 +314,11 @@ const getStatementsForAccessingSnsTopic = (statementProps: StatementProps): StpI
       'sns:Subscribe',
       'sns:Unsubscribe'
     ],
-    Resource: [getAtt(cfLogicalNames.snsTopic(statementProps.stacktapeResourceName), 'TopicArn') as unknown as string]
+    Resource: [getAtt(cfLogicalNames.snsTopic(statementProps.stacktapeResourceName), 'TopicArn')]
   }
 ];
 
-const getStatementsForAccessingKinesisStream = (statementProps: StatementProps): StpIamRoleStatement[] => [
+const getStatementsForAccessingKinesisStream = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: [
@@ -346,33 +331,32 @@ const getStatementsForAccessingKinesisStream = (statementProps: StatementProps):
       'kinesis:PutRecord',
       'kinesis:PutRecords'
     ],
-    Resource: [getAtt(cfLogicalNames.kinesisStream(statementProps.stacktapeResourceName), 'Arn') as unknown as string]
+    Resource: [getAtt(cfLogicalNames.kinesisStream(statementProps.stacktapeResourceName), 'Arn')]
   }
 ];
 
 // PostToConnection, GetConnection and DeleteConnection authorize against `<stage>/<method>/@connections/<connectionId>`.
-export const getStatementsForAccessingWebsocketApiGateway = (statementProps: StatementProps): StpIamRoleStatement[] => [
+export const getStatementsForAccessingWebsocketApiGateway = (
+  statementProps: StatementProps
+): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['execute-api:ManageConnections'],
-    Resource: (['POST', 'GET', 'DELETE'] as const).map(
-      (method) =>
-        join('', [
-          `arn:aws:execute-api:${statementProps.region}:${statementProps.accountId}:`,
-          ref(cfLogicalNames.websocketApi(statementProps.stacktapeResourceName)),
-          `/${WEBSOCKET_API_STAGE_NAME}/${method}/@connections/*`
-        ]) as unknown as string
+    Resource: (['POST', 'GET', 'DELETE'] as const).map((method) =>
+      join('', [
+        `arn:aws:execute-api:${statementProps.region}:${statementProps.accountId}:`,
+        ref(cfLogicalNames.websocketApi(statementProps.stacktapeResourceName)),
+        `/${WEBSOCKET_API_STAGE_NAME}/${method}/@connections/*`
+      ])
     )
   }
 ];
 
-export const getStatementsForAccessingDsqlDatabase = (statementProps: StatementProps): StpIamRoleStatement[] => [
+export const getStatementsForAccessingDsqlDatabase = (statementProps: StatementProps): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['dsql:DbConnectAdmin'],
-    Resource: [
-      getAtt(cfLogicalNames.dsqlCluster(statementProps.stacktapeResourceName), 'ResourceArn') as unknown as string
-    ]
+    Resource: [getAtt(cfLogicalNames.dsqlCluster(statementProps.stacktapeResourceName), 'ResourceArn')]
   }
 ];
 
@@ -395,18 +379,18 @@ const getKafkaDataPlaneArn = ({
     '/',
     select(2, split('/', clusterArn)),
     `/${resourceName}`
-  ]) as unknown as string;
+  ]);
 
 export const getStatementsForAccessingKafkaCluster = (
   resource: StpKafkaCluster,
   statementProps: StatementProps
-): StpIamRoleStatement[] => {
+): ResolvedIamRoleStatement[] => {
   const clusterArn = ref(cfLogicalNames.kafkaServerlessCluster(resource.name));
   return [
     {
       Effect: 'Allow',
       Action: ['kafka-cluster:Connect', 'kafka-cluster:DescribeCluster'],
-      Resource: [clusterArn as unknown as string]
+      Resource: [clusterArn]
     },
     {
       Effect: 'Allow',
@@ -444,7 +428,7 @@ export const getStatementsForAccessingKafkaCluster = (
 const getStatementsForAccessingAppSyncApi = (
   resource: StpAppSyncApi,
   statementProps: StatementProps
-): StpIamRoleStatement[] => [
+): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['appsync:GraphQL'],
@@ -453,7 +437,7 @@ const getStatementsForAccessingAppSyncApi = (
         `arn:aws:appsync:${statementProps.region}:${statementProps.accountId}:apis/`,
         getAtt(cfLogicalNames.appsyncApi(resource.name), 'ApiId'),
         '/types/*/fields/*'
-      ]) as unknown as string
+      ])
     ]
   }
 ];
@@ -467,7 +451,7 @@ export type StpAgentCoreConnectToTarget =
 
 export const getStatementsForAccessingAgentCoreResource = (
   resource: StpAgentCoreConnectToTarget
-): StpIamRoleStatement[] => {
+): ResolvedIamRoleStatement[] => {
   switch (resource.type) {
     case 'agentcore-runtime': {
       const endpoints = resource.endpoints?.length ? resource.endpoints : ['default'];
@@ -483,15 +467,14 @@ export const getStatementsForAccessingAgentCoreResource = (
             'bedrock-agentcore:GetAgentCard'
           ],
           Resource: [
-            getAtt(cfLogicalNames.agentCoreRuntime(resource.name), 'AgentRuntimeArn') as unknown as string,
-            ...endpoints.map(
-              (endpoint) =>
-                ref(
-                  cfLogicalNames.agentCoreRuntimeEndpoint(
-                    resource.name,
-                    typeof endpoint === 'string' ? endpoint : endpoint.name
-                  )
-                ) as unknown as string
+            getAtt(cfLogicalNames.agentCoreRuntime(resource.name), 'AgentRuntimeArn'),
+            ...endpoints.map((endpoint) =>
+              ref(
+                cfLogicalNames.agentCoreRuntimeEndpoint(
+                  resource.name,
+                  typeof endpoint === 'string' ? endpoint : endpoint.name
+                )
+              )
             )
           ]
         }
@@ -518,7 +501,7 @@ export const getStatementsForAccessingAgentCoreResource = (
             'bedrock-agentcore:StartMemoryExtractionJob',
             'bedrock-agentcore:ListMemoryExtractionJobs'
           ],
-          Resource: [ref(cfLogicalNames.agentCoreMemory(resource.name)) as unknown as string]
+          Resource: [ref(cfLogicalNames.agentCoreMemory(resource.name))]
         }
       ];
     case 'agentcore-gateway':
@@ -526,7 +509,7 @@ export const getStatementsForAccessingAgentCoreResource = (
         {
           Effect: 'Allow',
           Action: ['bedrock-agentcore:InvokeGateway'],
-          Resource: [getAtt(cfLogicalNames.agentCoreGateway(resource.name), 'GatewayArn') as unknown as string]
+          Resource: [getAtt(cfLogicalNames.agentCoreGateway(resource.name), 'GatewayArn')]
         }
       ];
     case 'agentcore-browser':
@@ -539,7 +522,7 @@ export const getStatementsForAccessingAgentCoreResource = (
             'bedrock-agentcore:StopBrowserSession',
             'bedrock-agentcore:UpdateBrowserStream'
           ],
-          Resource: [getAtt(cfLogicalNames.agentCoreBrowser(resource.name), 'BrowserArn') as unknown as string]
+          Resource: [getAtt(cfLogicalNames.agentCoreBrowser(resource.name), 'BrowserArn')]
         },
         {
           Effect: 'Allow',
@@ -562,9 +545,7 @@ export const getStatementsForAccessingAgentCoreResource = (
             'bedrock-agentcore:InvokeCodeInterpreter',
             'bedrock-agentcore:StopCodeInterpreterSession'
           ],
-          Resource: [
-            getAtt(cfLogicalNames.agentCoreCodeInterpreter(resource.name), 'CodeInterpreterArn') as unknown as string
-          ]
+          Resource: [getAtt(cfLogicalNames.agentCoreCodeInterpreter(resource.name), 'CodeInterpreterArn')]
         }
       ];
   }
@@ -573,7 +554,7 @@ export const getStatementsForAccessingAgentCoreResource = (
 export const getStatementsForAccessingEmailSender = (
   resource: StpEmailSender,
   { accountId, region }: Pick<StatementProps, 'accountId' | 'region'>
-): StpIamRoleStatement[] => {
+): ResolvedIamRoleStatement[] => {
   const configurationSetName =
     resource.manageIdentity !== false
       ? getSharedEmailConfigurationSetName(resource.identity)
@@ -751,9 +732,7 @@ export const getPoliciesForRoles = ({
 
 // Function to create IAM policy statements for accessing mounted EFS filesystems
 const getPolicyForMountedEfsFilesystems = (mountedEfsFilesystems: StpEfsFilesystem[]): Policy => {
-  const efsArns = mountedEfsFilesystems.map(
-    (fs) => getAtt(cfLogicalNames.efsFilesystem(fs.name), 'Arn') as unknown as string
-  );
+  const efsArns = mountedEfsFilesystems.map((fs) => getAtt(cfLogicalNames.efsFilesystem(fs.name), 'Arn'));
 
   // Define statements separately
   const statements = [

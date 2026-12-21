@@ -778,7 +778,7 @@ export class ConfigManager {
     );
   }
 
-  get containerWorkloads() {
+  get containerWorkloads(): StpContainerWorkload[] {
     const fromConvex = this.convexes.flatMap((c) => {
       const out: StpContainerWorkload[] = [c._nestedResources.backendContainerWorkload];
       if (c._nestedResources.dashboardContainerWorkload) {
@@ -918,13 +918,10 @@ export class ConfigManager {
   }
 
   get convexes() {
-    return this.getResourcesFromConfig('convex').map(
-      (convex) =>
-        ({
-          ...convex,
-          _nestedResources: buildConvexNestedResources({ convex, stackContext: this.stackContext })
-        }) as unknown as StpConvex
-    );
+    return this.getResourcesFromConfig('convex').map((convex): StpConvex => ({
+      ...convex,
+      _nestedResources: buildConvexNestedResources({ convex, stackContext: this.stackContext })
+    }));
   }
 
   get efsFilesystems() {
@@ -3105,10 +3102,7 @@ export class ConfigManager {
     return this.atlasMongoClusters.length
       ? [
           {
-            vpcPeeringConnectionId: getAtt(
-              cfLogicalNames.atlasMongoProjectVpcNetworkPeering(),
-              'ConnectionId'
-            ) as unknown as string
+            vpcPeeringConnectionId: getAtt(cfLogicalNames.atlasMongoProjectVpcNetworkPeering(), 'ConnectionId')
           }
         ]
       : [];

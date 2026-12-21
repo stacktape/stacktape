@@ -196,16 +196,7 @@ describe('getMetricTargets', () => {
 
 const target = (resourceType: string, cloudformationResourceType: string, physicalId: string) =>
   getMetricTargets({
-    stackInfoMap: {
-      resources: {
-        thing: {
-          resourceType,
-          referenceableParams: {},
-          links: {},
-          cloudformationChildResources: { Thing: { cloudformationResourceType } }
-        }
-      }
-    } as unknown as NormalizedStackInfoMap,
+    stackInfoMap: mapOf({ thing: resourceOf(resourceType, { Thing: { cloudformationResourceType } }) }),
     physicalResources: [{ LogicalResourceId: 'Thing', PhysicalResourceId: physicalId }]
   })[0]?.targets[0];
 

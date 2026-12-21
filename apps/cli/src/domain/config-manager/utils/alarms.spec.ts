@@ -3,12 +3,12 @@ import type { AlarmDefinition } from '@stacktape/config/alarms';
 import { describe, expect, test } from 'bun:test';
 import { getAlarmsToBeAppliedToResource } from './alarms';
 
-const legacyRule = {
+const legacyRule: AlarmDefinition = {
   name: 'api-error-rate',
   forServices: ['*'],
   forStages: ['*'],
   trigger: { type: 'lambda-error-rate', properties: { thresholdPercent: 5 } }
-} as unknown as AlarmDefinition;
+};
 
 const apiFunction = (props: { disabledGlobalAlarms?: string[] }) =>
   ({

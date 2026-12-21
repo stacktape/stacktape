@@ -50,6 +50,9 @@ export const readStoredConfig = (yaml: string): StacktapeConfig | string => {
   return storedConfigOf(parsed);
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
 /** A Console global alarm: it applies to every resource of a matching type that does not disable it by name. */
 export type GlobalAlarm = { name: string; trigger: { type: string } };
 
@@ -63,17 +66,17 @@ export const withGlobalAlarms = (config: StacktapeConfig, globalAlarms: GlobalAl
     ...config,
     resources: Object.fromEntries(
       Object.entries(config.resources ?? {}).map(([resourceName, definition]) => {
-        const resource = definition as unknown as { type: string; properties?: Record<string, unknown> };
-        const properties = resource.properties ?? {};
+        const properties = isRecord(definition.properties) ? definition.properties : {};
         const disabled = Array.isArray(properties.disabledGlobalAlarms) ? properties.disabledGlobalAlarms : [];
         const applied = globalAlarms.filter(
-          ({ name, trigger }) => !disabled.includes(name) && alarmTypeAppliesToResourceType(trigger.type, resource.type)
+          ({ name, trigger }) =>
+            !disabled.includes(name) && alarmTypeAppliesToResourceType(trigger.type, definition.type)
         );
         if (!applied.length || (properties.alarms !== undefined && !Array.isArray(properties.alarms))) {
           return [resourceName, definition];
         }
         const alarms = [...applied, ...((properties.alarms as unknown[] | undefined) ?? [])];
-        return [resourceName, { ...resource, properties: { ...properties, alarms } }];
+        return [resourceName, { ...definition, properties: { ...properties, alarms } }];
       })
     ) as StacktapeConfig['resources']
   };

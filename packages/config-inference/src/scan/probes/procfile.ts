@@ -208,9 +208,8 @@ const readProcfile = async (
     const trimmed = line.trim();
     if (trimmed === '' || trimmed.startsWith('#')) continue;
 
-    const match = PROCESS_LINE.exec(trimmed);
-    if (match === null) continue;
-    const [, name, rawCommand] = match as unknown as [string, string, string];
+    const [, name, rawCommand] = PROCESS_LINE.exec(trimmed) ?? [];
+    if (name === undefined || rawCommand === undefined) continue;
     const { command, environmentVariables } = commandWithoutEnvironmentValues(rawCommand);
     // A line containing only assignments is not runnable. More importantly, retaining it would
     // make the facts document a second store for those values.

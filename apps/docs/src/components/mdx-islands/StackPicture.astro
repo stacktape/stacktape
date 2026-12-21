@@ -33,12 +33,12 @@ const { project = 'acme-shop', stage = 'production', account = false, artifacts 
 const stack = `${project}-${stage}`;
 
 // The normalized form of the Introduction's `stacktape.ts`: what the diagram reads.
-const config = {
+const config: StacktapeConfig = {
   resources: {
     api: {
       type: 'web-service',
       properties: {
-        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        packaging: { type: 'buildpack', properties: { sourceDirectoryPath: '.' } },
         resources: { cpu: 1, memory: 2048 },
         connectTo: ['mainDb']
       }
@@ -52,7 +52,7 @@ const config = {
       }
     }
   }
-} as unknown as StacktapeConfig;
+};
 
 const diagram = {
   config,

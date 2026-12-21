@@ -392,7 +392,7 @@ export const applyWebDistributionSettings = ({
       const headers = (origin.OriginCustomHeaders ?? []) as OriginCustomHeader[];
       origin.OriginCustomHeaders = [
         ...headers.filter(({ HeaderName }) => HeaderName !== SSR_ORIGIN_VERIFY_HEADER),
-        { HeaderName: SSR_ORIGIN_VERIFY_HEADER, HeaderValue: getCdnOriginSecret() as unknown as string }
+        { HeaderName: SSR_ORIGIN_VERIFY_HEADER, HeaderValue: getCdnOriginSecret() }
       ];
     }
     if (responseHeadersPolicyId) {

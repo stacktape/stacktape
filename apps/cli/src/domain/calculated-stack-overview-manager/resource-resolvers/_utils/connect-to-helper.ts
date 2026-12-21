@@ -45,15 +45,16 @@ const getDevPublicEndpointEnvironmentVariables = (resourceName: string) => {
   const resourceType = (configManager.findResourceInConfig({ nameChain: resourceName }).resource as { type?: string })
     ?.type;
   if (!resourceType) return [];
-  return getPublicAddressParamNames(resourceType).map((param) => ({
-    Name: injectedParameterEnvVarName(resourceName, param),
-    Value: getDevPublicEndpointParamIntrinsic({
+  // Every name `getPublicAddressParamNames` lists has a value.
+  return getPublicAddressParamNames(resourceType).flatMap((param) => {
+    const value = getDevPublicEndpointParamIntrinsic({
       resourceName,
       resourceType,
       param,
       transport: configManager.getDevPublicEndpointTransport(resourceName)
-    }) as unknown as string
-  }));
+    });
+    return value ? [{ Name: injectedParameterEnvVarName(resourceName, param), Value: value }] : [];
+  });
 };
 
 export const mergeConnectToEnvironmentVariables = <

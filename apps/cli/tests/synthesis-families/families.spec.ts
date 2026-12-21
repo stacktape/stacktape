@@ -1360,7 +1360,7 @@ describe('Fargate Spot family', () => {
             }
           }
         }
-      } as unknown as CloudFormationTemplate)
+      } satisfies CloudFormationTemplate)
     ).toEqual([]);
     // The config now loaded marks no stage type, so the stage name decides.
     await checkRollback({ v000003: allSpot }, { stageName: 'dev', targetVersion: 'v000003' });

@@ -85,7 +85,7 @@ const buildTemplate = (): CloudFormationTemplate =>
       },
       UserQueue: { Type: 'AWS::SQS::Queue', Properties: { QueueName: 'app-prod-user' } }
     }
-  }) as unknown as CloudFormationTemplate;
+  }) satisfies CloudFormationTemplate;
 
 const run = ({
   template = buildTemplate(),
@@ -300,10 +300,10 @@ describe('keepServiceLambdaCodeForRollback', () => {
   const templates = (deployedResources: Record<string, unknown>, rollbackResources: Record<string, unknown>) => ({
     deployedTemplate: {
       Resources: { StacktapeServiceLambdaCustomResourceFunction: serviceLambda('new.zip'), ...deployedResources }
-    } as unknown as CloudFormationTemplate,
+    } satisfies CloudFormationTemplate,
     rollbackTemplate: {
       Resources: { StacktapeServiceLambdaCustomResourceFunction: serviceLambda('old.zip'), ...rollbackResources }
-    } as unknown as CloudFormationTemplate
+    } satisfies CloudFormationTemplate
   });
 
   test('keeps the deployed code when the rollback removes resources only that code can delete', () => {

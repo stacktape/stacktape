@@ -433,7 +433,7 @@ IMPORTANT: Always use this tool for Stacktape docs/config/CLI questions before a
         });
 
         const response = formatAnswer(results, normalizedMode);
-        return toToolText(response as unknown as Record<string, unknown>);
+        return toToolText(response);
       }
 
       return toToolText(

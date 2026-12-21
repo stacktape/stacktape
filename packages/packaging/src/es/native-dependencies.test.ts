@@ -118,7 +118,11 @@ const createFakeDocker = (
   install: (nodeModulesPath: string, manifest: { dependencies: Record<string, string> }) => Promise<void>,
   { rejectedCalls = [] as number[] } = {}
 ) => {
-  const installedManifests: { dependencies: Record<string, string>; overrides: Record<string, string> }[] = [];
+  const installedManifests: {
+    private?: boolean;
+    dependencies: Record<string, string>;
+    overrides: Record<string, string>;
+  }[] = [];
   const runDocker: RunDocker = async (commands) => {
     const installationPath = commands.at(-1)!;
     const manifest = JSON.parse(await readFile(join(installationPath, 'package.json'), 'utf8'));
@@ -639,7 +643,7 @@ describe('a native package installed again in the Lambda build image', () => {
 
     expect(docker.installedManifests).toEqual([
       { private: true, dependencies: { native: '1.0.0' }, overrides: { helper: '1.0.1' } }
-    ] as unknown as typeof docker.installedManifests);
+    ]);
     expect(
       runIn(
         artifact,

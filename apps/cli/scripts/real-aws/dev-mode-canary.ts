@@ -312,6 +312,32 @@ type AgentReady = {
   databases: { name: string; type: string; port?: number }[];
 };
 
+const optionalString = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+/** The AGENT_READY result, or `undefined` when the daemon printed something else. */
+const readAgentReady = (value: unknown): AgentReady | undefined => {
+  if (!isRecord(value) || typeof value.port !== 'number') return undefined;
+  if (!Array.isArray(value.workloads) || !Array.isArray(value.databases)) return undefined;
+  const named = (entries: unknown[]) =>
+    entries
+      .filter(isRecord)
+      .flatMap((entry) =>
+        typeof entry.name === 'string' && typeof entry.type === 'string'
+          ? [{ name: entry.name, type: entry.type, entry }]
+          : []
+      );
+  return {
+    port: value.port,
+    tokenFile: optionalString(value.tokenFile),
+    workloads: named(value.workloads).map(({ name, type, entry }) => ({ name, type, url: optionalString(entry.url) })),
+    databases: named(value.databases).map(({ name, type, entry }) => ({
+      name,
+      type,
+      port: typeof entry.port === 'number' ? entry.port : undefined
+    }))
+  };
+};
+
 /** `dev --agent`: the launcher returns once the daemon printed AGENT_READY, and the daemon keeps running. */
 const startAgent = async ({
   options,
@@ -341,9 +367,7 @@ const startAgent = async ({
     ]
   });
   const ready =
-    run.result?.ok === true && isRecord(run.result.data) && isRecord(run.result.data.result)
-      ? (run.result.data.result as unknown as AgentReady)
-      : undefined;
+    run.result?.ok === true && isRecord(run.result.data) ? readAgentReady(run.result.data.result) : undefined;
   if (ready?.tokenFile) agentTokenFiles.set(agentPort, ready.tokenFile);
   return { ...run, ready };
 };

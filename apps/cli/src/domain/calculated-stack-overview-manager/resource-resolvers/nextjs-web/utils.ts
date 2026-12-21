@@ -21,7 +21,7 @@ import {
   EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER,
   SSR_ORIGINAL_URI_HEADER
 } from '@stacktape/packaging/web/constants';
-import { getCfEnvironment, transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
+import { getCfEnvironment, transformIntoCloudformationSubstitutedString, type InTemplate } from '@utils/cloudformation';
 import {
   getResolvedConnectToEnvironmentVariables,
   mergeConnectToEnvironmentVariables
@@ -63,7 +63,7 @@ export const getAssetReplacerResource = (nextjsWeb: StpNextjsWeb) => {
         {
           includeFilesPattern: '**/*.@(*js|json|html)',
           searchString: '{{ CACHE_BUCKET_NAME }}',
-          replaceString: ref(cfLogicalNames.bucket(nextjsWeb._nestedResources.bucket.name)) as unknown as string
+          replaceString: ref(cfLogicalNames.bucket(nextjsWeb._nestedResources.bucket.name))
         },
         {
           includeFilesPattern: '**/*.@(*js|json|html)',
@@ -188,7 +188,7 @@ export const getDistributionRootObjectTemplateOverride =
  * test, has no server code yet: its S3 key stays `null`.
  */
 type AssetReplacerCustomResourceProperties = {
-  assetReplacer?: Omit<NonNullable<StpServiceCustomResourceProperties['assetReplacer']>, 'zipFileS3Key'> & {
+  assetReplacer?: InTemplate<Omit<NonNullable<StpServiceCustomResourceProperties['assetReplacer']>, 'zipFileS3Key'>> & {
     zipFileS3Key: string | null;
   };
 };
@@ -244,7 +244,7 @@ export const getAssetReplacerTemplateOverride =
           REVALIDATION_QUEUE_URL: ref(cfLogicalNames.sqsQueue(nextjsWeb._nestedResources.revalidationQueue.name)),
           REVALIDATION_QUEUE_REGION: calculatedStackOverviewManager.context.region,
           CACHE_DYNAMO_TABLE: ref(cfLogicalNames.dynamoGlobalTable(nextjsWeb._nestedResources.revalidationTable.name))
-        }) as unknown as string
+        })
       });
     }
     // adding dependency

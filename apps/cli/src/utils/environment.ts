@@ -68,7 +68,7 @@ export const shipsSourceMapsInPackage = (
  * @param nodeVersion - Node.js version (used to add experimental flags for Node 22+)
  * @param sourceMapsInPackage - Whether the build leaves source maps in the package; see `shipsSourceMapsInPackage`
  */
-export const getAugmentedEnvironment = <T extends { name: string; value: string | number | boolean }>({
+export const getAugmentedEnvironment = <T extends { name: string; value: unknown }>({
   environment = [] as T[],
   workloadType,
   packagingType,
@@ -105,7 +105,7 @@ export const getAugmentedEnvironment = <T extends { name: string; value: string 
 };
 
 /** Adds NODE_OPTIONS flags: --enable-source-maps when there is a map to read, and CJS/ESM interop flags for Node 22+ */
-const addNodeFlags = <T extends { name: string; value: string | number | boolean }>({
+const addNodeFlags = <T extends { name: string; value: unknown }>({
   environment,
   nodeVersion,
   sourceMapsInPackage

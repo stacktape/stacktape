@@ -216,10 +216,10 @@ const withoutNetwork = async <Result>(operation: () => Promise<Result>): Promise
     );
   };
   globalThis.fetch = Object.assign(async () => refuse(), { preconnect: refuse });
-  http.request = refuse as unknown as typeof http.request;
-  http.get = refuse as unknown as typeof http.get;
-  https.request = refuse as unknown as typeof https.request;
-  https.get = refuse as unknown as typeof https.get;
+  http.request = refuse;
+  http.get = refuse;
+  https.request = refuse;
+  https.get = refuse;
   awsSdkManager.cloudFormation.getDetails = async () => null;
   awsSdkManager.cloudFormation.getResources = async () => [];
   return operation();

@@ -19,7 +19,7 @@ import {
   getLocalInvokeAwsCredentials,
   SESSION_DURATION_SECONDS
 } from '../_utils/assume-role';
-import type { EnvironmentVar } from '@stacktape/config/shared';
+import type { ResolvedEnvironmentVar } from '@domain-services/config-manager/resolved-types/shared';
 import { assertEnvironmentResolved } from './unresolved-environment';
 
 // Track credential expiry timers per workload so they can be cleared on rebuild
@@ -125,7 +125,7 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
   workloadType: 'function' | 'batch-job' | 'multi-container-workload';
   jobName: string;
   workloadName: string;
-  jobEnvironment: EnvironmentVar[];
+  jobEnvironment: ResolvedEnvironmentVar[];
   connectTo: string[];
   tunnels?: SsmPortForwardingTunnel[];
   packagingType?: SupportedPackagingType;

@@ -13,7 +13,7 @@ import { templateManager } from '@domain-services/template-manager';
 import { type StageCheckEvent, STAGE_CHECK_INTERVAL_MINUTES } from '@helper-lambdas/stage-runtime/contracts';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
-import { transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
+import { transformIntoCloudformationSubstitutedString, type InTemplate } from '@utils/cloudformation';
 import { CliError } from '@utils/errors';
 import { resolveFunction } from '../functions';
 import { getEventBusRuleLambdaPermission } from '../functions/events/utils';
@@ -111,9 +111,9 @@ export const resolveStacktapeFeatures = () => {
   const { nameChain, cfLogicalName, name } = stageCheck;
   // Only which release the tick belongs to. Settings never travel in the rule: its input is limited to 8,192
   // characters, and a late delivery would bring old settings with it.
-  const input: StageCheckEvent = {
+  const input: InTemplate<StageCheckEvent> = {
     stacktapeStageCheck: {
-      stackId: ref('AWS::StackId') as unknown as string,
+      stackId: ref('AWS::StackId'),
       settingsRevision: settings.revision,
       time: '<time>'
     }

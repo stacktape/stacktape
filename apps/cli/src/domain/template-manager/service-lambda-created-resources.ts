@@ -1,4 +1,4 @@
-import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
+import { cfnResource, type CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import {
   STP_EVENTS_RULE_TYPE,
   STP_SQS_QUEUE_POLICY_TYPE,
@@ -221,51 +221,54 @@ const nameQueuesByArnInPolicies = (template: CloudFormationTemplate, queueNames:
  * cleanup deletes queues and rules that a later template (or a rollback to an earlier one) no longer has. The content is
  * the same whichever resources exist, for the same reason.
  */
-const getServiceLambdaPolicy = ({ stackName, roleLogicalName }: { stackName: string; roleLogicalName: string }) =>
-  ({
-    Type: 'AWS::IAM::Policy',
-    Properties: {
-      PolicyName: SERVICE_LAMBDA_CREATED_RESOURCES_POLICY_NAME,
-      Roles: [ref(roleLogicalName)],
-      PolicyDocument: {
-        Version: '2012-10-17',
-        Statement: [
-          {
-            Effect: 'Allow',
-            Action: [
-              'sqs:CreateQueue',
-              'sqs:GetQueueUrl',
-              'sqs:GetQueueAttributes',
-              'sqs:SetQueueAttributes',
-              'sqs:ListQueueTags',
-              'sqs:TagQueue',
-              'sqs:UntagQueue',
-              'sqs:DeleteQueue'
-            ],
-            Resource: [sub(`arn:\${AWS::Partition}:sqs:\${AWS::Region}:\${AWS::AccountId}:${stackName}-*`)]
-          },
-          {
-            Effect: 'Allow',
-            Action: [
-              'events:PutRule',
-              'events:DescribeRule',
-              'events:DeleteRule',
-              'events:PutTargets',
-              'events:RemoveTargets',
-              'events:ListTargetsByRule',
-              'events:ListTagsForResource',
-              'events:TagResource',
-              'events:UntagResource'
-            ],
-            Resource: [
-              sub(`arn:\${AWS::Partition}:events:\${AWS::Region}:\${AWS::AccountId}:rule/${stackName}-*`),
-              sub(`arn:\${AWS::Partition}:events:\${AWS::Region}:\${AWS::AccountId}:rule/*/${stackName}-*`)
-            ]
-          }
-        ]
-      }
+const getServiceLambdaPolicy = ({
+  stackName,
+  roleLogicalName
+}: {
+  stackName: string;
+  roleLogicalName: string;
+}): TemplateResource =>
+  cfnResource('AWS::IAM::Policy', {
+    PolicyName: SERVICE_LAMBDA_CREATED_RESOURCES_POLICY_NAME,
+    Roles: [ref(roleLogicalName)],
+    PolicyDocument: {
+      Version: '2012-10-17',
+      Statement: [
+        {
+          Effect: 'Allow',
+          Action: [
+            'sqs:CreateQueue',
+            'sqs:GetQueueUrl',
+            'sqs:GetQueueAttributes',
+            'sqs:SetQueueAttributes',
+            'sqs:ListQueueTags',
+            'sqs:TagQueue',
+            'sqs:UntagQueue',
+            'sqs:DeleteQueue'
+          ],
+          Resource: [sub(`arn:\${AWS::Partition}:sqs:\${AWS::Region}:\${AWS::AccountId}:${stackName}-*`)]
+        },
+        {
+          Effect: 'Allow',
+          Action: [
+            'events:PutRule',
+            'events:DescribeRule',
+            'events:DeleteRule',
+            'events:PutTargets',
+            'events:RemoveTargets',
+            'events:ListTargetsByRule',
+            'events:ListTagsForResource',
+            'events:TagResource',
+            'events:UntagResource'
+          ],
+          Resource: [
+            sub(`arn:\${AWS::Partition}:events:\${AWS::Region}:\${AWS::AccountId}:rule/${stackName}-*`),
+            sub(`arn:\${AWS::Partition}:events:\${AWS::Region}:\${AWS::AccountId}:rule/*/${stackName}-*`)
+          ]
+        }
+      ]
     }
-  }) as unknown as TemplateResource;
+  });
 
 /**
  * Creates SQS queues, queue policies and EventBridge rules that are new to the stack through the service Lambda instead

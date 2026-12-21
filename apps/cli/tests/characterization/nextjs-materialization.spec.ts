@@ -565,7 +565,10 @@ describe('Next.js web materialization', () => {
     // of each. Without it the warmer fails on every run and warms nothing.
     const [warmParams] = warmerFunction.environment ?? [];
     expect(warmParams?.name).toBe('WARM_PARAMS');
-    expect(JSON.parse(String(warmParams?.value))).toEqual([
+    // A plain string, not an intrinsic the deploy would resolve.
+    const warmParamsValue = warmParams?.value;
+    if (typeof warmParamsValue !== 'string') throw new Error('WARM_PARAMS is not a string');
+    expect(JSON.parse(warmParamsValue)).toEqual([
       { function: expect.stringContaining('siteServerFunction'), concurrency: 2 }
     ]);
     expect(warmerFunction.events).toEqual([{ type: 'schedule', properties: { scheduleRate: 'rate(5 minutes)' } }]);
@@ -624,9 +627,9 @@ describe('Next.js web materialization', () => {
         name === insertFunctionName ? { digest, artifactPath: 'insert.zip', skipped: false } : undefined
     } as unknown as Parameters<typeof deploymentArtifactManager.setPackagingSource>[0]);
     const finalizedProperties = async () => {
-      const template = {
+      const template: CloudFormationTemplate = {
         Resources: { [logicalName]: getDynamoInsertCustomResource(nextjsWeb) }
-      } as unknown as CloudFormationTemplate;
+      };
       await getDynamoInsertTemplateOverride(nextjsWeb)(template);
       return asCloudformationValue(template.Resources[logicalName].Properties);
     };

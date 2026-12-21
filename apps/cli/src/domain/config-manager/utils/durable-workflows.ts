@@ -43,6 +43,9 @@ const UNSUPPORTED_PROPERTIES: Record<string, string> = {
   retries: 'Set retries in your workflow code, per step (the `retryStrategy` option of `ctx.step`).'
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
 const configError = (code: string, message: string, hints?: string | string[]) =>
   new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
 
@@ -53,8 +56,7 @@ const configError = (code: string, message: string, hints?: string | string[]) =
 export const validateDurableWorkflowsBeforeSchema = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     if (resource?.type !== 'durable-workflow') continue;
-    const properties: Record<string, unknown> =
-      (resource as unknown as { properties?: Record<string, unknown> }).properties ?? {};
+    const properties: Record<string, unknown> = isRecord(resource.properties) ? resource.properties : {};
     for (const [property, explanation] of Object.entries(UNSUPPORTED_PROPERTIES)) {
       if (properties[property] !== undefined) {
         throw configError(

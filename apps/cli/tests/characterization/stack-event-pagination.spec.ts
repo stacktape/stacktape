@@ -60,7 +60,7 @@ describe.serial('stack event pagination', () => {
       }
       return Promise.resolve(page);
     };
-    CloudFormationClient.prototype.send = stubbedSend as unknown as typeof originalSend;
+    CloudFormationClient.prototype.send = stubbedSend;
     stubInstalledByThisTest = true;
   };
 

@@ -18,7 +18,7 @@ const layer = (s3Key: string) => ({
 });
 
 describe('which stored maps describe each deployed function', () => {
-  const template = {
+  const template: CloudFormationTemplate = {
     Resources: {
       ApiFunction: lambda('shop-dev-api', 'api/v000003-d1.zip', [
         { 'Fn::GetAtt': ['SharedChunkLayer1', 'LayerVersionArn'] },
@@ -33,7 +33,7 @@ describe('which stored maps describe each deployed function', () => {
       ServiceFunction: lambda('shop-dev-stacktapeServiceLambda', 'stacktapeServiceLambda/v000001-h.zip'),
       ImportedFunction: lambda('shop-dev-imported', 'imported/v000001-d3.zip', [], 'someone-elses-bucket')
     }
-  } as unknown as CloudFormationTemplate;
+  };
 
   test('names the function and layer bundles that are stored, under the digest the function is tagged with', () => {
     const storedKeys = new Set([
@@ -75,7 +75,7 @@ describe('which stored maps describe each deployed function', () => {
           },
           Chunks: layer(`shared-layer-1/${layerHash}.zip`)
         }
-      }) as unknown as CloudFormationTemplate;
+      }) satisfies CloudFormationTemplate;
     const storedKeys = new Set([
       'source-maps/api/samezip.json',
       'source-maps/shared-layer-1/old.json',
@@ -128,7 +128,7 @@ describe('which stored maps a deployment deletes', () => {
 
 describe('which functions run published versions', () => {
   test('a function behind an alias is found by the alias that references it', () => {
-    const template = {
+    const template: CloudFormationTemplate = {
       Resources: {
         ApiFunction: lambda('shop-dev-api', 'api/v000003-d1.zip'),
         WorkerFunction: lambda('shop-dev-worker', 'worker/v000003-d2.zip'),
@@ -141,7 +141,7 @@ describe('which functions run published versions', () => {
           }
         }
       }
-    } as unknown as CloudFormationTemplate;
+    };
 
     expect(getFunctionAliases(template)).toEqual({ 'shop-dev-api': 'stp-alias' });
   });

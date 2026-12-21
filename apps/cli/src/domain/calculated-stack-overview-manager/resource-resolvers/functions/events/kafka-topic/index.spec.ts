@@ -21,7 +21,7 @@ const existing = (overrides: Record<string, unknown> = {}) =>
     topicName: 'orders',
     startFrom: 'latest',
     ...overrides
-  }) as unknown as KafkaTopicIntegrationProps;
+  }) satisfies KafkaTopicIntegrationProps;
 
 const selfManaged = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -35,7 +35,7 @@ const selfManaged = (overrides: Record<string, unknown> = {}) =>
     },
     startFrom: 'earliest',
     ...overrides
-  }) as unknown as KafkaTopicIntegrationProps;
+  }) satisfies KafkaTopicIntegrationProps;
 
 const lambda = (eventProperties: KafkaTopicIntegrationProps[], timeout = 30) =>
   ({
