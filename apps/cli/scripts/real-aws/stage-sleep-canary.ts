@@ -106,7 +106,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
@@ -126,7 +126,9 @@ import {
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  until,
+  withoutConsole
 } from './source-cli-canary';
 
 /** `rd` is a prefix of `rda` on purpose: a role scoped by a name pattern would reach the other stack. */
@@ -306,24 +308,6 @@ ${stage === 'rd' ? '  nat:\n    type: ec2\n    instanceSize: t4g.small\n' : ''} 
       to: '${hhmm(awakeFrom === undefined ? now - MINUTE : awakeFrom + 60 * MINUTE)}'
 resources:
 ${resources}`;
-};
-
-const until = async <T>(
-  what: string,
-  timeoutMs: number,
-  probe: () => Promise<T | undefined | false>,
-  everyMs = 5000
-) => {
-  const startedAt = Date.now();
-  for (;;) {
-    const value = await probe();
-    if (value) return { value, seconds: Math.round((Date.now() - startedAt) / 1000) };
-    assert(
-      Date.now() - startedAt < timeoutMs,
-      `Timed out after ${Math.round(timeoutMs / 1000)} s waiting for: ${what}.`
-    );
-    await sleep(everyMs);
-  }
 };
 
 const readObject = async (clients: Clients, bucket: string, key: string) => {
@@ -612,17 +596,6 @@ const waitForPhase = (clients: Clients, deployed: Deployed, phase: string, minut
     const state = await powerState(clients, deployed.stack);
     return state?.phase === phase && !state.operation ? state : undefined;
   });
-
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
 
 const bucketExists = (clients: Clients, bucket: string) =>
   clients.s3.send(new HeadBucketCommand({ Bucket: bucket })).then(

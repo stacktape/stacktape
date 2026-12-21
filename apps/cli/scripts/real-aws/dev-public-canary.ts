@@ -66,7 +66,6 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { randomBytes } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -85,13 +84,14 @@ import {
   cleanupCommand,
   describeStack,
   gone,
-  isRecord,
   OWNER_TAG,
   resolveCanaryOptions,
-  sleep
+  sleep,
+  handshakeStatus
 } from './source-cli-canary';
 import { asError } from './caught-error';
 import { listAt, optionalAt } from '../support/json-path';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 /** `--websockets` runs the journey of public URLs with WebSockets, in a dev network of its own. */
 const WEBSOCKETS = process.argv.includes('--websockets');
@@ -801,33 +801,6 @@ const hotReloadGreeting = (url: string) =>
       socket.close();
       resolve(String(data));
     });
-  });
-
-/** The status a WebSocket handshake gets, without following it: for the password and the serverless refusal. */
-const handshakeStatus = (url: string, headers: Record<string, string> = {}) =>
-  new Promise<number>((resolve, reject) => {
-    const target = new URL(`${url}/ws`);
-    const request = httpsRequest({
-      hostname: target.hostname,
-      path: target.pathname,
-      headers: {
-        ...headers,
-        connection: 'Upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-version': '13',
-        'sec-websocket-key': randomBytes(16).toString('base64')
-      }
-    });
-    request.on('upgrade', (response, socket) => {
-      socket.destroy();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('response', (response) => {
-      response.resume();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('error', reject);
-    request.end();
   });
 
 /** How long the start spent preparing the dev network for public URLs with WebSockets. */

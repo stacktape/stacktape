@@ -33,6 +33,8 @@ import stripAnsi from 'strip-ansi';
 import { catalogIdentity } from '../../_test-stacks/packaging-smoke/src/status-catalog';
 import { assertPackagingStages, parseCliJsonl } from '../verify-source-cli-aws-readonly';
 import { asError } from './caught-error';
+import { assert, isMissingStackError, outputTail, sleep } from './source-cli-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const OPT_IN = 'STP_AWS_CANARY_DEPLOY';
 const DISPOSABLE_CONFIRMATION = 'STP_AWS_CANARY_CONFIRM_DISPOSABLE';
@@ -101,13 +103,6 @@ type AwsClients = {
   s3: S3Client;
   sts: STSClient;
 };
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const defaultProjectName = () => `v4canary-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
 
@@ -261,7 +256,6 @@ const createAwsClients = (options: CanaryOptions): AwsClients => {
   };
 };
 
-const outputTail = (value: string) => value.trim().slice(-4_000);
 let activeChild: ReturnType<typeof Bun.spawn> | undefined;
 
 const terminateActiveChild = (force = false) => {
@@ -393,9 +387,6 @@ export const assertCliVersionOutput = (output: string, expectedVersion: string) 
   );
 };
 
-const isMissingStackError = (error: unknown) =>
-  error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message);
-
 const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
   try {
     const response = await client.send(new DescribeStacksCommand({ StackName: stackName }));
@@ -470,8 +461,6 @@ const getAwsSnapshot = async (clients: AwsClients, options: CanaryOptions): Prom
     functions: { catalogReport, retryAdvisor }
   };
 };
-
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const assertFunctionUrl = (value: string, region: string) => {
   const parsed = new URL(value);

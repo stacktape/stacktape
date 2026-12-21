@@ -33,7 +33,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack,
   type StackResource
@@ -65,6 +64,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { asError } from './caught-error';
+import { assert, describeStack, sleep } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -116,12 +118,6 @@ const COMMAND_TIMEOUT_MS = 40 * 60 * 1000;
  */
 const FAILED_REQUESTS_TOLERANCE = 1;
 
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 /** Set by Ctrl+C or SIGTERM: polling stops and no further command starts; cleanup still runs. */
 const run = { cancelled: false };
 const assertNotCancelled = () => assert(!run.cancelled, 'Cancelled.');
@@ -163,17 +159,6 @@ const createClients = ({ profile, region }: Options): Clients => {
     s3: new S3Client(config),
     sts: new STSClient(config)
   };
-};
-
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
 };
 
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
@@ -341,9 +326,6 @@ const createProject = async (owner: string) => {
 
 const readStackResources = async (clients: Clients, stackName: string): Promise<StackResource[]> =>
   (await clients.cloudFormation.send(new DescribeStackResourcesCommand({ StackName: stackName }))).StackResources ?? [];
-
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
 /** The deployment bucket and image repository the CLI creates for a new stack, named by the stack's hash. */
 const artifactStoreNames = ({ accountId, region, stackName }: Pick<State, 'accountId' | 'region' | 'stackName'>) => {

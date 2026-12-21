@@ -34,7 +34,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack
 } from '@aws-sdk/client-cloudformation';
@@ -54,6 +53,8 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import stripAnsi from 'strip-ansi';
 import { asError } from './caught-error';
+import { assert, describeStack, isMissing, sleep, writeState } from './source-cli-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type ScenarioName =
@@ -114,13 +115,6 @@ const FIXTURE_DIRECTORY = join(CLI_DIRECTORY, '_test-stacks', 'dev-mode');
 const COMMAND_TIMEOUT_MS = 20 * 60 * 1000;
 const READY_TIMEOUT_MS = 4 * 60 * 1000;
 const STOP_TIMEOUT_MS = 45_000;
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -192,21 +186,7 @@ const hasDevApiKey = async () => {
   return Boolean(value);
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const stackOwner = (stack: Stack) => stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
-
-const writeState = (options: Options, state: State) =>
-  writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 const readState = async (options: Options): Promise<State> => {
   const state = JSON.parse(await readFile(options.stateFile, 'utf8')) as State;
@@ -1006,10 +986,6 @@ const SCENARIO_RUNNERS: Record<ScenarioName, (context: ScenarioContext) => Promi
 };
 
 // ─── Cleanup ────────────────────────────────────────────────────────────────────────────────────────────────────
-
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error &&
-  (names.includes(error.name) || /not ?found|does not exist|cannot be found/i.test(error.message));
 
 const recordOwnedResources = async (clients: Clients, state: State) => {
   const resources =

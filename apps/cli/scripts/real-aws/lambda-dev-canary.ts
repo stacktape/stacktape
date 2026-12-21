@@ -60,11 +60,8 @@ import {
 import { getDevNetworkLeaseParameterPrefix, getDevNetworkStackName } from '@stacktape/naming/shared-stacks';
 import { localStatePaths } from '../../src/config/local-state-paths';
 import { asError } from './caught-error';
+import { assert as check, sleep, tail } from './source-cli-canary';
 
-const check: (value: unknown, message: string) => asserts value = (value, message) => {
-  if (!value) throw new Error(message);
-};
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const PREFIX = 'STP_AWS_LAMBDA_DEV_';
 const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 
@@ -487,8 +484,6 @@ const stackArgs = (options: Options, state: State, stage = STAGE, directory = pr
   '--awsAccount',
   state.awsAccountName!
 ];
-
-const tail = (output: string) => output.slice(-4000);
 
 const devAgentArgs = (
   options: Options,

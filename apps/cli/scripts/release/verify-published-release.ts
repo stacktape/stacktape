@@ -7,10 +7,7 @@ import { EXPECTED_RELEASE_ARCHIVES, verifyCandidateArchives } from './verify-can
 import { parseReleaseChecksums, RELEASE_CHECKSUMS_FILE_NAME, verifyReleaseChecksum } from './checksums';
 import { toPythonPackageVersion } from '@utils/versioning';
 import { validateReleaseInput } from './validate-release-input';
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
+import { assert } from '../real-aws/source-cli-canary';
 
 export const assertInstalledCliVersion = (output: string, expectedVersion: string) => {
   const actual = stripAnsi(output).trim();

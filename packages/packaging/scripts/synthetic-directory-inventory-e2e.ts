@@ -16,7 +16,6 @@
  *
  *   bun run scripts/synthetic-directory-inventory-e2e.ts [--out <new or empty directory>]
  */
-import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,6 +26,7 @@ import { buildUsingCustomArtifact } from '../src/artifact/custom-artifact';
 import type { ArchiveItem } from '../src/runtime-contracts';
 import { getSplitFunctionDigest } from '../src/split-bundler/function-digest';
 import { claimEmptyOutput, createChecks, createPackagingError, activity, run, write } from './e2e-helpers';
+import { sha256 } from '../src/artifact/code-swap';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const outIndex = process.argv.indexOf('--out');
@@ -34,7 +34,6 @@ const out = resolve(
   outIndex === -1 ? await mkdtemp(join(tmpdir(), 'stacktape-directory-inventory-')) : process.argv[outIndex + 1]!
 );
 const containerLabel = `stacktape.test=directory-inventory-${Date.now()}`;
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 
 /** Writes the ZIP from the archive policy's own entry list: normalized modes, stored links, every file's bytes. */
 const archiveFromEntries: ArchiveItem = async ({ absoluteSourcePath, absoluteDestDirPath, fileNameBase }) => {

@@ -3,7 +3,7 @@ import $RefParser from '@apidevtools/json-schema-ref-parser';
 import { ensureDir, writeFile } from 'fs-extra';
 import { dirname, join } from 'node:path';
 import { logInfo, logSuccess } from '@scripts/support/logging';
-import { isRecord } from '../support/json-path';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 export const ZOD_SCHEMA_OUTPUT_PATH = join(process.cwd(), '@generated/schemas/validate-config-zod.ts');
 

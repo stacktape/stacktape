@@ -108,7 +108,7 @@ import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   assert,
@@ -120,14 +120,15 @@ import {
   deleteLogGroups,
   describeStack,
   emptyBucket,
-  type Environment,
   gone,
   isMissing,
   OWNER_TAG,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  until,
+  withoutConsole
 } from './source-cli-canary';
 
 type Scenario = 'full' | 'review';
@@ -505,24 +506,6 @@ const asConfig = (owner: string, resources: Json) =>
     2
   )}\n`;
 
-const until = async <T>(
-  what: string,
-  timeoutMs: number,
-  probe: () => Promise<T | undefined | false>,
-  everyMs = 5000
-) => {
-  const startedAt = Date.now();
-  for (;;) {
-    const value = await probe();
-    if (value) return { value, seconds: Math.round((Date.now() - startedAt) / 1000) };
-    assert(
-      Date.now() - startedAt < timeoutMs,
-      `Timed out after ${Math.round(timeoutMs / 1000)} s waiting for: ${what}.`
-    );
-    await sleep(everyMs);
-  }
-};
-
 const readObject = async (clients: Clients, bucket: string, key: string) => {
   try {
     const response = await clients.s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
@@ -805,17 +788,6 @@ const serviceLogGroup = (deployed: Deployed, service: 'web' | 'worker') => {
   const group = deployed.stack.logGroupNames.find((name) => name.includes(`/ecs/${service}/`));
   assert(group, `No log group for ${service} in ${JSON.stringify(deployed.stack.logGroupNames)}.`);
   return group;
-};
-
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
 };
 
 /** A self-signed certificate for a name nobody resolves: the load balancer needs one, nothing checks it. */

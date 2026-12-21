@@ -39,7 +39,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack
 } from '@aws-sdk/client-cloudformation';
@@ -61,6 +60,9 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { asError } from './caught-error';
+import { assert, describeStack, parseAgentOutput, sleep, writeState } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -99,7 +101,6 @@ type Clients = {
   ssm: SSMClient;
   sts: STSClient;
 };
-type AgentRecord = Record<string, unknown> & { type: string };
 type Sample = { at: number; ok: boolean; ip?: string; error?: string; millis?: number };
 type NatKind = 'gateway' | 'ha-ec2' | 'ec2';
 type Topology = {
@@ -129,12 +130,6 @@ const COMMAND_TIMEOUT_MS = 40 * 60 * 1000;
 const INVOKE_INTERVAL_MS = 2000;
 const FAILOVER_TIMEOUT_MS = 12 * 60 * 1000;
 
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const seconds = (milliseconds: number) => Math.round(milliseconds / 100) / 10;
 
 export const resolveOptions = (env: Environment = process.env): Options => {
@@ -187,25 +182,11 @@ const hasDevApiKey = async () => {
   return Boolean(value);
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
   const owner = stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
   assert(owner === options.owner, `Refusing to touch ${stack.StackName}: its owner tag is ${owner ?? 'missing'}.`);
   assert(!state?.stackId || state.stackId === stack.StackId, `Refusing to touch ${stack.StackName}: its id changed.`);
 };
-
-const writeState = (options: Options, state: State) =>
-  writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 const readState = async (options: Options, stackName: string): Promise<State> => {
   const state = JSON.parse(await readFile(options.stateFile, 'utf8')) as State;
@@ -224,22 +205,6 @@ const stopActiveChild = (signal: NodeJS.Signals = 'SIGTERM') => {
   } catch {
     activeChild.kill(signal);
   }
-};
-
-/** The agent-mode records of a CLI run; `pnpm` and `turbo` lines around them are not JSON records and are skipped. */
-const parseAgentOutput = (stdout: string, command: string) => {
-  const records = stdout.split(/\r?\n/).flatMap((line): AgentRecord[] => {
-    if (!line.trim().startsWith('{')) return [];
-    try {
-      const value: unknown = JSON.parse(line);
-      return isRecord(value) && typeof value.type === 'string' ? [value as AgentRecord] : [];
-    } catch {
-      return [];
-    }
-  });
-  const results = records.filter(({ type }) => type === 'result');
-  assert(results.length === 1 && records.at(-1) === results[0], `CLI ${command} did not end with one result record.`);
-  return { records, result: results[0] as AgentRecord & { ok?: unknown; code?: unknown; message?: unknown } };
 };
 
 /** One source-built CLI command, `pnpm dev:cli <args> --agent`, with the run's owner and instance size in its environment. */
@@ -568,9 +533,6 @@ const waitFor = async (description: string, condition: () => Promise<boolean>, t
   }
   throw new Error(`Timed out after ${seconds(timeoutMs)} s waiting for ${description}.`);
 };
-
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
 /** Deletes the stack with the CLI, then checks with AWS that everything owned is gone. */
 const cleanup = async (clients: Clients, options: Options, stackName: string) => {

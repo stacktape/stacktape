@@ -233,7 +233,7 @@ export const runSourceInit = async ({
   }
 };
 
-const isAlive = (pid: number) => {
+export const isAlive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;

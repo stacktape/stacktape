@@ -16,7 +16,7 @@
  *
  *   bun run scripts/synthetic-split-assets-e2e.ts [--out <new or empty directory>]
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -30,6 +30,7 @@ import {
   run,
   write
 } from './e2e-helpers';
+import { sha256 } from '../src/artifact/code-swap';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const outIndex = process.argv.indexOf('--out');
@@ -39,7 +40,6 @@ const out = resolve(
 /** A standalone project outside this repository, so the build does not take the monorepo as its root. */
 const project = await mkdtemp(join(tmpdir(), 'stacktape-split-assets-project-'));
 const containerLabel = `stacktape.test=split-assets-${Date.now()}`;
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const FUNCTIONS = ['reports', 'orders', 'health'] as const;
 type FunctionName = (typeof FUNCTIONS)[number];
 type AssetRead = { path: string; sha256: string; marker?: string };

@@ -17,7 +17,7 @@ import { parseYaml } from '@utils/yaml';
 import { get } from 'lodash';
 import { stacktapeConfigSchema } from '@generated/schemas/validate-config-zod';
 import { z } from 'zod';
-import { isRecord } from '../support/json-path';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 export type ConfigIssue = { path: string; message: string };
 export type ConfigValidation = { valid: boolean; errors: ConfigIssue[] };

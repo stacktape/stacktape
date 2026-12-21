@@ -1,12 +1,10 @@
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 /**
  * Reads parsed JSON in tests and scripts, such as a synthesized CloudFormation template or a file the CLI wrote. A step
  * into a value that is not an object or a list throws with the path it was following, the way a plain property read on
  * `undefined` does; only the last step may be missing.
  */
 type PathKey = string | number;
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const describePath = (path: readonly PathKey[]) => (path.length ? path.join('.') : 'the value');
 

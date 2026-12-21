@@ -49,7 +49,7 @@ import type { CliSample } from './cli-sample';
 import type { DockerGuardMode } from './docker-guard';
 import type { SandboxMasks, SocketProbe } from './network-sandbox';
 import { createHash } from 'node:crypto';
-import { createReadStream, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -80,6 +80,7 @@ import {
   startDnsRecorder
 } from './network-sandbox';
 import { writeFixtureConfig, writePackagingFixture } from './packaging-fixture';
+import { sha256File } from './build-release-install';
 
 const SANDBOX_TIMEOUT_MS = 20 * 60_000;
 /** Without reachable endpoints the CLI retries failed name lookups with backoff for up to about a minute and a half. */
@@ -119,15 +120,6 @@ const describeError = (error: unknown) =>
   error instanceof Error
     ? { message: error.message, stack: error.stack ?? null }
     : { message: String(error), stack: null };
-
-const sha256File = (path: string) =>
-  new Promise<string>((resolveHash, reject) => {
-    const hash = createHash('sha256');
-    createReadStream(path)
-      .on('data', (chunk) => hash.update(chunk))
-      .on('error', reject)
-      .on('end', () => resolveHash(hash.digest('hex')));
-  });
 
 /**
  * Read-only, on the host: the default builder's platform list, the binfmt handler names, and the binfmt containers

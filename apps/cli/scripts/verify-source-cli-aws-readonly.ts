@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { runProcess } from './qualification/process';
+import { assert, outputTail } from './real-aws/source-cli-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const optInVariable = 'STP_SOURCE_CLI_AWS_READONLY';
 const profileVariable = 'STP_SOURCE_CLI_AWS_PROFILE';
@@ -35,10 +37,6 @@ type JsonlResult = JsonlEvent & {
   code: string;
   message: string;
   data?: Record<string, unknown>;
-};
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
 };
 
 const assertSafeName = ({ name, value, minLength = 1 }: { name: string; value: string; minLength?: number }) => {
@@ -97,9 +95,6 @@ export const resolveSmokeOptions = ({
   return { profile, expectedAccountId, projectName, stage, region };
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 export const parseCliJsonl = (stdout: string, command: string) => {
   const lines = stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
   assert(lines.length > 0, `Source CLI ${command} emitted no JSONL records.`);
@@ -128,8 +123,6 @@ export const parseCliJsonl = (stdout: string, command: string) => {
 
   return { events, result };
 };
-
-const outputTail = (value: string) => value.trim().slice(-4_000);
 
 const runSourceCli = async ({
   cliDirectory,

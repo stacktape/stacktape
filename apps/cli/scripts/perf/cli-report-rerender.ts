@@ -16,13 +16,13 @@
  * The body is deterministic: rendering the same run twice gives the same bytes.
  */
 import type { ReportInput } from './cli-report';
-import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import yargsParser from 'yargs-parser';
 import { comparePairedStartup, describeSettings, renderReport, summarizeSamples } from './cli-report';
 import { compareSourceIdentities } from './measurement-context';
 import { readConfig, readOuter, readReport, readToolVersions } from './saved-run';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const INPUTS = ['harness-config.json', 'outer.json', 'inner-report.json', 'report.json'] as const;
 /** The modules whose code decides what is accepted and what is rendered. */
@@ -33,8 +33,6 @@ const RENDERER_SOURCES = [
   'cli-timing-analysis.ts',
   'measurement-context.ts'
 ];
-
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
 /**
  * The report input a run's saved files describe, each read as `unknown` and narrowed, and checked against what the

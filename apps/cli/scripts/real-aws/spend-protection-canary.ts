@@ -88,7 +88,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
@@ -104,15 +104,16 @@ import {
   type Environment,
   gone,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  withoutConsole
 } from './source-cli-canary';
 import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type StageName = 'aa' | 'bb';
 type StackState = {
@@ -319,17 +320,6 @@ const openRuns = async (clients: Clients, functionName: string) =>
       )
     )
   ).flat();
-
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
 
 /**
  * How late CloudWatch data arrives. CloudWatch shows a minute's data while the minute is still running and adds to it

@@ -52,6 +52,7 @@ import { buildSupervisor } from '../build-supervisor';
 import { analyzeBenchmark, calibrateClock } from './analyze';
 import { hostClockMs } from './trace';
 import type { CodeSwapRun } from '../../src/domain/code-swap/code-swap-run';
+import { assert } from '../real-aws/source-cli-canary';
 
 const customerPath = process.argv.includes('--customer-path');
 const retentionOnly = customerPath && process.argv.includes('--retention-only');
@@ -156,9 +157,6 @@ const samplePublic = async (url: string, start: number): Promise<Poll> => {
 const save = async (path: string, value: unknown) => {
   await writeFile(`${path}.tmp`, JSON.stringify(value, null, 2));
   await rename(`${path}.tmp`, path);
-};
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
 };
 const missing = (error: unknown) => /does not exist|NotFound|ResourceNotFound|NoSuch|404/.test(String(error));
 // Setup is outside the timed sequence. One good route does not establish that

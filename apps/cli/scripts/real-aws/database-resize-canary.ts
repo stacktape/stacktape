@@ -64,11 +64,11 @@ import {
   emptyBucket,
   type Environment,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   sleep
 } from './source-cli-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const PREFIX = 'STP_AWS_DBRESIZE_CANARY_';
 /** A name that says nothing about the stage type, so the stage counts as production and only the flag approves. */

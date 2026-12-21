@@ -62,7 +62,7 @@ import type { DockerGuard, DockerGuardMode } from './docker-guard';
 import type { HostEnvironment, SourceIdentity } from './measurement-context';
 import type { DnsQuery, SandboxMasks } from './network-sandbox';
 import { createHash } from 'node:crypto';
-import { createReadStream, type Dirent, readFileSync, realpathSync } from 'node:fs';
+import { type Dirent, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { freemem, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -137,6 +137,7 @@ import {
   writeFixtureConfig,
   writePackagingFixture
 } from './packaging-fixture';
+import { sha256File } from './build-release-install';
 
 const CLI_ROOT = resolve(import.meta.dir, '../..');
 const REPO_ROOT = resolve(CLI_ROOT, '../..');
@@ -208,21 +209,13 @@ type InnerReport = {
   cleanup: { step: string; ok: boolean; error?: string }[];
 };
 
-const sha256File = (path: string) =>
-  new Promise<string>((resolveHash, reject) => {
-    const hash = createHash('sha256');
-    createReadStream(path)
-      .on('data', (chunk) => hash.update(chunk))
-      .on('error', reject)
-      .on('end', () => resolveHash(hash.digest('hex')));
-  });
-
 const describeError = (error: unknown) =>
   error instanceof Error
     ? { message: error.message, stack: error.stack ?? null }
     : { message: String(error), stack: null };
 
-const rotate = <T>(items: readonly T[], by: number) => items.map((_, index) => items[(index + by) % items.length]!);
+export const rotate = <T>(items: readonly T[], by: number) =>
+  items.map((_, index) => items[(index + by) % items.length]!);
 
 /** The samples of a suite in run order: round 0 to `samples`, each with the items rotated by its number. */
 const rotatedRounds = <T>(samples: number, items: readonly T[]) =>

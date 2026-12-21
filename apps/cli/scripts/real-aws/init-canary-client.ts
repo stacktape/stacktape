@@ -1,5 +1,6 @@
 import stripAnsi from 'strip-ansi';
 import type { WizardState } from '../../src/init/server/wizard-server';
+import { assert, sleep } from './source-cli-canary';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -15,10 +16,6 @@ export type InitWizardClient = {
     label: string;
     timeoutMs: number;
   }) => Promise<WizardState>;
-};
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
 };
 
 const wizardUrlPattern = /http:\/\/127\.0\.0\.1:\d+\/#token=[A-Za-z0-9_-]+/;
@@ -46,8 +43,6 @@ const stateFrom = (body: JsonRecord): WizardState => {
   assert(typeof state.phase === 'string', 'Wizard state has no phase.');
   return state;
 };
-
-const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 const requestSignal = (parent: AbortSignal | undefined, timeoutMs: number): AbortSignal => {
   const timeout = AbortSignal.timeout(timeoutMs);
