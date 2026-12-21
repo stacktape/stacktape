@@ -27,7 +27,8 @@ export type AlarmNotificationEventRuleInput = {
   comparisonOperator: ComparisonOperator;
   measuringUnit: string;
   alarmLink: string;
-  statFunction: string;
+  /** Absent for triggers that have no statistic, such as error-rate alarms. */
+  statFunction?: string;
   /** CloudWatch's reason for the state change. Only durable workflow run alarms pass it, to tell how many runs ended. */
   stateReason?: string;
 };

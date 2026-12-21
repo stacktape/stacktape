@@ -1,3 +1,4 @@
+import { requirePresent } from './require-present';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { injectedParameterEnvVarName } from '@stacktape/naming/injected-parameter-names';
@@ -24,8 +25,9 @@ export const getResolvedConnectToEnvironmentVariables = ({
         localResolve ? deployedStackOverviewManager : calculatedStackOverviewManager
       ).getStpResource({ nameChain: stpResourceReference });
       if (resourceInfo) {
-        return Object.entries(resourceInfo.referencableParams).map(([paramName, param]) => {
+        return Object.entries(resourceInfo.referencableParams).map(([paramName, presentParam]) => {
           const varName = injectedParameterEnvVarName(stpResourceReference, paramName);
+          const param = requirePresent(presentParam, `parameter ${paramName} of ${stpResourceReference}`);
           return {
             Name: varName,
             Value: (isIntrinsic(param.value) ? param.value : `${param.value}`) as string

@@ -1,3 +1,5 @@
+import { requirePresent } from '../require-present';
+import { UnexpectedError } from '@utils/errors';
 import type { Dimension, MetricDataQuery } from '@stacktape/cloudformation/resources/aws-cloudwatch-alarm';
 import { ref } from '@stacktape/cloudformation/intrinsics';
 import type { AlarmAffectedResourceInfo } from '@domain-services/config-manager/resolved-types/alarms';
@@ -45,9 +47,9 @@ export const getStatFunction = ({ alarm }: { alarm: AlarmDefinition }) => {
     const statFunction = defaultStatFunctions[alarm.trigger.type];
     return statFunction && statFunctionMapping[statFunction];
   }
-  return statFunctionMapping[
-    (alarm.trigger.properties as TriggerWithCustomStatFunction).statistic || defaultStatFunctions[alarm.trigger.type]
-  ];
+  const statFunction =
+    (alarm.trigger.properties as TriggerWithCustomStatFunction).statistic || defaultStatFunctions[alarm.trigger.type];
+  return statFunction && statFunctionMapping[statFunction];
 };
 
 const defaultComparisonOperators: { [_alarmType in AlarmDefinition['trigger']['type']]: ComparisonOperator } = {
@@ -187,6 +189,7 @@ export const getAffectedResourceInfo = ({
     default: {
       // @note this is to ensure that we handle all possible types, even when new types are added
       const _alarmTriggerCheck: never = alarm.trigger;
+      throw new UnexpectedError({ customMessage: `Unknown alarm trigger type in alarm ${alarm.name}.` });
     }
   }
 };
@@ -212,7 +215,7 @@ export const getMetricStatDataQuery = ({
   dimensions: Dimension[];
   alarm: AlarmDefinition;
   returnData: boolean;
-  statFunction: string;
+  statFunction: string | undefined;
   index?: number;
 }): MetricDataQuery => {
   return {
@@ -224,7 +227,8 @@ export const getMetricStatDataQuery = ({
         Dimensions: dimensions
       },
       Period: alarm.evaluation?.period || 60,
-      Stat: statFunction
+      // Every trigger that builds a metric-stat query has a default statistic in `defaultStatFunctions`.
+      Stat: requirePresent(statFunction, `statistic of alarm ${alarm.name}`)
     },
     ReturnData: returnData,
     Label: `${[
