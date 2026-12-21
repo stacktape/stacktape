@@ -7,6 +7,7 @@ import { fsPaths } from 'src/config/runtime-paths';
 // Run the real invocation initialization, then launch the compiled CLI as a hook would.
 const verifyNestedInvocation = async () => {
   const parentInvocationId = process.env.STP_INVOCATION_ID;
+  assert.ok(parentInvocationId, 'The parent must set STP_INVOCATION_ID.');
   await globalStateManager.init({ commands: ['version'], args: {} });
   assert.equal(globalStateManager.invocationId, parentInvocationId, 'The runner operation ID must stay on the parent.');
 

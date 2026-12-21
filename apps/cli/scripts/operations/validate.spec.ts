@@ -69,7 +69,7 @@ test('thorough validation sends templates up to 51,200 bytes inline, larger ones
     expect(boundary.run.exitCode, boundary.result.message).toBe(0);
     expect(Buffer.byteLength(JSON.stringify(parse(await readFile(out, 'utf8'))))).toBe(51_200);
     expect(
-      (boundary.result.data.result as { checked: { cloudformation: boolean; packaging: boolean } }).checked
+      (boundary.result.data?.result as { checked: { cloudformation: boolean; packaging: boolean } }).checked
     ).toMatchObject({ packaging: true, cloudformation: true });
     const requests = fixture.aws.callsTo('cloudformation.ValidateTemplate');
     expect(requests).toHaveLength(1);
@@ -78,7 +78,7 @@ test('thorough validation sends templates up to 51,200 bytes inline, larger ones
     // Before the first deploy there is no deployment bucket to read a larger template from: the result says so.
     const larger = await validate(`${padding}x`, true);
     expect(larger.run.exitCode, larger.result.message).toBe(0);
-    const unchecked = larger.result.data.result as { checked: { cloudformation: boolean }; warnings?: string[] };
+    const unchecked = larger.result.data?.result as { checked: { cloudformation: boolean }; warnings?: string[] };
     expect(unchecked.checked.cloudformation).toBe(false);
     expect(unchecked.warnings).toEqual([expect.stringContaining('CloudFormation did not validate this template')]);
     expect(larger.run.stdout).toContain('CloudFormation did not validate this template');
@@ -96,7 +96,7 @@ test('thorough validation sends templates up to 51,200 bytes inline, larger ones
       await s3.send(new CreateBucketCommand({ Bucket: bucketName }));
       const viaBucket = await validate(`${padding}x`, true);
       expect(viaBucket.run.exitCode, viaBucket.result.message).toBe(0);
-      const checked = viaBucket.result.data.result as { checked: { cloudformation: boolean }; warnings?: string[] };
+      const checked = viaBucket.result.data?.result as { checked: { cloudformation: boolean }; warnings?: string[] };
       expect(checked.checked.cloudformation).toBe(true);
       expect(checked.warnings).toBeUndefined();
       const [byUrl] = fixture.aws.callsTo('cloudformation.ValidateTemplate').slice(1);
@@ -180,7 +180,7 @@ test('validate rates a public database by the stage purpose and says what to fix
     const run = await fixture.run(['validate', ...targetArgs, '--agent']);
     const result = parseCliJsonl(run.stdout, 'validate').result;
     expect(run.exitCode, result.message).toBe(0);
-    return { stdout: run.stdout, security: (result.data.result as { security: SecurityResult }).security };
+    return { stdout: run.stdout, security: (result.data?.result as { security: SecurityResult }).security };
   };
   try {
     await prepareValidation(fixture);

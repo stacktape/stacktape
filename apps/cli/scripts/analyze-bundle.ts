@@ -228,7 +228,8 @@ export const attributeBundle = ({
 
   const importChainOf = (repoPath: string): ImportHop[] => {
     const input = [...bytesByInput.keys()].find((candidate) => toRepoPath(candidate) === repoPath);
-    return (input && chains.get(input)?.map((hop) => ({ ...hop, path: toRepoPath(hop.path) }))) ?? [];
+    if (!input) return [];
+    return chains.get(input)?.map((hop) => ({ ...hop, path: toRepoPath(hop.path) })) ?? [];
   };
 
   return {

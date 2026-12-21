@@ -95,7 +95,8 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
     overlappingEdits?: string[];
     gateway?: Gateway;
   }[] = [];
-  const edits = [];
+  // Each edit's timing record; the report reads the label and total, and writes every field to timing-details.json.
+  const edits: { label: string; allSeconds: number | undefined; [detail: string]: unknown }[] = [];
   const phases: Record<string, number[]> = {};
   const add = (name: string, value: number | undefined) => {
     if (value !== undefined && Number.isFinite(value)) (phases[name] ??= []).push(value);

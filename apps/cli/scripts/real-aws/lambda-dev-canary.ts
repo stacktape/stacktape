@@ -790,8 +790,9 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       const page = await lambda.send(new ListFunctionsCommand({ Marker: marker }));
       for (const { FunctionName } of page.Functions ?? []) {
         if (
-          STAGES.some((stage) => FunctionName?.startsWith(`${stackName(state!, stage)}-`)) ||
-          FunctionName === `${networkName(state)}-keeper`
+          FunctionName !== undefined &&
+          (STAGES.some((stage) => FunctionName.startsWith(`${stackName(state!, stage)}-`)) ||
+            FunctionName === `${networkName(state)}-keeper`)
         ) {
           remainingFunctions.push(FunctionName);
         }
@@ -1228,11 +1229,12 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
 
     // 6. The box stops while a session starts, as an idle stop that lands during the dev stack update would: once the
     // new session has its SSM session to the box, stop the box. The session must start it again and open its tunnels.
+    const { boxInstanceId } = state;
     const activeSessionIds = async () =>
       new Set(
         (
           await ssm.send(
-            new DescribeSessionsCommand({ State: 'Active', Filters: [{ key: 'Target', value: state.boxInstanceId }] })
+            new DescribeSessionsCommand({ State: 'Active', Filters: [{ key: 'Target', value: boxInstanceId }] })
           )
         ).Sessions?.map(({ SessionId }) => SessionId!)
       );

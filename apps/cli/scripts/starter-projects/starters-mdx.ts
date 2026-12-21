@@ -30,6 +30,9 @@ export const addReadme = async ({
 stacktape init --starter-id ${starterProjectId}
 \`\`\``;
 
+  if (mdxDescription === null) {
+    throw new Error(`The starter project ${starterProjectId} has no .project/description.md.`);
+  }
   const res = `
 # ${name}
 
@@ -341,7 +344,8 @@ The function is rebuilt and redeployed, when you either:
   return '';
 };
 
-const generateMdxStackDescription = ({ projectStackDescription }: { projectStackDescription: string }) => {
+// A starter without `.project/stack-descriptions.md` has a null description, which the README shows as `null`.
+const generateMdxStackDescription = ({ projectStackDescription }: { projectStackDescription: string | null }) => {
   return `# Stack description
 
   Stacktape uses a simple \`stacktape.yml\` configuration file to describe infrastructure resources, packaging, deployment

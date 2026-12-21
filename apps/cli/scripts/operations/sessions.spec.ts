@@ -321,7 +321,7 @@ test.skipIf(process.platform === 'win32')(
       const output = events.find(
         (event) => event.type === 'log' && typeof event.message === 'string' && event.message.startsWith('{')
       );
-      expect(JSON.parse(output.message as string)).toMatchObject({
+      expect(JSON.parse(output?.message as string)).toMatchObject({
         containerName: 'sidecar',
         taskArn: taskArn('second'),
         output: 'j9-exec-result',
@@ -371,7 +371,7 @@ test.skipIf(process.platform === 'win32')(
       ]);
       expect(withoutTaskArn.exitCode, withoutTaskArn.stdout + withoutTaskArn.stderr).toBe(0);
       // Without --taskArn the first task of the service is used, never the release task listed before it.
-      expect(fixture.aws.callsTo('ecs.ExecuteCommand').at(-1).input.task).toBe(taskArn('first'));
+      expect(fixture.aws.callsTo('ecs.ExecuteCommand').at(-1)?.input.task).toBe(taskArn('first'));
       expect(fixture.aws.callsTo('ssm.TerminateSession').map(({ input }) => input.SessionId)).toEqual([
         'exec',
         'exec-fail',

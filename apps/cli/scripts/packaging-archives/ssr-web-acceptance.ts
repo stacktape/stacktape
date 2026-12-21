@@ -22,6 +22,7 @@
  *   bun scripts/packaging-archives/ssr-web-acceptance.ts [--starter <id>[,<id>...]] [--out <new or empty directory>]
  *     [--keep]
  */
+import type { Dirent } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -196,7 +197,7 @@ const headerOf = (response: HttpResponse, name: string) =>
 
 /** Lists files under a directory (relative paths), at most `limit` entries, for reports and asset checks. */
 const listFiles = async (directory: string, limit = 5_000) => {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch((): Dirent[] => []);
   return entries
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(directory.length + 1))

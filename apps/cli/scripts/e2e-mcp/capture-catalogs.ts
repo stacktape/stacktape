@@ -61,7 +61,7 @@ const capture = async (name: string, source: Source) => {
         });
   try {
     await client.connect(transport, { timeout: 120_000 });
-    const tools = [];
+    const tools: Awaited<ReturnType<typeof client.listTools>>['tools'] = [];
     let cursor: string | undefined;
     do {
       const page = await client.listTools(cursor ? { cursor } : {});

@@ -479,7 +479,7 @@ const findOwnedProcesses = async (state: State) => {
   return found;
 };
 
-type DockerRunner = (args: string[]) => { exitCode: number; stdout: string };
+type DockerRunner = (args: string[]) => { exitCode: number | null; stdout: string };
 const docker: DockerRunner = (args) => {
   const result = Bun.spawnSync({ cmd: ['docker', ...args], stdout: 'pipe', stderr: 'pipe' });
   return { exitCode: result.exitCode, stdout: result.stdout.toString().trim() };

@@ -414,7 +414,7 @@ const gatewayUrl = async (clients: Clients, state: State) => {
     resources?: Record<string, { referencableParams?: Record<string, { value?: string }> }>;
   };
   const url = info.resources?.gateway?.referencableParams?.url?.value;
-  assert(url?.startsWith('https://'), `The dev stack has no URL of gateway: ${url}`);
+  assert(url !== undefined && url.startsWith('https://'), `The dev stack has no URL of gateway: ${url}`);
   return url.replace(/\/+$/, '');
 };
 

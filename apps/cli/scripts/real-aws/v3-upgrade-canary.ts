@@ -825,7 +825,7 @@ const runFixture = async ({
   assert(v3First.ok, `The first ${v3Version} deploy failed: ${v3First.code}: ${v3First.message}`);
   const stack = await describeStack(clients.cloudFormation, fixture.stackName);
   assert(
-    stack?.Tags?.some(({ Key, Value }) => Key === OWNER_TAG && Value === options.owner),
+    stack !== undefined && stack.Tags?.some(({ Key, Value }) => Key === OWNER_TAG && Value === options.owner),
     'Owner tag missing.'
   );
   fixture.stackId = stack.StackId;

@@ -52,7 +52,9 @@ const smokeTestTsConfigLoading = async () => {
   assert.ok(config);
   assert.equal(config.resources.lambda.type, 'function');
   assert.deepEqual(config.resources.lambda.properties.connectTo, ['uploads']);
-  const event = config.resources.lambda.properties.events[0];
+  const { events } = config.resources.lambda.properties;
+  assert.ok(events, 'Expected the config-loading smoke function to have events.');
+  const event = events[0];
   assert.equal(event.type, 'http-api-gateway');
   if (event.type !== 'http-api-gateway') {
     throw new Error('Expected the config-loading smoke event to be an HTTP API event.');

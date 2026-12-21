@@ -28,7 +28,8 @@ import {
   CloudWatchLogsClient,
   DescribeLogGroupsCommand,
   DeleteLogGroupCommand,
-  FilterLogEventsCommand
+  FilterLogEventsCommand,
+  type FilteredLogEvent
 } from '@aws-sdk/client-cloudwatch-logs';
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
@@ -993,7 +994,7 @@ const main = async () => {
           await Bun.sleep(10000);
           await business(url, setupBusiness);
           if (customerPath) {
-            const swaps = [];
+            const swaps: Awaited<ReturnType<typeof edit>>[] = [];
             const baselineSource = await readFile(join(owned.directory, 'revision.mjs'), 'utf8');
             for (let i = 1; i <= (retentionOnly ? 1 : 2); i++) {
               const outcome = await edit(
@@ -1050,7 +1051,13 @@ const main = async () => {
             await edit(state, owned, run, url, 1);
           } else if (process.argv.includes('--image-penalty-only')) {
             run.mode = 'image';
-            const controls = [];
+            const controls: {
+              checked: boolean;
+              outcome: Awaited<ReturnType<typeof edit>>;
+              clock: ReturnType<typeof calibrateClock>;
+              allServingSeconds: number;
+              cliExitSeconds: number;
+            }[] = [];
             for (const [index, checked] of [false, true].entries()) {
               run.readinessControl = checked;
               const outcome = await edit(state, owned, run, url, 101 + index);
@@ -1131,7 +1138,7 @@ const main = async () => {
               '"supervisorEvent"'
             ]
           ]) {
-            const events = [];
+            const events: FilteredLogEvent[] = [];
             let nextToken: string | undefined;
             do {
               const page = await logs.send(new FilterLogEventsCommand({ logGroupName, filterPattern, nextToken }));

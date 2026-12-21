@@ -98,7 +98,7 @@ test('deployment script uploads its nested function, invokes the built artifact 
       const run = await fixture.run(['deployment-script:run', '--resourceName', 'task', ...targetArgs, '--agent']);
       const { result } = parseCliJsonl(run.stdout, 'deployment-script:run');
       expect(run.exitCode, result.message).toBe(0);
-      const returned = result.data.result as { success: boolean; returnedPayload: string };
+      const returned = result.data?.result as { success: boolean; returnedPayload: string };
       expect(returned.success).toBe(true);
       expect(JSON.parse(returned.returnedPayload)).toEqual({ received: 'j9-parameter', from: 'j9-deployment-script' });
       const objects = await s3.send(new ListObjectsV2Command({ Bucket: bucket }));

@@ -1069,7 +1069,7 @@ const runVariant = async ({
       );
       const afterAgain = await describeInstance(clients, primaryId);
       assert(
-        afterAgain?.DbiResourceId === current.DbiResourceId && afterAgain.DBInstanceClass === phase.targetClass,
+        afterAgain?.DbiResourceId === current.DbiResourceId && afterAgain?.DBInstanceClass === phase.targetClass,
         'The following deploy changed the database instance.'
       );
       phaseReport.followingDeploy = { seconds: again.seconds, databaseUntouched: true };

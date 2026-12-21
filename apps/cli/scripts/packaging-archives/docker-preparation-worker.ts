@@ -98,7 +98,9 @@ const refuseAwsRequests: Pluggable<object, object> = {
   applyToStack: (stack) => {
     stack.add(
       (next, context) => async (args) => {
-        if (['S3Client', 'CloudFormationClient'].includes(context.clientName)) return next(args);
+        if (context.clientName !== undefined && ['S3Client', 'CloudFormationClient'].includes(context.clientName)) {
+          return next(args);
+        }
         throw new Error(`The acceptance must not contact AWS (${context.clientName}.${context.commandName}).`);
       },
       { step: 'initialize', name: 'refuseAwsRequestsInAcceptance' }

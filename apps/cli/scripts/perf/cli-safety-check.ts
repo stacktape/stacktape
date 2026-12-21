@@ -308,7 +308,14 @@ const runIsolationChecks = async ({
   const dockerConfig = join(work, 'isolation-docker-config');
   await mkdir(dockerConfig, { recursive: true });
   const env = { PATH: SYSTEM_PATH.join(':'), HOME: dockerConfig, DOCKER_CONFIG: dockerConfig };
-  const dockerAttempts = [];
+  const dockerAttempts: {
+    cli: string;
+    endpoint: string;
+    exitCode: number | null;
+    timedOut: boolean;
+    output: string;
+    reached: boolean;
+  }[] = [];
   for (const cli of targets.dockerCli) {
     for (const [label, extra] of [
       ['default endpoint', {}],

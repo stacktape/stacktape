@@ -12,7 +12,7 @@
  *
  * Exit code 0 if every example typechecks, 1 otherwise.
  */
-import { extractFencedExamples } from './code-generation/extract-examples';
+import { extractFencedExamples, type FencedExample } from './code-generation/extract-examples';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
@@ -33,7 +33,7 @@ const main = async () => {
   let files = argv.filter((a) => a !== '--json');
   if (files.length === 0) files = listConfigSourceFiles();
 
-  const examples = [];
+  const examples: FencedExample[] = [];
   for (const file of files) {
     const content = await readFile(file, 'utf-8');
     examples.push(...extractFencedExamples(file, content).filter((e) => e.lang === 'ts'));

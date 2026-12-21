@@ -95,7 +95,7 @@ const allowOnlyArtifactRequests: Pluggable<object, object> = {
   applyToStack: (stack) => {
     stack.add(
       (next, context) => async (args) => {
-        if (!['S3Client', 'CloudFormationClient'].includes(context.clientName)) {
+        if (context.clientName === undefined || !['S3Client', 'CloudFormationClient'].includes(context.clientName)) {
           throw new Error(`Unexpected AWS request (${context.clientName}.${context.commandName}).`);
         }
         return next(args);
@@ -299,7 +299,9 @@ const main = async () => {
   for (const { type, properties } of resources) {
     const s3Key = s3KeyOf(properties.Code);
     if (type !== 'AWS::Lambda::Function' || !s3Key) continue;
-    const { name } = parseBucketObjectS3Key(s3Key);
+    const artifact = parseBucketObjectS3Key(s3Key);
+    if (!artifact) throw new Error(`Function code key ${s3Key} does not name a deployment artifact.`);
+    const { name } = artifact;
     const layers = Array.isArray(properties.Layers) ? properties.Layers : [];
     functions[name] = {
       s3Key,
