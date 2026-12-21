@@ -1,5 +1,6 @@
 import type { GlobalStateConnectedAwsAccount } from './types';
-import type { AwsCredentialIdentity, Pluggable } from '@aws-sdk/types';
+import type { fromIni } from '@aws-sdk/credential-providers';
+import type { AwsCredentialIdentity } from '@aws-sdk/types';
 import { CliError } from '@utils/errors';
 import { createFetchHandler } from 'src/aws/fetch-handler';
 
@@ -83,7 +84,8 @@ type ProfileCredentialsOptions = {
   profile: string;
   environment?: Environment;
   region?: string;
-  clientPlugins?: Pluggable<any, any>[];
+  /** Plugins of the STS and SSO clients that `fromIni` creates, as it declares them. */
+  clientPlugins?: NonNullable<Parameters<typeof fromIni>[0]>['clientPlugins'];
 };
 
 /** Like the default chain, temporary credentials are renewed five minutes before they expire. */

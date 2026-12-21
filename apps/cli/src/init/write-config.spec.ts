@@ -9,6 +9,7 @@ import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema } from '@stacktape/con
 import * as authoring from '@stacktape/config-authoring';
 import { projectSettingsFromSource } from '@domain-services/config-manager/project-settings';
 import { renderTypeScript, renderYaml, writeComposedConfig } from './write-config';
+import { valueAt } from '../../tests/value-at';
 
 let root: string;
 
@@ -88,16 +89,20 @@ describe('renderYaml', () => {
     // never seen an anchor — they would also not expect editing one service to change the other.
     expect(yaml).not.toContain('&a');
     expect(yaml).not.toContain('*a');
-    const parsed = parse(yaml) as Record<string, any>;
-    expect(parsed.resources.web.properties.resources).toEqual(parsed.resources.worker.properties.resources);
+    const parsed: unknown = parse(yaml);
+    expect(valueAt(parsed, 'resources.web.properties.resources')).toBeDefined();
+    expect(valueAt(parsed, 'resources.web.properties.resources')).toEqual(
+      valueAt(parsed, 'resources.worker.properties.resources')
+    );
   });
 
   it('quotes values YAML would otherwise misread', () => {
-    const parsed = parse(renderYaml(composition())) as Record<string, any>;
+    const parsed: unknown = parse(renderYaml(composition()));
 
     // `$Secret('...')` survives the round trip rather than becoming a broken scalar. The name is
     // project-scoped: Secrets Manager names are account-wide, and two projects must not share one.
-    expect(parsed.resources.mainDatabase.properties.credentials.masterUserPassword).toBe(
+    expect(parsed).toHaveProperty(
+      'resources.mainDatabase.properties.credentials.masterUserPassword',
       "$Secret('orders-mainDatabase.password')"
     );
   });

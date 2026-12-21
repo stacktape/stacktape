@@ -309,7 +309,7 @@ export const validateFormatDirectiveParams = (
   }
 };
 
-export const validateStackOutput = (propertyName: string, cfTemplate: CloudFormationTemplate, value: any) => {
+export const validateStackOutput = (propertyName: string, cfTemplate: CloudFormationTemplate, value: unknown) => {
   validateStackOutputName(propertyName);
   // A template without outputs has no output that the new one could conflict with.
   const existingValue = cfTemplate.Outputs?.[propertyName];

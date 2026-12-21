@@ -399,9 +399,11 @@ export const createNewQueuesAndRulesThroughServiceLambda = ({
 
 const serviceLambdaCustomResources = (template: CloudFormationTemplate, serviceLambdaLogicalName: string) =>
   Object.entries(template.Resources ?? {}).filter(([, resource]) => {
-    const target = (
-      (resource.Properties as Record<string, any> | undefined)?.ServiceToken as Record<string, unknown>
-    )?.['Fn::GetAtt'];
+    const serviceToken: unknown = resource.Properties && Reflect.get(resource.Properties, 'ServiceToken');
+    const target =
+      typeof serviceToken === 'object' && serviceToken !== null && 'Fn::GetAtt' in serviceToken
+        ? serviceToken['Fn::GetAtt']
+        : undefined;
     const logicalName = Array.isArray(target)
       ? target[0]
       : typeof target === 'string'

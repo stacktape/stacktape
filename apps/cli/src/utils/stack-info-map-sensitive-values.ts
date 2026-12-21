@@ -11,7 +11,7 @@ const captureSecretsRegex = new RegExp(
   'g'
 );
 
-export const escapeCloudformationSecretDynamicReference = (node: any): any => {
+export const escapeCloudformationSecretDynamicReference = (node: unknown): unknown => {
   if (
     typeof node === 'string' &&
     (node.startsWith('{{resolve:ssm-secure') || node.startsWith('{{resolve:secretsmanager')) &&

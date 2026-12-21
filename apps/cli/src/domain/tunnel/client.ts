@@ -1,4 +1,4 @@
-import { PutItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { PutItemCommand, type AttributeValue, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   ChangeMessageVisibilityBatchCommand,
   DeleteMessageBatchCommand,
@@ -202,7 +202,7 @@ class ResponseWriter {
     this.#buffered = rest.length;
     // An end with nothing left after a written chunk still needs an item that says so.
     const sequence = this.#sequence++;
-    const item: Record<string, any> = {
+    const item: Record<string, AttributeValue> = {
       pk: { S: responseItemKey(this.#requestId, sequence) },
       ttl: { N: `${Math.floor(this.#now() / 1000) + RESPONSE_TTL_SECONDS}` }
     };

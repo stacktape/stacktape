@@ -24,20 +24,22 @@ const createActivity = (overrides: Partial<RecentAction>): RecentAction => ({
 
 describe('interactive launcher data helpers', () => {
   test('builds recent command suggestions from recent actions', () => {
+    // Recorded arguments come from the Console and can hold keys the launcher must drop.
+    const commandArgs = {
+      stage: 'dev',
+      region: 'eu-west-1' as const,
+      projectName: 'api',
+      apiKey: 'secret-api-key',
+      secretValue: 'secret-value',
+      unknownArg: 'ignored'
+    };
     const suggestions = toRecentCommandSuggestions([
       createActivity({
         command: 'deploy',
         projectName: 'api',
         stage: 'dev',
         region: 'eu-west-1',
-        commandArgs: {
-          stage: 'dev',
-          region: 'eu-west-1',
-          projectName: 'api',
-          apiKey: 'secret-api-key',
-          secretValue: 'secret-value',
-          unknownArg: 'ignored'
-        } as any
+        commandArgs
       })
     ]);
 

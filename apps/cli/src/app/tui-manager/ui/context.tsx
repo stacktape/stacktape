@@ -18,7 +18,7 @@ export const createSimpleContext = <T, Props extends object = {}>(input: {
     provider: (props: ParentProps<Props>) => {
       const value = input.init(props);
       return (
-        <Show when={(value as any).ready === undefined || (value as any).ready === true}>
+        <Show when={value.ready === undefined || value.ready === true}>
           <ctx.Provider value={value}>{props.children}</ctx.Provider>
         </Show>
       );

@@ -56,10 +56,13 @@ const accountFreeInvocationId = randomUUID();
  * `/$bunfs/root/stacktape` into `../../$bunfs/root/stacktape` with one `../` per directory level. Frames without a
  * source map would then differ by the user's directory, and the path would reveal its depth.
  */
-const restoreExecutableFramePaths = (properties: Record<string, any> | undefined) => {
-  for (const exception of properties?.$exception_list ?? []) {
-    for (const frame of exception?.stacktrace?.frames ?? []) {
-      if (typeof frame.filename === 'string') {
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+const restoreExecutableFramePaths = (properties: Record<string, unknown> | undefined) => {
+  for (const exception of listOf(properties?.$exception_list)) {
+    const stacktrace = isObject(exception) && 'stacktrace' in exception ? exception.stacktrace : undefined;
+    for (const frame of listOf(isObject(stacktrace) && 'frames' in stacktrace ? stacktrace.frames : undefined)) {
+      if (isObject(frame) && 'filename' in frame && typeof frame.filename === 'string') {
         frame.filename = frame.filename.replace(/^(?:\.\.\/)+(\$bunfs\/)/, '/$1');
       }
     }

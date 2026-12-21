@@ -5,9 +5,10 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { valueText } from '@utils/misc';
 
+/** Outputs as an earlier deploy stored them in the stack; this file trusts their shape, as it always has. */
 const getTypedOutputsForResource = <T extends StpResourceType>(resource: {
   resourceType: T;
-  outputs: any;
+  outputs: StackInfoMapResource['outputs'];
 }): StacktapeResourceOutput<T> => {
   return resource.outputs as StacktapeResourceOutput<T>;
 };
@@ -17,7 +18,7 @@ export const getResourceTypeSpecificInfoLines = ({
   outputs
 }: {
   resourceType: StackInfoMapResource['resourceType'];
-  outputs: any;
+  outputs: StackInfoMapResource['outputs'] | undefined;
 }) => {
   let linesToPrint: string[] = [];
   // some resources might not have outputs section, because they were deployed in past
