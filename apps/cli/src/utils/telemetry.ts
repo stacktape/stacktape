@@ -360,7 +360,7 @@ export const reportErrorToPostHog = async ({
 }: {
   error: unknown;
   args?: StacktapeArgs | null;
-  command?: StacktapeCommand;
+  command?: StacktapeCommand | null;
   invocationId?: string;
   mechanism: 'command_handler' | 'uncaught_exception' | 'unhandled_rejection';
 }) => {

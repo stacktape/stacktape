@@ -200,6 +200,9 @@ export class UserCodeError extends CliError {
 
 export type HandledError = CliError | UnexpectedError;
 
+/** A handled error with its details filled in, as `normalizeCliError` returns it. */
+export type HandledErrorWithDetails = HandledError & { details: ErrorDetails };
+
 /** The hints of a Stacktape error, for reports that keep an error's message and its hints apart. */
 export const getErrorHints = (error: unknown): string[] | undefined =>
   error instanceof CliError && error.hints.length ? error.hints : undefined;

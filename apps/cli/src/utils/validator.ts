@@ -358,14 +358,15 @@ export const validateS3BucketName = (bucketName: string) => {
   }
 };
 
-export const validateAwsProfile = ({
+export const validateAwsProfile = <Profile extends { profile: string }>({
   availableAwsProfiles,
   profile
 }: {
-  availableAwsProfiles: { profile: string }[];
+  availableAwsProfiles: Profile[];
   profile: string;
-}) => {
-  if (!availableAwsProfiles.find((p) => p.profile === profile)) {
+}): Profile => {
+  const found = availableAwsProfiles.find((p) => p.profile === profile);
+  if (!found) {
     throw new CliError({
       category: 'CLI',
       code: 'CLI_AWS_PROFILE_NOT_FOUND',
@@ -378,6 +379,7 @@ export const validateAwsProfile = ({
       ]
     });
   }
+  return found;
 };
 
 export const validateAwsAccountUsability = ({
@@ -385,13 +387,14 @@ export const validateAwsAccountUsability = ({
   organization
 }: {
   account: GlobalStateConnectedAwsAccount;
-  organization: GlobalStateOrganization;
+  /** Unset for the account of local credentials, which is always usable. */
+  organization: GlobalStateOrganization | undefined;
 }) => {
   if (account.state !== 'ACTIVE' || !account.awsAccountId) {
     throw new CliError({
       category: 'AWS_ACCOUNT',
       code: 'AWS_ACCOUNT_UNUSABLE',
-      message: `AWS account \`${account.name}\` (${account.awsAccountId || 'no account ID'}) in organization \`${organization.name}\` is in state \`${account.state}\` and cannot be used.`,
+      message: `AWS account \`${account.name}\` (${account.awsAccountId || 'no account ID'})${organization ? ` in organization \`${organization.name}\`` : ''} is in state \`${account.state}\` and cannot be used.`,
       hints:
         account.state === 'PENDING'
           ? `Finish connecting the account at ${stacktapeConsoleUrl('/aws-accounts')}.`

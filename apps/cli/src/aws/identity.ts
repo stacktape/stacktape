@@ -18,6 +18,9 @@ import { wait } from '@utils/misc';
 
 type SignedRequest = { headers: Record<string, string>; [key: string]: unknown };
 
+/** AssumeRole always returns all four values: the call fails otherwise. */
+type AssumedRoleCredentials = Credentials & { expiration: Date; sessionToken: string };
+
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
 export class AwsSts {
@@ -51,10 +54,10 @@ export class AwsSts {
     durationSeconds?: number;
     externalId?: string;
     retry?: { count: number; delaySeconds: number };
-  }): Promise<Credentials> => {
+  }): Promise<AssumedRoleCredentials> => {
     const errorHandler = this.#getErrorHandler('Failed to get credentials for assumed role.');
 
-    const executeAssumeRole = async (): Promise<Credentials> => {
+    const executeAssumeRole = async (): Promise<AssumedRoleCredentials> => {
       const result = await this.#createClient().send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
