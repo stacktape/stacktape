@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { valueAt } from '../../../tests/value-at';
 import type { RunStacktapeResult } from './cli-jsonl-runner';
 import { createMcpServer, serveStacktapeMcp } from './index';
 
@@ -56,7 +57,7 @@ const connect = async (runResult: (cwd: string) => Partial<RunStacktapeResult> =
     (await client.callTool({ name: 'stacktape_cli', arguments: args })).structuredContent as {
       ok: boolean;
       code: string;
-      data?: Record<string, any>;
+      data?: Record<string, unknown>;
       rawTail?: string;
       nextActions?: string[];
     };
@@ -168,7 +169,7 @@ describe('stacktape_cli action=run', () => {
     });
 
     expect(output.ok).toBe(true);
-    expect(output.data?.cli.summary).toEqual({
+    expect(valueAt(output.data, 'cli.summary')).toEqual({
       compiled: true,
       description: 'shop-api production',
       resourceCount: 2,
@@ -213,11 +214,13 @@ describe('stacktape_cli action=run', () => {
       args: { projectName: 'shop-api', stage: 'production', region: 'eu-west-1', resourceName: 'ordersApi' }
     });
 
-    const result = output.data?.cli?.result;
+    const result = valueAt(output.data, 'cli.result');
     expect(output).toMatchObject({ ok: true, truncated: true });
-    expect(result.omittedItems.events).toBeGreaterThan(0);
-    expect(result.events.length + result.omittedItems.events).toBe(400);
-    expect(result.events.at(-1).message).toStartWith('event 399 ');
+    const eventCount = Number(valueAt(result, 'events.length'));
+    const omittedEvents = Number(valueAt(result, 'omittedItems.events'));
+    expect(omittedEvents).toBeGreaterThan(0);
+    expect(eventCount + omittedEvents).toBe(400);
+    expect(valueAt(result, `events.${eventCount - 1}.message`)).toStartWith('event 399 ');
   });
 
   test('accepts stage, region and resource at the top level as well as in args', async () => {
@@ -365,14 +368,14 @@ export default defineConfig(${settings}, () => ({ resources: { uploads: new Buck
     const output = await call({ action: 'plan', command: 'deploy', cwd: project, stage: 'production' });
 
     expect(output.ok).toBe(true);
-    expect(output.data?.args.projectName).toBeUndefined();
-    expect(output.data?.args.region).toBeUndefined();
-    expect(output.data?.resolvedContext.projectSettings).toEqual({
+    expect(valueAt(output.data, 'args.projectName')).toBeUndefined();
+    expect(valueAt(output.data, 'args.region')).toBeUndefined();
+    expect(valueAt(output.data, 'resolvedContext.projectSettings')).toEqual({
       configPath: join(project, 'stacktape.ts'),
       projectName: 'shop',
       region: 'eu-central-1'
     });
-    expect(output.data?.matchedPackageScript.droppedParsedArgs).toEqual(
+    expect(valueAt(output.data, 'matchedPackageScript.droppedParsedArgs')).toEqual(
       expect.arrayContaining(['projectName', 'region'])
     );
     expect(existsSync(marker)).toBe(false);
@@ -395,11 +398,11 @@ export default defineConfig(${settings}, () => ({ resources: { uploads: new Buck
 
     const output = (
       await client.callTool({ name: 'stacktape_dev', arguments: { action: 'plan', args: { cwd: project } } })
-    ).structuredContent as { ok: boolean; data?: Record<string, any> };
+    ).structuredContent as { ok: boolean; data?: Record<string, unknown> };
 
     expect(output.ok).toBe(true);
-    expect(output.data?.args.region).toBeUndefined();
-    expect(output.data?.resolvedContext.projectSettings.region).toBe('eu-central-1');
+    expect(valueAt(output.data, 'args.region')).toBeUndefined();
+    expect(valueAt(output.data, 'resolvedContext.projectSettings.region')).toBe('eu-central-1');
     expect(existsSync(marker)).toBe(false);
   });
 });
@@ -450,7 +453,7 @@ describe('stacktape_cli audit findings', () => {
 
     const dev = (
       await client.callTool({ name: 'stacktape_dev', arguments: { action: 'plan', args: { cwd: root, ...b } } })
-    ).structuredContent as { ok: boolean; data?: Record<string, any> };
+    ).structuredContent as { ok: boolean; data?: Record<string, unknown> };
     expect(dev.ok).toBe(true);
     expect(dev.data?.args).toMatchObject({ awsAccount: 'account-b', region: 'eu-west-2', ...b });
 
