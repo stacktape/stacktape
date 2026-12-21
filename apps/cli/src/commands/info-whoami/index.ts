@@ -24,7 +24,7 @@ const printWhoami = ({
   connectedAwsAccounts: Array<{
     id: string;
     name?: string;
-    awsAccountId?: string;
+    awsAccountId?: string | null;
     state?: string;
     [key: string]: any;
   }>;

@@ -183,6 +183,13 @@ export const commandDeploy = async () => {
   return deployLocally(initTargetExpectation);
 };
 
+/** The config file of the deploy. Deploy requires one, so it is known before the target is checked. */
+const deployConfigPath = () => {
+  const { configPath } = globalStateManager;
+  if (!configPath) throw new Error('The deploy has no config file.');
+  return configPath;
+};
+
 const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeployTargetExpectation>) => {
   const {
     args,
@@ -214,7 +221,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
           beforeConfigInit: async (target) => {
             const [existingStack, configSha256] = await Promise.all([
               awsSdkManager.cloudFormation.getDetails(target.stackName),
-              readDeployConfigSha256(globalStateManager.configPath)
+              readDeployConfigSha256(deployConfigPath())
             ]);
             assertDeployTargetExpectation({
               expectation: initTargetExpectation,
@@ -242,7 +249,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         projectName: stackContext.projectName,
         stage: stackContext.stage,
         region: stackContext.region,
-        configSha256: await readDeployConfigSha256(globalStateManager.configPath),
+        configSha256: await readDeployConfigSha256(deployConfigPath()),
         stack: stack.existingStackDetails
       })
     });
@@ -518,6 +525,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     fastDeployPlan.functions.length + fastDeployPlan.services.length > 0 ||
     config.allBucketsToSync.length > 0;
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
+  // Without a new release the stack is already deployed, and every deployed stack has a version.
+  if (!releaseVersion) throw new Error('The deployed stack has no deployment version.');
   // A fast deployment changes only code, so the configuration and the estimate are the ones already deployed: it prints
   // no estimate. The command result carries the price either way.
   const price = await stackPrice.result();
@@ -558,7 +567,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       changeEvidence: 'local-template-diff',
       deploymentVersion: releaseVersion,
       stackId: stack.existingStackDetails?.StackId,
-      previousDeploymentVersion: stack.lastVersion,
+      previousDeploymentVersion: stack.lastVersion ?? undefined,
       previousTemplate: stack.stackActionType === 'update' ? template.oldTemplate : undefined,
       template: template.getTemplate(),
       artifacts: packagedWorkloads,

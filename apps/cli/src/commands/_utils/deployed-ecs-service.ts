@@ -29,13 +29,15 @@ export const resolveDeployedEcsService = (resourceName: string) => {
       hints: 'The resource may be a dev stack without running containers. Deploy a full stack to use this command.'
     });
   }
-  const { serviceName } = stackResource.ecsService;
+  const serviceName = requireAwsField(stackResource.ecsService.serviceName, 'serviceName');
   const clusterArn = requireAwsField(stackResource.ecsService.clusterArn, 'clusterArn');
   return {
     clusterArn,
-    clusterName: clusterArn.split('/').pop(),
+    clusterName: clusterArn.slice(clusterArn.lastIndexOf('/') + 1),
     serviceName,
-    containerNames: (stackResource.ecsServiceTaskDefinition?.containerDefinitions ?? []).map(({ name }) => name)
+    containerNames: (stackResource.ecsServiceTaskDefinition?.containerDefinitions ?? []).map(({ name }) =>
+      requireAwsField(name, 'name')
+    )
   };
 };
 

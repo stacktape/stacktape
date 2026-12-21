@@ -8,7 +8,7 @@ import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
 import { printMetricsChart } from '../_utils/debug-formatters';
 import { resolveDeployedEcsService } from '../_utils/deployed-ecs-service';
-import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { initializeStackServicesForWorkingWithDeployedStack, requiredArg } from '../_utils/initialization';
 import { CONTAINER_METRICS, resolveMetricsTarget } from './target';
 
 export const commandMetrics = async () => {
@@ -24,7 +24,9 @@ export const commandMetrics = async () => {
     startTime?: string;
     endTime?: string;
   };
-  const { resourceName, metric, period = 300, stat = 'Average' } = args;
+  const { period = 300, stat = 'Average' } = args;
+  const resourceName = requiredArg(args, 'resourceName');
+  const metric = requiredArg(args, 'metric');
   const stackName = stackContext.stackName;
 
   const { resource, resourceType, metricConfig, lambdaFunctionName, functionName, otherFunctionNames, nameChain } =

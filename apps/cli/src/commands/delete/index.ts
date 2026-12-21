@@ -293,7 +293,7 @@ export const commandDelete = async () => {
   const retainedSharedResources =
     typeof retainedMetadata === 'string' ? parseRetainedSharedResources(retainedMetadata) : undefined;
   const result = await executeDeleteOperation({
-    awsAccountId: globalStateManager.targetAwsAccount.awsAccountId,
+    awsAccountId: globalStateManager.targetAwsAccountId,
     config,
     deploymentArtifacts,
     deployedTemplate: template.oldTemplate,

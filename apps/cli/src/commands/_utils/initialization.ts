@@ -285,6 +285,18 @@ const assertNoConsoleAwsAccount = () => {
 
 export const captureCommandArgs = (): Readonly<StacktapeCliArgs> => Object.freeze({ ...globalStateManager.args });
 
+/** An argument the command lists in `requiredArgs`: argument validation has rejected a run without it. */
+export const requiredArg = <K extends keyof StacktapeCliArgs>(
+  args: Readonly<StacktapeCliArgs>,
+  name: K
+): NonNullable<StacktapeCliArgs[K]> => {
+  const value = args[name];
+  if (value === undefined || value === null) {
+    throw new Error(`The required argument \`${name}\` is missing.`);
+  }
+  return value;
+};
+
 /**
  * For a command that only reads the user's AWS account, such as `stacktape cost`: local AWS credentials (the profile
  * or the environment), never a Console connection. It does not reach the onboarding that connects an AWS account,

@@ -677,6 +677,7 @@ describe('MCP dev session routing', () => {
   test('a start that needs confirmation says how to confirm it, and only confirm=true passes --yes', async () => {
     const received: Array<Record<string, unknown>> = [];
     const runCli: RunCli = async ({ args, cwd }) => {
+      if (!args) throw new Error('The dev tool ran the CLI without arguments.');
       received.push(args);
       return {
         ok: false,

@@ -269,7 +269,7 @@ export const loadRawFileContent = async ({ workingDir, filePath }: { filePath: s
       hints: 'Relative paths are resolved from `--cwd` or the directory containing the Stacktape config.'
     });
   }
-  return getFileContent(absoluteFilePath);
+  return getCheckedFileContent(absoluteFilePath);
 };
 
 const isFile = (filePath: string) => {

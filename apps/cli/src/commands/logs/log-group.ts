@@ -1,4 +1,5 @@
 import type { EnrichedStackResourceInfo, StackDetails } from '@domain-services/cloudformation-stack-manager/types';
+import { requireAwsField } from 'src/aws/response';
 import type { StackInfoMap } from '@domain-services/stack-info/types';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { getStpNameForResource } from '@stacktape/naming/stacktape-resource-names';
@@ -82,12 +83,15 @@ export const resolveLogGroup = ({
     : resourceName;
   try {
     return {
-      logGroupName: getLogGroupInfoForStacktapeResource({
-        stackName,
-        stackResources,
-        resourceName: stpResourceName,
-        containerName
-      }).PhysicalResourceId,
+      logGroupName: requireAwsField(
+        getLogGroupInfoForStacktapeResource({
+          stackName,
+          stackResources,
+          resourceName: stpResourceName,
+          containerName
+        }).PhysicalResourceId,
+        'PhysicalResourceId'
+      ),
       otherFunctionNames: []
     };
   } catch (error) {

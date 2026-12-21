@@ -1,11 +1,12 @@
 import { tuiManager } from '@application-services/tui-manager';
+import { requireAwsField } from 'src/aws/response';
 import { DesiredStatus } from '@aws-sdk/client-ecs';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { runEcsExecSsmShellSession } from '@utils/ssm-session';
 import { CliError } from '@utils/errors';
 import { containerErrors } from '../_utils/container-errors';
 import { isServiceTask, resolveDeployedEcsService } from '../_utils/deployed-ecs-service';
-import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { initializeStackServicesForWorkingWithDeployedStack, requiredArg } from '../_utils/initialization';
 import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 export const commandContainerSession = async () => {
@@ -14,7 +15,8 @@ export const commandContainerSession = async () => {
     commandRequiresConfig: false
   });
 
-  const { command, container, resourceName } = args;
+  const { command, container } = args;
+  const resourceName = requiredArg(args, 'resourceName');
   await assertStageAwakeFor({ needs: [resourceName] });
   const { task, containerName } = await resolveTargetContainer({ container, resourceName });
 
@@ -44,7 +46,9 @@ const resolveTargetContainer = async ({ resourceName, container }: { resourceNam
       ecsClusterName: clusterArn,
       desiredStatus: DesiredStatus.RUNNING
     })
-  ).filter((task) => isServiceTask(task, serviceName));
+  )
+    .filter((task) => isServiceTask(task, serviceName))
+    .map((task) => ({ ...task, taskArn: requireAwsField(task.taskArn, 'taskArn') }));
 
   if (tasks.length === 0) {
     throw new CliError({
@@ -69,5 +73,8 @@ const resolveTargetContainer = async ({ resourceName, container }: { resourceNam
   }
   tuiManager.debug(JSON.stringify(tasks, null, 2));
   const task = tasks.find(({ taskArn: tArn }) => tArn === taskArn);
+  if (!task) {
+    throw new Error(`Task \`${taskArn}\` is not among the running tasks.`);
+  }
   return { task, containerName: container || containersInTaskDefinition[0] };
 };

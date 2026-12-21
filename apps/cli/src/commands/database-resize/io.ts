@@ -14,7 +14,7 @@ export const createCliResizeIo = ({
 }: {
   bucketName: string;
   /** Renews the stack's operation lock and throws when another operation took it over. */
-  confirmLock?: () => Promise<void>;
+  confirmLock: () => Promise<void>;
 }): ResizeIo => ({
   rds: createResizeRdsApi(awsSdkManager.rds.client()),
   record: {

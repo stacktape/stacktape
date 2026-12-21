@@ -51,7 +51,7 @@ export const commandConnect = async () => {
   if (!globalStateManager.region) globalStateManager.args.region = 'us-east-1';
   const localCredentials = await globalStateManager.prepareLocalAwsCredentials();
   await globalStateManager.resolveLocalAwsAccount();
-  const { awsAccountId } = globalStateManager.targetAwsAccount;
+  const awsAccountId = globalStateManager.targetAwsAccountId;
 
   // An earlier attempt may have activated after the CLI stopped waiting for it.
   const earlierAttempts = earlierAttemptsFor({ awsAccountId, connections: organizationData.connectedAwsAccounts });

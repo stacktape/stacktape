@@ -72,7 +72,8 @@ type RollbackExecutionOperation = {
   progress: Pick<RollbackOperation['progress'], 'setPhase'>;
   stack: {
     deployStackForRollback: (templateUrl: string, template: CloudFormationTemplate) => Promise<unknown>;
-    lastVersion: string;
+    /** Unknown for a stack deployed without a version. */
+    lastVersion: string | null;
     nextVersion: string;
   };
   stackName: string;
@@ -249,7 +250,7 @@ export const checkRollbackCapacity =
     readProductionMark = readProductionMarkOfStage
   }: {
     stageName: string;
-    deployedVersion: string | undefined;
+    deployedVersion: string | null | undefined;
     readDeployedStageType?: (version: string) => Promise<string | undefined>;
     readProductionMark?: () => Promise<{ since: string; why: string } | undefined>;
   }) =>

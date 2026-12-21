@@ -2,7 +2,8 @@ import type { StacktapeCliArgs } from 'src/config/cli/types';
 import type { StackContext } from '@domain-services/stack-context';
 import type { SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
 import type { AwsCloudFront } from 'src/aws/cloudfront';
-import type { AwsS3 } from 'src/aws/s3';
+import type { AwsS3, S3SyncInfo } from 'src/aws/s3';
+import { requireAwsField } from 'src/aws/response';
 import { isAbsolute, join } from 'node:path';
 import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -57,10 +58,16 @@ const getDefaultExecutionServices = (): BucketSyncExecutionServices => ({
 export const resolveBucketSyncTarget = ({
   bucketId,
   resourceName
-}: Pick<StacktapeCliArgs, 'bucketId' | 'resourceName'>): BucketSyncTarget =>
-  bucketId
-    ? { kind: 'bucket-id', initialization: 'credentials-only', bucketName: bucketId }
-    : { kind: 'stack-resource', initialization: 'deployed-stack', resourceName };
+}: Pick<StacktapeCliArgs, 'bucketId' | 'resourceName'>): BucketSyncTarget => {
+  if (bucketId) {
+    return { kind: 'bucket-id', initialization: 'credentials-only', bucketName: bucketId };
+  }
+  // `validateBucketSyncInput` rejects a run with neither.
+  if (!resourceName) {
+    throw new Error('Bucket sync needs a bucket ID or a resource name.');
+  }
+  return { kind: 'stack-resource', initialization: 'deployed-stack', resourceName };
+};
 
 export const getDirectBucketSyncUploadConfiguration = ({
   args,
@@ -124,7 +131,7 @@ export const commandBucketSync = async (dependencies: Partial<BucketSyncCommandD
       ...(input.kind === 'stack-resource' && { subject: { resource: input.resourceName } })
     },
     async (sync) => {
-      let lastProgressPercent = null;
+      let lastProgressPercent: S3SyncInfo['progressPercent'] | null = null;
       const stats = await s3.syncDirectory({
         bucketName,
         uploadConfiguration,
@@ -153,7 +160,7 @@ export const commandBucketSync = async (dependencies: Partial<BucketSyncCommandD
         await Promise.all(
           connectedCloudfrontDistributions.map((distribution) =>
             cloudFront.invalidateCache({
-              distributionId: distribution.Id,
+              distributionId: requireAwsField(distribution.Id, 'Id'),
               invalidatePaths: ['/*']
             })
           )
@@ -205,12 +212,15 @@ const getBucketName = (input: BucketSyncInput) => {
       resourceName: input.resourceName
     });
   }
-  const [cfLogicalName] = Object.entries(getCloudformationChildResources({ resource })).find(
+  const cfLogicalName = Object.entries(getCloudformationChildResources({ resource })).find(
     ([_cfLogicalName, { cloudformationResourceType }]) => cloudformationResourceType === 'AWS::S3::Bucket'
-  );
+  )?.[0];
   const bucketCfResourceInfo = stackManager.existingStackResources.find(
     (cfRes) => cfRes.LogicalResourceId === cfLogicalName
   );
+  if (!bucketCfResourceInfo?.PhysicalResourceId) {
+    throw new Error(`The deployed stack has no S3 bucket for \`${input.resourceName}\`.`);
+  }
   return bucketCfResourceInfo.PhysicalResourceId;
 };
 
@@ -222,8 +232,16 @@ const getDirectoryPath = (input: BucketSyncInput) => {
     directoryPath = sourcePath;
     workingDir = process.cwd();
   } else if (input.kind === 'stack-resource') {
-    directoryPath = configManager.allBuckets.find((bucket) => bucket.name === resourceName).directoryUpload
-      .directoryPath;
+    const directoryUpload = configManager.allBuckets.find((bucket) => bucket.name === resourceName)?.directoryUpload;
+    if (!directoryUpload) {
+      throw new CliError({
+        category: 'CLI',
+        code: 'CLI_BUCKET_SYNC_INPUT_INVALID',
+        message: `Bucket \`${resourceName}\` has no \`directoryUpload\` in the configuration, so there is no directory to sync.`,
+        hints: bucketSyncInputHints
+      });
+    }
+    directoryPath = directoryUpload.directoryPath;
     workingDir = input.stackContext.workingDir;
   } else {
     throw new CliError({

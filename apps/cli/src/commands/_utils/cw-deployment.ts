@@ -176,8 +176,8 @@ export const registerReleaseTaskDefinition = async (release: ResolvedReleaseComm
     cloudformationEcsTaskDefinition: resolved
   });
   return {
-    taskDefinitionArn,
-    cluster: ecsService.clusterArn,
+    taskDefinitionArn: requireAwsField(taskDefinitionArn, 'taskDefinitionArn'),
+    cluster: requireAwsField(ecsService.clusterArn, 'clusterArn'),
     awsvpcConfiguration: ecsService.networkConfiguration?.awsvpcConfiguration,
     capacityProviderStrategy: ecsService.capacityProviderStrategy
   };

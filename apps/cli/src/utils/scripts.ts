@@ -28,12 +28,12 @@ export const getScriptEnv = ({
    */
   region?: string;
   errorData?: Record<string, any>;
-  userDefinedEnv: EnvironmentVar[];
-  connectToEnv: EnvironmentVar[];
+  userDefinedEnv?: EnvironmentVar[];
+  connectToEnv?: EnvironmentVar[];
   assumedRoleAWSEnvVars?: EnvironmentVar[];
   command: string;
   hookType?: HookType;
-  fullHookTrigger: string;
+  fullHookTrigger?: string;
 }) => {
   const finalEnv = {
     ...(region && { AWS_REGION: region, AWS_DEFAULT_REGION: region }),
