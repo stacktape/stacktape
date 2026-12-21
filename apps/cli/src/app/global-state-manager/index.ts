@@ -422,14 +422,17 @@ export class GlobalStateManager {
     if (this.localCredentialsProvider) {
       throw new Error('The AWS account of the local credentials was read before resolveLocalAwsAccount looked it up.');
     }
-    const { organizationData, connectedAwsAccounts } = this.loadedOrganization;
+    const { connectedAwsAccounts } = this;
+    if (!connectedAwsAccounts) throw new Error('The connected AWS accounts were read before they were loaded.');
+    // Only the errors below name the organization.
+    const organizationName = () => this.loadedOrganization.organizationData.name;
     const awsAccount = this.#chosenAwsAccount;
     if (awsAccount) {
       const account = connectedAwsAccounts.find(({ name }) => name === awsAccount);
       if (!account) {
         throw stpErrors.e65({
           accountName: awsAccount,
-          organizationName: organizationData.name,
+          organizationName: organizationName(),
           connectedAwsAccounts,
           isAwsAccountScoped: this.isAwsAccountScoped
         });
@@ -438,13 +441,13 @@ export class GlobalStateManager {
     }
     if (connectedAwsAccounts.length < 1) {
       throw stpErrors.e66({
-        organizationName: organizationData.name,
+        organizationName: organizationName(),
         isAwsAccountScoped: this.isAwsAccountScoped
       });
     }
     if (connectedAwsAccounts.length > 1) {
       throw stpErrors.e67({
-        organizationName: organizationData.name,
+        organizationName: organizationName(),
         connectedAwsAccounts
       });
     }
