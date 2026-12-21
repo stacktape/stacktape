@@ -8626,26 +8626,21 @@
       "count": 1
     }
   },
-  "packages/config-authoring/src/config.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 8
-    }
-  },
   "packages/config-authoring/src/config.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 26
+      "count": 1
     },
     "@typescript-eslint/no-generated-empty-object-type": {
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 8
+      "count": 7
     },
     "complexity": {
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/config-authoring/src/converter.spec.ts": {
@@ -8675,11 +8670,8 @@
     }
   },
   "packages/config-authoring/src/resources.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/config-authoring/src/type-properties.ts": {

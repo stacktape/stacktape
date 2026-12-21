@@ -1,9 +1,7 @@
 import type { AuthoringResourceProps } from './config.js';
-import { BaseResource } from './config.js';
+import { BaseResource, getParamReferenceSymbol } from './config.js';
 import { REFERENCEABLE_PARAMS } from './resource-metadata.js';
 import type { StacktapeResourceType } from '@stacktape/config/resource-types';
-
-const getParamReferenceSymbol = Symbol.for('stacktape:getParamReference');
 
 type ReferenceableParamName<Type extends StacktapeResourceType> = Type extends keyof typeof REFERENCEABLE_PARAMS
   ? (typeof REFERENCEABLE_PARAMS)[Type][number]['name']
@@ -35,7 +33,7 @@ function createResourceClass<Type extends StacktapeResourceType>(
   for (const param of referenceableParams ?? []) {
     Object.defineProperty(ResourceClass.prototype, param.name, {
       get(this: BaseResource) {
-        return (this as any)[getParamReferenceSymbol](param.name);
+        return this[getParamReferenceSymbol](param.name);
       },
       enumerable: false,
       configurable: true
