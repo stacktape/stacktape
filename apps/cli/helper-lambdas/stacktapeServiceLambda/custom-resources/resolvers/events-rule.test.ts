@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { eventsRule, toTarget } from './events-rule';
 
-type Command = { constructor: { name: string }; input: Record<string, any> };
+/** An EventBridge command, with the input fields the fake reads. */
+type Command = {
+  constructor: { name: string };
+  input: { Name?: string; EventBusName?: string; Targets?: { Id: string }[]; Ids?: string[]; [field: string]: unknown };
+};
 
 const awsError = (name: string) => Object.assign(new Error(name), { name });
 
@@ -29,7 +33,7 @@ describe('toTarget', () => {
 });
 
 describe('eventsRule', () => {
-  const calls: { name: string; input: Record<string, any> }[] = [];
+  const calls: { name: string; input: Command['input'] }[] = [];
   let targets: string[] = [];
   let ruleExists = false;
   let failPutTargets = false;
@@ -40,7 +44,7 @@ describe('eventsRule', () => {
     targets = [];
     ruleExists = false;
     failPutTargets = false;
-    stub = spyOn(EventBridgeClient.prototype, 'send').mockImplementation((async (command: Command) => {
+    stub = spyOn(EventBridgeClient.prototype, 'send').mockImplementation(async (command: Command) => {
       const name = command.constructor.name.replace('Command', '');
       calls.push({ name, input: command.input });
       const bus = command.input.EventBusName ? `${command.input.EventBusName}/` : '';
@@ -56,10 +60,10 @@ describe('eventsRule', () => {
           return { Targets: targets.map((Id) => ({ Id })) };
         case 'PutTargets':
           if (failPutTargets) return { FailedEntryCount: 1, FailedEntries: [{ TargetId: 't', ErrorMessage: 'bad' }] };
-          targets.push(...command.input.Targets.map(({ Id }: { Id: string }) => Id));
+          targets.push(...(command.input.Targets ?? []).map(({ Id }) => Id));
           return { FailedEntryCount: 0 };
         case 'RemoveTargets':
-          targets = targets.filter((id) => !command.input.Ids.includes(id));
+          targets = targets.filter((id) => !command.input.Ids?.includes(id));
           return { FailedEntryCount: 0 };
         case 'DeleteRule':
           ruleExists = false;
@@ -69,7 +73,7 @@ describe('eventsRule', () => {
         default:
           return {};
       }
-    }) as any);
+    });
   });
   afterEach(() => stub.mockRestore());
 

@@ -36,11 +36,6 @@
       "count": 1
     }
   },
-  "apps/cli/helper-lambdas/batchJobTriggerLambda/index.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "apps/cli/helper-lambdas/cdnOriginRequestLambda/index.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -66,13 +61,13 @@
   },
   "apps/cli/helper-lambdas/spendStop/levers.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 3
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 10
+      "count": 7
     },
     "max-depth": {
       "count": 2
@@ -145,25 +140,17 @@
       "count": 3
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/alarm-notifications/utils.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resource-types.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/index.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 10
+      "count": 9
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/asset-replacer-archive.ts": {
@@ -221,11 +208,6 @@
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-lambda-bucket.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/events-rule.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/events-rule.ts": {
@@ -296,11 +278,6 @@
       "count": 3
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sensitive-data.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 10
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sensitive-data.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
@@ -314,11 +291,6 @@
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sqs-queue-policy.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sqs-queue.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sqs-queue.ts": {
@@ -366,11 +338,6 @@
       "count": 2
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/ecs-maintenance/index.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/ecs-maintenance/index.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 3
@@ -399,9 +366,6 @@
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/utils.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }

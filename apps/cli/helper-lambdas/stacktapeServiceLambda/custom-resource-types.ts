@@ -80,7 +80,7 @@ type StpServiceCustomResourceDatabaseDeletionProtectionProps = {
 type StpServiceCustomResourceScriptFunctionProps = {
   functionName: string | Intrinsic;
   triggerType: StpDeploymentScript['trigger'];
-  parameters?: Record<string, any>;
+  parameters?: Record<string, unknown>;
 };
 
 export type StpServiceCustomResourceSensitiveDataProps = {

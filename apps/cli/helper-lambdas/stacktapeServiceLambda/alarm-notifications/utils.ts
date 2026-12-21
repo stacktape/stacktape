@@ -2,8 +2,8 @@ import type { AlarmNotificationEventRuleInput } from '@domain-services/config-ma
 import type { AlarmDefinition } from '@stacktape/config/alarms';
 import { capitalizeFirstLetter } from '@utils/misc';
 
-const getCustomMetricFromAlarm = (alarm: AlarmDefinition): string => {
-  return (alarm.trigger as any).properties?.metric;
+const getCustomMetricFromAlarm = (alarm: AlarmDefinition) => {
+  return alarm.trigger.type === 'application-load-balancer-custom' ? alarm.trigger.properties.metric : undefined;
 };
 
 /** What a durable workflow's run alarms report: the run outcome, not a metric comparison. */
