@@ -293,10 +293,10 @@ describe('the shared NAT stack', () => {
   test('creates its instance profile through its own function, not the 2-minute AWS::IAM::InstanceProfile', async () => {
     const { buildSharedNatTemplate, SHARED_NAT_CONTRACT_VERSION } =
       await import('../../src/domain/shared-network/template');
-    const nat: { Resources: Record<string, Resource> } = buildSharedNatTemplate({ region: 'eu-west-1' });
+    const nat = buildSharedNatTemplate({ region: 'eu-west-1' });
     expect(Object.values(nat.Resources).map(({ Type }) => Type)).not.toContain('AWS::IAM::InstanceProfile');
-    expect(nat.Resources.InstanceProfile.Type).toBe('AWS::CloudFormation::CustomResource');
-    expect(nat.Resources.InstanceProfile.Properties?.ServiceToken).toEqual({
+    expect(at(nat.Resources, 'InstanceProfile', 'Type')).toBe('AWS::CloudFormation::CustomResource');
+    expect(at(nat.Resources, 'InstanceProfile', 'Properties', 'ServiceToken')).toEqual({
       'Fn::GetAtt': ['InstanceProfileFunction', 'Arn']
     });
     expect(at(nat, 'Resources', 'LaunchTemplate', 'Properties', 'LaunchTemplateData', 'IamInstanceProfile')).toEqual({
