@@ -1,4 +1,5 @@
 import { startTiming } from '@utils/timings';
+import { requireAwsField } from 'src/aws/response';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { PackagingOutput } from '@stacktape/packaging/runtime-contracts';
 import {
@@ -78,13 +79,18 @@ export const buildAndUpdateFunctionCode = async (
 ) => {
   const { devMode, skipUnchangedCode } = options;
   const lambdaProps = configManager.allLambdasEligibleForHotswap.find(({ name }) => name === stpResourceName);
+  if (!lambdaProps) {
+    throw new Error(`Function \`${stpResourceName}\` cannot be hot-swapped.`);
+  }
   const deployedDigest = skipUnchangedCode ? getDeployedLambdaDigest(lambdaProps) : undefined;
 
   // Dev mode: use spinners for progress feedback
-  const spinner = devMode ? tuiManager.createSpinner({ text: 'Packaging function' }) : null;
-  const packageArtifactsActivity = devMode
-    ? undefined
-    : operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging function' });
+  const { spinner, packageArtifactsActivity } = devMode
+    ? { spinner: tuiManager.createSpinner({ text: 'Packaging function' }), packageArtifactsActivity: undefined }
+    : {
+        spinner: null,
+        packageArtifactsActivity: operationProgress.start({ kind: 'PACKAGE_ARTIFACTS', title: 'Packaging function' })
+      };
 
   const packagingOutput = (await packagingManager
     .packageWorkload({
@@ -123,7 +129,7 @@ export const buildAndUpdateFunctionCode = async (
     return {
       packagingOutput,
       lambdaArn: arns.lambdaFromFullName({
-        accountId: globalStateManager.targetAwsAccount.awsAccountId,
+        accountId: globalStateManager.targetAwsAccountId,
         region: globalStateManager.region,
         lambdaAwsName: lambdaProps.resourceName
       }),
@@ -160,7 +166,7 @@ export const buildAndUpdateFunctionCode = async (
     );
   }
 
-  if (devMode) {
+  if (uploadSpinner) {
     uploadSpinner.success();
   }
 
@@ -188,7 +194,7 @@ export const buildAndUpdateFunctionCode = async (
   if (hotswapUpdateActivity) {
     hotswapUpdateActivity.succeed({ message: 'Function code hot-swapped' });
   } else {
-    updateSpinner.success();
+    updateSpinner?.success();
   }
 
   return { packagingOutput, lambdaArn: FunctionArn, codeUnchanged };
@@ -355,7 +361,7 @@ export const resolveSharedLayerVersions = async (
         ? await parent.run({ ...spec, outlivesParent: true }, publish)
         : await operationProgress.run(spec, publish);
       endPublish();
-      arns.set(layer.layerNumber, LayerVersionArn);
+      arns.set(layer.layerNumber, requireAwsField(LayerVersionArn, 'LayerVersionArn'));
     })
   );
   return arns;
@@ -370,7 +376,9 @@ export const deleteSupersededSharedLayerVersions = async ({
   layers,
   functionNames = stackManager.existingStackResources
     .filter(({ ResourceType }) => ResourceType === 'AWS::Lambda::Function')
-    .map(({ PhysicalResourceId }) => PhysicalResourceId),
+    .map(({ PhysicalResourceId }) => PhysicalResourceId)
+    // A function without a physical ID was never created, so it uses no layer.
+    .filter((name): name is string => name !== undefined),
   knownLayerArns = new Map()
 }: {
   layers: { layerName: string; cfnVersionArn?: string }[];
@@ -478,7 +486,7 @@ export const updateFunctionCode = async ({
   // invalidating it would incorrectly force a code upload when retrying an interrupted configuration update.
   await awsSdkManager.lambda.tagFunction({
     lambdaArn: arns.lambdaFromFullName({
-      accountId: globalStateManager.targetAwsAccount.awsAccountId,
+      accountId: globalStateManager.targetAwsAccountId,
       region: globalStateManager.region,
       lambdaAwsName: lambdaResourceName
     }),
@@ -489,7 +497,7 @@ export const updateFunctionCode = async ({
     ]
   });
   let FunctionArn = arns.lambdaFromFullName({
-    accountId: globalStateManager.targetAwsAccount.awsAccountId,
+    accountId: globalStateManager.targetAwsAccountId,
     region: globalStateManager.region,
     lambdaAwsName: lambdaResourceName
   });
@@ -528,7 +536,7 @@ export const updateFunctionCode = async ({
       artifactBucketName: awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash),
       artifactS3Key: s3Key
     });
-    FunctionArn = update.FunctionArn;
+    FunctionArn = requireAwsField(update.FunctionArn, 'FunctionArn');
     if (update.LastUpdateStatus !== 'Successful') await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
   }
   if (!layerFirst && updatedLayerArns) await attachLayers(updatedLayerArns);
@@ -537,7 +545,11 @@ export const updateFunctionCode = async ({
       lambdaResourceName,
       description: durable ? getPublishedVersionDescription(globalStateManager.invocationId) : undefined
     });
-    await awsSdkManager.lambda.updateAlias({ lambdaResourceName, aliasName, version });
+    await awsSdkManager.lambda.updateAlias({
+      lambdaResourceName,
+      aliasName,
+      version: requireAwsField(version, 'Version')
+    });
   }
   // Written last: the next deployment skips a function whose digest tag already matches its code. Without the tag the
   // next deployment updates the function again, so a failure here does not fail this one.

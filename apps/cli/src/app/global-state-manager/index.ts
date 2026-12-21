@@ -415,7 +415,7 @@ export class GlobalStateManager {
     if (this.localCredentialsProvider) {
       throw new Error('The AWS account of the local credentials was read before resolveLocalAwsAccount looked it up.');
     }
-    const { organizationData, connectedAwsAccounts } = this.loadedConsoleData;
+    const { organizationData, connectedAwsAccounts } = this.loadedOrganization;
     const awsAccount = this.#chosenAwsAccount;
     if (awsAccount) {
       const account = connectedAwsAccounts.find(({ name }) => name === awsAccount);
@@ -451,13 +451,19 @@ export class GlobalStateManager {
     return awsAccountId;
   }
 
-  /** The user, organization and connected AWS accounts that `setCurrentUserAndOrgData` stores. */
-  get loadedConsoleData() {
-    const { userData, organizationData, connectedAwsAccounts } = this;
-    if (!userData || !organizationData || !connectedAwsAccounts) {
-      throw new Error('The Console user and organization data was read before it was loaded.');
+  /** The organization and its connected AWS accounts that `setCurrentUserAndOrgData` stores. */
+  get loadedOrganization() {
+    const { organizationData, connectedAwsAccounts } = this;
+    if (!organizationData || !connectedAwsAccounts) {
+      throw new Error('The Console organization was read before it was loaded.');
     }
-    return { userData, organizationData, connectedAwsAccounts };
+    return { organizationData, connectedAwsAccounts };
+  }
+
+  /** The signed-in user that `setCurrentUserAndOrgData` stores. */
+  get loadedUserData() {
+    if (!this.userData) throw new Error('The Console user was read before it was loaded.');
+    return this.userData;
   }
 
   /** The ID of the target AWS account. Only an account whose connection is still pending has none. */
@@ -613,7 +619,7 @@ export class GlobalStateManager {
       const { account, error } = await this.#localAwsAccount!;
       if (error) throw error;
       if (!account) return;
-      const { connectedAwsAccounts, organizationData } = this.loadedConsoleData;
+      const { connectedAwsAccounts, organizationData } = this.loadedOrganization;
       const connected = matchConnectedAwsAccount({
         localAccount: account,
         connectedAwsAccounts,
@@ -856,7 +862,7 @@ export class GlobalStateManager {
       const { awsSdkManager } = await import('@utils/aws-sdk-manager');
       const credentials = await awsSdkManager.sts.assumeRoleCredentials({
         roleArn: getRoleArnFromSessionArn(this.credentials.identity.arn),
-        roleSessionName: `stp-user-session_${this.loadedConsoleData.userData.id}`
+        roleSessionName: `stp-user-session_${this.loadedUserData.id}`
       });
       return {
         ...credentials,

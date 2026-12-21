@@ -305,8 +305,10 @@ export class AwsEcs {
   }) => {
     const errorHandler = this.#getErrorHandler('Failed to register new ECS task definition.');
     const lowerCasedProps = toRegisterTaskDefinitionInput(cloudformationEcsTaskDefinition);
-    return (await this.#createClient().send(new RegisterTaskDefinitionCommand(lowerCasedProps)).catch(errorHandler))
-      .taskDefinition;
+    const { taskDefinition } = await this.#createClient()
+      .send(new RegisterTaskDefinitionCommand(lowerCasedProps))
+      .catch(errorHandler);
+    return requireAwsField(taskDefinition, 'taskDefinition');
   };
 
   /** The ACTIVE revisions of every family whose name starts with `familyPrefix`, as ARNs. */
@@ -336,9 +338,10 @@ export class AwsEcs {
 
   startCodeDeployUpdate = async (parameters: CreateDeploymentCommandInput) => {
     const errorHandler = this.#getErrorHandler('Failed to start the update of ECS service (using CodeDeploy).');
-    return this.#createCodeDeployClient()
+    const result = await this.#createCodeDeployClient()
       .send(new CreateDeploymentCommand({ ...parameters }))
       .catch(errorHandler);
+    return { ...result, deploymentId: requireAwsField(result.deploymentId, 'deploymentId') };
   };
 
   waitForCodeDeployUpdate = async ({ deploymentId }: { deploymentId: string }) => {

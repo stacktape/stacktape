@@ -103,7 +103,8 @@ export type BuiltInDirectiveContext = Readonly<{
   command: StacktapeCommand;
   disableEmulation: boolean;
   region: AWSRegion;
-  stage: string;
+  /** Unset in the first read of the config, which runs before the stage is chosen. */
+  stage: string | undefined;
   workingDir: string;
 }>;
 

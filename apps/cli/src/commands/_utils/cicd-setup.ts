@@ -171,10 +171,15 @@ export const promptCiCdSetupAfterDeploy = async (): Promise<void> => {
       return;
     }
 
+    const { projectId } = globalStateManager.targetStack;
+    if (!projectId) {
+      throw new Error('The stack has no Console project.');
+    }
+
     // Create the git deployment configuration
     await stacktapeTrpcApiManager.apiClient.createGitDeploymentConfigFromCli({
       organizationId: globalStateManager.organizationData!.id,
-      projectId: globalStateManager.targetStack.projectId,
+      projectId,
       gitProviderInstallationId: gitProviderConnection.installationId,
       gitProviderRepositoryId: gitProviderConnection.providerRepositoryId,
       awsAccountConnectionId: awsAccount.id,

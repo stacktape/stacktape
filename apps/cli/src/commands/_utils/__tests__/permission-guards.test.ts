@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { assertCommandPermissions } from '../permission-guards';
 import { CliError } from '@utils/errors';
+import type { ProjectWithStageTypes } from '@domain-services/config-manager/utils/console-stage-type';
 
 // These are CLI admission rules. Console HTTP scenarios enforce server authorization but cannot catch a
 // CLI choosing the wrong deletion permission, skipping project admission, or losing its actionable error.
@@ -49,7 +50,7 @@ test('delete chooses the permission for the actual stage, including production a
 });
 
 test('delete follows the stage type of the last deploy, then the one chosen in the Console, then the name', () => {
-  const projects = [
+  const projects: ProjectWithStageTypes[] = [
     {
       name: 'shop',
       deployedStageTypes: { main: 'production', prod: 'non-production' },

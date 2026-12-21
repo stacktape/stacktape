@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { requireAwsField } from 'src/aws/response';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
@@ -241,7 +242,10 @@ export const assertStageAwakeFor = async ({ needs }: { needs: (string | undefine
   // The wake ends when the bastion's instance is in service. Its SSM agent connects a little later, and a session or a
   // tunnel started before that fails.
   for (const { resourceName } of found.stopped.filter(({ kind }) => kind === 'bastion')) {
-    const { bastionInstanceId } = deployedStackOverviewManager.resolveBastionInstanceInfo(resourceName);
+    const bastionInstanceId = requireAwsField(
+      deployedStackOverviewManager.resolveBastionInstanceInfo(resourceName).bastionInstanceId,
+      'InstanceId'
+    );
     await waitForBastionAgent({
       resourceName,
       instanceId: bastionInstanceId,

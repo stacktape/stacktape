@@ -2,6 +2,7 @@ import type { Task } from '@aws-sdk/client-ecs';
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { CliError } from '@utils/errors';
+import { requireAwsField } from 'src/aws/response';
 import { containerErrors } from './container-errors';
 
 /** The deployed ECS service of a container resource (`web-service`, `private-service`, `worker-service` or `multi-container-workload`). */
@@ -17,9 +18,9 @@ export const resolveDeployedEcsService = (resourceName: string) => {
       cloudformationResourceType === 'AWS::ECS::Service' ||
       cloudformationResourceType === 'Stacktape::ECSBlueGreenV1::Service'
   )?.[0];
-  const stackResource =
-    ecsServiceCfLogicalName &&
-    stackManager.existingStackResources.find(({ LogicalResourceId }) => LogicalResourceId === ecsServiceCfLogicalName);
+  const stackResource = ecsServiceCfLogicalName
+    ? stackManager.existingStackResources.find(({ LogicalResourceId }) => LogicalResourceId === ecsServiceCfLogicalName)
+    : undefined;
   if (!stackResource?.ecsService) {
     throw new CliError({
       category: 'NON_EXISTING_RESOURCE',
@@ -28,7 +29,8 @@ export const resolveDeployedEcsService = (resourceName: string) => {
       hints: 'The resource may be a dev stack without running containers. Deploy a full stack to use this command.'
     });
   }
-  const { clusterArn, serviceName } = stackResource.ecsService;
+  const { serviceName } = stackResource.ecsService;
+  const clusterArn = requireAwsField(stackResource.ecsService.clusterArn, 'clusterArn');
   return {
     clusterArn,
     clusterName: clusterArn.split('/').pop(),
