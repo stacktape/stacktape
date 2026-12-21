@@ -20,11 +20,11 @@ import { Route53DomainsClient } from '@aws-sdk/client-route-53-domains';
 import { S3Client } from '@aws-sdk/client-s3';
 import {
   DeleteParameterCommand,
-  GetParameterCommand,
-  GetParametersCommand,
+  type GetParameterCommand,
+  type GetParametersCommand,
   ParameterNotFound,
   ParameterType,
-  PutParameterCommand,
+  type PutParameterCommand,
   SSMClient
 } from '@aws-sdk/client-ssm';
 import type { Pluggable } from '@aws-sdk/types';

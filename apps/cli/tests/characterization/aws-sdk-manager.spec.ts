@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { AssumeRoleCommand, STSClient } from '@aws-sdk/client-sts';
+import { type AssumeRoleCommand, STSClient } from '@aws-sdk/client-sts';
 import { tuiManager } from '@application-services/tui-manager';
 import { AwsSdkManager } from '../../src/aws/sdk-manager';
 import type { AwsSts } from '../../src/aws/identity';

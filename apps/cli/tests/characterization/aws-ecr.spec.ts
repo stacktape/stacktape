@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ECRClient, ListImagesCommand } from '@aws-sdk/client-ecr';
+import { ECRClient, type ListImagesCommand } from '@aws-sdk/client-ecr';
 import { AwsEcr } from '../../src/aws/ecr';
 
 test('preserves an opaque ECR continuation token and includes the final page', async () => {

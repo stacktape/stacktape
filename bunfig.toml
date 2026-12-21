@@ -13,6 +13,8 @@ ignorePatterns = [
   "**/@generated/**",
   "**/coverage/**",
   "**/dist/**",
+  # Written by `bun lint`, in its own format.
+  "**/eslint-suppressions.json",
   "**/generated/**",
   "**/node_modules/**",
   "**/pnpm-lock.yaml",
@@ -26,12 +28,22 @@ ignorePatterns = [
 files = ["**/*.md", "**/*.mdx"]
 options = { proseWrap = "always" }
 
-# Linter settings for `bun lint`.
+
+# Linter settings for `bun lint`. `pnpm lint` runs it through scripts/workspace/lint.ts.
+#
+# One rule set applies to every folder. The only per-file differences are for tests, generated files, and
+# packages/ui-react where it implements what a rule protects. Every rule that is on is an error.
+#
+# Code that broke a rule when the rule was switched on is recorded in lint-suppressions.json (and, for the private
+# Console, in apps/console/lint-suppressions.json). Recorded problems pass, new ones fail, and the record may only
+# shrink. docs/development.md#lint has the commands.
 [lint]
 denyWarnings = true
-reportUnusedDisableDirectives = true
-# Type-aware rules are not switched on yet.
-typeAware = false
+reportUnusedDisableDirectives = "error"
+# Types come from `bun check`, per file from the nearest tsconfig.json. They need the generated files that
+# `turbo run typecheck` creates first; scripts/workspace/lint.ts makes sure they exist.
+typeAware = true
+plugins = ["./scripts/lint/plugin.js"]
 ignorePatterns = [
   "**/.astro/**",
   "**/.turbo/**",
@@ -53,10 +65,10 @@ ignorePatterns = [
 [lint.categories]
 correctness = "error"
 suspicious = "error"
-perf = "warn"
+perf = "error"
 
 [lint.rules]
-# Plugins this repository does not use.
+# Plugins this repository does not use. The two bun:test rules below are named, so they stay on.
 "@next/next/*" = "off"
 "bun:test/*" = "off"
 "jest/*" = "off"
@@ -64,11 +76,8 @@ perf = "warn"
 "react-perf/*" = "off"
 "vitest/*" = "off"
 
-"@typescript-eslint/no-explicit-any" = "error"
 "@typescript-eslint/prefer-ts-expect-error" = "error"
-"import/no-cycle" = "error"
 "import/no-unassigned-import" = ["error", { allow = ["**/*.css"] }]
-"no-empty" = ["error", { allowEmptyCatch = false }]
 "no-useless-catch" = "error"
 "oxc/no-barrel-file" = "off"
 "react/react-in-jsx-scope" = "off"
@@ -80,8 +89,7 @@ perf = "warn"
 "@typescript-eslint/no-useless-empty-export" = "error"
 "@typescript-eslint/triple-slash-reference" = "error"
 
-# Bun turns these on by default, outside the categories above.
-"@typescript-eslint/ban-ts-comment" = "off"
+# Bun turns these on by default, outside the categories above. oxlint did not.
 "@typescript-eslint/no-empty-object-type" = "off"
 "@typescript-eslint/no-namespace" = "off"
 "@typescript-eslint/no-unsafe-function-type" = "off"
@@ -96,7 +104,6 @@ perf = "warn"
 "no-regex-spaces" = "off"
 "no-undef" = "off"
 "no-useless-assignment" = "off"
-"no-var" = "off"
 "prefer-const" = "off"
 "prefer-rest-params" = "off"
 "prefer-spread" = "off"
@@ -111,54 +118,143 @@ perf = "warn"
 "no-unused-vars" = ["error", { ignoreRestSiblings = false, caughtErrorsIgnorePattern = "" }]
 "react/jsx-key" = ["error", { checkArraysOutsideJSX = true }]
 
-# NOT YET DECIDED: rules that are new, or report more, than in the oxlint 1.75 this repository used before.
-# They are off until the follow-up rule-set change decides each of them.
-"import/no-named-as-default" = "off"
-"react-hooks/capitalized-calls" = "off"
-"react-hooks/exhaustive-effect-dependencies" = "off"
-"react-hooks/globals" = "off"
-"react-hooks/hooks" = "off"
-"react-hooks/immutability" = "off"
-"react-hooks/incompatible-library" = "off"
-"react-hooks/memo-dependencies" = "off"
-"react-hooks/no-deriving-state-in-effects" = "off"
-"react-hooks/preserve-manual-memoization" = "off"
-"react-hooks/purity" = "off"
-"react-hooks/refs" = "off"
-"react-hooks/set-state-in-effect" = "off"
-"unicorn/consistent-function-scoping" = "off"
-"unicorn/no-array-sort" = "off"
-"unicorn/prefer-array-flat-map" = "off"
+# Forgotten awaits and thrown non-errors. `test()` from node:test and `mock.module()` from bun:test return promises
+# that the test runner itself waits for.
+"@typescript-eslint/await-thenable" = "error"
+"@typescript-eslint/no-floating-promises" = [
+  "error",
+  { allowForKnownSafeCalls = [
+    { from = "package", package = "bun:test", name = [
+      "module"
+    ] },
+    { from = "package", package = "node:test", name = [
+      "test",
+      "it",
+      "describe",
+      "suite",
+      "before",
+      "after",
+      "beforeEach",
+      "afterEach"
+    ] }
+  ] }
+]
+"@typescript-eslint/no-misused-promises" = ["error", { checksVoidReturn = false }]
+"@typescript-eslint/only-throw-error" = "error"
+"@typescript-eslint/prefer-promise-reject-errors" = "error"
 
-# Per-folder exemptions carried over from .oxlintrc.json; scheduled for removal by the follow-up rule-set change.
-[[lint.overrides]]
-files = ["apps/cli/**"]
-[lint.overrides.rules]
-"@typescript-eslint/no-explicit-any" = "off"
-"import/no-cycle" = "off"
-"import/no-named-as-default-member" = "off"
+# Other type-aware rules that catch bugs or misleading code.
+"@typescript-eslint/no-array-delete" = "error"
+"@typescript-eslint/no-base-to-string" = "error"
+"@typescript-eslint/no-duplicate-type-constituents" = "error"
+"@typescript-eslint/no-for-in-array" = "error"
+"@typescript-eslint/no-generated-empty-object-type" = "error"
+"@typescript-eslint/no-implied-eval" = "error"
+"@typescript-eslint/no-misused-spread" = "error"
+"@typescript-eslint/require-array-sort-compare" = "error"
+"@typescript-eslint/restrict-plus-operands" = "error"
+"@typescript-eslint/switch-exhaustiveness-check" = [
+  "error",
+  { allowDefaultCaseForExhaustiveSwitch = true, considerDefaultExhaustiveForUnions = true }
+]
+
+# Problems the code has today stay recorded until later changes fix them.
+"@typescript-eslint/no-explicit-any" = "error"
+"complexity" = ["error", 20]
+"max-depth" = ["error", 4]
+"no-empty" = ["error", { allowEmptyCatch = false }]
+"no-shadow" = "error"
+"no-unsafe-optional-chaining" = ["error", { disallowArithmeticOperators = true }]
+"import/no-cycle" = "error"
+"import/no-named-as-default" = "error"
+"import/no-named-as-default-member" = "error"
+"no-control-regex" = "error"
+"oxc/no-accumulating-spread" = "error"
+"preserve-caught-error" = "error"
+"promise/no-callback-in-promise" = "error"
+"unicorn/no-single-promise-in-promise-methods" = "error"
+"unicorn/require-post-message-target-origin" = "error"
+# A cast of a cast, or a value widened and then cast back, discards what the type checker knew.
+"stacktape/no-chained-type-assertions" = "error"
+"stacktape/no-widen-then-assert" = "error"
+# These stay recorded: there are thousands, and the strict-null work removes them over time.
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/no-unsafe-type-assertion" = "error"
+
+# React: the compiler rules, accessibility, and the shared components from @stacktape/ui-react.
+"react-hooks/capitalized-calls" = "error"
+"react-hooks/exhaustive-effect-dependencies" = "error"
+"react-hooks/globals" = "error"
+"react-hooks/hooks" = "error"
+"react-hooks/immutability" = "error"
+"react-hooks/incompatible-library" = "error"
+"react-hooks/memo-dependencies" = "error"
+"react-hooks/no-deriving-state-in-effects" = "error"
+"react-hooks/preserve-manual-memoization" = "error"
+"react-hooks/purity" = "error"
+"react-hooks/refs" = "error"
+"react-hooks/set-state-in-effect" = "error"
+"react/no-array-index-key" = "error"
+"react/no-object-type-as-default-prop" = "error"
+"react/no-unstable-nested-components" = "error"
+"jsx-a11y/click-events-have-key-events" = "error"
+"jsx-a11y/control-has-associated-label" = "error"
+"jsx-a11y/interactive-supports-focus" = "error"
+"jsx-a11y/label-has-associated-control" = "error"
+"jsx-a11y/media-has-caption" = "error"
+"jsx-a11y/no-noninteractive-element-interactions" = "error"
+"jsx-a11y/no-static-element-interactions" = "error"
+"react/forbid-elements" = [
+  "error",
+  { forbid = [
+    { element = "button", message = "use Button or IconButton from @stacktape/ui-react" },
+    { element = "input", message = "use TextField, Checkbox, Switch or RadioGroup from @stacktape/ui-react" },
+    { element = "select", message = "use Select from @stacktape/ui-react" },
+    { element = "textarea", message = "use TextField with multiline from @stacktape/ui-react" },
+    { element = "dialog", message = "use Dialog from @stacktape/ui-react" }
+  ] }
+]
+"stacktape/no-duplicate-ui-component" = "error"
+
+# No code breaks these today. They keep it that way.
+"@typescript-eslint/consistent-type-imports" = [
+  "error",
+  { fixStyle = "inline-type-imports", disallowTypeAnnotations = false }
+]
+"@typescript-eslint/ban-ts-comment" = ["error", { "ts-expect-error" = "allow-with-description" }]
+"bun:test/no-disabled-tests" = "error"
+"bun:test/no-focused-tests" = "error"
+"eqeqeq" = ["error", "always", { null = "ignore" }]
+"no-eval" = "error"
+"no-var" = "error"
+"unicorn/no-abusive-eslint-disable" = "error"
+
+# Off: style preferences, or noise for this codebase.
+"@typescript-eslint/no-meaningless-void-operator" = "off"
+"@typescript-eslint/no-redundant-type-constituents" = "off"
+"@typescript-eslint/no-unnecessary-boolean-literal-compare" = "off"
+"@typescript-eslint/no-unnecessary-template-expression" = "off"
+"@typescript-eslint/no-unnecessary-type-arguments" = "off"
+"@typescript-eslint/no-unnecessary-type-assertion" = "off"
+"@typescript-eslint/no-unnecessary-type-conversion" = "off"
+"@typescript-eslint/no-unnecessary-type-parameters" = "off"
+"@typescript-eslint/no-useless-default-assignment" = "off"
+"@typescript-eslint/prefer-as-const" = "off"
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/restrict-template-expressions" = "off"
+"@typescript-eslint/unbound-method" = "off"
+"jsx-a11y/no-autofocus" = "off"
+"jsx-a11y/prefer-tag-over-role" = "off"
 "no-await-in-loop" = "off"
-"no-empty" = "off"
-"no-shadow" = "off"
 "no-underscore-dangle" = "off"
-"no-unsafe-optional-chaining" = "off"
 "no-useless-concat" = "off"
 "no-useless-constructor" = "off"
 "no-useless-escape" = "off"
-"oxc/const-comparisons" = "off"
-"oxc/no-accumulating-spread" = "off"
 "oxc/no-map-spread" = "off"
-"oxc/only-used-in-recursion" = "off"
-"preserve-caught-error" = "off"
 "promise/always-return" = "off"
-"promise/no-callback-in-promise" = "off"
-"promise/no-multiple-resolved" = "off"
-"react/no-unstable-nested-components" = "off"
 "unicorn/consistent-function-scoping" = "off"
 "unicorn/no-array-reverse" = "off"
 "unicorn/no-array-sort" = "off"
-"unicorn/no-empty-file" = "off"
-"unicorn/no-single-promise-in-promise-methods" = "off"
 "unicorn/no-useless-fallback-in-spread" = "off"
 "unicorn/no-useless-spread" = "off"
 "unicorn/prefer-array-find" = "off"
@@ -166,146 +262,26 @@ files = ["apps/cli/**"]
 "unicorn/prefer-set-has" = "off"
 "unicorn/prefer-set-size" = "off"
 "unicorn/prefer-string-starts-ends-with" = "off"
-"unicorn/require-post-message-target-origin" = "off"
-
-[[lint.overrides]]
-files = ["apps/console/**"]
-[lint.overrides.rules]
-"no-await-in-loop" = "off"
-
-[[lint.overrides]]
-files = ["packages/cost/src/stage-reads.ts"]
-[lint.overrides.rules]
-"no-await-in-loop" = "off"
-"no-underscore-dangle" = "off"
-
-[[lint.overrides]]
-files = [
-  "apps/console/api/scripts/print-customer-stack-operations.ts",
-  "apps/console/api/scripts/print-spend.ts",
-  "apps/console/api/scripts/verify-slack-alarm-architecture.ts",
-  "apps/console/api/src/api/api-key-protected.ts",
-  "apps/console/api/src/api/cognito-protected.ts",
-  "apps/console/api/src/api/public.ts",
-  "apps/console/api/src/config.ts",
-  "apps/console/api/src/controllers/**",
-  "apps/console/api/src/lambdas/**",
-  "apps/console/api/src/middlewares.test.ts",
-  "apps/console/api/src/middlewares.ts",
-  "apps/console/api/src/model-helpers/**",
-  "apps/console/api/src/permissions.ts",
-  "apps/console/api/src/security/**",
-  "apps/console/api/src/services/**",
-  "apps/console/api/src/utils/**"
-]
-[lint.overrides.rules]
-"@typescript-eslint/no-explicit-any" = "off"
-"block-scoped-var" = "off"
-"import/no-cycle" = "off"
-"no-control-regex" = "off"
-"no-empty" = "off"
-"no-shadow" = "off"
-"no-underscore-dangle" = "off"
-"no-unused-private-class-members" = "off"
-"no-useless-concat" = "off"
-"no-useless-escape" = "off"
-"oxc/no-accumulating-spread" = "off"
-"oxc/no-map-spread" = "off"
-"oxc/no-this-in-exported-function" = "off"
-"preserve-caught-error" = "off"
-"promise/always-return" = "off"
-"promise/no-multiple-resolved" = "off"
-"unicorn/consistent-function-scoping" = "off"
-"unicorn/no-array-reverse" = "off"
-"unicorn/no-array-sort" = "off"
-"unicorn/no-single-promise-in-promise-methods" = "off"
-"unicorn/no-useless-fallback-in-spread" = "off"
-"unicorn/no-useless-spread" = "off"
-"unicorn/prefer-array-find" = "off"
-"unicorn/prefer-array-flat-map" = "off"
-"unicorn/prefer-set-has" = "off"
 "unicorn/require-module-specifiers" = "off"
-"unicorn/require-post-message-target-origin" = "off"
+# The `any` family of type-aware rules is not adopted.
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-enum-comparison" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/no-unsafe-unary-minus" = "off"
 
+# Tests may assert what they set up: a lookup in a fixture the test built, or a fixture cast to the type under test.
 [[lint.overrides]]
-files = ["apps/console/ui/src/**"]
+files = ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"]
 [lint.overrides.rules]
-"@typescript-eslint/no-duplicate-enum-values" = "off"
-"@typescript-eslint/no-explicit-any" = "off"
-"@typescript-eslint/prefer-as-const" = "off"
-"@typescript-eslint/prefer-ts-expect-error" = "off"
-"import/no-cycle" = "off"
-"import/no-named-as-default" = "off"
-"jsx-a11y/click-events-have-key-events" = "off"
-"jsx-a11y/control-has-associated-label" = "off"
-"jsx-a11y/interactive-supports-focus" = "off"
-"jsx-a11y/label-has-associated-control" = "off"
-"jsx-a11y/media-has-caption" = "off"
-"jsx-a11y/no-autofocus" = "off"
-"jsx-a11y/no-noninteractive-element-interactions" = "off"
-"jsx-a11y/no-static-element-interactions" = "off"
-"jsx-a11y/prefer-tag-over-role" = "off"
-"no-control-regex" = "off"
-"no-shadow" = "off"
-"no-underscore-dangle" = "off"
-"no-useless-constructor" = "off"
-"no-useless-escape" = "off"
-"oxc/no-accumulating-spread" = "off"
-"oxc/no-map-spread" = "off"
-"preserve-caught-error" = "off"
-"promise/always-return" = "off"
-"react/no-array-index-key" = "off"
-"react/no-object-type-as-default-prop" = "off"
-"react/no-unstable-nested-components" = "off"
-"unicorn/consistent-function-scoping" = "off"
-"unicorn/no-array-reverse" = "off"
-"unicorn/no-array-sort" = "off"
-"unicorn/no-useless-fallback-in-spread" = "off"
-"unicorn/no-useless-spread" = "off"
-"unicorn/prefer-array-find" = "off"
-"unicorn/prefer-array-flat-map" = "off"
-"unicorn/prefer-set-has" = "off"
-"unicorn/prefer-string-starts-ends-with" = "off"
+"@typescript-eslint/no-non-null-assertion" = "off"
+"@typescript-eslint/no-unsafe-type-assertion" = "off"
 
-# Astro pages attach behaviour with `<script>import '../variants/x/client'</script>`: the module runs for
-# its side effects, and `export {}` is how such a script declares itself a module so its top-level names
-# stay out of the page's global scope. Both are the framework's own pattern, not an omission.
+# The shared components are built from the native elements that the rest of the repository may not use.
 [[lint.overrides]]
-files = ["apps/website/src/**"]
+files = ["packages/ui-react/src/**"]
 [lint.overrides.rules]
-"import/no-unassigned-import" = "off"
-"unicorn/require-module-specifiers" = "off"
-
-# The configuration diagram was moved here from Console with its behaviour pinned by the scene-model
-# and SVG-structure tests. These are the rules its imported implementation trips: dynamic traversal of
-# the configuration model, in-place sorts inside layout passes whose results other passes hold
-# references to, index keys over generated geometry, and the focusable pan/zoom surface.
-# Rewriting them is a separate change from moving the code.
-# New modules in this package are not exempt.
-[[lint.overrides]]
-files = ["packages/ui-react/src/isometric-diagram/**"]
-[lint.overrides.rules]
-"@typescript-eslint/no-explicit-any" = "off"
-"jsx-a11y/no-noninteractive-element-interactions" = "off"
-# SVG has no semantic <img> element; role="img" is the interoperable labelled-diagram pattern.
-"jsx-a11y/prefer-tag-over-role" = "off"
-"react/no-array-index-key" = "off"
-"unicorn/no-array-reverse" = "off"
-"unicorn/no-array-sort" = "off"
-
-[[lint.overrides]]
-files = ["apps/docs/src/utils/yaml-to-typescript.ts"]
-[lint.overrides.rules]
-"no-underscore-dangle" = ["error", { allow = ["__identifier"] }]
-
-[[lint.overrides]]
-files = ["packages/config/src/**"]
-[lint.overrides.rules]
-"@typescript-eslint/no-explicit-any" = "off"
-
-[[lint.overrides]]
-files = ["packages/config-authoring/src/**"]
-[lint.overrides.rules]
-"@typescript-eslint/no-explicit-any" = "off"
-"no-underscore-dangle" = "off"
-"unicorn/consistent-function-scoping" = "off"
+"react/forbid-elements" = "off"
+"stacktape/no-duplicate-ui-component" = "off"

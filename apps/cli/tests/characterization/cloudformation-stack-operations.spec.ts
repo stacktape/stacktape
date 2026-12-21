@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
-import { DeleteChangeSetCommand, ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
+import { DeleteChangeSetCommand, type ListStackResourcesCommand } from '@aws-sdk/client-cloudformation';
 import { AwsCloudFormationStacks } from '../../src/aws/cloudformation-stacks';
 
 type Send = CloudFormationClient['send'];

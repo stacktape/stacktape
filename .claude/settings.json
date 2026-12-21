@@ -14,6 +14,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/workspace/agent-check.ts\" --hook",
+            "timeout": 60,
+            "statusMessage": "Linting and type checking the changed files"
+          }
+        ]
+      }
     ]
   }
 }

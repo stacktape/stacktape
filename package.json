@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "build": "turbo run build",
-    "check": "pnpm check:instructions && pnpm check:docs && pnpm check:secrets && pnpm fmt:check && pnpm lint && pnpm check:workspace && pnpm check:patterns && pnpm generate:check && turbo run typecheck && turbo run test && turbo run build && pnpm test:tools && pnpm typecheck:tools && pnpm check:pack && pnpm check:architecture && pnpm check:deadcode && pnpm check:duplicates",
+    "check": "pnpm check:instructions && pnpm check:docs && pnpm check:secrets && pnpm fmt:check && pnpm check:workspace && pnpm check:patterns && pnpm generate:check && turbo run typecheck && pnpm lint && pnpm check:lint-record && turbo run test && turbo run build && pnpm test:tools && pnpm typecheck:tools && pnpm check:pack && pnpm check:architecture && pnpm check:deadcode && pnpm check:duplicates",
     "check:architecture": "node scripts/workspace/check-architecture.ts",
     "check:deadcode": "knip --include files,dependencies,unlisted,unresolved",
     "check:duplicates": "jscpd apps packages scripts --config jscpd.json",
+    "check:lint-record": "node scripts/workspace/check-lint-record.ts",
     "check:instructions": "node scripts/workspace/check-instruction-sync.ts",
     "check:integrated": "node scripts/workspace/require-console.ts && pnpm check",
     "check:pack": "pnpm --filter @stacktape/cli run test:release-artifact && publint apps/cli/__release-npm",
@@ -38,8 +39,8 @@
     "fmt:check": "bun fmt --no-script --check && dprint check",
     "generate": "turbo run generate",
     "generate:check": "turbo run generate:check",
-    "lint": "bun lint --no-script && node scripts/workspace/lint-astro.ts",
-    "lint:fix": "bun lint --no-script --fix && node scripts/workspace/lint-astro.ts",
+    "lint": "node scripts/workspace/lint.ts",
+    "lint:fix": "node scripts/workspace/lint.ts --fix",
     "migrate:console": "pnpm dev:cli script:run --scriptName migrateDb --region eu-west-1 --stage production --configPath ../console/api/stacktape.ts --projectName console-app --awsAccount stacktape-dev",
     "migrate:console:dev": "pnpm console:dev:reservation check && pnpm dev:cli script:run --scriptName migrateDbDev --region eu-west-1 --stage dev --configPath ../console/api/stacktape.ts --projectName console-app --awsAccount stacktape-dev",
     "parameters:check:console:dev": "pnpm --filter @stacktape/console-api-app run parameters:check --stage dev",
@@ -70,7 +71,7 @@
     "quality": "python3 .agents/skills/quality-loop/scripts/quality_queue.py",
     "test:quality": "python3 -m unittest discover -s .agents/skills/quality-loop/scripts",
     "test:ci": "bun --no-env-file scripts/workspace/test-ci.ts",
-    "check:static": "pnpm check:instructions && pnpm check:docs && pnpm check:secrets && pnpm fmt:check && pnpm lint && pnpm check:workspace && pnpm check:patterns && pnpm generate:check && turbo run typecheck && pnpm typecheck:tools && pnpm check:architecture && pnpm check:deadcode && pnpm check:duplicates"
+    "check:static": "pnpm check:instructions && pnpm check:docs && pnpm check:secrets && pnpm fmt:check && pnpm check:workspace && pnpm check:patterns && pnpm generate:check && turbo run typecheck && pnpm lint && pnpm check:lint-record && pnpm typecheck:tools && pnpm check:architecture && pnpm check:deadcode && pnpm check:duplicates"
   },
   "devDependencies": {
     "@ast-grep/cli": "catalog:",
