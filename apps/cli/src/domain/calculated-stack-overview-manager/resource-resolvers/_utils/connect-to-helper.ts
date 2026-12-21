@@ -11,8 +11,8 @@ export const getResolvedConnectToEnvironmentVariables = ({
   connectTo,
   localResolve
 }: {
-  connectTo: string[];
-  localResolve: boolean;
+  connectTo: string[] | undefined;
+  localResolve: boolean | undefined;
 }) => {
   return (connectTo || [])
     .map((stpResourceReference) => {

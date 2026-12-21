@@ -1,3 +1,4 @@
+import { UnexpectedError } from '@utils/errors';
 import { requirePresent } from './require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -78,6 +79,8 @@ export const getHttpApiAuthorizerResource = (
       AuthorizerPayloadFormatVersion: '2.0'
     });
   }
+  const _exhaustiveCheck: never = authorizerConfig;
+  throw new UnexpectedError({ customMessage: `Unknown HTTP API authorizer type in ${stpResourceName}.` });
 };
 
 export const getHttpApiRoute = ({

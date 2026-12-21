@@ -39,7 +39,7 @@ export type ContainerWorkloadTargetDetails = {
   targetWorkload: string;
   loadBalancerName: string;
   listenerPorts: Set<number>;
-  loadBalancerHealthCheck: LoadBalancerHealthCheck;
+  loadBalancerHealthCheck: LoadBalancerHealthCheck | undefined;
 };
 export type LambdaTargetDetails = {
   // workloadName: string;
