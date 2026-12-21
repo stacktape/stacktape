@@ -64,7 +64,7 @@ type ServiceLambdaResolverReturnValue = {
 };
 
 export type StpServiceCustomResourceEventProps<Event> = {
-  lambdaArn: any; // @note can be intrinsic function or string;
+  lambdaArn: string | Intrinsic;
   workloadName: string;
   eventConf: Event;
 };

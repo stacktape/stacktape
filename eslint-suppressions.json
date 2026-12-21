@@ -51,15 +51,7 @@
       "count": 5
     }
   },
-  "apps/cli/helper-lambdas/spendStop/levers.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "apps/cli/helper-lambdas/spendStop/levers.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
     },
@@ -71,9 +63,6 @@
     }
   },
   "apps/cli/helper-lambdas/spendStop/run.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "complexity": {
       "count": 1
     },
@@ -134,11 +123,6 @@
       "count": 3
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resource-types.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/index.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -163,14 +147,6 @@
     },
     "complexity": {
       "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/default-domain.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts": {
