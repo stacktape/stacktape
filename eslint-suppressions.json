@@ -304,12 +304,14 @@
       "count": 3
     }
   },
+  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sensitive-data.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 10
+    }
+  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sensitive-data.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/service-lambda-created-resources.ts": {
@@ -370,12 +372,14 @@
       "count": 1
     }
   },
+  "apps/cli/helper-lambdas/stacktapeServiceLambda/ecs-maintenance/index.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 6
+    }
+  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/ecs-maintenance/index.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 3
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
@@ -675,25 +679,16 @@
     }
   },
   "apps/cli/scripts/build-dist-package.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
     }
   },
   "apps/cli/scripts/build-npm-main-export.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }
   },
   "apps/cli/scripts/build-npm.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     }
@@ -996,17 +991,9 @@
       "count": 5
     }
   },
-  "apps/cli/scripts/compile-cf-schema.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/dev.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
@@ -1059,9 +1046,6 @@
     }
   },
   "apps/cli/scripts/external-tools-e2e.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 23
     },
@@ -1084,9 +1068,6 @@
     }
   },
   "apps/cli/scripts/generate-db-engine-versions-json.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -1097,9 +1078,6 @@
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 7
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
@@ -1114,17 +1092,11 @@
     }
   },
   "apps/cli/scripts/generate-skill.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
   },
   "apps/cli/scripts/generate-starter-project.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
     "preserve-caught-error": {
       "count": 1
     }
@@ -1273,9 +1245,6 @@
     }
   },
   "apps/cli/scripts/mcp-stdout-session.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 3
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     },
@@ -1286,11 +1255,6 @@
   "apps/cli/scripts/network-guard-preload.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
-    }
-  },
-  "apps/cli/scripts/normalize-default-placement.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     }
   },
   "apps/cli/scripts/operations/cli-process.ts": {
@@ -1371,9 +1335,6 @@
     }
   },
   "apps/cli/scripts/package-helper-lambdas.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -1597,9 +1558,6 @@
     }
   },
   "apps/cli/scripts/perf/build-release-install.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-base-to-string": {
       "count": 1
     },
@@ -1878,11 +1836,6 @@
       "count": 2
     }
   },
-  "apps/cli/scripts/push-starter-projects.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/qualification/import-contract.ts": {
     "complexity": {
       "count": 1
@@ -1954,9 +1907,6 @@
   "apps/cli/scripts/real-aws/alias-publication-canary.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 5
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -2398,9 +2348,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 10
     },
@@ -2422,9 +2369,6 @@
       "count": 2
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-floating-promises": {
       "count": 2
     },
     "@typescript-eslint/no-non-null-assertion": {
@@ -2460,15 +2404,7 @@
       "count": 2
     }
   },
-  "apps/cli/scripts/refresh-otel-lambda-layers.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/release-demo.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 12
     },
@@ -2516,15 +2452,7 @@
       "count": 1
     }
   },
-  "apps/cli/scripts/release/get-version.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/release/npm-package/bin/stacktape.js": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "preserve-caught-error": {
       "count": 1
     }
@@ -2580,9 +2508,6 @@
   "apps/cli/scripts/smoke-config-resolution.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 10
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 10
@@ -2657,34 +2582,11 @@
       "count": 3
     }
   },
-  "apps/cli/scripts/test-preload.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/tui-demo.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/scripts/tui-preview.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "apps/cli/scripts/validate-example-config.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "apps/cli/scripts/validate-examples-in-types.ts": {
-    "@typescript-eslint/no-floating-promises": {
       "count": 1
     }
   },
@@ -2697,18 +2599,12 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     }
   },
   "apps/cli/scripts/validate-ts-examples.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
@@ -2723,26 +2619,12 @@
       "count": 1
     }
   },
-  "apps/cli/scripts/verify-helper-lambda-artifacts.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/verify-npm-package.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
   },
   "apps/cli/scripts/verify-release-artifact.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     },
@@ -2773,9 +2655,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
     "no-empty": {
       "count": 4
     }
@@ -2796,9 +2675,6 @@
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 3
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -2892,9 +2768,6 @@
   },
   "apps/cli/src/app/tui-manager/index.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
     "complexity": {
@@ -3036,9 +2909,6 @@
     }
   },
   "apps/cli/src/app/tui-manager/runtime/lifecycle.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
-    },
     "no-empty": {
       "count": 6
     }
@@ -3135,9 +3005,6 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
-    },
     "complexity": {
       "count": 3
     },
@@ -3223,9 +3090,6 @@
   "apps/cli/src/aws/log-collector/index.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 2
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
     }
   },
   "apps/cli/src/aws/logging-permissions.ts": {
@@ -3280,9 +3144,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 14
-    },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
     }
   },
   "apps/cli/src/aws/sdk-manager/index.ts": {
@@ -3379,9 +3240,6 @@
     }
   },
   "apps/cli/src/commands/_utils/fn-deployment.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
@@ -3580,9 +3438,6 @@
     }
   },
   "apps/cli/src/commands/defaults-configure/index.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
@@ -3615,9 +3470,6 @@
     }
   },
   "apps/cli/src/commands/deploy/index.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
     },
@@ -3753,9 +3605,6 @@
     }
   },
   "apps/cli/src/commands/dev/container/network.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
@@ -3799,9 +3648,6 @@
     }
   },
   "apps/cli/src/commands/dev/dev-box/index.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -3943,9 +3789,6 @@
     }
   },
   "apps/cli/src/commands/dev/local-resources/dynamodb.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -4006,9 +3849,6 @@
     "@typescript-eslint/no-base-to-string": {
       "count": 3
     },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "no-empty": {
       "count": 7
     },
@@ -4017,11 +3857,6 @@
     },
     "promise/no-callback-in-promise": {
       "count": 4
-    }
-  },
-  "apps/cli/src/commands/dev/named-proxy/manager.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
     }
   },
   "apps/cli/src/commands/dev/named-proxy/proxy.ts": {
@@ -4035,12 +3870,6 @@
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 14
-    },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -4150,9 +3979,6 @@
     }
   },
   "apps/cli/src/commands/dev/utils.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 9
     },
@@ -4178,9 +4004,6 @@
     }
   },
   "apps/cli/src/commands/dev/workload-rebuild.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 5
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     }
@@ -4257,9 +4080,6 @@
   },
   "apps/cli/src/commands/init/using-starter-project/index.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
@@ -5353,9 +5173,6 @@
     }
   },
   "apps/cli/src/domain/code-swap/runtime.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     }
@@ -5363,9 +5180,6 @@
   "apps/cli/src/domain/code-swap/service-runtime.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 7
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 5
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 45
@@ -5417,9 +5231,6 @@
   "apps/cli/src/domain/config-manager/config-resolver.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 8
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 5
@@ -6070,9 +5881,6 @@
     }
   },
   "apps/cli/src/domain/packaging-manager/dependency-installer.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
@@ -6086,9 +5894,6 @@
   "apps/cli/src/domain/packaging-manager/index.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 21
@@ -6140,9 +5945,6 @@
   },
   "apps/cli/src/domain/price-estimate/deploy-price.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
-    "@typescript-eslint/no-misused-promises": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
@@ -6449,9 +6251,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
@@ -6607,12 +6406,6 @@
     }
   },
   "apps/cli/src/init/agent/transports/claude-cli.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     },
@@ -7001,9 +6794,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     }
@@ -7025,9 +6815,6 @@
     }
   },
   "apps/cli/src/utils/decorators.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     },
@@ -7046,9 +6833,6 @@
   "apps/cli/src/utils/docker.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 10
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
@@ -7082,9 +6866,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-misused-spread": {
       "count": 1
     },
@@ -7096,9 +6877,6 @@
     "@typescript-eslint/no-base-to-string": {
       "count": 1
     },
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -7108,9 +6886,6 @@
   },
   "apps/cli/src/utils/file-error-stacks.fixture.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
-    "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
@@ -7148,9 +6923,6 @@
     }
   },
   "apps/cli/src/utils/git-info-manager/index.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -7851,11 +7623,6 @@
       "count": 3
     },
     "@typescript-eslint/no-shadow": {
-      "count": 1
-    }
-  },
-  "apps/docs/scripts/validate-built-examples.ts": {
-    "@typescript-eslint/await-thenable": {
       "count": 1
     }
   },
@@ -8759,9 +8526,6 @@
     }
   },
   "apps/init-ui/src/workspace/Workspace.tsx": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
@@ -9142,10 +8906,7 @@
   },
   "packages/config-inference/src/scan/cloudformation-yaml.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/config-inference/src/scan/conventions.ts": {
@@ -9776,11 +9537,6 @@
       "count": 1
     }
   },
-  "packages/packaging/src/artifact/hashing.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    }
-  },
   "packages/packaging/src/artifact/language-build-context.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -9818,9 +9574,6 @@
     }
   },
   "packages/packaging/src/bundlers/es/utils.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -9939,9 +9692,6 @@
     }
   },
   "packages/packaging/src/split-bundler/bundler.ts": {
-    "@typescript-eslint/await-thenable": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 6
     },
@@ -10277,14 +10027,8 @@
     }
   },
   "packages/ui-react/src/monaco-editor/session.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/ui-react/src/monaco-yaml/monaco-yaml.test.ts": {
