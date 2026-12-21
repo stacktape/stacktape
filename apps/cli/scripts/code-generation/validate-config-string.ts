@@ -150,10 +150,7 @@ const pinpoint = (value: unknown, schema: unknown, path: string): ConfigIssue[] 
 };
 
 /** `schema` is the generated schema by default; the validator differential passes another generation of it. */
-export const validateConfigObject = (
-  config: unknown,
-  schema: typeof stacktapeConfigSchema = stacktapeConfigSchema
-): ConfigValidation => {
+export const validateConfigObject = (config: unknown, schema: z.ZodType = stacktapeConfigSchema): ConfigValidation => {
   const result = schema.safeParse(config);
   const filtered = result.success
     ? []
