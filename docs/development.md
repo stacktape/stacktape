@@ -62,8 +62,8 @@ fails. Later work fixes the recorded ones, so the record only shrinks.
 - Never add to the record. Fix a new problem instead, and do not switch a rule off with an `eslint-disable` or
   `@ts-ignore` comment unless the code is right and the rule cannot tell. `pnpm check:lint-record`, part of
   `pnpm check:static`, fails when a rule has more recorded problems than on `origin/main`, or when the code has more
-  comments that switch a check off (`eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`,
-  `@ts-nocheck`).
+  comments that switch a check off (`eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
+  and a rule configured in a block comment that starts with `eslint`, whatever level it sets).
 
 `bun lint` reads the record nearest to its working directory, so lint a Console file from `apps/console`, or use
 `pnpm lint`.
@@ -71,9 +71,15 @@ fails. Later work fixes the recorded ones, so the record only shrinks.
 ### Hooks
 
 The pre-commit hook runs `bun fmt --staged`, `bun lint --staged --fix` and the `.astro` check on the files being
-committed. Claude Code runs `scripts/workspace/agent-check.ts` when an agent stops: it lints and type checks the files
-with uncommitted changes, reports only problems in those files, and sends the agent back to fix them. Other agents run
-`node scripts/workspace/agent-check.ts` before they hand off.
+committed. Before it lints, it creates missing generated files the same way `pnpm lint` does
+(`scripts/workspace/lint-type-inputs.ts`), so a commit right after `pnpm install` is checked like any other.
+
+Claude Code runs `scripts/workspace/agent-check.ts` when an agent stops: it lints and type checks the files with
+uncommitted changes, `.astro` files included, reports only problems in those files, and sends the agent back once to fix
+them. When the session starts, a hook notes which files already had uncommitted changes; the stop check leaves those out
+unless the session changed them, so an agent in a shared checkout is not sent to fix another session's work. Other
+agents run `node scripts/workspace/agent-check.ts` before they hand off. It checks every uncommitted file, and its
+message tells them to fix only the files they changed.
 
 ## Run an application
 

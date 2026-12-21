@@ -2951,6 +2951,11 @@
       "count": 2
     }
   },
+  "apps/cli/src/app/tui-manager/ui/spinner.tsx": {
+    "stacktape/no-duplicate-ui-component": {
+      "count": 1
+    }
+  },
   "apps/cli/src/aws/client-middleware.ts": {
     "@typescript-eslint/no-misused-spread": {
       "count": 1
@@ -7674,6 +7679,11 @@
       "count": 1
     }
   },
+  "apps/docs/src/components/Mdx/DocsCodeBlock.tsx": {
+    "stacktape/no-duplicate-ui-component": {
+      "count": 1
+    }
+  },
   "apps/docs/src/components/Mdx/DocsCommand.tsx": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -7868,6 +7878,9 @@
       "count": 2
     },
     "react-hooks/immutability": {
+      "count": 1
+    },
+    "stacktape/no-duplicate-ui-component": {
       "count": 1
     }
   },
@@ -8181,6 +8194,9 @@
     },
     "react/forbid-elements": {
       "count": 6
+    },
+    "stacktape/no-duplicate-ui-component": {
+      "count": 1
     }
   },
   "apps/init-ui/src/editor/config-blocks.ts": {
@@ -8362,6 +8378,9 @@
     },
     "react/forbid-elements": {
       "count": 4
+    },
+    "stacktape/no-duplicate-ui-component": {
+      "count": 1
     }
   },
   "apps/init-ui/src/steps/deploy/MigrationSection.tsx": {

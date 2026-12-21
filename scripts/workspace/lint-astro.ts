@@ -7,9 +7,10 @@
 // script does: it counts each file's problems per rule and fails only where a count is higher than the record's.
 //
 //   node scripts/workspace/lint-astro.ts                       every .astro file that `bun lint` does not ignore
+//   node scripts/workspace/lint-astro.ts <file>...             only these files, unless `bun lint` ignores them
 //   node scripts/workspace/lint-astro.ts --staged              the staged version of each staged .astro file
-//   node scripts/workspace/lint-astro.ts --prune-suppressions  also lower the record to what is found
-//   node scripts/workspace/lint-astro.ts --suppress-all        also record everything that is found
+//   node scripts/workspace/lint-astro.ts --prune-suppressions  first lower the record to what is found
+//   node scripts/workspace/lint-astro.ts --suppress-all        first record everything that is found
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -79,7 +80,37 @@ export const extractAstroBlocks = (source: string): AstroBlock[] => {
 
 type Problem = { line: number; column: number; message: string; rule: string };
 
-const isProblemList = (value: unknown): value is { messages: Problem[] }[] => Array.isArray(value);
+type ReportedMessage = { line: number; column: number; message: string; ruleId?: string | null };
+
+const isReport = (value: unknown): value is { messages: ReportedMessage[] }[] =>
+  Array.isArray(value) &&
+  value.every(
+    (entry: unknown) =>
+      typeof entry === 'object' && entry !== null && 'messages' in entry && Array.isArray(entry.messages)
+  );
+
+/**
+ * The problems in one `bun lint -f json` run. Anything but a report that agrees with the exit code is an error, so a
+ * run that crashed, printed only to stderr or was cut off fails the check instead of passing as a file without
+ * problems. Exit code 1 means problems were found and 0 none; a file that `bun lint` ignores gets an empty report.
+ */
+export const parseLintReport = (code: number | null, output: string, errors: string, file: string): Problem[] => {
+  const fail = (reason: string) =>
+    new Error(`bun lint failed on ${file} (exit code ${code}): ${reason}\n${errors}${output}`.trimEnd());
+  if (code !== 0 && code !== 1) throw fail('it did not finish.');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    throw fail('its report is not valid JSON.');
+  }
+  if (!isReport(parsed)) throw fail('its report has an unknown shape.');
+  const problems = parsed.flatMap(({ messages }) =>
+    messages.map(({ line, column, message, ruleId }) => ({ line, column, message, rule: ruleId ?? 'parse' }))
+  );
+  if ((code === 1) !== problems.length > 0) throw fail('its report does not match its exit code.');
+  return problems;
+};
 
 const lintBlock = (file: string, block: AstroBlock) =>
   new Promise<Problem[]>((resolve, reject) => {
@@ -104,21 +135,11 @@ const lintBlock = (file: string, block: AstroBlock) =>
     child.stderr.on('data', (chunk) => (errors += chunk));
     child.on('error', reject);
     child.on('close', (code) => {
-      const parsed: unknown = code === 0 || code === 1 ? JSON.parse(output || '[]') : undefined;
-      if (!isProblemList(parsed)) {
-        reject(new Error(`bun lint failed on ${file} (exit code ${code}):\n${errors}${output}`));
-        return;
+      try {
+        resolve(parseLintReport(code, output, errors, file));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
       }
-      resolve(
-        parsed.flatMap(({ messages }) =>
-          messages.map(({ line, column, message, ruleId }: Problem & { ruleId?: string }) => ({
-            line,
-            column,
-            message,
-            rule: ruleId ?? 'parse'
-          }))
-        )
-      );
     });
     child.stdin.end(block.code);
   });
@@ -172,6 +193,22 @@ export const compareWithRecord = (record: LintRecord, found: Map<string, Map<str
   return { overRecord, unpruned };
 };
 
+/**
+ * The record to keep, and what fails the check against it. `--suppress-all` records everything found, so nothing
+ * fails. Pruning lowers recorded counts to what is found but never records a new problem, so a problem above the
+ * pruned record still fails, as it does in `bun lint --prune-suppressions`.
+ */
+export const settleRecord = (
+  record: LintRecord,
+  found: Map<string, Map<string, number>>,
+  checked: string[],
+  mode: 'suppress-all' | 'prune' | undefined,
+  exists: (file: string) => boolean
+) => {
+  const settled = mode ? updateRecord(record, found, mode, exists) : record;
+  return { record: settled, ...compareWithRecord(settled, found, checked) };
+};
+
 const main = async () => {
   const cwd = process.cwd();
   const staged = process.argv.includes('--staged');
@@ -180,14 +217,26 @@ const main = async () => {
     : process.argv.includes('--prune-suppressions')
       ? 'prune'
       : undefined;
+  const given = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
+  if (mode && (staged || given.length > 0))
+    throw new Error('--suppress-all and --prune-suppressions need every .astro file, not only some.');
   // Relative to the working directory, with forward slashes, as the record names them.
   const files = (
     staged
       ? git(cwd, ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z', '--', '*.astro']).split('\0')
-      : execFileSync('bun', ['lint', '--no-script', '--list-files', '--ext', '.astro', '.'], {
-          cwd,
-          encoding: 'utf8'
-        }).split('\n')
+      : execFileSync(
+          'bun',
+          [
+            'lint',
+            '--no-script',
+            '--list-files',
+            '--no-error-on-unmatched-pattern',
+            '--ext',
+            '.astro',
+            ...(given.length > 0 ? given : ['.'])
+          ],
+          { cwd, encoding: 'utf8' }
+        ).split('\n')
   )
     .filter((file) => file.endsWith('.astro'))
     .map((file) => path.relative(cwd, path.resolve(cwd, file)).split(path.sep).join('/'));
@@ -209,16 +258,10 @@ const main = async () => {
 
   const found = new Map([...problems].map(([file, list]) => [file, countByRule(list)]));
   const recordFile = path.join(cwd, recordFileName);
-  const record = readRecord(recordFile);
-  if (mode) {
-    if (staged) throw new Error('--suppress-all and --prune-suppressions need every .astro file, not --staged.');
-    writeRecord(
-      recordFile,
-      updateRecord(record, found, mode, (file) => existsSync(path.join(cwd, file)))
-    );
-    return;
-  }
-  const { overRecord, unpruned } = compareWithRecord(record, found, files);
+  const { record, overRecord, unpruned } = settleRecord(readRecord(recordFile), found, files, mode, (file) =>
+    existsSync(path.join(cwd, file))
+  );
+  if (mode) writeRecord(recordFile, record);
   for (const { file, rule, found: count, recorded } of overRecord) {
     for (const problem of problems.get(file) ?? [])
       if (problem.rule === rule)
