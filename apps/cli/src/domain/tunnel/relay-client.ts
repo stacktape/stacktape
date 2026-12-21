@@ -172,7 +172,9 @@ export const startRelayTunnelClient = async (
   const ended = new Promise<RelaySessionEnd>((resolve) => (resolveEnded = resolve));
 
   /** One connection attempt: a connection that said `ready`, the holder of the tunnel, or an error. */
-  const connect = async (takeOver: boolean) => {
+  const connect = async (
+    takeOver: boolean
+  ): Promise<{ holder: TunnelLease } | { socket: WebSocketConnection; early: WebSocketMessage[] }> => {
     const ticket = await options.signTicket({
       purpose: 'serve',
       host,

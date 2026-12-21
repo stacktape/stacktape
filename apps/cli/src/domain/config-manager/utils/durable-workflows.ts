@@ -50,7 +50,7 @@ const configError = (code: string, message: string, hints?: string | string[]) =
  * Checks that the schema would reject with a generic message: synchronous events and function-only properties on a
  * workflow. Runs before the schema validation so the error says why and what to do instead.
  */
-export const validateDurableWorkflowsBeforeSchema = ({ config }: { config: StacktapeConfig }) => {
+export const validateDurableWorkflowsBeforeSchema = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     if (resource?.type !== 'durable-workflow') continue;
     const properties: Record<string, unknown> =

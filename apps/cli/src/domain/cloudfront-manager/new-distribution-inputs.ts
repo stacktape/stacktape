@@ -275,9 +275,11 @@ class NewDistributionInputs {
       )
     ).then((versions) => versions.filter((version) => version !== undefined));
     // Also after Ctrl+C or a declined prompt: a stack operation still running keeps them (see below).
-    applicationManager.registerCleanUpHook(async ({ success, err }) => {
+    applicationManager.registerCleanUpHook(async (outcome) => {
       // When monitoring failed, the outcome is unknown.
-      if (success || (err as { type?: string } | undefined)?.type === 'STACK_MONITORING') return;
+      if (!outcome || outcome.success || (outcome.err as { type?: string } | undefined)?.type === 'STACK_MONITORING') {
+        return;
+      }
       await this.#deleteAfterFailedDeploy(stackContext.stackName).catch((cleanupError) =>
         tuiManager.debug(`Could not delete the edge functions created for this deploy: ${cleanupError}`)
       );
@@ -407,11 +409,13 @@ class NewDistributionInputs {
     if (!this.#created.length) return;
     const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
     const stackGone = !stack || stack.StackStatus === 'DELETE_COMPLETE';
-    if (stack && !stackGone && stack.StackStatus.endsWith('_IN_PROGRESS')) return;
+    if (stack && !stackGone && stack.StackStatus?.endsWith('_IN_PROGRESS')) return;
+    const stackId = stack?.StackId;
+    if (!stackGone && !stackId) throw new Error(`CloudFormation returned no ID for stack ${stackName}.`);
     const stackLogicalIds = new Set(
-      stackGone
+      stackGone || !stackId
         ? []
-        : (await awsSdkManager.cloudFormation.getResources(stack.StackId))
+        : (await awsSdkManager.cloudFormation.getResources(stackId))
             .filter(({ ResourceStatus }) => ResourceStatus !== 'DELETE_COMPLETE')
             .map(({ LogicalResourceId }) => LogicalResourceId)
     );

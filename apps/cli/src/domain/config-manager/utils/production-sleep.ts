@@ -29,7 +29,7 @@ export const turnOffSleepOnProduction = ({
   consoleStageType
 }: {
   configManager: ConfigManager;
-  rawConfig: StacktapeConfig | undefined;
+  rawConfig: StacktapeConfig | null | undefined;
   stack: StackContext;
   consoleStageType: StageType | undefined;
 }): SleepOffForProduction | undefined => {

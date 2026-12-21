@@ -22,6 +22,15 @@ import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { pRateLimit } from 'p-ratelimit';
 
+const getPackagePrefix = (infrastructureModuleType: StpCfInfrastructureModuleType, privateTypeName: string) => {
+  const spec =
+    SUPPORTED_CF_INFRASTRUCTURE_MODULES[infrastructureModuleType].privateTypesSpecs[
+      privateTypeName as SupportedPrivateCfResourceType
+    ];
+  if (!spec) throw new Error(`Module ${infrastructureModuleType} has no private type ${privateTypeName}.`);
+  return spec.packagePrefix;
+};
+
 class CloudformationRegistryManager {
   stacktapeInfrastructureModulesStatus: {
     [_infrastructureModuleType in StpCfInfrastructureModuleType]?: {
@@ -50,6 +59,13 @@ class CloudformationRegistryManager {
   };
 
   init = async () => {};
+
+  /** The status `determineModulePrivateTypesStatus` stored; `loadPrivateTypesAndPackages` sets it for each module used. */
+  #getModuleStatus = (infrastructureModuleType: StpCfInfrastructureModuleType) => {
+    const status = this.stacktapeInfrastructureModulesStatus[infrastructureModuleType];
+    if (!status) throw new Error(`The private types of module ${infrastructureModuleType} were not loaded.`);
+    return status;
+  };
 
   get privateTypePackagesS3Client() {
     const privateTypePackagesS3Client = new S3Client({
@@ -92,6 +108,7 @@ class CloudformationRegistryManager {
     );
     const { availableCloudformationPrivateTypesFiles } = this.cloudformationPrivateTypesInfo;
     availableModulePackages.forEach(({ Key }) => {
+      if (!Key) return;
       const [infrastructureModuleType, privateTypesMajorVersion, privateTypeSubversion, fileName] = Key.split('/');
       if (
         !fileName ||
@@ -160,7 +177,7 @@ class CloudformationRegistryManager {
 
     return Object.keys(requiredResourceTypes).every((privateTypeName) => {
       const currentlyUsedPrivateType =
-        this.stacktapeInfrastructureModulesStatus[infrastructureModuleType].currentlyUsedPrivateCloudformationTypes[
+        this.#getModuleStatus(infrastructureModuleType).currentlyUsedPrivateCloudformationTypes[
           privateTypeName as SupportedPrivateCfResourceType
         ];
       const isReady =
@@ -176,17 +193,14 @@ class CloudformationRegistryManager {
   }: {
     infrastructureModuleType: StpCfInfrastructureModuleType;
   }) => {
-    return Object.entries(
-      this.stacktapeInfrastructureModulesStatus[infrastructureModuleType].currentlyUsedPrivateCloudformationTypes
-    ).some(([_privateTypeName, { version }]) => {
-      return (
-        Number(version) !==
-        Number(
-          this.stacktapeInfrastructureModulesStatus[infrastructureModuleType]
-            .newestCompatibleCloudformationPrivateTypeVersion
-        )
-      );
-    });
+    return Object.entries(this.#getModuleStatus(infrastructureModuleType).currentlyUsedPrivateCloudformationTypes).some(
+      ([_privateTypeName, { version }]) => {
+        return (
+          Number(version) !==
+          Number(this.#getModuleStatus(infrastructureModuleType).newestCompatibleCloudformationPrivateTypeVersion)
+        );
+      }
+    );
   };
 
   registerLatestCfPrivateTypes = async (requiredModuleTypes: StpCfInfrastructureModuleType[]) => {
@@ -235,10 +249,7 @@ class CloudformationRegistryManager {
     const parsedRoleProperties: RoleProperties = parseYaml(rawRoleDefinition).Resources.ExecutionRole.Properties;
     // determine role name based on privateTypePackagePrefix and region
     const roleName = cfRegistryNames.buildRoleNameFromPackagePrefix({
-      packagePrefix:
-        SUPPORTED_CF_INFRASTRUCTURE_MODULES[infrastructureModuleType].privateTypesSpecs[
-          privateTypeName as SupportedPrivateCfResourceType
-        ].packagePrefix,
+      packagePrefix: getPackagePrefix(infrastructureModuleType, privateTypeName),
       region
     });
     let role = await awsSdkManager.iam.getRole({
@@ -249,7 +260,7 @@ class CloudformationRegistryManager {
       role = await awsSdkManager.iam.createRole({
         roleName,
         assumeRolePolicyDocument: getAssumeRolePolicy({
-          accountId: globalStateManager.targetAwsAccount.awsAccountId,
+          accountId: globalStateManager.targetAwsAccountId,
           region,
           resourceType: privateTypeName
         }),
@@ -282,6 +293,7 @@ class CloudformationRegistryManager {
       // })
     });
 
+    if (!role?.Arn) throw new Error(`IAM returned no ARN for role ${roleName}.`);
     return { roleArn: role.Arn };
   };
 
@@ -293,14 +305,14 @@ class CloudformationRegistryManager {
     privateTypeName: SupportedPrivateCfResourceType;
   }): Promise<{ logGroupArn: string; logGroupName: string }> => {
     const logGroupName = cfRegistryNames.buildLogGroupNameFromPackagePrefix({
-      packagePrefix:
-        SUPPORTED_CF_INFRASTRUCTURE_MODULES[infrastructureModuleType].privateTypesSpecs[
-          privateTypeName as SupportedPrivateCfResourceType
-        ].packagePrefix
+      packagePrefix: getPackagePrefix(infrastructureModuleType, privateTypeName)
     });
     let logGroup = await awsSdkManager.observability.getLogGroup({ logGroupName });
     if (!logGroup) {
       logGroup = await awsSdkManager.observability.createLogGroup({ logGroupName, retentionDays: 30 });
+    }
+    if (!logGroup?.logGroupName || !logGroup.arn) {
+      throw new Error(`CloudWatch returned no name or ARN for log group ${logGroupName}.`);
     }
     return {
       logGroupName: logGroup.logGroupName,
@@ -322,22 +334,15 @@ class CloudformationRegistryManager {
     const fileName =
       fileType === 'zipPackage'
         ? cfRegistryNames.buildZipPackageNameFromPackagePrefix({
-            packagePrefix:
-              SUPPORTED_CF_INFRASTRUCTURE_MODULES[infrastructureModuleType].privateTypesSpecs[
-                privateTypeName as SupportedPrivateCfResourceType
-              ].packagePrefix
+            packagePrefix: getPackagePrefix(infrastructureModuleType, privateTypeName)
           })
         : cfRegistryNames.buildRoleDefinitionFileNameFromPackagePrefix({
-            packagePrefix:
-              SUPPORTED_CF_INFRASTRUCTURE_MODULES[infrastructureModuleType].privateTypesSpecs[
-                privateTypeName as SupportedPrivateCfResourceType
-              ].packagePrefix
+            packagePrefix: getPackagePrefix(infrastructureModuleType, privateTypeName)
           });
     return [
       infrastructureModuleType,
       SUPPORTED_CF_INFRASTRUCTURE_MODULES[infrastructureModuleType].privateTypesMajorVersionUsed,
-      this.stacktapeInfrastructureModulesStatus[infrastructureModuleType]
-        .newestCompatibleCloudformationPrivateTypeVersion,
+      this.#getModuleStatus(infrastructureModuleType).newestCompatibleCloudformationPrivateTypeVersion,
       fileName
     ].join('/');
   };
@@ -437,7 +442,8 @@ class CloudformationRegistryManager {
     // currently we are only looking if the role file is present for the module
     // if the role file is available we are setting statusDetail.newestPrivateTypesSpecs[<<type_name>>].hasRoleFileAvailable to true
     Object.entries(privateTypesSpecs).forEach(([privateTypeName, { packagePrefix }]) => {
-      statusDetail.newestPrivateTypesSpecs[privateTypeName as SupportedPrivateCfResourceType] = {};
+      const newestSpec: { hasRoleFileAvailable?: boolean } = {};
+      statusDetail.newestPrivateTypesSpecs[privateTypeName as SupportedPrivateCfResourceType] = newestSpec;
       if (
         availableCloudformationPrivateTypesFiles[type]?.[privateTypesMajorVersionUsed]?.[
           newestCompatiblePrivateTypesVersion
@@ -445,8 +451,7 @@ class CloudformationRegistryManager {
           ({ fileName }) => fileName === cfRegistryNames.buildRoleDefinitionFileNameFromPackagePrefix({ packagePrefix })
         )
       ) {
-        statusDetail.newestPrivateTypesSpecs[privateTypeName as SupportedPrivateCfResourceType].hasRoleFileAvailable =
-          true;
+        newestSpec.hasRoleFileAvailable = true;
       }
     });
 
@@ -484,11 +489,11 @@ class CloudformationRegistryManager {
           //   infrastructureModuleType,
           //   privateTypeName: privateTypeName as SupportedPrivateCfResourceType
           // });
-          let roleArn: string;
+          let roleArn: string | undefined;
           if (
-            this.stacktapeInfrastructureModulesStatus[infrastructureModuleType].newestPrivateTypesSpecs[
+            this.#getModuleStatus(infrastructureModuleType).newestPrivateTypesSpecs[
               privateTypeName as SupportedPrivateCfResourceType
-            ].hasRoleFileAvailable
+            ]?.hasRoleFileAvailable
           ) {
             // printer.info(`Resolving role for private type ${privateTypeName} ...`);
             ({ roleArn } = await this.resolveRoleForPrivateType({
@@ -517,6 +522,9 @@ class CloudformationRegistryManager {
             // see also comments on top of function
             rateLimiter: limit
           });
+          if (!typeVersionArn) {
+            throw new Error(`CloudFormation returned no version ARN for private type ${privateTypeName}.`);
+          }
           // printer.info(
           //   `Registered private type ${privateTypeName} at version ${this.stacktapeInfrastructureModulesStatus[infrastructureModuleType].newestCompatibleCloudformationPrivateTypeVersion}(newest available)`
           // );

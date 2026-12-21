@@ -540,7 +540,7 @@ const withInstallLock = async ({
 const HOST_INSTALL_ENVIRONMENT = { pnpm_config_strict_dep_builds: 'false' };
 
 class DependencyInstaller {
-  pendingInstalls: Record<string, Promise<Result | void>> = {};
+  pendingInstalls: Record<string, Promise<Result | void> | undefined> = {};
 
   /** `activity` is the work the install belongs to; without one, the install is its own activity in `phase`. */
   install = async ({
@@ -562,6 +562,8 @@ class DependencyInstaller {
 
     // Determine the actual directory where we should install dependencies
     const installDir = await findProjectRoot(packagePath);
+    // The directory of `packagePath` has a package.json, so the search always finds a root.
+    if (!installDir) throw new Error(`Found no project root for ${packagePath}.`);
 
     const lockFileInfo = await getLockFileData(installDir);
     const packageManager = lockFileInfo.packageManager || 'npm';

@@ -98,7 +98,7 @@ describe('run output', () => {
   });
 
   test('a waiting run as text', () => {
-    const events = (stepWaitStep.Events as DurableHistoryEvent[]).filter(({ EventId }) => EventId <= 5);
+    const events = (stepWaitStep.Events as DurableHistoryEvent[]).filter(({ EventId }) => (EventId ?? 0) <= 5);
     const history = buildRunHistory(events);
     const detail = toRunDetail(
       {

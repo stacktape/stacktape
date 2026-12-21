@@ -139,6 +139,7 @@ const resolveDependenciesBetweenResources = () => {
         ([resourceName, inspectedResource]) => {
           if (inspectedResource.resourceType === 'deployment-script') {
             const potentialScriptDependency = configManager.deploymentScripts.find(({ name }) => name === resourceName);
+            if (!potentialScriptDependency) throw new Error(`Deployment script ${resourceName} is not in the config.`);
             if (
               potentialScriptDependency.trigger === 'after:deploy' ||
               potentialScriptDependency.trigger === 'before:delete'
@@ -314,6 +315,7 @@ export const finalizeTemplate = async () => {
       stackManager.existingStackResources
         .filter(({ PhysicalResourceId }) => PhysicalResourceId)
         .map(({ LogicalResourceId }) => LogicalResourceId)
+        .filter((logicalId) => logicalId !== undefined)
     )
   });
   keepDatabaseProtectionForCommand({
@@ -417,6 +419,7 @@ const useDistributionInputsPreparedDuringBuild = async () => {
       stackManager.existingStackResources
         .filter(({ PhysicalResourceId }) => PhysicalResourceId)
         .map(({ LogicalResourceId }) => LogicalResourceId)
+        .filter((logicalId) => logicalId !== undefined)
     ),
     prepared: await newDistributionInputs.getPrepared()
   });

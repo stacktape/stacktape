@@ -8,6 +8,12 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 
+const memoryInMiB = ({ InstanceType, MemoryInfo }: InstanceTypeInfo) => {
+  if (MemoryInfo?.SizeInMiB === undefined)
+    throw new Error(`EC2 returned no memory size for instance type ${InstanceType}.`);
+  return MemoryInfo.SizeInMiB;
+};
+
 class EC2Manager {
   ec2InstanceTypes: InstanceTypeInfo[] = [];
   openSearchInstanceTypes: {
@@ -27,10 +33,11 @@ class EC2Manager {
     if (instanceTypes?.length || openSearchInstanceTypes?.length) {
       const fetchEc2InfoActivity = operationProgress.start({ kind: 'FETCH_EC2_INFO', title: 'Fetching EC2 info' });
       const [ec2InstanceTypes] = await Promise.all([
-        instanceTypes.length &&
-          awsSdkManager.ec2.getInstanceTypes({
-            instanceTypes: instanceTypes as _InstanceType[]
-          }),
+        instanceTypes.length
+          ? awsSdkManager.ec2.getInstanceTypes({
+              instanceTypes: instanceTypes as _InstanceType[]
+            })
+          : [],
         // awsSdkManager.ecs.setAccountSetting('awsvpcTrunking', 'enabled'),
         openSearchInstanceTypes &&
           Promise.all(
@@ -53,8 +60,8 @@ class EC2Manager {
 
   getInstanceWithLowestMemory = ({ instanceTypes }: { instanceTypes: string[] }) => {
     return this.ec2InstanceTypes
-      .filter(({ InstanceType }) => instanceTypes.includes(InstanceType))
-      .sort(({ MemoryInfo: { SizeInMiB: mem1 } }, { MemoryInfo: { SizeInMiB: mem2 } }) => mem1 - mem2)[0];
+      .filter(({ InstanceType }) => InstanceType !== undefined && instanceTypes.includes(InstanceType))
+      .sort((type1, type2) => memoryInMiB(type1) - memoryInMiB(type2))[0];
   };
 
   checkOpenSearchEbsSupport = ({ instanceTypesUsed, version }: { instanceTypesUsed: string[]; version: string }) => {
@@ -72,9 +79,11 @@ class EC2Manager {
       return { gp3Supported: true, ebsSupported: true };
     }
 
-    const instanceStorageLimits = instanceTypesUsed.map(
-      (instanceType) => this.openSearchInstanceTypes[version][instanceType].LimitsByRole.data.StorageTypes
-    );
+    const instanceStorageLimits = instanceTypesUsed.map((instanceType) => {
+      const storageTypes = this.openSearchInstanceTypes[version][instanceType].LimitsByRole?.data?.StorageTypes;
+      if (!storageTypes) throw new Error(`OpenSearch returned no storage limits for instance type ${instanceType}.`);
+      return storageTypes;
+    });
     return {
       gp3Supported:
         instanceTypesUsed.length &&

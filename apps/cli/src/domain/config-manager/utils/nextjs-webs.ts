@@ -192,7 +192,7 @@ export const buildNextjsWebNestedResources = ({
     enabled: true,
     edgeFunctions: {
       onRequest: getAtt(cfLogicalNames.openNextHostHeaderRewriteFunction(name), 'FunctionARN') as unknown as string,
-      onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+      onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
     },
     forwardingOptions: serverForwardingOptions,
     cachingOptions: {
@@ -211,7 +211,7 @@ export const buildNextjsWebNestedResources = ({
       defaultForwardingOptions: serverForwardingOptions,
       defaultEdgeFunctions: {
         onRequest: getAtt(cfLogicalNames.openNextHostHeaderRewriteFunction(name), 'FunctionARN') as unknown as string,
-        onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+        onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
       },
       routeRewrites: [
         {
@@ -221,7 +221,7 @@ export const buildNextjsWebNestedResources = ({
               cfLogicalNames.openNextHostHeaderRewriteFunction(name),
               'FunctionARN'
             ) as unknown as string,
-            onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+            onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
           },
           forwardingOptions: serverForwardingOptions,
           cachingOptions: serverCachingOptions
@@ -233,7 +233,7 @@ export const buildNextjsWebNestedResources = ({
               cfLogicalNames.openNextHostHeaderRewriteFunction(name),
               'FunctionARN'
             ) as unknown as string,
-            onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+            onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
           },
           forwardingOptions: serverForwardingOptions,
           cachingOptions: serverCachingOptions

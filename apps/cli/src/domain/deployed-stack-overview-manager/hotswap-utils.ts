@@ -166,6 +166,9 @@ export const compareEcsTaskDefinitions = ({
       calculatedTaskDefinition.Properties.ContainerDefinitions
     ) as ContainerDefinition[]
   ).map(pickComparedContainerProperties);
+  if (!currentTaskDefinition.containerDefinitions) {
+    throw new Error(`ECS returned task definition ${currentTaskDefinition.taskDefinitionArn} without containers.`);
+  }
   const currentContainers = currentTaskDefinition.containerDefinitions.map(pickComparedContainerProperties);
   const normalize = (containers: ReturnType<typeof pickComparedContainerProperties>[]) =>
     orderBy(

@@ -5,7 +5,13 @@ import set from 'lodash/set';
  * Applies one `overrides` entry (`path` → `value`) to CloudFormation resource properties. Template finalization and the
  * ECS hotswap use it, so a direct API update receives exactly the overridden properties CloudFormation would.
  */
-export const applyResourceOverride = (resourceProperties: Record<string, any>, pathToProp: string, value: unknown) => {
+export const applyResourceOverride = (
+  resourceProperties: Record<string, any> | undefined,
+  pathToProp: string,
+  value: unknown
+) => {
+  // lodash `set` ignores a missing object: a resource without properties takes no override.
+  if (!resourceProperties) return;
   const firstDotIndex = pathToProp.indexOf('.');
   if (firstDotIndex > -1 && typeof value !== 'object') {
     const topLevelProperty = pathToProp.slice(0, firstDotIndex);

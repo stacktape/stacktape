@@ -14,6 +14,8 @@ export type StpDurableWorkflow = DurableWorkflow['properties'] & {
   artifactName: string;
   resourceName: string;
   aliasLogicalName: string;
+  memory: number;
+  timeout: number;
   runTimeout: number;
   historyRetentionDays: number;
 };

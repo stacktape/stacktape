@@ -279,8 +279,10 @@ export const validateConfigStructure = async ({
   config,
   configPath
 }: {
-  config: StacktapeConfig;
-  configPath: string;
+  /** Null when no configuration was read. */
+  config: StacktapeConfig | null;
+  /** Absent for a configuration given in code. */
+  configPath: string | undefined;
 }) => {
   validateNoLegacyRedisClusters({ config });
   validateNoPipeStdio({ config });
@@ -305,7 +307,7 @@ export const validateConfigStructure = async ({
  * A gateway exposes every tool it lists, so its authentication is an explicit choice: `jwt`, or `none` for a gateway
  * that is meant to be open. The schema error for a missing property does not say that.
  */
-const validateAgentCoreGatewayAuthorizers = ({ config }: { config: StacktapeConfig }) => {
+const validateAgentCoreGatewayAuthorizers = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     if (resource?.type !== 'agentcore-gateway') continue;
     const authorizer = (resource as { properties?: { authorizer?: unknown } }).properties?.authorizer;
@@ -339,7 +341,7 @@ const validateAgentCoreGatewayAuthorizers = ({ config }: { config: StacktapeConf
  * AWS retired Aurora Serverless v1 on 31 March 2025, so v4 does not synthesize it. v2 has different capacity units and
  * creates a new cluster, so the error points to the migration guide instead of reading the config as v2.
  */
-const validateNoAuroraServerlessV1 = ({ config }: { config: StacktapeConfig }) => {
+const validateNoAuroraServerlessV1 = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     const engineType = (resource as { type?: string; properties?: { engine?: { type?: unknown } } } | undefined)
       ?.properties?.engine?.type;
@@ -365,7 +367,7 @@ const validateNoAuroraServerlessV1 = ({ config }: { config: StacktapeConfig }) =
  * CDN cookie, header and query-string selectors set exactly one option, and boolean options must be `true`. v3 accepted
  * `{ all: false }` and used the `all` behaviour anyway, so an explicit error tells the user to write what they mean.
  */
-const validateCdnSelectors = ({ config }: { config: StacktapeConfig }) => {
+const validateCdnSelectors = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     const error = findInvalidCdnSelector((resource as { properties?: unknown } | undefined)?.properties, [
       'properties'
@@ -384,7 +386,7 @@ const validateCdnSelectors = ({ config }: { config: StacktapeConfig }) => {
  * Stacktape v4 renamed `redis-cluster` to `redis` and moved the node settings under `engine`. The schema error alone
  * would not say how to keep an existing cache, so a v3 resource gets the exact replacement for its settings.
  */
-const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig }) => {
+const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig | null }) => {
   const legacyResources = Object.entries(config?.resources || {}).filter(
     ([, resource]) => (resource as { type?: string } | undefined)?.type === 'redis-cluster'
   );
@@ -428,7 +430,7 @@ const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig }) 
  * Stacktape v4 removed the deprecated `pipeStdio` script property; `stdioMode` is the only control. The schema error
  * alone would only call it an unknown property, so the script gets the exact replacement.
  */
-const validateNoPipeStdio = ({ config }: { config: StacktapeConfig }) => {
+const validateNoPipeStdio = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, script] of Object.entries(config?.scripts || {})) {
     const properties = (script as unknown as { properties?: Record<string, unknown> } | undefined)?.properties;
     if (!properties || !('pipeStdio' in properties)) continue;

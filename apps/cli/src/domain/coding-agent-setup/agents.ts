@@ -132,7 +132,7 @@ const jsonFileAgent = ({
   install: async (server) => {
     // Update every merged file that already has an entry, so an older one cannot win; otherwise add it to configPath.
     const existing = await filesWithEntry(mergedConfigPaths?.() ?? [configPath()], keyPath);
-    const results = [];
+    const results: Parameters<typeof combineChanges>[0] = [];
     for (const path of existing.length > 0 ? existing : [configPath()]) {
       results.push({ path, ...(await upsertJsonEntry({ path, keyPath, value: entry(server) })) });
     }
@@ -141,7 +141,7 @@ const jsonFileAgent = ({
   remove: async () => {
     const existing = await filesWithEntry(mergedConfigPaths?.() ?? [configPath()], keyPath);
     if (existing.length === 0) return { change: 'absent', location: configPath() };
-    const results = [];
+    const results: Parameters<typeof combineChanges>[0] = [];
     for (const path of existing) results.push({ path, ...(await removeJsonEntry({ path, keyPath })) });
     return combineChanges(results);
   },

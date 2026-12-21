@@ -135,6 +135,9 @@ export const getAllQueuePolicyStatements = ({
         }
         if (event.type === 'sns' && event.properties.onDeliveryFailure?.sqsQueueName === resource.nameChain.join('.')) {
           const { snsTopicArn, snsTopicName } = event.properties;
+          const topicArn =
+            snsTopicArn || (snsTopicName ? getAtt(cfLogicalNames.snsTopic(snsTopicName), 'TopicArn') : undefined);
+          if (!topicArn) throw new Error(`An SNS event of function ${lambdaStpName} names no topic.`);
           result.push({
             Effect: 'Allow',
             Principal: {
@@ -144,7 +147,7 @@ export const getAllQueuePolicyStatements = ({
             Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
             Condition: {
               ArnEquals: {
-                'aws:SourceArn': snsTopicArn || getAtt(cfLogicalNames.snsTopic(snsTopicName), 'TopicArn')
+                'aws:SourceArn': topicArn
               }
             }
           });

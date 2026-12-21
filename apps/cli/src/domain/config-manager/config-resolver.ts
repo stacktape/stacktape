@@ -184,8 +184,8 @@ const handleTypescriptConfigError = (error: Error, configPath: string): never =>
   throw configErrors.typescriptExecutionFailed({ configPath, errorMessage, userStackTrace });
 };
 
-const getFilteredRawStack = (error: Error): string | null => {
-  if (!error.stack) return null;
+const getFilteredRawStack = (error: Error): string | undefined => {
+  if (!error.stack) return undefined;
   const lines = error.stack.split('\n');
   const kept = lines.filter((line) => {
     const trimmed = line.trim();
@@ -198,7 +198,7 @@ const getFilteredRawStack = (error: Error): string | null => {
     if (normalized.includes('(native)')) return false;
     return true;
   });
-  return kept.length ? kept.map((l) => `  ${l.trim()}`).join('\n') : null;
+  return kept.length ? kept.map((l) => `  ${l.trim()}`).join('\n') : undefined;
 };
 
 type DirectiveToProcess = Directive & {
@@ -275,8 +275,8 @@ export type ConfigResolverContext = Readonly<{
 
 export class ConfigResolver {
   registeredDirectives: { [name: string]: Directive } = {};
-  rawConfig: StacktapeConfig = null;
-  resolvedConfig: StacktapeConfig = null;
+  rawConfig: StacktapeConfig | null = null;
+  resolvedConfig: StacktapeConfig | null = null;
   transforms: Record<string, ResourceTransform> = {};
   finalTransform: FinalTransform | null = null;
   #context: ConfigResolverContext | undefined;
@@ -304,7 +304,7 @@ export class ConfigResolver {
    * TypeScript or JavaScript configuration executes again together with the local files it imports, so `dev` can tell
    * whether the configuration changed since its session started.
    */
-  reloadRawConfig = async (): Promise<StacktapeConfig> => {
+  reloadRawConfig = async (): Promise<StacktapeConfig | null> => {
     const { configPath, presetConfig } = this.context;
     if (!presetConfig && configPath) forgetModuleGraph(configPath);
     const resolver = new ConfigResolver();
@@ -411,7 +411,7 @@ export class ConfigResolver {
       return result;
     } catch (error) {
       if (error instanceof CliError) throw error;
-      handleTypescriptConfigError(error as Error, filePath);
+      return handleTypescriptConfigError(error as Error, filePath);
     }
   };
 

@@ -434,6 +434,13 @@ export class GlobalStateManager {
     return this.connectedAwsAccounts[0];
   }
 
+  /** The ID of the target AWS account. Only an account whose connection is still pending has none. */
+  get targetAwsAccountId(): string {
+    const { awsAccountId, name } = this.targetAwsAccount;
+    if (!awsAccountId) throw new Error(`The AWS account "${name}" has no AWS account ID.`);
+    return awsAccountId;
+  }
+
   reloadPersistedState = async () => {
     this.persistedState = await loadPersistedState();
   };

@@ -274,7 +274,10 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       name: 'Var',
       requiredParams: {},
       isRuntime: false,
-      resolveFunction: (configResolver) => () => configResolver.rawConfig.variables
+      resolveFunction: (configResolver) => () => {
+        if (!configResolver.rawConfig) throw new Error('The configuration has not been read yet.');
+        return configResolver.rawConfig.variables;
+      }
     },
     {
       name: 'This',
@@ -293,7 +296,9 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
         if (publicAddress) return publicAddress;
         const resource = calculatedStackOverviewManager.getStpResource({ nameChain: resourceReference });
         // A local database of a dev session is not in the dev stack; deployed functions reach it through the dev box.
-        const relayed = !resource && configManager.deploymentContext.devNetwork?.localResources[resourceReference];
+        const relayed = resource
+          ? undefined
+          : configManager.deploymentContext.devNetwork?.localResources[resourceReference];
         if (relayed && relayed.params[property] !== undefined) return relayed.params[property];
         if (!resource) {
           throw configErrors.directiveResourceNotFound({
@@ -770,11 +775,13 @@ const resolveStackOutput = async ({
     }
     return IDENTIFIER_FOR_MISSING_OUTPUT;
   }
-  const result = stackDetails.Outputs.find(({ OutputKey }) => OutputKey === outputName);
+  // `getDetails` lists the outputs of every stack it finds, as an empty list when there are none.
+  const outputs = stackDetails.Outputs ?? [];
+  const result = outputs.find(({ OutputKey }) => OutputKey === outputName);
   if (!result) {
-    const exportedOutputNames = stackDetails.Outputs.filter(({ ExportName }) => ExportName).map(
-      ({ OutputKey }) => `\`${OutputKey}\``
-    );
+    const exportedOutputNames = outputs
+      .filter(({ ExportName }) => ExportName)
+      .map(({ OutputKey }) => `\`${OutputKey}\``);
     throw new CliError({
       category: 'DIRECTIVE',
       code: 'DIRECTIVE_STACK_OUTPUT_NOT_FOUND',

@@ -43,7 +43,7 @@ export const resolveReferencesToMountedEfsFilesystems = ({
     });
   } else if (resource.type === 'function') {
     // Treat as Lambda Function
-    resource.volumeMounts.forEach((mount) => {
+    (resource.volumeMounts || []).forEach((mount) => {
       if (mount.type === 'efs' && mount.properties?.efsFilesystemName) {
         uniqueFilesystemNames.add(mount.properties.efsFilesystemName);
       }

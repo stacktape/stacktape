@@ -157,6 +157,16 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     };
   };
   const clients = () => (clientsPromise ??= initialize());
+  /** The deployed ECS service of this run: a swap only runs against a service the stack already has. */
+  const deployedServiceArn = (stack: {
+    existingStackResources: { LogicalResourceId?: string; PhysicalResourceId?: string }[];
+  }) => {
+    const service = stack.existingStackResources.find(
+      (resource) => resource.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
+    )?.PhysicalResourceId;
+    if (!service) throw new Error(`The deployed stack has no ECS service for ${run.service}.`);
+    return service;
+  };
   // `package`, `synth` and `validate` have no stack action: they build what a first deployment builds and read
   // nothing a deployment left behind.
   const updatesDeployedStack = (stack: { stackActionType: string | undefined }) => stack.stackActionType === 'update';
@@ -371,9 +381,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
         return found;
       if (result.tasks && Date.now() >= nextFleetCheck) {
         const { stack } = await clients();
-        const service = stack.existingStackResources.find(
-          (resource) => resource.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-        )!.PhysicalResourceId;
+        const service = deployedServiceArn(stack);
         if (JSON.stringify((await fleet(service, service.split('/')[1])).ids) !== JSON.stringify(ids))
           throw new Error('Fleet changed during code swap.');
         nextFleetCheck = Date.now() + 2000;
@@ -396,7 +404,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       };
     const capacity = declaredCapacity(
       configManager.allContainerWorkloads.map((item) => {
-        const resource = configManager.config.resources[item.name];
+        const resource = configManager.loadedConfig.resources[item.name];
         return {
           name: item.name,
           maximum: item.scaling.maxInstances,
@@ -671,9 +679,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       result.mode = 'unchanged';
       return dockerfile();
     }
-    const service = stack.existingStackResources.find(
-      (r) => r.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-    )!.PhysicalResourceId;
+    const service = deployedServiceArn(stack);
     const cluster = service.split('/')[1];
     // Prepare runs beside the actual Docker build/ECR push; commit remains in updateEcsService after the upload gate.
     prepare = (async () => {
@@ -864,9 +870,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
   const recordImageBaseline = async (version: string) => {
     const { run, stack, ddb } = await clients();
     const previous = await readReleaseRecord(ddb, run.table, run.recordService);
-    const service = stack.existingStackResources.find(
-      (r) => r.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-    )!.PhysicalResourceId;
+    const service = deployedServiceArn(stack);
     await writeReleaseRecord(
       ddb,
       run.table,
@@ -1059,9 +1063,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     const previous = await readReleaseRecord(ddb, run.table, run.recordService);
     if (result.mode === 'swap' && (previous?.Committed?.Revision !== identity.revision || previous.Proposed))
       throw new Error('Committed code changed before history finalization.');
-    const service = stack.existingStackResources.find(
-      (r) => r.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-    )!.PhysicalResourceId;
+    const service = deployedServiceArn(stack);
     const currentDefinition = (await newServiceState(service)).taskDefinition!;
     const next: SwapRecord =
       result.mode === 'swap'
@@ -1266,7 +1268,8 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
               '-c',
               pythonEnvironmentFingerprint
             ]);
-            if (!/^[a-f0-9]{64}$/.test(stdout.trim()))
+            const environmentFingerprint = stdout?.trim();
+            if (environmentFingerprint === undefined || !/^[a-f0-9]{64}$/.test(environmentFingerprint))
               throw new Error('Invalid Python dependency environment fingerprint.');
             const dockerfileContents = await codeSwapImage({
               packagingDigest: input.packagingDigest,
@@ -1280,7 +1283,11 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
               languageSpecificBundleOutput: {},
               python: {
                 command: plan.deploy!.startCommand!,
-                baseInputs: JSON.stringify({ build: input.baseInputs, requirements, environment: stdout.trim() })
+                baseInputs: JSON.stringify({
+                  build: input.baseInputs,
+                  requirements,
+                  environment: environmentFingerprint
+                })
               }
             });
             // BuildKit resolves FROM names, not raw image IDs. This content-addressed local tag cannot be moved
@@ -1300,9 +1307,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
   const pruneArtifacts = async () => {
     const { s3, artifacts, ddb, run, ecs, stack, global } = await clients();
     if (result.mode === 'image') {
-      const service = stack.existingStackResources.find(
-        (resource) => resource.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-      )!.PhysicalResourceId;
+      const service = deployedServiceArn(stack);
       // A bootstrapping old task may have read the previous record before it could write a status row.
       await waitForRetiredCodeSwapTasks(ecs, service);
     }
@@ -1322,9 +1327,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
 
   const pruneStoppedStatuses = async () => {
     const { ddb, ecs, run, stack } = await clients();
-    const service = stack.existingStackResources.find(
-      (resource) => resource.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-    )!.PhysicalResourceId;
+    const service = deployedServiceArn(stack);
     const protectedRevisions: string[] = [];
     let cursor: Record<string, import('@aws-sdk/client-dynamodb').AttributeValue> | undefined;
     do {
@@ -1430,9 +1433,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     verify: async () => {
       if (result.mode !== 'swap' || !identity) return;
       const { stack, ddb } = await clients();
-      const service = stack.existingStackResources.find(
-        (item) => item.LogicalResourceId === cfLogicalNames.ecsService(run.service, false)
-      )!.PhysicalResourceId;
+      const service = deployedServiceArn(stack);
       const final = await fleet(service, service.split('/')[1]);
       const fresh = await statuses(final.ids);
       const record = await readReleaseRecord(ddb, run.table, run.recordService);

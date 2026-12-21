@@ -11,7 +11,7 @@ import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorator
 import { getAllParentDomains } from '@utils/domains';
 
 class SesManager {
-  #identities: { [identityName: string]: IdentityVerificationAttributes } = {};
+  #identities: { [identityName: string]: IdentityVerificationAttributes } | undefined = {};
   #sesAccountInfo: GetAccountCommandOutput;
   init = async ({ identities }: { identities: string[] }) => {
     if (identities.length) {
@@ -31,7 +31,7 @@ class SesManager {
   };
 
   isIdentityVerified = ({ identity }: { identity: string }) => {
-    return this.#identities[identity]?.VerificationStatus === 'Success';
+    return this.#identities?.[identity]?.VerificationStatus === 'Success';
   };
 
   getVerifiedIdentityForEmail = ({ email }: { email: string }) => {

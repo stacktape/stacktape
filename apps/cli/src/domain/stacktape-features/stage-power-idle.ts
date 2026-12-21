@@ -58,7 +58,7 @@ const resolveIdleMinutes = (config: ConfigManager): number | undefined => {
  */
 const awsNameIsAddress = (loadBalancer: {
   interface?: string;
-  customDomains?: unknown[];
+  customDomains?: unknown[] | null;
   listeners?: { customCertificateArns?: unknown[] }[];
 }) =>
   loadBalancer.interface === 'internal' ||
