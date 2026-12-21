@@ -67,7 +67,10 @@ export const recordGrowth = (current: LintRecord, base: LintRecord) => {
 // not find before). Such a change lists here, for each repository, the totals its record may reach. An entry applies
 // only while that repository's origin/main still has the `from` total, so it stops applying once the change is merged.
 // Remove the entries then.
-const rebaselinedTotals: Record<string, Record<string, { from: number; to: number }>> = {};
+const rebaselinedTotals: Record<string, Record<string, { from: number; to: number }>> = {
+  'public repository': { 'stacktape/no-reimplemented-helper': { from: 125, to: 164 } },
+  'apps/console': { 'stacktape/no-reimplemented-helper': { from: 2, to: 5 } }
+};
 
 /** The growth that no entry of `rebaselined` explains. */
 export const unexplainedGrowth = (

@@ -398,6 +398,206 @@ test('follows a re-export to the function behind it', (context) => {
   assert.match(findings[1]!.message, /Import it from @t\/lib\/more instead of keeping a copy\./);
 });
 
+test('reports a function that takes the name of one that three other files import', (context) => {
+  const formatSize = 'export const formatSize = (bytes: number) => `${bytes} B`;\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    // An alias, a comment and a trailing comma, as tsconfig.json allows.
+    'tsconfig.json': '{\n  // Aliases.\n  "compilerOptions": { "paths": { "@shared/*": ["./src/shared/*"] }, },\n}\n',
+    'src/shared/format.ts': formatSize,
+    'src/shared/pad.ts': "export const pad = (text: string) => text.padStart(8, ' ');\n",
+    'src/a.ts':
+      "import { formatSize } from './shared/format';\nimport { pad } from './shared/pad';\nexport const a = () => pad(formatSize(1));\n",
+    'src/b.ts':
+      "import { formatSize } from '@shared/format';\nimport { pad } from '@shared/pad';\nexport const b = () => pad(formatSize(2));\n",
+    'src/c.ts': "import { formatSize } from './shared/format.ts';\nexport const c = () => formatSize(3);\n",
+    // Takes the taken name with another job.
+    'src/d.ts':
+      'const formatSize = (bytes: number) => `${Math.round(bytes / 1024)} KB`;\nexport const d = () => formatSize(4);\n',
+    // Exported, so it is a name of its own module's interface; two importers do not make `pad` taken.
+    'src/e.ts': 'export const formatSize = (kilobytes: number) => `${kilobytes} KB`;\n',
+    'src/f.ts': "const pad = (text: string) => text.padEnd(8, ' ');\nexport const f = () => pad('x');\n",
+    // A copy gets the copy message only.
+    'src/g.ts': `${formatSize.replace('export ', '')}export const g = () => formatSize(5);\n`
+  });
+  const findings = lint(root);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [
+      ['src/d.ts', 1],
+      ['src/g.ts', 1],
+      ['src/shared/format.ts', 1]
+    ]
+  );
+  assert.match(
+    findings[0]!.message,
+    /^formatSize has the name of formatSize in .*src\/shared\/format\.ts:1, which 3 other files import\. If this one does the same job, import that one instead; if not, give this one another name\.$/
+  );
+  assert.match(findings[1]!.message, /^formatSize repeats formatSize in .*src\/shared\/format\.ts:1\./);
+});
+
+test('does not report product code for a name that only files it may not import share', (context) => {
+  const wait = 'export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    // Scripts share `wait`; product code may not import a script.
+    'scripts/support.ts': wait,
+    'scripts/x.ts': "import { wait } from './support';\nawait wait(1);\n",
+    'scripts/y.ts': "import { wait } from './support';\nawait wait(2);\n",
+    'scripts/z.ts': "import { wait } from './support';\nawait wait(3);\n",
+    'src/h.ts': "const wait = (step: string) => ({ type: 'wait', step });\nexport const h = () => wait('check');\n",
+    // A module that runs code when imported shares `retry`; nobody can import it without running that code.
+    'src/entry.ts': 'export const retry = (times: number) => times + 1;\nconsole.log(retry(1));\n',
+    'src/p.ts': "import { retry } from './entry';\nexport const p = () => retry(2);\n",
+    'src/q.ts': "import { retry } from './entry';\nexport const q = () => retry(3);\n",
+    'src/r.ts': "import { retry } from './entry';\nexport const r = () => retry(4);\n",
+    'src/s.ts': "const retry = (step: string) => `${step} again`;\nexport const s = () => retry('check');\n",
+    // A script may import the scripts' `wait`, so a script with another `wait` is still told.
+    'scripts/w.ts': "const wait = (step: string) => step;\nexport const w = () => wait('check');\n"
+  });
+  const findings = lint(root);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [['scripts/w.ts', 1]]
+  );
+  assert.match(
+    findings[0]!.message,
+    /^wait has the name of wait in .*scripts\/support\.ts:1, which 3 other files import\./
+  );
+});
+
+test('reads export lists and default exports on both sides', (context) => {
+  const formatSize = 'const formatSize = (bytes: number) => `${bytes} B`;\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    // Shared through an export list.
+    'src/shared/format.ts': `${formatSize}export { formatSize };\n`,
+    'src/a.ts': "import { formatSize } from './shared/format';\nexport const a = () => formatSize(1);\n",
+    'src/b.ts': "import { formatSize } from './shared/format';\nexport const b = () => formatSize(2);\n",
+    'src/c.ts': "import { formatSize } from './shared/format';\nexport const c = () => formatSize(3);\n",
+    'src/d.ts':
+      'const formatSize = (bytes: number) => `${Math.round(bytes / 1024)} KB`;\nexport const d = () => formatSize(4);\n',
+    // Exported under another name or as the default: names of their modules' interfaces, so not reported.
+    'src/kb.ts': 'const formatSize = (kilobytes: number) => `${kilobytes} KB`;\nexport { formatSize as formatKb };\n',
+    'src/mb.ts': 'const formatSize = (megabytes: number) => `${megabytes} MB`;\nexport default formatSize;\n',
+    // Shared as a default export, imported by three files under names of their own.
+    'src/shared/pad.ts': "const pad = (text: string) => text.padStart(8, ' ');\nexport default pad;\n",
+    'src/p.ts': "import pad from './shared/pad';\nexport const p = () => pad('p');\n",
+    'src/q.ts': "import padText from './shared/pad';\nexport const q = () => padText('q');\n",
+    'src/r.ts': "import padLeft from './shared/pad';\nexport const r = () => padLeft('r');\n",
+    'src/s.ts': "const pad = (text: string) => text.padEnd(8, ' ');\nexport const s = () => pad('s');\n",
+    // `trim` is shared; functions of that name exported through a list or as the default are not reported.
+    'src/shared/trim.ts': 'export const trim = (text: string) => text.trim();\n',
+    'src/x.ts': "import { trim } from './shared/trim';\nexport const x = () => trim(' x ');\n",
+    'src/y.ts': "import { trim } from './shared/trim';\nexport const y = () => trim(' y ');\n",
+    'src/z.ts': "import { trim } from './shared/trim';\nexport const z = () => trim(' z ');\n",
+    'src/trim-all.ts': "const trim = (text: string) => text.replaceAll(' ', '');\nexport { trim as trimAll };\n",
+    'src/trim-end.ts': 'const trim = (text: string) => text.trimEnd();\nexport default trim;\n'
+  });
+  const findings = lint(root);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [
+      ['src/d.ts', 1],
+      ['src/s.ts', 1]
+    ]
+  );
+  assert.match(
+    findings[0]!.message,
+    /^formatSize has the name of formatSize in .*src\/shared\/format\.ts:1, which 3 other/
+  );
+  assert.match(
+    findings[1]!.message,
+    /^pad has the name of pad in .*src\/shared\/pad\.ts:1, which 3 other files import\./
+  );
+});
+
+test('does not advise an import that would close a cycle through an alias or another module', (context) => {
+  const pad = "export const pad = (text: string) => text.padStart(8, ' ');\n";
+  const trim = 'export const trim = (text: string) => text.trim();\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    'tsconfig.json': '{ "compilerOptions": { "paths": { "@utils/*": ["./src/utils/*"] } } }\n',
+    // scan.ts imports lines.ts through an alias.
+    'src/utils/lines.ts': pad,
+    'src/scan.ts': `import { pad as padLine } from '@utils/lines';\n${pad}export const both = (text: string) => padLine(pad(text));\n`,
+    // view.ts reaches text.ts through a module that re-exports it.
+    'src/text.ts': trim,
+    'src/barrel.ts': "export { trim as trimText } from './text';\n",
+    'src/view.ts': `import { trimText } from './barrel';\n${trim}export const view = (text: string) => trimText(trim(text));\n`
+  });
+  const messages = Object.fromEntries(lint(root).map(({ file, message }) => [file, message]));
+  assert.match(
+    messages['src/utils/lines.ts']!,
+    /scan\.ts:2\. That file imports this one, so importing it back would make a cycle\./
+  );
+  assert.match(
+    messages['src/text.ts']!,
+    /view\.ts:2\. That file imports this one, so importing it back would make a cycle\./
+  );
+  assert.match(messages['src/scan.ts']!, /lines\.ts:1\. Import it from there instead of keeping a copy\./);
+  assert.match(messages['src/view.ts']!, /text\.ts:1\. Import it from there instead of keeping a copy\./);
+});
+
+test('does not advise importing a module that is loaded on demand into code loaded with something else', (context) => {
+  const formatDate = 'export const formatDate = (date: Date) => date.toISOString();\n';
+  const muted = 'export const muted = (text: string) => `(${text})`;\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    'src/main.ts': [
+      "import { clock } from './clock';",
+      "import { stamp } from './stamp';",
+      "export const pages = [() => import('./pages/report'), () => import('./pages/a'), () => import('./pages/b')];",
+      "export const more = [() => import('./pages/c'), () => import('./pages/settings'), () => import('./pages/security')];",
+      'export const now = () => clock() + stamp();'
+    ].join('\n'),
+    // Three lazy pages import a formatter from a fourth.
+    'src/pages/report.ts': formatDate,
+    'src/pages/a.ts': "import { formatDate } from './report';\nexport const a = () => formatDate(new Date());\n",
+    'src/pages/b.ts': "import { formatDate } from './report';\nexport const b = () => formatDate(new Date());\n",
+    'src/pages/c.ts': "import { formatDate } from './report';\nexport const c = () => formatDate(new Date());\n",
+    // Loaded with the entry: another formatDate, and a copy of the page's.
+    'src/clock.ts':
+      'const formatDate = (date: Date) => date.toLocaleString();\nexport const clock = () => formatDate(new Date());\n',
+    'src/stamp.ts': `${formatDate.replace('export ', '')}export const stamp = () => formatDate(new Date());\n`,
+    // A module that only the settings page loads, which three of its modules import.
+    'src/pages/settings.ts': [
+      "import { members } from './settings/members';",
+      "import { domains } from './settings/domains';",
+      "import { tokens } from './settings/tokens';",
+      "import { audit } from './settings/audit';",
+      'export const settings = () => [members(), domains(), tokens(), audit()];'
+    ].join('\n'),
+    'src/pages/settings/sso.ts': muted,
+    'src/pages/settings/members.ts': "import { muted } from './sso';\nexport const members = () => muted('members');\n",
+    'src/pages/settings/domains.ts': "import { muted } from './sso';\nexport const domains = () => muted('domains');\n",
+    'src/pages/settings/tokens.ts': "import { muted } from './sso';\nexport const tokens = () => muted('tokens');\n",
+    // Loaded by the settings page too: told.
+    'src/pages/settings/audit.ts':
+      "const muted = (text: string) => text.toLowerCase();\nexport const audit = () => muted('Audit');\n",
+    // Another lazy page: not told, because importing would load the settings page's module with it.
+    'src/pages/security.ts':
+      "const muted = (text: string) => text.toUpperCase();\nexport const security = () => muted('s');\n"
+  });
+  const findings = lint(root);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [
+      ['src/pages/report.ts', 1],
+      ['src/pages/settings/audit.ts', 1],
+      ['src/stamp.ts', 1]
+    ]
+  );
+  assert.match(
+    findings[1]!.message,
+    /^muted has the name of muted in .*src\/pages\/settings\/sso\.ts:1, which 3 other/
+  );
+  assert.match(
+    findings[2]!.message,
+    /report\.ts:1\. That file is loaded on demand, with import\(\), and importing it here would load it with this file\. Move the function to a module under .*src and import it in both\.$/
+  );
+});
+
 test('finds the functions a module declares at the top level, also with a type annotation', () => {
   const source = [
     'export const a = (x: number) => x;',

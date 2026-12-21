@@ -2,6 +2,10 @@
 // whitespace, comments, types and the names of its own variables. It is compared with the other files of its
 // workspace package and with the functions that the workspace packages it depends on export.
 //
+// A second message covers a function that is not a copy but takes the name of a shared one: a module of the same
+// package exports a function of that name, and at least three other files of the package import it from there. A
+// reader who knows the shared function takes this one for it.
+//
 // The rule runs in every `bun lint` process, also when the Stop hook lints only the files an agent changed, so it reads
 // the other files itself. It first lists each package's top-level names with a regular expression, and parses only the
 // files that declare a name the linted file declares too. Both are done once per process, and kept between runs in a
@@ -538,10 +542,18 @@ const importRunsCode = (program) => {
 
 const exportName = (node) => node.name ?? node.value;
 
+/** Whether an import or export statement names only types, so nothing of it is left at run time. */
+const onlyTypes = (statement) =>
+  statement.importKind === 'type' ||
+  statement.exportKind === 'type' ||
+  (statement.type === 'ImportDeclaration' &&
+    statement.specifiers.length > 0 &&
+    statement.specifiers.every((specifier) => specifier.importKind === 'type'));
+
 /**
  * The modules a module imports or re-exports from at its top level, without type-only ones; the module and name behind
- * each name it imports; and for each name it re-exports with `export { x }` or `export { x } from`, the local name and
- * the module it comes from.
+ * each name it imports; and for each name it exports with `export { x }`, `export { x } from` or `export default x`,
+ * the local name and the module it comes from.
  */
 const linksOf = (program, file) => {
   const imports = new Set();
@@ -549,8 +561,10 @@ const linksOf = (program, file) => {
   const reexports = Object.create(null);
   for (const statement of program.body) {
     const source = typeof statement.source?.value === 'string' ? importTarget(file, statement.source.value) : undefined;
-    if (statement.importKind === 'type' || statement.exportKind === 'type') continue;
+    if (onlyTypes(statement)) continue;
     if (source) imports.add(source);
+    if (statement.type === 'ExportDefaultDeclaration' && statement.declaration?.type === 'Identifier')
+      reexports.default = { local: statement.declaration.name, from: undefined };
     if (statement.type === 'ImportDeclaration')
       for (const specifier of statement.specifiers)
         if (specifier.importKind !== 'type')
@@ -562,6 +576,9 @@ const linksOf = (program, file) => {
   }
   return { imports: [...imports], importedNames, reexports };
 };
+
+/** `import('./page')` with a fixed specifier, anywhere in a module: the module it loads on demand. */
+const dynamicImport = /\bimport\(\s*(['"`])([^'"`$]+)\1\s*[,)]/g;
 
 /** The line (1-based) of each offset in a text; the offsets must be in ascending order. */
 const linesOf = (text, offsets) => {
@@ -589,8 +606,9 @@ export const moduleFacts = (text, file) => {
   for (const statement of program.body) {
     const exported = statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration';
     const declaration = exported ? statement.declaration : statement;
+    const as = statement.type === 'ExportDefaultDeclaration' ? 'default' : undefined;
     if (declaration?.type === 'FunctionDeclaration' && declaration.id && declaration.body)
-      found.push({ name: declaration.id.name, id: declaration.id, fn: declaration, exported });
+      found.push({ name: declaration.id.name, id: declaration.id, fn: declaration, exported, as });
     if (declaration?.type === 'VariableDeclaration' && declaration.kind === 'const')
       for (const declarator of declaration.declarations)
         if (declarator.id.type === 'Identifier' && isFunction(declarator.init))
@@ -600,17 +618,24 @@ export const moduleFacts = (text, file) => {
     text,
     found.map(({ id }) => id.start)
   );
+  const links = linksOf(program, file);
+  // The names other modules import a function by: its own when it is declared exported, or those of `export { x as y }`
+  // and `export default x`.
+  const exportedAs = (name, exported, as) => [
+    ...(exported ? [as ?? name] : []),
+    ...Object.entries(links.reexports)
+      .filter(([, link]) => !link.from && link.local === name)
+      .map(([exportedName]) => exportedName)
+  ];
   let bindings;
   return {
     runsOnImport: importRunsCode(program),
-    ...linksOf(program, file),
-    functions: found.map(({ name, id, exported }, index) => ({
-      name,
-      exported,
-      start: id.start,
-      end: id.end,
-      line: lines[index]
-    })),
+    ...links,
+    dynamicImports: [...text.matchAll(dynamicImport)].map((match) => importTarget(file, match[2])),
+    functions: found.map(({ name, id, exported, as }, index) => {
+      const names = exportedAs(name, exported, as);
+      return { name, exported: names.length > 0, exportedAs: names, start: id.start, end: id.end, line: lines[index] };
+    }),
     fingerprintOf: (index) => {
       bindings ??= moduleBindingsOf(program, file);
       return bodyFingerprint(found[index].fn, found[index].name, bindings, file);
@@ -818,6 +843,7 @@ const noFacts = {
   imports: [],
   importedNames: {},
   reexports: {},
+  dynamicImports: [],
   functions: [],
   fingerprintOf: () => undefined
 };
@@ -865,6 +891,7 @@ const factsOfFile = (file, text, name) => {
     record.imports = facts.imports;
     record.importedNames = facts.importedNames;
     record.reexports = facts.reexports;
+    record.dynamicImports = facts.dynamicImports;
     record.functions = facts.functions.map((fn, position) =>
       wanted(fn) ? { ...fn, fingerprint: facts.fingerprintOf(position) } : fn
     );
@@ -1019,10 +1046,128 @@ const scriptFile = /(^|\/)scripts\//;
 const helperFolder = /(^|\/)(_?utils|support|shared|lib)\//;
 
 /**
+ * The modules of a package and how they load each other, with the package's import aliases followed: what each module
+ * imports, re-exports or loads with `import()`, which modules import it, and which modules something loads on demand
+ * with `import()`, such as a lazy page.
+ */
+const packageGraphs = new Map();
+const packageGraph = (root) => {
+  if (!packageGraphs.has(root)) {
+    const files = new Map(packageFiles(root).map((file) => [moduleKey(file), file]));
+    const loads = new Map();
+    const importers = new Map();
+    const lazy = new Map();
+    const inPackage = (targets) => targets.map((target) => aliasedTarget(root, target)).filter((key) => files.has(key));
+    for (const [key, file] of files) {
+      const facts = factsOfFile(file);
+      const statics = inPackage(facts.imports ?? []);
+      const dynamics = inPackage(facts.dynamicImports ?? []);
+      loads.set(key, [...statics, ...dynamics]);
+      for (const target of statics) {
+        if (!importers.has(target)) importers.set(target, new Set());
+        importers.get(target).add(key);
+      }
+      for (const target of dynamics) {
+        if (!lazy.has(target)) lazy.set(target, new Set());
+        lazy.get(target).add(key);
+      }
+    }
+    packageGraphs.set(root, {
+      loads,
+      importers,
+      lazy,
+      reachable: new Map(),
+      loaders: new Map(),
+      loadedWith: new Map()
+    });
+  }
+  return packageGraphs.get(root);
+};
+
+/**
+ * The modules a module loads at run time, directly or through others: imports, re-exports and `import()`, as the
+ * `no-cycles` rule of `pnpm check:architecture` counts them.
+ */
+const reachableFrom = (graph, start) => {
+  if (!graph.reachable.has(start)) {
+    const seen = new Set();
+    const queue = [start];
+    while (queue.length)
+      for (const next of graph.loads.get(queue.pop()) ?? [])
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+    graph.reachable.set(start, seen);
+  }
+  return graph.reachable.get(start);
+};
+
+/**
+ * What loads a module: the modules loaded on demand whose imports reach it, and whether anything else does, such as
+ * the package's entry, a module nothing in the package imports.
+ */
+const loadersOf = (graph, key) => {
+  if (!graph.loaders.has(key)) {
+    const entries = new Set();
+    let eager = false;
+    const seen = new Set([key]);
+    const queue = [key];
+    while (queue.length) {
+      const current = queue.pop();
+      if (graph.lazy.has(current)) entries.add(current);
+      const importers = graph.importers.get(current);
+      if (!importers?.size && !graph.lazy.has(current)) eager = true;
+      for (const importer of importers ?? [])
+        if (!seen.has(importer)) {
+          seen.add(importer);
+          queue.push(importer);
+        }
+    }
+    graph.loaders.set(key, { entries, eager });
+  }
+  return graph.loaders.get(key);
+};
+
+/**
+ * Whether a module loaded on demand always comes with `target` loaded: it loads `target` itself, or every module that
+ * loads it with `import()` is loaded only with modules that do, as a page is loaded only from the app frame that
+ * already holds the shared components.
+ */
+const loadedWith = (graph, entry, target, visiting = new Set()) => {
+  const key = `${entry}\0${target}`;
+  if (graph.loadedWith.has(key)) return graph.loadedWith.get(key);
+  if (visiting.has(entry)) return false;
+  visiting.add(entry);
+  const result =
+    loadersOf(graph, target).entries.has(entry) ||
+    [...graph.lazy.get(entry)].every((importer) => {
+      const loaders = loadersOf(graph, importer);
+      return !loaders.eager && [...loaders.entries].every((parent) => loadedWith(graph, parent, target, visiting));
+    });
+  visiting.delete(entry);
+  graph.loadedWith.set(key, result);
+  return result;
+};
+
+/**
+ * Whether importing `original` would load it, and what it imports, where it is not loaded now: it is a module the
+ * package loads on demand with `import()`, or only modules loaded on demand reach it and `file` can be loaded without
+ * it.
+ */
+const loadsOnDemandOnly = (graph, file, original) => {
+  const target = moduleKey(original.file);
+  if (graph.lazy.has(target)) return true;
+  if (loadersOf(graph, target).eager) return false;
+  const mine = loadersOf(graph, moduleKey(file));
+  return mine.eager || [...mine.entries].some((entry) => !loadedWith(graph, entry, target));
+};
+
+/**
  * Why `file` should not import `original`, if there is a reason: an architecture rule forbids it, product code would
- * import a script, importing it runs code, or the original's module imports `file` already, so the import would close
- * a cycle. Only direct imports are checked for the cycle: a longer one costs a parse of every module on the way. A
- * workspace package's export is checked against the architecture rules only.
+ * import a script, importing it runs code, the original's module already reaches `file` through what it loads, so the
+ * import would close a cycle, or the original's module is loaded only on demand and importing it would load it earlier
+ * or elsewhere. A workspace package's export is checked against the architecture rules only.
  */
 const obstacleTo = (file, original) => {
   const rule = forbiddingRule(file, original.file);
@@ -1030,9 +1175,10 @@ const obstacleTo = (file, original) => {
   // A workspace package's declared export is made to be imported; what it runs when imported is its own business.
   if (original.specifier) return undefined;
   if (scriptFile.test(display(original.file)) && !scriptFile.test(display(file))) return { kind: 'script' };
-  const facts = factsOfFile(original.file);
-  if (facts.runsOnImport) return { kind: 'entry' };
-  if ((facts.imports ?? []).includes(moduleKey(file))) return { kind: 'cycle' };
+  if (factsOfFile(original.file).runsOnImport) return { kind: 'entry' };
+  const graph = packageGraph(packageRootOf(original.file));
+  if (reachableFrom(graph, moduleKey(original.file)).has(moduleKey(file))) return { kind: 'cycle' };
+  if (loadsOnDemandOnly(graph, file, original)) return { kind: 'lazy' };
   return undefined;
 };
 
@@ -1081,6 +1227,11 @@ export const adviceFor = (file, original) => {
         'That file imports this one, so importing it back would make a cycle. Move the function to a module under ' +
         `${home} and import it in both.`
       );
+    case 'lazy':
+      return (
+        'That file is loaded on demand, with import(), and importing it here would load it with this file. Move the ' +
+        `function to a module under ${home} and import it in both.`
+      );
     default:
       if (original.specifier) return `Import it from ${original.specifier} instead of keeping a copy.`;
       return original.exported
@@ -1111,12 +1262,123 @@ export const sameNamedFunctions = (file, fn) => {
 export const findOriginals = (file, fn) =>
   sameNamedFunctions(file, fn).filter((candidate) => candidate.fingerprint === fn.fingerprint);
 
+// ----- Names of shared functions ----------------------------------------------------------------------------------
+
+/** The text of a JSON file that may have comments and trailing commas, as tsconfig.json may, made plain JSON. */
+const plainJson = (text) => {
+  let plain = '';
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (character === '"') {
+      const start = index;
+      for (index++; index < text.length && text[index] !== '"'; index++) if (text[index] === '\\') index++;
+      plain += text.slice(start, index + 1);
+    } else if (character === '/' && text[index + 1] === '/') {
+      while (index < text.length && text[index] !== '\n') index++;
+      plain += '\n';
+    } else if (character === '/' && text[index + 1] === '*') {
+      const end = text.indexOf('*/', index + 2);
+      index = end === -1 ? text.length : end + 1;
+    } else plain += character;
+  }
+  return plain.replace(/,(\s*[}\]])/g, '$1');
+};
+
+/**
+ * The import aliases of a package, from `compilerOptions.paths` in its own tsconfig.json: `@utils/*` for
+ * `./src/utils/*`. A tsconfig.json the package extends is not read.
+ */
+const aliasLists = new Map();
+const pathAliases = (root) => {
+  if (!aliasLists.has(root)) {
+    let options = {};
+    try {
+      options = JSON.parse(plainJson(readText(path.join(root, 'tsconfig.json')) ?? '{}')).compilerOptions ?? {};
+    } catch {
+      // A tsconfig.json that cannot be read has no aliases to follow.
+    }
+    const base = path.join(root, typeof options.baseUrl === 'string' ? options.baseUrl : '.');
+    const aliases = Object.entries(options.paths ?? {}).flatMap(([pattern, targets]) =>
+      Array.isArray(targets) && typeof targets[0] === 'string' ? [{ pattern, target: path.join(base, targets[0]) }] : []
+    );
+    aliasLists.set(root, aliases);
+  }
+  return aliasLists.get(root);
+};
+
+/** The module an import names, with the package's aliases followed: `@utils/misc` is the module key of the file. */
+const aliasedTarget = (root, target) => {
+  if (target.startsWith('/') || /^[A-Za-z]:\//.test(target)) return target;
+  for (const { pattern, target: aliased } of pathAliases(root)) {
+    const prefix = pattern.endsWith('/*') ? pattern.slice(0, -1) : undefined;
+    if (prefix ? target.startsWith(prefix) : target === pattern)
+      return moduleKey(prefix ? aliased.replace('*', target.slice(prefix.length)) : aliased);
+  }
+  return target;
+};
+
+/** For each module of a package and name it exports, the files of the package that import that name from it. */
+const importerIndexes = new Map();
+const importerIndex = (root) => {
+  if (!importerIndexes.has(root)) {
+    const importers = new Map();
+    for (const file of packageFiles(root))
+      for (const { from, name } of Object.values(factsOfFile(file).importedNames ?? {})) {
+        if (!from) continue;
+        const key = `${aliasedTarget(root, from)}\0${name}`;
+        if (!importers.has(key)) importers.set(key, new Set());
+        importers.get(key).add(file);
+      }
+    importerIndexes.set(root, importers);
+  }
+  return importerIndexes.get(root);
+};
+
+/** How many files must import a function from its module before its name counts as taken. */
+const sharedImporters = 3;
+
+/**
+ * The exported functions of the package's other files that have the name of the given function, that at least
+ * `sharedImporters` other files import from their module, and that the file could import itself, the most imported
+ * first. A name shared where the file may not import it, such as by scripts when the file is product code, is no reason
+ * to rename a function.
+ */
+export const sharedNamesakes = (file, fn) => {
+  const root = packageRootOf(file);
+  const importers = importerIndex(root);
+  return (packageIndex(root).get(fn.name) ?? [])
+    .filter((other) => other !== file)
+    .flatMap((other) =>
+      factsOfFile(other, undefined, fn.name)
+        .functions.filter((candidate) => candidate.name === fn.name && candidate.exported)
+        .map((candidate) => ({
+          ...candidate,
+          file: other,
+          importers: new Set(
+            (candidate.exportedAs ?? [candidate.name]).flatMap((name) =>
+              [...(importers.get(`${moduleKey(other)}\0${name}`) ?? [])].filter(
+                (importer) => importer !== other && importer !== file
+              )
+            )
+          ).size
+        }))
+    )
+    .filter((candidate) => candidate.importers >= sharedImporters && !obstacleTo(file, candidate))
+    .toSorted((a, b) => b.importers - a.importers || display(a.file).localeCompare(display(b.file)));
+};
+
 export const noReimplementedHelperRule = {
   meta: {
     type: 'problem',
-    docs: { description: 'Disallow a top-level function that repeats one the package or its dependencies have.' },
+    docs: {
+      description:
+        'Disallow a top-level function that repeats one the package or its dependencies have, or takes the name of one its package shares.'
+    },
     messages: {
-      copy: '{{name}} repeats {{name}} in {{original}}:{{line}}. {{advice}}'
+      copy: '{{name}} repeats {{name}} in {{original}}:{{line}}. {{advice}}',
+      takenName:
+        '{{name}} has the name of {{name}} in {{original}}:{{line}}, which {{importers}} other files import. ' +
+        'If this one does the same job, import that one instead; if not, give this one another name.'
     },
     schema: []
   },
@@ -1126,6 +1388,23 @@ export const noReimplementedHelperRule = {
     // Code that is not a file on disk, such as a script block of an .astro page, is nothing another file imports.
     if (!isCheckedFile(file) || !existsSync(file)) return {};
     const root = packageRootOf(file);
+    const reportTakenName = (fn) => {
+      const [namesake] = sharedNamesakes(file, fn);
+      if (!namesake) return;
+      context.report({
+        loc: {
+          start: context.sourceCode.getLocFromIndex(fn.start),
+          end: context.sourceCode.getLocFromIndex(fn.end)
+        },
+        messageId: 'takenName',
+        data: {
+          name: fn.name,
+          original: display(namesake.file),
+          line: namesake.line,
+          importers: namesake.importers
+        }
+      });
+    };
     return {
       Program() {
         const text = context.sourceCode.text;
@@ -1143,7 +1422,10 @@ export const noReimplementedHelperRule = {
         );
         for (const fn of functions) {
           const originals = findOriginals(file, fn);
-          if (!originals.length) continue;
+          if (!originals.length) {
+            if (!fn.exported) reportTakenName(fn);
+            continue;
+          }
           const original = preferred(file, originals);
           context.report({
             loc: {
