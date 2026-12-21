@@ -131,7 +131,8 @@ export const withEnvFileLock = async <T>(envFilePath: string, write: () => Promi
       }
       if (Date.now() > deadline) {
         throw new Error(
-          `Another dev session has been writing ${envFilePath} for ${ENV_FILE_LOCK_WAIT_MS / 1000} s. If none runs, delete ${lockPath}.`
+          `Another dev session has been writing ${envFilePath} for ${ENV_FILE_LOCK_WAIT_MS / 1000} s. If none runs, delete ${lockPath}.`,
+          { cause: error }
         );
       }
       await delay(50);

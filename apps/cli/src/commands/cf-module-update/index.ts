@@ -13,7 +13,7 @@ export const commandCfModuleUpdate = async () => {
   await loadUserCredentials();
 
   const initSpinner = tuiManager.createSpinner({ text: 'Initializing CloudFormation registry' });
-  await Promise.all([cloudformationRegistryManager.init()]);
+  await cloudformationRegistryManager.init();
   initSpinner.success({ text: 'CloudFormation registry initialized' });
 
   const loadSpinner = tuiManager.createSpinner({

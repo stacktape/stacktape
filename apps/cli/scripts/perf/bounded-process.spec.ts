@@ -209,7 +209,7 @@ await runBoundedProcess({ cmd: ['sh', '-c', 'echo $$ > ${pidFile}; echo before-k
     const existing = join(root, 'existing.stdout');
     await writeFile(existing, 'earlier');
     const marker = join(root, 'should-not-exist');
-    expect(
+    await expect(
       runBoundedProcess({
         cmd: ['touch', marker],
         cwd: '/',

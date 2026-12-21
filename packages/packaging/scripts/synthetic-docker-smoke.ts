@@ -351,7 +351,7 @@ const buildMessage = (value: string) => [{ name: 'BUILD_MESSAGE', value }];
 
 /** Whether BuildKit reused the step Railpack named `stepName` (`#12 uv pip install ...` followed by `#12 CACHED`). */
 const stepWasCached = (output: PackagingOutput, stepName: string) => {
-  const dockerOutput = String(output.details?.dockerOutput ?? '');
+  const dockerOutput = output.details?.dockerOutput ?? '';
   const lines = dockerOutput.split('\n');
   const id = lines.find((line) => line.endsWith(` ${stepName}`) && /^#\d+ /.test(line))?.split(' ')[0];
   return id !== undefined && lines.includes(`${id} CACHED`);

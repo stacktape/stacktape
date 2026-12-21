@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { requirePresent } from '../_utils/require-present';
 import { CLOUD_MAP_DRAIN_CONTAINER_NAME, needsCloudMapDrain } from './cloud-map-drain';
 import type {
@@ -694,7 +695,7 @@ export const getTaskDefinitionTemplateOverrideFns = ({
           // (disabled logging) have nothing to substitute
           requirePresent(
             (containerDef.LogConfiguration as LogConfiguration).Options,
-            `log configuration options of container ${containerDef.Name}`
+            `log configuration options of container ${valueText(containerDef.Name)}`
           )['awslogs-group'] = awsResourceNames.containerLogGroup({
             stackName: calculatedStackOverviewManager.context.stackName,
             stpResourceName: resource.name,

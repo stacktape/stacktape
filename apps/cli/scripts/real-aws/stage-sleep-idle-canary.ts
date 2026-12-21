@@ -1107,7 +1107,7 @@ const runReviewScenario = async ({
         (error: unknown) => error as CliFailure
       );
       assert(failure, 'The deploy of irq was not refused.');
-      const message = String(failure.result?.message ?? failure);
+      const message = typeof failure.result?.message === 'string' ? failure.result.message : String(failure);
       const hints = Array.isArray(failure.result?.data?.hints) ? (failure.result.data.hints as string[]) : [];
       assert(
         message.includes('`jobs`') && message.includes('120 seconds'),
@@ -1144,8 +1144,10 @@ const runReviewScenario = async ({
       const { result, deployed } = await deploy('ir', 'r1');
       ir = deployed;
       // The deploy says once that the database keeps running. Backticks may be styled; the words are what count.
-      const said = result.records.some(({ message }) =>
-        /keeps \W*db\W* \(used by \W*orders\W*\) running while the stage sleeps/.test(String(message ?? ''))
+      const said = result.records.some(
+        ({ message }) =>
+          typeof message === 'string' &&
+          /keeps \W*db\W* \(used by \W*orders\W*\) running while the stage sleeps/.test(message)
       );
       assert(said, 'The deploy did not say that the database keeps running.');
       const targets = ir.settings.targets.map(({ kind, resourceName }) => `${kind}:${resourceName}`).sort();

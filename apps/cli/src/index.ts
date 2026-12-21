@@ -124,7 +124,7 @@ const commandUi: Record<StacktapeCommand, CommandUi> = {
   'spend:undo': { ui: 'none' }
 };
 
-export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unknown) => {
+export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error) => {
   // Spawned by a coding agent as its MCP server, not invoked by a person. Triggered by environment
   // rather than by a subcommand so it needs no entry in the command registry and cannot be reached
   // by anyone reading `--help`; it speaks MCP on stdout and would be meaningless to a human.

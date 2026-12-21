@@ -42,7 +42,10 @@ const main = async () => {
     input = getCliInput();
   } catch (error) {
     endReadArguments();
-    return runCommand({ commands: [], args: getBootstrapOptions(process.argv.slice(2)) }, error);
+    return runCommand(
+      { commands: [], args: getBootstrapOptions(process.argv.slice(2)) },
+      error instanceof Error ? error : new Error(String(error))
+    );
   }
   const { commands, options, additionalArgs, warnings } = input;
   endReadArguments();

@@ -1176,7 +1176,7 @@ export const commandDev = async () => {
     status: 'started',
     message: 'Loading the dev stack and its metadata from AWS'
   });
-  const metadataState: { loaded: boolean; error?: unknown } = { loaded: false };
+  const metadataState: { loaded: boolean; error?: Error } = { loaded: false };
   const metadata = initializeStackServicesForDevPhase2(stackContext).then(
     () => {
       metadataState.loaded = true;
@@ -1187,8 +1187,8 @@ export const commandDev = async () => {
         message: 'Loaded the dev stack and its metadata from AWS'
       });
     },
-    (error) => {
-      metadataState.error = error;
+    (error: unknown) => {
+      metadataState.error = error instanceof Error ? error : new Error(String(error));
       throw error;
     }
   );
@@ -1740,7 +1740,9 @@ export const commandDev = async () => {
     for (const line of cleanupLines) {
       try {
         process.stdout.write(`${line}\n`);
-      } catch {}
+      } catch {
+        // stdout is gone, so the cleanup progress cannot be shown.
+      }
     }
 
     setSpinnerAgentMode(false);

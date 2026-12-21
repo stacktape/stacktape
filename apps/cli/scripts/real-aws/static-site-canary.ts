@@ -63,6 +63,7 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 /** A Lambda@Edge function, created in us-east-1 by a custom resource and not by CloudFormation itself. */
 export type EdgeFunction = { functionName: string; roleName: string; logGroupName: string };
@@ -396,8 +397,8 @@ export const runStaticSiteCanary = async ({ cleanupOnly = false }: { cleanupOnly
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let pendingEdgeFunctions: string[] = [];
 
   try {
@@ -473,7 +474,7 @@ export const runStaticSiteCanary = async ({ cleanupOnly = false }: { cleanupOnly
       `The first request after the redeploy returned ${String(firstAfterUpdate.value)}, not the new content.`
     );
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
@@ -487,7 +488,7 @@ export const runStaticSiteCanary = async ({ cleanupOnly = false }: { cleanupOnly
           };
         }
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

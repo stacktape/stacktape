@@ -57,7 +57,7 @@ const zonesOf = (template: CloudFormationTemplate, subnets: string[]) =>
             .Properties.AvailabilityZone['Fn::Select'][0]
       )
     )
-  ].sort();
+  ].sort((left, right) => left - right);
 type Statement = { Effect: string; Action: string | string[]; Resource: unknown };
 const statements = (template: CloudFormationTemplate, role: string): Statement[] => {
   const resource = template.Resources[role] as {

@@ -14,14 +14,16 @@ export function remarkCodeToComponent() {
   return (tree: AstNode) => {
     visit(tree, 'code', (node: AstNode, index: number | undefined, parent: AstParent | undefined) => {
       if (!parent || typeof index !== 'number') return;
+      const code = typeof node.value === 'string' ? node.value : '';
+      const meta = typeof node.meta === 'string' ? node.meta : '';
 
       const codeBase64: AstNode = {
         type: 'mdxJsxAttribute',
         name: 'codeBase64',
-        value: Buffer.from(String(node.value ?? ''), 'utf-8').toString('base64')
+        value: Buffer.from(code, 'utf-8').toString('base64')
       };
       if (node.lang === 'terminal') {
-        const title = String(node.meta ?? '').match(/(?:^|\s)title="([^"]+)"/)?.[1];
+        const title = meta.match(/(?:^|\s)title="([^"]+)"/)?.[1];
         const attributes = title
           ? [codeBase64, { type: 'mdxJsxAttribute', name: 'title', value: title }]
           : [codeBase64];
@@ -30,8 +32,8 @@ export function remarkCodeToComponent() {
       }
 
       const attributes: AstNode[] = [{ type: 'mdxJsxAttribute', name: 'lang', value: node.lang || 'text' }, codeBase64];
-      if (node.meta) {
-        const example = String(node.meta).match(/(?:^|\s)configExample=["']?(\w+)/)?.[1];
+      if (meta) {
+        const example = meta.match(/(?:^|\s)configExample=["']?(\w+)/)?.[1];
         if (example) attributes.push({ type: 'mdxJsxAttribute', name: 'configExample', value: example });
       }
 

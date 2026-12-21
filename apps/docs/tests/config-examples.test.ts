@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInThisContext } from 'node:vm';
 import test from 'node:test';
 import * as authoring from '@stacktape/config-authoring';
 import { createProcessor } from '@mdx-js/mdx';
@@ -42,7 +43,7 @@ const examples: Example[] = contentFiles()
       const tabs = attribute('tabs')?.value;
       if (!tabs || typeof tabs !== 'object') return;
       // The tabs are literals in our own pages.
-      for (const tab of new Function(`return ${tabs.value}`)() as { code: string; lang: string }[]) {
+      for (const tab of runInThisContext(`(${tabs.value})`) as { code: string; lang: string }[]) {
         found.push({
           page,
           line,

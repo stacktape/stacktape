@@ -152,7 +152,8 @@ export const queryDevBoxRelay = async <T>({
         await pingRelay(relay);
         break;
       } catch (error) {
-        if (Date.now() > deadline) throw new Error(`the dev box relay did not answer: ${(error as Error).message}`);
+        if (Date.now() > deadline)
+          throw new Error(`the dev box relay did not answer: ${(error as Error).message}`, { cause: error });
         await delay(1000);
       }
     }
@@ -344,7 +345,8 @@ export class DevBoxConnection {
           if (version >= minimumVersion) return version;
           throw new Error(`it still runs version ${version}`);
         } catch (error) {
-          if (Date.now() > deadline) throw new Error(`The dev box relay did not answer: ${(error as Error).message}`);
+          if (Date.now() > deadline)
+            throw new Error(`The dev box relay did not answer: ${(error as Error).message}`, { cause: error });
           await Promise.race([delay(pollMs), ended]);
         }
       }
@@ -361,7 +363,9 @@ export class DevBoxConnection {
         await ping(DEV_BOX_RELAY_VERSION);
       } catch (error) {
         this.#relayUpdateError = (error as Error).message;
-        throw new Error(`Updating the dev box relay from version ${version} failed: ${this.#relayUpdateError}`);
+        throw new Error(`Updating the dev box relay from version ${version} failed: ${this.#relayUpdateError}`, {
+          cause: error
+        });
       }
       this.#relayUpdateError = undefined;
       this.#setStatus({ phase: 'ready', relay });

@@ -9,10 +9,16 @@ import { COST_SCAN_OPERATIONS as SCAN_READS } from '@stacktape/cost/stage-reads'
  */
 export const COST_SCAN_OPERATIONS: Readonly<Record<string, readonly string[]>> = Object.values(SCAN_READS).reduce<
   Record<string, string[]>
->((byClient, { client, command }) => ({ ...byClient, [client]: [...(byClient[client] ?? []), command] }), {
-  STSClient: ['GetCallerIdentity'],
-  RDSClient: ['DescribeDBProxies', 'DescribeDBProxyTargets']
-});
+>(
+  (byClient, { client, command }) => {
+    (byClient[client] ??= []).push(command);
+    return byClient;
+  },
+  {
+    STSClient: ['GetCallerIdentity'],
+    RDSClient: ['DescribeDBProxies', 'DescribeDBProxyTargets']
+  }
+);
 
 /**
  * Refuses every AWS operation outside `COST_SCAN_OPERATIONS`, whatever code path sends it through the client.

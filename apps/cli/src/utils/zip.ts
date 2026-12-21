@@ -69,17 +69,17 @@ const writeArchiveStream = ({
   new Promise<void>((resolve, reject) => {
     // `wx`: the temporary name is unique to this call, so an existing file would mean something else owns it.
     const output = createWriteStream(outputPath, { flags: 'wx' });
-    let failure: { error: unknown } | undefined;
+    let failure: { error: Error } | undefined;
     let written = 0;
-    let waiting: { count: number; resolve: () => void; reject: (error: unknown) => void } | undefined;
+    let waiting: { count: number; resolve: () => void; reject: (error: Error) => void } | undefined;
     let adding = true;
     const fail = (error: unknown) => {
       if (failure) return;
-      failure = { error };
+      failure = { error: error instanceof Error ? error : new Error(String(error)) };
       archive.abort();
       output.destroy();
-      waiting?.reject(error);
-      if (!adding) reject(error);
+      waiting?.reject(failure.error);
+      if (!adding) reject(failure.error);
     };
     const throwIfFailed = () => {
       if (failure) throw failure.error;

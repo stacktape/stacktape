@@ -53,6 +53,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { readStackLockHolder } from '../code-swap/stack-lock-state';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 const PREFIX = 'STP_AWS_RELEASE_CANARY_';
@@ -1560,8 +1561,8 @@ export const runReleaseCommandCanary = async ({ cleanupOnly = false }: { cleanup
   };
   await writeState(options, state);
 
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   try {
     const results = await Promise.allSettled(
       stacks.map((stackState) => {
@@ -1576,13 +1577,13 @@ export const runReleaseCommandCanary = async ({ cleanupOnly = false }: { cleanup
     const failures = results.filter((result) => result.status === 'rejected') as PromiseRejectedResult[];
     if (failures.length) throw new Error(failures.map(({ reason }) => String(reason)).join('\n\n'));
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     try {
       await cleanupAll(clients, options, state);
       report.cleanup = 'verified';
     } catch (error) {
-      cleanupError = error;
+      cleanupError = asError(error);
     }
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

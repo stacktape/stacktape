@@ -10,7 +10,7 @@ export const getCloudformationChildResources = <T extends StackInfoMapResource |
 }): T['cloudformationChildResources'] =>
   resource?._nestedResources
     ? Object.values(resource._nestedResources).reduce(
-        (res, nr) => ({ ...res, ...getCloudformationChildResources({ resource: nr }) }),
+        (res, nr) => Object.assign(res, getCloudformationChildResources({ resource: nr })),
         { ...(resource?.cloudformationChildResources || {}) }
       )
     : { ...(resource?.cloudformationChildResources || {}) };

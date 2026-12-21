@@ -704,7 +704,7 @@ const MUTATIONS: Mutation[] = [
   {
     name: 'array-as-object',
     applies: ({ value }) => Array.isArray(value) && value.length > 0,
-    change: (value) => ({ ...(value as unknown[]) })
+    change: (value) => Object.assign({}, value)
   },
   {
     name: 'directive',

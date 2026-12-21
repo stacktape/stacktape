@@ -56,7 +56,7 @@ export const generateStarterProject = async ({
     }
     return { ...metadata, projectDistPath: join(outputDirPath, starterProjectId) };
   } catch (err) {
-    throw new Error(`Failed to prepare starter project ${starterProjectId}. Error:\n${err}`);
+    throw new Error(`Failed to prepare starter project ${starterProjectId}. Error:\n${err}`, { cause: err });
   }
 };
 

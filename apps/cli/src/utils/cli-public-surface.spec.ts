@@ -55,7 +55,7 @@ describe('public CLI compatibility table', () => {
         ...new Set([
           arg,
           publicFlag(arg),
-          ...(aliases ? (Array.isArray(aliases) ? aliases : [aliases]) : []),
+          ...(aliases ? [aliases].flat() : []),
           ...(shortFlags[arg] ? [shortFlags[arg]] : [])
         ])
       ];

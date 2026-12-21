@@ -525,7 +525,9 @@ export class StreamPresenter {
   private writeRaw(value: string) {
     try {
       process.stdout.write(value);
-    } catch {}
+    } catch {
+      // stdout is gone; there is nowhere to write.
+    }
   }
 
   private onInput = (chunk: Buffer | Uint8Array | string) => {
@@ -563,7 +565,9 @@ export class StreamPresenter {
         isPaused: process.stdin.isPaused(),
         dataListeners: process.stdin.listenerCount('data')
       });
-    } catch {}
+    } catch {
+      // The debug log is optional; reading stdin's state must not affect the command.
+    }
   }
 
   private detachInput(release: boolean) {
@@ -576,7 +580,9 @@ export class StreamPresenter {
         process.stdin.pause();
         process.stdin.unref();
       }
-    } catch {}
+    } catch {
+      // stdin may already be closed; restoring it is best effort.
+    }
     this.inputAttached = false;
     tuiDebug('STREAM', 'input detached', { release });
   }

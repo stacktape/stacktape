@@ -46,9 +46,9 @@ export const getScriptEnv = ({
     // fail instead of waiting for this command forever (see `STACK_LOCK_HOLDERS_ENV`).
     ...(process.env.STP_STACK_LOCK_HOLDERS && { STP_STACK_LOCK_HOLDERS: process.env.STP_STACK_LOCK_HOLDERS }),
     ...(errorData && { STP_ERROR: JSON.stringify(errorData) }),
-    ...[...userDefinedEnv, ...connectToEnv, ...assumedRoleAWSEnvVars].reduce((curr, next) => {
-      return { ...curr, [next.name]: next.value };
-    }, {})
+    ...Object.fromEntries(
+      [...userDefinedEnv, ...connectToEnv, ...assumedRoleAWSEnvVars].map((variable) => [variable.name, variable.value])
+    )
   };
 
   // remove all env variables with non-standardized name

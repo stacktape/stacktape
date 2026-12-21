@@ -304,6 +304,9 @@ const applyEvent = (step: RunStep, event: DurableHistoryEvent, at: string | unde
       step.endedAt = at;
       break;
     }
+    case undefined:
+      // An event without a type changes nothing.
+      break;
   }
 };
 

@@ -132,7 +132,7 @@ export class GlobalStateManager {
   localCredentialsProvider?: AwsCredentialsProvider;
   /** The connected account that `--profile`, `AWS_PROFILE` or environment keys point to, when no `--awsAccount` is given. */
   awsAccountFromLocalCredentials?: { name: string; selectedBy: string };
-  #localAwsAccount?: Promise<{ account?: LocalAwsAccount; error?: unknown }>;
+  #localAwsAccount?: Promise<{ account?: LocalAwsAccount; error?: Error }>;
   #localAwsAccountSelection?: Promise<void>;
   projects: GlobalStateProject[];
   permissions: string[] = [];
@@ -602,7 +602,7 @@ export class GlobalStateManager {
       }
     }).then(
       (account) => ({ account }),
-      (error) => ({ error })
+      (error: unknown) => ({ error: error instanceof Error ? error : new Error(String(error)) })
     );
   };
 

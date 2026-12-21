@@ -79,7 +79,9 @@ export class PromptManager {
         if (process.stdin.isTTY && process.stdin.isRaw) process.stdin.setRawMode(false);
         process.stdin.pause();
         process.stdin.unref();
-      } catch {}
+      } catch {
+        // stdin may already be closed; restoring it is best effort.
+      }
     }
   }
 

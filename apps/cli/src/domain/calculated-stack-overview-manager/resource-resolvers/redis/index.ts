@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
 
 import { defaultLogRetentionDays } from '@config';
@@ -115,7 +116,7 @@ const resolveNodeBasedRedis = ({
   ) {
     throw new ExpectedError(
       'CONFIG_VALIDATION',
-      `Error in ${resource.type} "${resource.name}": Cluster with this name already exists with sharding ${existingRedisClusterSharding}. Cluster sharding can be enabled/disabled only during initial creation.`,
+      `Error in ${resource.type} "${resource.name}": Cluster with this name already exists with sharding ${valueText(existingRedisClusterSharding)}. Cluster sharding can be enabled/disabled only during initial creation.`,
       'To enable or disable sharding, delete the cluster and recreate it.'
     );
   }

@@ -18,6 +18,7 @@ import {
 } from '../../../spendStop/levers';
 import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import type { PausedCheckContext, StageCheck, StageCheckContext } from '../../types';
+import { slackChannelLabel } from '../../../stage-runtime/stage-settings';
 import {
   BASELINE_DAYS,
   BASELINE_MAX_AGE_MINUTES,
@@ -471,7 +472,7 @@ export const buildSpendAlertReport = ({
       channel.type === 'console-channel'
         ? { name: channel.properties.channelName, type: 'console-channel' as const, properties: {} }
         : {
-            name: `#${String(channel.properties.channel ?? '').replace(/^#/u, '')}`,
+            name: slackChannelLabel(channel.properties),
             type: 'slack_app' as const,
             properties: channel.properties
           }

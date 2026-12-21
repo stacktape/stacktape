@@ -87,7 +87,7 @@ test('the process tree follows parents from the root and ignores everything else
     [13, 1],
     [14, 13]
   ]);
-  expect([...tree].sort()).toEqual([10, 11, 12]);
+  expect([...tree].sort((left, right) => left - right)).toEqual([10, 11, 12]);
 });
 
 test('Windows, macOS and Linux listener tables name addresses the same way', () => {
@@ -100,7 +100,7 @@ test('Windows, macOS and Linux listener tables name addresses the same way', () 
     { address: '::', pid: 24176 },
     { address: '127.0.0.1', pid: 16004 }
   ]);
-  expect([...windows.ownPids].sort()).toEqual([24176, 3188]);
+  expect([...windows.ownPids].sort((left, right) => left - right)).toEqual([3188, 24176]);
 
   expect(
     parseLsofListeners(

@@ -28,13 +28,13 @@ export const commandDeploymentScriptRun = async () => {
   await assertStageAwakeFor({ needs: deploymentScript.connectTo ?? [] });
   const { lambdaArn } = await buildAndUpdateFunctionCode(deploymentScript._nestedResources.scriptFunction.name);
 
-  const [scriptParametersResolvedLocally] = await Promise.all([
-    configManager.resolveDirectives<NonNullable<StpDeploymentScript['parameters']>>({
-      itemToResolve: deploymentScript.parameters || {},
-      resolveRuntime: true,
-      useLocalResolve: true
-    })
-  ]);
+  const scriptParametersResolvedLocally = await configManager.resolveDirectives<
+    NonNullable<StpDeploymentScript['parameters']>
+  >({
+    itemToResolve: deploymentScript.parameters || {},
+    resolveRuntime: true,
+    useLocalResolve: true
+  });
 
   const runDeploymentScriptActivity = operationProgress.start({
     kind: 'RUN_DEPLOYMENT_SCRIPT',

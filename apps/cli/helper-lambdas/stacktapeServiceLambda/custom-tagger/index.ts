@@ -1,4 +1,5 @@
 import type { CustomTaggingScheduledRuleInput } from '@domain-services/config-manager/resolved-types/resources';
+import type { Resolved } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type { NetworkInterface } from '@aws-sdk/client-ec2';
 import { CreateTagsCommand, DescribeNetworkInterfacesCommand, EC2Client } from '@aws-sdk/client-ec2';
 import { ChangeTagsForResourceCommand, Route53Client } from '@aws-sdk/client-route-53';
@@ -11,14 +12,15 @@ const route53Client = new Route53Client({});
 const serviceDiscoveryClient = new ServiceDiscoveryClient({});
 const ec2Client = new EC2Client({});
 
+// The rule's input is the template's, with each intrinsic function resolved by CloudFormation.
 export default async ({
   tagHostedZoneAttributedToCloudMapNamespace,
   tagNetworkInterfaceWithSecurityGroup
-}: CustomTaggingScheduledRuleInput) => {
+}: Resolved<CustomTaggingScheduledRuleInput>) => {
   const settledServiceDiscoveryTaggingPromises = await Promise.allSettled(
     tagHostedZoneAttributedToCloudMapNamespace.map(
       async ({ attributionCfResourceLogicalName, namespaceId, extraTags }) => {
-        const { Namespace } = await serviceDiscoveryClient.send(new GetNamespaceCommand({ Id: namespaceId as string }));
+        const { Namespace } = await serviceDiscoveryClient.send(new GetNamespaceCommand({ Id: namespaceId }));
         return route53Client.send(
           new ChangeTagsForResourceCommand({
             ResourceId: requireValue(
@@ -54,7 +56,7 @@ export default async ({
           const { NetworkInterfaces, NextToken } = await ec2Client.send(
             new DescribeNetworkInterfacesCommand({
               NextToken: nextToken,
-              Filters: [{ Name: 'group-id', Values: [securityGroupId as string] }]
+              Filters: [{ Name: 'group-id', Values: [securityGroupId] }]
             })
           );
           nextToken = NextToken;

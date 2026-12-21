@@ -16,7 +16,7 @@ import type { AstNode, JsxElementNode, MdxVFile } from './ast';
  */
 export function remarkFixJsxTemplateIndent() {
   return (tree: AstNode, file: MdxVFile) => {
-    const source = String(file?.value ?? '');
+    const source = typeof file?.value === 'string' ? file.value : '';
     if (!source) return;
 
     const restore = (node: unknown) => {

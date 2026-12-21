@@ -53,6 +53,7 @@ import { createConnection, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import stripAnsi from 'strip-ansi';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 type ScenarioName =
@@ -692,7 +693,7 @@ const firstRunAgent = async (context: ScenarioContext) => {
   await check('first `dev --agent` deploys the dev stack and reports ready', () => {
     assert(
       run.ready,
-      `dev --agent failed (${run.exitCode}): ${String(run.result?.message ?? run.output.slice(-3000))}`
+      `dev --agent failed (${run.exitCode}): ${typeof run.result?.message === 'string' ? run.result.message : run.output.slice(-3000)}`
     );
     assert(stack?.StackStatus?.endsWith('_COMPLETE'), `The dev stack is ${stack?.StackStatus ?? 'missing'}.`);
   });
@@ -893,7 +894,7 @@ const occupiedPortsSigterm = async (context: ScenarioContext) => {
     await check('`dev --agent` starts while the default ports are taken', () => {
       assert(
         run.ready,
-        `dev --agent failed (${run.exitCode}): ${String(run.result?.message ?? run.output.slice(-3000))}`
+        `dev --agent failed (${run.exitCode}): ${typeof run.result?.message === 'string' ? run.result.message : run.output.slice(-3000)}`
       );
     });
     if (!run.ready) return;
@@ -1031,7 +1032,9 @@ const cleanupLocal = async (options: Options, state: State) => {
   for (const pid of (await findOwnedProcesses(state)).keys()) {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
   for (const { name } of findOwnedContainers(options, state)) docker(['rm', '-f', name]);
   const remaining = findOwnedContainers(options, state);
@@ -1156,8 +1159,8 @@ export const runDevModeCanary = async ({ cleanupOnly = false }: { cleanupOnly?: 
     startedAt: new Date().toISOString(),
     checks
   };
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let deployAttempted = false;
   const signalHandler = () => {
     for (const child of startedProcesses) child.kill('SIGKILL');
@@ -1244,13 +1247,13 @@ export const runDevModeCanary = async ({ cleanupOnly = false }: { cleanupOnly?: 
     const failed = checks.filter(({ ok }) => !ok);
     if (failed.length) bodyError = new Error(`${failed.length} dev-mode check(s) failed.`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options) };
       }
     }

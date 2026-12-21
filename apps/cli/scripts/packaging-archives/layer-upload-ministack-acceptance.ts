@@ -76,7 +76,7 @@ const main = async () => {
     cleanup: 'pending'
   };
   const scenarios = report.scenarios as Array<Record<string, unknown>>;
-  let failure: unknown;
+  let failure: Error | undefined;
   let ministack: MiniStack | undefined;
   let releaseSignals = () => {};
   try {
@@ -471,7 +471,7 @@ const main = async () => {
       client.destroy();
     }
   } catch (error) {
-    failure = error;
+    failure = error instanceof Error ? error : new Error(String(error));
     report.failure = error instanceof Error ? (error.stack ?? error.message) : String(error);
   } finally {
     releaseSignals();

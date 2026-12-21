@@ -64,6 +64,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -557,8 +558,8 @@ const main = async () => {
     if (options.reportFile) await writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`);
   };
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let probe: ReturnType<typeof startProbe> | undefined;
   const onSignal = (signal: NodeJS.Signals) => {
     run.cancelled = true;
@@ -730,7 +731,7 @@ const main = async () => {
     report.probe = probe.windows;
     await writeReport();
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     await probe?.stop();
     if (probe) report.probe = probe.windows;
@@ -738,7 +739,7 @@ const main = async () => {
       try {
         report.cleanup = await cleanup(clients, options, stackName, home);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     await rm(home, { recursive: true, force: true });

@@ -90,6 +90,7 @@ import {
   resolveCanaryOptions,
   sleep
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 /** `--websockets` runs the journey of public URLs with WebSockets, in a dev network of its own. */
 const WEBSOCKETS = process.argv.includes('--websockets');
@@ -256,7 +257,9 @@ const runCli = async (options: CanaryOptions, state: State, args: string[], extr
           try {
             const value: unknown = JSON.parse(line);
             if (isRecord(value)) records.push({ ...value, receivedAt: Date.now() } as CliRecord);
-          } catch {}
+          } catch {
+            // Not JSON: not a CLI record.
+          }
         }
         newline = buffer.indexOf('\n');
       }
@@ -433,7 +436,7 @@ const callThroughLambda = async (clients: Clients, state: State, expectedStatus:
       }
       last = `${response.status} ${text.slice(0, 300)}`;
     } catch (error) {
-      last = `${String(error)} ${String((error as { cause?: unknown }).cause ?? '')}`;
+      last = `${String(error)} ${error instanceof Error && error.cause instanceof Error ? String(error.cause) : ''}`;
     }
     await sleep(2_000);
   }
@@ -773,7 +776,7 @@ const exerciseWebSocket = (url: string) =>
           });
           socket.close(4001, 'bye');
         } catch (error) {
-          reject(error);
+          reject(asError(error));
         }
       });
     }
@@ -1350,8 +1353,8 @@ export const runDevPublicCanary = async ({ cleanupOnly = false }: { cleanupOnly?
     startedAt: new Date().toISOString(),
     steps
   };
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let created = false;
   const signalHandler = () => {
     for (const child of activeChildren) child.kill('SIGKILL');
@@ -1404,13 +1407,13 @@ export const runDevPublicCanary = async ({ cleanupOnly = false }: { cleanupOnly?
     await writeFile(configPath, config.replace(/value: local$/m, `value: ${options.owner}`));
     await (WEBSOCKETS ? runWebSocketJourney : runJourney)({ options, clients, state, steps });
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && created) {
       try {
         report.cleanup = await cleanup(clients, options);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

@@ -550,7 +550,7 @@ describe('a stage check tick', () => {
       run: ({ signal, deadline }) => {
         budgets.push(deadline - clock);
         return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason));
+          signal.addEventListener('abort', () => reject(new Error('The check stopped when its time was up.')));
           // The whole tick's time passes while this check waits.
           clock += TICK_TIME_MS;
           signal.dispatchEvent(new Event('abort'));
@@ -604,7 +604,7 @@ describe('a stage check tick', () => {
               startRun({ runId: 'late-run', action: 'touch' }),
               updateState(() => ({ phase: 'late' }))
             ]);
-            reject(signal.reason);
+            reject(new Error('The check stopped when its time was up.'));
           });
           Object.defineProperty(signal, 'aborted', { value: true });
           signal.dispatchEvent(new Event('abort'));

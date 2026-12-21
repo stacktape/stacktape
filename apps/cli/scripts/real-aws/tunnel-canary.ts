@@ -190,10 +190,14 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
           if (record.type === 'log' && record.message?.startsWith('{')) {
             try {
               event = JSON.parse(record.message);
-            } catch {}
+            } catch {
+              // A log message that is not JSON is kept without an event.
+            }
           }
           records.push({ ...record, receivedAt: Date.now(), ...(event ? { event } : {}) });
-        } catch {}
+        } catch {
+          // Not JSON: kept only in the text.
+        }
         for (const waiter of waiters) waiter();
         newline = buffer.indexOf('\n');
       }

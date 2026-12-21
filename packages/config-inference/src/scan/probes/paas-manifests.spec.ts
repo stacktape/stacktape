@@ -321,10 +321,11 @@ describe('the render.yaml importer', () => {
     });
 
     expect(facts.services).toHaveLength(2);
-    expect(facts.services.map((service) => service.startCommand).toSorted()).toEqual([
-      'celery -A config worker --loglevel=info',
-      'gunicorn config.wsgi:application'
-    ]);
+    expect(
+      facts.services
+        .map((service) => service.startCommand ?? '')
+        .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    ).toEqual(['celery -A config worker --loglevel=info', 'gunicorn config.wsgi:application']);
     expect(facts.services.find((service) => service.exposesHttp)?.environmentVariables).toContainEqual(
       expect.objectContaining({
         name: 'REDIS_URL',
@@ -502,10 +503,11 @@ describe('the fly.toml importer', () => {
     });
 
     expect(facts.services).toHaveLength(2);
-    expect(facts.services.map((service) => service.startCommand).toSorted()).toEqual([
-      'node dist/server.js',
-      'node dist/worker.js'
-    ]);
+    expect(
+      facts.services
+        .map((service) => service.startCommand ?? '')
+        .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    ).toEqual(['node dist/server.js', 'node dist/worker.js']);
     expect(facts.services.filter((service) => service.exposesHttp)).toHaveLength(1);
   });
 });

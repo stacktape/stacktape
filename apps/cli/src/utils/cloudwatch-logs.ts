@@ -482,9 +482,7 @@ export class SsmExecuteScriptCloudwatchLogPrinter {
     });
     if (events.length) {
       this.fetchSince = requireAwsField(events[events.length - 1].timestamp, 'timestamp');
-      const unprocessedEvents = events
-        .filter((e) => !this.handledEvents.has(requireAwsField(e.eventId, 'eventId')))
-        .sort();
+      const unprocessedEvents = events.filter((e) => !this.handledEvents.has(requireAwsField(e.eventId, 'eventId')));
 
       this.#printSsmExecuteScriptLogEvents(unprocessedEvents);
 

@@ -194,7 +194,7 @@ const normalizeCliArgs = (args: Record<string, unknown> = {}): string[] => {
     }
 
     // Inline like array items, so a value that starts with a dash (`--comment` SQL, a `--help` filter) stays a value.
-    cliArgs.push(`${flag}=${typeof value === 'object' ? JSON.stringify(value) : String(value)}`);
+    cliArgs.push(`${flag}=${typeof value === 'string' ? value : JSON.stringify(value)}`);
   }
 
   return cliArgs;

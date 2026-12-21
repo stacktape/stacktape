@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { compileFunction } from 'node:vm';
 import { convertAuthoringConfigToYaml, convertYamlToTypescript } from './converter.js';
 import * as runtime from './index.js';
 import { Bucket, defineConfig } from './index.js';
@@ -11,7 +12,7 @@ const evaluateGeneratedTypescript = (code: string) => {
     .transformSync(code)
     .replace(/import\s*\{([^}]*)\}\s*from\s*["']stacktape["'];?/, 'const {$1} = runtime;')
     .replace('export default', 'return');
-  return new Function('runtime', javascript)(runtime) as ReturnType<typeof defineConfig>;
+  return compileFunction(javascript, ['runtime'])(runtime) as ReturnType<typeof defineConfig>;
 };
 
 describe('configuration conversion', () => {

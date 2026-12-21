@@ -779,7 +779,7 @@ describe('MCP dev session routing', () => {
               projectName: args?.configPath ? 'test-app' : 'production-app',
               stage: String(args?.stage),
               region: args?.configPath ? 'eu-central-1' : 'eu-west-1',
-              ...(args?.configPath ? { configPath: String(args.configPath) } : {})
+              ...(typeof args?.configPath === 'string' ? { configPath: args.configPath } : {})
             }
           });
         }

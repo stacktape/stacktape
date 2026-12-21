@@ -17,7 +17,7 @@ export const websitePublication = (stage) => ({
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
         canonicalUrls
           .filter(Boolean)
-          .toSorted()
+          .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
           .map((url) => `  <url><loc>${url.replaceAll('&', '&amp;')}</loc></url>\n`)
           .join('') +
         '</urlset>\n';

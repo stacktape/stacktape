@@ -28,8 +28,8 @@ beforeAll(() => {
     }
   });
 });
-afterAll(() => {
-  server.stop(true);
+afterAll(async () => {
+  await server.stop(true);
 });
 
 const conn = (limits?: { timeoutMs?: number; maxResponseBytes?: number }) => ({

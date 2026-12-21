@@ -24,9 +24,9 @@ let server: ReturnType<typeof Bun.serve> | undefined;
 let watcher: ChildProcess | undefined;
 let directory: string | undefined;
 
-afterEach(() => {
+afterEach(async () => {
   watcher?.kill('SIGKILL');
-  server?.stop(true);
+  await server?.stop(true);
   if (directory) rmSync(directory, { recursive: true, force: true });
   watcher = server = directory = undefined;
 });
@@ -173,7 +173,7 @@ test('without the parameter it runs the relay installed before, and without one 
     relay: 'installed relay',
     ran: `python ${kept.relayPath} 10.230.1.71`
   });
-  server?.stop(true);
+  await server?.stop(true);
   rmSync(directory!, { recursive: true, force: true });
   const corrupt = await runStarter({ parameter: 'not base64 gzip' });
   expect({

@@ -14,6 +14,7 @@ import {
 } from '@stacktape/config-authoring';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
+import { compareCodeUnits } from '@utils/misc';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -255,7 +256,7 @@ describe('durable workflow alerts', () => {
           .filter(({ MetricStat }) => MetricStat)
           .map(({ MetricStat }) => `${MetricStat!.Metric.Namespace}/${MetricStat!.Metric.MetricName}`)
       )
-      .toSorted();
+      .toSorted((left, right) => compareCodeUnits(left.join(','), right.join(',')));
     expect(watched).toEqual([
       ['AWS/Lambda/DurableExecutionFailed', 'Stacktape/DurableWorkflows/FailedRuns'],
       ['AWS/Lambda/DurableExecutionTimedOut', 'Stacktape/DurableWorkflows/TimedOutRuns']

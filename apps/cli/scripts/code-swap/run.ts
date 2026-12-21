@@ -122,7 +122,9 @@ const samplePublic = async (url: string, start: number): Promise<Poll> => {
     let revision = '';
     try {
       revision = (JSON.parse(raw) as { revision?: string }).revision ?? '';
-    } catch {}
+    } catch {
+      // A body that is not JSON has no revision.
+    }
     return {
       hostMs: performance.now(),
       elapsedMs: performance.now() - start,
@@ -778,7 +780,9 @@ const edit = async (
   let details: unknown;
   try {
     details = JSON.parse(await readFile(run.result, 'utf8'));
-  } catch {}
+  } catch {
+    // A run without a readable result file is saved without details.
+  }
   await save(join(owned.directory, `${label}-polls.json`), polls);
   await save(join(owned.directory, `${label}-business.json`), businessTraffic);
   const result = {

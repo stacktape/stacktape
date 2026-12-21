@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import type {
   StacktapeResourceReferenceableParam,
   StpResourceType
@@ -33,8 +34,8 @@ export const commandParamGet = async () => {
   if (isSensitive && !shouldShowSensitiveValue) {
     tuiManager.warn('This parameter is sensitive. Re-run with --show-secrets to print the value.');
   }
-  tuiManager.printLines([`${tuiManager.makeBold(`${paramValue}`)}`, '']);
-  return `${paramValue}`;
+  tuiManager.printLines([`${tuiManager.makeBold(valueText(paramValue))}`, '']);
+  return valueText(paramValue);
 };
 
 type ReferenceableParamResource = Pick<StackInfoMapResource, 'referencableParams' | 'resourceType'>;

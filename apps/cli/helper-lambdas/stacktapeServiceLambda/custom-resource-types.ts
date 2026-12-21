@@ -20,13 +20,25 @@ import type { WebAppFirewallProps } from '@stacktape/config/web-app-firewall';
  * payload is as optional as it was authored.
  */
 export type ServiceLambdaResolver<T> = (
-  currentProps: NonNullable<T>,
-  previousProps: T | undefined,
+  currentProps: NonNullable<Resolved<T>>,
+  previousProps: Resolved<T> | undefined,
   operationType: 'Create' | 'Update' | 'Delete',
   physicalResourceId?: string,
   lambdaContext?: import('aws-lambda').Context,
   invocation?: ServiceLambdaResolverInvocation
 ) => Promise<ServiceLambdaResolverReturnValue>;
+
+/**
+ * Properties as the resolver receives them. The template states some of them as intrinsic functions (`Ref`,
+ * `Fn::GetAtt`); CloudFormation replaces each with its string value before it invokes the resolver.
+ */
+export type Resolved<T> = T extends Intrinsic
+  ? string
+  : T extends readonly (infer Item)[]
+    ? Resolved<Item>[]
+    : T extends Record<string, unknown>
+      ? { [Key in keyof T]: Resolved<T[Key]> }
+      : T;
 
 /** The request CloudFormation sent and, in a chained invocation, what the previous invocation asked to keep. */
 export type ServiceLambdaResolverInvocation = {
@@ -197,7 +209,13 @@ export type StpServiceCustomResourceSqsQueueProps = { [property: string]: unknow
  * properties plus the generated `Name` and the stack's `Tags`; `EventPattern` is a JSON string, so CloudFormation does
  * not turn its numbers and booleans into strings.
  */
-export type StpServiceCustomResourceEventsRuleProps = { [property: string]: unknown };
+export type StpServiceCustomResourceEventsRuleProps = {
+  EventBusName?: string;
+  ScheduleExpression?: string;
+  State?: import('@aws-sdk/client-eventbridge').RuleState;
+  Description?: string;
+  [property: string]: unknown;
+};
 
 /**
  * An SQS queue policy set by the service Lambda instead of `AWS::SQS::QueuePolicy`, whose CloudFormation handler waits
@@ -229,6 +247,11 @@ export type StpServiceCustomResourceReleaseCommandProps = {
 /** A random secret generated when the resource is created. `purpose` only names it. */
 export type StpServiceCustomResourceGeneratedSecretProps = {
   purpose: string;
+};
+
+/** The properties of a Stacktape service custom resource as its Lambda receives them, with every intrinsic resolved. */
+export type ResolvedServiceCustomResourceProperties = {
+  [Name in keyof StpServiceCustomResourceProperties]?: Resolved<StpServiceCustomResourceProperties[Name]>;
 };
 
 export type StpServiceCustomResourceProperties = {

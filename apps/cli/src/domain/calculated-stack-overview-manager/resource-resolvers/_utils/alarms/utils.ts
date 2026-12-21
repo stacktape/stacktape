@@ -217,7 +217,7 @@ export const getMetricStatDataQuery = ({
   returnData: boolean;
   statFunction: string | undefined;
   index?: number;
-}): MetricDataQuery => {
+}): MetricDataQuery & { Id: string } => {
   return {
     Id: snakeCase(`${metricName}${index !== undefined ? index : ''}`),
     MetricStat: {

@@ -295,8 +295,12 @@ const main = async () => {
       assert.equal(ws.socket.destroyed, false);
       // They stay on the old process until the drain deadline, then close (WebSocket close 1001).
       try {
-        while (!(await sse.reader.read()).done) {}
-      } catch {}
+        while (!(await sse.reader.read()).done) {
+          // Read the stream to its end.
+        }
+      } catch {
+        // The server ending the stream with an error also ends it.
+      }
       await wait(() => ws.socket.destroyed, swapDrainMs + 10000);
       // Monotonic: the deadline runs from the switch, which precedes the observed completion by the short drain.
       const closedAfterCompleteMs = performance.now() - completedAt;
@@ -565,7 +569,9 @@ const main = async () => {
       if (held)
         try {
           await held.reader.cancel();
-        } catch {}
+        } catch {
+          // The stream may already be closed.
+        }
       assert.equal((await readdir('/tmp/stp-code-swap')).length, 0);
       return {
         elapsedMs: elapsed,
@@ -592,7 +598,9 @@ main()
     output();
     try {
       await stop();
-    } catch {}
+    } catch {
+      // The check already failed; a failed stop adds nothing to the report.
+    }
     // A failed check can leave streams, sockets and traffic loops open; exit so the container stops now.
     if (process.env.QUAL_SERVE !== '1') process.exit(1);
   });

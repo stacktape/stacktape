@@ -22,7 +22,7 @@ beforeEach(() => {
   globalThis.fetch = Object.assign(
     async (...[input, init]: Parameters<typeof fetch>) => {
       requests.push({
-        url: String(input),
+        url: input instanceof Request ? input.url : String(input),
         headers: new Headers(init?.headers)
       });
       return trpcResponse(true);

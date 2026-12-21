@@ -80,6 +80,9 @@ const parameterValue = (scope: TemplateScope, name: string): unknown => {
 const isRecord = (value: unknown): value is RecordValue =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+
 /** `${self:custom.jobTimeout}` as the literal the manifest states there; anything with a fallback or another source is not. */
 const serverlessSelfValue = (value: string, scope: TemplateScope): unknown => {
   const path = /^\$\{self:([A-Za-z0-9_.-]+)\}$/.exec(value)?.[1];
@@ -134,8 +137,7 @@ const evaluateCondition = (
   if (operator === 'Fn::Equals') {
     if (operands.length !== 2) return undefined;
     const [left, right] = operands.map((operand) => resolveDeclaredValue(operand, scope));
-    if (left === UNRESOLVED || right === UNRESOLVED || left === ABSENT || right === ABSENT) return undefined;
-    if (typeof left === 'object' || typeof right === 'object') return undefined;
+    if (!isScalar(left) || !isScalar(right)) return undefined;
     return String(left) === String(right);
   }
   const values = operands.map((operand) => evaluateCondition(operand, scope, seen));

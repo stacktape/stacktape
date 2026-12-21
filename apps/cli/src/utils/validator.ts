@@ -11,7 +11,7 @@ import type { StacktapeArgs } from 'src/config/cli/types';
 import type { Script } from '@domain-services/config-manager/resolved-types/resources';
 import type { LoadedAwsCredentials, ValidatedAwsCredentials } from 'src/aws/credentials';
 import { SUPPORTED_AWS_REGIONS, type SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
-import { isAlphanumeric, isSmallAlphanumericDashCase } from '@utils/misc';
+import { isAlphanumeric, isSmallAlphanumericDashCase, valueText } from '@utils/misc';
 import { CliError } from '@utils/errors';
 import { cliCommands, type StacktapeCommand } from '../config/cli/commands';
 import { publicCommandName, publicFlag } from '../config/cli/public-names';
@@ -317,7 +317,7 @@ export const validateStackOutput = (propertyName: string, cfTemplate: CloudForma
     throw new CliError({
       category: 'CONFIG',
       code: 'CONFIG_STACK_OUTPUT_CONFLICT',
-      message: `Stack output \`${propertyName}\` already exists with a different value. Existing value: ${existingValue.Value}; new value: ${value}.`
+      message: `Stack output \`${propertyName}\` already exists with a different value. Existing value: ${valueText(existingValue.Value)}; new value: ${valueText(value)}.`
     });
   }
 };

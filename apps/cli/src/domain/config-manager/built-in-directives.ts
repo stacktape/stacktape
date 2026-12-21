@@ -265,8 +265,8 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
         (interpolatedString: string, ...values: any[]) => {
           validateFormatDirectiveParams(interpolatedString, 'Format', values);
           let finalString = interpolatedString;
-          for (const idx in values) {
-            finalString = finalString.replace('{}', values[idx]);
+          for (const value of values) {
+            finalString = finalString.replace('{}', value);
           }
           return finalString;
         }
@@ -660,10 +660,9 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
           validateFormatDirectiveParams(interpolatedString, 'CfFormat', values);
           const substitutions = {};
           let finalString = interpolatedString;
-          for (const idx in values) {
+          for (const [idx, value] of values.entries()) {
             const subName = `\${sub${idx}}`;
             finalString = finalString.replace('{}', subName);
-            const value = values[idx];
             substitutions[`sub${idx}`] = value;
           }
           return serialize(values.length ? sub(finalString, substitutions) : sub(finalString));

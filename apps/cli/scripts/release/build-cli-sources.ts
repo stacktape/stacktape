@@ -458,7 +458,7 @@ export const buildBinaryFile = async ({
   });
 
   if (!result.success) {
-    const errors = result.logs.map((log) => log.message || String(log)).join('\n');
+    const errors = result.logs.map((log) => log.message || Bun.inspect(log)).join('\n');
     throw new Error(`Failed to build binary for platform ${platform}:\n${errors}`);
   }
 

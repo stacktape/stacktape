@@ -252,12 +252,12 @@ export const acquireStackLock = async ({
    * not there reports its error: the version it was aimed at is still current, and the caller may try again.
    */
   const replaceOwn = async (body: string, etag: string): Promise<{ etag: string } | 'conflict'> => {
-    let failure: unknown;
+    let failure: Error | undefined;
     try {
       const replaced = await store.replace(body, etag);
       if (replaced !== 'conflict') return replaced;
     } catch (error) {
-      failure = error;
+      failure = error instanceof Error ? error : new Error(String(error));
     }
     const current = await store.read().catch(() => undefined);
     if (current?.body === body) return { etag: current.etag };

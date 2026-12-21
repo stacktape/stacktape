@@ -431,7 +431,7 @@ const runOutside = async (args: ReturnType<typeof yargsParser>) => {
   await writeFile(join(out, 'report.json'), `${JSON.stringify({ summary, samples: inner?.samples ?? [] }, null, 2)}\n`);
   for (const { check, passed: ok, detail } of checks)
     console.info(`${ok ? 'ok  ' : 'FAIL'} ${check}${ok ? '' : `: ${detail}`}`);
-  if (evidence.error) console.error(`The run stopped early: ${evidence.error}`);
+  if (typeof evidence.error === 'string' && evidence.error) console.error(`The run stopped early: ${evidence.error}`);
   if (summary) console.info(JSON.stringify(summary, null, 2));
   process.exitCode = passed ? 0 : 1;
 };

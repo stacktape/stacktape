@@ -199,7 +199,7 @@ describe('statuses and layers', () => {
     const statuses: DiagramStatuses = { webApp: [incident], mainDb: [risk], apiHandler: [error('TimeoutError')] };
     const originalError = console.error;
     console.error = (...args: unknown[]) => {
-      if (!String(args[0] ?? '').includes('useLayoutEffect')) originalError(...args);
+      if (typeof args[0] !== 'string' || !args[0].includes('useLayoutEffect')) originalError(...args);
     };
     const markups = [false, true].map((infrastructure) =>
       renderToStaticMarkup(

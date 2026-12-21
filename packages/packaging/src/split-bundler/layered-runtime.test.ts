@@ -235,7 +235,11 @@ test("an edit of the project's shared code changes the functions, not the layer 
 
   const first = await build('first');
   // No chunk holds both the project's code and the package's, and only the package's chunk is layered.
-  expect(first.split.chunkAnalysis.map(({ code }) => code).toSorted()).toEqual(['own', 'packages']);
+  expect(
+    first.split.chunkAnalysis
+      .map(({ code }) => code ?? '')
+      .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+  ).toEqual(['own', 'packages']);
   expect(first.layerArtifacts).toHaveLength(1);
   const layerCode = (await readLayerCode(first.layerArtifacts[0]!)).join('');
   expect(layerCode).toContain('reduce');
@@ -371,7 +375,11 @@ test('separating own code keeps tree shaking of a namespace the code reads membe
     'src/lib/shared.ts': "import { s } from 'schemas';\nexport const read = () => s.used().length;",
     ...twoHandlers('{ size: read() }')
   });
-  expect(split.chunkAnalysis.map(({ code }) => code).toSorted()).toEqual(['own', 'packages']);
+  expect(
+    split.chunkAnalysis
+      .map(({ code }) => code ?? '')
+      .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+  ).toEqual(['own', 'packages']);
   expect(layerArtifacts).toHaveLength(1);
   const layerCode = (await readLayerCode(layerArtifacts[0]!)).join('');
   expect(layerCode).toContain('used-');

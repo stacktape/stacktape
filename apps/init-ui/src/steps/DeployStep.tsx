@@ -1032,10 +1032,11 @@ const migrationOf = (
 ): Migration | undefined => {
   if (gap === undefined && decision === undefined) return undefined;
   const named = decision?.parameters.serviceName;
+  const decidedCommand = decision?.parameters.command;
   const service = gap?.service ?? (typeof named === 'string' ? named : undefined);
   const id = gap === undefined ? decision!.id : `migration-timing:${gap.service}`;
   return {
-    command: gap?.command ?? String(decision?.parameters.command ?? 'the migration'),
+    command: gap?.command ?? (typeof decidedCommand === 'string' ? decidedCommand : 'the migration'),
     decisionId: id,
     chosen: decision?.chosen,
     runner: migrationRunnerOf(resources, service)

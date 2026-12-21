@@ -79,7 +79,7 @@ describe('eventsRule', () => {
 
   const props = {
     Name: 'app-prod-WorkerEvent0Rule',
-    State: 'ENABLED',
+    State: 'ENABLED' as const,
     EventPattern: '{"detail":{"n":[{"numeric":[">",5]}]}}',
     Targets: [{ Id: 'a', Arn: 'arn:fn' }],
     Tags: [{ Key: 'stp:stack-name', Value: 'app-prod' }]

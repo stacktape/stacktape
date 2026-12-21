@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { getRelayedLocalResourceNames } from '@domain-services/dev-network/placement';
 import { requireAwsField } from 'src/aws/response';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
@@ -1471,7 +1472,7 @@ const getFunctionIntegrationInfo = (resourceName: string): { url?: string; statu
   if (functionConfig?.url?.enabled) {
     const functionUrl = deployedStackOverviewManager.getStpResource({ nameChain: resourceName })?.referencableParams
       ?.url?.value;
-    if (functionUrl) return { url: String(functionUrl) };
+    if (functionUrl) return { url: valueText(functionUrl) };
   }
   if (!functionConfig?.events?.length) {
     return { statusMessage: 'No triggers' };
@@ -1491,7 +1492,7 @@ const getFunctionIntegrationInfo = (resourceName: string): { url?: string; statu
         // Append the path if specified
         const path = httpApiEvent.properties?.path || '';
         const displayPath = path === '/{proxy+}' ? '/*' : path;
-        return { url: `${gatewayUrl}${displayPath !== '/*' ? displayPath : ''}` };
+        return { url: `${valueText(gatewayUrl)}${displayPath !== '/*' ? displayPath : ''}` };
       }
     }
     return { statusMessage: 'HTTP API' };
@@ -1506,7 +1507,7 @@ const getFunctionIntegrationInfo = (resourceName: string): { url?: string; statu
     });
     const gatewayUrl = gatewayResource?.referencableParams?.url?.value;
     if (gatewayUrl) {
-      return { url: gatewayUrl.toString() };
+      return { url: valueText(gatewayUrl) };
     }
     return { statusMessage: `WebSocket ${websocketEvent.properties.routeKey}` };
   }

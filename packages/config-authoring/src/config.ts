@@ -409,7 +409,7 @@ export type WithAuthoringResourceReferences<
 > = Omit<Properties, 'connectTo'> &
   (HasAuthoringConnectTo<Properties, ResourceType> extends true
     ? { connectTo?: Array<string | AuthoringResourceReference<ResourceType>> }
-    : Record<never, never>);
+    : unknown);
 
 type ResourcesWithoutCloudFormationCustomization =
   | 'convex'
@@ -426,7 +426,7 @@ export type AuthoringResourceProps<Type extends StacktapeResourceType> = WithAut
   WithAuthoringNamedResourceReferences<ResourcePropertiesOf<Type>, Type>,
   Type
 > &
-  (Type extends ResourcesWithoutCloudFormationCustomization ? Record<never, never> : AuthoringResourceCustomization);
+  (Type extends ResourcesWithoutCloudFormationCustomization ? unknown : AuthoringResourceCustomization);
 
 /**
  * The object a `defineConfig` callback returns. The project name and region are not part of it: they are declared in

@@ -53,6 +53,7 @@ import type { MiniStack } from '@stacktape/ministack/fixture';
 import type { ControlPlaneCall } from '../cli-process/control-plane-fake';
 import type { DeployStep } from './harness';
 import { splitLambdaFamily } from './split-lambda-family';
+import { compareCodeUnits } from '@utils/misc';
 
 export type Version = 1 | 2;
 
@@ -353,8 +354,8 @@ export const families: Family[] = [
             )
           ).Contents ?? []
         )
-          .map(({ Key }) => Key)
-          .toSorted();
+          .map(({ Key }) => Key ?? '')
+          .toSorted(compareCodeUnits);
         assert.deepEqual(templates, ['cf-template/v000001.yml', 'cf-template/v000002.yml'], 'retained templates');
         context.checks.push('previousVersionsToKeep: 1 keeps the current and one previous template');
       }
@@ -491,7 +492,7 @@ export const families: Family[] = [
           : { min: 2, max: 4, memory: '1024', cpuTarget: 60 };
       const services = context.resources.filter(({ ResourceType }) => ResourceType === 'AWS::ECS::Service');
       assert.deepEqual(
-        services.map(({ LogicalResourceId }) => LogicalResourceId).toSorted(),
+        services.map(({ LogicalResourceId }) => LogicalResourceId ?? '').toSorted(compareCodeUnits),
         ['BatchService', 'WebService', 'WorkerService'],
         'the stack must hold one ECS service per workload'
       );
