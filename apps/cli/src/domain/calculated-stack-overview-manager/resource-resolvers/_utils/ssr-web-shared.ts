@@ -528,16 +528,13 @@ export const getSsrWebDistributionTemplateOverride =
  * SSR Web resource types that use the same infrastructure pattern:
  * Lambda (server) + S3 (static) + CloudFront CDN
  */
-const SSR_WEB_RESOURCE_TYPES = [
-  'astro-web',
-  'nuxt-web',
-  'sveltekit-web',
-  'solidstart-web',
-  'tanstack-web',
-  'remix-web'
-] as const;
-
-export type SsrWebResourceType = (typeof SSR_WEB_RESOURCE_TYPES)[number];
+export type SsrWebResourceType =
+  | 'astro-web'
+  | 'nuxt-web'
+  | 'sveltekit-web'
+  | 'solidstart-web'
+  | 'tanstack-web'
+  | 'remix-web';
 
 /**
  * Framework-specific configuration for SSR web resources

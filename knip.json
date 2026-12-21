@@ -132,8 +132,7 @@
         ".agents/skills/load/scripts/load-context.ts",
         "dependency-cruiser.config.cjs"
       ],
-      "project": ["scripts/workspace/*.ts"],
-      "ignoreDependencies": ["lint-staged"]
+      "project": ["scripts/workspace/*.ts"]
     }
   },
   "ignoreBinaries": ["forge", "openssl", "packer", "taskkill.exe", "update-ca-certificates", "where.exe", "wsl"]

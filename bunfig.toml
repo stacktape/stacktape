@@ -25,3 +25,287 @@ ignorePatterns = [
 [[fmt.overrides]]
 files = ["**/*.md", "**/*.mdx"]
 options = { proseWrap = "always" }
+
+# Linter settings for `bun lint`.
+[lint]
+denyWarnings = true
+reportUnusedDisableDirectives = true
+# Type-aware rules are not switched on yet.
+typeAware = false
+ignorePatterns = [
+  "**/.astro/**",
+  "**/.turbo/**",
+  "**/@generated/**",
+  "**/coverage/**",
+  "**/dist/**",
+  "**/generated/**",
+  "**/node_modules/**",
+  "apps/cli/starter-projects/**"
+]
+
+# The categories cover every built-in plugin. React, react-hooks and jsx-a11y rules run only in packages that
+# depend on `react`.
+# Like oxlint, read a module's exports from its source, not from type declarations. A CommonJS package such as
+# `typescript` declares `export =`, which would otherwise look like a module without a default export.
+[lint.settings]
+"import/ignore" = ['\.d\.[cm]?ts$']
+
+[lint.categories]
+correctness = "error"
+suspicious = "error"
+perf = "warn"
+
+[lint.rules]
+# Plugins this repository does not use.
+"@next/next/*" = "off"
+"bun:test/*" = "off"
+"jest/*" = "off"
+"prettier/*" = "off"
+"react-perf/*" = "off"
+"vitest/*" = "off"
+
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/prefer-ts-expect-error" = "error"
+"import/no-cycle" = "error"
+"import/no-unassigned-import" = ["error", { allow = ["**/*.css"] }]
+"no-empty" = ["error", { allowEmptyCatch = false }]
+"no-useless-catch" = "error"
+"oxc/no-barrel-file" = "off"
+"react/react-in-jsx-scope" = "off"
+"unicorn/prefer-node-protocol" = "error"
+
+# These typescript-eslint rules also apply to plain JavaScript; naming them runs them on `.js` files too.
+"@typescript-eslint/no-extraneous-class" = "error"
+"@typescript-eslint/no-this-alias" = "error"
+"@typescript-eslint/no-useless-empty-export" = "error"
+"@typescript-eslint/triple-slash-reference" = "error"
+
+# Bun turns these on by default, outside the categories above.
+"@typescript-eslint/ban-ts-comment" = "off"
+"@typescript-eslint/no-empty-object-type" = "off"
+"@typescript-eslint/no-namespace" = "off"
+"@typescript-eslint/no-unsafe-function-type" = "off"
+"consistent-return" = "off"
+"no-array-constructor" = "off"
+"no-case-declarations" = "off"
+"no-dupe-args" = "off"
+"no-fallthrough" = "off"
+"no-octal" = "off"
+"no-prototype-builtins" = "off"
+"no-redeclare" = "off"
+"no-regex-spaces" = "off"
+"no-undef" = "off"
+"no-useless-assignment" = "off"
+"no-var" = "off"
+"prefer-const" = "off"
+"prefer-rest-params" = "off"
+"prefer-spread" = "off"
+"react-hooks/rules-of-hooks" = "off"
+
+# Bun relaxes these rules by default; these options keep the stricter ESLint behaviour.
+"no-constant-binary-expression" = ["error", { allowLiteralToggle = false }]
+"no-empty-pattern" = ["error", { allowObjectPatternsAsParameters = false }]
+"no-irregular-whitespace" = ["error", { skipComments = false, skipRegExps = false, skipJSXText = false }]
+"no-loss-of-precision" = ["error", { ignoreDecimals = false }]
+"no-unused-expressions" = ["error", { allowShortCircuit = false, allowTernary = false }]
+"no-unused-vars" = ["error", { ignoreRestSiblings = false, caughtErrorsIgnorePattern = "" }]
+"react/jsx-key" = ["error", { checkArraysOutsideJSX = true }]
+
+# NOT YET DECIDED: rules that are new, or report more, than in the oxlint 1.75 this repository used before.
+# They are off until the follow-up rule-set change decides each of them.
+"import/no-named-as-default" = "off"
+"react-hooks/capitalized-calls" = "off"
+"react-hooks/exhaustive-effect-dependencies" = "off"
+"react-hooks/globals" = "off"
+"react-hooks/hooks" = "off"
+"react-hooks/immutability" = "off"
+"react-hooks/incompatible-library" = "off"
+"react-hooks/memo-dependencies" = "off"
+"react-hooks/no-deriving-state-in-effects" = "off"
+"react-hooks/preserve-manual-memoization" = "off"
+"react-hooks/purity" = "off"
+"react-hooks/refs" = "off"
+"react-hooks/set-state-in-effect" = "off"
+"unicorn/consistent-function-scoping" = "off"
+"unicorn/no-array-sort" = "off"
+"unicorn/prefer-array-flat-map" = "off"
+
+# Per-folder exemptions carried over from .oxlintrc.json; scheduled for removal by the follow-up rule-set change.
+[[lint.overrides]]
+files = ["apps/cli/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"import/no-cycle" = "off"
+"import/no-named-as-default-member" = "off"
+"no-await-in-loop" = "off"
+"no-empty" = "off"
+"no-shadow" = "off"
+"no-underscore-dangle" = "off"
+"no-unsafe-optional-chaining" = "off"
+"no-useless-concat" = "off"
+"no-useless-constructor" = "off"
+"no-useless-escape" = "off"
+"oxc/const-comparisons" = "off"
+"oxc/no-accumulating-spread" = "off"
+"oxc/no-map-spread" = "off"
+"oxc/only-used-in-recursion" = "off"
+"preserve-caught-error" = "off"
+"promise/always-return" = "off"
+"promise/no-callback-in-promise" = "off"
+"promise/no-multiple-resolved" = "off"
+"react/no-unstable-nested-components" = "off"
+"unicorn/consistent-function-scoping" = "off"
+"unicorn/no-array-reverse" = "off"
+"unicorn/no-array-sort" = "off"
+"unicorn/no-empty-file" = "off"
+"unicorn/no-single-promise-in-promise-methods" = "off"
+"unicorn/no-useless-fallback-in-spread" = "off"
+"unicorn/no-useless-spread" = "off"
+"unicorn/prefer-array-find" = "off"
+"unicorn/prefer-array-flat-map" = "off"
+"unicorn/prefer-set-has" = "off"
+"unicorn/prefer-set-size" = "off"
+"unicorn/prefer-string-starts-ends-with" = "off"
+"unicorn/require-post-message-target-origin" = "off"
+
+[[lint.overrides]]
+files = ["apps/console/**"]
+[lint.overrides.rules]
+"no-await-in-loop" = "off"
+
+[[lint.overrides]]
+files = ["packages/cost/src/stage-reads.ts"]
+[lint.overrides.rules]
+"no-await-in-loop" = "off"
+"no-underscore-dangle" = "off"
+
+[[lint.overrides]]
+files = [
+  "apps/console/api/scripts/print-customer-stack-operations.ts",
+  "apps/console/api/scripts/print-spend.ts",
+  "apps/console/api/scripts/verify-slack-alarm-architecture.ts",
+  "apps/console/api/src/api/api-key-protected.ts",
+  "apps/console/api/src/api/cognito-protected.ts",
+  "apps/console/api/src/api/public.ts",
+  "apps/console/api/src/config.ts",
+  "apps/console/api/src/controllers/**",
+  "apps/console/api/src/lambdas/**",
+  "apps/console/api/src/middlewares.test.ts",
+  "apps/console/api/src/middlewares.ts",
+  "apps/console/api/src/model-helpers/**",
+  "apps/console/api/src/permissions.ts",
+  "apps/console/api/src/security/**",
+  "apps/console/api/src/services/**",
+  "apps/console/api/src/utils/**"
+]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"block-scoped-var" = "off"
+"import/no-cycle" = "off"
+"no-control-regex" = "off"
+"no-empty" = "off"
+"no-shadow" = "off"
+"no-underscore-dangle" = "off"
+"no-unused-private-class-members" = "off"
+"no-useless-concat" = "off"
+"no-useless-escape" = "off"
+"oxc/no-accumulating-spread" = "off"
+"oxc/no-map-spread" = "off"
+"oxc/no-this-in-exported-function" = "off"
+"preserve-caught-error" = "off"
+"promise/always-return" = "off"
+"promise/no-multiple-resolved" = "off"
+"unicorn/consistent-function-scoping" = "off"
+"unicorn/no-array-reverse" = "off"
+"unicorn/no-array-sort" = "off"
+"unicorn/no-single-promise-in-promise-methods" = "off"
+"unicorn/no-useless-fallback-in-spread" = "off"
+"unicorn/no-useless-spread" = "off"
+"unicorn/prefer-array-find" = "off"
+"unicorn/prefer-array-flat-map" = "off"
+"unicorn/prefer-set-has" = "off"
+"unicorn/require-module-specifiers" = "off"
+"unicorn/require-post-message-target-origin" = "off"
+
+[[lint.overrides]]
+files = ["apps/console/ui/src/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-duplicate-enum-values" = "off"
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/prefer-as-const" = "off"
+"@typescript-eslint/prefer-ts-expect-error" = "off"
+"import/no-cycle" = "off"
+"import/no-named-as-default" = "off"
+"jsx-a11y/click-events-have-key-events" = "off"
+"jsx-a11y/control-has-associated-label" = "off"
+"jsx-a11y/interactive-supports-focus" = "off"
+"jsx-a11y/label-has-associated-control" = "off"
+"jsx-a11y/media-has-caption" = "off"
+"jsx-a11y/no-autofocus" = "off"
+"jsx-a11y/no-noninteractive-element-interactions" = "off"
+"jsx-a11y/no-static-element-interactions" = "off"
+"jsx-a11y/prefer-tag-over-role" = "off"
+"no-control-regex" = "off"
+"no-shadow" = "off"
+"no-underscore-dangle" = "off"
+"no-useless-constructor" = "off"
+"no-useless-escape" = "off"
+"oxc/no-accumulating-spread" = "off"
+"oxc/no-map-spread" = "off"
+"preserve-caught-error" = "off"
+"promise/always-return" = "off"
+"react/no-array-index-key" = "off"
+"react/no-object-type-as-default-prop" = "off"
+"react/no-unstable-nested-components" = "off"
+"unicorn/consistent-function-scoping" = "off"
+"unicorn/no-array-reverse" = "off"
+"unicorn/no-array-sort" = "off"
+"unicorn/no-useless-fallback-in-spread" = "off"
+"unicorn/no-useless-spread" = "off"
+"unicorn/prefer-array-find" = "off"
+"unicorn/prefer-array-flat-map" = "off"
+"unicorn/prefer-set-has" = "off"
+"unicorn/prefer-string-starts-ends-with" = "off"
+
+# Astro pages attach behaviour with `<script>import '../variants/x/client'</script>`: the module runs for
+# its side effects, and `export {}` is how such a script declares itself a module so its top-level names
+# stay out of the page's global scope. Both are the framework's own pattern, not an omission.
+[[lint.overrides]]
+files = ["apps/website/src/**"]
+[lint.overrides.rules]
+"import/no-unassigned-import" = "off"
+"unicorn/require-module-specifiers" = "off"
+
+# The configuration diagram was moved here from Console with its behaviour pinned by the scene-model
+# and SVG-structure tests. These are the rules its imported implementation trips: dynamic traversal of
+# the configuration model, in-place sorts inside layout passes whose results other passes hold
+# references to, index keys over generated geometry, and the focusable pan/zoom surface.
+# Rewriting them is a separate change from moving the code.
+# New modules in this package are not exempt.
+[[lint.overrides]]
+files = ["packages/ui-react/src/isometric-diagram/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"jsx-a11y/no-noninteractive-element-interactions" = "off"
+# SVG has no semantic <img> element; role="img" is the interoperable labelled-diagram pattern.
+"jsx-a11y/prefer-tag-over-role" = "off"
+"react/no-array-index-key" = "off"
+"unicorn/no-array-reverse" = "off"
+"unicorn/no-array-sort" = "off"
+
+[[lint.overrides]]
+files = ["apps/docs/src/utils/yaml-to-typescript.ts"]
+[lint.overrides.rules]
+"no-underscore-dangle" = ["error", { allow = ["__identifier"] }]
+
+[[lint.overrides]]
+files = ["packages/config/src/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+
+[[lint.overrides]]
+files = ["packages/config-authoring/src/**"]
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"no-underscore-dangle" = "off"
+"unicorn/consistent-function-scoping" = "off"

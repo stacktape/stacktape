@@ -569,6 +569,7 @@ class StackManager {
     if (command === 'diff') {
       return 'update';
     }
+    return undefined;
   }
 
   /**

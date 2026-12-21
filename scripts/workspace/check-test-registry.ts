@@ -29,8 +29,10 @@ export const discoverTestFiles = async (root: string): Promise<string[]> => {
       } else if (entry.isFile() && /[._](test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) files.push(path);
     }
   };
-  for (const directory of ['apps', 'packages', 'scripts'])
+  for (const directory of ['apps', 'packages', 'scripts']) {
+    // eslint-disable-next-line no-await-in-loop -- one directory at a time, as above.
     if (existsSync(resolve(root, directory))) await visit(directory);
+  }
   return files.toSorted();
 };
 type Manifest = { name?: string; scripts?: Record<string, string> };
