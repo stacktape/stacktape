@@ -51,15 +51,7 @@
       "count": 5
     }
   },
-  "apps/cli/helper-lambdas/spendStop/levers.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "apps/cli/helper-lambdas/spendStop/levers.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
     },
@@ -71,9 +63,6 @@
     }
   },
   "apps/cli/helper-lambdas/spendStop/run.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "complexity": {
       "count": 1
     },
@@ -134,11 +123,6 @@
       "count": 3
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resource-types.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/index.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -163,14 +147,6 @@
     },
     "complexity": {
       "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/default-domain.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts": {
@@ -545,25 +521,9 @@
       "count": 1
     }
   },
-  "apps/cli/scripts/code-generation/generate-zod-schema.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/code-generation/generate-zod-schema.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 8
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 11
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    }
-  },
-  "apps/cli/scripts/code-generation/types.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "apps/cli/scripts/code-generation/utils.ts": {
@@ -575,12 +535,6 @@
     }
   },
   "apps/cli/scripts/code-generation/validate-config-string.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 11
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     },
@@ -589,28 +543,22 @@
     }
   },
   "apps/cli/scripts/code-generation/validator-differential-corpus.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 20
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 12
+      "count": 11
     },
     "complexity": {
       "count": 1
     }
   },
   "apps/cli/scripts/code-generation/validator-differential.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 14
+      "count": 10
     },
     "complexity": {
       "count": 4
@@ -771,11 +719,8 @@
     }
   },
   "apps/cli/scripts/dev.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/cli/scripts/e2e-mcp/capture-catalogs.ts": {
@@ -808,9 +753,6 @@
     }
   },
   "apps/cli/scripts/e2e-mcp/run-real-tasks.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
@@ -846,11 +788,8 @@
     }
   },
   "apps/cli/scripts/generate-llm-docs.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 1
@@ -876,20 +815,7 @@
       "count": 1
     }
   },
-  "apps/cli/scripts/init-e2e/ci-pipelines.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
-  "apps/cli/scripts/init-e2e/first-deployment.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/init-e2e/harness.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
     },
@@ -897,7 +823,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 4
     },
     "complexity": {
       "count": 1
@@ -976,11 +902,6 @@
   "apps/cli/scripts/llm-docs/api-reference-extractor.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
-    }
-  },
-  "apps/cli/scripts/llm-docs/build-api-reference-data.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "apps/cli/scripts/mcp-stdout-session.ts": {
@@ -1343,9 +1264,6 @@
     }
   },
   "apps/cli/scripts/perf/config-only.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 4
     }
@@ -1599,9 +1517,6 @@
     }
   },
   "apps/cli/scripts/real-aws/dev-public-canary.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 24
     },
@@ -1609,7 +1524,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 12
+      "count": 11
     },
     "complexity": {
       "count": 2
@@ -1925,14 +1840,6 @@
       "count": 3
     }
   },
-  "apps/cli/scripts/smoke-config-resolution.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
-    }
-  },
   "apps/cli/scripts/starter-projects/run-starter-tests.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -1952,14 +1859,6 @@
     },
     "@typescript-eslint/no-shadow": {
       "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/scripts/support/github-file-manipulation.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -5503,9 +5402,6 @@
     }
   },
   "apps/cli/tests/characterization/cdn-selectors.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 1
     }
@@ -5526,24 +5422,14 @@
       "count": 2
     }
   },
-  "apps/cli/tests/characterization/config-error-modernization.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "apps/cli/tests/characterization/config-normalization.spec.ts": {
     "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
-  "apps/cli/tests/characterization/config-ownership.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/characterization/config-runtime.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/cli/tests/characterization/convex-materialization.spec.ts": {
@@ -5552,15 +5438,7 @@
     }
   },
   "apps/cli/tests/characterization/dev-support-template.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
-  "apps/cli/tests/characterization/error-contract.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -5575,9 +5453,6 @@
     }
   },
   "apps/cli/tests/characterization/synthesis-contract.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 74
-    },
     "complexity": {
       "count": 1
     },
@@ -5590,11 +5465,6 @@
       "count": 1
     },
     "complexity": {
-      "count": 1
-    }
-  },
-  "apps/cli/tests/characterization/template-finalization-idempotence.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -5649,11 +5519,6 @@
       "count": 8
     }
   },
-  "apps/cli/tests/local-development/agent-databases.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/local-development/container-cleanup.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
@@ -5662,11 +5527,6 @@
   "apps/cli/tests/local-development/next-dev.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 4
-    }
-  },
-  "apps/cli/tests/ministack/command-output.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "apps/cli/tests/ministack/deploy-hooks.spec.ts": {
@@ -5722,16 +5582,6 @@
       "count": 2
     }
   },
-  "apps/cli/tests/synthesis-families/database-versions.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/cli/tests/synthesis-families/deploy-limits.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    }
-  },
   "apps/cli/tests/synthesis-families/durable-workflows.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
@@ -5743,9 +5593,6 @@
     }
   },
   "apps/cli/tests/synthesis-families/families.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 2
     }
@@ -5755,15 +5602,7 @@
       "count": 1
     }
   },
-  "apps/cli/tests/synthesis-families/release-command.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/synthesis-families/shared-network.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
@@ -5772,32 +5611,11 @@
     }
   },
   "apps/cli/tests/synthesis-families/spend-protection.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
-  "apps/cli/tests/synthesis-families/stacktape-app-names.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/cli/tests/synthesis-families/stacktape-features.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "apps/cli/tests/synthesis-families/stage-sleep-idle.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "apps/cli/tests/synthesis-families/stage-sleep.spec.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     }
@@ -6783,11 +6601,6 @@
       "count": 1
     }
   },
-  "packages/config-authoring/src/child-resources.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "packages/config-authoring/src/config.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -7288,11 +7101,6 @@
   },
   "packages/config/src/agentcore.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "packages/config/src/aws-cdk-construct.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -7301,24 +7109,9 @@
       "count": 1
     }
   },
-  "packages/config/src/config.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "packages/config/src/custom-resources.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "packages/config/src/deployment-script.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "packages/config/src/events.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 5
     }
   },
   "packages/config/src/relational-database-engines.ts": {
@@ -7338,17 +7131,7 @@
   },
   "packages/config/src/shared.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/config/src/sqs-queues.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/config/src/state-machines.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 1
     }
   },
   "packages/config/src/user-pools.ts": {
@@ -7935,11 +7718,6 @@
       "count": 1
     }
   },
-  "packages/ui-react/src/isometric-diagram/security-view.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "packages/ui-react/src/isometric-diagram/security-view.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
@@ -7957,11 +7735,8 @@
     }
   },
   "packages/ui-react/src/isometric-diagram/topology.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 38
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 7
+      "count": 1
     },
     "complexity": {
       "count": 4

@@ -28,7 +28,7 @@ export const defaultDomain: ServiceLambdaResolver<StpServiceCustomResourceProper
       domainName,
       region: requireEnv('AWS_REGION'),
       stackName: requireEnv('STACK_NAME'),
-      targetInfo: currentProps.targetInfo as any,
+      targetInfo: currentProps.targetInfo,
       version: Number(currentProps.version)
     });
 
@@ -54,7 +54,7 @@ export const defaultDomain: ServiceLambdaResolver<StpServiceCustomResourceProper
       domainName,
       region: requireEnv('AWS_REGION'),
       stackName: requireEnv('STACK_NAME'),
-      targetInfo: currentProps.targetInfo as any,
+      targetInfo: currentProps.targetInfo,
       version: Number(currentProps.version)
     });
   } catch (error) {

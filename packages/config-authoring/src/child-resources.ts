@@ -10,7 +10,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
  * `<web>ServerFunction`). `args` are passed after that name, such as the index of the first CloudFront distribution.
  */
 export type ChildResource = {
-  logicalName: (...args: any[]) => string;
+  logicalName: (...args: never[]) => string;
   resourceType: string;
   conditional?: true;
   unresolvable?: true;

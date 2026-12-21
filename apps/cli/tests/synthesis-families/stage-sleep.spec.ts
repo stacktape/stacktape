@@ -22,6 +22,7 @@ import { planSleepOfConfig } from '@stacktape/cost/sleep-plan';
 import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at, listAt, recordAt, textAt } from '../../scripts/support/json-path';
 import { defined } from '../defined';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
@@ -92,7 +93,7 @@ const synthesize = async ({
     } as never,
     workingDir: fixturesDir,
     identity: { stage }
-  })) as CloudFormationTemplate & { Resources: Record<string, { Type: string; Properties?: Record<string, any> }> };
+  })) as CloudFormationTemplate & { Resources: Record<string, { Type: string; Properties?: Record<string, unknown> }> };
 
 const failure = async (operation: () => Promise<unknown>) => {
   try {
@@ -105,8 +106,8 @@ const failure = async (operation: () => Promise<unknown>) => {
 
 const powerSettings = () => configManager.stageSettings!.features['stage-power'] as StagePowerSettings;
 const statements = (template: Awaited<ReturnType<typeof synthesize>>, roleLogicalId: string) =>
-  (template.Resources[roleLogicalId]!.Properties!.Policies as { PolicyDocument: { Statement: any[] } }[]).flatMap(
-    ({ PolicyDocument }) => PolicyDocument.Statement
+  listAt(template.Resources[roleLogicalId], 'Properties', 'Policies').flatMap((policy) =>
+    listAt(policy, 'PolicyDocument', 'Statement').map((statement) => recordAt(statement))
   );
 
 describe('a stage with sleep', () => {
@@ -205,11 +206,15 @@ describe('a stage with sleep', () => {
       for (const action of [Action].flat()) expect(action).toMatch(/:(Describe|List|Get)/);
     }
     expect(
-      policy.flatMap(({ Action }) => [Action].flat()).filter((action) => /Delete|Terminate|Modify/.test(action))
+      policy
+        .flatMap(({ Action }) => [Action].flat().map((action) => textAt(action)))
+        .filter((action) => /Delete|Terminate|Modify/.test(action))
     ).toEqual([]);
 
     // The check reads the databases' status and writes one metric. It changes nothing.
-    const check = statements(template, 'StpStageCheckRole').flatMap(({ Action }) => [Action].flat());
+    const check = statements(template, 'StpStageCheckRole').flatMap(({ Action }) =>
+      [Action].flat().map((action) => textAt(action))
+    );
     expect(check).toContain('rds:DescribeDBInstances');
     expect(check).toContain('cloudwatch:PutMetricData');
     expect(
@@ -251,7 +256,7 @@ describe('a stage with sleep', () => {
     const heartbeatRead = statements(template, 'StpStagePowerRole').find(({ Action }) =>
       [Action].flat().includes('ssm:GetParameter')
     );
-    expect(heartbeatRead.Resource).toEqual([
+    expect(at(heartbeatRead, 'Resource')).toEqual([
       {
         'Fn::Sub':
           'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${StpNatInstanceHeartbeatParameter0}'
@@ -665,11 +670,17 @@ describe('alarms of a stage with sleep', () => {
     }
   };
   const serviceLambda = (template: Awaited<ReturnType<typeof synthesize>>) => ({
-    variables:
-      template.Resources[cfLogicalNames.lambda('stacktapeServiceLambda', true)]!.Properties!.Environment.Variables,
+    variables: recordAt(
+      template,
+      'Resources',
+      cfLogicalNames.lambda('stacktapeServiceLambda', true),
+      'Properties',
+      'Environment',
+      'Variables'
+    ),
     statements: statements(template, cfLogicalNames.lambdaRole('stacktapeServiceLambda'))
   });
-  const readsStateRecord = (statement: { Action: string[]; Resource: unknown[] }) =>
+  const readsStateRecord = (statement: Record<string, unknown>) =>
     JSON.stringify(statement.Resource).includes('stacktape-feature-state.json');
 
   test('are sent only while the stage is awake: the service Lambda may read the state record, and nothing more of it', async () => {

@@ -20,6 +20,7 @@ import { parse as parseYaml } from 'yaml';
 import { buildOfflineQualificationEnvironment, startOfflineAwsServer } from '../qualification/offline-aws';
 import { runProcess, type ProcessResult } from '../qualification/process';
 import { packageWithSourceCli, isRecord, PACKAGING_STAGE } from '../qualification/source-cli-packaging';
+import { listAt, listOrEmptyAt, optionalAt, textAt } from '../support/json-path';
 import type { AgentLogEntry, AgentScript } from './recorded-agent-cli';
 
 const cliDirectory = join(import.meta.dir, '..', '..');
@@ -463,12 +464,35 @@ type ContainerDefinition = {
   PortMappings?: Array<{ ContainerPort: number }>;
 };
 
+const containerDefinitionOf = (container: unknown): ContainerDefinition => {
+  const environment = optionalAt(container, 'Environment');
+  const portMappings = optionalAt(container, 'PortMappings');
+  return {
+    Name: textAt(container, 'Name'),
+    Image: optionalAt(container, 'Image'),
+    Environment:
+      environment === undefined
+        ? undefined
+        : listAt(environment).map((entry) => ({ Name: textAt(entry, 'Name'), Value: optionalAt(entry, 'Value') })),
+    PortMappings:
+      portMappings === undefined
+        ? undefined
+        : listAt(portMappings).map((mapping) => {
+            const port = optionalAt(mapping, 'ContainerPort');
+            if (typeof port !== 'number') throw new Error('A port mapping has no numeric ContainerPort.');
+            return { ContainerPort: port };
+          })
+  };
+};
+
 /** The container definition the deployed service would run for a packaged job, from the synthesized template. */
 export const containerDefinitionFor = (template: Record<string, unknown>, jobName: string): ContainerDefinition => {
-  for (const resource of Object.values<any>(template.Resources ?? {})) {
-    if (resource?.Type !== 'AWS::ECS::TaskDefinition') continue;
-    for (const container of (resource.Properties?.ContainerDefinitions ?? []) as ContainerDefinition[]) {
-      if (typeof container.Image === 'string' && container.Image.includes(`:${jobName}--`)) return container;
+  const resources = isRecord(template.Resources) ? Object.values(template.Resources) : [];
+  for (const resource of resources) {
+    if (optionalAt(resource, 'Type') !== 'AWS::ECS::TaskDefinition') continue;
+    for (const container of listOrEmptyAt(optionalAt(resource, 'Properties', 'ContainerDefinitions'))) {
+      const image = optionalAt(container, 'Image');
+      if (typeof image === 'string' && image.includes(`:${jobName}--`)) return containerDefinitionOf(container);
     }
   }
   throw new Error(`The template has no container definition for ${jobName}.`);

@@ -12,9 +12,10 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import versions from '../../@generated/db-engine-versions/versions.json' with { type: 'json' };
 import { getEngineVersionConfigurationData } from '../../src/domain/calculated-stack-overview-manager/resource-resolvers/databases/utils';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at } from '../../scripts/support/json-path';
 
 type Template = CloudFormationTemplate & {
-  Resources: Record<string, { Type: string; Properties?: Record<string, any> }>;
+  Resources: Record<string, { Type: string; Properties?: Record<string, unknown> }>;
 };
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
@@ -168,7 +169,7 @@ describe('PostgreSQL connection logging', () => {
       ['AWS::RDS::DBParameterGroup', 'AWS::RDS::DBClusterParameterGroup'].includes(Type)
     );
     // Aurora has a group for the cluster and one for its instances; both must say the same.
-    const values = [...new Set(groups.map(({ Properties }) => Properties!.Parameters.log_connections))];
+    const values = [...new Set(groups.map(({ Properties }) => at(Properties, 'Parameters', 'log_connections')))];
     expect(values).toHaveLength(1);
     return values[0];
   };

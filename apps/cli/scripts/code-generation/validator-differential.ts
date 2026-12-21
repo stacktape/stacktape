@@ -35,6 +35,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { JSON_SCHEMAS_FOLDER_PATH } from 'src/config/project-paths';
 import { z } from 'zod';
+import { optionalAt } from '../support/json-path';
 import { buildCorpus, decodeCorpus, encodeCorpus } from './validator-differential-corpus';
 
 const GENERATED_SCHEMA_FILE = 'validate-config-zod.ts';
@@ -45,9 +46,9 @@ export const DEFAULT_MUTATIONS = 600;
 const MAX_DETAILED_DIFFERENCES = 25;
 
 type Path = (string | number)[];
-type Schema = { safeParse: (value: unknown) => { success: boolean; data?: unknown; error?: { issues: any[] } } };
+type Schema = z.ZodType;
 type WalkerError = { path: string; message: string };
-export type Walker = (config: unknown, schema: any) => { valid: boolean; errors: WalkerError[] };
+export type Walker = (config: unknown, schema: Schema) => { valid: boolean; errors: WalkerError[] };
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 const short = (fingerprintText: string) => sha256(fingerprintText).slice(0, 16);
@@ -91,8 +92,9 @@ export const fingerprint = (value: unknown, ordered = false): string => {
     const items = Array.from(object, (item, index) => (index in object ? fingerprint(item, ordered) : 'hole'));
     return `${prototypeTag(object)}[${items.join(',')}]`;
   }
-  const keys = ordered ? Object.keys(object) : Object.keys(object).toSorted();
-  const entries = keys.map((key) => `${JSON.stringify(key)}:${fingerprint((object as any)[key], ordered)}`);
+  const values = new Map<string, unknown>(Object.entries(object));
+  const keys = ordered ? [...values.keys()] : [...values.keys()].toSorted();
+  const entries = keys.map((key) => `${JSON.stringify(key)}:${fingerprint(values.get(key), ordered)}`);
   return `${prototypeTag(object)}{${entries.join(',')}}`;
 };
 
@@ -155,18 +157,19 @@ export const firstDifference = (
     return undefined;
   }
   const other = current as Record<string, unknown>;
-  const keys = [...new Set([...Object.keys(oracle), ...Object.keys(other)])].toSorted();
+  const own = new Map<string, unknown>(Object.entries(oracle));
+  const keys = [...new Set([...own.keys(), ...Object.keys(other)])].toSorted();
   for (const key of keys) {
     const inOracle = Object.hasOwn(oracle, key);
     const inCurrent = Object.hasOwn(other, key);
     if (!inOracle || !inCurrent) {
       return {
         path: formatPath([...path, key]),
-        oracle: inOracle ? describeValue((oracle as any)[key], showStrings) : 'absent',
+        oracle: inOracle ? describeValue(own.get(key), showStrings) : 'absent',
         current: inCurrent ? describeValue(other[key], showStrings) : 'absent'
       };
     }
-    const found = firstDifference((oracle as any)[key], other[key], { showStrings, path: [...path, key] });
+    const found = firstDifference(own.get(key), other[key], { showStrings, path: [...path, key] });
     if (found) return found;
   }
   return undefined;
@@ -175,11 +178,12 @@ export const firstDifference = (
 export type NormalizedIssue = Record<string, unknown> & { code: string; path: Path; message: string };
 
 /** An issue without the rejected input: every other field, and each union branch's issues in branch order. */
-export const normalizeIssue = (issue: Record<string, unknown>): NormalizedIssue => {
+export const normalizeIssue = (issue: object): NormalizedIssue => {
   const normalized: Record<string, unknown> = {};
-  for (const key of Object.keys(issue).toSorted()) {
+  const fields = new Map<string, unknown>(Object.entries(issue));
+  for (const key of [...fields.keys()].toSorted()) {
     if (key === 'input' || key === 'inst') continue;
-    const value = issue[key];
+    const value = fields.get(key);
     if (key === 'errors' && Array.isArray(value)) {
       normalized.errors = value.map((branch) => (Array.isArray(branch) ? branch.map(normalizeIssue) : branch));
     } else if (key === 'issues' && Array.isArray(value)) {
@@ -361,7 +365,7 @@ const schemaPath = (root: unknown, path: Path) =>
       if (typeof key === 'number') return '[]';
       const section = index === 1 ? path[0] : undefined;
       if (section === 'resources' || section === 'scripts') {
-        const type = (root as any)?.[section]?.[key]?.type;
+        const type = optionalAt(root, section, key, 'type');
         return typeof type === 'string' ? `<${type}>` : '<?>';
       }
       return section === 'cloudformationResources' ? '<entry>' : key;
@@ -429,25 +433,27 @@ export const isolateSchemaModule = async ({
   return target;
 };
 
-export type LoadedSchema = { loadedFrom: string; sha256: string; bytes: number; module: object; schema: any };
+export type LoadedSchema = { loadedFrom: string; sha256: string; bytes: number; module: object; schema: Schema };
 
 export const loadSchemaModule = async (path: string): Promise<LoadedSchema> => {
   const file = describeFile(path);
   const module = await import(pathToFileURL(file.path).href);
+  const schema: unknown = module.stacktapeConfigSchema;
+  if (!(schema instanceof z.ZodType)) throw new Error(`${file.path} exports no Zod schema \`stacktapeConfigSchema\`.`);
   return {
     loadedFrom: file.path,
     sha256: file.sha256,
     bytes: file.bytes,
     module,
-    schema: module.stacktapeConfigSchema
+    schema
   };
 };
 
 /** `instanceof` checks Zod traits and accepts a schema of any Zod copy; the constructor is that of one module. */
-const builtByThisZod = (schema: any) => schema?._zod?.constr === z.ZodObject;
+const builtByThisZod = (schema: Schema) => schema._zod.constr === z.ZodObject;
 
-const versionOf = (schema: any) => {
-  const version = schema?._zod?.version;
+const versionOf = (schema: Schema) => {
+  const { version } = schema._zod;
   return version ? `${version.major}.${version.minor}.${version.patch}` : null;
 };
 

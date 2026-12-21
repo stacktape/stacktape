@@ -1,4 +1,4 @@
-import type { ServiceLambdaResolver } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
+import type { Resolved, ServiceLambdaResolver } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type {
   StpServiceCustomResourceEventProps,
   StpServiceCustomResourceProperties
@@ -9,6 +9,9 @@ import { Lambda, ResourceNotFoundException } from '@aws-sdk/client-lambda';
 import { NoSuchBucket, S3 } from '@aws-sdk/client-s3';
 import { WRONG_BUCKET_ARN_FORMAT_MESSAGE_PREFIX } from '../constants';
 import type { S3IntegrationProps } from '@stacktape/config/events';
+
+/** One S3 event of the resource, with the function's ARN as CloudFormation resolved it. */
+type S3EventProps = Resolved<StpServiceCustomResourceEventProps<S3IntegrationProps>>;
 
 export const s3Events: ServiceLambdaResolver<StpServiceCustomResourceProperties['s3Events']> = async (
   currentProps,
@@ -24,8 +27,8 @@ export const s3Events: ServiceLambdaResolver<StpServiceCustomResourceProperties[
   const lambdaApi = new Lambda({ region: process.env.AWS_REGION });
   const s3Api = new S3({ region: process.env.AWS_REGION });
 
-  let oldS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[] = [];
-  let newS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[] = [];
+  let oldS3Events: S3EventProps[] = [];
+  let newS3Events: S3EventProps[] = [];
   if (operation === 'Delete') {
     oldS3Events = currentProps;
   } else {
@@ -128,10 +131,7 @@ export const s3Events: ServiceLambdaResolver<StpServiceCustomResourceProperties[
   return { data: {} };
 };
 
-const getDesiredPermissionOperations = (
-  currS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[],
-  oldS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[]
-) => {
+const getDesiredPermissionOperations = (currS3Events: S3EventProps[], oldS3Events: S3EventProps[]) => {
   const currentlyNeededPermissions = getUniqueLambdaBucketCombinations(currS3Events);
   const previouslyNeededPermissions = getUniqueLambdaBucketCombinations(oldS3Events);
   return {
@@ -148,10 +148,7 @@ const getDesiredPermissionOperations = (
   };
 };
 
-const getDesiredNotificationOperations = (
-  currS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[],
-  oldS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[]
-) => {
+const getDesiredNotificationOperations = (currS3Events: S3EventProps[], oldS3Events: S3EventProps[]) => {
   const newNotificationObjectsPerBucket: { [bucketArn: string]: LambdaFunctionConfiguration[] } = {};
   currS3Events.forEach((s3Event) => {
     newNotificationObjectsPerBucket[s3Event.eventConf.bucketArn] = (
@@ -204,9 +201,7 @@ const getBucketNameFromArn = (bucketArn: string) => {
   return splittedBucketName[5];
 };
 
-const createBucketNotificationConfigurationObject = (
-  notificationConf: StpServiceCustomResourceEventProps<S3IntegrationProps>
-): LambdaFunctionConfiguration => {
+const createBucketNotificationConfigurationObject = (notificationConf: S3EventProps): LambdaFunctionConfiguration => {
   return {
     Id: getNotificationConfigurationId(notificationConf),
     LambdaFunctionArn: notificationConf.lambdaArn,
@@ -268,7 +263,7 @@ const removePermissionsForBucket = async (uniqueComb: { lambdaArn: string; bucke
   return statementId;
 };
 
-const getUniqueLambdaBucketCombinations = (currS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[]) => {
+const getUniqueLambdaBucketCombinations = (currS3Events: S3EventProps[]) => {
   const uniqueSet: { lambdaArn: string; bucketArn: string }[] = [];
   currS3Events.forEach((event) => {
     if (
@@ -287,9 +282,7 @@ const getPermissionStatementId = (functionArn: string, bucketArn: string): strin
   return hash.digest('hex');
 };
 
-const getNotificationConfigurationId = (
-  notificationConf: StpServiceCustomResourceEventProps<S3IntegrationProps>
-): string => {
+const getNotificationConfigurationId = (notificationConf: S3EventProps): string => {
   const hash = createHash('sha1').update(`${notificationConf.lambdaArn}`);
 
   hash.update(notificationConf.eventConf.s3EventType);

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { getDefaultDomainSuffixForStack } from '@stacktape/naming/domain-names';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 import { compareCodeUnits } from '@utils/misc';
+import { at, optionalAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const identity = {
@@ -21,7 +22,7 @@ const identity = {
 const stackName = 'myshop-production';
 const hashedSuffix = getDefaultDomainSuffixForStack({ ...identity, stackName, version: 2 })!;
 
-type Resource = { Type: string; Properties?: Record<string, any> };
+type Resource = { Type: string; Properties?: Record<string, unknown> };
 
 const webService = (properties: Record<string, unknown> = {}) => ({
   type: 'web-service',
@@ -91,8 +92,8 @@ const consoleDnsRecords = (template: CloudFormationTemplate) =>
       .map(([logicalId, resource]) => [
         logicalId,
         {
-          domainName: resource.Properties!.defaultDomain.domainName,
-          version: resource.Properties!.defaultDomain.version
+          domainName: at(resource, 'Properties', 'defaultDomain', 'domainName'),
+          version: at(resource, 'Properties', 'defaultDomain', 'version')
         }
       ])
   );
@@ -100,7 +101,7 @@ const httpApiDomainNames = (template: CloudFormationTemplate) =>
   resourcesOfType(template, 'AWS::ApiGatewayV2::DomainName').map(([, resource]) => resource.Properties?.DomainName);
 const cloudFrontAliases = (template: CloudFormationTemplate) =>
   resourcesOfType(template, 'AWS::CloudFront::Distribution').flatMap(
-    ([, resource]) => resource.Properties?.DistributionConfig?.Aliases ?? []
+    ([, resource]) => optionalAt(resource, 'Properties', 'DistributionConfig', 'Aliases') ?? []
   );
 /** Resources of the own-domain pipeline: a Route 53 record or an ACM certificate in the user's account. */
 const ownDomainResources = (template: CloudFormationTemplate) =>

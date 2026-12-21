@@ -91,6 +91,7 @@ import {
   sleep
 } from './source-cli-canary';
 import { asError } from './caught-error';
+import { listAt, optionalAt } from '../support/json-path';
 
 /** `--websockets` runs the journey of public URLs with WebSockets, in a dev network of its own. */
 const WEBSOCKETS = process.argv.includes('--websockets');
@@ -177,7 +178,7 @@ type CliRecord = Record<string, unknown> & {
   message?: string;
   ok?: boolean;
   code?: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   receivedAt: number;
 };
 
@@ -342,7 +343,7 @@ const agentRequest = async (ready: Ready, path: string) => {
     headers: { authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(30_000)
   });
-  return (await response.json()) as { ok: boolean; data?: Record<string, any> };
+  return (await response.json()) as { ok: boolean; data?: Record<string, unknown> };
 };
 
 /** GET with retries while the answer is not `expectedStatus`: an address is served a moment after the session starts. */
@@ -545,12 +546,13 @@ const runJourney = async ({
       assert(byName.web?.publicUrl, 'web has no public URL.');
       const status = await agentRequest(ready, '/status');
       assert(
-        status.data?.publicUrls?.api === first.apiUrl && status.data.publicUrls.web === byName.web.publicUrl,
+        optionalAt(status.data, 'publicUrls', 'api') === first.apiUrl &&
+          optionalAt(status.data, 'publicUrls', 'web') === byName.web.publicUrl,
         `/status publicUrls: ${JSON.stringify(status.data?.publicUrls)}`
       );
       const verbose = await agentRequest(ready, '/status?verbose=true');
-      const verboseApi = (verbose.data?.workloads as ReadyWorkload[]).find(({ name }) => name === 'api');
-      assert(verboseApi?.publicUrl === first.apiUrl, `verbose /status: ${JSON.stringify(verboseApi)}`);
+      const verboseApi = listAt(verbose.data, 'workloads').find((workload) => optionalAt(workload, 'name') === 'api');
+      assert(optionalAt(verboseApi, 'publicUrl') === first.apiUrl, `verbose /status: ${JSON.stringify(verboseApi)}`);
       const startup = started.run.records.filter(
         ({ type, eventType, message }) =>
           type === 'event' && eventType === 'DEV_WORKLOAD' && String(message).includes(byName.web!.publicUrl!)

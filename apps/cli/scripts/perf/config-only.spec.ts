@@ -41,6 +41,7 @@ import {
   variantOf
 } from './config-only';
 import { FIXTURE_CONFIG_FILE, getFixtureIdentity, writeFixtureConfig } from './packaging-fixture';
+import { at } from '../support/json-path';
 
 const CLI_ROOT = resolve(import.meta.dir, '../..');
 let root: string;
@@ -67,8 +68,6 @@ const generatedConfig = async (count: number) => {
   return readFile(join(directory, FIXTURE_CONFIG_FILE), 'utf8');
 };
 
-type Parsed = { resources: Record<string, { properties: Record<string, any> }> };
-
 describe('the configuration variants', () => {
   test.each([1, 10])('derive from the generated %i-function configuration exactly as intended', async (count) => {
     const base = await generatedConfig(count);
@@ -77,19 +76,19 @@ describe('the configuration variants', () => {
       const text = configVariantText({ base, variant, functions: count });
       expect(describeConfigVariant({ base, text, variant, functionNames: names }).problems).toEqual([]);
     }
-    const deployment = parse(configVariantText({ base, variant: 'deployment-edit', functions: count })) as Parsed;
-    const packaging = parse(configVariantText({ base, variant: 'packaging-edit', functions: count })) as Parsed;
-    const control = parse(configVariantText({ base, variant: CONFIG_CONTROL, functions: count })) as Parsed;
+    const deployment: unknown = parse(configVariantText({ base, variant: 'deployment-edit', functions: count }));
+    const packaging: unknown = parse(configVariantText({ base, variant: 'packaging-edit', functions: count }));
+    const control: unknown = parse(configVariantText({ base, variant: CONFIG_CONTROL, functions: count }));
     for (const name of names) {
-      expect(deployment.resources[name]!.properties.environment).toEqual([
+      expect(at(deployment, 'resources', name, 'properties', 'environment')).toEqual([
         { name: 'CONFIG_REVISION', value: 'fixture-edited' }
       ]);
-      expect(packaging.resources[name]!.properties.packaging.properties).toEqual({
+      expect(at(packaging, 'resources', name, 'properties', 'packaging', 'properties')).toEqual({
         entryfilePath: fixtureFunctions(count).find((fn) => fn.name === name)!.entryfilePath,
         minify: false
       });
-      expect(packaging.resources[name]!.properties.environment[0].value).toBe('fixture-base');
-      expect(control.resources[name]!.properties.environment[0].value).toEqual(['fixture-invalid']);
+      expect(at(packaging, 'resources', name, 'properties', 'environment', 0, 'value')).toBe('fixture-base');
+      expect(at(control, 'resources', name, 'properties', 'environment', 0, 'value')).toEqual(['fixture-invalid']);
     }
     expect(
       describeConfigVariant({

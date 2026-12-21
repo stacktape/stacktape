@@ -3,6 +3,7 @@ import $RefParser from '@apidevtools/json-schema-ref-parser';
 import { ensureDir, writeFile } from 'fs-extra';
 import { dirname, join } from 'node:path';
 import { logInfo, logSuccess } from '@scripts/support/logging';
+import { isRecord } from '../support/json-path';
 
 export const ZOD_SCHEMA_OUTPUT_PATH = join(process.cwd(), '@generated/schemas/validate-config-zod.ts');
 
@@ -20,37 +21,35 @@ const OPTIONAL_MARKER = '[__OPTIONAL__]';
 // Pre-process: Mark optional properties in the JSON schema before dereferencing
 // This traverses the schema and adds a marker to the description of properties
 // that are NOT in the required array of their parent object
-const markOptionalProperties = (schema: any): { schema: any; count: number } => {
+const markOptionalProperties = (schema: unknown): { schema: unknown; count: number } => {
   let count = 0;
 
-  const traverse = (node: any, path: string[] = []): any => {
+  const traverse = (node: unknown, path: string[] = []): unknown => {
     if (!node || typeof node !== 'object') return node;
 
     // Handle arrays
     if (Array.isArray(node)) {
-      return node.map((item, i) => traverse(item, [...path, String(i)]));
+      return node.map((item: unknown, i) => traverse(item, [...path, String(i)]));
     }
 
     // Clone the node to avoid mutating the original
-    const result: any = {};
+    const result: Record<string, unknown> = {};
 
     for (const [key, value] of Object.entries(node)) {
       result[key] = traverse(value, [...path, key]);
     }
 
     // If this is an object with properties, mark non-required ones
-    if (result.type === 'object' && result.properties && typeof result.properties === 'object') {
-      const required = new Set(result.required || []);
+    if (result.type === 'object' && isRecord(result.properties)) {
+      const required = new Set(Array.isArray(result.required) ? result.required : []);
 
-      for (const [propName, propSchema] of Object.entries(result.properties)) {
-        if (!required.has(propName) && propSchema && typeof propSchema === 'object') {
-          const prop = propSchema as any;
+      for (const [propName, prop] of Object.entries(result.properties)) {
+        if (!required.has(propName) && isRecord(prop)) {
           // Add marker to description (or create one)
-          if (prop.description) {
-            prop.description = `${OPTIONAL_MARKER}${prop.description}`;
-          } else {
-            prop.description = OPTIONAL_MARKER;
-          }
+          prop.description =
+            typeof prop.description === 'string' && prop.description
+              ? `${OPTIONAL_MARKER}${prop.description}`
+              : OPTIONAL_MARKER;
           count++;
         }
       }
@@ -675,11 +674,11 @@ export const convertJsonSchemaToZod = async (jsonSchema: object): Promise<string
 
   // Step 2: Dereference $refs (this preserves our markers in descriptions)
   logInfo('Dereferencing JSON schema $ref pointers...');
-  const dereferencedSchema = await $RefParser.dereference(markedSchema as any);
+  const dereferencedSchema = await $RefParser.dereference(markedSchema);
 
   // Step 3: Convert to Zod schema
   logInfo('Converting JSON schema to Zod schema...');
-  let zodSchemaCode = jsonSchemaToZod(dereferencedSchema as any, {
+  let zodSchemaCode = jsonSchemaToZod(dereferencedSchema, {
     module: 'esm',
     name: 'stacktapeConfigSchema',
     // Inferring and exporting the type of this 100k-line expression makes every consumer ask

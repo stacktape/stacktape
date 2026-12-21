@@ -186,7 +186,7 @@ export type StacktapeWorkloadDefinition =
  * synthesized template, use the logical ID `MainTableGlobalTable` and the path `TimeToLiveSpecification.Enabled`.
  */
 export type ResourceOverrides = {
-  [cfLogicalName: string]: { [resourcePath: string]: any };
+  [cfLogicalName: string]: { [resourcePath: string]: unknown };
 };
 
 

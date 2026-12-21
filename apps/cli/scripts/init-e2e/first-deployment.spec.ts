@@ -30,6 +30,7 @@ import {
   runSourceInit,
   type InitSandbox
 } from './harness';
+import { optionalAt } from '../support/json-path';
 import type { AgentLogEntry, AgentScript } from './recorded-agent-cli';
 
 const cliDirectory = join(import.meta.dir, '..', '..');
@@ -612,7 +613,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
       const init = await runSourceInit({ sandbox, args: ['--codingAgent', 'none'] });
       expect(init.exitCode, init.output).toBe(0);
       const config = parseYaml(await readFile(join(sandbox.project, 'stacktape.yml'), 'utf8')) as {
-        resources: Record<string, { type: string; properties: Record<string, any> }>;
+        resources: Record<string, { type: string; properties: Record<string, unknown> }>;
       };
       const resourceTypes = Object.entries(config.resources).map(([name, resource]) => [name, resource.type] as const);
       const apiName = `api${sandbox.id.charAt(0).toUpperCase()}${sandbox.id.slice(1)}`;
@@ -621,7 +622,7 @@ describe('stacktape init in the terminal: existing repository to a running artif
         ['web', 'hosting-bucket']
       ]);
       expect(config.resources.web!.properties.uploadDirectoryPath).toBe('apps/web/dist');
-      expect(config.resources.web!.properties.build?.workingDirectory).toBe('apps/web');
+      expect(optionalAt(config.resources.web, 'properties', 'build', 'workingDirectory')).toBe('apps/web');
 
       // Committed lockfile, no node_modules: the checkout CI starts from. Packaging installs what each part needs.
       await lockPnpmDependencies(sandbox);

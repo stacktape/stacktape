@@ -96,16 +96,18 @@ beforeAll(async () => {
     currentWorkingDirectory: dirname(fixturePath)
   };
   globalStateManager.configPath = fixturePath;
-  (globalStateManager as any).persistedState = { cliArgsDefaults: {}, otherDefaults: {} };
+  globalStateManager.persistedState = { systemId: null, cliArgsDefaults: {}, otherDefaults: {} };
   globalStateManager.awsConfigFileContent = {};
   globalStateManager.userData = {
     id: 'test-user',
     name: 'Test User',
     email: 'test@example.com'
   };
-  (globalStateManager as any).targetStack = {
+  globalStateManager.targetStack = {
     projectName: 'characterization',
-    stage: 'test'
+    stage: 'test',
+    stackName: 'characterization-test',
+    globallyUniqueStackHash: 'xxxxxxxx'
   };
 });
 

@@ -18,7 +18,9 @@ import type { FencedExample } from './extract-examples';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseYaml } from '@utils/yaml';
+import { z } from 'zod';
 import { STARTER_PROJECTS_SOURCE_PATH } from 'src/config/project-paths';
+import { isRecord, optionalAt, recordAt } from '../support/json-path';
 import { listConfigSourceFiles } from './config-sources';
 import { extractFencedExamples } from './extract-examples';
 
@@ -110,14 +112,70 @@ export const seededRandom = (seed: number, label: string) => {
 
 const pick = <T>(random: () => number, items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
 
-const defOf = (schema: any) => schema?._zod?.def ?? {};
+/**
+ * The part of a Zod 4 schema definition (`schema._zod.def`) the corpus reads. Schemas from the frozen and the current
+ * generation can come from different Zod copies, so the corpus reads the definition as data.
+ */
+type ZodDefinition = {
+  type?: string;
+  innerType?: unknown;
+  getter?: () => unknown;
+  in?: unknown;
+  out?: unknown;
+  shape?: Record<string, unknown>;
+  options?: unknown[];
+  element?: unknown;
+  keyType?: unknown;
+  valueType?: unknown;
+  items?: unknown[];
+  values?: unknown[];
+  entries?: Record<string, unknown>;
+};
+
+const listOrUndefined = (value: unknown) => (Array.isArray(value) ? value.map((item: unknown) => item) : undefined);
+const recordOrUndefined = (value: unknown) => (isRecord(value) ? value : undefined);
+
+const defOf = (schema: unknown): ZodDefinition => {
+  const def = optionalAt(schema, '_zod', 'def');
+  if (!isRecord(def)) return {};
+  const { getter } = def;
+  return {
+    type: typeof def.type === 'string' ? def.type : undefined,
+    innerType: def.innerType,
+    getter: typeof getter === 'function' ? (): unknown => Reflect.apply(getter, def, []) : undefined,
+    in: def.in,
+    out: def.out,
+    shape: recordOrUndefined(def.shape),
+    options: listOrUndefined(def.options),
+    element: def.element,
+    keyType: def.keyType,
+    valueType: def.valueType,
+    items: listOrUndefined(def.items),
+    values: listOrUndefined(def.values),
+    entries: recordOrUndefined(def.entries)
+  };
+};
+
+/** The definition's `part`, which a schema of its type always has. */
+const need = <T>(value: T | undefined, def: ZodDefinition, part: string): T => {
+  if (value === undefined) throw new Error(`A Zod "${def.type}" schema has no \`${part}\`.`);
+  return value;
+};
+
 const WRAPPERS = ['optional', 'default', 'prefault', 'nullable', 'nonoptional', 'readonly', 'catch'];
-const unwrap = (schema: any): any => {
+const isWrapper = (def: ZodDefinition) => def.type !== undefined && WRAPPERS.includes(def.type);
+const unwrap = (schema: unknown): unknown => {
   let current = schema;
-  while (WRAPPERS.includes(defOf(current).type) || defOf(current).type === 'lazy') {
-    current = defOf(current).type === 'lazy' ? defOf(current).getter() : defOf(current).innerType;
+  for (let def = defOf(current); isWrapper(def) || def.type === 'lazy'; def = defOf(current)) {
+    current = def.type === 'lazy' ? need(def.getter, def, 'getter')() : def.innerType;
   }
   return current;
+};
+
+/** Whether the field accepts a missing value. */
+const acceptsUndefined = (field: unknown) => {
+  if (!(field instanceof z.ZodType)) throw new Error('An object schema has a field that is not a Zod schema.');
+  return field.safeParse(undefined).success;
 };
 
 type Budget = { random: () => number; rich: boolean; depthLimit: number; optionalSlots: number };
@@ -136,9 +194,10 @@ const includeOptional = (budget: Budget, depth: number) => {
   return true;
 };
 
-const recordKeys = (keyType: any, budget: Budget): unknown[] => {
+const recordKeys = (keyType: unknown, budget: Budget): unknown[] => {
   const key = defOf(unwrap(keyType));
-  const allowed = key.type === 'enum' ? Object.values(key.entries) : key.type === 'literal' ? key.values : null;
+  const allowed =
+    key.type === 'enum' ? Object.values(need(key.entries, key, 'entries')) : key.type === 'literal' ? key.values : null;
   const count = 1 + Math.floor(budget.random() * 2);
   return (allowed ?? ['entryA', 'entryB']).slice(0, count);
 };
@@ -147,12 +206,12 @@ const recordKeys = (keyType: any, budget: Budget): unknown[] => {
  * A value the schema describes: every required property, and in `rich` mode seeded optional properties, union
  * branches, array and record entries, and preprocessed numbers and booleans sometimes written as strings.
  */
-export const instantiate = (schema: any, budget: Budget, depth = 0): unknown => {
+export const instantiate = (schema: unknown, budget: Budget, depth = 0): unknown => {
   const def = defOf(schema);
-  if (WRAPPERS.includes(def.type)) return instantiate(def.innerType, budget, depth);
+  if (isWrapper(def)) return instantiate(def.innerType, budget, depth);
   switch (def.type) {
     case 'lazy':
-      return instantiate(def.getter(), budget, depth);
+      return instantiate(need(def.getter, def, 'getter')(), budget, depth);
     case 'pipe': {
       // `z.preprocess` is a pipe from a transform; the schema it feeds describes the values it accepts.
       if (defOf(def.in).type !== 'transform') return instantiate(def.in, budget, depth);
@@ -163,17 +222,18 @@ export const instantiate = (schema: any, budget: Budget, depth = 0): unknown => 
     }
     case 'object': {
       const value: Record<string, unknown> = {};
-      for (const [key, field] of Object.entries<any>(def.shape)) {
+      for (const [key, field] of Object.entries(need(def.shape, def, 'shape'))) {
         // Zod's `optin` marks a preprocessed field optional although it refuses a missing value, and a defaulted field
         // as `defaulted`: whether the field accepts `undefined` is what decides that it may be left out.
-        if (field.safeParse(undefined).success && !includeOptional(budget, depth)) continue;
+        if (acceptsUndefined(field) && !includeOptional(budget, depth)) continue;
         value[key] = instantiate(field, budget, depth + 1);
       }
       return value;
     }
     case 'union': {
-      const typed = def.options.filter((option: any) => !['any', 'unknown'].includes(defOf(option).type));
-      const options = typed.length ? typed : def.options;
+      const all = need(def.options, def, 'options');
+      const typed = all.filter((option) => !['any', 'unknown'].includes(defOf(option).type ?? ''));
+      const options = typed.length ? typed : all;
       return instantiate(budget.rich ? pick(budget.random, options) : options[0], budget, depth);
     }
     case 'array':
@@ -187,11 +247,11 @@ export const instantiate = (schema: any, budget: Budget, depth = 0): unknown => 
         recordKeys(def.keyType, budget).map((key) => [key, instantiate(def.valueType, budget, depth + 1)])
       );
     case 'tuple':
-      return def.items.map((item: any) => instantiate(item, budget, depth + 1));
+      return need(def.items, def, 'items').map((item) => instantiate(item, budget, depth + 1));
     case 'literal':
-      return def.values[0];
+      return need(def.values, def, 'values')[0];
     case 'enum': {
-      const values = Object.values(def.entries);
+      const values = Object.values(need(def.entries, def, 'entries'));
       return budget.rich ? pick(budget.random, values) : values[0];
     }
     case 'string':
@@ -208,37 +268,43 @@ export const instantiate = (schema: any, budget: Budget, depth = 0): unknown => 
 };
 
 /** The options of a union of objects, by the literal value of their `field`. */
-const optionsByLiteral = (union: any, field: string) =>
-  new Map<string, any>(
-    defOf(unwrap(union)).options.map((option: any) => [
-      String(defOf(unwrap(defOf(unwrap(option)).shape[field])).values[0]),
-      option
-    ])
+const optionsByLiteral = (union: unknown, field: string) => {
+  const unionDef = defOf(unwrap(union));
+  return new Map(
+    need(unionDef.options, unionDef, 'options').map((option): [string, unknown] => {
+      const objectDef = defOf(unwrap(option));
+      const literalDef = defOf(unwrap(need(objectDef.shape, objectDef, 'shape')[field]));
+      return [String(need(literalDef.values, literalDef, 'values')[0]), option];
+    })
   );
-
-type SchemaParts = {
-  resources: Map<string, any>;
-  scripts: Map<string, any>;
-  sections: [string, any][];
-  cloudformation: any[];
 };
 
-const schemaParts = (schema: any): SchemaParts => {
-  const shape = defOf(schema).shape;
+type SchemaParts = {
+  resources: Map<string, unknown>;
+  scripts: Map<string, unknown>;
+  sections: [string, unknown][];
+  cloudformation: unknown[];
+};
+
+const schemaParts = (schema: unknown): SchemaParts => {
+  const root = defOf(schema);
+  const shape = need(root.shape, root, 'shape');
+  const recordDef = (section: string) => defOf(unwrap(shape[section]));
+  const cloudformationDef = defOf(recordDef('cloudformationResources').valueType);
   return {
-    resources: optionsByLiteral(defOf(unwrap(shape.resources)).valueType, 'type'),
-    scripts: optionsByLiteral(defOf(unwrap(shape.scripts)).valueType, 'type'),
-    sections: Object.entries<any>(shape).filter(
+    resources: optionsByLiteral(recordDef('resources').valueType, 'type'),
+    scripts: optionsByLiteral(recordDef('scripts').valueType, 'type'),
+    sections: Object.entries(shape).filter(
       ([key]) => !['resources', 'scripts', 'cloudformationResources'].includes(key)
     ),
-    cloudformation: defOf(defOf(unwrap(shape.cloudformationResources)).valueType).options
+    cloudformation: need(cloudformationDef.options, cloudformationDef, 'options')
   };
 };
 
 const derivedCases = (parts: SchemaParts, seed: number): CorpusCase[] => {
   const cases: CorpusCase[] = [];
   const add = (id: string, config: unknown) => cases.push({ id: `derived/${id}`, group: 'derived', config });
-  const variants = (prefix: string, rich: number, schema: any, wrap: (value: unknown) => unknown) => {
+  const variants = (prefix: string, rich: number, schema: unknown, wrap: (value: unknown) => unknown) => {
     add(`minimal/${prefix}`, wrap(instantiate(schema, minimalBudget())));
     for (let index = 0; index < rich; index++) {
       const label = `rich/${prefix}/${index}`;
@@ -269,14 +335,14 @@ type Builders = {
 };
 
 const builders = (parts: SchemaParts): Builders => {
-  const minimal = (options: Map<string, any>, type: string) => {
+  const minimal = (options: Map<string, unknown>, type: string) => {
     if (!options.has(type)) throw new Error(`The schema has no "${type}" option.`);
-    return instantiate(options.get(type), minimalBudget()) as Record<string, any>;
+    return recordAt(instantiate(options.get(type), minimalBudget()));
   };
   return {
     resource: (type, properties = {}) => {
       const base = minimal(parts.resources, type);
-      return { ...base, properties: { ...base.properties, ...properties } };
+      return { ...base, properties: { ...recordOrUndefined(base.properties), ...properties } };
     },
     script: (type) => minimal(parts.scripts, type)
   };

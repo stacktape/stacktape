@@ -26,20 +26,19 @@ const setSmokeState = () => {
     currentWorkingDirectory: dirname(smokeConfigPath)
   };
   globalStateManager.configPath = smokeConfigPath;
-  (globalStateManager as any).persistedState = {
-    cliArgsDefaults: {},
-    otherDefaults: {}
-  };
+  globalStateManager.persistedState = { systemId: null, cliArgsDefaults: {}, otherDefaults: {} };
   globalStateManager.awsConfigFileContent = {};
   globalStateManager.userData = {
     id: 'smoke-user',
     name: 'Smoke User',
     email: 'smoke@example.com'
   };
-  (globalStateManager as any).targetStack = {
+  globalStateManager.targetStack = {
     projectName: 'smoke',
-    stage: 'tst'
-  } as any;
+    stage: 'tst',
+    stackName: 'smoke-tst',
+    globallyUniqueStackHash: 'xxxxxxxx'
+  };
 };
 
 const smokeTestTsConfigLoading = async () => {

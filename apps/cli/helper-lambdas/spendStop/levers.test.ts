@@ -15,29 +15,31 @@ import {
   stopStatus
 } from './levers';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const HOUR = 3_600_000;
 /** An event that started ten minutes before `NOW`. */
 const RECENT = NOW - 10 * 60_000;
 
-type Handler = (input: Record<string, any>) => unknown;
+type Handler = (input: Record<string, unknown>) => unknown;
 
 /** A fake AWS that answers each command with its handler and records the calls, with whether `mutate` sent it. */
 const fake = (handlers: Record<string, Handler>) => {
-  const calls: { name: string; input: Record<string, any>; throughMutate: boolean; signal: unknown }[] = [];
+  const calls: { name: string; input: Record<string, unknown>; throughMutate: boolean; signal: unknown }[] = [];
   const mutations: string[] = [];
   let inMutate = false;
   const signal = new AbortController().signal;
   const sender = {
-    send: async (
-      command: { constructor: { name: string }; input: Record<string, any> },
-      options?: { abortSignal?: AbortSignal }
-    ) => {
+    // The parameters an AWS SDK client's `send` takes: a command, and options with the abort signal.
+    send: async (command: { constructor: { name: string }; input: object }, options?: unknown) => {
       const name = command.constructor.name.replace(/Command$/, '');
-      calls.push({ name, input: command.input, throughMutate: inMutate, signal: options?.abortSignal });
+      const input = isRecord(command.input) ? command.input : {};
+      calls.push({ name, input, throughMutate: inMutate, signal: isRecord(options) ? options.abortSignal : undefined });
       const handler = handlers[name];
       if (!handler) return {};
-      return handler(command.input);
+      return handler(input);
     }
   };
   const clients: LeverClients = {
@@ -229,9 +231,9 @@ describe('a queue trigger’s stop (P0-4, P0-7)', () => {
   test('a mapping that is still changing its state is tried again, item by item', async () => {
     const states: Record<string, string> = { a: 'Disabled', b: 'Disabling' };
     const { clients, changes, guard } = fake({
-      GetEventSourceMapping: ({ UUID }) => ({ State: states[UUID] }),
+      GetEventSourceMapping: ({ UUID }) => ({ State: typeof UUID === 'string' ? states[UUID] : undefined }),
       UpdateEventSourceMapping: ({ UUID, Enabled }) => {
-        states[UUID] = Enabled ? 'Enabled' : 'Disabled';
+        if (typeof UUID === 'string') states[UUID] = Enabled ? 'Enabled' : 'Disabled';
         return {};
       }
     });
@@ -324,9 +326,10 @@ describe('what else invokes a function (P0-3)', () => {
     ).toEqual([]);
     const busy = fake({
       ListEventSourceMappings: ({ FunctionName }) => ({
-        EventSourceMappings: FunctionName.endsWith(':stp-live')
-          ? [{ UUID: 'uuid-2', EventSourceArn: 'arn:aws:kinesis:s' }]
-          : [{ UUID: 'uuid-worker' }]
+        EventSourceMappings:
+          typeof FunctionName === 'string' && FunctionName.endsWith(':stp-live')
+            ? [{ UUID: 'uuid-2', EventSourceArn: 'arn:aws:kinesis:s' }]
+            : [{ UUID: 'uuid-worker' }]
       }),
       GetPolicy: ({ Qualifier }) =>
         Qualifier

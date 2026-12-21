@@ -8,9 +8,10 @@ import { ec2Manager } from '@domain-services/ec2-manager';
 import { join } from 'node:path';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at, listAt, textAt } from '../../scripts/support/json-path';
 import { orderReleaseCommands } from '../../src/domain/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/release-command';
 
-type Resource = { Type: string; Properties?: Record<string, any>; DependsOn?: string[] };
+type Resource = { Type: string; Properties?: Record<string, unknown>; DependsOn?: string[] };
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const image = { type: 'prebuilt-image', properties: { image: 'public.ecr.aws/docker/library/alpine:3.20' } };
@@ -44,15 +45,15 @@ describe('release command synthesis', () => {
   test('runs the command in its own task definition, before the service', async () => {
     const template = await synthesize({ api: service({ releaseCommand: 'php craft up' }) });
     const taskDefinition = template.Resources[cfLogicalNames.ecsReleaseTaskDefinition('api')]!;
-    const [container, ...others] = taskDefinition.Properties!.ContainerDefinitions;
+    const [container, ...others] = listAt(taskDefinition, 'Properties', 'ContainerDefinitions');
     expect(others).toEqual([]);
-    expect(container.EntryPoint).toEqual(['/bin/sh', '-c']);
-    expect(container.Command).toEqual(['php craft up']);
-    expect(container.Essential).toBe(true);
-    expect(container.PortMappings).toBeUndefined();
-    expect(container.HealthCheck).toBeUndefined();
-    expect(container.Image).toBe(image.properties.image);
-    expect(container.LogConfiguration.Options['awslogs-group']).toEqual({
+    expect(at(container, 'EntryPoint')).toEqual(['/bin/sh', '-c']);
+    expect(at(container, 'Command')).toEqual(['php craft up']);
+    expect(at(container, 'Essential')).toBe(true);
+    expect(at(container, 'PortMappings')).toBeUndefined();
+    expect(at(container, 'HealthCheck')).toBeUndefined();
+    expect(at(container, 'Image')).toBe(image.properties.image);
+    expect(at(container, 'LogConfiguration', 'Options', 'awslogs-group')).toEqual({
       Ref: cfLogicalNames.ecsLogGroup('api', 'stp-release')
     });
     const main = template.Resources[cfLogicalNames.ecsTaskDefinition('api')]!;
@@ -63,7 +64,7 @@ describe('release command synthesis', () => {
     const customResource = cfLogicalNames.releaseCommandCustomResource('api');
     expect(template.Resources[customResource]!.Properties!.releaseCommand).toMatchObject({
       taskDefinition: { Ref: cfLogicalNames.ecsReleaseTaskDefinition('api') },
-      containerName: container.Name,
+      containerName: at(container, 'Name'),
       timeoutSeconds: 3300,
       run: 'if-target-changed'
     });
@@ -114,9 +115,13 @@ describe('release command synthesis', () => {
       api: service({ releaseCommand: 'migrate', resources: { instanceTypes: ['t3.micro'], cpu: 1, memory: 512 } })
     });
     init.mockRestore();
-    const props = template.Resources[cfLogicalNames.releaseCommandCustomResource('api')]!.Properties!.releaseCommand;
-    expect(props.awsvpcConfiguration).toBeUndefined();
-    expect(props.capacityProviderStrategy).toEqual([
+    const props = at(
+      template.Resources[cfLogicalNames.releaseCommandCustomResource('api')],
+      'Properties',
+      'releaseCommand'
+    );
+    expect(at(props, 'awsvpcConfiguration')).toBeUndefined();
+    expect(at(props, 'capacityProviderStrategy')).toEqual([
       { capacityProvider: { Ref: cfLogicalNames.ecsEc2CapacityProvider('api') }, weight: 1 }
     ]);
     expect(dependsOn(template, cfLogicalNames.releaseCommandCustomResource('api'))).toContain(
@@ -221,11 +226,17 @@ describe('release command of a function', () => {
 
   test('creates the VPC it runs in for a stack that has none', async () => {
     const template = await synthesize({ api: lambda({ releaseCommand: 'node migrate.js' }) });
-    const { awsvpcConfiguration } =
-      template.Resources[cfLogicalNames.releaseCommandCustomResource(task)]!.Properties!.releaseCommand;
-    expect(awsvpcConfiguration.assignPublicIp).toBe('ENABLED');
-    expect(awsvpcConfiguration.subnets.length).toBeGreaterThan(0);
-    for (const { Ref } of awsvpcConfiguration.subnets) expect(template.Resources[Ref]!.Type).toBe('AWS::EC2::Subnet');
+    const awsvpcConfiguration = at(
+      template.Resources[cfLogicalNames.releaseCommandCustomResource(task)],
+      'Properties',
+      'releaseCommand',
+      'awsvpcConfiguration'
+    );
+    expect(at(awsvpcConfiguration, 'assignPublicIp')).toBe('ENABLED');
+    const subnets = listAt(awsvpcConfiguration, 'subnets');
+    expect(subnets.length).toBeGreaterThan(0);
+    for (const subnet of subnets)
+      expect(at(template.Resources, textAt(subnet, 'Ref'), 'Type')).toBe('AWS::EC2::Subnet');
   });
 
   test("runs with services' commands in config order", async () => {
@@ -247,7 +258,7 @@ describe('release command of a function', () => {
         web: { type, properties: { appDirectory: './web', releaseCommand: 'npx prisma migrate deploy' } }
       });
       const customResource = cfLogicalNames.releaseCommandCustomResource('webReleaseTask');
-      expect(template.Resources[customResource]!.Properties!.releaseCommand.taskDefinition).toEqual({
+      expect(at(template, 'Resources', customResource, 'Properties', 'releaseCommand', 'taskDefinition')).toEqual({
         Ref: cfLogicalNames.ecsReleaseTaskDefinition('webReleaseTask')
       });
       const functions = Object.entries(template.Resources).filter(

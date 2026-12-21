@@ -48,7 +48,7 @@ export interface StacktapeConfig {
    * Useful for avoiding repetition. For example, use `$Var().appPort` for both your web service's listening port and
    * its health check port. Changing the value in one place keeps the two ports in sync.
    */
-  variables?: { [variableName: string]: any };
+  variables?: { [variableName: string]: unknown };
   /**
    * #### Run scripts automatically before/after deploy, delete, or dev commands.
    *

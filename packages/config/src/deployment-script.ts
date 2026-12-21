@@ -102,7 +102,7 @@ export interface DeploymentScriptProps extends ResourceAccessProps {
   /**
    * #### Structured data passed to the handler function as the event payload. Not for secrets — use `environment`.
    */
-  parameters?: { [name: string]: any };
+  parameters?: { [name: string]: unknown };
   /**
    * #### Memory in MB (128–10,240). CPU scales proportionally — 1,769 MB = 1 vCPU.
    */

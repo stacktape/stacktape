@@ -22,8 +22,9 @@ import {
   writeProjectFiles,
   type FamilyProject
 } from './harness';
+import { optionalAt } from '../../scripts/support/json-path';
 
-type ResultRecord = { type?: string; ok?: boolean; code?: string; message?: string; data?: { result?: any } };
+type ResultRecord = { type?: string; ok?: boolean; code?: string; message?: string; data?: { result?: unknown } };
 
 const ACCOUNT = 'cli-process-account';
 const SECRET_NAME = 'command-output-secret';
@@ -154,9 +155,15 @@ for await (const line of lines) {
   }, 300_000);
 
   test('deploy withholds secret values from its result and stack-info file unless --show-secrets is passed', async () => {
-    const params = firstDeploy.result?.data?.result?.stackInfo?.resources?.database?.referenceableParams;
-    expect(params?.connectionString).toBe('<<OMITTED>>');
-    expect(params?.host).toEqual(expect.any(String));
+    const params = optionalAt(
+      firstDeploy.result?.data?.result,
+      'stackInfo',
+      'resources',
+      'database',
+      'referenceableParams'
+    );
+    expect(optionalAt(params, 'connectionString')).toBe('<<OMITTED>>');
+    expect(optionalAt(params, 'host')).toEqual(expect.any(String));
     expect(`${firstDeploy.stdout}\n${firstDeploy.stderr}`).not.toContain(connectionString);
     expect(`${firstDeploy.stdout}\n${firstDeploy.stderr}`).not.toContain(DATABASE_PASSWORD);
     expect(await stackInfoFile()).not.toContain(connectionString);
@@ -166,9 +173,16 @@ for await (const line of lines) {
 
     const shown = await run('deploy-show-secrets', ['deploy', '--autoConfirmOperation', '--agent', '--show-secrets']);
     expect(shown.exitCode, shown.tail).toBe(0);
-    expect(shown.result?.data?.result?.stackInfo?.resources?.database?.referenceableParams?.connectionString).toBe(
-      connectionString
-    );
+    expect(
+      optionalAt(
+        shown.result?.data?.result,
+        'stackInfo',
+        'resources',
+        'database',
+        'referenceableParams',
+        'connectionString'
+      )
+    ).toBe(connectionString);
     expect(JSON.parse(await stackInfoFile()).resources.database.referenceableParams.connectionString).toBe(
       connectionString
     );
@@ -215,7 +229,7 @@ for await (const line of lines) {
     const revealed = await run('secret-get-show-secrets', [...secretArgs, '--agent', '--show-secrets'], {
       targetArgs: false
     });
-    expect(revealed.result?.data?.result?.value).toBe(SECRET_VALUE);
+    expect(optionalAt(revealed.result?.data?.result, 'value')).toBe(SECRET_VALUE);
   }, 300_000);
 
   test('the MCP server never returns a secret value', async () => {

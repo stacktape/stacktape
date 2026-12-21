@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,12 +39,21 @@ const load = async (name: string, code: string) => {
   );
 };
 
+/** Every schema these tests write is an object at its root. */
+const objectSchema = (schema: z.ZodType) => {
+  if (!(schema instanceof z.ZodObject)) throw new Error('Expected the loaded schema to be an object schema.');
+  return schema;
+};
+
 /** The module as written and with shared expressions, both imported. */
 const loadBoth = async (name: string, expression: string) => {
   const code = moduleOf(expression);
   const shared = shareRepeatedExpressions(code);
   expect(shared.definitions).toBeGreaterThan(0);
-  return { before: (await load(`${name}-unshared`, code)).schema, after: (await load(name, shared.code)).schema };
+  return {
+    before: objectSchema((await load(`${name}-unshared`, code)).schema),
+    after: objectSchema((await load(name, shared.code)).schema)
+  };
 };
 
 /** A service definition referenced from four places, with defaults and preprocessed values, and a recursive node. */
@@ -219,7 +229,7 @@ describe('the generated schema with shared expressions', () => {
       direct: { port: 'z' },
       pair: [{ port: 2 }, { port: 3, extra: 1 }]
     };
-    const issues = after.safeParse(config).error.issues.map(({ code, path }: any) => `${code} at ${path.join('.')}`);
+    const issues = after.safeParse(config).error?.issues.map(({ code, path }) => `${code} at ${path.join('.')}`);
     expect(issues).toEqual([
       'invalid_type at rec.k.port',
       'invalid_type at arr.1.port',
