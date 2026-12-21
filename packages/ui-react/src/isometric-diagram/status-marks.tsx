@@ -29,7 +29,7 @@ export const TONE_NAMES: Record<DiagramStatusTone, string> = {
   unknown: 'Unknown'
 };
 
-const truncate = (text: string, maxChars: number) =>
+export const truncate = (text: string, maxChars: number) =>
   text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
 
 /**

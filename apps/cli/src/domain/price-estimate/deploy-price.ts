@@ -5,6 +5,7 @@ import { findPricedDirectives, storedConfigOf } from '@stacktape/cost/stage-scan
 import { parseYamlQuietly } from '@utils/yaml';
 import { estimateConfigPrice, type SleepSuggestion } from './estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
+import { isRecord } from '@utils/misc';
 
 export const DEPLOY_PRICE_SCHEMA_VERSION = 1;
 
@@ -50,9 +51,6 @@ export const readStoredConfig = (yaml: string): StacktapeConfig | string => {
   return storedConfigOf(parsed);
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
 /** A Console global alarm: it applies to every resource of a matching type that does not disable it by name. */
 export type GlobalAlarm = { name: string; trigger: { type: string } };
 
@@ -82,7 +80,7 @@ export const withGlobalAlarms = (config: StacktapeConfig, globalAlarms: GlobalAl
   };
 };
 
-const describeError = (error: unknown) =>
+export const describeError = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim().replace(/\.$/, '');
 
 type DeployedRead = { yaml?: string } | { error: unknown };

@@ -6,7 +6,10 @@ import type { Subtype } from '@utils/type-helpers';
 import { isCustomResourceType } from '@utils/referenceable-types';
 import { UPGRADING_FROM_V3_URL } from './utils/v3-config-names';
 
-const inlineCode = (value: unknown) => `\`${String(value)}\``;
+export const configError = (code: string, message: string, hints?: string | string[]) =>
+  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
+
+export const inlineCode = (value: unknown) => `\`${String(value)}\``;
 
 export const configErrors = {
   directiveResourceNotFound({

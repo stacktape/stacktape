@@ -2,6 +2,7 @@ import type { DBInstance } from '@aws-sdk/client-rds';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { refTarget } from '@domain-services/template-manager/database-protection';
 
 /**
  * Databases, caches, search domains and load balancers take minutes to delete, and CloudFormation starts deleting one
@@ -60,9 +61,6 @@ type TemplateResource = {
   DeletionPolicy?: unknown;
   Properties?: Record<string, unknown>;
 };
-
-const refTarget = (value: unknown) =>
-  value && typeof value === 'object' && 'Ref' in value && typeof value.Ref === 'string' ? value.Ref : undefined;
 
 /** The logical IDs a template value references through `Ref`, `Fn::GetAtt` or `Fn::Sub`. */
 const referencedLogicalIds = (value: unknown, found = new Set<string>()): Set<string> => {

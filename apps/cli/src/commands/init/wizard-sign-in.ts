@@ -10,6 +10,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import type { SignInFailure, WizardSignInDependencies } from 'src/init/server/wizard-sign-in';
 import { startApiKeyExchange } from '../_utils/auth/api-key-exchange';
 import { isNetworkFailure, startDeviceSignIn, type DeviceSignInFailure } from '../_utils/auth/device-authorization';
+import { messageOf } from '@utils/errors';
 
 const withDetail = (code: SignInFailure['code'], detail: string | undefined): SignInFailure => ({
   ok: false,
@@ -18,8 +19,6 @@ const withDetail = (code: SignInFailure['code'], detail: string | undefined): Si
 });
 
 const failureFrom = ({ reason, detail }: DeviceSignInFailure): SignInFailure => withDetail(reason, detail);
-
-const messageOf = (error: unknown): string | undefined => (error instanceof Error ? error.message : undefined);
 
 const saveLikeLogin = async (apiKey: string) => {
   // Written by this process, where `stacktape login` stores it (the credential store, or the state file without

@@ -26,6 +26,11 @@ import type { EnvironmentVariableUse, ServiceFactInput } from '../facts/service'
 import type { Uncertainty } from '../facts/uncertainty';
 import type { SourceRead } from './read-source';
 
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export type ProbeContext = {
   /** Absolute path to the repository root. */
   root: string;

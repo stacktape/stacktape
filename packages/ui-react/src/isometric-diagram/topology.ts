@@ -195,7 +195,7 @@ const SCHEDULE_NODE_ID = 'schedule--implicit';
 
 // The host's configuration may be partly written or invalid while someone edits it, so the topology reads it as
 // parsed data: every value is checked where it is used.
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 /** The value at `path`, or `undefined` where a step is missing, the way `?.` reads at every step. */
 const read = (value: unknown, ...path: string[]): unknown => {

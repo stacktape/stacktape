@@ -1,5 +1,6 @@
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { classes } from '../class-names.js';
 
 export type TabValue = string | number;
 
@@ -42,8 +43,6 @@ export type TabsProps<Value extends TabValue> = {
    */
   activation?: 'automatic' | 'manual';
 };
-
-const classes = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
 type IndicatorGeometry = {
   height: number;

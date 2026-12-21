@@ -32,7 +32,7 @@ import { isLeaseLive, type TunnelLease } from '@domain-services/tunnel/protocol'
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { omitRequestInputFromDebugLog } from 'src/aws/client-instrumentation';
 import { CliError, confirmationRequiredError } from '@utils/errors';
-import { formatTimeWithZone } from '@utils/formatting';
+import { formatTimeWithZone, formatSeconds } from '@utils/formatting';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { loadUserCredentials } from '../_utils/initialization';
 
@@ -159,8 +159,6 @@ const connectServerlessTunnel = async ({
   if ('holder' in started) return { holder: started.holder };
   return { client: started.client, url: endpoint.url, action };
 };
-
-const formatSeconds = (milliseconds: number) => `${Math.round(milliseconds / 1000)} s`;
 
 /** The `relay` transport (`--websockets`): the tunnel's CloudFront distribution and the gateway on the dev box. */
 const connectRelayTunnel = async ({

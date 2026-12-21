@@ -1,3 +1,4 @@
+import { isRecord } from '@utils/misc';
 /**
  * Signing in to Stacktape from inside the wizard.
  *
@@ -117,9 +118,6 @@ export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCo
 };
 
 const MAX_ORGANIZATION_ID_LENGTH = 200;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Reads one sign-in request at the HTTP boundary: the route names the action, the body carries its fields. Returns

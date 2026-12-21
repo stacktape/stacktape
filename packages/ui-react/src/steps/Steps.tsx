@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { Spinner } from '../spinner/Spinner.js';
+import { classes } from '../class-names.js';
 
 /** What a step that runs is doing. A step of instructions has no state: it shows its number. */
 export type StepState = 'waiting' | 'running' | 'done' | 'failed';
@@ -10,8 +11,6 @@ const STATE_TEXT: Record<StepState, string> = {
   done: 'Done',
   failed: 'Failed'
 };
-
-const classes = (...values: Array<string | false | undefined>) => values.filter(Boolean).join(' ');
 
 /**
  * The mark of one step, a piece of tape: its number in a list of instructions, or how far it is in something that

@@ -1506,8 +1506,11 @@ export const getEcsLogGroup = ({
   });
 };
 
-const getTargetGroupIdentifier = (loadBalancerName: string, workloadName: string, targetContainerPort?: number) =>
-  `${loadBalancerName}${workloadName}${targetContainerPort || ''}`;
+export const getTargetGroupIdentifier = (
+  loadBalancerName: string,
+  workloadName: string,
+  targetContainerPort?: number
+) => `${loadBalancerName}${workloadName}${targetContainerPort || ''}`;
 
 export const getTargetsForContainerWorkload = ({
   workloadName,

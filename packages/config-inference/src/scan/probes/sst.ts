@@ -20,6 +20,7 @@ import { defaultDependencyName, type DependencyFact, type DependencyKind } from 
 import type { ServiceFactInput } from '../../facts/service';
 import { sliceBalancedBraces } from '../balanced-slice';
 import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import { factName, stringProperty } from './cdk';
 
 const CONFIG_FILES = ['sst.config.ts', 'sst.config.js'] as const;
 
@@ -119,9 +120,6 @@ const readSstSourceGraph = async (
   return sources;
 };
 
-const stringProperty = (body: string, key: string): string | undefined =>
-  new RegExp(`\\b${key}\\s*:\\s*["'\`]([^"'\`]+)["'\`]`).exec(body)?.[1];
-
 const entrypointForHandler = (handler: string, files: readonly string[]): string | undefined => {
   const modulePath = handler.slice(0, handler.lastIndexOf('.')) || handler;
   return ['ts', 'js', 'mjs', 'cjs', 'py']
@@ -138,14 +136,6 @@ const linkedNames = (body: string, bindings: ReadonlyMap<string, string>): strin
     .map((entry) => entry.trim())
     .map((variable) => bindings.get(variable))
     .filter((name): name is string => name !== undefined);
-};
-
-const factName = (value: string): string => {
-  const safe = value
-    .replace(/[^a-zA-Z0-9]+(.)/g, (_, character: string) => character.toUpperCase())
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .replace(/^(.)/, (character) => character.toLowerCase());
-  return safe.length === 0 ? 'resource' : safe;
 };
 
 export const sstProbe: Probe = {

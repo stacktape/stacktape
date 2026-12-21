@@ -1,3 +1,6 @@
+export const formatSeconds = (milliseconds: number) => `${Math.round(milliseconds / 1000)} s`;
+
+export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 export const normalizePathForLink = (path: string) => {
   if (path === '*') {
     return '/*';

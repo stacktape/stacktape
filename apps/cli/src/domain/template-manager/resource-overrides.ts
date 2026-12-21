@@ -1,5 +1,6 @@
 import merge from 'lodash/merge';
 import set from 'lodash/set';
+import { isCustomResourceType } from '@utils/referenceable-types';
 
 /**
  * Applies one `overrides` entry (`path` → `value`) to CloudFormation resource properties. Template finalization and the
@@ -63,9 +64,6 @@ export const RESOURCE_TYPES_WITH_A_PROPERTIES_PROPERTY = new Set([
   'AWS::ServiceDiscovery::PrivateDnsNamespace',
   'AWS::ServiceDiscovery::PublicDnsNamespace'
 ]);
-
-const isCustomResourceType = (resourceType: string) =>
-  resourceType === 'AWS::CloudFormation::CustomResource' || resourceType.startsWith('Custom::');
 
 /**
  * What an override that starts with `Properties` means, or `undefined` when it is fine. Override paths are applied to

@@ -1,3 +1,4 @@
+import { isRecord } from './topology.js';
 /**
  * The security-group picture of a deployed stage, read from its CloudFormation template.
  *
@@ -143,9 +144,6 @@ type MutableGroup = Omit<SecurityGroup, 'members'> & { members: SecurityGroupMem
 const MAX_CONDITION_DEPTH = 8;
 /** How deeply a reference is searched for; templates nest far less. */
 const MAX_REFERENCE_DEPTH = 64;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const field = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
 

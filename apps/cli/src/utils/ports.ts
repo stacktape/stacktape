@@ -252,7 +252,7 @@ export const isSameProcessStart = (left: string, right: string) => {
 let ownProcessStart: Promise<string | undefined> | undefined;
 const getOwnProcessStart = () => (ownProcessStart ??= getProcessStart(process.pid));
 
-const isProcessAlive = (pid: number) => {
+export const isProcessAlive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;

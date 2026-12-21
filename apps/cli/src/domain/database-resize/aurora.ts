@@ -15,7 +15,7 @@ import {
   writeEntry
 } from './shared';
 import type { AuroraResizePlan, Blocked, DatabaseResizeEntry, ResizeIo, StepName, StepResult } from './types';
-import { hasResizeTag, RESIZE_TAG_KEY, RESIZE_TAG_TEMPORARY } from './types';
+import { hasResizeTag, RESIZE_TAG_KEY, RESIZE_TAG_TEMPORARY, stop, wait } from './types';
 
 /**
  * How long the original must stay the writer after the fail-back before the temporary instance goes. A cluster was seen
@@ -39,14 +39,6 @@ export type AuroraDecision =
   | { type: 'fail-over'; targetInstanceId: string; back: boolean }
   | { type: 'modify-original'; instanceId: string; targetClass: string }
   | { type: 'delete-temporary'; instanceId: string };
-
-const stop = (code: string, reason: string, whatToDo: string[] = []): AuroraDecision => ({
-  type: 'blocked',
-  code,
-  reason,
-  whatToDo
-});
-const wait = (step: StepName, message: string): AuroraDecision => ({ type: 'wait', step, message });
 
 /** What the observation says about the plan, shared by the decision and the record keeping. */
 const readState = (plan: AuroraResizePlan, { cluster, instances }: AuroraObservation) => {

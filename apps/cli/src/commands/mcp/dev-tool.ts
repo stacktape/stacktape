@@ -20,6 +20,7 @@ import { buildCliRunOutput, keepRawTailInLogFile, toToolText, type ToolOutput } 
 import { type DiscoveredDevAgent, discoverDevAgents, isSameDirectory } from '../dev/agent-daemon';
 import { createEnvironmentMasker } from '../dev/agent-env-masking';
 import { readLineOffset } from '../dev/agent-logger';
+import { isProcessAlive as isProcessRunning } from '@utils/ports';
 
 type DevSession = {
   devSessionId: string;
@@ -727,15 +728,6 @@ const createSessionRegistry = ({
     /** A start succeeded: the agent chose where it works now, so earlier take-overs no longer answer for it. */
     clearEnded: () => ended.clear()
   };
-};
-
-const isProcessRunning = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
 };
 
 /** Why the session's agent ended itself, when it recorded a reason after this session was known to run. */

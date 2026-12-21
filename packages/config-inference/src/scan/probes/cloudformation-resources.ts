@@ -16,11 +16,9 @@ import {
   type TemplateScope
 } from './declared-function';
 import { isOmitted, omitFor, reviewKeys, type KeyReview, type KeyRules } from './declared-keys';
+import { isRecord } from '../probe';
 
 type RecordValue = Record<string, unknown>;
-
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The logical ID a `Ref`, `Fn::GetAtt` or `Fn::Sub` names, when it is one of `known`. */
 export const referencedLogicalId = (value: unknown, known: ReadonlySet<string>): string | undefined => {

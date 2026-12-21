@@ -1,7 +1,4 @@
-import { CliError } from '@utils/errors';
-
-const configError = (code: string, message: string, hints: string) =>
-  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
+import { configError } from '@domain-services/config-manager/errors';
 
 export const vpcErrors = {
   reuseTargetNotFound: (vpcReference: string) =>

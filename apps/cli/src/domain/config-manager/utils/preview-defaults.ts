@@ -12,6 +12,7 @@ import type { StackContext } from '@domain-services/stack-context';
 import { DEFAULT_IDLE_MINUTES } from '@helper-lambdas/stagePower/contract';
 import { CliError } from '@utils/errors';
 import type { ConfigManager } from '..';
+import { isRecord as isPlainObject } from '@utils/misc';
 
 /**
  * Preview defaults: a deploy that its caller marks as a preview gets `stackConfig.sleep.whenIdle: true` and
@@ -85,10 +86,6 @@ export type PreviewDefaults = Readonly<{
     notPossible: { name: string; reason: string }[];
   };
 }>;
-
-type PlainObject = Record<string, unknown>;
-const isPlainObject = (value: unknown): value is PlainObject =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Sets `value` at `path` in a configuration as authored, when every object on the way is a plain object. A directive

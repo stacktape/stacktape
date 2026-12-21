@@ -23,7 +23,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
-import { sizesDifferingFromPlan } from './deploy-hook';
+import { sizesDifferingFromPlan, describeUtc } from './deploy-hook';
 import { createCliResizeIo } from './io';
 import {
   blockedResizeError,
@@ -76,8 +76,6 @@ export type DatabaseResizeResult = {
     pending?: PendingResize;
   }[];
 };
-
-const describeUtc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
  * Whether the stage is known not to be production, so the command may act without asking. The stage's production mark

@@ -18,6 +18,7 @@ import { CliError } from '@utils/errors';
 import { findProjectRoot } from '@stacktape/packaging/es/project-root';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { startTiming } from '@utils/timings';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const wait = async ({ ms }: { ms: number }) => {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -50,8 +51,6 @@ const INSTALL_CONFIG_FILES = [
   '.yarnrc.yml'
 ];
 const INSTALL_MARKER_VERSION = 3;
-
-const sha256 = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
 
 /** A configuration file's content, or null when it does not exist. Any other read error propagates. */
 const readOptionalConfig = (path: string) =>

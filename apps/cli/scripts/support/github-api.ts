@@ -1,6 +1,7 @@
 import { retry } from '@octokit/plugin-retry';
 import { throttling } from '@octokit/plugin-throttling';
 import { Octokit } from '@octokit/rest';
+import { messageOf } from '@utils/errors';
 
 // Custom error class for GitHub API errors
 export class GitHubApiError extends Error {
@@ -16,9 +17,6 @@ export class GitHubApiError extends Error {
 
 const hasProperty = <Key extends string>(value: unknown, key: Key): value is Record<Key, unknown> =>
   typeof value === 'object' && value !== null && key in value;
-
-/** The message of a failed request; Octokit throws an `Error`. */
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : undefined);
 
 /** The HTTP status Octokit's `RequestError` carries. */
 const statusOf = (error: unknown) =>

@@ -15,6 +15,7 @@ import type {
   JsonlOutputEvent,
   JsonlResultEvent
 } from '@application-services/tui-manager/output/jsonl-types';
+import { isRecord } from '@utils/misc';
 
 type RunStacktapeResult = {
   ok: boolean;
@@ -50,9 +51,6 @@ const pushBounded = <T>(items: T[], item: T) => {
   items.push(item);
   if (items.length > MAX_RETAINED_EVENTS) items.shift();
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const parseJsonlLine = (line: string): { event?: JsonlEvent; malformedResult: boolean } => {
   try {

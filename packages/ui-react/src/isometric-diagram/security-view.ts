@@ -26,7 +26,7 @@ import type {
   SecurityRulePeer
 } from './security-groups.js';
 import type { DiagramTopology } from './topology.js';
-import { nodeShapes } from './layout/diagram-layout.js';
+import { nodeShapes, round } from './layout/diagram-layout.js';
 import { boxOverlapArea, createBoxIndex, projectTile, shiftBox } from './layout/projected-box.js';
 import {
   ACCESS_TAG_HEIGHT_PX,
@@ -453,8 +453,6 @@ const boxAround = ({ u, v }: { u: number; v: number }, size: { halfWidth: number
 
 /** Projected position back to tile space. */
 const toTile = ({ u, v }: { u: number; v: number }): IsoTilePoint => ({ x: (u + v) / 2, y: (v - u) / 2 });
-
-const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /** Half the width of a node's body where a tag sits: a tag wider than this hangs over the node's sides. */
 const BODY_HALF_WIDTH = 0.66;

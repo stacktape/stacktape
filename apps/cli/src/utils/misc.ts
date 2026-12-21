@@ -474,3 +474,8 @@ export const settleAllBeforeThrowing = async <const T extends readonly unknown[]
     return res.value;
   }) as { -readonly [K in keyof T]: Awaited<T[K]> };
 };
+
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+export const isString = (value: unknown): value is string => typeof value === 'string';

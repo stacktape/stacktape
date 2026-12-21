@@ -1,5 +1,6 @@
 import type { OutgoingHttpHeaders } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isString } from '@utils/misc';
 
 /**
  * The wire contract between a tunnel endpoint's ingress function (`ingress-source.ts`) and the client on the developer's
@@ -86,8 +87,6 @@ export type TunnelRequest = {
   body: Buffer;
   bodyEncoding?: 'gzip';
 };
-
-const isString = (value: unknown): value is string => typeof value === 'string';
 
 /** A message body as the ingress writes it, or `undefined` for anything else. */
 export const parseRequestMessage = (body: string | undefined): TunnelRequestMessage | undefined => {
