@@ -1,3 +1,5 @@
+import type { ResolvedIamRoleStatement } from '../../../_utils/role-helpers';
+import { requirePresent } from '../../../_utils/require-present';
 import { configManager } from '@domain-services/config-manager';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -10,17 +12,16 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import { resolveReferenceToSqsQueue } from '@domain-services/config-manager/utils/sqs-queues';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { SqsIntegration, SqsIntegrationProps } from '@stacktape/config/events';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { CliError } from '@utils/errors';
 
 export const resolveSqsEvents = ({
   lambdaFunction
 }: {
   lambdaFunction: StpLambdaFunction | StpHelperLambdaFunction;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   const { name, cfLogicalName, aliasLogicalName, events, configParentResourceType, nameChain } = lambdaFunction;
 
-  const eventInducedSqsStatement = {
+  const eventInducedSqsStatement: ResolvedIamRoleStatement & { Resource: (string | Intrinsic)[] } = {
     Effect: 'Allow',
     Action: [
       'sqs:ReceiveMessage',
@@ -51,7 +52,8 @@ export const resolveSqsEvents = ({
         });
       }
       const queueArn =
-        event.properties.sqsQueueArn || getAtt(cfLogicalNames.sqsQueue(event.properties.sqsQueueName), 'Arn');
+        event.properties.sqsQueueArn ||
+        getAtt(cfLogicalNames.sqsQueue(requirePresent(event.properties.sqsQueueName, `SQS queue of ${name}`)), 'Arn');
 
       calculatedStackOverviewManager.addCfChildResource({
         cfLogicalName: cfLogicalNames.eventSourceMapping(name, index),

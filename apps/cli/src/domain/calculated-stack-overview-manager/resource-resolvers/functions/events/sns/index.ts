@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import { configManager } from '@domain-services/config-manager';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
@@ -55,7 +56,9 @@ export const resolveSnsEvents = ({
           message: `Error in ${configParentResourceType} \`${name}\`. When configuring SNS delivery failures, specify exactly one of \`sqsQueueName\` or \`sqsQueueArn\`.`
         });
       }
-      const topicArn = snsTopicArn || getAtt(cfLogicalNames.snsTopic(snsTopicName), 'TopicArn');
+      const topicArn =
+        snsTopicArn ||
+        getAtt(cfLogicalNames.snsTopic(requirePresent(snsTopicName, `SNS topic of ${name}`)), 'TopicArn');
 
       const endpoint = aliasLogicalName ? ref(aliasLogicalName) : getAtt(cfLogicalName, 'Arn');
 
@@ -78,7 +81,13 @@ export const resolveSnsEvents = ({
           ...(onDeliveryFailure && {
             RedrivePolicy: {
               deadLetterTargetArn:
-                onDeliveryFailure.sqsQueueArn || getAtt(cfLogicalNames.sqsQueue(onDeliveryFailure.sqsQueueName), 'Arn')
+                onDeliveryFailure.sqsQueueArn ||
+                getAtt(
+                  cfLogicalNames.sqsQueue(
+                    requirePresent(onDeliveryFailure.sqsQueueName, `delivery failure queue of ${name}`)
+                  ),
+                  'Arn'
+                )
             }
           })
         }),

@@ -85,7 +85,7 @@ const filterInternalStringsFromMessage = (msg: string) => {
   return msg.replace(' when mustHaveBlankDayField option is enabled.', '');
 };
 
-export const validateScheduleSyntax = (input: string): string[] => {
+export const validateScheduleSyntax = (input: string): string[] | null => {
   if (input.includes('rate(')) {
     return /^rate\((?:1 (?:minute|hour|day)|(?:1\d+|[2-9]\d*) (?:minute|hour|day)s)\)$/.test(input)
       ? null

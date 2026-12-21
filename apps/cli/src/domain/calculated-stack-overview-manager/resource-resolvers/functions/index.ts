@@ -63,7 +63,7 @@ import {
 import { getEfsAccessPoint } from '../_utils/efs';
 import { getEfsMountTargetSubnetIds } from '../efs-filesystems/utils';
 import { getResourcesNeededForLogForwarding } from '../_utils/log-forwarding';
-import { getAtlasMongoRoleAssociatedUserResource } from '../_utils/role-helpers';
+import { getAtlasMongoRoleAssociatedUserResource, type ResolvedIamRoleStatement } from '../_utils/role-helpers';
 import { resolveApplicationLoadBalancerEvents } from './events/application-load-balancer';
 import { resolveAppSyncApiEvents } from './events/appsync-api';
 import { resolveCloudwatchAlarmEvents } from './events/cloudwatch-alarm';
@@ -200,7 +200,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
   const devNetwork = configManager.deploymentContext.devNetwork;
   const inDevNetwork = Boolean(devNetwork && configManager.isInDevNetwork(lambdaProps as StpLambdaFunction));
 
-  const lambdaDependsOn = [];
+  const lambdaDependsOn: string[] = [];
   const policyStatementsFromEvents = [
     resolveApplicationLoadBalancerEvents({ lambdaFunction: lambdaProps }),
     resolveAppSyncApiEvents({ lambdaFunction: lambdaProps }),
@@ -267,7 +267,8 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
       destinations,
       accessToResourcesRequiringRoleChanges,
       lambdaResourceName: resourceName,
-      iamRoleStatements: (iamRoleStatements || [])
+      iamRoleStatements: Array.of<ResolvedIamRoleStatement>()
+        .concat(iamRoleStatements || [])
         .concat(policyStatementsFromEvents || [])
         .concat(durableConfig ? getDurableWorkflowRoleStatements({ lambdaResourceName: resourceName }) : [])
         .concat(
@@ -366,7 +367,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     Environment: { Variables: transformedEnvVars },
     Role: iamRoleArnToUse,
     Runtime: getLambdaRuntime({ name, packaging, runtime }),
-    EphemeralStorage: storage && { Size: storage },
+    EphemeralStorage: storage === undefined ? undefined : { Size: storage },
     Tags: stackManager.getTags(tags),
     FileSystemConfigs: fileSystemConfigs.length > 0 ? fileSystemConfigs : undefined,
     // AWS accepts DurableConfig only when the function is created: changing it replaces the function.
@@ -538,14 +539,13 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
       versionPublisherProperties.codeDigest = digest;
     });
   }
-  if (
-    !joinDefaultVpc &&
-    accessToAtlasMongoClusterResources.length &&
-    thirdPartyProviderManager.getAtlasMongoDbProviderConfig().accessibility &&
-    thirdPartyProviderManager.getAtlasMongoDbProviderConfig().accessibility.accessibilityMode !== 'internet'
-  ) {
+  const atlasAccessibility =
+    !joinDefaultVpc && accessToAtlasMongoClusterResources.length
+      ? thirdPartyProviderManager.getAtlasMongoDbProviderConfig().accessibility
+      : undefined;
+  if (atlasAccessibility && atlasAccessibility.accessibilityMode !== 'internet') {
     // if function is not in vpc and is trying to scope (connectTo) atlas mongo cluster and atlas mongo does not allow connections from internet
-    const accessibilityMode = thirdPartyProviderManager.getAtlasMongoDbProviderConfig().accessibility.accessibilityMode;
+    const accessibilityMode = atlasAccessibility.accessibilityMode;
     throw new CliError({
       category: 'CONFIG_VALIDATION',
       code: 'CONFIG_FUNCTION_ATLAS_NETWORK_INCOMPATIBLE',
@@ -839,6 +839,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     // cache policies START
     // first we are dealing with cache policy which will be used for default cache behaviour
     if (
+      cdn.cachingOptions &&
       isCustomCachePolicyNeeded({
         cachingOptions: cdn.cachingOptions,
         originType: type,
@@ -876,6 +877,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
       cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || type;
         if (
+          routeRewriteRule.cachingOptions &&
           isCustomCachePolicyNeeded({
             cachingOptions: routeRewriteRule.cachingOptions,
             originType: routeRewriteType,
@@ -925,6 +927,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     // request policies START
     // first we are dealing with origin request policy which will be used for default cache behaviour
     if (
+      cdn.forwardingOptions &&
       isCustomOriginRequestPolicyNeeded({
         forwardingOptions: cdn.forwardingOptions,
         originType: configParentResourceType as StpCdnAttachableResourceType,
@@ -962,6 +965,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
       cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || type;
         if (
+          routeRewriteRule.forwardingOptions &&
           isCustomOriginRequestPolicyNeeded({
             forwardingOptions: routeRewriteRule.forwardingOptions,
             originType: routeRewriteType,

@@ -61,7 +61,7 @@ export const getAtlasMongoRoleAssociatedUserResource = ({
 };
 
 export const getFormattedRuleStatements = (
-  statements: (StpIamRoleStatement | BucketPolicyIamRoleStatement)[]
+  statements: (ResolvedIamRoleStatement | BucketPolicyIamRoleStatement)[]
 ): CloudformationIamRoleStatement[] =>
   statements.map(({ Resource, Effect, Action, Sid, Condition, ...PrincipalProps }) => ({
     Sid,
@@ -72,8 +72,11 @@ export const getFormattedRuleStatements = (
     Principal: (PrincipalProps as BucketPolicyIamRoleStatement).Principal
   }));
 
-/** A statement as it goes into a policy document, where `Resource` can also be a single ARN. */
-type ConnectToStatement = Omit<StpIamRoleStatement, 'Resource'> & {
+/**
+ * A statement Stacktape builds itself. Unlike a statement written in the config, its `Resource` can be a single ARN or
+ * a CloudFormation intrinsic.
+ */
+export type ResolvedIamRoleStatement = Omit<StpIamRoleStatement, 'Resource'> & {
   Resource: string | Intrinsic | (string | Intrinsic)[];
 };
 
@@ -587,7 +590,7 @@ export const getStatementsForAccessingEmailSender = (
   ];
 };
 
-const getPolicyForCustomIamRoleStatements = (statements: StpIamRoleStatement[]) => {
+const getPolicyForCustomIamRoleStatements = (statements: ResolvedIamRoleStatement[]) => {
   return {
     PolicyName: 'custom-iam-role-statements',
     PolicyDocument: {
@@ -604,7 +607,7 @@ export const getPoliciesForRoles = ({
   mountedEfsFilesystems,
   mountedS3FilesAccessPointArns
 }: {
-  iamRoleStatements: StpIamRoleStatement[] | undefined;
+  iamRoleStatements: ResolvedIamRoleStatement[] | undefined;
   accessToResourcesRequiringRoleChanges: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices: never[];
   mountedEfsFilesystems?: StpEfsFilesystem[];
@@ -621,7 +624,7 @@ export const getPoliciesForRoles = ({
     policies.push(getPolicyForMountedS3FilesAccessPoints(mountedS3FilesAccessPointArns));
   }
   if (accessToResourcesRequiringRoleChanges?.length || accessToAwsServices?.length) {
-    const connectToStatements: ConnectToStatement[] = [];
+    const connectToStatements: ResolvedIamRoleStatement[] = [];
     accessToResourcesRequiringRoleChanges.forEach((resource) => {
       const statementProps: StatementProps = {
         stacktapeResourceName: resource.name,

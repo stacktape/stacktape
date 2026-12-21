@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { SourceAccessConfiguration } from '@stacktape/cloudformation/resources/aws-lambda-eventsourcemapping';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -25,8 +26,11 @@ const getStableEventKey = (event: KafkaTopicIntegrationProps) => {
       ? `stacktape:${event.kafkaClusterName}`
       : 'mskClusterArn' in event && event.mskClusterArn
         ? `msk:${event.mskClusterArn}`
-        : `custom:${event.customKafkaConfiguration.bootstrapServers.join(',')}`;
-  const topic = 'topicName' in event && event.topicName ? event.topicName : event.customKafkaConfiguration.topicName;
+        : `custom:${requirePresent(event.customKafkaConfiguration, 'Kafka event source').bootstrapServers.join(',')}`;
+  const topic =
+    'topicName' in event && event.topicName
+      ? event.topicName
+      : requirePresent(event.customKafkaConfiguration, 'Kafka event source').topicName;
   return createHash('sha256')
     .update(`${source}:${topic}:${event.consumerGroupId || 'aws-assigned-group'}`)
     .digest('hex')
@@ -390,7 +394,8 @@ export const getEventSourceMapping = ({
     eventSourceArn = eventDetails.mskClusterArn;
     topicName = eventDetails.topicName;
   } else {
-    const custom = eventDetails.customKafkaConfiguration;
+    // Config validation requires one of `kafkaClusterName`, `mskClusterArn` or `customKafkaConfiguration`.
+    const custom = requirePresent(eventDetails.customKafkaConfiguration, 'Kafka event source');
     topicName = custom.topicName;
     selfManagedEventSource = { Endpoints: { KafkaBootstrapServers: custom.bootstrapServers } };
     if (custom.authentication.type === 'MTLS') {
