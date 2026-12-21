@@ -9,6 +9,8 @@ cd "$repository_root" || exit 1
 # stops and names the file. Both commands read the root bunfig.toml, also for commits inside apps/console.
 bun fmt --no-script --staged || exit 1
 bun lint --no-script --staged --fix || exit 1
+# bun lint cannot parse .astro files: this lints the staged frontmatter and inline scripts of each one.
+node "$public_root/scripts/workspace/lint-astro.ts" --staged || exit 1
 
 # bun fmt leaves .astro files to dprint, which has no staged mode of its own that keeps unstaged changes.
 dprint="$public_root/node_modules/.bin/dprint"

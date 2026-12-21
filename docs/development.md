@@ -32,8 +32,10 @@ Use package filters during development, for example `pnpm --filter @stacktape/cl
 does not contact AWS.
 
 `pnpm lint` runs `bun lint`, Bun's built-in linter, with the rules under `[lint]` in the root `bunfig.toml`. Typed in a
-shell, `bun lint` runs the `lint` script instead; use `pnpm lint` or `bun lint --no-script`. The pre-commit hook runs
-`bun fmt --staged` and `bun lint --staged --fix` on the files being committed.
+shell, `bun lint` runs the `lint` script instead; use `pnpm lint` or `bun lint --no-script`. `bun lint` cannot read
+`.astro` files, so `pnpm lint` then runs `scripts/workspace/lint-astro.ts`, which lints their frontmatter and inline
+scripts with the same rules. The pre-commit hook runs `bun fmt --staged`, `bun lint --staged --fix` and the `.astro`
+check on the files being committed.
 
 ## Run an application
 
