@@ -46,5 +46,5 @@ Promise.all(Array.from({ length: AMOUNT_OF_CONNECTIONS }).map(createSocketConnec
   disconnectSocket(socket);
 }).catch((error: unknown) => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });

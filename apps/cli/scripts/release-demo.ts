@@ -697,7 +697,7 @@ const runReleaseCommandFailed = async () => {
     const stacktapeError = normalizeCliError(error);
     tuiManager.setFatalError(stacktapeError);
     await tuiManager.stop();
-    await tuiManager.error(stacktapeError);
+    tuiManager.error(stacktapeError);
     process.exitCode = 1;
   }
 };

@@ -103,12 +103,12 @@ if (import.meta.main) {
   } else if (args.spn === 'all') {
     generateAllStarterProjects({}).catch((error: unknown) => {
       console.error(error);
-      process.exitCode = 1;
+      process.exit(1);
     });
   } else {
     generateStarterProject({ starterProjectId: args.spn, log: true }).catch((error: unknown) => {
       console.error(error);
-      process.exitCode = 1;
+      process.exit(1);
     });
   }
 }

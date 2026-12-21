@@ -965,7 +965,8 @@ const startContainerWorkload = async (
       bundle: mountedBundle
     };
     // The container runs for the rest of the session, so nothing waits for it. However it ends, its exit is reported
-    // with the end of its output (`reportUnexpectedExit`), which is why the run's own error is dropped.
+    // with the end of its output (`reportUnexpectedExit`), which is why the run's own error is dropped. A failure of
+    // that report stays an unhandled rejection, as before.
     void dockerRun({
       name,
       image: image.imageName,
@@ -990,8 +991,7 @@ const startContainerWorkload = async (
         run.exited = true;
         output.flush();
         reportUnexpectedExit(run);
-      })
-      .catch((error: unknown) => reportWorkloadError(`Could not report how the container stopped: ${error}`));
+      });
     if (primaryHostPort) showStatus(`Waiting for the app to accept connections on port ${listenPort}...`);
     return run;
   };

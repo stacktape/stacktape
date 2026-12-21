@@ -307,7 +307,7 @@ const runFail = async () => {
   // Mirrors applicationManager.gracefullyHandleError: capture -> stop -> display.
   tuiManager.setFatalError(error);
   await tuiManager.stop();
-  await tuiManager.error(error);
+  tuiManager.error(error);
   process.exitCode = 1;
 };
 

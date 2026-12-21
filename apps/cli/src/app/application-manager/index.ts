@@ -100,7 +100,7 @@ class ApplicationManager {
     const stacktapeError = normalizeCliError(err);
     await this.reportTelemetryEvent({ outcome: stacktapeError.details.code, error: stacktapeError });
     await tuiManager.stop();
-    await tuiManager.error(stacktapeError);
+    tuiManager.error(stacktapeError);
     await this.cleanUp({ success: true, hookFailure: stacktapeError });
     killPythonBridge();
     return getReturnableError(stacktapeError);
@@ -114,7 +114,7 @@ class ApplicationManager {
     tuiManager.setFatalError(stacktapeError);
     await tuiManager.stop();
     this.cancelPendingPromises(stacktapeError);
-    await tuiManager.error(stacktapeError);
+    tuiManager.error(stacktapeError);
   };
 
   handleError = async (err: any, skipCleanup = false) => {
@@ -147,7 +147,7 @@ class ApplicationManager {
     // Capture only after error reporting so the TTY snapshot includes its searchable error ID.
     tuiManager.setFatalError(stacktapeError);
     await tuiManager.stop();
-    await tuiManager.error(stacktapeError);
+    tuiManager.error(stacktapeError);
     if (!skipCleanup) {
       await this.cleanUp({ success: false, err });
     }
@@ -315,7 +315,9 @@ class ApplicationManager {
       }
     });
     if (cleanupErrorMessages.length) {
-      await this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
+      // Reported in the background, as before: the command does not wait for the error report. A failure here stays an
+      // unhandled rejection, which the CLI's own handler reports.
+      void this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
     }
     return promiseResults;
   };
@@ -341,7 +343,9 @@ class ApplicationManager {
       return;
     }
     if (err instanceof UserCancelledError) {
-      return this.handleExitSignal('SIGINT');
+      // Runs on its own, as before; its failure stays an unhandled rejection.
+      void this.handleExitSignal('SIGINT');
+      return;
     }
     this.isErrored = true;
     this.cancelPendingPromises(err);

@@ -168,6 +168,6 @@ if (import.meta.main) {
     bundleAwsSdk: process.argv.includes('--bundle-aws-sdk')
   }).catch((error: unknown) => {
     console.error(error);
-    process.exitCode = 1;
+    process.exit(1);
   });
 }

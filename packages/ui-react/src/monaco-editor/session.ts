@@ -193,7 +193,7 @@ export const createEditorSession = ({
     step(() => ownedModel.dispose());
 
     if (firstFailure !== undefined) {
-      throw firstFailure instanceof Error ? firstFailure : new Error(String(firstFailure));
+      throw firstFailure as Error;
     }
   };
 
@@ -292,11 +292,8 @@ export const createEditorSession = ({
     },
 
     runAction: (actionId) => {
-      // The action (find, format) runs on its own. One that fails leaves the document as it was, so it is only logged.
-      codeEditor
-        .getAction(actionId)
-        ?.run()
-        .catch((error: unknown) => console.error(error));
+      // The action (find, format) runs on its own, as before; a failure stays an unhandled rejection the page reports.
+      void codeEditor.getAction(actionId)?.run();
     },
 
     dispose: () => disposeAll(mountCleanup)

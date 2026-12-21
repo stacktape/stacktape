@@ -2764,6 +2764,6 @@ export const generateSkill = async () => {
 if (import.meta.main) {
   generateSkill().catch((error: unknown) => {
     console.error(error);
-    process.exitCode = 1;
+    process.exit(1);
   });
 }

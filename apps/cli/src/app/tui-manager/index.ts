@@ -820,15 +820,15 @@ class TuiManager {
   }
 
   error(message: string): void;
-  /** Resolves once the error is written. */
-  error(error: HandledError): Promise<void>;
-  error(input: string | HandledError): void | Promise<void> {
+  error(error: HandledError): void;
+  error(input: string | HandledError) {
     if (typeof input === 'string') {
       this.log('error', input);
       return;
     }
 
-    return this.displayError(this.toErrorDisplayData(input));
+    // Written in the background, as callers have always used it; a failure stays an unhandled rejection.
+    void this.displayError(this.toErrorDisplayData(input));
   }
 
   private toErrorDisplayData(error: HandledError): ErrorDisplayData {

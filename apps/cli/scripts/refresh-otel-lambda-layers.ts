@@ -68,5 +68,5 @@ export const OTEL_LAMBDA_LAYER_ARNS: Record<OtelLayerRuntimeFamily, Record<strin
 
 refreshOtelLambdaLayers().catch((error: unknown) => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });

@@ -36,5 +36,5 @@ const main = async () => {
 
 main().catch((error: unknown) => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });
