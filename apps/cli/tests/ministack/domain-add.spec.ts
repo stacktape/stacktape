@@ -46,7 +46,7 @@ test.skipIf(process.platform === 'win32')(
         return new Response('Unknown discovery request', { status: 500 });
       }
     });
-    let fixture: Awaited<ReturnType<typeof createOperationsFixture>>;
+    let fixture: Awaited<ReturnType<typeof createOperationsFixture>> | undefined;
     try {
       fixture = await createOperationsFixture(cli.path, { J9_RDAP_ENDPOINT: `http://127.0.0.1:${discovery.port}` });
       const response = (name: string, body: string) => ({

@@ -24,7 +24,7 @@ export class TemplateManager {
   /** The template as it stood when this invocation first finalized it. See {@link beginFinalization}. */
   #preFinalizationTemplate: CloudFormationTemplate | undefined;
 
-  init = async ({ stackDetails, stackName }: { stackDetails: StackDetails; stackName: string }) => {
+  init = async ({ stackDetails, stackName }: { stackDetails: StackDetails | undefined; stackName: string }) => {
     this.#stackName = stackName;
     await this.loadOldTemplate({ stackDetails });
   };

@@ -18,7 +18,7 @@ import {
   type StackResourceSummary,
   UpdateTerminationProtectionCommand
 } from '@aws-sdk/client-cloudformation';
-import { CloudWatchLogsClient, FilterLogEventsCommand } from '@aws-sdk/client-cloudwatch-logs';
+import { CloudWatchLogsClient, type FilteredLogEvent, FilterLogEventsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { DescribeTableCommand, DynamoDBClient, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
 import {
   DescribeClustersCommand,
@@ -156,7 +156,7 @@ const awaitLogLine = async (
         .send(
           new FilterLogEventsCommand({ logGroupName: `/aws/lambda/${functionName}`, filterPattern: 'ministack-event' })
         )
-        .catch(() => ({ events: [] }))
+        .catch((): { events?: FilteredLogEvent[] } => ({ events: [] }))
     ).events?.some((event) => event.message?.includes(expected));
     if (found) {
       checks.push(`${what} delivered to ${functionName} (observed in its logs)`);

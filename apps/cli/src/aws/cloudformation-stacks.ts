@@ -312,7 +312,7 @@ export class AwsCloudFormationStacks {
     return result;
   };
 
-  getDetails = async (stackName: string, region?: string): Promise<StackDetails> => {
+  getDetails = async (stackName: string, region?: string): Promise<StackDetails | null> => {
     const handleError = this.#getErrorHandler('Could not fetch existing stack information.');
     const stackDescription = await this.#createClient(region)
       .send(new DescribeStacksCommand({ StackName: stackName }))

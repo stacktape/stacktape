@@ -7,6 +7,7 @@ import { HttpApiGateway, defineConfig } from '@stacktape/config-authoring';
 import { validateConfigStructure } from '../../src/domain/config-manager/utils/validation';
 import { validateConfigWithZod } from '../../src/domain/config-manager/utils/zod-validator';
 import { synthesizeFixture } from './synthesis-fixture';
+import { defined } from '../defined';
 
 /**
  * CDN cookie, header and query-string selectors are exclusive choices. Each sets exactly one option; boolean options
@@ -111,8 +112,11 @@ const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kin
   const distribution = Object.values(template.Resources).find(
     (resource) => (resource as { Type: string }).Type === 'AWS::CloudFront::Distribution'
   ) as { Properties: { DistributionConfig: { CacheBehaviors: Record<string, any>[] } } };
-  const behavior = distribution.Properties.DistributionConfig.CacheBehaviors.find(
-    (cacheBehavior) => cacheBehavior.PathPattern === path
+  const behavior = defined(
+    distribution.Properties.DistributionConfig.CacheBehaviors.find(
+      (cacheBehavior) => cacheBehavior.PathPattern === path
+    ),
+    `the cache behavior of ${path}`
   );
   const policyId = kind === 'cacheKeyParameters' ? behavior.CachePolicyId : behavior.OriginRequestPolicyId;
   const policy = template.Resources[policyId.Ref] as { Properties: Record<string, any> };

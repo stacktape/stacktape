@@ -11,6 +11,7 @@ import { operationProgress } from '../../src/app/operation-manager';
 import { configManager } from '../../src/domain/config-manager';
 import { deployedStackOverviewManager } from '../../src/domain/deployed-stack-overview-manager';
 import { templateManager } from '../../src/domain/template-manager';
+import { getInitialCfTemplate } from '../../src/domain/template-manager/utils';
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import { tuiManager } from '../../src/app/tui-manager';
 import { planEarlyDeletes } from '../../src/domain/cloudformation-stack-manager/early-deletes';
@@ -36,6 +37,9 @@ const stackName = 'delete-test';
 const serviceArn = 'arn:aws:ecs:eu-west-1:123456789012:service/delete-test-cluster/web';
 const distributionId = 'E2DISTRIBUTION';
 
+/** A stack resource as the tests build it: always with its logical ID. */
+type FixtureResource = EnrichedStackResourceInfo & { LogicalResourceId: string };
+
 const resource = (
   ResourceType: string,
   PhysicalResourceId: string,
@@ -45,7 +49,7 @@ const resource = (
     ResourceType,
     PhysicalResourceId,
     LogicalResourceId
-  }) as EnrichedStackResourceInfo;
+  }) as FixtureResource;
 
 const deferred = () => {
   let resolve!: () => void;
@@ -69,7 +73,7 @@ const monitorThat = (behavior: (options: MonitorOptions) => unknown) =>
   );
 
 const withDeleteFixture = async (
-  resources: EnrichedStackResourceInfo[],
+  resources: FixtureResource[],
   run: (fixture: {
     calls: string[];
     warnings: string[];
@@ -247,7 +251,7 @@ const withDeleteFixture = async (
       for (const spy of spies) spy.mockRestore();
       delete (configManager as { deploymentConfig?: unknown }).deploymentConfig;
       stackManager.existingStackResources = [];
-      templateManager.oldTemplate = undefined;
+      templateManager.oldTemplate = getInitialCfTemplate();
     }
   });
 };

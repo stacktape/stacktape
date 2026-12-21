@@ -217,7 +217,7 @@ export const synthesizeFixture = async ({
       projectId: 'characterization-project'
     };
     const stackContext: StackContext = {
-      accountId: globalStateManager.targetAwsAccount.awsAccountId,
+      accountId: identity.accountId,
       command: globalStateManager.command,
       globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash,
       invocationId: globalStateManager.invocationId,

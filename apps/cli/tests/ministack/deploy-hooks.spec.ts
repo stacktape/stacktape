@@ -9,6 +9,7 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { startMiniStack } from '@stacktape/ministack/fixture';
 // oxlint-disable-next-line import/no-unassigned-import
 import './offline-preload';
+import { defined } from '../defined';
 import { STACK_LOCK_S3_KEY } from '../../src/domain/stack-operation-lock/lock';
 import {
   createFamilyProject,
@@ -235,7 +236,7 @@ test('a deploy that needs confirmation and cannot ask stops before its beforeDep
     const bucketsInStack = async () =>
       ((await describeStackResources(cloudFormation, project.stackName)) ?? [])
         .filter(({ ResourceType }) => ResourceType === 'AWS::S3::Bucket')
-        .map(({ LogicalResourceId }) => LogicalResourceId)
+        .map(({ LogicalResourceId }) => defined(LogicalResourceId, 'the logical ID of a stack resource'))
         .sort();
     let deployed = false;
     try {
