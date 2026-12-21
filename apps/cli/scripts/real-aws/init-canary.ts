@@ -57,6 +57,7 @@ import {
   type CanaryOptions
 } from './packaging-canary';
 import { modelsFor } from '../../src/init/agent/models';
+import { asError } from './caught-error';
 
 const FIXTURE = 'STP_INIT_CANARY_FIXTURE';
 const CODING_AGENT = 'STP_INIT_CANARY_CODING_AGENT';
@@ -419,10 +420,14 @@ const signalChild = (child: ChildProcess, signal: NodeJS.Signals) => {
   try {
     process.kill(-child.pid!, signal);
     return;
-  } catch {}
+  } catch {
+    // No process group: signal the process alone below.
+  }
   try {
     child.kill(signal);
-  } catch {}
+  } catch {
+    // The process has already exited.
+  }
 };
 
 const terminateChild = async (child: ChildProcess) => {
@@ -1102,7 +1107,7 @@ const cleanup = async (
       await writeFile(configPath, state.configText, { mode: 0o600 });
     }
 
-    let cliDeleteError: unknown;
+    let cliDeleteError: Error | undefined;
     try {
       assert(configPath !== undefined, 'No generated config is available for Stacktape cleanup.');
       await runJsonlCli(
@@ -1112,7 +1117,7 @@ const cleanup = async (
       );
       await waitForStackAbsence(clients.cloudFormation, stackId, state.stackName, abortSignal);
     } catch (error) {
-      cliDeleteError = error;
+      cliDeleteError = asError(error);
     } finally {
       if (cleanupDirectory !== undefined) await rm(cleanupDirectory, { recursive: true, force: true });
     }
@@ -1130,15 +1135,12 @@ const cleanup = async (
         } catch (fallbackError) {
           throw new AggregateError(
             [cliDeleteError, fallbackError],
-            `Both Stacktape and direct CloudFormation cleanup failed for ${state.stackName}.`
+            `Both Stacktape and direct CloudFormation cleanup failed for ${state.stackName}.`,
+            { cause: fallbackError }
           );
         }
         console.warn(
-          `Stacktape cleanup failed for ${state.stackName}; direct CloudFormation deletion succeeded. ${
-            cliDeleteError instanceof Error
-              ? cliDeleteError.message.slice(0, 600)
-              : String(cliDeleteError).slice(0, 600)
-          }`
+          `Stacktape cleanup failed for ${state.stackName}; direct CloudFormation deletion succeeded. ${cliDeleteError.message.slice(0, 600)}`
         );
       }
     }
@@ -1160,8 +1162,8 @@ export const runInitCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
   const stackName = `${options.projectName}-${stage}`;
   let temporaryRoot: string | undefined;
   let wizard: RunningWizard | undefined;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let interruptedSignal: NodeJS.Signals | undefined;
   let state: InitCanaryState | undefined;
   let stateWrite = Promise.resolve();
@@ -1376,7 +1378,7 @@ export const runInitCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
       `Verified ${options.fixtureId}: composition, packaged validation, deployment, ${repairs === 0 ? 'first attempt' : 'one repair'}, and live health.`
     );
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (wizard !== undefined) await terminateChild(wizard.process).catch(() => undefined);
     if (!cleanupOnly && state !== undefined) {
@@ -1384,7 +1386,7 @@ export const runInitCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
         await stateWrite;
         await cleanup(clients, options, env, cleanupAbort.signal);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     if (temporaryRoot !== undefined) await rm(temporaryRoot, { recursive: true, force: true });

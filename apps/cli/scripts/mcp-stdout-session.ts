@@ -56,7 +56,9 @@ export const runRawMcpSession = async ({
         frames.push(frame);
         continue;
       }
-    } catch {}
+    } catch {
+      // Not JSON: counted as a non-protocol line below.
+    }
     nonProtocolLines.push(line);
   }
   return { stdout, stderr, exitCode, frames, nonProtocolLines, disconnected };

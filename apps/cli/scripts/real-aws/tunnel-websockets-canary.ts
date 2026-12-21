@@ -60,6 +60,7 @@ import {
   resolveCanaryOptions,
   sleep
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 const PREFIX = 'STP_AWS_TUNNEL_WS_CANARY_';
 const SCRIPT = 'test:real-aws-tunnel-websockets-canary';
@@ -189,10 +190,14 @@ const startCli = (
           if (record.type === 'log' && record.message?.startsWith('{')) {
             try {
               event = JSON.parse(record.message);
-            } catch {}
+            } catch {
+              // A log message that is not JSON is kept without an event.
+            }
           }
           records.push({ ...record, receivedAt: Date.now(), ...(event ? { event } : {}) });
-        } catch {}
+        } catch {
+          // Not JSON: kept only in the text.
+        }
         for (const waiter of waiters) waiter();
         newline = buffer.indexOf('\n');
       }
@@ -379,7 +384,7 @@ const exerciseWebSocket = (url: string) =>
         });
         socket.send('close please');
       } catch (error) {
-        reject(error);
+        reject(asError(error));
       }
     });
   });
@@ -597,7 +602,7 @@ const main = async () => {
     assert(instanceId, `${networkName} has no box.`);
     return instanceId;
   };
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     await step('build the source CLI from the current sources', async () => {
       const build = startCli(options, home, state, ['tunnel', 'list'], { STP_DEV_REUSE_BUILD: '' });
@@ -734,7 +739,7 @@ const main = async () => {
     };
     await session.stop('SIGINT');
   } catch (error) {
-    failure = error;
+    failure = asError(error);
   } finally {
     for (const cli of running) await cli.stop('SIGKILL');
     await app.stop(true);

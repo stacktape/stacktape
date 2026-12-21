@@ -444,7 +444,7 @@ ${
 const readMdxDescriptions = async ({ absoluteProjectPath }: { absoluteProjectPath: string }) => {
   const fileNames = ['description.md', 'stack-descriptions.md', 'before-deploy.md', 'after-deploy.md'];
   const [description, stackDescription, beforeDeploy, afterDeploy] = await Promise.all(
-    fileNames.map((fileName) => {
+    fileNames.map(async (fileName) => {
       const absolutePath = join(absoluteProjectPath, '.project', fileName);
       if (!pathExistsSync(absolutePath)) {
         return null;

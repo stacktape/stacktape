@@ -81,6 +81,9 @@ export const fingerprint = (value: unknown, ordered = false): string => {
       return 'function';
     case 'boolean':
       return String(value);
+    case 'object':
+    case 'undefined':
+      break;
   }
   const object = value as object;
   if (object instanceof Date) return `Date(${Number.isNaN(object.getTime()) ? 'invalid' : object.toISOString()})`;

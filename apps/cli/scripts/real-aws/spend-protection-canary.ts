@@ -112,6 +112,7 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 type StageName = 'aa' | 'bb';
 type StackState = {
@@ -723,8 +724,8 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
     }
   };
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -1375,13 +1376,13 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
       };
     });
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

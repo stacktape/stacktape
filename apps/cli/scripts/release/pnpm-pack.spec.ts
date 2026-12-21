@@ -25,7 +25,7 @@ describe('pnpm package artifact', () => {
     );
     await writeFile(join(packageDir, 'index.js'), 'module.exports = true;');
 
-    const result = await pnpmPack({ packageDir, destination });
+    const result = pnpmPack({ packageDir, destination });
 
     expect(existsSync(result.filename)).toBe(true);
     expect(result.files.map(({ path }) => path)).toEqual(['index.js', 'package.json']);

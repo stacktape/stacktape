@@ -34,7 +34,7 @@ test.skipIf(process.platform === 'win32')(
         const waitingOutput = run.output().slice(cursor);
         // A pending prompt keeps its alternate screen; an inherited child keeps the primary screen.
         expect(waitingOutput).not.toContain(mode === 'prompt' ? '\x1b[?1049l' : '\x1b[?1049h');
-        run.write('ownership-answer\r');
+        await run.write('ownership-answer\r');
         await waitForFile(join(fixture.directory, 'answer'));
         expect(await readFile(join(fixture.directory, 'answer'), 'utf8')).toBe(
           mode === 'prompt' ? 'ownership-answer' : 'child-done'

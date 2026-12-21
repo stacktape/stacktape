@@ -74,7 +74,9 @@ const requestedSecretName = (body: string) => {
       const secretId = Reflect.get(parsed, 'SecretId');
       if (typeof secretId === 'string') return secretId;
     }
-  } catch {}
+  } catch {
+    // A body that is not JSON names no secret: use the default.
+  }
   return 'offline-qualification-secret';
 };
 

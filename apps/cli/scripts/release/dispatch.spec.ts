@@ -97,7 +97,7 @@ assert.equal(response.status, 204);
       }
     ]);
   } finally {
-    server.stop(true);
+    await server.stop(true);
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);

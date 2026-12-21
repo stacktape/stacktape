@@ -313,7 +313,14 @@ export const stateProblems = ({
 const describeRequest = ({ kind, target, status, allowed }: FixtureRequest) =>
   `${kind} ${target} ${status} ${allowed ? 'allowed' : 'refused'}`;
 
-const distinctSorted = <T>(values: T[]) => [...new Set(values)].toSorted();
+/** Numbers by value; anything else as text, by UTF-16 code units, as the default sort compared it. */
+const compareValues = (left: string | number | null, right: string | number | null) => {
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
+  const [leftText, rightText] = [String(left), String(right)];
+  return leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
+};
+
+const distinctSorted = <T extends string | number | null>(values: T[]) => [...new Set(values)].toSorted(compareValues);
 
 /** The event every extracted handler is invoked with. */
 export const RUNTIME_EVENT = { body: JSON.stringify({ mode: 'order', amount: 3, items: [{ amount: 2 }, 'order'] }) };

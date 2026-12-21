@@ -197,7 +197,7 @@ describe.skipIf(process.platform !== 'linux')('runCliSample', () => {
   test('refuses a timing path that already exists', async () => {
     const path = join(root, 'existing.json');
     await writeFile(path, '{}');
-    expect(runCliSample({ cmd: ['true'], cwd: root, env, timeoutMs: 1000, timingsFile: path })).rejects.toThrow(
+    await expect(runCliSample({ cmd: ['true'], cwd: root, env, timeoutMs: 1000, timingsFile: path })).rejects.toThrow(
       'already exists'
     );
   });

@@ -59,6 +59,7 @@ import {
 } from '@aws-sdk/client-ssm';
 import { getDevNetworkLeaseParameterPrefix, getDevNetworkStackName } from '@stacktape/naming/shared-stacks';
 import { localStatePaths } from '../../src/config/local-state-paths';
+import { asError } from './caught-error';
 
 const check: (value: unknown, message: string) => asserts value = (value, message) => {
   if (!value) throw new Error(message);
@@ -846,7 +847,7 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
     );
   };
 
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     check(
       (await sts.send(new GetCallerIdentityCommand({}))).Account === options.accountId,
@@ -1273,7 +1274,7 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       'Deployed arm64, x86_64 and VPC functions read local PostgreSQL and Redis through the dev box, reported startup progress, mapped stack traces to source, recovered a failed first start, reconnected after a killed SSM plugin, refused and then took over a stage from a second machine once, refused a network delete during a session, woke a stopped box, and recovered from a box that stopped during session startup; two stages that started at the same moment, cold and warm, both became ready and reached their databases.'
     );
   } catch (error) {
-    failure = error;
+    failure = asError(error);
   } finally {
     try {
       await cleanup();

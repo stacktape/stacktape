@@ -206,7 +206,9 @@ const main = async () => {
         const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
         const report = (await response.json()) as { state: string };
         if (report.state === 'passed' || report.state === 'failed') reports.normal = report;
-      } catch {}
+      } catch {
+        // The qualifier is not answering yet: check the tasks and poll again.
+      }
       for (const task of state.tasks) {
         const response = await ecs.send(new DescribeTasksCommand({ cluster: task.cluster, tasks: [task.arn] }));
         const found = response.tasks?.[0];

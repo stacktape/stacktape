@@ -72,6 +72,7 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 type Variant = 'a' | 'b';
 type OwnedResources = {
@@ -415,8 +416,8 @@ export const runScopedAccessCanary = async ({ cleanupOnly = false }: { cleanupOn
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let creationAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -513,13 +514,13 @@ export const runScopedAccessCanary = async ({ cleanupOnly = false }: { cleanupOn
     await writeReport();
     assert(extraAfter === EXPECTED.b.extraRoute, `/extra answered ${extraAfter} after it was added.`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && creationAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

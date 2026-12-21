@@ -43,6 +43,7 @@ import {
   FilterLogEventsCommand
 } from '@aws-sdk/client-cloudwatch-logs';
 import { getDevNetworkStackName } from '@stacktape/naming/shared-stacks';
+import { asError } from './caught-error';
 
 const check: (value: unknown, message: string) => asserts value = (value, message) => {
   if (!value) throw new Error(message);
@@ -512,7 +513,7 @@ export const runStreamEventCanary = async (cleanupOnly = false) => {
     console.info('Stream canary cleanup verified: stacks, functions and log groups removed; no dev network.');
   };
 
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     check(
       (await sts.send(new GetCallerIdentityCommand({}))).Account === options.accountId,
@@ -598,7 +599,7 @@ export const runStreamEventCanary = async (cleanupOnly = false) => {
       await deleteStage(DEPLOY_STAGE);
     }
   } catch (error) {
-    failure = error;
+    failure = asError(error);
   } finally {
     try {
       await cleanup();

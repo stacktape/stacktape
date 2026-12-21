@@ -357,14 +357,18 @@ export const interruptSourceInitDuringAnalysis = async ({
     for (const pid of remaining) {
       try {
         process.kill(pid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }
     return { exit, output, agentPid: invocation.pid, mcpServerPid: invocation.mcpServerPid!, survivors: remaining };
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       try {
         process.kill(process.platform === 'win32' ? child.pid! : -child.pid!, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process group has already exited.
+      }
     }
     await api.close();
   }

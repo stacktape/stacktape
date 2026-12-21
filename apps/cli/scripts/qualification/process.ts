@@ -48,7 +48,9 @@ const terminateProcessTree = async (child: ReturnType<typeof spawn>, force: bool
   } catch {
     try {
       child.kill(force ? 'SIGKILL' : 'SIGTERM');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
 };
 

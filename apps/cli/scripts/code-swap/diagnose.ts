@@ -110,7 +110,9 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line) as Trace);
-    } catch {}
+    } catch {
+      // A run without a trace file is diagnosed without traces.
+    }
     const traceAws = (line?: Trace) =>
       line && result.hostClockOffsetMs !== undefined ? toAws(line.hostMs - result.hostClockOffsetMs) : undefined;
     const moment = (phase: string) => traceAws(traces.find((line) => line.phase === phase));
@@ -353,7 +355,9 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
           integrationError: row.integrationError,
           integrationLatency: row.integrationLatency
         });
-      } catch {}
+      } catch {
+        // Not an access log line: skip it.
+      }
     }
   }
   for (const error of errors) if (error.requestId) error.gateway = gatewayByRequest.get(error.requestId);

@@ -229,8 +229,17 @@ const outputPathFromRoute = (route: string): string => {
   return `pages/${normalized}.md`;
 };
 
+/** A value as a table shows it: lists as their items joined with commas, objects as JSON. */
+const cellText = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  if (Array.isArray(value)) return value.join(',');
+  if (typeof value === 'object' && value !== null) return JSON.stringify(value);
+  return '';
+};
+
 const escapeMarkdownTableCell = (value: unknown): string =>
-  String(value ?? '')
+  cellText(value)
     .replaceAll('\\', '\\\\')
     .replaceAll('|', '\\|')
     .replace(/\s*\r?\n+\s*/g, ' ')

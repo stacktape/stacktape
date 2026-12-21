@@ -99,7 +99,9 @@ export const analyzeBenchmark = async (
       let names: string[] = [];
       try {
         names = await readdir(location);
-      } catch {}
+      } catch {
+        // A run without this directory has no results; the list stays empty.
+      }
       const results: Result[] = [];
       const polls: Poll[] = [];
       for (const name of names) {
@@ -206,7 +208,9 @@ export const analyzeBenchmark = async (
             : JSON.parse(raw);
           continuousSource = name;
           break;
-        } catch {}
+        } catch {
+          // Missing or unreadable: try the next file.
+        }
       }
       const configuration = {
         memory,

@@ -186,14 +186,14 @@ test.skipIf(process.platform === 'win32')(
       expect(JSON.parse(await readFile(join(bin, '.stacktape-install.json'), 'utf8')).version).toBe(versions[1]);
       expect(downloads).toBe(2);
 
-      server.stop(true);
+      await server.stop(true);
       const cached = await run();
       expect(cached.exitCode, cached.stderr).toBe(0);
       expect(cached.stdout).toBe(`Stacktape version: ${versions[1]}.\n`);
       expect(downloads).toBe(2);
       expect((await run(['--fail'])).exitCode).toBe(7);
     } finally {
-      server?.stop(true);
+      await server?.stop(true);
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -302,7 +302,7 @@ childProcess.execSync = (command) => {
     // Every host maps to a published archive, and every published archive has a host.
     expect(hosts.map(({ archive }) => archive).sort()).toEqual([...EXPECTED_RELEASE_ARCHIVES]);
   } finally {
-    server.stop(true);
+    await server.stop(true);
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);

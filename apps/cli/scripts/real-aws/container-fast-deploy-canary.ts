@@ -66,6 +66,7 @@ import { randomBytes } from 'node:crypto';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -290,7 +291,9 @@ const runSourceCli = async ({
         try {
           const value: unknown = JSON.parse(line);
           if (isRecord(value) && typeof value.type === 'string') records.push({ ...(value as AgentRecord), at });
-        } catch {}
+        } catch {
+          // Not JSON: not an agent record.
+        }
       }
     }
   };
@@ -656,7 +659,7 @@ const summarizeService = ({
       (record) =>
         record.eventType === eventType &&
         record.status === status &&
-        (!instance || String(record.instanceId ?? '').includes(instance))
+        (!instance || (typeof record.instanceId === 'string' && record.instanceId.includes(instance)))
     )?.at;
   const tasks = [...observation.taskArns].map((arn) => observation.tasks.get(arn)!);
   const latest = (values: (number | undefined)[]) =>
@@ -919,8 +922,8 @@ export const runContainerFastDeployCanary = async ({
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -994,13 +997,13 @@ export const runContainerFastDeployCanary = async ({
     }
     assert(!violations.length, `The fast deploy broke its promise:\n${violations.join('\n')}`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (deployAttempted && !keep) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     process.off('SIGINT', onSignal);

@@ -166,7 +166,7 @@ export const withBuildOptions = async <T>(extra: Record<string, unknown>, build:
 
 /** The bytecode an executable build call produces: `off`, `all` or `depth-<n>`. */
 const describeBytecode = (call: Record<string, unknown>) =>
-  call.bytecode !== true ? 'off' : call.bytecodeDepth === undefined ? 'all' : `depth-${call.bytecodeDepth}`;
+  call.bytecode !== true ? 'off' : typeof call.bytecodeDepth === 'number' ? `depth-${call.bytecodeDepth}` : 'all';
 
 /** A path below `base`, relative and with forward slashes whatever the platform wrote; otherwise undefined. */
 const pathBelow = (path: string, base: string) => {
