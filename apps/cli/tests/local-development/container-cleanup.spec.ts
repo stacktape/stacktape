@@ -220,7 +220,7 @@ console.log('REMOVED ' + JSON.stringify(await removeContainersOfEndedSessions({ 
       while (inspect(nameOf(kind)).status === 0 && Date.now() < deadline) await Bun.sleep(200);
       expect(inspect(nameOf(kind)).status, kind).not.toBe(0);
     }
-    for (const kind of Object.keys(fixtures).filter((kind) => !removedKinds.includes(kind)))
+    for (const kind of Object.keys(fixtures).filter((candidate) => !removedKinds.includes(candidate)))
       expect(inspect(nameOf(kind)).stdout.trim(), kind).toBe('running');
   } finally {
     // Every fixture is removed before anything is asserted, so a failed check cannot leave the others behind.

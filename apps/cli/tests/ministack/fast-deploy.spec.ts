@@ -306,7 +306,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
   const lambda = new LambdaClient(ministack.clientConfig());
   const s3 = new S3Client(ministack.clientConfig());
   const project = await createFamilyProject({ familyName: 'fast-deploy-shared', out, ministack });
-  const config = {
+  const sharedPackageConfig = {
     resources: Object.fromEntries(
       ['first', 'second'].map((name) => [
         name,
@@ -430,12 +430,13 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         for (const zip of [code, ...layers])
           for (const entry of zip.getEntries()) {
             if (!entry.entryName.endsWith('.js')) continue;
-            for (const match of entry
-              .getData()
-              .toString()
-              .matchAll(/["'`](\/opt\/nodejs\/chunks\/chunk-[a-z0-9]+\.js)["'`]/g)) {
-              if (!names.has(match[1]!)) missingImports.push(`${entry.entryName}: ${match[1]}`);
-            }
+            const unresolved = [
+              ...entry
+                .getData()
+                .toString()
+                .matchAll(/["'`](\/opt\/nodejs\/chunks\/chunk-[a-z0-9]+\.js)["'`]/g)
+            ].filter((match) => !names.has(match[1]!));
+            for (const match of unresolved) missingImports.push(`${entry.entryName}: ${match[1]}`);
           }
         const layerFiles = new Map(layers.flatMap((zip) => [...archiveFiles(zip, '/opt')]));
         const functionFiles = archiveFiles(code, '/var/task');
@@ -469,7 +470,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
   try {
     await writeProjectFiles(project, {
       ...sharedPackage('s1'),
-      'stacktape.yml': config,
+      'stacktape.yml': sharedPackageConfig,
       'first.ts': splitHandler('first', 'v1'),
       'second.ts': splitHandler('second', 'v1')
     });
@@ -777,7 +778,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     expect((await state())[0]!.layers[0]).not.toBe(cloudFormationAfterHeld);
     await writeProjectFiles(project, {
       [sharedModule]: sharedSource('s3'),
-      'stacktape.yml': { resources: { ...config.resources, files: { type: 'bucket', properties: {} } } }
+      'stacktape.yml': { resources: { ...sharedPackageConfig.resources, files: { type: 'bucket', properties: {} } } }
     });
     const drifted = await runSourceCli({ project, step: 'update', ministack, logName: 'full-deploy-drift' });
     expect(drifted.exitCode, drifted.tail).toBe(0);

@@ -70,8 +70,8 @@ test('a failed afterDeploy hook fails the deploy command and leaves the finished
         .findLast((record) => record.type === 'result');
       return { ...run, result, tail: `${run.stdout}\n${run.stderr}`.slice(-3000) };
     };
-    const reportedEvents = (project: FamilyProject) =>
-      project.controlPlane.calls
+    const reportedEvents = (familyProject: FamilyProject) =>
+      familyProject.controlPlane.calls
         .filter(({ procedure }) => procedure === 'reportEvent')
         .map(({ input }) => (input as { type: string }).type);
     const stackStatus = async () =>

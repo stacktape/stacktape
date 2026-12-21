@@ -326,11 +326,14 @@ describe('offline deploy loop against MiniStack', () => {
             }
             if (step === 'delete') {
               expect(await describeStackResources(cloudFormation, project.stackName)).toBeUndefined();
-              for (const resource of previous ?? []) {
+              const probed = (previous ?? []).flatMap((resource) => {
                 const probe = absenceProbes[resource.ResourceType ?? ''];
-                if (!probe || !resource.PhysicalResourceId) continue;
+                const physicalId = resource.PhysicalResourceId;
+                return probe && physicalId ? [{ resource, probe, physicalId }] : [];
+              });
+              for (const { resource, probe, physicalId } of probed) {
                 await assert.rejects(
-                  probe(clients, ministack.endpoint, resource.PhysicalResourceId),
+                  probe(clients, ministack.endpoint, physicalId),
                   (error) => /NotFound|NoSuchBucket|NonExistentQueue|does not exist|not exist|404/i.test(String(error)),
                   `${resource.LogicalResourceId} still exists after delete`
                 );
@@ -354,17 +357,18 @@ describe('offline deploy loop against MiniStack', () => {
             assert.ok(resources, `the stack is missing after ${step}`);
             await writeStackEvidence({ cloudFormation, logs: clients.logs, s3: clients.s3, project, step, resources });
             if (previous) {
-              for (const resource of resources) {
+              const kept = resources.flatMap((resource) => {
                 const prior = previous.find((candidate) => candidate.LogicalResourceId === resource.LogicalResourceId);
                 // A changed task definition is a new revision with a new ARN, on AWS as well; the service moves to it.
                 const revised = step === 'update' && resource.ResourceType === 'AWS::ECS::TaskDefinition';
-                if (prior && !revised) {
-                  assert.equal(
-                    resource.PhysicalResourceId,
-                    prior.PhysicalResourceId,
-                    `${resource.LogicalResourceId} was replaced by the ${step} step`
-                  );
-                }
+                return prior && !revised ? [{ resource, prior }] : [];
+              });
+              for (const { resource, prior } of kept) {
+                assert.equal(
+                  resource.PhysicalResourceId,
+                  prior.PhysicalResourceId,
+                  `${resource.LogicalResourceId} was replaced by the ${step} step`
+                );
               }
               checks.push('physical IDs preserved');
             }
@@ -485,8 +489,7 @@ describe('failed deployment artifacts', () => {
       const { operationProgress } = await import('../../src/app/operation-manager');
       const { performFullDeploy } = await import('../../src/commands/deploy');
       const { ExpectedError } = await import('../../src/utils/errors');
-      const { getCfTemplateS3Key } = await import('../../src/domain/deployment-artifact-manager/artifact-names');
-      const { CreateBucketCommand, PutObjectCommand, ListObjectsV2Command } = await import('@aws-sdk/client-s3');
+      const { CreateBucketCommand, ListObjectsV2Command } = await import('@aws-sdk/client-s3');
       const account = ministack.account();
       const s3 = new S3Client(ministack.clientConfig(account));
       const bucket = `t06-artifacts-${account.accountId}`;
@@ -635,10 +638,15 @@ test('shared-stack upgrades preserve ownership, customer data and newer contract
         // All stack templates, parameters, resource updates and queue effects still use the real adapter and emulator.
         return details && name === `${stackName}-role` ? { ...details, RoleARN: roleArn } : (details ?? undefined);
       },
-      create: ({ stackName, template, parameters, tags, roleArn }) =>
-        cf.createSharedStack(template, { StackName: stackName, Parameters: parameters, Tags: tags, RoleARN: roleArn }),
-      update: ({ stackName, template, parameters, tags }) =>
-        cf.updateSharedStack(template, { StackName: stackName, Parameters: parameters, Tags: tags })
+      create: ({ stackName: sharedStackName, template, parameters, tags, roleArn: stackRoleArn }) =>
+        cf.createSharedStack(template, {
+          StackName: sharedStackName,
+          Parameters: parameters,
+          Tags: tags,
+          RoleARN: stackRoleArn
+        }),
+      update: ({ stackName: sharedStackName, template, parameters, tags }) =>
+        cf.updateSharedStack(template, { StackName: sharedStackName, Parameters: parameters, Tags: tags })
     },
     pollIntervalMs: 50,
     maxWaitMs: 20_000

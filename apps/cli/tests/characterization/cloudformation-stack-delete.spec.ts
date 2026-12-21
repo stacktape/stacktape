@@ -1921,9 +1921,9 @@ describe('deletion protection', () => {
     test('the deletion succeeds and names the function AWS refused to delete, with its region and commands', async () => {
       const { error, warnings, result, requests } = await withLambdaEndpoint(
         [functionName],
-        async (edge, requests) => ({
+        async (edge, edgeRequests) => ({
           ...(await runDelete({ resources: [], deployedTemplate: edgeTemplate, edgeFunctions: edge })),
-          requests
+          requests: edgeRequests
         })
       );
       expect(error).toBeUndefined();
