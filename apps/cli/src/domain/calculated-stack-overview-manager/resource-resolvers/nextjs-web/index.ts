@@ -119,7 +119,7 @@ export const resolveNextjsWebs = async () => {
 
     resource.referencableParams = getWebsiteUrlParams({
       customDomains: nextjsWeb.customDomains,
-      cdnUrl: requirePresent(cdnResource.referencableParams.cdnUrl, `CDN URL of ${nextjsWeb.name}`)
+      cdnUrl: cdnResource.referencableParams.cdnUrl
     });
 
     if (nestedResources.serverEdgeFunction) {

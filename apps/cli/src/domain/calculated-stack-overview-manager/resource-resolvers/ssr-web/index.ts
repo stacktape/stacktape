@@ -76,7 +76,7 @@ const resolveSsrWeb = (ssrWeb: SsrWebResource, resourceType: SsrWebResourceType)
 
   resource.referencableParams = getWebsiteUrlParams({
     customDomains: ssrWeb.customDomains,
-    cdnUrl: requirePresent(cdnResource.referencableParams.cdnUrl, `CDN URL of ${ssrWeb.name}`)
+    cdnUrl: cdnResource.referencableParams.cdnUrl
   });
 
   resource.links['logs-server'] = cdnResource.links.logs;
