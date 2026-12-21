@@ -12,7 +12,7 @@ const buildStringVersion = (digitsLength: number, numericVersion: number) =>
 
 const getDigitsLength = (numericVersion: number) => numericVersion.toString().length;
 
-export const getNextVersionString = (lastVersion: string) => {
+export const getNextVersionString = (lastVersion: string | null) => {
   if (lastVersion === null) {
     return V1;
   }

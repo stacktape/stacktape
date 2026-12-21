@@ -10,10 +10,13 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudformationChildResources } from '@utils/stack-info-map';
 import { explainDeployLimitsDenial } from 'src/aws/permissions-boundary';
 
+/** A failed resource's stack event, with the resource and the reason it failed. */
+export type FailedStackEvent = StackEvent & { LogicalResourceId: string; ResourceStatusReason: string };
+
 export const cfFailedEventHandlers: {
-  eventMatchFunction: (event: StackEvent) => boolean;
+  eventMatchFunction: (event: FailedStackEvent) => boolean;
   handlerFunction: (
-    event: StackEvent,
+    event: FailedStackEvent,
     additionalProps?: {
       ecsDeploymentStatusPollers?: { [serviceCfLogicalName: string]: EcsServiceDeploymentStatusPoller };
       lambdaProvisionedConcurrencyPollers?: { [aliasCfLogicalName: string]: LambdaProvisionedConcurrencyPoller };
@@ -146,13 +149,15 @@ export const cfFailedEventHandlers: {
       );
     },
     handlerFunction: async (event) => {
-      const { nameChain: functionNameChain } = deployedStackOverviewManager.deployedFunctions.find(
+      const deployedFunction = deployedStackOverviewManager.deployedFunctions.find(
         ({ nameChain }) =>
           event.LogicalResourceId in
           getCloudformationChildResources({
             resource: deployedStackOverviewManager.getStpResource({ nameChain })
           })
       );
+      if (!deployedFunction) throw new Error(`No deployed function has the resource ${event.LogicalResourceId}.`);
+      const { nameChain: functionNameChain } = deployedFunction;
       return {
         errorMessage: `Blue/green deployment of function ${tuiManager.colorize(
           'red',
@@ -191,7 +196,7 @@ export const cfFailedEventHandlers: {
   {
     eventMatchFunction: (event) => {
       return (
-        event.ResourceType === 'AWS::Lambda::Alias' && event.ResourceStatusReason?.includes('Provisioned Concurrency')
+        event.ResourceType === 'AWS::Lambda::Alias' && event.ResourceStatusReason.includes('Provisioned Concurrency')
       );
     },
     handlerFunction: async (event, additionalProps) => {
