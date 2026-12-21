@@ -10,6 +10,7 @@ import { describeKeptAwakeWhileIdle } from '@domain-services/stacktape-features/
 import type { StagePowerSettings } from '@helper-lambdas/stagePower/contract';
 import type { CliError } from '@utils/errors';
 import { synthesisAccount, synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at, listAt, recordAt, textAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const packaging = { type: 'js-bundle', properties: { entryfilePath: './src/web.ts' } };
@@ -39,7 +40,7 @@ const stageResources = {
 };
 
 type Template = CloudFormationTemplate & {
-  Resources: Record<string, { Type: string; Properties?: Record<string, any> }>;
+  Resources: Record<string, { Type: string; Properties?: Record<string, unknown> }>;
 };
 
 const synthesize = async ({
@@ -70,10 +71,11 @@ const failure = async (operation: () => Promise<unknown>) => {
 
 const powerSettings = () => configManager.stageSettings!.features['stage-power'] as StagePowerSettings;
 const statements = (template: Template, roleLogicalId: string) =>
-  (template.Resources[roleLogicalId]!.Properties!.Policies as { PolicyDocument: { Statement: any[] } }[]).flatMap(
-    ({ PolicyDocument }) => PolicyDocument.Statement
+  listAt(template.Resources[roleLogicalId], 'Properties', 'Policies').flatMap((policy) =>
+    listAt(policy, 'PolicyDocument', 'Statement').map((statement) => recordAt(statement))
   );
-const actionsOf = (policy: { Action: string | string[] }[]) => policy.flatMap(({ Action }) => [Action].flat());
+const actionsOf = (policy: Record<string, unknown>[]) =>
+  policy.flatMap(({ Action }) => [Action].flat().map((action) => textAt(action)));
 
 /** The resources each resource refers to: `Ref`, `Fn::GetAtt`, `${...}` in `Fn::Sub`, and `DependsOn`. */
 const referencesOf = (template: Template) => {
@@ -199,7 +201,14 @@ describe('a stage with sleep.whenIdle', () => {
       'StpStageWakerWebTargetGroup'
     );
     // The waker's environment names its own stack's workflow, nothing of a request.
-    const environment = template.Resources.StpStageWakerFunction!.Properties!.Environment.Variables;
+    const environment = recordAt(
+      template,
+      'Resources',
+      'StpStageWakerFunction',
+      'Properties',
+      'Environment',
+      'Variables'
+    );
     expect(Object.keys(environment).toSorted()).toEqual(
       expect.arrayContaining([
         'STP_DEPLOYMENT_BUCKET',
@@ -232,9 +241,9 @@ describe('a stage with sleep.whenIdle', () => {
 
   test('a CDN in front keeps no 503', async () => {
     const template = await synthesize({ sleep: { whenIdle: true } });
-    expect(template.Resources.ApiCdnDistribution0!.Properties!.DistributionConfig.CustomErrorResponses).toEqual([
-      { ErrorCode: 503, ErrorCachingMinTTL: 0 }
-    ]);
+    expect(
+      at(template.Resources.ApiCdnDistribution0, 'Properties', 'DistributionConfig', 'CustomErrorResponses')
+    ).toEqual([{ ErrorCode: 503, ErrorCachingMinTTL: 0 }]);
   });
 
   test("the waker may only read the settings, keep the state record and start its own stack's wake", async () => {
@@ -248,14 +257,14 @@ describe('a stage with sleep.whenIdle', () => {
     expect([...new Set(own)].toSorted()).toEqual(['lambda:InvokeFunction', 's3:GetObject', 's3:PutObject']);
     const invoke = waker.find(({ Action }) => [Action].flat().includes('lambda:InvokeFunction'));
     // Written out, not referenced: the routes depend on the waker, and the workflow's role names the routes.
-    expect(invoke.Resource).toEqual([
+    expect(at(invoke, 'Resource')).toEqual([
       {
         'Fn::Sub':
           'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:characterization-preview-stp_stagePower:stp-live'
       }
     ]);
     const put = waker.find(({ Action }) => [Action].flat().includes('s3:PutObject'));
-    expect(put.Condition).toEqual({ Null: { 's3:if-match': 'false' } });
+    expect(at(put, 'Condition')).toEqual({ Null: { 's3:if-match': 'false' } });
   });
 
   test("the workflow may swap exactly the stack's own routes and rules", async () => {
@@ -294,7 +303,7 @@ describe('a stage with sleep.whenIdle', () => {
       ])
     );
     const queues = check.find(({ Action }) => [Action].flat().includes('sqs:GetQueueAttributes'));
-    expect(queues.Resource).toEqual([{ 'Fn::GetAtt': ['JobsQueue', 'Arn'] }]);
+    expect(at(queues, 'Resource')).toEqual([{ 'Fn::GetAtt': ['JobsQueue', 'Arn'] }]);
     expect(actions.filter((action) => /sqs:(Receive|Delete|Send)|ModifyRule|apigateway:PATCH/.test(action))).toEqual(
       []
     );
@@ -384,8 +393,8 @@ describe('whenIdle and what keeps running while the stage sleeps', () => {
     const patch = statements(template, 'StpStagePowerRole').find(({ Action }) =>
       [Action].flat().includes('apigateway:PATCH')
     );
-    expect(patch.Resource).toHaveLength(1);
-    expect(JSON.stringify(patch.Resource)).toContain(
+    expect(at(patch, 'Resource')).toHaveLength(1);
+    expect(JSON.stringify(at(patch, 'Resource'))).toContain(
       swaps[0]!.kind === 'http-api-route' ? swaps[0]!.routeLogicalId : ''
     );
   });
@@ -412,7 +421,14 @@ describe('whenIdle and what keeps running while the stage sleeps', () => {
         }
       }
     });
-    const environment = template.Resources.StpStageWakerFunction!.Properties!.Environment.Variables;
+    const environment = recordAt(
+      template,
+      'Resources',
+      'StpStageWakerFunction',
+      'Properties',
+      'Environment',
+      'Variables'
+    );
     const wakerTargetGroup = Object.values(template.Resources).find(
       ({ Type, Properties }) =>
         Type === 'AWS::ElasticLoadBalancingV2::TargetGroup' && Properties?.TargetType === 'lambda'
@@ -430,7 +446,14 @@ describe('whenIdle and what keeps running while the stage sleeps', () => {
         }
       }
     });
-    const environment = template.Resources.StpStageWakerFunction!.Properties!.Environment.Variables;
+    const environment = recordAt(
+      template,
+      'Resources',
+      'StpStageWakerFunction',
+      'Properties',
+      'Environment',
+      'Variables'
+    );
     expect(environment.STP_STAGE_WAKER_AWS_NAME_TARGET_GROUPS).toBeUndefined();
   });
 });
@@ -440,7 +463,9 @@ describe('a stage with sleep but without whenIdle', () => {
     const template = await synthesize({ sleep: { awakeHours: { timezone: 'UTC', from: '08:00', to: '19:00' } } });
     expect(powerSettings().whenIdle).toBeUndefined();
     expect(Object.keys(template.Resources).filter((logicalId) => logicalId.includes('StageWaker'))).toEqual([]);
-    expect(template.Resources.ApiCdnDistribution0!.Properties!.DistributionConfig.CustomErrorResponses).toBeUndefined();
+    expect(
+      at(template.Resources.ApiCdnDistribution0, 'Properties', 'DistributionConfig', 'CustomErrorResponses')
+    ).toBeUndefined();
     const policy = actionsOf(statements(template, 'StpStagePowerRole'));
     expect(policy.filter((action) => /apigateway|ModifyRule/.test(action))).toEqual([]);
     const check = actionsOf(statements(template, 'StpStageCheckRole'));

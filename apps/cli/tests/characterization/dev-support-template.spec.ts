@@ -35,6 +35,7 @@ import { prepareDevStackReferences } from '../../src/commands/dev/dev-stack-refe
 import { getDevStackConfigFingerprint } from '../../src/commands/dev/dev-stack-config-fingerprint';
 import { addDevPublicEndpoints } from '../../src/commands/dev/dev-stack-deployer';
 import { synthesizeFixture } from './synthesis-fixture';
+import { at, listAt, textAt } from '../../scripts/support/json-path';
 
 test('local API and UI synthesize support infrastructure without a second data plane', async () => {
   const input = process.env.STACKTAPE_TEST_COMPILED_CONFIG;
@@ -653,15 +654,12 @@ test('a dev stack builds the image of its batch job and runs the job in the dev 
   expect(configManager.allBatchJobContainers[0]!.jobName).toBe(reportJob);
 
   const resourcesOfType = (type: string) =>
-    Object.entries(template.Resources).filter(([, resource]) => resource.Type === type) as [
-      string,
-      { Properties: Record<string, any>; DependsOn?: unknown }
-    ][];
+    Object.entries(template.Resources).filter(([, resource]) => resource.Type === type);
   const computeEnvironments = resourcesOfType('AWS::Batch::ComputeEnvironment');
   expect(computeEnvironments.length).toBeGreaterThan(0);
   for (const [, environment] of computeEnvironments) {
-    expect(environment.Properties.ComputeResources.Subnets).toEqual(devNetwork.subnetIds);
-    expect(environment.Properties.ComputeResources.SecurityGroupIds).toEqual([devNetwork.securityGroupId]);
+    expect(at(environment, 'Properties', 'ComputeResources', 'Subnets')).toEqual(devNetwork.subnetIds);
+    expect(at(environment, 'Properties', 'ComputeResources', 'SecurityGroupIds')).toEqual([devNetwork.securityGroupId]);
     expect(environment.DependsOn).toBeUndefined();
   }
   // The dev network replaces the VPC the stack would create for its batch jobs: nothing refers to a resource of it.
@@ -675,11 +673,11 @@ test('a dev stack builds the image of its batch job and runs the job in the dev 
   ).toEqual([]);
 
   const [[, jobDefinition]] = resourcesOfType('AWS::Batch::JobDefinition');
-  const container = jobDefinition.Properties.ContainerProperties;
-  expect(container.Image).toStartWith(`${deploymentArtifactManager.repositoryUrl}:report-default`);
-  expect(container.Image).toContain('reportdigest');
+  const container = at(jobDefinition, 'Properties', 'ContainerProperties');
+  expect(textAt(container, 'Image')).toStartWith(`${deploymentArtifactManager.repositoryUrl}:report-default`);
+  expect(at(container, 'Image')).toContain('reportdigest');
   const environment = Object.fromEntries(
-    (container.Environment as { Name: string; Value: string }[]).map(({ Name, Value }) => [Name, Value])
+    listAt(container, 'Environment').map((variable) => [textAt(variable, 'Name'), at(variable, 'Value')])
   );
   expect(environment).toMatchObject({
     DATABASE_URL: relayed,

@@ -26,7 +26,7 @@ import { getStackCfTemplateDescription } from '@stacktape/naming/stacks';
 import type { ResourceOverrides } from '@stacktape/config/shared';
 import { CliError } from '@utils/errors';
 import { defined } from '../defined';
-import { at, listAt, listOrEmptyAt, optionalAt, recordAt, textAt } from '../json-path';
+import { at, listAt, listOrEmptyAt, optionalAt, recordAt, textAt } from '../../scripts/support/json-path';
 import {
   ApplicationLoadBalancer,
   ApplicationLoadBalancerIntegration,

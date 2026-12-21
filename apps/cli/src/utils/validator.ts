@@ -58,7 +58,8 @@ export const validateScript = ({ type, properties, scriptName }: Script) => {
   }
 };
 
-export const validateCommand = ({ rawCommands }: { rawCommands: StacktapeCommand[] }) => {
+/** Checks the positional arguments the user typed: one of the CLI's commands, and nothing after it. */
+export const validateCommand = ({ rawCommands }: { rawCommands: readonly string[] }) => {
   const hint =
     'Use `stacktape help` to see all available commands and their options, or visit https://docs.stacktape.com/cli/help/.';
   if (rawCommands.length > 1) {
@@ -81,7 +82,7 @@ export const validateCommand = ({ rawCommands }: { rawCommands: StacktapeCommand
       hints: hint
     });
   }
-  if (!cliCommands.includes(command)) {
+  if (!cliCommands.some((known) => known === command)) {
     throw new CliError({
       category: 'CLI',
       code: 'CLI_COMMAND_UNKNOWN',

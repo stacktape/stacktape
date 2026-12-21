@@ -1,7 +1,7 @@
 /**
- * Reads parsed JSON in tests, such as a synthesized CloudFormation template or a file the CLI wrote. A step into a
- * value that is not an object or a list fails the test with the path it was following, the way a plain property read
- * on `undefined` does; only the last step may be missing.
+ * Reads parsed JSON in tests and scripts, such as a synthesized CloudFormation template or a file the CLI wrote. A step
+ * into a value that is not an object or a list throws with the path it was following, the way a plain property read on
+ * `undefined` does; only the last step may be missing.
  */
 type PathKey = string | number;
 

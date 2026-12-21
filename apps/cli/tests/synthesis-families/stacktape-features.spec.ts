@@ -20,6 +20,7 @@ import {
 import type { SynthesisIdentity } from '../characterization/synthesis-fixture';
 import { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at, listAt, recordAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -34,7 +35,7 @@ const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
   user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
 };
 
-type Resource = { Type: string; Properties?: Record<string, any>; DependsOn?: string[] };
+type Resource = { Type: string; Properties?: Record<string, unknown>; DependsOn?: string[] };
 const resource = (template: CloudFormationTemplate, logicalId: string) => template.Resources[logicalId] as Resource;
 const handler = () => new JsBundleLambdaPackaging({ entryfilePath: './src/handler.ts' });
 
@@ -73,8 +74,8 @@ const failure = async (operation: () => Promise<unknown>) => {
 };
 
 const statements = (template: CloudFormationTemplate, roleLogicalId: string) =>
-  (resource(template, roleLogicalId).Properties!.Policies as { PolicyDocument: { Statement: any[] } }[]).flatMap(
-    ({ PolicyDocument }) => PolicyDocument.Statement
+  listAt(resource(template, roleLogicalId), 'Properties', 'Policies').flatMap((policy) =>
+    listAt(policy, 'PolicyDocument', 'Statement').map((statement) => recordAt(statement))
   );
 
 const featureEnv = [
@@ -101,7 +102,7 @@ describe('a stack with a feature that acts inside it', () => {
       DurableConfig: { ExecutionTimeout: 3600, RetentionPeriodInDays: 14 },
       Code: { S3Key: expect.stringMatching(/^stp_example\//) }
     });
-    expect(workflow.Environment.Variables).toEqual({
+    expect(at(workflow, 'Environment', 'Variables')).toEqual({
       STP_STACK_NAME: 'characterization-baseline',
       STP_STACK_ID: { Ref: 'AWS::StackId' },
       STP_DEPLOYMENT_BUCKET: 'stp-deployment-bucket-xxxxxxxx',
@@ -399,7 +400,13 @@ describe('a stack with a feature that acts inside it', () => {
     const changed = await synthesize(oneFunction());
     expect(configManager.stageSettings!.revision).not.toBe(revision);
     expect(
-      resource(changed, 'StpStageCheckFunction').Properties!.Environment.Variables.STP_STAGE_SETTINGS_REVISION
+      at(
+        resource(changed, 'StpStageCheckFunction'),
+        'Properties',
+        'Environment',
+        'Variables',
+        'STP_STAGE_SETTINGS_REVISION'
+      )
     ).toBe(configManager.stageSettings!.revision);
   });
 

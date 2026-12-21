@@ -8,6 +8,7 @@ import { validateConfigStructure } from '../../src/domain/config-manager/utils/v
 import { validateConfigWithZod } from '../../src/domain/config-manager/utils/zod-validator';
 import { synthesizeFixture } from './synthesis-fixture';
 import { defined } from '../defined';
+import { at, listAt, recordAt, textAt } from '../../scripts/support/json-path';
 
 /**
  * CDN cookie, header and query-string selectors are exclusive choices. Each sets exactly one option; boolean options
@@ -154,7 +155,7 @@ describe('CDN selectors are exclusive choices', () => {
   });
 
   test('the JSON schema allows exactly one option per selector, with boolean options fixed to true', () => {
-    const definitions = configSchema.definitions as Record<string, any>;
+    const { definitions } = configSchema;
     for (const name of [
       'CacheKeyCookies',
       'CacheKeyHeaders',
@@ -163,14 +164,14 @@ describe('CDN selectors are exclusive choices', () => {
       'ForwardHeaders',
       'ForwardQueryString'
     ]) {
-      for (const { $ref } of definitions[name].anyOf) {
-        const arm = definitions[$ref.replace('#/definitions/', '')];
-        const keys = Object.keys(arm.properties);
-        expect(keys).toHaveLength(1);
-        expect(arm.required).toEqual(keys);
-        expect(arm.additionalProperties).toBe(false);
-        const option = arm.properties[keys[0]];
-        expect(option.type === 'array' || option.const === true).toBe(true);
+      for (const choice of listAt(definitions, name, 'anyOf')) {
+        const arm = at(definitions, textAt(choice, '$ref').replace('#/definitions/', ''));
+        const options = Object.values(recordAt(arm, 'properties'));
+        expect(options).toHaveLength(1);
+        expect(at(arm, 'required')).toEqual(Object.keys(recordAt(arm, 'properties')));
+        expect(at(arm, 'additionalProperties')).toBe(false);
+        const [option] = options;
+        expect(at(option, 'type') === 'array' || at(option, 'const') === true).toBe(true);
       }
     }
   });

@@ -22,6 +22,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { describeSpendMonitoring } from '@domain-services/stacktape-features/spend-protection/feature';
 import { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at, listAt, recordAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
@@ -34,11 +35,11 @@ const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
   user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
 };
 
-type Resource = { Type: string; Properties?: Record<string, any> };
+type Resource = { Type: string; Properties?: Record<string, unknown> };
 const resource = (template: CloudFormationTemplate, logicalId: string) => template.Resources[logicalId] as Resource;
 const statements = (template: CloudFormationTemplate, roleLogicalId: string) =>
-  (resource(template, roleLogicalId).Properties!.Policies as { PolicyDocument: { Statement: any[] } }[]).flatMap(
-    ({ PolicyDocument }) => PolicyDocument.Statement
+  listAt(resource(template, roleLogicalId), 'Properties', 'Policies').flatMap((policy) =>
+    listAt(policy, 'PolicyDocument', 'Statement').map((statement) => recordAt(statement))
   );
 
 const scalableTarget = (template: CloudFormationTemplate) =>
@@ -162,10 +163,10 @@ describe('a stack with spend protection', () => {
   test("gives the workflow exactly the two levers on the stack's own resources, and nothing on container services", async () => {
     const template = await synthesize(shop({}));
     const workflow = statements(template, 'StpSpendStopRole');
-    const actionsOf = (action: string) => workflow.filter(({ Action }) => Action.includes(action));
+    const actionsOf = (action: string) => workflow.filter((statement) => listAt(statement, 'Action').includes(action));
 
     const [mappings] = actionsOf('lambda:UpdateEventSourceMapping');
-    expect(mappings.Resource).toEqual([
+    expect(at(mappings, 'Resource')).toEqual([
       {
         'Fn::Sub':
           'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:event-source-mapping:${WorkerEvent0EventSourceMapping}'
@@ -173,7 +174,7 @@ describe('a stack with spend protection', () => {
     ]);
     // Lever 3 only for the function without a queue trigger.
     const [concurrency] = actionsOf('lambda:PutFunctionConcurrency');
-    expect(concurrency.Resource).toEqual([{ 'Fn::GetAtt': ['ReportFunction', 'Arn'] }]);
+    expect(at(concurrency, 'Resource')).toEqual([{ 'Fn::GetAtt': ['ReportFunction', 'Arn'] }]);
     // A container service is only alerted on: the workflow cannot change its scaling or its task count.
     expect(actionsOf('application-autoscaling:RegisterScalableTarget')).toEqual([]);
     expect(actionsOf('application-autoscaling:DescribeScalableTargets')).toEqual([]);
@@ -210,7 +211,7 @@ describe('a stack with spend protection', () => {
       Properties: { Name: 'characterization-baseline-spend' }
     });
     const role = resource(template, 'StpSpendStopSchedulerRole');
-    expect(role.Properties!.AssumeRolePolicyDocument.Statement).toEqual([
+    expect(at(role, 'Properties', 'AssumeRolePolicyDocument', 'Statement')).toEqual([
       expect.objectContaining({
         Principal: { Service: 'scheduler.amazonaws.com' },
         Condition: {
@@ -265,7 +266,13 @@ describe('a stack with spend protection', () => {
       Resource: [{ 'Fn::GetAtt': ['StpSpendStopSchedulerRole', 'Arn'] }]
     });
     expect(
-      resource(template, 'StpSpendStopFunction').Properties!.Environment.Variables.STP_SPEND_SCHEDULER_ROLE_ARN
+      at(
+        resource(template, 'StpSpendStopFunction'),
+        'Properties',
+        'Environment',
+        'Variables',
+        'STP_SPEND_SCHEDULER_ROLE_ARN'
+      )
     ).toEqual({
       'Fn::GetAtt': ['StpSpendStopSchedulerRole', 'Arn']
     });
@@ -283,7 +290,9 @@ describe('a stack with spend protection', () => {
     expect(template.Resources.StpSpendStopScheduleGroup).toBeUndefined();
     expect(template.Resources.StpSpendStopSchedulerRole).toBeUndefined();
     const workflow = statements(template, 'StpSpendStopRole');
-    expect(workflow.some(({ Action }) => Action.includes('lambda:UpdateEventSourceMapping'))).toBe(false);
+    expect(workflow.some((statement) => listAt(statement, 'Action').includes('lambda:UpdateEventSourceMapping'))).toBe(
+      false
+    );
   });
 
   test('the workflow checks the alias Stacktape gives functions', () => {

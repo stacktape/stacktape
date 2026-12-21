@@ -9,6 +9,7 @@ import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { readDevAgentToken } from '../../src/commands/dev/agent-daemon';
 import { createDevToolHandler } from '../../src/commands/mcp/dev-tool';
+import { at, listAt } from '../../scripts/support/json-path';
 
 // An assistant's database loop through the MCP `stacktape_dev` tool: list tables, write rows, reset to a known state and
 // seed. The tool calls a real dev agent, which runs the production local-resource code against real PostgreSQL, MySQL,
@@ -26,7 +27,7 @@ let discover: NonNullable<Parameters<typeof createDevToolHandler>[0]>['discoverA
 let call: (
   action: Parameters<ReturnType<typeof createDevToolHandler>>[0]['action'],
   args?: Record<string, unknown>
-) => Promise<any>;
+) => Promise<Awaited<ReturnType<ReturnType<typeof createDevToolHandler>>>['structuredContent']>;
 
 const startAgent = async () => {
   const project = join(root, 'project');
@@ -181,10 +182,20 @@ afterAll(async () => {
   delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
 });
 
+/** The port a local resource listens on, as the `status` action reports it. */
+const localPortOf = (status: unknown, resourceName: string) => {
+  const port = at(
+    listAt(status, 'data', 'status', 'localResources').find((resource) => at(resource, 'name') === resourceName),
+    'port'
+  );
+  if (typeof port !== 'number') throw new Error(`The dev status reports no port for \`${resourceName}\`.`);
+  return port;
+};
+
 const sql = async (resource: string, statement: string, extra: Record<string, unknown> = {}) => {
   const result = await call('query', { resource, sql: statement, ...extra });
   expect(result.ok, JSON.stringify(result)).toBe(true);
-  return result.data as { rows: Record<string, unknown>[]; affectedRows?: number };
+  return { rows: at(result.data, 'rows'), affectedRows: at(result.data, 'affectedRows') };
 };
 
 test('an assistant lists, writes, resets and seeds local databases through stacktape_dev', async () => {
@@ -208,9 +219,7 @@ test('an assistant lists, writes, resets and seeds local databases through stack
   expect((await call('query', { resource: 'cache', command: 'SET session:1 alive' })).ok).toBe(true);
   // The assistant reads DynamoDB through the tool; the application writes the items, here more than one batch delete takes.
   const status = await call('status');
-  const eventsPort = (status.data.status.localResources as Array<{ name: string; port: number }>).find(
-    ({ name }) => name === 'events'
-  )!.port;
+  const eventsPort = localPortOf(status, 'events');
   const dynamo = DynamoDBDocumentClient.from(
     new DynamoDBClient({
       endpoint: `http://127.0.0.1:${eventsPort}`,
@@ -230,12 +239,12 @@ test('an assistant lists, writes, resets and seeds local databases through stack
   const tables = await call('tables');
   expect(tables.ok, JSON.stringify(tables)).toBe(true);
   const byResource = Object.fromEntries(
-    (tables.data.databases as Array<Record<string, unknown>>).map((entry) => [entry.resource, entry])
+    listAt(tables.data, 'databases').map((entry) => [at(entry, 'resource'), entry])
   );
-  expect(byResource.db.tables).toEqual(['_prisma_migrations', 'orders', 'settings', 'users']);
-  expect(byResource.mydb.tables).toEqual(['authors', 'books', 'todos']);
-  expect(byResource.cache.keys).toEqual(['session:1']);
-  expect((byResource.events.keySchema as { partitionKey: { name: string } }).partitionKey.name).toBe('pk');
+  expect(at(byResource.db, 'tables')).toEqual(['_prisma_migrations', 'orders', 'settings', 'users']);
+  expect(at(byResource.mydb, 'tables')).toEqual(['authors', 'books', 'todos']);
+  expect(at(byResource.cache, 'keys')).toEqual(['session:1']);
+  expect(at(byResource.events, 'keySchema', 'partitionKey', 'name')).toBe('pk');
   expect(byResource.deployedDb).toBeUndefined();
 
   // Bulk deletes and resets need confirmation; nothing changes without it.
@@ -259,7 +268,7 @@ test('an assistant lists, writes, resets and seeds local databases through stack
   expect((await call('query', { resource: 'cache', command: 'FLUSHALL' })).code).toBe('DESTRUCTIVE_OPERATION');
   const unconfirmed = await call('reset_db');
   expect(unconfirmed.code).toBe('DESTRUCTIVE_OPERATION');
-  expect(unconfirmed.nextActions.join(' ')).toContain('args.confirm=true');
+  expect(listAt(unconfirmed, 'nextActions').join(' ')).toContain('args.confirm=true');
   expect((await sql('db', 'select count(*)::int as n from users')).rows).toEqual([{ n: 3 }]);
 
   // A database the session does not run locally is never reached.
@@ -272,19 +281,17 @@ test('an assistant lists, writes, resets and seeds local databases through stack
   // keepTables keeps a table; a kept table that references a reset table stops the reset instead of being emptied.
   const blockedMysql = await call('reset_db', { resource: 'mydb', confirm: true, keepTables: ['books'] });
   expect(blockedMysql.code).toBe('RESET_FAILED');
-  expect(JSON.stringify(blockedMysql.data.results)).toContain('Kept table \\"books\\" references \\"authors\\"');
-  expect((await call('query', { resource: 'mydb', sql: 'select count(*) as n from authors' })).data.rows).toEqual([
-    { n: 1 }
-  ]);
+  expect(JSON.stringify(at(blockedMysql.data, 'results'))).toContain('Kept table \\"books\\" references \\"authors\\"');
+  expect(
+    at((await call('query', { resource: 'mydb', sql: 'select count(*) as n from authors' })).data, 'rows')
+  ).toEqual([{ n: 1 }]);
   const blocked = await call('reset_db', { resource: 'db', confirm: true, keepTables: ['orders'] });
   expect(blocked.code).toBe('RESET_FAILED');
   expect((await sql('db', 'select count(*)::int as n from orders')).rows).toEqual([{ n: 2 }]);
 
   const reset = await call('reset_db', { confirm: true, keepTables: ['settings'] });
   expect(reset.ok, JSON.stringify(reset)).toBe(true);
-  const results = Object.fromEntries(
-    (reset.data.results as Array<Record<string, unknown>>).map((entry) => [entry.resource, entry])
-  );
+  const results = Object.fromEntries(listAt(reset.data, 'results').map((entry) => [at(entry, 'resource'), entry]));
   expect(results.db).toMatchObject({
     ok: true,
     resetTables: ['orders', 'users'],
@@ -296,16 +303,16 @@ test('an assistant lists, writes, resets and seeds local databases through stack
   expect((await sql('db', 'select count(*)::int as n from users')).rows).toEqual([{ n: 0 }]);
   expect((await sql('db', 'select id from _prisma_migrations')).rows).toEqual([{ id: '20261024_init' }]);
   expect((await sql('db', 'select color from settings')).rows).toEqual([{ color: 'dark' }]);
-  expect((await call('query', { resource: 'mydb', sql: 'select count(*) as n from todos' })).data.rows).toEqual([
+  expect(at((await call('query', { resource: 'mydb', sql: 'select count(*) as n from todos' })).data, 'rows')).toEqual([
     { n: 0 }
   ]);
-  expect((await call('query', { resource: 'cache', command: 'DBSIZE' })).data.result).toBe(0);
-  expect((await call('query', { resource: 'events' })).data.count).toBe(0);
+  expect(at((await call('query', { resource: 'cache', command: 'DBSIZE' })).data, 'result')).toBe(0);
+  expect(at((await call('query', { resource: 'events' })).data, 'count')).toBe(0);
 
   // The seed script writes through the connection dev mode gives it, and identities start again at 1.
   const seeded = await call('seed');
   expect(seeded.ok, JSON.stringify(seeded)).toBe(true);
-  expect(seeded.data.output).toContain('seeded 2 users');
+  expect(at(seeded.data, 'output')).toContain('seeded 2 users');
   expect((await sql('db', 'select id, name from users order by id')).rows).toEqual([
     { id: 1, name: 'ada' },
     { id: 2, name: 'grace' }
@@ -337,7 +344,7 @@ test('an assistant lists, writes, resets and seeds local databases through stack
   expect((await call('seed', { script: 'seedHangs', timeoutSeconds: 900 })).code).toBe('VALIDATION_ERROR');
   const missing = await call('seed', { script: 'nope' });
   expect(missing.code).toBe('NOT_FOUND');
-  expect(missing.data.available).toEqual([
+  expect(at(missing.data, 'available')).toEqual([
     'seed',
     'seedDeployed',
     'seedThroughBastion',
@@ -386,19 +393,17 @@ test("another project's MCP server reads through cwd, and the databases refuse i
     body: JSON.stringify({ cmd: 'SET r2m x', readOnly: true })
   });
   expect(await response.json()).toMatchObject({ ok: false, code: 'READ_ONLY' });
-  expect((await call('query', { resource: 'cache', command: 'EXISTS r2m' })).data.result).toBe(0);
+  expect(at((await call('query', { resource: 'cache', command: 'EXISTS r2m' })).data, 'result')).toBe(0);
 }, 120_000);
 
 // r2w dogfood: with its table passed as a remote resource, an agent could not read it through stacktape_dev
 // (NOT_LOCAL_RESOURCE) and had to find the table name for the aws action itself.
 test('an assistant reads a deployed DynamoDB table through stacktape_dev, and reset_db refuses it', async () => {
   const status = await call('status');
-  expect(status.data.status.deployedDatabases).toEqual([
+  expect(at(status.data, 'status', 'deployedDatabases')).toEqual([
     { name: 'orders', type: 'dynamodb', tableName: `${PROJECT_NAME}-test-orders` }
   ]);
-  const eventsPort = (status.data.status.localResources as Array<{ name: string; port: number }>).find(
-    ({ name }) => name === 'events'
-  )!.port;
+  const eventsPort = localPortOf(status, 'events');
   // The client the agent uses for deployed tables, with its region and credentials, so both see the same table.
   const client = new DynamoDBClient({
     endpoint: `http://127.0.0.1:${eventsPort}`,
@@ -424,15 +429,15 @@ test('an assistant reads a deployed DynamoDB table through stacktape_dev, and re
     message: `Read orders, the deployed table ${PROJECT_NAME}-test-orders in AWS (read-only).`,
     data: { deployed: true, table: `${PROJECT_NAME}-test-orders`, region: 'eu-west-1', count: 2, truncated: true }
   });
-  expect((await call('query', { resource: 'orders', pk: { id: 'o2' } })).data.items).toEqual([
+  expect(at((await call('query', { resource: 'orders', pk: { id: 'o2' } })).data, 'items')).toEqual([
     { id: 'o2', status: 'notified' }
   ]);
   const schema = await call('tables', { resource: 'orders' });
   expect(schema.data).toMatchObject({ deployed: true, keySchema: { partitionKey: { name: 'id', type: 'S' } } });
   // Listing every database stays local: a deployed table is read only by name.
-  expect(
-    ((await call('tables')).data.databases as Array<{ resource: string }>).map(({ resource }) => resource)
-  ).not.toContain('orders');
+  expect(listAt((await call('tables')).data, 'databases').map((entry) => at(entry, 'resource'))).not.toContain(
+    'orders'
+  );
 
   const reset = await call('reset_db', { resource: 'orders', confirm: true });
   expect(reset).toMatchObject({ ok: false, code: 'NOT_LOCAL_RESOURCE' });
