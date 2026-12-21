@@ -2056,22 +2056,30 @@ export class ConfigManager {
   get allApplicationLoadBalancers() {
     return [
       ...this.applicationLoadBalancers,
-      ...this.webServices.map(({ _nestedResources: { loadBalancer } }) => loadBalancer).filter(Boolean),
-      ...this.privateServices.map(({ _nestedResources: { loadBalancer } }) => loadBalancer).filter(Boolean)
+      ...this.webServices
+        .map(({ _nestedResources: { loadBalancer } }) => loadBalancer)
+        .filter((resource) => resource !== undefined),
+      ...this.privateServices
+        .map(({ _nestedResources: { loadBalancer } }) => loadBalancer)
+        .filter((resource) => resource !== undefined)
     ];
   }
 
   get allNetworkLoadBalancers() {
     return [
       ...this.networkLoadBalancers,
-      ...this.webServices.map(({ _nestedResources: { networkLoadBalancer } }) => networkLoadBalancer).filter(Boolean)
+      ...this.webServices
+        .map(({ _nestedResources: { networkLoadBalancer } }) => networkLoadBalancer)
+        .filter((resource) => resource !== undefined)
     ];
   }
 
   get allHttpApiGateways() {
     return [
       ...this.httpApiGateways,
-      ...this.webServices.map(({ _nestedResources: { httpApiGateway } }) => httpApiGateway).filter(Boolean)
+      ...this.webServices
+        .map(({ _nestedResources: { httpApiGateway } }) => httpApiGateway)
+        .filter((resource) => resource !== undefined)
     ];
   }
 

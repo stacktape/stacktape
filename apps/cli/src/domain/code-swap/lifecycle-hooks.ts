@@ -69,8 +69,9 @@ export const codeSwapOperation = async (operation: 'deploy' | 'rollback' | 'dele
   const { deploymentArtifactManager: artifacts } = await import('../deployment-artifact-manager');
   const bucketName = artifacts.deploymentBucketName;
   // Retrying a delete: the stack is going away and may have lost its bucket and table already.
+  const stackStatus = stack.existingStackDetails.StackStatus;
   const deleteIsRunning =
-    operation === 'delete' && ['DELETE_IN_PROGRESS', 'DELETE_FAILED'].includes(stack.existingStackDetails.StackStatus);
+    operation === 'delete' && (stackStatus === 'DELETE_IN_PROGRESS' || stackStatus === 'DELETE_FAILED');
   if (deleteIsRunning && !(await aws.s3.bucketExists({ bucketName }))) return;
   const { holdStackLock } = await import('../stack-operation-lock');
   const lock = await holdStackLock({ bucketName, operation, releaseOnExit: false });

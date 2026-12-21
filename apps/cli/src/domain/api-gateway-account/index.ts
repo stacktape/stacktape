@@ -136,6 +136,9 @@ export const ensureApiGatewayCloudWatchRole = async (template: CloudFormationTem
 
   try {
     const role = await getOrCreateRole();
+    if (!role?.Arn || !role.RoleName) {
+      throw new Error(`IAM returned no ARN or name for role ${API_GATEWAY_CLOUDWATCH_ROLE_NAME}.`);
+    }
     const partition = role.Arn.split(':')[1];
     await awsSdkManager.iam.attachManagedPolicyToRole({
       roleName: role.RoleName,

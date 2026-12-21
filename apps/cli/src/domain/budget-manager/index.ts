@@ -47,14 +47,15 @@ class BudgetManager {
       return;
     }
     this.budgets = await awsSdkManager.costManagement.listBudgets({
-      accountId: globalStateManager.targetAwsAccount.awsAccountId
+      accountId: globalStateManager.targetAwsAccountId
     });
   };
 
   getBudgetInfoForSpecifiedStack = ({ stackName }: { stackName: string }): BudgetInfo => {
     const stackBudget = this.budgets.find(
       ({ BudgetName }) =>
-        BudgetName.startsWith(cfLogicalNames.stackBudget(stackName)) && BudgetName.includes(globalStateManager.region)
+        !!BudgetName?.startsWith(cfLogicalNames.stackBudget(stackName)) &&
+        BudgetName.includes(globalStateManager.region)
     );
     return {
       actualSpend: stackBudget?.CalculatedSpend?.ActualSpend,

@@ -10,6 +10,7 @@ import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import type { VpcReuseConfig } from '@stacktape/config/shared';
 import { CliError } from '@utils/errors';
+import { configErrors } from '@domain-services/config-manager/errors';
 import { vpcErrors } from './errors';
 
 type SubnetDetails = {
@@ -177,7 +178,10 @@ class VpcManager {
       vpcId = reuseVpc.vpcId;
     } else {
       // Method 2: Find VPC in target stack using projectName/stage
-      const targetStackName = getStackName(reuseVpc.projectName, reuseVpc.stage);
+      const { projectName, stage } = reuseVpc;
+      // Config validation already requires both when vpcId is not given.
+      if (!projectName || !stage) throw configErrors.reusedVpcSelectorInvalid(null);
+      const targetStackName = getStackName(projectName, stage);
       const stackResources = await awsSdkManager.cloudFormation.getResources(targetStackName);
 
       const vpcLogicalName = cfLogicalNames.vpc();
