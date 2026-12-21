@@ -163,10 +163,10 @@ export const otherWaysIn = async ({
     try {
       do {
         const page = await clients.lambda.send(new ListEventSourceMappingsCommand({ FunctionName: name, Marker }));
-        for (const { UUID, EventSourceArn } of page.EventSourceMappings ?? []) {
-          if (UUID === undefined || !mappingUuids.includes(UUID))
-            found.add(`another trigger (${EventSourceArn ?? UUID})`);
-        }
+        const otherMappings = (page.EventSourceMappings ?? []).filter(
+          ({ UUID }) => UUID === undefined || !mappingUuids.includes(UUID)
+        );
+        for (const { UUID, EventSourceArn } of otherMappings) found.add(`another trigger (${EventSourceArn ?? UUID})`);
         Marker = page.NextMarker;
       } while (Marker);
     } catch (error) {
@@ -352,37 +352,35 @@ export const restoreStop = async (
       new GetFunctionConcurrencyCommand({ FunctionName: before.functionName }),
       options
     );
-    if (ReservedConcurrentExecutions === 0) {
-      const unreserve = () =>
-        change(
-          (abortSignal) =>
-            clients.lambda.send(new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName }), {
-              abortSignal
-            }),
+    const unreserve = () =>
+      change(
+        (abortSignal) =>
+          clients.lambda.send(new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName }), {
+            abortSignal
+          }),
+        guard,
+        `remove the reserved concurrency of ${before.functionName}`
+      );
+    if (ReservedConcurrentExecutions === 0 && before.reservedConcurrency !== null) {
+      const restore = new PutFunctionConcurrencyCommand({
+        FunctionName: before.functionName,
+        ReservedConcurrentExecutions: before.reservedConcurrency
+      });
+      try {
+        await change(
+          (abortSignal) => clients.lambda.send(restore, { abortSignal }),
           guard,
-          `remove the reserved concurrency of ${before.functionName}`
+          `restore the reserved concurrency of ${before.functionName}`
         );
-      if (before.reservedConcurrency === null) {
+      } catch (error) {
+        // AWS keeps a minimum of unreserved concurrency in the account, so the old value can be refused for good.
+        // The function is then left unreserved rather than at 0.
+        if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
         await unreserve();
-      } else {
-        const restore = new PutFunctionConcurrencyCommand({
-          FunctionName: before.functionName,
-          ReservedConcurrentExecutions: before.reservedConcurrency
-        });
-        try {
-          await change(
-            (abortSignal) => clients.lambda.send(restore, { abortSignal }),
-            guard,
-            `restore the reserved concurrency of ${before.functionName}`
-          );
-        } catch (error) {
-          // AWS keeps a minimum of unreserved concurrency in the account, so the old value can be refused for good.
-          // The function is then left unreserved rather than at 0.
-          if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
-          await unreserve();
-          fallback = `AWS refused to set the reserved concurrency of ${before.functionName} back to ${before.reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
-        }
+        fallback = `AWS refused to set the reserved concurrency of ${before.functionName} back to ${before.reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
       }
+    } else if (ReservedConcurrentExecutions === 0) {
+      await unreserve();
     }
   } catch (error) {
     if (!isNotFound(error)) throw error;

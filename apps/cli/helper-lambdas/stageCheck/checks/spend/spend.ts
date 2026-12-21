@@ -161,8 +161,8 @@ export const runSpendCheck = async (
     if (meter === 'nat-data' || meter === 'cdn-data') identities[key] ??= physicalIds[resourceName]?.physicalId ?? key;
   }
   // When CloudFormation last finished changing a resource of the stack: the grace period after a deploy counts from it.
-  const updatedAt = Object.values(physicalIds).flatMap(({ updatedAt }) => (updatedAt ? [updatedAt] : []));
-  const deployFinishedAt = updatedAt.length ? Math.max(...updatedAt) : null;
+  const updateTimes = Object.values(physicalIds).flatMap(({ updatedAt }) => (updatedAt ? [updatedAt] : []));
+  const deployFinishedAt = updateTimes.length ? Math.max(...updateTimes) : null;
 
   let decision: SpendDecision | undefined;
   await updateState((current) => {

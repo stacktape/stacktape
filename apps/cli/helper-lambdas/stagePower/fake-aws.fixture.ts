@@ -188,11 +188,11 @@ export const createFakeStage = ({ clock = () => Date.now() }: { clock?: () => nu
       const rule = rules.get(ruleArn);
       return rule === 'other' || !rule ? rule : structuredClone(rule);
     },
-    setRuleForward: (ruleArn, { groups, order }) =>
+    setRuleForward: (ruleArn, { groups: forwardGroups, order }) =>
       changing(
-        `rule ${ruleArn} ${groups.map(({ targetGroupArn, weight }) => `${targetGroupArn}:${weight}`).join(',')}`,
+        `rule ${ruleArn} ${forwardGroups.map(({ targetGroupArn, weight }) => `${targetGroupArn}:${weight}`).join(',')}`,
         () => {
-          rules.set(ruleArn, { groups: structuredClone(groups), order: order ?? 1 });
+          rules.set(ruleArn, { groups: structuredClone(forwardGroups), order: order ?? 1 });
         }
       )
   };

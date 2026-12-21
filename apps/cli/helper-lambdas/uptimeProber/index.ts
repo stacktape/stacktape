@@ -76,6 +76,15 @@ export default async (event: { time?: string }) => {
   await report(reporter, secondRound);
 };
 
+const parseManifestParameter = (parameter: { Name?: string; Value?: string }) => {
+  try {
+    return JSON.parse(parameter.Value || '') as UptimeCheckManifestEntry;
+  } catch {
+    console.error(`Ignoring unparsable uptime manifest parameter ${parameter.Name}.`);
+    return undefined;
+  }
+};
+
 const loadManifest = async (): Promise<UptimeCheckManifestEntry[]> => {
   if (manifestCache && Date.now() - manifestCache.fetchedAt < MANIFEST_CACHE_TTL_MS) {
     return manifestCache.entries;
@@ -92,13 +101,9 @@ const loadManifest = async (): Promise<UptimeCheckManifestEntry[]> => {
         })
       );
       for (const parameter of page.Parameters || []) {
-        try {
-          const parsed = JSON.parse(parameter.Value || '') as UptimeCheckManifestEntry;
-          if (parsed?.v === 1 && parsed.url && parsed.checkName) {
-            entries.push(parsed);
-          }
-        } catch {
-          console.error(`Ignoring unparsable uptime manifest parameter ${parameter.Name}.`);
+        const parsed = parseManifestParameter(parameter);
+        if (parsed?.v === 1 && parsed.url && parsed.checkName) {
+          entries.push(parsed);
         }
       }
       nextToken = page.NextToken;
