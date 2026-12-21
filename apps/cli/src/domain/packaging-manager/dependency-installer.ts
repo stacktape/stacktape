@@ -570,7 +570,7 @@ class DependencyInstaller {
     const useCiInstall = !!(ci.isCI && lockFileInfo.lockfilePath);
     const installKey = `${installDir}:${packageManager}`;
 
-    if (this.pendingInstalls[installKey]) {
+    if (this.pendingInstalls[installKey] !== undefined) {
       endTiming({ decision: 'joined-earlier-call', packageManager });
       return this.pendingInstalls[installKey];
     }

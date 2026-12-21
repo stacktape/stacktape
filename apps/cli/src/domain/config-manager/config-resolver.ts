@@ -695,10 +695,10 @@ export class ConfigResolver {
     const resultKey = directive.definitionWithoutPath;
     let pendingResult = cache.pendingResults.get(resultKey);
     const activeDefinitions = this.#activeDirectiveDefinitions.getStore();
-    if (pendingResult && activeDefinitions?.has(resultKey)) {
+    if (pendingResult !== undefined && activeDefinitions?.has(resultKey)) {
       throw getDirectiveDependenciesUnresolvedError([...activeDefinitions, resultKey]);
     }
-    if (!pendingResult) {
+    if (pendingResult === undefined) {
       const fn =
         directive.localResolveFunction && resolution.useLocalResolve
           ? directive.localResolveFunction

@@ -106,7 +106,7 @@ export class TtyRuntime {
     this.phase = 'stopping';
     tuiDebug('RUNTIME', 'stop()', { wasStarting });
 
-    if (this.startPromise) {
+    if (this.startPromise !== null) {
       // Bounded: dynamic imports can hang in broken environments; never block exit.
       await Promise.race([this.startPromise, new Promise<void>((resolve) => setTimeout(resolve, 3000))]).catch(
         () => {}
@@ -140,7 +140,7 @@ export class TtyRuntime {
     this.handle = null;
     this.runReadyCleanup();
     void (async () => {
-      if (this.startPromise) {
+      if (this.startPromise !== null) {
         await Promise.race([this.startPromise, new Promise<void>((resolve) => setTimeout(resolve, 3000))]).catch(
           () => {}
         );

@@ -964,7 +964,9 @@ const startContainerWorkload = async (
       environment: containerEnvironment,
       bundle: mountedBundle
     };
-    dockerRun({
+    // The container runs for the rest of the session, so nothing waits for it. However it ends, its exit is reported
+    // with the end of its output (`reportUnexpectedExit`), which is why the run's own error is dropped.
+    void dockerRun({
       name,
       image: image.imageName,
       command,
@@ -988,7 +990,8 @@ const startContainerWorkload = async (
         run.exited = true;
         output.flush();
         reportUnexpectedExit(run);
-      });
+      })
+      .catch((error: unknown) => reportWorkloadError(`Could not report how the container stopped: ${error}`));
     if (primaryHostPort) showStatus(`Waiting for the app to accept connections on port ${listenPort}...`);
     return run;
   };
@@ -1543,7 +1546,7 @@ let sessionLogReadStart: number | undefined;
  * corrects this machine's clock at the end.
  */
 const readPreviousSessionEnd = (now: number) => {
-  if (previousSessionEnd) return previousSessionEnd;
+  if (previousSessionEnd !== undefined) return previousSessionEnd;
   const file = localStatePaths.devSessionEndFile({
     workingDirectory: globalStateManager.workingDir,
     stage: globalStateManager.stage
@@ -1588,7 +1591,7 @@ const waitForFunctionApiStages = async (resourceName: string): Promise<ApiStageR
     [...gateways].map(([name, kind]) => {
       const key = `${kind}:${name}`;
       let readiness = apiStageReadiness.get(key);
-      if (!readiness) {
+      if (readiness === undefined) {
         const stageLogicalName =
           kind === 'websocket' ? cfLogicalNames.websocketApiStage(name) : cfLogicalNames.httpApiStage(name);
         const stageUpdatedAt = stackManager.existingStackResources

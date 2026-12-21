@@ -49,5 +49,8 @@ export const compileCfSchema = async () => {
 };
 
 if (import.meta.main) {
-  compileCfSchema();
+  compileCfSchema().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

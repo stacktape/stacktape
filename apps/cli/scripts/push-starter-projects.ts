@@ -48,5 +48,8 @@ export const pushStarterProjects = async () => {
 };
 
 if (import.meta.main) {
-  pushStarterProjects();
+  pushStarterProjects().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

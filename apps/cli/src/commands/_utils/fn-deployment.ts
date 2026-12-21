@@ -393,8 +393,9 @@ export const deleteSupersededSharedLayerVersions = async ({
     const arnsInUse = (
       await Promise.all(
         functionNames.map(
-          (lambdaResourceName) =>
-            knownLayerArns.get(lambdaResourceName) ?? awsSdkManager.lambda.getFunctionLayerArns({ lambdaResourceName })
+          async (lambdaResourceName) =>
+            knownLayerArns.get(lambdaResourceName) ??
+            (await awsSdkManager.lambda.getFunctionLayerArns({ lambdaResourceName }))
         )
       )
     ).flat();

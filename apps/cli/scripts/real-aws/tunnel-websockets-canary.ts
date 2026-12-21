@@ -587,7 +587,8 @@ const main = async () => {
       env
     );
     running.add(cli);
-    cli.exited.then(() => running.delete(cli));
+    // Forgotten whenever it ends; `exited` never rejects.
+    void cli.exited.then(() => running.delete(cli));
     return cli;
   };
   const readBox = async () => {
@@ -736,7 +737,7 @@ const main = async () => {
     failure = error;
   } finally {
     for (const cli of running) await cli.stop('SIGKILL');
-    app.stop(true);
+    await app.stop(true);
     try {
       const startedAt = Date.now();
       report.cleanup = await cleanup({ clients, options, state, home });

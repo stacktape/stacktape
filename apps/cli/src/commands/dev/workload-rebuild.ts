@@ -181,13 +181,13 @@ export const createWorkloadRebuilder = ({
         if (hints) errorHints.set(name, hints);
         else errorHints.delete(name);
         // A newer build waits: it builds the current files anyway, and its result is the one reported.
-        if (attempt > 1 || !isRetryableRebuildError(err) || queue.queued) break;
+        if (attempt > 1 || !isRetryableRebuildError(err) || queue.queued !== undefined) break;
         devTuiManager.log(name, `Rebuild failed (${error}); trying once more.`, 'warn');
         await delay(retryDelayMs);
-        if (queue.queued) break;
+        if (queue.queued !== undefined) break;
       }
     }
-    if (queue.queued) return error;
+    if (queue.queued !== undefined) return error;
     if (error === undefined) {
       devTuiManager.setRebuildDone(name);
       devTuiManager.setWorkloadStatus(name, 'running', { error: undefined });
@@ -206,7 +206,7 @@ export const createWorkloadRebuilder = ({
       queue = {};
       queues.set(name, queue);
     }
-    if (queue.queued) return queue.queued;
+    if (queue.queued !== undefined) return queue.queued;
     const previous = queue.running;
     const next: Promise<string | undefined> = (previous ?? Promise.resolve(undefined))
       .catch(() => undefined)
@@ -219,7 +219,7 @@ export const createWorkloadRebuilder = ({
           if (queue.running === next) queue.running = undefined;
         }
       });
-    if (previous) queue.queued = next;
+    if (previous !== undefined) queue.queued = next;
     else queue.running = next;
     return next;
   };

@@ -80,5 +80,8 @@ export const buildNpm = async ({ version }: { version?: string } = {}) => {
 };
 
 if (import.meta.main) {
-  buildNpm();
+  buildNpm().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

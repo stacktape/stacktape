@@ -681,7 +681,7 @@ export class AwsEcs {
       }
     );
     if (waiterResult.state !== WaiterState.SUCCESS) {
-      throw errorHandler(new Error(waiterResult.reason));
+      return errorHandler(new Error(waiterResult.reason));
     }
     return { finishedWhen };
   };

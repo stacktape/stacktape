@@ -334,7 +334,7 @@ export class PackagingManager {
 
   #prepareDockerOnce = <Value>(part: string, prepare: () => Promise<Value>): Promise<Value> => {
     const started = this.#dockerPreparations.get(part) as Promise<Value> | undefined;
-    if (started) {
+    if (started !== undefined) {
       return started;
     }
     const preparation = prepare().catch((error: unknown) => {

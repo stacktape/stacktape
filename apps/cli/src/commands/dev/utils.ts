@@ -211,7 +211,7 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
   }
 
   // Resolve env vars from deployed connectTo resources
-  const resolvedInjectedVars = await deployedStackOverviewManager.locallyResolveEnvVariablesFromConnectTo(
+  const resolvedInjectedVars = deployedStackOverviewManager.locallyResolveEnvVariablesFromConnectTo(
     jobDetails.connectTo || []
   );
 

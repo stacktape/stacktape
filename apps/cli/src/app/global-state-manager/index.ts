@@ -521,7 +521,7 @@ export class GlobalStateManager {
 
   /** Starts finding the account of local AWS credentials, so its STS call can overlap the Console request. */
   startLocalAwsAccountResolution = () => {
-    if (this.args.awsAccount || this.#localAwsAccount) return;
+    if (this.args.awsAccount || this.#localAwsAccount !== undefined) return;
     const environment = process.env;
     const callerAccount = async (credentials: {
       accessKeyId: string;

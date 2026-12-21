@@ -112,4 +112,7 @@ const main = async () => {
   console.info('Smoke config resolution passed.');
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

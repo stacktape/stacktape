@@ -978,5 +978,8 @@ export async function buildNpmMainExport(): Promise<void> {
 // Run if executed directly
 const isMain = process.argv[1]?.includes('build-npm-main-export');
 if (isMain) {
-  buildNpmMainExport();
+  buildNpmMainExport().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

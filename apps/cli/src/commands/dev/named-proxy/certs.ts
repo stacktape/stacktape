@@ -415,7 +415,7 @@ export const createSNICallback = (
     }
 
     const existing = pending.get(servername);
-    if (existing) {
+    if (existing !== undefined) {
       existing.then((ctx) => cb(null, ctx)).catch((err) => cb(err instanceof Error ? err : new Error(String(err))));
       return;
     }

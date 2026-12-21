@@ -22,4 +22,5 @@ for (const name of Object.keys(process.env)) {
   }
 }
 
-plugin(createStacktapeOpenTuiBuildPlugin());
+// The plugin's `setup` is synchronous, so it is registered when `plugin` returns, and no promise is left to handle.
+void plugin(createStacktapeOpenTuiBuildPlugin());

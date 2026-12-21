@@ -283,7 +283,7 @@ export const exec = async (command: string, args: string[], params: ExecProps) =
   return childProcess
     .then(async (res) => {
       settle();
-      if (stopOnDeadline) {
+      if (stopOnDeadline !== undefined) {
         // A command that ends cleanly on SIGTERM still did not finish before its deadline.
         const { stopped, survivingPids } = await stopOnDeadline;
         throw Object.assign(new Error(`Command \`${commandDescription}\` timed out after ${timeoutMs} ms.`), {
@@ -298,7 +298,7 @@ export const exec = async (command: string, args: string[], params: ExecProps) =
     })
     .catch(async (err) => {
       settle();
-      if (stopOnDeadline && err && typeof err === 'object' && !err.timedOut) {
+      if (stopOnDeadline !== undefined && err && typeof err === 'object' && !err.timedOut) {
         // Execa reports a signal; the deadline is the reason. Whether every process of the command stopped is known
         // only once the tree is checked.
         const { stopped, survivingPids } = await stopOnDeadline;

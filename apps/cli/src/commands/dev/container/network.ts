@@ -264,7 +264,7 @@ export const ensureLoopbackRelays = async (network: DevContainerNetwork, ports: 
   await Promise.all(
     [...new Set(ports)].map((port) => {
       let relay = relays.get(port);
-      if (!relay) {
+      if (relay === undefined) {
         relay = startLoopbackRelay({ bindAddress: gatewayAddress, port, subnet });
         relays.set(port, relay);
         // A relay that failed to start is tried again by the next container start or rebuild.

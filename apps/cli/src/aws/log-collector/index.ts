@@ -70,7 +70,7 @@ export class LogCollectorStream extends Writable {
     if (!this.#awsSdkManager.isInitialized) {
       return Promise.resolve();
     }
-    if (this.#sendingInProgress) {
+    if (this.#sendingInProgress !== undefined) {
       return this.#sendingInProgress;
     }
     this.#sendingInProgress = this.#flushLogs().finally(() => {

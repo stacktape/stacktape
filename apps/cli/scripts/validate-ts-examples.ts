@@ -118,4 +118,7 @@ const main = async () => {
   process.exit(failures.size === 0 && ok ? 0 : 1);
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

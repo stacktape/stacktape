@@ -557,7 +557,11 @@ async function main() {
 }
 
 if (require.main === module) {
-  main();
+  // `main` reports its own errors and exits; this only catches a failure in that reporting.
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
 }
 
 module.exports = {

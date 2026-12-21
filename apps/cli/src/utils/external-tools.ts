@@ -259,7 +259,8 @@ const download = async ({
         const { done, value } = await reader.read();
         if (done) break;
         receivedData();
-        file.write(value);
+        // Awaited: the writer then applies backpressure, and a failed write fails the download here.
+        await file.write(value);
       }
       await file.end();
     } catch (error) {

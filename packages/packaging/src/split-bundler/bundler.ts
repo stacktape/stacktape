@@ -260,7 +260,7 @@ const executeBunBuild = async ({
   bunBuildStartedAt: number;
   bunBuildFinishedAt: number;
 }> => {
-  const banner = await getSourceMapBanner(sourceMapBannerType);
+  const banner = getSourceMapBanner(sourceMapBannerType);
   // Use monorepo root for module resolution if available, otherwise cwd
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);

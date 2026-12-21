@@ -114,7 +114,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
   // Set before the proposal write: an ambiguous write failure may still have published it.
   let proposal: { ids: string[]; revision: string } | undefined;
   let selectedWorkload: string | undefined;
-  const codeSwapPending = (workloadName: string) => Boolean(prepare && selectedWorkload === workloadName);
+  const codeSwapPending = (workloadName: string) => prepare !== undefined && selectedWorkload === workloadName;
   let recordTaskDefinition: string | undefined;
   let releaseRecord: SwapRecord | undefined;
   let clientsPromise: ReturnType<typeof initialize> | undefined;
@@ -742,7 +742,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
   const codeSwapSwap = async (update: Awaited<ReturnType<typeof getECSHotswapInformation>>) => {
     trace('codeSwapSwap:start');
     if (result.mode === 'swap') return true;
-    if (!prepare) {
+    if (prepare === undefined) {
       // False sends the service to an image update.
       await codeSwapConfirmLock();
       return false;
@@ -852,14 +852,14 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       }));
 
   const codeSwapUseImage = async (fallback = 'task_configuration_changed') => {
-    if (!prepare) return;
+    if (prepare === undefined) return;
     await Promise.allSettled([prepare]);
     await abortCodeSwapPreparation();
     result = { ...result, mode: 'image', fallback: result.fallback ?? fallback };
   };
 
   const abortCodeSwapPreparation = async () => {
-    if (!prepare || result.mode === 'swap') return;
+    if (prepare === undefined || result.mode === 'swap') return;
     // A packaging/template failure after prepare must not leave an idle candidate behind when the lock is released.
     await abortPublishedProposal();
     prepare = undefined;
@@ -1406,7 +1406,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     liveImages,
     imageMatchesRunningCode: (name: string, digest: string, taskDefinition: string) =>
       name === jobName &&
-      !prepare &&
+      prepare === undefined &&
       !run.optOut &&
       !recoveredOperation &&
       (!result.mode || result.mode === 'unchanged') &&

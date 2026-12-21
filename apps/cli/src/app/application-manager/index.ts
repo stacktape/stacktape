@@ -100,7 +100,7 @@ class ApplicationManager {
     const stacktapeError = normalizeCliError(err);
     await this.reportTelemetryEvent({ outcome: stacktapeError.details.code, error: stacktapeError });
     await tuiManager.stop();
-    tuiManager.error(stacktapeError);
+    await tuiManager.error(stacktapeError);
     await this.cleanUp({ success: true, hookFailure: stacktapeError });
     killPythonBridge();
     return getReturnableError(stacktapeError);
@@ -114,7 +114,7 @@ class ApplicationManager {
     tuiManager.setFatalError(stacktapeError);
     await tuiManager.stop();
     this.cancelPendingPromises(stacktapeError);
-    tuiManager.error(stacktapeError);
+    await tuiManager.error(stacktapeError);
   };
 
   handleError = async (err: any, skipCleanup = false) => {
@@ -147,7 +147,7 @@ class ApplicationManager {
     // Capture only after error reporting so the TTY snapshot includes its searchable error ID.
     tuiManager.setFatalError(stacktapeError);
     await tuiManager.stop();
-    tuiManager.error(stacktapeError);
+    await tuiManager.error(stacktapeError);
     if (!skipCleanup) {
       await this.cleanUp({ success: false, err });
     }
@@ -315,7 +315,7 @@ class ApplicationManager {
       }
     });
     if (cleanupErrorMessages.length) {
-      this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
+      await this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
     }
     return promiseResults;
   };
@@ -341,8 +341,7 @@ class ApplicationManager {
       return;
     }
     if (err instanceof UserCancelledError) {
-      this.handleExitSignal('SIGINT');
-      return;
+      return this.handleExitSignal('SIGINT');
     }
     this.isErrored = true;
     this.cancelPendingPromises(err);

@@ -12,5 +12,8 @@ const main = async () => {
 };
 
 if (import.meta.main) {
-  main();
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

@@ -38,4 +38,7 @@ const main = async () => {
   process.exit(allValid ? 0 : 1);
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

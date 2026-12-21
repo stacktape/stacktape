@@ -166,5 +166,8 @@ if (import.meta.main) {
   packageHelperLambdas({
     distFolderPath: process.argv.includes('--dev') ? DEV_ARTIFACTS_FOLDER_PATH : CLI_BUILD_DIST_FOLDER_PATH,
     bundleAwsSdk: process.argv.includes('--bundle-aws-sdk')
+  }).catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
   });
 }

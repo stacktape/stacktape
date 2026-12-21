@@ -40,7 +40,7 @@ export const transformIntoCloudformationSubstitutedString = (value: any): Intrin
         return `\${sub${currSubNum}}`;
       }
       const res = {};
-      Object.entries(node).map(async ([prop, nodeValue]) => {
+      Object.entries(node).forEach(([prop, nodeValue]) => {
         res[prop] = detectAndSubstituteCloudformationFunctions(nodeValue);
       });
       return res;
@@ -68,7 +68,7 @@ export const replaceCloudformationRefFunctionsWithCfPhysicalIds = (
       return PhysicalResourceId;
     }
     const res = {};
-    Object.entries(node).map(async ([prop, nodeValue]) => {
+    Object.entries(node).forEach(([prop, nodeValue]) => {
       res[prop] = replaceCloudformationRefFunctionsWithCfPhysicalIds(nodeValue, availableStackResources);
     });
     return res;

@@ -56,7 +56,7 @@ const expandShortIntrinsics = (node: unknown): unknown => {
 export const parseCloudFormationYaml = (contents: string): unknown => {
   // `parse()` writes every unknown-tag warning to stderr; `parseDocument()` returns them as data.
   const document = yaml.parseDocument(contents);
-  if (document.errors.length > 0) throw document.errors[0];
+  if (document.errors.length > 0) throw document.errors[0] as Error;
   document.contents = expandShortIntrinsics(document.contents) as typeof document.contents;
   return document.toJSON() as unknown;
 };

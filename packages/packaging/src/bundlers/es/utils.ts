@@ -88,9 +88,7 @@ const findNearestPackageRoot = async ({
     currentDirectory = dirname(currentDirectory);
   }
 
-  const packageRootChecks = await Promise.all(
-    candidateDirectories.map((directory) => isFileAccessible(join(directory, 'package.json')))
-  );
+  const packageRootChecks = candidateDirectories.map((directory) => isFileAccessible(join(directory, 'package.json')));
   return candidateDirectories[packageRootChecks.indexOf(true)] || boundary;
 };
 
