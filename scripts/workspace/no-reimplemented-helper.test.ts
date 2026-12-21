@@ -114,6 +114,25 @@ test('the same import and the same constant count as the same thing', (context) 
   );
 });
 
+test('functions that use their own module state are not copies', (context) => {
+  const listeners = 'const listeners = new Set<() => void>();\n';
+  const subscribe =
+    'export const subscribe = (listener: () => void) => {\n  listeners.add(listener);\n  return () => listeners.delete(listener);\n};\n';
+  const stop = 'let active: { kill: () => void } | undefined;\nexport function stop() {\n  active?.kill();\n}\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    'src/a.ts': listeners + subscribe + stop,
+    'src/b.ts': listeners + subscribe + stop,
+    // The same fixed constant in both modules is the same thing.
+    'src/c.ts': "const prefix = 'stp';\nexport const label = (name: string) => `${prefix}-${name}`;\n",
+    'src/d.ts': "const prefix = 'stp';\nexport const label = (value: string) => `${prefix}-${value}`;\n"
+  });
+  assert.deepEqual(
+    lint(root).map(({ file }) => file),
+    ['src/c.ts', 'src/d.ts']
+  );
+});
+
 test('tests, fixtures and other packages may keep their own copies', (context) => {
   const root = project(context, {
     'package.json': pkg('app'),

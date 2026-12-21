@@ -833,11 +833,6 @@
       "count": 1
     }
   },
-  "apps/cli/scripts/init-synthetic-project-corpus.ts": {
-    "stacktape/no-reimplemented-helper": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/init-wizard-fixture.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -984,7 +979,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 4
     }
   },
   "apps/cli/scripts/packaging-archives/docker-preparation-worker.ts": {
@@ -1457,7 +1452,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 13
+      "count": 11
     }
   },
   "apps/cli/scripts/real-aws/appsync-endpoint-canary.ts": {
@@ -1501,7 +1496,7 @@
       "count": 3
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 10
+      "count": 9
     }
   },
   "apps/cli/scripts/real-aws/cost-command-canary.ts": {
@@ -1515,7 +1510,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 9
+      "count": 8
     }
   },
   "apps/cli/scripts/real-aws/database-resize-canary.ts": {
@@ -1548,7 +1543,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 7
+      "count": 6
     }
   },
   "apps/cli/scripts/real-aws/dev-public-canary.ts": {
@@ -1590,7 +1585,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 14
+      "count": 13
     }
   },
   "apps/cli/scripts/real-aws/fargate-spot-canary.ts": {
@@ -1601,7 +1596,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 13
+      "count": 12
     }
   },
   "apps/cli/scripts/real-aws/init-canary-client.ts": {
@@ -1656,7 +1651,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 12
+      "count": 10
     }
   },
   "apps/cli/scripts/real-aws/packaging-canary.ts": {
@@ -1725,7 +1720,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 9
+      "count": 8
     }
   },
   "apps/cli/scripts/real-aws/spend-protection-canary.ts": {
@@ -1841,9 +1836,6 @@
   "apps/cli/scripts/release-demo.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 9
-    },
-    "stacktape/no-reimplemented-helper": {
-      "count": 1
     }
   },
   "apps/cli/scripts/release-workflow.spec.ts": {
@@ -1958,14 +1950,6 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
-    "stacktape/no-reimplemented-helper": {
-      "count": 1
-    }
-  },
-  "apps/cli/scripts/validate-synthetic-project-corpus.ts": {
-    "stacktape/no-reimplemented-helper": {
       "count": 1
     }
   },

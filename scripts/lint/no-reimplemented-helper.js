@@ -141,16 +141,16 @@ const namesProperty = (node, key) =>
 /**
  * A text that is equal for two functions exactly when they do the same thing: the syntax tree without positions,
  * types and comments, with the function's own variables numbered and every name from its module (an import, a
- * constant, another function) replaced by what it refers to.
+ * constant, another function) replaced by what it refers to, as `moduleBinding(name)` says.
  */
-const bodyFingerprint = (declared, selfName, moduleBindings) => {
+const bodyFingerprint = (declared, selfName, moduleBinding) => {
   const fn = canonicalFunction(declared);
   const names = localNames(fn);
   if (selfName && !names.has(selfName)) names.set(selfName, '$self');
   const parts = [];
   const identifier = (node, isKey) => {
     if (isKey) return `.${node.name}`;
-    return names.get(node.name) ?? moduleBindings.get(node.name) ?? `.${node.name}`;
+    return names.get(node.name) ?? moduleBinding(node.name) ?? `.${node.name}`;
   };
   const emit = (node, isKey = false) => {
     if (node === null || node === undefined) parts.push('_');
@@ -176,8 +176,6 @@ const bodyFingerprint = (declared, selfName, moduleBindings) => {
   return createHash('sha1').update(parts.join(' ')).digest('base64');
 };
 
-const collapse = (text) => text.replace(/\s+/g, ' ').trim();
-
 const importTarget = (file, specifier) => {
   if (!specifier.startsWith('.')) return specifier;
   return path
@@ -186,36 +184,90 @@ const importTarget = (file, specifier) => {
     .replace(/\/index$/, '');
 };
 
-/** What each name declared at the top of a module refers to, so a body can be compared across modules. */
-const moduleBindingsOf = (program, text, file) => {
-  const bindings = new Map();
-  const declareText = (id, statementText) => bindings.set(id.name, `{local ${collapse(statementText)}}`);
-  for (const statement of program.body) {
-    if (statement.type === 'ImportDeclaration') {
-      const target = importTarget(file, statement.source.value);
-      for (const specifier of statement.specifiers) {
-        const imported =
-          specifier.type === 'ImportDefaultSpecifier'
-            ? 'default'
-            : specifier.type === 'ImportNamespaceSpecifier'
-              ? '*'
-              : (specifier.imported.name ?? specifier.imported.value);
-        bindings.set(specifier.local.name, `{import ${target}#${imported}}`);
-      }
-      continue;
-    }
-    const declaration =
-      statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration'
-        ? statement.declaration
-        : statement;
-    if (!declaration?.type) continue;
-    const declarationText = text.slice(declaration.start, declaration.end);
-    if (declaration.type === 'VariableDeclaration')
-      for (const declarator of declaration.declarations)
-        for (const id of patternIdentifiers(declarator.id)) declareText(id, declarationText);
-    else if (declaration.id?.type === 'Identifier') declareText(declaration.id, declarationText);
+/** The fingerprint of fixed data, compared as the body of a function that returns it. */
+const dataFingerprint = (node) => bodyFingerprint({ params: [], body: node }, undefined, () => undefined);
+
+/** Whether an expression is fixed data: literals, and arrays and objects of literals. */
+const isFixedData = (node) => {
+  if (!node) return false;
+  if (transparent.has(node.type)) return isFixedData(node.expression);
+  switch (node.type) {
+    case 'Literal':
+      return !node.regex;
+    case 'TemplateLiteral':
+      return node.expressions.length === 0;
+    case 'UnaryExpression':
+      return isFixedData(node.argument);
+    case 'ArrayExpression':
+      return node.elements.every(isFixedData);
+    case 'ObjectExpression':
+      return node.properties.every(
+        (property) => property.type === 'Property' && !property.computed && isFixedData(property.value)
+      );
+    default:
+      return false;
   }
-  return bindings;
+};
+
+const importedName = (specifier) => {
+  if (specifier.type === 'ImportDefaultSpecifier') return 'default';
+  if (specifier.type === 'ImportNamespaceSpecifier') return '*';
+  return specifier.imported.name ?? specifier.imported.value;
+};
+
+/** What each name a `var`, `let` or `const` statement declares holds: a function, fixed data, or state of the module. */
+const variableDeclarations = (declaration, file, declarations) => {
+  for (const declarator of declaration.declarations) {
+    const fixed = declaration.kind === 'const' && declarator.id.type === 'Identifier';
+    for (const id of patternIdentifiers(declarator.id)) {
+      if (fixed && isFunction(declarator.init)) declarations.set(id.name, { fn: declarator.init });
+      else if (fixed && isFixedData(declarator.init))
+        declarations.set(id.name, { signature: `{data ${dataFingerprint(declarator.init)}}` });
+      else declarations.set(id.name, { signature: `{state ${file}#${id.name}}` });
+    }
+  }
+};
+
+const statementDeclarations = (statement, file, declarations) => {
+  if (statement.type === 'ImportDeclaration') {
+    const target = importTarget(file, statement.source.value);
+    for (const specifier of statement.specifiers)
+      declarations.set(specifier.local.name, { signature: `{import ${target}#${importedName(specifier)}}` });
+    return;
+  }
+  const declaration =
+    statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration'
+      ? statement.declaration
+      : statement;
+  if (declaration?.type === 'FunctionDeclaration' && declaration.id)
+    declarations.set(declaration.id.name, { fn: declaration });
+  else if (declaration?.type === 'VariableDeclaration') variableDeclarations(declaration, file, declarations);
+  else if (declaration?.id?.type === 'Identifier')
+    declarations.set(declaration.id.name, { signature: `{state ${file}#${declaration.id.name}}` });
+};
+
+/**
+ * What a name declared at the top of a module refers to, so that a body can be compared across modules: the module
+ * an import comes from, the text of a constant that holds fixed data, the fingerprint of a function. Anything else, such
+ * as a `let`, a `new Set()` or the result of a call, is state of its own module and equal to nothing elsewhere.
+ */
+const moduleBindingsOf = (program, file) => {
+  const declarations = new Map();
+  for (const statement of program.body) statementDeclarations(statement, file, declarations);
+  const resolving = new Set();
+  const binding = (name) => {
+    const declaration = declarations.get(name);
+    if (!declaration) return undefined;
+    if (declaration.signature) return declaration.signature;
+    // A function that calls back into one being compared: its own fingerprint would never finish.
+    if (resolving.has(name)) return `{recursive ${name}}`;
+    resolving.add(name);
+    const signature = `{function ${bodyFingerprint(declaration.fn, name, binding)}}`;
+    resolving.delete(name);
+    if (resolving.size === 0) declaration.signature = signature;
+    return signature;
+  };
+  return binding;
 };
 
 const patternIdentifiers = (pattern) => {
@@ -295,7 +347,7 @@ export const moduleFacts = (text, file) => {
       line: lines[index]
     })),
     fingerprintOf: (index) => {
-      bindings ??= moduleBindingsOf(program, text, file);
+      bindings ??= moduleBindingsOf(program, file);
       return bodyFingerprint(found[index].fn, found[index].name, bindings);
     }
   };
@@ -378,36 +430,44 @@ const walk = (directory) =>
     return entry.isDirectory() ? walk(child) : [child];
   });
 
-/** The files of a repository as Git sees them: tracked and new ones, without ignored ones. Listed once per process. */
-const repositoryListings = new Map();
-const repositoryFiles = (repositoryRoot) => {
-  if (!repositoryListings.has(repositoryRoot)) {
-    const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-      cwd: repositoryRoot,
-      encoding: 'utf8',
-      maxBuffer: 1 << 28
-    });
-    repositoryListings.set(
-      repositoryRoot,
-      listed.status === 0
-        ? listed.stdout
-            .split('\0')
-            .filter(Boolean)
-            .map((file) => path.join(repositoryRoot, file))
-        : walk(repositoryRoot)
+/** The files of a repository as Git sees them, tracked and new ones without ignored ones, relative to its root. */
+const listRepository = (repositoryRoot) => {
+  const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+    maxBuffer: 1 << 28
+  });
+  if (listed.status === 0) return listed.stdout.split('\0').filter(Boolean);
+  return walk(repositoryRoot).map((file) => path.relative(repositoryRoot, file).replaceAll(path.sep, '/'));
+};
+
+/**
+ * The checked source files of each package in a repository, by package root; a file belongs to the nearest folder
+ * above it with a package.json. Listed once per process and repository.
+ */
+const repositoryPackages = new Map();
+const packagesOfRepository = (repositoryRoot) => {
+  if (!repositoryPackages.has(repositoryRoot)) {
+    const files = listRepository(repositoryRoot);
+    const roots = new Set(
+      files.filter((file) => path.posix.basename(file) === 'package.json').map((file) => path.posix.dirname(file))
     );
+    const byPackage = new Map();
+    for (const file of files) {
+      if (!isCheckedPath(file)) continue;
+      let directory = path.posix.dirname(file);
+      while (directory !== '.' && !roots.has(directory)) directory = path.posix.dirname(directory);
+      const root = path.join(repositoryRoot, directory);
+      if (!byPackage.has(root)) byPackage.set(root, []);
+      byPackage.get(root).push(path.join(repositoryRoot, file));
+    }
+    repositoryPackages.set(repositoryRoot, byPackage);
   }
-  return repositoryListings.get(repositoryRoot);
+  return repositoryPackages.get(repositoryRoot);
 };
 
 /** The checked source files of a package, without the packages nested in it. */
-const packageFiles = (root) => {
-  const files = repositoryFiles(repositoryRootOf(root)).filter((file) => file.startsWith(root + path.sep));
-  const nested = files
-    .filter((file) => path.basename(file) === 'package.json' && path.dirname(file) !== root)
-    .map((file) => path.dirname(file) + path.sep);
-  return files.filter((file) => isCheckedFile(file) && !nested.some((directory) => file.startsWith(directory)));
-};
+const packageFiles = (root) => packagesOfRepository(repositoryRootOf(root)).get(root) ?? [];
 
 // What the rule learns about a file is kept in node_modules/.cache between runs, keyed by the file's size and
 // modification time, so a run reads and parses only the files that changed since the last one. The record is
@@ -709,7 +769,8 @@ export const noReimplementedHelperRule = {
   },
   create(context) {
     const file = context.physicalFilename ?? context.filename;
-    if (!isCheckedFile(file)) return {};
+    // Code that is not a file on disk, such as a script block of an .astro page, is nothing another file imports.
+    if (!isCheckedFile(file) || !existsSync(file)) return {};
     const root = packageRootOf(file);
     return {
       Program() {
