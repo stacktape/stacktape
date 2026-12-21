@@ -35,7 +35,6 @@ import type { Recorders } from './ci-install';
 import type { ArtifactIdentity, ContractResult, ExpectedPath, InstalledHelperLambda } from './cli-artifact-contract';
 import type { SampleRecord } from './cli-report';
 import type { PhaseName } from './cli-timing-analysis';
-import type { FixtureRequest } from './external-service-fixture';
 import type { Distribution } from './measurement-context';
 import type { FixtureIdentity } from './packaging-fixture';
 import { existsSync } from 'node:fs';
@@ -44,12 +43,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { parse } from 'yaml';
-import { INVOCATION_DIRECTORY_PATTERN, INVOCATION_PLACEHOLDER } from './artifact-inspection';
+import { INVOCATION_DIRECTORY_PATTERN, INVOCATION_PLACEHOLDER, describeError } from './artifact-inspection';
 import { runBoundedProcess } from './bounded-process';
-import { EXPECTED_REQUESTS, sha256Bytes } from './ci-install';
+import { EXPECTED_REQUESTS, sha256Bytes, describeRequest } from './ci-install';
 import { checkArtifactContract, expectedPath } from './cli-artifact-contract';
 import { PHASE_NAMES } from './cli-timing-analysis';
-import { summarize } from './measurement-context';
+import { summarize, round } from './measurement-context';
 import { FIXTURE_CONFIG_FILE, getFixtureIdentity } from './packaging-fixture';
 
 export const CONFIG_ONLY_STATES = [
@@ -200,8 +199,6 @@ const intendedParse = (base: ParsedConfig, variant: ConfigVariant): ParsedConfig
 const parseYaml = (text: string) =>
   parse(text, { strict: true, uniqueKeys: true, prettyErrors: false }) as ParsedConfig;
 
-const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export type ConfigVariantRecord = {
   variant: ConfigVariant;
   sha256: string;
@@ -309,9 +306,6 @@ export const stateProblems = ({
     ? []
     : [output ? 'no .stacktape output' : 'a .stacktape output was left from before'])
 ];
-
-const describeRequest = ({ kind, target, status, allowed }: FixtureRequest) =>
-  `${kind} ${target} ${status} ${allowed ? 'allowed' : 'refused'}`;
 
 /** Numbers by value; anything else as text, by UTF-16 code units, as the default sort compared it. */
 const compareValues = (left: string | number | null, right: string | number | null) => {
@@ -445,8 +439,6 @@ export type RuntimeCheck = {
   problems: string[];
   ms: number;
 };
-
-const round = (value: number) => Math.round(value * 10) / 10;
 
 /**
  * Extracts every function ZIP a sample left with `unzip`, then invokes each extracted handler in its own Node

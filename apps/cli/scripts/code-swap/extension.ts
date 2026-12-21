@@ -34,10 +34,8 @@ import {
 } from './run';
 import { S3Client } from '@aws-sdk/client-s3';
 import { readStackLockHolder, waitForStackLockLease } from './stack-lock-state';
+import { assert } from '../real-aws/source-cli-canary';
 
-const assert: (value: unknown, reason: string) => asserts value = (value, reason) => {
-  if (!value) throw new Error(reason);
-};
 const root = process.env.STP_CODE_SWAP_BENCH_FIXTURES_ROOT ?? '/home/congy/projects/deploy-benchmarks';
 const config = { ...clients, requestHandler: new NodeHttpHandler({ connectionTimeout: 10000, requestTimeout: 30000 }) };
 const ecs = new ECSClient(config),

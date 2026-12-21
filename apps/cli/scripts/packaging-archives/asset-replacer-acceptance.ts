@@ -50,6 +50,8 @@ import {
   listLeftoverContainers,
   removeContainer
 } from './lambda-runtime';
+import { modeOf } from './lambda-archive-acceptance';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 /** The service helper's runtime: `nodejs22.x`, and x86_64 because synthesis sets no architecture for it. */
@@ -79,8 +81,6 @@ const check = async (name: string, body: () => Promise<string | void>) => {
     console.error(`FAILED  ${name}\n        ${detail.split('\n').join('\n        ')}`);
   }
 };
-
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 const file = async (path: string, contents: string | Buffer, mode = 0o644) => {
   await mkdir(dirname(path), { recursive: true });
@@ -528,8 +528,6 @@ const expectSucceeded = (outcome: Outcome, key: string) => {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Returned ZIPs
-
-const modeOf = async (path: string) => ((await lstat(path)).mode & 0o777).toString(8);
 
 const listTree = async (root: string, prefix = ''): Promise<string[]> =>
   (

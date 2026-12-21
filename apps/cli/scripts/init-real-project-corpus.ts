@@ -19,6 +19,7 @@ import {
   type RealProjectCorpusCase
 } from './init-real-project-corpus-cases';
 import { validateConfigYaml } from './code-generation/validate-config-string';
+import { describeCounts } from './qualification/import-contract';
 
 type CorpusResult = {
   id: string;
@@ -145,12 +146,6 @@ const countBy = <Item>(items: readonly Item[], keyOf: (item: Item) => string): R
   }
   return counts;
 };
-
-const describeCounts = (counts: Readonly<Record<string, number>>): string =>
-  Object.entries(counts)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, count]) => `${key}=${count}`)
-    .join(', ') || '(none)';
 
 const assertExactCounts = ({
   label,

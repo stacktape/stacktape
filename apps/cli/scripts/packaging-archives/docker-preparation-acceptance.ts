@@ -68,6 +68,8 @@ import {
   listExtractedEntries,
   listLeftoverContainers
 } from './lambda-runtime';
+import { isAlive } from '../init-e2e/harness';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const REPO_ROOT = resolve(CLI_ROOT, '..', '..');
@@ -180,8 +182,6 @@ const check = async (name: string, body: () => string | void | Promise<string | 
 const expect = (condition: unknown, message: string) => {
   if (!condition) throw new Error(message);
 };
-
-const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
 const file = async (path: string, contents: string, mode = 0o644) => {
   await mkdir(dirname(path), { recursive: true });
@@ -599,15 +599,6 @@ const platformOf = (args: string[]) => {
 
 const readJson = async <Value>(path: string): Promise<Value | null> =>
   JSON.parse(await readFile(path, 'utf8').catch(() => 'null')) as Value | null;
-
-const isAlive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * Runs the worker once in `project` and reads what it and the Docker stand-in recorded. A deployment series runs it once

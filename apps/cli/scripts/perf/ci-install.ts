@@ -508,7 +508,7 @@ export const EXPECTED_REQUESTS = new Set([
   'tunnel announcements.stacktape-dev.com:443 403 refused'
 ]);
 
-const describeRequest = ({ kind, target, status, allowed }: FixtureRequest) =>
+export const describeRequest = ({ kind, target, status, allowed }: FixtureRequest) =>
   `${kind} ${target} ${status} ${allowed ? 'allowed' : 'refused'}`;
 
 export type CiInstallSampleResult = {

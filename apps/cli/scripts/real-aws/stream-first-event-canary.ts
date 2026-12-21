@@ -44,11 +44,8 @@ import {
 } from '@aws-sdk/client-cloudwatch-logs';
 import { getDevNetworkStackName } from '@stacktape/naming/shared-stacks';
 import { asError } from './caught-error';
+import { assert as check, sleep, tail } from './source-cli-canary';
 
-const check: (value: unknown, message: string) => asserts value = (value, message) => {
-  if (!value) throw new Error(message);
-};
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const PREFIX = 'STP_AWS_STREAM_EVENT_';
 const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 const PROBE_INTERVAL_MS = 10_000;
@@ -233,8 +230,6 @@ const runCli = async (options: Options, args: string[], timeoutMs = 25 * 60_000)
     .at(-1);
   return { exitCode, result, output: `${stdout}\n${stderr}` };
 };
-
-const tail = (output: string) => output.slice(-4000);
 
 const stackArgs = (options: Options, state: State, stage: string) => [
   '--currentWorkingDirectory',

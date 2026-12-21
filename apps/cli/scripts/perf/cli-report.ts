@@ -19,6 +19,7 @@ import type { ClockComparison } from './clock-rate';
 import type { Distribution, HostEnvironment, SourceCheck, SourceIdentity } from './measurement-context';
 import { PHASE_NAMES } from './cli-timing-analysis';
 import { describeSourceIdentity, summarize } from './measurement-context';
+import { round } from '@stacktape/cost/cost-lines';
 
 export type Suite = 'startup' | 'active-startup' | 'package' | 'ci-install' | 'config-only' | 'commands';
 
@@ -167,8 +168,6 @@ export type SampleSummary = {
 };
 
 const MIB = 1024 * 1024;
-
-const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
 
 const count = <T>(values: T[], key: (value: T) => string): Counted[] => {
   const counts = new Map<string, number>();

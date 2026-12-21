@@ -9,11 +9,9 @@
  * stand-in `docker` executable returns it as the result of the dependency build Stacktape runs in Docker. That
  * stand-in answers only the commands the split path sends; any other command fails and is logged.
  */
-import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-
-const sha256 = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 /**
  * What the CLI records after installing a project's dependencies (its version 3 marker, `dependency-installer.ts`):

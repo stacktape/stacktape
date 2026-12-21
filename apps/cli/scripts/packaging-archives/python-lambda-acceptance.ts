@@ -18,7 +18,7 @@
  *
  *   bun scripts/packaging-archives/python-lambda-acceptance.ts [--out <new or empty directory>] [--keep]
  */
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -32,7 +32,7 @@ import {
   errorText,
   packageWithSourceCli
 } from '../qualification/source-cli-packaging';
-import { ensureLambdaImage, extractZip, invokeInLambdaRuntime, listLeftoverContainers } from './lambda-runtime';
+import { ensureLambdaImage, extractZip, invokeInLambdaRuntime, listLeftoverContainers, file } from './lambda-runtime';
 
 const keep = process.argv.includes('--keep');
 const outIndex = process.argv.indexOf('--out');
@@ -51,10 +51,6 @@ const checks: { check: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail: string) => {
   checks.push({ check: name, ok, detail });
   console.log(`${ok ? 'ok    ' : 'FAILED'}  ${name} — ${detail}`);
-};
-const file = async (path: string, contents: string) => {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, contents);
 };
 
 const HANDLER = [

@@ -102,7 +102,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -119,15 +119,16 @@ import {
   type Environment,
   gone,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  withoutConsole
 } from './source-cli-canary';
 import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type StageName = 'aa' | 'bb' | 'cc';
 type StackState = {
@@ -452,21 +453,6 @@ const featureTraces = (
   ...(stackInfo?.metadata.stageSettingsRevision ? ['stageSettingsRevision metadata'] : []),
   ...Object.keys(stackInfo?.resources ?? {}).filter((name) => name.startsWith('stp_'))
 ];
-
-/**
- * The environment of a CLI that must not find a stored Stacktape login: an empty home, and the developer's AWS profile
- * files. The CLI then works without the Console, on local AWS credentials.
- */
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
 
 const cleanupStack = async ({
   clients,

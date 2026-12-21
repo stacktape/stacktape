@@ -519,7 +519,7 @@ const layoutFields = (layout: ArchiveLayout | null) => ({
   entrywiseNormalizedSha256: layout?.entrywiseNormalizedSha256 ?? null
 });
 
-const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * Inspects everything under `root`, which the harness owns. The root is not followed if it is a link, and nothing

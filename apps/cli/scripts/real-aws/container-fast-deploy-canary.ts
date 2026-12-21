@@ -31,7 +31,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack,
   type StackResource
@@ -67,6 +66,9 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { asError } from './caught-error';
+import { assert, describeStack, sleep, writeState } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -127,13 +129,6 @@ const SERVICES = ['albweb', 'apiweb'] as const;
 const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 /** How long the observers keep running after the CLI exits, to see the old tasks drain and stop. */
 const SETTLE_TIMEOUT_MS = 5 * 60 * 1000;
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -197,25 +192,11 @@ const createClients = ({ profile, region }: Options): Clients => {
   };
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
   const owner = stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
   assert(owner === options.owner, `Refusing to touch ${stack.StackName}: its owner tag is ${owner ?? 'missing'}.`);
   assert(!state?.stackId || state.stackId === stack.StackId, `Refusing to touch ${stack.StackName}: its id changed.`);
 };
-
-const writeState = (options: Options, state: State) =>
-  writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 const readState = async (options: Options, stackName: string): Promise<State> => {
   const state = JSON.parse(await readFile(options.stateFile, 'utf8')) as State;
@@ -808,9 +789,6 @@ const measure = async ({
     await Promise.all(observers.map(({ stop }) => stop()));
   }
 };
-
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
 /** Deletes the stack with the CLI (which empties its bucket and image repository), then checks AWS. */
 const cleanup = async (clients: Clients, options: Options, stackName: string) => {

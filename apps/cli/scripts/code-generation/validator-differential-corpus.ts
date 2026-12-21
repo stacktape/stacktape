@@ -20,9 +20,10 @@ import { join } from 'node:path';
 import { parseYaml } from '@utils/yaml';
 import { z } from 'zod';
 import { STARTER_PROJECTS_SOURCE_PATH } from 'src/config/project-paths';
-import { isRecord, optionalAt, recordAt } from '../support/json-path';
+import { optionalAt, recordAt } from '../support/json-path';
 import { listConfigSourceFiles } from './config-sources';
 import { extractFencedExamples } from './extract-examples';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 export type CorpusCase = {
   id: string;
@@ -110,7 +111,7 @@ export const seededRandom = (seed: number, label: string) => {
   };
 };
 
-const pick = <T>(random: () => number, items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
+export const pick = <T>(random: () => number, items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
 
 /**
  * The part of a Zod 4 schema definition (`schema._zod.def`) the corpus reads. Schemas from the frozen and the current

@@ -47,7 +47,6 @@ import {
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { request as httpsRequest } from 'node:https';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -58,7 +57,9 @@ import {
   describeStack,
   gone,
   resolveCanaryOptions,
-  sleep
+  sleep,
+  handshakeStatus,
+  timed
 } from './source-cli-canary';
 import { asError } from './caught-error';
 
@@ -313,13 +314,6 @@ const percentile = (values: number[], fraction: number) => {
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]);
 };
 
-const timed = async (url: string, init?: RequestInit) => {
-  const startedAt = performance.now();
-  const response = await fetch(url, { redirect: 'manual', ...init });
-  const body = Buffer.from(await response.arrayBuffer());
-  return { status: response.status, body, headers: response.headers, ms: performance.now() - startedAt };
-};
-
 const latency = async (url: string, count: number) => {
   for (let index = 0; index < 5; index++) await timed(url);
   const samples: number[] = [];
@@ -391,33 +385,6 @@ const exerciseWebSocket = (url: string) =>
         reject(asError(error));
       }
     });
-  });
-
-/** The status of a WebSocket handshake, without following it: for the password check. */
-const handshakeStatus = (url: string, headers: Record<string, string> = {}) =>
-  new Promise<number>((resolve, reject) => {
-    const target = new URL(`${url}/ws`);
-    const request = httpsRequest({
-      hostname: target.hostname,
-      path: target.pathname,
-      headers: {
-        ...headers,
-        connection: 'Upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-version': '13',
-        'sec-websocket-key': randomBytes(16).toString('base64')
-      }
-    });
-    request.on('upgrade', (response, socket) => {
-      socket.destroy();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('response', (response) => {
-      response.resume();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('error', reject);
-    request.end();
   });
 
 const throughput = async (url: string) => {

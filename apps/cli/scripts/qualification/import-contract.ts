@@ -22,7 +22,7 @@ const countBy = (items: readonly Countable[], property: 'type' | 'kind'): Record
   return counts;
 };
 
-const describeCounts = (counts: Readonly<Record<string, number>>) =>
+export const describeCounts = (counts: Readonly<Record<string, number>>) =>
   Object.entries(counts)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, count]) => `${key}=${count}`)

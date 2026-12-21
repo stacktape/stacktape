@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { WizardState } from '../../src/init/server/wizard-server';
+import { isRecord } from '../qualification/source-cli-packaging';
 
 export type InitCanaryFixture = {
   id: string;
@@ -106,9 +107,6 @@ export const INIT_CANARY_FIXTURES = {
 } as const satisfies Record<string, InitCanaryFixture>;
 
 export type InitCanaryFixtureId = keyof typeof INIT_CANARY_FIXTURES;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const compositionOf = (state: WizardState): Record<string, unknown> | undefined =>
   isRecord(state.composition) ? state.composition : undefined;

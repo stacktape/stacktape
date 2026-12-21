@@ -37,7 +37,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack
 } from '@aws-sdk/client-cloudformation';
@@ -92,6 +91,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { asError } from './caught-error';
+import { assert, describeStack, parseAgentOutput, sleep } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -128,7 +130,6 @@ type Clients = {
   s3: S3Client;
   sts: STSClient;
 };
-type AgentRecord = Record<string, unknown> & { type: string };
 
 const PREFIX = 'STP_AWS_DW_CANARY_';
 const STAGE = 'canary';
@@ -139,13 +140,6 @@ const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 const ALIAS = awsResourceNames.lambdaStpAlias();
 const RELEASE_CALLBACK = 'release';
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const runMetricQuery = (
   namespace: string,
@@ -359,17 +353,6 @@ const createProject = async (owner: string) => {
   return directory;
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
   const owner = stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
   assert(owner === options.owner, `Refusing to touch ${stack.StackName}: its owner tag is ${owner ?? 'missing'}.`);
@@ -395,21 +378,6 @@ const stopActiveChild = (signal: NodeJS.Signals = 'SIGTERM') => {
   } catch {
     activeChild.kill(signal);
   }
-};
-
-const parseAgentOutput = (stdout: string, command: string) => {
-  const records = stdout.split(/\r?\n/).flatMap((line): AgentRecord[] => {
-    if (!line.trim().startsWith('{')) return [];
-    try {
-      const value: unknown = JSON.parse(line);
-      return isRecord(value) && typeof value.type === 'string' ? [value as AgentRecord] : [];
-    } catch {
-      return [];
-    }
-  });
-  const results = records.filter(({ type }) => type === 'result');
-  assert(results.length === 1 && records.at(-1) === results[0], `CLI ${command} did not end with one result record.`);
-  return { records, result: results[0] as AgentRecord & { ok?: unknown; code?: unknown; message?: unknown } };
 };
 
 /**
@@ -626,9 +594,6 @@ const stopRunsInProgress = async (clients: Clients, functionName: string) => {
   }
   return DurableExecutions?.length ?? 0;
 };
-
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
 /**
  * The stack's deployment bucket and image repository. A new stack gets them from the CLI before CloudFormation creates

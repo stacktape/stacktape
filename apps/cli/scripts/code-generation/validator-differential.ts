@@ -26,7 +26,6 @@
  * Exit code 0: equivalent on the corpus; 1: differences, described in the report; 2: refused before comparing.
  */
 import type { Corpus, CorpusCase } from './validator-differential-corpus';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -37,6 +36,8 @@ import { JSON_SCHEMAS_FOLDER_PATH } from 'src/config/project-paths';
 import { z } from 'zod';
 import { optionalAt } from '../support/json-path';
 import { buildCorpus, decodeCorpus, encodeCorpus } from './validator-differential-corpus';
+import { isRecord } from '../qualification/source-cli-packaging';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const GENERATED_SCHEMA_FILE = 'validate-config-zod.ts';
 /** The oracle's entry in the baseline manifest. */
@@ -50,11 +51,8 @@ type Schema = z.ZodType;
 type WalkerError = { path: string; message: string };
 export type Walker = (config: unknown, schema: Schema) => { valid: boolean; errors: WalkerError[] };
 
-const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 const short = (fingerprintText: string) => sha256(fingerprintText).slice(0, 16);
 const truncate = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const prototypeTag = (value: object) => {
   const prototype = Object.getPrototypeOf(value);

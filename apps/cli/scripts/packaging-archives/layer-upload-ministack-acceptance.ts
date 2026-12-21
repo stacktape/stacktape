@@ -7,7 +7,6 @@
  * it in finally. The script writes a source-bound report and leaves the fixture and logs in an ignored output directory.
  */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { chmod, lstat, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import {
@@ -24,6 +23,7 @@ import yargsParser from 'yargs-parser';
 import { claimOutputDirectory, createSourceTracker, describeSourceIdentity } from '../perf/measurement-context';
 import type { DeployArtifactsRequest, DeployArtifactsResult } from './deploy-artifacts-worker';
 import { NATIVE_TOOL, type SplitProjectFixture, writeSplitProjectFixture } from './split-project-fixture';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const REPO_ROOT = resolve(CLI_ROOT, '..', '..');
@@ -38,7 +38,6 @@ const MISSING_BUCKET = awsResourceNames.deploymentBucket('missingx1');
 const DENIED_HASH = 'deniedx1';
 const DENIED_BUCKET = awsResourceNames.deploymentBucket(DENIED_HASH);
 const WORKER_TIMEOUT_MS = 120_000;
-const sha256 = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
 
 const describeTree = async (root: string) =>
   (

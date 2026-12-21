@@ -49,7 +49,7 @@ import { GetQueueUrlCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import {
   assert,
@@ -73,6 +73,7 @@ import {
   writeState
 } from './source-cli-canary';
 import { asError } from './caught-error';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 type Variant = 'a' | 'b';
 type OwnedResources = {
@@ -132,8 +133,6 @@ const EXPECTED: Record<Variant, { access: Record<string, string>; stpPrefixes: s
   }
 };
 const TARGET_PREFIXES = ['STP_TABLE_A_', 'STP_TABLE_B_', 'STP_BUCKET_A_', 'STP_BUCKET_B_', 'STP_QUEUE_A_'];
-
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export const resolveOptions = (env = process.env) =>
   resolveCanaryOptions(env, { prefix: PREFIX, projectPrefix: 'v4scopedcanary-' });

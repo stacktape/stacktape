@@ -22,8 +22,9 @@ import type { GitHost } from '../../src/init/cicd/detect-host';
 import { startMiniStack } from '@stacktape/ministack/fixture';
 import { buildOfflineQualificationEnvironment } from '../qualification/offline-aws';
 import { runProcess } from '../qualification/process';
-import { at, isRecord, listAt, optionalAt } from '../support/json-path';
+import { at, listAt, optionalAt } from '../support/json-path';
 import { createInitSandbox, packageOffline, runSourceInit, type InitSandbox } from './harness';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const cliDirectory = join(import.meta.dir, '..', '..');
 const roots: string[] = [];

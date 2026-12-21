@@ -145,7 +145,7 @@ const runArchivedFunction = ({
 const listZipNames = (zipPath: string) =>
   Bun.spawnSync(['unzip', '-Z1', zipPath], { stdout: 'pipe' }).stdout.toString().split('\n').filter(Boolean);
 
-const modeOf = async (path: string) => ((await lstat(path)).mode & 0o777).toString(8);
+export const modeOf = async (path: string) => ((await lstat(path)).mode & 0o777).toString(8);
 
 const describeLogs = ({ logs }: Invocation) => `${logs.stdout}${logs.stderr}`;
 

@@ -8,9 +8,9 @@
  * here as it would in AWS. Every container has a unique name, is removed, and its removal is verified.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 export const LAMBDA_IMAGE = 'public.ecr.aws/lambda/nodejs:24';
 /** The unprivileged test user and group; see the module comment. */
@@ -225,4 +225,9 @@ export const listLeftoverContainers = () => {
     throw new Error(`Could not list acceptance containers: docker ps failed (${listing.exitCode}).`);
   }
   return listing.stdout.split('\n').filter(Boolean);
+};
+
+export const file = async (path: string, contents: string | Uint8Array) => {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, contents);
 };

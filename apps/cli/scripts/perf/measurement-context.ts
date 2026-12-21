@@ -234,3 +234,5 @@ export const summarize = (values: number[]): Distribution | null => {
   const median = sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
   return { count: sorted.length, median, min: sorted[0], max: sorted.at(-1)! };
 };
+
+export const round = (value: number) => Math.round(value * 10) / 10;

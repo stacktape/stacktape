@@ -74,7 +74,6 @@ import {
   emptyBucket,
   gone,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   readState,
@@ -83,6 +82,7 @@ import {
   writeState
 } from './source-cli-canary';
 import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type State = BaseState & {
   functionNames?: string[];

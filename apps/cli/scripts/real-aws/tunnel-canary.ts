@@ -54,7 +54,8 @@ import {
   describeStack,
   gone,
   resolveCanaryOptions,
-  sleep
+  sleep,
+  timed
 } from './source-cli-canary';
 
 const PREFIX = 'STP_AWS_TUNNEL_CANARY_';
@@ -324,13 +325,6 @@ const startApp = async () => {
 const percentile = (values: number[], fraction: number) => {
   const sorted = [...values].sort((left, right) => left - right);
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]);
-};
-
-const timed = async (url: string, init?: RequestInit) => {
-  const startedAt = performance.now();
-  const response = await fetch(url, { redirect: 'manual', ...init });
-  const body = Buffer.from(await response.arrayBuffer());
-  return { status: response.status, body, headers: response.headers, ms: performance.now() - startedAt };
 };
 
 const latency = async (url: string, count: number) => {

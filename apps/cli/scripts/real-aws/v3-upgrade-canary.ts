@@ -73,11 +73,11 @@ import {
   gone,
   hasDevApiKey,
   isMissing,
-  isRecord,
   sleep
 } from './source-cli-canary';
 import { cleanupEdgeFunctions, type EdgeFunction, readEdgeFunctions } from './static-site-canary';
 import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const PREFIX = 'STP_AWS_V3_UPGRADE_';
 const SCRIPT = 'test:real-aws-v3-upgrade';

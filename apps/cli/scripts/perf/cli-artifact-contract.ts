@@ -31,6 +31,7 @@
 import type { ArtifactManifest, PayloadEntry } from './artifact-inspection';
 import type { SampleRecord } from './cli-report';
 import { canonicalPayloadDigest, digestSubtree, INVOCATION_PLACEHOLDER } from './artifact-inspection';
+import { escapeRegExp } from '@stacktape/config-inference/scan/probe';
 
 export type PackageSituation = 'platform-ready' | 'docker-absent' | 'buildx-failure';
 
@@ -103,8 +104,6 @@ const describeObservedPath = (sample: SampleRecord) => {
   if (typeof paths.perFunction === 'number' && paths.perFunction > 0) return `per-function ${paths.perFunction}`;
   return 'none';
 };
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * The whole output as one digest: every entry, with each ZIP standing for its canonical payload instead of its bytes,

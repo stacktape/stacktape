@@ -19,7 +19,6 @@
  * `.stacktape/external-tools-e2e/<timestamp>/report.json`, or to `--output-dir`.
  */
 import type { Subprocess } from 'bun';
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,6 +26,7 @@ import { gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import AdmZip from 'adm-zip';
 import * as tar from 'tar';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 type Tool = 'railpack' | 'session-manager-plugin';
 type Platform = 'linux' | 'alpine' | 'linux-arm' | 'macos' | 'macos-arm' | 'win' | 'win-arm';
@@ -120,8 +120,6 @@ const syntheticExecutable = (tool: Tool) =>
     'esac',
     ''
   ].join('\n');
-
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /**
  * A tarball holding `entry` (written at `entry` below `root`), gzipped as the upstream releases are. Debian's

@@ -36,6 +36,7 @@ import { createPathWithoutDocker, getCliEnvironment } from '../perf/cli-environm
 import { startExternalServiceFixture } from '../perf/external-service-fixture';
 import { FIXTURE_CONFIG_FILE, writeFixtureConfig, writePackagingFixture } from '../perf/packaging-fixture';
 import { verifyInteractiveLauncher } from '../verify-interactive-launcher';
+import { round } from '../perf/measurement-context';
 
 const QUALIFICATION_VARIANTS = ['off', 'depth-1'] as const;
 type Variant = (typeof QUALIFICATION_VARIANTS)[number];
@@ -61,8 +62,6 @@ const median = (values: number[]) => {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 };
-
-const round = (value: number) => Math.round(value * 10) / 10;
 
 /** The one release archive in `directory`. */
 const findArchive = async (directory: string) => {

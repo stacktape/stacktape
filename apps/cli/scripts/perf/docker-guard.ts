@@ -26,6 +26,7 @@
  */
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { quoteForShell } from './network-sandbox';
 
 export const DOCKER_GUARD_MODES = [
   'platform-ready',
@@ -63,8 +64,6 @@ const SIMULATED_PLATFORMS: Partial<Record<DockerGuardMode, string>> = {
   'missing-platform': 'linux/amd64, linux/amd64/v2, linux/amd64/v3',
   'daemon-unreachable': 'linux/amd64, linux/amd64/v2, linux/amd64/v3, linux/arm64'
 };
-
-const quoteForShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 const renderGuardScript = ({ logPath, mode }: { logPath: string; mode: DockerGuardMode }) => {
   const platforms = SIMULATED_PLATFORMS[mode];

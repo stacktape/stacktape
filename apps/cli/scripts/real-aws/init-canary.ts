@@ -58,6 +58,8 @@ import {
 } from './packaging-canary';
 import { modelsFor } from '../../src/init/agent/models';
 import { asError } from './caught-error';
+import { assert, isMissingStackError, sleep } from './source-cli-canary';
+import { isRecord } from '../qualification/source-cli-packaging';
 
 const FIXTURE = 'STP_INIT_CANARY_FIXTURE';
 const CODING_AGENT = 'STP_INIT_CANARY_CODING_AGENT';
@@ -136,15 +138,6 @@ type RunningWizard = {
 };
 
 const activeChildren = new Set<ChildProcess>();
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 const outputTail = (value: string) =>
   value
@@ -288,9 +281,6 @@ const closeClients = (clients: AwsClients) => {
   clients.secrets.destroy();
   clients.sts.destroy();
 };
-
-const isMissingStackError = (error: unknown) =>
-  error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message);
 
 const isMissingSecretError = (error: unknown) =>
   error instanceof Error &&
