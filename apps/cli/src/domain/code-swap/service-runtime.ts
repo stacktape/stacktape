@@ -404,7 +404,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       };
     const capacity = declaredCapacity(
       configManager.allContainerWorkloads.map((item) => {
-        const resource = configManager.config.resources[item.name];
+        const resource = configManager.loadedConfig.resources[item.name];
         return {
           name: item.name,
           maximum: item.scaling.maxInstances,

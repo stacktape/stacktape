@@ -84,7 +84,7 @@ export const resolveConnectToList = ({
 }: {
   stpResourceNameOfReferencer: string;
   stpResourceTypeOfReferencer?: StpResourceType;
-  connectTo: string[];
+  connectTo: string[] | undefined;
   checkingDefaults?: boolean;
   activeConfig: Pick<ConfigManager, 'findResourceInConfig' | 'deploymentContext'>;
 }): {

@@ -5,4 +5,6 @@ export type StpWebSocketApiGateway = NonNullable<WebSocketApiGateway['properties
   type: WebSocketApiGateway['type'];
   configParentResourceType: WebSocketApiGateway['type'];
   nameChain: string[];
+  /** The config's defaults set it (`$request.body.action`) when the config leaves it out. */
+  routeSelectionExpression: string;
 };

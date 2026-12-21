@@ -213,7 +213,7 @@ export type StpResourceScopableByConnectToAffectingSecurityGroup =
   | Subtype<StpResource, StpRelationalDatabase>
   | Subtype<StpResource, StpRedis>
   | Subtype<StpResource, StpKafkaCluster>;
-export type Script = StacktapeConfig['scripts'][string] & { scriptName: string };
+export type Script = NonNullable<StacktapeConfig['scripts']>[string] & { scriptName: string };
 export interface TunnelTargetInfo {
   /**
    * #### Bastion Resource Name

@@ -20,11 +20,15 @@ export const getPropsOfResourceReferencedInConfig = <T extends StpResourceType>(
   referencedFromType
 }: {
   activeConfig: ResourceLookup;
-  stpResourceReference: string;
+  /** Some callers pass an optional property of the config; it is set whenever they reach this. */
+  stpResourceReference: string | undefined;
   stpResourceType?: T;
   referencedFrom: string;
   referencedFromType?: StpResourceType | 'alarm';
 }): ResourcePropsFromConfig<T> => {
+  if (stpResourceReference === undefined) {
+    throw new Error(`${referencedFrom} references a resource without naming it.`);
+  }
   const { resource, restPath, validPath, fullyResolved } = activeConfig.findResourceInConfig({
     nameChain: stpResourceReference.split('.')
   });

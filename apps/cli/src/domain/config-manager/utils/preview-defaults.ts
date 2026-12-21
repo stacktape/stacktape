@@ -115,7 +115,7 @@ const removeAuthored = (root: unknown, path: string[], expected: unknown) => {
   if (isPlainObject(node) && node[leaf] === expected) delete node[leaf];
 };
 
-const applySpotDefaults = (config: StacktapeConfig, rawConfig: StacktapeConfig | undefined) => {
+const applySpotDefaults = (config: StacktapeConfig, rawConfig: StacktapeConfig | null | undefined) => {
   const spot: PreviewDefaults['spot'] = { applied: [], config: [], notPossible: [] };
   for (const [name, resource] of Object.entries((config.resources ?? {}) as Record<string, unknown>)) {
     if (!isPlainObject(resource) || !SPOT_RESOURCE_TYPES.includes(resource.type as string)) continue;
@@ -147,10 +147,10 @@ const applySleepDefault = ({
   stack
 }: {
   configManager: ConfigManager;
-  rawConfig: StacktapeConfig | undefined;
+  rawConfig: StacktapeConfig | null | undefined;
   stack: StackContext;
 }): PreviewDefaults['sleep'] => {
-  const config = configManager.config;
+  const config = configManager.loadedConfig;
   const sleep = config.stackConfig?.sleep;
   if (sleep === false || (isPlainObject(sleep) && sleep.whenIdle !== undefined)) return { kind: 'config' };
   if (sleep !== undefined && !isPlainObject(sleep)) return { kind: 'config' };
@@ -197,13 +197,13 @@ export const applyPreviewDefaults = ({
 }: {
   context: PreviewContext;
   configManager: ConfigManager;
-  rawConfig: StacktapeConfig | undefined;
+  rawConfig: StacktapeConfig | null | undefined;
   stack: StackContext;
   consoleStageType: StageType | undefined;
 }): PreviewDefaults => {
   const stageType = stageClassificationForSleep({
     stageName: stack.stage,
-    explicitStageType: configManager.config.stackConfig?.stageType,
+    explicitStageType: configManager.loadedConfig.stackConfig?.stageType,
     consoleStageType
   });
   if (stageType.type !== 'non-production') {
@@ -214,13 +214,13 @@ export const applyPreviewDefaults = ({
       spot: { applied: [], config: [], notPossible: [] }
     };
   }
-  const spot = applySpotDefaults(configManager.config, rawConfig);
+  const spot = applySpotDefaults(configManager.loadedConfig, rawConfig);
   try {
     return { source: context.source, sleep: applySleepDefault({ configManager, rawConfig, stack }), spot };
   } catch (error) {
     // Spot was written before sleep failed; a configuration that does not validate leaves nothing behind.
     for (const name of spot.applied) {
-      const resources = (configManager.config.resources as Record<string, any>)[name].properties.resources;
+      const resources = (configManager.loadedConfig.resources as Record<string, any>)[name].properties.resources;
       delete resources.useSpotInstances;
       removeAuthored(rawConfig, ['resources', name, 'properties', 'resources', 'useSpotInstances'], true);
     }

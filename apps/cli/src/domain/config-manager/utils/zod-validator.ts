@@ -68,7 +68,7 @@ const findClosestMatch = (value: string, candidates: readonly unknown[], maxDist
 };
 
 // Build source map from YAML file for line numbers
-const buildSourceMap = (configPath: string): SourceMap | null => {
+const buildSourceMap = (configPath: string | undefined): SourceMap | null => {
   if (!configPath || configPath.endsWith('.ts') || configPath.endsWith('.js')) {
     return null; // TypeScript configs don't have line numbers we can map
   }
@@ -113,7 +113,11 @@ const buildSourceMap = (configPath: string): SourceMap | null => {
 type SnippetLine = { isHighlighted: boolean; lineNum: string; content: string };
 
 // Get code snippet around line(s) - supports multiple highlighted lines
-const getCodeSnippet = (configPath: string, lineNumbers: number | number[], contextLines = 2): SnippetLine[] | null => {
+const getCodeSnippet = (
+  configPath: string | undefined,
+  lineNumbers: number | number[],
+  contextLines = 2
+): SnippetLine[] | null => {
   if (!configPath || configPath.endsWith('.ts') || configPath.endsWith('.js')) {
     return null;
   }
@@ -500,7 +504,12 @@ const groupErrorsByResource = (errors: FormattedError[]): Map<string, FormattedE
   return grouped;
 };
 
-const formatErrorGroup = (key: string, errors: FormattedError[], configPath: string, showSnippets: boolean): string => {
+const formatErrorGroup = (
+  key: string,
+  errors: FormattedError[],
+  configPath: string | undefined,
+  showSnippets: boolean
+): string => {
   // Fixed indent for code snippets and hints
   const snippetIndent = '      ';
   const hintPrefix = `${snippetIndent}Hint: `;
@@ -584,7 +593,8 @@ export const validateConfigWithZod = ({
   configPath
 }: {
   config: unknown;
-  configPath: string;
+  /** Absent for a configuration given in code. */
+  configPath: string | undefined;
 }): { valid: true } | { valid: false; errorMessage: string } => {
   const result = stacktapeConfigSchema.safeParse(config);
 
@@ -606,7 +616,7 @@ export const validateConfigWithZod = ({
   }
 
   // Build source map for YAML configs
-  const isYamlConfig = configPath && !configPath.endsWith('.ts') && !configPath.endsWith('.js');
+  const isYamlConfig = !!configPath && !configPath.endsWith('.ts') && !configPath.endsWith('.js');
   const sourceMap = isYamlConfig ? buildSourceMap(configPath) : null;
 
   // Show snippets only for YAML configs and when there aren't too many errors

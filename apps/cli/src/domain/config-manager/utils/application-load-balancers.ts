@@ -180,7 +180,7 @@ export const transformLoadBalancerToListenerForm = ({
     (cw) =>
       cw.deployment?.beforeAllowTrafficFunction &&
       cw.containers.some(({ events }) =>
-        events.some(
+        events?.some(
           ({ properties, type }) =>
             type === 'application-load-balancer' &&
             resolveReferenceToApplicationLoadBalancer(properties, cw.name, undefined, true, activeConfig).loadBalancer

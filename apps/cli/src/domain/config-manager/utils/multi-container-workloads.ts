@@ -92,7 +92,7 @@ type ContainerWorkloadTargetablePorts = {
 
 const checkSingleContainerEventsConfiguration = (
   workloadName: string,
-  events: StpContainerWorkload['containers'][number]['events'],
+  events: NonNullable<StpContainerWorkload['containers'][number]['events']>,
   containerName?: string
 ): SingleContainerTargetablePorts => {
   const usedPorts: SingleContainerTargetablePorts = { tcp: [], udp: [] };
@@ -216,7 +216,8 @@ const validateResourcesConfiguration = (workload: StpContainerWorkload) => {
   if (!workload.resources.instanceTypes && (!workload.resources.cpu || !workload.resources.memory)) {
     throw configErrors.containerResourcesInvalid({ workloadName: workload.name, workloadType: workload.type });
   }
-  if (!workload.resources.instanceTypes) {
+  // Without instance types, the check above has made sure both are set.
+  if (!workload.resources.instanceTypes && workload.resources.cpu && workload.resources.memory) {
     validateFargateMemorySetting(workload.resources.memory, workload.resources.cpu, workload.name);
   }
   if (
@@ -315,8 +316,8 @@ export const validateSpotInstances = ({
 };
 
 const validateFargateMemorySetting = (
-  memory: StpContainerWorkload['resources']['memory'],
-  cpu: StpContainerWorkload['resources']['cpu'],
+  memory: NonNullable<StpContainerWorkload['resources']['memory']>,
+  cpu: NonNullable<StpContainerWorkload['resources']['cpu']>,
   workloadName: string
 ) => {
   if (!ALLOWED_MEMORY_VALUES_FOR_CPU[cpu]?.includes(memory)) {

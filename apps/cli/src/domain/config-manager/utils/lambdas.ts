@@ -615,7 +615,7 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
       ),
       Action: ['ses:SendEmail']
     }
-  ].filter(Boolean);
+  ].filter((statement) => typeof statement === 'object');
 };
 
 /** Separate statements, because ECS authorizes each of these actions against a different resource type. */
@@ -1025,12 +1025,11 @@ export const getLambdaHandler = ({
     }
     return [entry, handlerToUse].filter(Boolean).join('.');
   }
-  if (packaging.type === 'custom-artifact') {
-    if (!packaging.properties.handler) {
-      throw configErrors.customArtifactHandlerRequired({ functionName: name });
-    }
-    return getCustomArtifactLambdaHandler({ handler: packaging.properties.handler, functionName: name, runtime });
+  // What is left is a custom artifact.
+  if (!packaging.properties.handler) {
+    throw configErrors.customArtifactHandlerRequired({ functionName: name });
   }
+  return getCustomArtifactLambdaHandler({ handler: packaging.properties.handler, functionName: name, runtime });
 };
 
 /**
@@ -1095,6 +1094,7 @@ export const getLambdaRuntime = ({
     const defaultRuntime = getDefaultRuntimeForExtension(getFileExtension(packaging.properties.entryfilePath));
     return isEdgeFunction ? capEdgeFunctionRuntime(defaultRuntime) : defaultRuntime;
   }
+  throw new Error(`Function ${name} has no runtime.`);
 };
 
 export const resolveReferenceToLambdaFunction = ({

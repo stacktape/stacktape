@@ -90,7 +90,7 @@ export const fsPaths = {
     }
     return join(fsPaths.absoluteExecutableDirname(), HELPER_LAMBDAS_FOLDER_NAME);
   },
-  stackInfoDirectory({ workingDir, directoryName }: { workingDir: string; directoryName: string }) {
+  stackInfoDirectory({ workingDir, directoryName }: { workingDir: string; directoryName: string | undefined }) {
     return join(workingDir, directoryName || '.stacktape-stack-info');
   },
   awsCredentialsFilePath() {
