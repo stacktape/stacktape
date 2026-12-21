@@ -388,7 +388,9 @@ describe('Convex family', () => {
     const listenerRules = resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::ListenerRule');
     const targetGroups = resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::TargetGroup');
     // Convex cloud API (3210), site/HTTP actions (3211) and the dashboard enabled by default (6791).
-    expect(targetGroups.map(([, resource]) => resource.Properties?.Port).sort()).toEqual([3210, 3211, 6791]);
+    expect(
+      targetGroups.map(([, resource]) => Number(resource.Properties?.Port)).sort((left, right) => left - right)
+    ).toEqual([3210, 3211, 6791]);
     expect(listenerRules.length).toBeGreaterThanOrEqual(3);
     for (const [, targetGroup] of targetGroups.filter(([, resource]) => resource.Properties?.Port !== 6791)) {
       expect(targetGroup.Properties?.HealthCheckPath).toBe('/');

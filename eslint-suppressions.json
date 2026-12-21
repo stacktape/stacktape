@@ -6401,9 +6401,6 @@
     },
     "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
     }
   },
   "apps/cli/src/utils/ports.ts": {
@@ -6601,11 +6598,6 @@
       "count": 1
     }
   },
-  "apps/cli/tests/characterization/aws-retry-http.spec.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/characterization/aws-sdk-manager.spec.ts": {
     "stacktape/no-chained-type-assertions": {
       "count": 1
@@ -6620,9 +6612,6 @@
     }
   },
   "apps/cli/tests/characterization/cloudformation-stack-delete.spec.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
@@ -6633,9 +6622,6 @@
   "apps/cli/tests/characterization/cloudformation-stack-monitoring.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 2
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
     },
     "stacktape/no-chained-type-assertions": {
       "count": 2
@@ -6698,12 +6684,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 74
     },
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     },
@@ -6721,11 +6701,6 @@
   },
   "apps/cli/tests/characterization/template-finalization-idempotence.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/cli/tests/characterization/trpc-auth-surfaces.spec.ts": {
-    "@typescript-eslint/no-base-to-string": {
       "count": 1
     }
   },
@@ -6755,15 +6730,7 @@
       "count": 1
     }
   },
-  "apps/cli/tests/cli-process/public-surface.spec.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    }
-  },
   "apps/cli/tests/config-loading-ministack/dev-generated-secrets.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 4
     }
@@ -6774,9 +6741,6 @@
     }
   },
   "apps/cli/tests/data-connections/connections.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 4
     }
@@ -6796,16 +6760,6 @@
       "count": 8
     }
   },
-  "apps/cli/tests/generated-access/access.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
-    }
-  },
-  "apps/cli/tests/image-builders/ecr.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/local-development/agent-databases.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -6816,19 +6770,9 @@
       "count": 1
     }
   },
-  "apps/cli/tests/local-development/container-network.spec.ts": {
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/local-development/next-dev.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 4
-    }
-  },
-  "apps/cli/tests/local-development/opensearch-query-client.spec.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
     }
   },
   "apps/cli/tests/ministack/command-output.spec.ts": {
@@ -6845,9 +6789,6 @@
     "@typescript-eslint/no-shadow": {
       "count": 5
     },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
-    },
     "complexity": {
       "count": 1
     },
@@ -6858,31 +6799,17 @@
       "count": 1
     }
   },
-  "apps/cli/tests/ministack/domain-add.spec.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 4
-    }
-  },
   "apps/cli/tests/ministack/families.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
     }
   },
   "apps/cli/tests/ministack/fast-deploy.spec.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 2
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
     },
     "complexity": {
       "count": 1
@@ -6894,11 +6821,6 @@
   "apps/cli/tests/ministack/harness.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 5
-    }
-  },
-  "apps/cli/tests/ministack/security-deploy.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
     }
   },
   "apps/cli/tests/ministack/split-lambda-family.ts": {
@@ -6914,11 +6836,6 @@
       "count": 2
     }
   },
-  "apps/cli/tests/static-sites/fixtures/site/build.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/synthesis-families/database-versions.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -6932,9 +6849,6 @@
   "apps/cli/tests/synthesis-families/durable-workflows.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
     }
   },
   "apps/cli/tests/synthesis-families/endpoint-fixture.ts": {
@@ -6944,9 +6858,6 @@
   },
   "apps/cli/tests/synthesis-families/families.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/require-array-sort-compare": {
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
@@ -6987,7 +6898,7 @@
       "count": 1
     },
     "@typescript-eslint/require-array-sort-compare": {
-      "count": 3
+      "count": 1
     },
     "stacktape/no-chained-type-assertions": {
       "count": 1

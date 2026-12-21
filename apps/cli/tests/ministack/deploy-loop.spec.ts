@@ -44,6 +44,7 @@ import {
   writeProjectFiles,
   type DeployStep
 } from './harness';
+import { compareCodeUnits } from '@utils/misc';
 
 const STEPS: DeployStep[] = ['create', 'update', 'unchanged', 'delete'];
 const LIFECYCLE_STEPS: DeployStep[] = ['create', 'update', 'unchanged', 'diff', 'rollback', 'delete'];
@@ -535,8 +536,8 @@ describe('failed deployment artifacts', () => {
           })
         ).rejects.toBe(failure);
         const keys = ((await s3.send(new ListObjectsV2Command({ Bucket: bucket }))).Contents ?? [])
-          .map(({ Key }) => Key)
-          .toSorted();
+          .map(({ Key }) => Key ?? '')
+          .toSorted(compareCodeUnits);
         expect(keys).toEqual(failureType === 'STACK' && !stillRunning ? [liveKey] : [liveKey, failedKey].toSorted());
       } finally {
         s3.destroy();
@@ -601,8 +602,8 @@ test('repairing UPDATE_FAILED removes abandoned attempts while retaining the dep
       deployedTemplate: { Resources: {} } as unknown as CloudFormationTemplate
     });
     const keys = ((await s3.send(new ListObjectsV2Command({ Bucket: bucket }))).Contents ?? [])
-      .map(({ Key }) => Key)
-      .toSorted();
+      .map(({ Key }) => Key ?? '')
+      .toSorted(compareCodeUnits);
     expect(keys).toEqual([previous, deployed, template].toSorted());
     expect(
       await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: deployed }))).Body!.transformToString()

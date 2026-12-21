@@ -24,6 +24,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { configManager } from '@domain-services/config-manager';
+import { compareCodeUnits } from '@utils/misc';
 
 let ministack: MiniStack;
 let directory: string;
@@ -163,7 +164,7 @@ test('a secret keeps versioned values through an update and disappears from norm
     await sdk.secrets.create({ name: 'second-token', value: 'synthetic-other' });
     await sdk.secrets.create({ name: 'third-token', value: 'synthetic-other' });
     expect((await observer.send(new ListSecretsCommand({ MaxResults: 1 }))).NextToken).toBeDefined();
-    expect((await sdk.secrets.list()).map(({ Name }) => Name).sort()).toEqual([
+    expect((await sdk.secrets.list()).map(({ Name }) => Name ?? '').sort(compareCodeUnits)).toEqual([
       'application-token',
       'second-token',
       'third-token'
@@ -171,7 +172,10 @@ test('a secret keeps versioned values through an update and disappears from norm
     await sdk.secrets.delete({ secretId: first.ARN! });
     // AWS schedules deletion; the secret still has metadata but is absent from ordinary listing and value reads.
     expect((await observer.send(new DescribeSecretCommand({ SecretId: first.ARN }))).DeletedDate).toBeInstanceOf(Date);
-    expect((await sdk.secrets.list()).map(({ Name }) => Name).sort()).toEqual(['second-token', 'third-token']);
+    expect((await sdk.secrets.list()).map(({ Name }) => Name ?? '').sort(compareCodeUnits)).toEqual([
+      'second-token',
+      'third-token'
+    ]);
     await expect(observer.send(new GetSecretValueCommand({ SecretId: first.ARN }))).rejects.toThrow();
     await expect(observer.send(new DescribeSecretCommand({ SecretId: 'never-created' }))).rejects.toBeInstanceOf(
       ResourceNotFoundException

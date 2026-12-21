@@ -8,6 +8,7 @@ import { startMiniStack } from '@stacktape/ministack/fixture';
 // oxlint-disable-next-line import/no-unassigned-import
 import './offline-preload';
 import { createFamilyProject, describeStackResources, runSourceCli, writeProjectFiles } from './harness';
+import { compareCodeUnits } from '@utils/misc';
 
 // Replace only the external scanner. Deploy, stack refresh, upload and the Console report run in the source CLI.
 test('security inventory follows the deployed version after create and update, and is reused on unchanged deploy', async () => {
@@ -74,7 +75,7 @@ fs.copyFileSync('scanner-input.json', args[args.indexOf('--output') + 1]);
         const objects = await s3.send(
           new ListObjectsV2Command({ Bucket: input.inventory.bucket, Prefix: 'security-inventory/' })
         );
-        expect(objects.Contents!.map(({ Key }) => Key).toSorted()).toEqual(
+        expect(objects.Contents!.map(({ Key }) => Key ?? '').toSorted(compareCodeUnits)).toEqual(
           step === 'create'
             ? ['security-inventory/v000001.json']
             : ['security-inventory/v000001.json', 'security-inventory/v000002.json']

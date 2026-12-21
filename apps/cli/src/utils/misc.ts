@@ -47,7 +47,11 @@ export const stringMatchesGlob = (testedString: string, globPattern: string): bo
   return micromatch.isMatch(testedString, globPattern, { windows: true });
 };
 
-export const sortObjectKeys = (obj) => Object.fromEntries(Object.entries(obj).sort());
+/** Orders strings by their UTF-16 code units, as `sort()` without a compare function does. */
+export const compareCodeUnits = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+
+export const sortObjectKeys = (obj) =>
+  Object.fromEntries(Object.entries(obj).sort(([left], [right]) => compareCodeUnits(left, right)));
 
 export const areStringArraysContentsEqual = (arr1: string[] | undefined, arr2: string[] | undefined) => {
   if (!arr1 || !arr2 || arr1.length !== arr2.length) {

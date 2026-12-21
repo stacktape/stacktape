@@ -243,7 +243,7 @@ test('two stages that generate a shared secret at the same moment both start and
     restoreList();
     awsSdkManager.secrets.createUnlessExists = create;
   }
-  expect(createResults.sort()).toEqual([false, true]);
+  expect(createResults.sort((left, right) => Number(left) - Number(right))).toEqual([false, true]);
   const secret = await state('probe-db');
   expect(secret?.deleted).toBe(false);
   expect(userCount(secret!.tags)).toBe(2);

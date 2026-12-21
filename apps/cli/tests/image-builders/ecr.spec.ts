@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/client-ecr';
 import { startMiniStack, type MiniStack } from '@stacktape/ministack/fixture';
 import { AwsEcr } from '../../src/aws/ecr';
+import { compareCodeUnits } from '@utils/misc';
 
 let ministack: MiniStack | undefined;
 let client: ECRClient;
@@ -75,12 +76,9 @@ test('lists stored images, deletes tags and digests beyond one ECR batch, and de
     );
   }
   const listed = await ecr.listImages(repositoryName);
-  expect(
-    listed
-      .map((image) => image.imageTag)
-      .filter(Boolean)
-      .sort()
-  ).toEqual([...tags].sort());
+  expect(listed.flatMap((image) => image.imageTag || []).sort(compareCodeUnits)).toEqual(
+    [...tags].sort(compareCodeUnits)
+  );
   const last = await client.send(new DescribeImagesCommand({ repositoryName, imageIds: [{ imageTag: tags[100] }] }));
   const lastDigest = last.imageDetails?.[0]?.imageDigest;
   expect(lastDigest).toMatch(/^sha256:[a-f0-9]{64}$/);

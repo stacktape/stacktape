@@ -9,6 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { getDefaultDomainSuffixForStack } from '@stacktape/naming/domain-names';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { compareCodeUnits } from '@utils/misc';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const identity = {
@@ -152,8 +153,10 @@ describe('stacktape-app.com addresses', () => {
       }
     });
     expect(httpApiDomainNames(template)).toEqual(['api-myshop-production-x7k2.stacktape-app.com']);
-    expect(cloudFrontAliases(template).sort()).toEqual(
-      ['shop-cdn-myshop-production.stacktape-app.com', `assets-cdn-myshop-production${hashedSuffix}`].sort()
+    expect(cloudFrontAliases(template).sort(compareCodeUnits)).toEqual(
+      ['shop-cdn-myshop-production.stacktape-app.com', `assets-cdn-myshop-production${hashedSuffix}`].sort(
+        compareCodeUnits
+      )
     );
     const cert = Object.values(template.Resources as Record<string, Resource>).find(
       (resource) => resource.Properties?.defaultDomainCert
@@ -181,7 +184,7 @@ describe('stacktape-app.com addresses', () => {
     expect(
       Object.values(consoleDnsRecords(chosen))
         .map(({ domainName }) => domainName)
-        .sort()
+        .sort(compareCodeUnits)
     ).toEqual(
       [
         'myshop.stacktape-app.com',

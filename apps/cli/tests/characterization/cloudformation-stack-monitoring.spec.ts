@@ -20,6 +20,7 @@ import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
 import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
+import { compareCodeUnits } from '@utils/misc';
 
 const stackName = 'monitor-test';
 const started = new Date('2026-10-10T10:00:00Z');
@@ -217,7 +218,9 @@ test('a release rollback plans only what differs between the deployed template a
       await poll();
       const stack = operationSession.store.getSnapshot().stack!;
       expect(
-        stack.resourceOrder.map((logicalId) => [logicalId, stack.resources[logicalId]?.action]).toSorted()
+        stack.resourceOrder
+          .toSorted(compareCodeUnits)
+          .map((logicalId) => [logicalId, stack.resources[logicalId]?.action])
       ).toEqual([
         ['ApiFunction', 'UPDATE'],
         ['NewWorkerFunction', 'DELETE'],

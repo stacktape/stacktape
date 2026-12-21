@@ -38,6 +38,7 @@ import {
   runSourceCli,
   writeProjectFiles
 } from './harness';
+import { compareCodeUnits } from '@utils/misc';
 
 const config = {
   resources: {
@@ -131,8 +132,8 @@ test('code-only deploys update functions directly, record a release and roll bac
     expect(fastReleased.zipEntries.filter((name) => name.endsWith('.map'))).toEqual([]);
     const releaseTemplates = async () =>
       ((await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: 'cf-template/' }))).Contents ?? [])
-        .map(({ Key }) => Key)
-        .toSorted();
+        .map(({ Key }) => Key ?? '')
+        .toSorted(compareCodeUnits);
     expect(await releaseTemplates()).toEqual(['cf-template/v000001.yml', 'cf-template/v000002.yml']);
 
     // Deploying the same code again changes nothing and records no release.
@@ -511,8 +512,8 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       );
     const releaseTemplates = async () =>
       ((await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: 'cf-template/' }))).Contents ?? [])
-        .map(({ Key }) => Key)
-        .toSorted();
+        .map(({ Key }) => Key ?? '')
+        .toSorted(compareCodeUnits);
     const identityOf = (tag: string | undefined) => {
       expect(tag).toMatch(/^1:[a-z0-9]{12}$/);
       return tag!.slice(2);
@@ -1018,7 +1019,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         expect(left).toEqual([]);
       }
     } finally {
-      proxy.stop(true);
+      await proxy.stop(true);
       await project.close();
       await ministack.stop();
       await Promise.all([out, ...extracted].map((path) => rm(path, { recursive: true, force: true })));
@@ -1181,7 +1182,7 @@ test('failed layer tags and release writes remain retryable through deploy, full
         expect(deleted.exitCode, deleted.tail).toBe(0);
       }
     } finally {
-      proxy.stop(true);
+      await proxy.stop(true);
       cloudFormation.destroy();
       lambda.destroy();
       s3.destroy();

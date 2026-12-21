@@ -103,6 +103,6 @@ test('an IAM denial from AWS names the status and its message instead of "Unknow
       code: 'ACCESS_DENIED'
     });
   } finally {
-    server.stop(true);
+    await server.stop(true);
   }
 });
