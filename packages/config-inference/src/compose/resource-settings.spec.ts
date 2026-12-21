@@ -157,6 +157,22 @@ describe('resource settings', () => {
     }
   });
 
+  it('name the database whose version is chosen, whichever engine runs it', () => {
+    const versionLabel = (type: string) =>
+      settingsForResource(
+        {
+          type: 'relational-database',
+          properties: { ...RESOURCES.mainDatabase!.properties, engine: { type, properties: { version: '18' } } }
+        },
+        context
+      ).find((setting) => setting.id === 'version')?.label;
+    expect(['aurora-postgresql', 'aurora-mysql-serverless-v2', 'sqlserver-ex'].map(versionLabel)).toEqual([
+      'Postgres version',
+      'MySQL version',
+      'SQL Server version'
+    ]);
+  });
+
   it('keep a value set by hand among the options instead of showing another one', () => {
     const database = {
       ...RESOURCES.mainDatabase!,

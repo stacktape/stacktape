@@ -438,7 +438,8 @@ export const getEngineVersionConfigurationData = ({
   return data;
 };
 
-const engineVersionConfigurationData = [
+/** The RDS parameter group family of each major engine version. Dev mode reads the same list for its local databases. */
+export const engineVersionConfigurationData = [
   { family: 'aurora-mysql5.7', majorVersion: '5.7' },
   { family: 'aurora-mysql8.0', majorVersion: '8.0' },
   { family: 'aurora-mysql8.4', majorVersion: '8.4' },

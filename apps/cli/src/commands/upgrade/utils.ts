@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tuiManager } from '@application-services/tui-manager';
+import { NODE_LOCKFILES } from '@stacktape/packaging/es/installed-packages';
 import { getPlatform } from '@utils/bin-executable';
 import { CliError } from '@utils/errors';
 import { exec } from '@utils/exec';
@@ -87,19 +88,11 @@ const getGlobalPackageManager = (normalizedPath: string): PackageManager | undef
   return undefined;
 };
 
-const LOCKFILES: [string, PackageManager][] = [
-  ['pnpm-lock.yaml', 'pnpm'],
-  ['bun.lock', 'bun'],
-  ['bun.lockb', 'bun'],
-  ['yarn.lock', 'yarn'],
-  ['package-lock.json', 'npm']
-];
-
 /** The package manager whose lockfile is nearest to the project, workspace roots included. */
 const getProjectPackageManager = (projectDirectory: string): PackageManager => {
   let directory = projectDirectory;
   while (true) {
-    const lockfile = LOCKFILES.find(([fileName]) => existsSync(join(directory, fileName)));
+    const lockfile = Object.entries(NODE_LOCKFILES).find(([fileName]) => existsSync(join(directory, fileName)));
     if (lockfile) return lockfile[1];
     const parent = dirname(directory);
     if (parent === directory) return 'npm';
@@ -175,7 +168,8 @@ export const detectInstallationType = async ({
   return { installationType: 'unknown' };
 };
 
-const INSTALLER_SCRIPT_NAMES: { [_platform in SupportedPlatform]: string } = {
+/** The installer `stacktape upgrade` runs on each platform. `publish-install-scripts.ts` must publish every one. */
+export const INSTALLER_SCRIPT_NAMES: { [_platform in SupportedPlatform]: string } = {
   win: 'windows.ps1',
   'win-arm': 'windows-arm.ps1',
   linux: 'linux.sh',

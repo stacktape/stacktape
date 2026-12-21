@@ -149,7 +149,19 @@ type PackageRootChain = {
   lockfileRoot: string | undefined;
 };
 
-const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
+/**
+ * The lockfiles of npm, pnpm, Yarn and Bun, and the package manager that writes each. When one directory has several,
+ * the first in this order decides which package manager the project uses.
+ */
+export const NODE_LOCKFILES = {
+  'pnpm-lock.yaml': 'pnpm',
+  'bun.lock': 'bun',
+  'bun.lockb': 'bun',
+  'yarn.lock': 'yarn',
+  'package-lock.json': 'npm',
+  'npm-shrinkwrap.json': 'npm'
+} as const;
+const LOCKFILES = Object.keys(NODE_LOCKFILES);
 
 /** Anything outside `node_modules` is the project's own: its root, its workspace packages and nested manifests. */
 const isOwnDirectory = (directory: string) => !directory.split(sep).includes('node_modules');

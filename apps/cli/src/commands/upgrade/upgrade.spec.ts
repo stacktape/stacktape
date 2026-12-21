@@ -122,6 +122,10 @@ describe('stacktape upgrade', () => {
     await writeJson(join(root, 'monorepo/package.json'), { workspaces: ['services/*'] });
     await writeJson(join(root, 'monorepo/services/api/package.json'), { dependencies: { stacktape: '^4.1.0' } });
     await writeFile(join(root, 'monorepo/bun.lock'), '');
+    // npm's publishable lockfile decides before a Yarn lockfile further up.
+    await writeFile(join(root, 'yarn.lock'), '');
+    await writeJson(join(root, 'shrinkwrapped/package.json'), { dependencies: { stacktape: '^4.1.0' } });
+    await writeFile(join(root, 'shrinkwrapped/npm-shrinkwrap.json'), '');
 
     const cases: [string[], ReturnType<typeof classifyPackageInstallation>][] = [
       [
@@ -170,6 +174,10 @@ describe('stacktape upgrade', () => {
       [
         [`${root}/monorepo/services/api/node_modules/stacktape`],
         { installationType: 'package-local', packageManager: 'bun', isDevDependency: false }
+      ],
+      [
+        [`${root}/shrinkwrapped/node_modules/stacktape`],
+        { installationType: 'package-local', packageManager: 'npm', isDevDependency: false }
       ]
     ];
     for (const [paths, expected] of cases) {

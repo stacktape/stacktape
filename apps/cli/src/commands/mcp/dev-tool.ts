@@ -6,6 +6,7 @@ import { isAbsolute, posix, resolve, win32 } from 'node:path';
 import { isReadOnlyRedisCommand } from '@domain-services/debug-services/db-client';
 import { isDefinitelyReadOnlySql } from '@domain-services/debug-services/sql-statements';
 import { localStatePaths } from 'src/config/local-state-paths';
+import type { LocalResource } from 'src/app/tui-manager/dev/types';
 import { findStacktapePackageScript, normalizeCliInvocation } from './cli-command-tools';
 import {
   getRequestedLocation,
@@ -238,14 +239,14 @@ export type DevToolAction = (typeof DEV_TOOL_ACTIONS)[number];
 type LocalDatabase = { name: string; type: string };
 
 /** The agent's database routes by local resource type; MariaDB uses the MySQL routes. */
-const DATABASE_ROUTE: Record<string, string> = {
+const DATABASE_ROUTE: Readonly<Record<string, string>> = {
   postgres: 'postgres',
   mysql: 'mysql',
   mariadb: 'mysql',
   redis: 'redis',
   dynamodb: 'dynamodb',
   opensearch: 'opensearch'
-};
+} satisfies Record<LocalResource['type'], string>;
 
 /**
  * Picks the local database a database action addresses: the named one, or the only one the session runs. The agent
