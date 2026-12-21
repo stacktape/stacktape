@@ -329,7 +329,8 @@ describe('offline deploy loop against MiniStack', () => {
               const probed = (previous ?? []).flatMap((resource) => {
                 const probe = absenceProbes[resource.ResourceType ?? ''];
                 const physicalId = resource.PhysicalResourceId;
-                return probe && physicalId ? [{ resource, probe, physicalId }] : [];
+                if (!probe || !physicalId) return [];
+                return [{ resource, probe, physicalId }];
               });
               for (const { resource, probe, physicalId } of probed) {
                 await assert.rejects(
@@ -356,9 +357,12 @@ describe('offline deploy loop against MiniStack', () => {
             const resources = await describeStackResources(cloudFormation, project.stackName);
             assert.ok(resources, `the stack is missing after ${step}`);
             await writeStackEvidence({ cloudFormation, logs: clients.logs, s3: clients.s3, project, step, resources });
-            if (previous) {
+            const priorResources = previous;
+            if (priorResources) {
               const kept = resources.flatMap((resource) => {
-                const prior = previous.find((candidate) => candidate.LogicalResourceId === resource.LogicalResourceId);
+                const prior = priorResources.find(
+                  (candidate) => candidate.LogicalResourceId === resource.LogicalResourceId
+                );
                 // A changed task definition is a new revision with a new ARN, on AWS as well; the service moves to it.
                 const revised = step === 'update' && resource.ResourceType === 'AWS::ECS::TaskDefinition';
                 return prior && !revised ? [{ resource, prior }] : [];
