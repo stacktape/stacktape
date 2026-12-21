@@ -69,7 +69,7 @@ export const recordGrowth = (current: LintRecord, base: LintRecord) => {
 // Remove the entries then.
 const rebaselinedTotals: Record<string, Record<string, { from: number; to: number }>> = {
   'public repository': { 'stacktape/no-reimplemented-helper': { from: 125, to: 164 } },
-  'apps/console': { 'stacktape/no-reimplemented-helper': { from: 77, to: 82 } }
+  'apps/console': { 'stacktape/no-reimplemented-helper': { from: 2, to: 5 } }
 };
 
 /** The growth that no entry of `rebaselined` explains. */

@@ -75,7 +75,9 @@ package, or an export of a workspace package it depends on, already has. Import 
 it. Tests, fixtures and starter projects may keep their own copies. It also reports a function that is not exported and
 has the name of a function that another module of the package exports, at least three other files import from there, and
 the file could import itself (product code is not told about a name that only scripts share): import that one if it does
-the same job, or give the new one another name.
+the same job, or give the new one another name. The rule never points at a module whose import would close a cycle,
+through aliases and other modules too, or would load code where it is not loaded now: a module the package loads with
+`import()`, such as a lazy page, or one that only such modules load, unless everything that loads the file loads it too.
 
 `bun lint` reads the record nearest to its working directory, so lint a Console file from `apps/console`, or use
 `pnpm lint`.
