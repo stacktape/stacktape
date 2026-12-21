@@ -143,17 +143,17 @@ const listContextEntries = async (root: string, isPruned: (directoryEntry: strin
           })
         }))
       );
-      for (const { directory, dirents } of listings) {
-        for (const dirent of dirents) {
-          const entry = directory ? `${directory}/${dirent.name}` : dirent.name;
-          // A symbolic link is an entry of its own and is not followed, also when it points at a directory.
-          if (!dirent.isDirectory()) {
-            entries.push(entry);
-            continue;
-          }
-          entries.push(`${entry}/`);
-          if (!isPruned(`${entry}/`)) next.push(entry);
+      const listed = listings.flatMap(({ directory, dirents }) =>
+        dirents.map((dirent) => ({ entry: directory ? `${directory}/${dirent.name}` : dirent.name, dirent }))
+      );
+      for (const { entry, dirent } of listed) {
+        // A symbolic link is an entry of its own and is not followed, also when it points at a directory.
+        if (!dirent.isDirectory()) {
+          entries.push(entry);
+          continue;
         }
+        entries.push(`${entry}/`);
+        if (!isPruned(`${entry}/`)) next.push(entry);
       }
     }
     directories = next;

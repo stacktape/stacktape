@@ -5623,9 +5623,6 @@
   "apps/docs/scripts/validate-built-site.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 1
     }
   },
   "apps/docs/src/build/api-reference-data.ts": {
@@ -6196,9 +6193,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 1
     }
   },
   "apps/init-ui/src/session.ts": {
@@ -6473,9 +6467,6 @@
   "apps/init-ui/src/workspace/file-tree.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "apps/init-ui/src/workspace/resource-story.ts": {
@@ -6676,9 +6667,6 @@
     },
     "complexity": {
       "count": 5
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/config-inference/src/compose/engine-versions.ts": {
@@ -6694,11 +6682,6 @@
   "packages/config-inference/src/compose/first-deploy.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/config-inference/src/compose/local-scripts.ts": {
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/config-inference/src/compose/migrations.ts": {
@@ -6717,11 +6700,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
-    }
-  },
-  "packages/config-inference/src/compose/resource-settings.spec.ts": {
-    "max-depth": {
-      "count": 1
     }
   },
   "packages/config-inference/src/compose/resource-settings.ts": {
@@ -6774,9 +6752,6 @@
     },
     "complexity": {
       "count": 5
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/config-inference/src/scan/balanced-slice.ts": {
@@ -6811,17 +6786,11 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/config-inference/src/scan/file-tree.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "max-depth": {
-      "count": 1
     }
   },
   "packages/config-inference/src/scan/lexical.ts": {
@@ -6830,9 +6799,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/config-inference/src/scan/local-scripts.ts": {
@@ -6925,9 +6891,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/config-inference/src/scan/probes/dockerfile.ts": {
@@ -7032,9 +6995,6 @@
   "packages/config-inference/src/scan/probes/step-functions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 11
-    },
-    "max-depth": {
-      "count": 1
     }
   },
   "packages/config-inference/src/scan/probes/terraform.ts": {
@@ -7046,9 +7006,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/config-inference/src/scan/service-root.ts": {
@@ -7211,9 +7168,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/cost/src/stage-scan.test.ts": {
@@ -7259,12 +7213,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/packaging/scripts/synthetic-directory-inventory-e2e.ts": {
@@ -7280,9 +7228,6 @@
       "count": 2
     },
     "complexity": {
-      "count": 1
-    },
-    "max-depth": {
       "count": 1
     }
   },
@@ -7305,9 +7250,6 @@
   "packages/packaging/scripts/synthetic-node-lambda-e2e.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/packaging/scripts/synthetic-split-assets-e2e.ts": {
@@ -7336,9 +7278,6 @@
   "packages/packaging/src/artifact/docker-context.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/packaging/src/artifact/file-selection.ts": {
@@ -7498,9 +7437,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
-    },
-    "max-depth": {
-      "count": 1
     }
   },
   "packages/packaging/src/split-bundler/chunk-rewriter.ts": {
@@ -7519,9 +7455,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 1
     }
   },
   "packages/packaging/src/split-bundler/own-code-anchor.ts": {
@@ -7530,9 +7463,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 2
     }
   },
   "packages/packaging/src/web/node-runtime-files.ts": {
@@ -7690,9 +7620,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/ui-react/src/isometric-diagram/layout/direct-route.ts": {
@@ -7724,9 +7651,6 @@
     },
     "complexity": {
       "count": 2
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "packages/ui-react/src/isometric-diagram/status.ts": {
@@ -7883,9 +7807,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "max-depth": {
-      "count": 3
     }
   },
   "scripts/workspace/console-dev-reservation.ts": {

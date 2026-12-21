@@ -62,6 +62,39 @@ const manifests = async (root: string): Promise<Map<string, { directory: string;
 const tracked = (directory: string) =>
   execFileSync('git', ['ls-files', '-z'], { cwd: directory, encoding: 'utf8' }).split('\0').filter(Boolean);
 
+/** The flags and AWS scenario a qualification lane passes must exist in the qualification runner and catalog. */
+const checkQualificationArguments = ({
+  root,
+  label,
+  argv,
+  errors
+}: {
+  root: string;
+  label: string;
+  argv: readonly string[];
+  errors: string[];
+}) => {
+  const runnerPath = resolve(root, 'apps/cli/scripts/qualification/run-project-qualification.ts');
+  const catalogPath = resolve(root, 'apps/cli/scripts/qualification/catalog.ts');
+  if (!existsSync(runnerPath)) return;
+  const runner = readFileSync(runnerPath, 'utf8');
+  for (const argument of argv.filter((arg) => arg.startsWith('--') && arg !== '--')) {
+    const [flag, value] = argument.slice(2).split('=');
+    if (!runner.includes(`'${flag}':`) && !new RegExp(`\\b${flag}:`).test(runner))
+      errors.push(
+        `${label}: qualification flag --${flag} does not exist. Fix command argv or add it to the qualification parser.`
+      );
+    if (
+      flag === 'aws-scenario' &&
+      existsSync(catalogPath) &&
+      !readFileSync(catalogPath, 'utf8').includes(`id: '${value}'`)
+    )
+      errors.push(
+        `${label}: AWS scenario ${value} does not exist. Use a named scenario from the qualification catalog.`
+      );
+  }
+};
+
 export const checkTestRegistry = async ({
   root = workspaceRoot,
   registeredLanes = lanes,
@@ -170,10 +203,11 @@ export const checkTestRegistry = async ({
     if (argv[0] === 'run') argv.shift();
     const action = argv.shift()!;
     if (action === 'exec') {
-      if (argv[0] === 'bun' && argv[1] === 'test')
-        for (const path of argv.slice(2).filter((arg) => !arg.startsWith('--')))
-          if (!existsSync(resolve(root, target!.directory, path)))
-            errors.push(`${label}: Bun test path ${path} is missing. Fix command argv.`);
+      const testPaths =
+        argv[0] === 'bun' && argv[1] === 'test' ? argv.slice(2).filter((arg) => !arg.startsWith('--')) : [];
+      for (const path of testPaths)
+        if (!existsSync(resolve(root, target!.directory, path)))
+          errors.push(`${label}: Bun test path ${path} is missing. Fix command argv.`);
       continue;
     }
     if (!target?.manifest.scripts?.[action]) {
@@ -190,28 +224,8 @@ export const checkTestRegistry = async ({
       if (!existsSync(resolve(root, entryPath)) && !discoveredTests.some((path) => matchesPath(entryPath, path)))
         errors.push(`${label}: script entrypoint ${entry[1]} is missing. Fix ${action} in package.json.`);
     }
-    if (action === 'qualify:projects' || action === 'test:aws') {
-      const runnerPath = resolve(root, 'apps/cli/scripts/qualification/run-project-qualification.ts');
-      const catalogPath = resolve(root, 'apps/cli/scripts/qualification/catalog.ts');
-      if (existsSync(runnerPath)) {
-        const runner = readFileSync(runnerPath, 'utf8');
-        for (const argument of argv.filter((arg) => arg.startsWith('--') && arg !== '--')) {
-          const [flag, value] = argument.slice(2).split('=');
-          if (!runner.includes(`'${flag}':`) && !new RegExp(`\\b${flag}:`).test(runner))
-            errors.push(
-              `${label}: qualification flag --${flag} does not exist. Fix command argv or add it to the qualification parser.`
-            );
-          if (
-            flag === 'aws-scenario' &&
-            existsSync(catalogPath) &&
-            !readFileSync(catalogPath, 'utf8').includes(`id: '${value}'`)
-          )
-            errors.push(
-              `${label}: AWS scenario ${value} does not exist. Use a named scenario from the qualification catalog.`
-            );
-        }
-      }
-    }
+    if (action === 'qualify:projects' || action === 'test:aws')
+      checkQualificationArguments({ root, label, argv, errors });
 
     if (action === 'test:db') {
       const runner = readFileSync(resolve(root, target.directory, 'scripts/run-db-integration.ts'), 'utf8');

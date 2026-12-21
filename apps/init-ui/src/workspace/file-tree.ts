@@ -298,6 +298,14 @@ export const fitTree = (root: TreeDirectory, { pinned, budget, perFolder = 2 }: 
   };
   const rows = () => rowsFor(root, plan, pinned, perFolder);
   const fits = () => rows().length <= budget;
+  /** Adds each folder to `shows` where the rows still fit, the folders in order. */
+  const showWhereItFits = (shows: Set<string>) => {
+    for (const path of everyFolder) {
+      if (shows.has(path)) continue;
+      shows.add(path);
+      if (!fits()) shows.delete(path);
+    }
+  };
 
   if (!fits()) {
     const pinnedFolders = new Set(withPinned.filter((entry) => entry.holds).map((entry) => entry.directory.path));
@@ -331,13 +339,7 @@ export const fitTree = (root: TreeDirectory, { pinned, budget, perFolder = 2 }: 
     }
     // Pressed for room: what a folder left out comes back where it fits, the project's own files first.
     if (plan.fillers.size === 0) {
-      for (const shows of [plan.important, plan.fillers]) {
-        for (const path of everyFolder) {
-          if (shows.has(path)) continue;
-          shows.add(path);
-          if (!fits()) shows.delete(path);
-        }
-      }
+      for (const shows of [plan.important, plan.fillers]) showWhereItFits(shows);
       return rows();
     }
   }
