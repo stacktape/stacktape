@@ -9,6 +9,7 @@ import { packageHelperLambdas } from './package-helper-lambdas';
 import { buildBinaryFile } from './release/build-cli-sources';
 import { verifyInteractiveLauncher } from './verify-interactive-launcher';
 import { verifyMcpAgentSetup } from './verify-mcp-agent-setup';
+import { verifyScriptFileRunner } from './verify-script-file-runner';
 
 // Compiles the release entrypoint and checks version/help, nested invocation isolation and removed runner input.
 // These paths finish before AWS or announcements initialize. Telemetry is disabled in every child process.
@@ -139,6 +140,9 @@ const verifyCliSmoke = async () => {
       throw new Error(`Removed CodeBuild runner did not fail with supported alternatives:\n${removedRunnerOutput}`);
     }
     console.info('Verified removed CodeBuild runner fails with the supported local/ec2 alternatives.');
+
+    await verifyScriptFileRunner({ binaryPath, directory });
+    console.info('Verified a .ts script runs without Bun installed: imports, exit codes and errors.');
 
     const agentHome = join(directory, 'agent-home');
     await mkdir(agentHome, { recursive: true });

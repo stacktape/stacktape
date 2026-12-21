@@ -29827,7 +29827,7 @@
         "name": "executeScript",
         "required": false,
         "shortDescription": "<p> Execute Script</p>",
-        "longDescription": "<p>The path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.</p>\n<p>The executable is determined by <code>stacktape defaults set</code> or the system default (<code>node</code> for JS/TS, <code>python</code> for Python). You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
+        "longDescription": "<p>The path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.</p>\n<p>JavaScript and TypeScript files run with <code>bun</code> when it is on <code>PATH</code>, and otherwise with the runtime built into Stacktape, so they need nothing installed. Python files run with <code>python</code> or <code>python3</code>, or with the executable set by <code>stacktape defaults set</code>. You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -29839,7 +29839,7 @@
         "name": "executeScripts",
         "required": false,
         "shortDescription": "<p> Execute Scripts</p>",
-        "longDescription": "<p>A list of script files to execute sequentially. Each script runs in a separate process.</p>\n<p>The script can be written in JavaScript, TypeScript, or Python. The executable is determined by <code>stacktape defaults set</code> or the system default. You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
+        "longDescription": "<p>A list of script files to execute sequentially. Each script runs in a separate process.</p>\n<p>The scripts can be written in JavaScript, TypeScript, or Python, and run as described for <code>executeScript</code>. You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
@@ -29995,7 +29995,7 @@
         "name": "executeScript",
         "required": false,
         "shortDescription": "<p> Execute Script</p>",
-        "longDescription": "<p>The path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.</p>\n<p>The executable is determined by <code>stacktape defaults set</code> or the system default (<code>node</code> for JS/TS, <code>python</code> for Python). You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
+        "longDescription": "<p>The path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.</p>\n<p>JavaScript and TypeScript files run with <code>bun</code> when it is on <code>PATH</code>, and otherwise with the runtime built into Stacktape, so they need nothing installed. Python files run with <code>python</code> or <code>python3</code>, or with the executable set by <code>stacktape defaults set</code>. You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
         "typeInfo": {
           "kind": "primitive",
           "types": [
@@ -30007,7 +30007,7 @@
         "name": "executeScripts",
         "required": false,
         "shortDescription": "<p> Execute Scripts</p>",
-        "longDescription": "<p>A list of script files to execute sequentially. Each script runs in a separate process.</p>\n<p>The script can be written in JavaScript, TypeScript, or Python. The executable is determined by <code>stacktape defaults set</code> or the system default. You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
+        "longDescription": "<p>A list of script files to execute sequentially. Each script runs in a separate process.</p>\n<p>The scripts can be written in JavaScript, TypeScript, or Python, and run as described for <code>executeScript</code>. You can only use one of <code>executeScript</code>, <code>executeScripts</code>, <code>executeCommand</code>, or <code>executeCommands</code>.</p>",
         "typeInfo": {
           "kind": "array",
           "itemType": {
