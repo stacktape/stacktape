@@ -850,13 +850,15 @@ export const startWizardSession = async ({
    * YAML is rendered inline because it is a string join; the TypeScript rendering runs Prettier, so
    * it arrives a beat later, like the price.
    */
-  const adoptComposition = (adopted: NonNullable<typeof composition>): void => {
+  /** Returns the composition the session now holds. */
+  const adoptComposition = (adopted: NonNullable<typeof composition>): NonNullable<typeof composition> => {
     for (const { secret, variable } of requiredSecretUses(adopted.config.resources)) {
       if (!secretVariables.has(secret)) secretVariables.set(secret, variable);
     }
     // Whatever produced it (an answer, a repair), the secrets the user removed stay removed.
     untweaked = withoutDismissedSecrets(adopted, dismissedSecrets);
-    composition = withTweaks(untweaked);
+    const held = withTweaks(untweaked);
+    composition = held;
     // A different configuration is a different thing to deploy. The file on disk is a derivative: keeping its
     // handle would let a direct mode/answer request show one configuration while deploy reads the previously
     // written one.
@@ -870,6 +872,7 @@ export const startWizardSession = async ({
     publish(buildState());
     repriceInBackground();
     void lookUpSecrets();
+    return held;
   };
   /** The preview shows the file exactly as writing it would produce it, region included. */
   const renderConfigText = (next: NonNullable<typeof composition>): void => {
@@ -2169,13 +2172,13 @@ export const startWizardSession = async ({
 
             // Named by diffing what was reviewed against what will deploy now, so the page can say
             // where the configurations differ. Computed here, never taken from the agent's words.
-            const changedResources = changedResourceNames(composition, withTweaks(repaired.composition));
             const reviewedBefore = composition!;
+            const changedResources = changedResourceNames(reviewedBefore, withTweaks(repaired.composition));
             const previousConfigFile = configFile!;
             facts = repaired.facts;
-            adoptComposition(repaired.composition);
+            const adopted = adoptComposition(repaired.composition);
             const written = await write!({
-              composition,
+              composition: adopted,
               format: previousConfigFile.format,
               region: previousConfigFile.region,
               // The file this session wrote is rewritten, not left broken beside a second one.

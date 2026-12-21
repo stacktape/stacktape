@@ -164,7 +164,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     endGlobalState();
     await showTelemetryNoticeOnce();
     await commandLifecycle.init();
-    const command = globalStateManager.command;
+    const command = globalStateManager.runningCommand;
     if (['deploy', 'delete', 'rollback', 'package', 'synth', 'diff', 'validate'].includes(command)) {
       const { installCodeSwap } = await import('./domain/code-swap/install');
       installCodeSwap();
@@ -173,11 +173,11 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     await announcementsManager.init({ enabled: showsNotices });
     const ui = commandUi[command];
     if (ui.ui === 'progress') {
-      tuiDebug('MAIN', 'starting TUI', { command: globalStateManager.command, phases: ui.phases });
+      tuiDebug('MAIN', 'starting TUI', { command, phases: ui.phases });
       tuiManager.start({ phases: ui.phases });
     }
     const endLoadCommand = startTiming('command:load-module', { command });
-    const executor = await getCommandExecutor(globalStateManager.command);
+    const executor = await getCommandExecutor(command);
     endLoadCommand();
     const endExecute = startTiming('command:execute', { command });
     commandResult = await executor();
@@ -254,7 +254,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     tuiManager.emitJsonlResult({
       ok: true,
       code: 'OK',
-      message: `${publicCommandName(globalStateManager.command)} completed`,
+      message: `${publicCommandName(globalStateManager.runningCommand)} completed`,
       ...((commandResult !== undefined || hookFailures.length) && {
         data: {
           ...(commandResult !== undefined ? { result: commandResult } : {}),

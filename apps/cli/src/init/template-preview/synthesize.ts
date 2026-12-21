@@ -89,8 +89,9 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
     globalStateManager.configPath = null;
     // Checked against the schema by `configManager.init`, as a file's contents are.
     globalStateManager.presetConfig = request.config as unknown as typeof globalStateManager.presetConfig;
-    globalStateManager.persistedState = { systemId: 'init-preview', cliArgsDefaults: {}, otherDefaults: {} };
-    globalStateManager.systemId = globalStateManager.persistedState.systemId;
+    const systemId = 'init-preview';
+    globalStateManager.persistedState = { systemId, cliArgsDefaults: {}, otherDefaults: {} };
+    globalStateManager.systemId = systemId;
     globalStateManager.awsConfigFileContent = {};
     globalStateManager.availableAwsProfiles = [];
     globalStateManager.helperLambdaDetails = await helperLambdas();
@@ -115,7 +116,7 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
     };
     const stackContext: StackContext = {
       accountId,
-      command: globalStateManager.command,
+      command: globalStateManager.runningCommand,
       globallyUniqueStackHash,
       invocationId: globalStateManager.invocationId,
       projectName: request.projectName,

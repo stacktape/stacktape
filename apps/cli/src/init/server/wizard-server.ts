@@ -1307,7 +1307,7 @@ export const startWizardServer = async ({
             typescript?: unknown;
             format?: unknown;
           };
-          const edit =
+          const edit: { typescript: string } | { yaml: string } | { format: 'yaml' | 'typescript' } | null | undefined =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
               : typeof body.yaml === 'string'
