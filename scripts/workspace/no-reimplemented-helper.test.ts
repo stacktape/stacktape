@@ -6,7 +6,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { declaredNames, forbiddingRule } from '../lint/no-reimplemented-helper.js';
+import {
+  declaredNames,
+  forbiddingRule,
+  importTarget,
+  isCheckedPath,
+  portablePath
+} from '../lint/no-reimplemented-helper.js';
 
 const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const plugin = path.join(workspaceRoot, 'scripts', 'lint', 'plugin.js');
@@ -49,7 +55,7 @@ const lint = (root: string): Finding[] => {
     .flatMap(({ filePath, messages }) =>
       messages
         .filter(({ ruleId }) => ruleId === 'stacktape/no-reimplemented-helper')
-        .map(({ line, message }) => ({ file: path.relative(root, filePath), line, message }))
+        .map(({ line, message }) => ({ file: portablePath(path.relative(root, filePath)), line, message }))
     )
     .toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 };
@@ -214,6 +220,18 @@ test('a cached run reports the same, and a changed file is read again', (context
     lint(root).map(({ file }) => file),
     ['src/a.ts', 'src/c.ts']
   );
+});
+
+test('reads Windows paths the same way as Linux paths', () => {
+  // `bun lint` on Windows hands the rule paths with backslashes; these run on every system.
+  assert.equal(isCheckedPath('apps\\cli\\src\\utils\\a.ts'), true);
+  assert.equal(isCheckedPath('apps\\cli\\tests\\a.ts'), false);
+  assert.equal(isCheckedPath('apps\\cli\\src\\a.test.ts'), false);
+  assert.equal(isCheckedPath('apps\\cli\\starter-projects\\x\\a.ts'), false);
+  assert.equal(importTarget('C:\\repo\\src\\a.ts', './one'), 'C:/repo/src/one');
+  assert.equal(importTarget('C:\\repo\\src\\nested\\b.ts', '../one/index.ts'), 'C:/repo/src/one');
+  assert.equal(importTarget('/repo/src/nested/b.ts', '../one/index.ts'), '/repo/src/one');
+  assert.equal(importTarget('C:\\repo\\src\\a.ts', '@t/text'), '@t/text');
 });
 
 test('finds the functions a module declares at the top level, also with a type annotation', () => {

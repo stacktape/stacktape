@@ -23,9 +23,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseSync } from 'oxc-parser';
 
+// Paths. The rule reads and lists files with the system's own paths: the file being linted is made absolute once,
+// where `create` receives it, and every other path is joined from it or from Git's listing. Anything matched against a
+// pattern, compared between modules or shown in a message goes through `portablePath` first, so Linux, macOS and
+// Windows find the same problems and print the same messages.
+
+/** A path with forward slashes, also when Windows wrote it with backslashes. */
+export const portablePath = (file) => file.replaceAll('\\', '/');
+
 const workspaceRoot = fileURLToPath(new URL('../../', import.meta.url));
 /** A path relative to the root of the public repository, as the architecture rules and messages use it. */
-const display = (file) => path.relative(workspaceRoot, file).replaceAll(path.sep, '/');
+const display = (file) => portablePath(path.relative(workspaceRoot, file));
 
 const sourceFile = /\.[cm]?[jt]sx?$/;
 const declarationFile = /\.d\.[cm]?ts$/;
@@ -38,8 +46,10 @@ const excludedFile =
   /(^|\/)(node_modules|dist|generated|@generated|\.astro|starter-projects|_test-stacks|fixtures?|__fixtures__|tests?|__tests__|e2e)\/|\.(test|spec|stories)\.[cm]?[jt]sx?$/;
 
 /** Whether the rule checks a file, given its path relative to the root of its Git repository. */
-export const isCheckedPath = (relativePath) =>
-  sourceFile.test(relativePath) && !declarationFile.test(relativePath) && !excludedFile.test(relativePath);
+export const isCheckedPath = (relativePath) => {
+  const portable = portablePath(relativePath);
+  return sourceFile.test(portable) && !declarationFile.test(portable) && !excludedFile.test(portable);
+};
 
 // ----- Function bodies --------------------------------------------------------------------------------------------
 
@@ -176,10 +186,11 @@ const bodyFingerprint = (declared, selfName, moduleBinding) => {
   return createHash('sha1').update(parts.join(' ')).digest('base64');
 };
 
-const importTarget = (file, specifier) => {
+/** The module an import names: a package specifier, or a portable absolute path without extension and `/index`. */
+export const importTarget = (file, specifier) => {
   if (!specifier.startsWith('.')) return specifier;
-  return path
-    .resolve(path.dirname(file), specifier)
+  return path.posix
+    .join(path.posix.dirname(portablePath(file)), specifier)
     .replace(/\.[cm]?[jt]sx?$/, '')
     .replace(/\/index$/, '');
 };
@@ -420,8 +431,7 @@ const findRepositoryRoot = (directory) => {
 const repositoryRootOf = (directory) => findRepositoryRoot(directory) ?? directory;
 
 /** Whether the rule checks a file: a source file that is not a test, a fixture or part of a starter project. */
-export const isCheckedFile = (file) =>
-  isCheckedPath(path.relative(repositoryRootOf(path.dirname(file)), file).replaceAll(path.sep, '/'));
+export const isCheckedFile = (file) => isCheckedPath(path.relative(repositoryRootOf(path.dirname(file)), file));
 
 const walk = (directory) =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -438,7 +448,7 @@ const listRepository = (repositoryRoot) => {
     maxBuffer: 1 << 28
   });
   if (listed.status === 0) return listed.stdout.split('\0').filter(Boolean);
-  return walk(repositoryRoot).map((file) => path.relative(repositoryRoot, file).replaceAll(path.sep, '/'));
+  return walk(repositoryRoot).map((file) => portablePath(path.relative(repositoryRoot, file)));
 };
 
 /**
@@ -668,8 +678,8 @@ const matches = (side, relativePath) =>
 
 /** The architecture rule that forbids `from` to import `to`, if one does. */
 export const forbiddingRule = (from, to) => {
-  const relativeFrom = path.relative(workspaceRoot, from).replaceAll(path.sep, '/');
-  const relativeTo = path.relative(workspaceRoot, to).replaceAll(path.sep, '/');
+  const relativeFrom = display(from);
+  const relativeTo = display(to);
   return forbiddenImports().find((rule) => matches(rule.from, relativeFrom) && matches(rule.to, relativeTo))?.name;
 };
 
@@ -768,7 +778,8 @@ export const noReimplementedHelperRule = {
     schema: []
   },
   create(context) {
-    const file = context.physicalFilename ?? context.filename;
+    // Absolute, with the system's separators, like every path the rule lists itself.
+    const file = path.resolve(context.physicalFilename ?? context.filename);
     // Code that is not a file on disk, such as a script block of an .astro page, is nothing another file imports.
     if (!isCheckedFile(file) || !existsSync(file)) return {};
     const root = packageRootOf(file);

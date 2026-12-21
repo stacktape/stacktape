@@ -200,7 +200,6 @@ export const lanes: readonly Lane[] = [
       'scripts/workspace/configure-hooks.test.ts',
       'scripts/workspace/lint-astro.test.ts',
       'scripts/workspace/no-reimplemented-helper.test.ts',
-      'scripts/workspace/no-reimplemented-helper.test.ts',
       'scripts/workspace/run-console-cli-script.test.ts',
       'scripts/workspace/run-console-dev.test.ts',
       'scripts/workspace/test-doctor.test.ts',
