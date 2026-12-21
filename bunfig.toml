@@ -177,6 +177,9 @@ perf = "error"
 # A cast of a cast, or a value widened and then cast back, discards what the type checker knew.
 "stacktape/no-chained-type-assertions" = "error"
 "stacktape/no-widen-then-assert" = "error"
+# A function that repeats one the package already has, or one a workspace package it depends on exports, under the
+# same name and with the same body. Tests, fixtures and starter projects may keep their own copies.
+"stacktape/no-reimplemented-helper" = "error"
 # These stay recorded: there are thousands, and the strict-null work removes them over time.
 "@typescript-eslint/no-non-null-assertion" = "error"
 "@typescript-eslint/no-unsafe-type-assertion" = "error"
