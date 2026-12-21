@@ -51,8 +51,8 @@ export const stringMatchesGlob = (testedString: string, globPattern: string): bo
 
 export const sortObjectKeys = (obj) => Object.fromEntries(Object.entries(obj).sort());
 
-export const areStringArraysContentsEqual = (arr1: string[], arr2: string[]) => {
-  if (arr1?.length !== arr2?.length) {
+export const areStringArraysContentsEqual = (arr1: string[] | undefined, arr2: string[] | undefined) => {
+  if (!arr1 || !arr2 || arr1.length !== arr2.length) {
     return false;
   }
   arr1.sort();

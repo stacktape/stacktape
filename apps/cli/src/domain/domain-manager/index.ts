@@ -1,7 +1,7 @@
 import type { StpDomainStatus } from '@domain-services/domain-manager/types';
 import type { CertificateDetail, StacktapeCertInfo } from '@domain-services/domain-manager/types';
 import type { StpDomainAttachableResourceType } from '@domain-services/config-manager/resolved-types/resources';
-import type { HostedZone } from '@aws-sdk/client-route-53';
+import type { GetHostedZoneCommandOutput, HostedZone } from '@aws-sdk/client-route-53';
 import type { WhoisSearchResult } from 'whoiser';
 import { promises as dnsPromises } from 'node:dns';
 import { operationProgress, type Activity } from '@application-services/operation-manager';
@@ -31,6 +31,7 @@ import { areStringArraysContentsEqual } from '@utils/misc';
 import { shortHash } from '@stacktape/naming/short-hash';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { requireAwsField } from 'src/aws/response';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { certificateCoversDomain, getApexDomain, normalizeDomainName } from '@utils/domains';
@@ -159,7 +160,7 @@ export class DomainManager {
     const stack = {
       stackName,
       region: globalStateManager.region,
-      awsAccountId: globalStateManager.targetAwsAccount.awsAccountId
+      awsAccountId: globalStateManager.targetAwsAccountId
     };
     if (fromControlPlane) {
       const info = await stacktapeTrpcApiManager.apiClient.defaultDomainsInfo({
@@ -232,7 +233,7 @@ export class DomainManager {
       getPrefixForUserAppResourceDefaultDomainName({ stpResourceName, cdn, stackName: this.#stackName });
     const named = this.#chosenDomains.get(prefix) ?? this.defaultDomainsInfo.domains?.[prefix];
     if (named) return named;
-    const labelSuffixLength = this.defaultDomainsInfo.suffix.split('.').at(0).length;
+    const labelSuffixLength = this.defaultDomainsInfo.suffix.split('.')[0].length;
     if (prefix.length + labelSuffixLength > 63) {
       const prefixHash = shortHash(prefix);
       prefix = `${prefix.slice(0, 63 - prefixHash.length - labelSuffixLength)}${prefixHash}`;
@@ -249,9 +250,12 @@ export class DomainManager {
 
     await Promise.all(
       (parameters || []).map(async ({ Name, Value }) => {
-        const domainName = parseDomainNameFromSmmParamName({ paramName: Name, region: globalStateManager.region });
+        const domainName = parseDomainNameFromSmmParamName({
+          paramName: requireAwsField(Name, 'Name'),
+          region: globalStateManager.region
+        });
         validateDomain(domainName);
-        const status = JSON.parse(Value) as StpDomainStatus;
+        const status = JSON.parse(requireAwsField(Value, 'Value')) as StpDomainStatus;
         const certificateStatusSignatureBeforeRefresh = this.#getCertificateStatusSignature(status);
         await this.#refreshCachedCertificates(status);
         const lookupNameServers = await this.resolveCurrentNameServersForDomain(domainName);
@@ -325,13 +329,12 @@ export class DomainManager {
   }) => {
     // A standard parameter holds at most 4,096 characters, and four full certificate descriptions exceed it. A deploy
     // describes every cached certificate again before using it, and Stacktape 3 reads only the ARN and status.
-    const cachedCertificate = (cert: CertificateDetail | undefined): CertificateDetail | undefined =>
-      cert && {
-        CertificateArn: cert.CertificateArn,
-        DomainName: cert.DomainName,
-        SubjectAlternativeNames: cert.SubjectAlternativeNames,
-        Status: cert.Status
-      };
+    const cachedCertificate = (cert: CertificateDetail): CertificateDetail => ({
+      CertificateArn: cert.CertificateArn,
+      DomainName: cert.DomainName,
+      SubjectAlternativeNames: cert.SubjectAlternativeNames,
+      Status: cert.Status
+    });
     const cleanedStatus: StpDomainStatus = {
       registered: status.registered,
       ownershipVerified: status.ownershipVerified,
@@ -339,8 +342,8 @@ export class DomainManager {
         HostedZone: status.hostedZoneInfo.HostedZone,
         DelegationSet: status.hostedZoneInfo.DelegationSet
       },
-      regionalCert: cachedCertificate(status.regionalCert),
-      usEast1Cert: cachedCertificate(status.usEast1Cert),
+      regionalCert: status.regionalCert && cachedCertificate(status.regionalCert),
+      usEast1Cert: status.usEast1Cert && cachedCertificate(status.usEast1Cert),
       regionalCerts: status.regionalCerts?.map(cachedCertificate),
       usEast1Certs: status.usEast1Certs?.map(cachedCertificate)
     };
@@ -387,7 +390,10 @@ export class DomainManager {
     if (nameServersMatch) {
       // check certificates for domain
       // get info about all available certificates - both current region and eu-east-1 region
-      const certificatesInfo = await this.#getCertificatesRecordedInHostedZone(zone.HostedZone.Id, domainName);
+      const certificatesInfo = await this.#getCertificatesRecordedInHostedZone(
+        requireAwsField(zone.HostedZone?.Id, 'HostedZone.Id'),
+        domainName
+      );
       return {
         registered: true,
         ownershipVerified: true,
@@ -415,15 +421,15 @@ export class DomainManager {
       throw stpErrors.e39({ fullDomainName, attachingTo, region });
     }
     if (cert.Status !== CertificateStatus.ISSUED) {
-      throw stpErrors.e40({ fullDomainName, certificateStatus: cert.Status });
+      throw stpErrors.e40({ fullDomainName, certificateStatus: requireAwsField(cert.Status, 'Status') });
     }
-    return cert.CertificateArn;
+    return requireAwsField(cert.CertificateArn, 'CertificateArn');
   };
 
   getCorrectCertForDomainAndResource = (
     fullDomainName: string,
     attachingTo: StpDomainAttachableResourceType
-  ): CertificateDetail => {
+  ): CertificateDetail | undefined => {
     const domainStatus = this.getDomainStatus(fullDomainName);
     const certs =
       attachingTo === 'cdn' || attachingTo === 'appsync-api'
@@ -452,15 +458,15 @@ export class DomainManager {
   };
 
   resolveCurrentNameServersForDomain = async (domainName: string, useWhois = false): Promise<string[] | undefined> => {
-    let nameServers: string[];
+    let nameServers: string[] | undefined;
     if (useWhois) {
       const domainNameTld = tldtsParse(domainName).publicSuffix;
       const dnsRegistrationBootstrapJson: { services: string[][] } = await jsonFetch(
         'https://data.iana.org/rdap/dns.json'
       );
 
-      const ianaBootstrapFileEntry = dnsRegistrationBootstrapJson.services.find(([tlds]) =>
-        tlds.includes(domainNameTld)
+      const ianaBootstrapFileEntry = dnsRegistrationBootstrapJson.services.find(
+        ([tlds]) => domainNameTld !== null && tlds.includes(domainNameTld)
       );
 
       if (ianaBootstrapFileEntry) {
@@ -476,7 +482,7 @@ export class DomainManager {
         // we will take first one which contains nameservers
         nameServers = Object.values(whoisResponse).find(
           (serverResponse: WhoisSearchResult) => serverResponse?.['Name Server']
-        )['Name Server'];
+        )?.['Name Server'];
       }
       if (!nameServers) {
         nameServers = await this.dnsResolver.resolveNs(domainName);
@@ -488,7 +494,7 @@ export class DomainManager {
   };
 
   findAuthoritativePublicHostedZoneId = async (domainName: string): Promise<string | undefined> => {
-    const normalize = (value: string) => value.replace(/\.$/, '').toLowerCase();
+    const normalize = (value: string | undefined) => requireAwsField(value, 'Name').replace(/\.$/, '').toLowerCase();
     const normalizedDomain = normalize(domainName);
     const zones = (await awsSdkManager.domains.listHostedZones())
       .filter(({ Config }) => !Config?.PrivateZone)
@@ -509,9 +515,9 @@ export class DomainManager {
     if (!delegatedNameServers) return undefined;
 
     for (const zone of zones) {
-      const details = await awsSdkManager.domains.getHostedZone(zone.Id);
+      const details = await awsSdkManager.domains.getHostedZone(requireAwsField(zone.Id, 'Id'));
       if (areStringArraysContentsEqual(details.DelegationSet?.NameServers, delegatedNameServers)) {
-        return details.HostedZone.Id.replace(/^\/hostedzone\//, '');
+        return requireAwsField(details.HostedZone?.Id, 'HostedZone.Id').replace(/^\/hostedzone\//, '');
       }
     }
     return undefined;
@@ -519,21 +525,23 @@ export class DomainManager {
 
   #refreshCachedCertificates = async (status: StpDomainStatus) => {
     const refreshedCertificates = new Map<string, Promise<CertificateDetail>>();
-    const getRefreshedCertificate = (cert: CertificateDetail | undefined) => {
-      if (!cert?.CertificateArn) {
+    const getRefreshedCertificate = (cert: CertificateDetail) => {
+      if (!cert.CertificateArn) {
         return Promise.resolve(cert);
       }
       const useUsEast1Acm = cert.CertificateArn.includes(':us-east-1:');
       const cacheKey = `${useUsEast1Acm}:${cert.CertificateArn}`;
-      if (!refreshedCertificates.has(cacheKey)) {
-        refreshedCertificates.set(cacheKey, awsSdkManager.domains.getCertificate(cert.CertificateArn, useUsEast1Acm));
+      let refreshedCertificate = refreshedCertificates.get(cacheKey);
+      if (!refreshedCertificate) {
+        refreshedCertificate = awsSdkManager.domains.getCertificate(cert.CertificateArn, useUsEast1Acm);
+        refreshedCertificates.set(cacheKey, refreshedCertificate);
       }
-      return refreshedCertificates.get(cacheKey);
+      return refreshedCertificate;
     };
 
     const [regionalCert, usEast1Cert] = await Promise.all([
-      getRefreshedCertificate(status.regionalCert),
-      getRefreshedCertificate(status.usEast1Cert)
+      status.regionalCert && getRefreshedCertificate(status.regionalCert),
+      status.usEast1Cert && getRefreshedCertificate(status.usEast1Cert)
     ]);
     status.regionalCert = regionalCert;
     status.usEast1Cert = usEast1Cert;
@@ -554,18 +562,24 @@ export class DomainManager {
   };
 
   #listAllPublicHostedZones = async () => {
-    return (await awsSdkManager.domains.listHostedZones()).filter(({ Config: { PrivateZone } }) => !PrivateZone);
+    return (await awsSdkManager.domains.listHostedZones()).filter(({ Config }) => !Config?.PrivateZone);
   };
 
-  #findMatchingHostedZone = async (lookupNameServers: string[], domainName: string) => {
+  #findMatchingHostedZone = async (
+    lookupNameServers: string[],
+    domainName: string
+  ): Promise<
+    | { nameServersMatch: true; zone: GetHostedZoneCommandOutput }
+    | { nameServersMatch: false; zone: GetHostedZoneCommandOutput | undefined }
+  > => {
     const relevantPublicHostedZones = await Promise.all(
       this.publicHostedZones
-        .filter(({ Name }) => normalizeDomainName(Name) === normalizeDomainName(domainName))
-        .map(async ({ Id }) => awsSdkManager.domains.getHostedZone(Id))
+        .filter(({ Name }) => normalizeDomainName(requireAwsField(Name, 'Name')) === normalizeDomainName(domainName))
+        .map(async ({ Id }) => awsSdkManager.domains.getHostedZone(requireAwsField(Id, 'Id')))
     );
 
-    const fullMatch = relevantPublicHostedZones.find(({ DelegationSet: { NameServers } }) => {
-      return areStringArraysContentsEqual(NameServers, lookupNameServers);
+    const fullMatch = relevantPublicHostedZones.find(({ DelegationSet }) => {
+      return areStringArraysContentsEqual(DelegationSet?.NameServers, lookupNameServers);
     });
 
     if (fullMatch) {
@@ -594,7 +608,7 @@ export class DomainManager {
     const normalizedDomainName = normalizeDomainName(domainName);
     const subjectNames = cert.SubjectAlternativeNames?.length
       ? cert.SubjectAlternativeNames
-      : [cert.DomainName].filter(Boolean);
+      : [cert.DomainName].filter((name): name is string => Boolean(name));
     if (subjectNames.some((subjectName) => normalizeDomainName(subjectName) === normalizedDomainName)) {
       return 2;
     }
@@ -627,28 +641,36 @@ export class DomainManager {
   ): Promise<StacktapeCertInfo> => {
     const [certsForDomain, usEast1CertsForDomain] = await Promise.all([
       Promise.all(
-        (
+        requireAwsField(
           await awsSdkManager.domains.listCertificates(
             [CertificateStatus.ISSUED, CertificateStatus.PENDING_VALIDATION],
             false
-          )
+          ),
+          'CertificateSummaryList'
         )
           .filter((certSummary) => this.#certificateMayCoverApexDomain(certSummary, domainName))
-          .map(({ CertificateArn }) => awsSdkManager.domains.getCertificate(CertificateArn))
+          .map(({ CertificateArn }) =>
+            awsSdkManager.domains.getCertificate(requireAwsField(CertificateArn, 'CertificateArn'))
+          )
       ),
       Promise.all(
-        (
+        requireAwsField(
           await awsSdkManager.domains.listCertificates(
             [CertificateStatus.ISSUED, CertificateStatus.PENDING_VALIDATION],
             true
-          )
+          ),
+          'CertificateSummaryList'
         )
           .filter((certSummary) => this.#certificateMayCoverApexDomain(certSummary, domainName))
-          .map(({ CertificateArn }) => awsSdkManager.domains.getCertificate(CertificateArn, true))
+          .map(({ CertificateArn }) =>
+            awsSdkManager.domains.getCertificate(requireAwsField(CertificateArn, 'CertificateArn'), true)
+          )
       )
     ]).then((certificateLists) =>
       certificateLists.map((certList) =>
-        certList.sort(({ CertificateArn: certArn1 }, { CertificateArn: certArn2 }) => certArn1.localeCompare(certArn2))
+        certList.sort(({ CertificateArn: certArn1 }, { CertificateArn: certArn2 }) =>
+          requireAwsField(certArn1, 'CertificateArn').localeCompare(requireAwsField(certArn2, 'CertificateArn'))
+        )
       )
     );
 

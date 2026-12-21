@@ -12,9 +12,9 @@ export type StacktapeCertInfo = {
 export type StpDomainStatus = {
   registered: boolean;
   ownershipVerified: boolean;
-  regionalCert: CertificateDetail;
-  usEast1Cert: CertificateDetail;
+  regionalCert: CertificateDetail | undefined;
+  usEast1Cert: CertificateDetail | undefined;
   regionalCerts?: CertificateDetail[];
   usEast1Certs?: CertificateDetail[];
-  hostedZoneInfo: HostedZoneInfo;
+  hostedZoneInfo: HostedZoneInfo | undefined;
 };
