@@ -19,11 +19,7 @@ import {
   describeFastDeploymentLayerVersion,
   replaceSharedLayerArns
 } from '@domain-services/deployment-artifact-manager/shared-layers';
-import {
-  type getLambdaFunctionHotswapInformation,
-  packagedLambdaCode,
-  type SharedLayerHotswapInformation
-} from './fn-deployment';
+import type { getLambdaFunctionHotswapInformation, SharedLayerHotswapInformation } from './fn-deployment';
 
 type FunctionUpdate = ReturnType<typeof getLambdaFunctionHotswapInformation>;
 
@@ -108,16 +104,16 @@ export const prepareSharedLayerTransitions = async (
         zip: await nextLayerZip(layerNumber)
       }))
     );
-    const nextZip = new AdmZip(
-      fn.artifactInfo.artifactPath
-        ? await readFile(fn.artifactInfo.artifactPath)
-        : Buffer.from(
-            await awsSdkManager.s3.getObjectBytes({
-              bucketName: deploymentArtifactManager.deploymentBucketName,
-              s3Key: packagedLambdaCode(fn.artifactInfo).s3Key
-            })
-          )
-    );
+    const { artifactName, artifactPath, s3Key } = fn.artifactInfo;
+    let nextArchive: Buffer;
+    if (artifactPath) nextArchive = await readFile(artifactPath);
+    else {
+      if (!s3Key) throw new Error(`Function ${artifactName} has no packaged code.`);
+      nextArchive = Buffer.from(
+        await awsSdkManager.s3.getObjectBytes({ bucketName: deploymentArtifactManager.deploymentBucketName, s3Key })
+      );
+    }
+    const nextZip = new AdmZip(nextArchive);
     const oldLayers = new Map(currentLayers.flatMap(({ zip }) => [...archiveFiles(zip, '/opt')]));
     const nextByName = new Map(nextLayers.map(({ layerName, zip }) => [layerName, zip]));
     const mounted = currentLayers.map(({ arn, zip }) => nextByName.get(arn.split(':')[6]!) ?? zip);
