@@ -1939,7 +1939,7 @@ class DeploymentArtifactManager {
       [...this.previousImages, ...this.previousObjects]
         // Older CLIs stored hot-swapped artifacts as v000000, which retention removes first. Rebuild instead of reusing them.
         .filter(({ name, version }) => name === jobName && version !== LEGACY_HOTSWAP_VERSION)
-        .map(({ digest }) => digest)
+        .flatMap(({ digest }) => (digest ? [digest] : []))
     );
   };
 
