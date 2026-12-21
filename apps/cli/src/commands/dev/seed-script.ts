@@ -103,7 +103,10 @@ const DYNAMODB_TABLE_PARAMS = new Set(['name', 'arn', 'streamArn']);
 
 /** Hosts, endpoints and table identifiers of the stack's resources that do not run on this machine. */
 export const getDeployedDatabaseIdentifiers = (
-  resources: Record<string, { resourceType?: string; referencableParams?: Record<string, { value?: unknown }> }>,
+  resources: Record<
+    string,
+    { resourceType?: string; referencableParams?: Record<string, { value?: unknown } | undefined> }
+  >,
   localResourceNames: string[]
 ): string[] => {
   const local = new Set(localResourceNames);
@@ -111,7 +114,8 @@ export const getDeployedDatabaseIdentifiers = (
   for (const [name, { resourceType, referencableParams }] of Object.entries(resources)) {
     if (local.has(name)) continue;
     const isTable = resourceType?.includes('dynamo') ?? false;
-    for (const [param, { value }] of Object.entries(referencableParams ?? {})) {
+    for (const [param, entry] of Object.entries(referencableParams ?? {})) {
+      const value = entry?.value;
       if (typeof value !== 'string') continue;
       if (!DATABASE_ADDRESS_PARAMS.has(param) && !(isTable && DYNAMODB_TABLE_PARAMS.has(param))) continue;
       for (const identifier of value.split(',').map((part) => part.trim())) {
@@ -166,10 +170,12 @@ export const runSeedScript = async (
   }
   const current = await loadCurrentScripts();
   if (current.ok === false) {
+    const { configPath } = globalStateManager;
+    if (!configPath) throw new Error('A seed script ran without a config file.');
     return {
       ok: false,
       code: 'CONFIG_INVALID',
-      error: `${basename(globalStateManager.configPath)} no longer loads, so its scripts cannot be read: ${current.error}`,
+      error: `${basename(configPath)} no longer loads, so its scripts cannot be read: ${current.error}`,
       hint: 'Fix the configuration file and run the script again.'
     };
   }

@@ -241,7 +241,7 @@ const main = async () => {
   };
   const stackContext: StackContext = {
     accountId: '123456789999',
-    command: globalStateManager.command,
+    command: globalStateManager.runningCommand,
     globallyUniqueStackHash: stackHash,
     invocationId: globalStateManager.invocationId,
     projectName: PROJECT_NAME,
@@ -313,8 +313,10 @@ const main = async () => {
       })
     };
   }
+  const { stackActionType } = stackManager;
+  if (!stackActionType) throw new Error('The deploy has no stack action.');
   const result: DeployArtifactsResult = {
-    stackActionType: stackManager.stackActionType,
+    stackActionType,
     version: stackManager.nextVersion,
     jobs: packagedWorkloads.map(({ jobName, digest, skipped }) => ({ jobName, digest, skipped })),
     layers: packagingManager

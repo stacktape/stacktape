@@ -1,5 +1,6 @@
 import type { SSMClient, StartSessionCommandInput, StartSessionResponse } from '@aws-sdk/client-ssm';
 import { setTimeout as delay } from 'node:timers/promises';
+import { requireAwsField } from './response';
 import {
   DescribeInstanceInformationCommand,
   GetCommandInvocationCommand,
@@ -76,11 +77,10 @@ export class AwsSystemsManager {
     const errorHandler = this.#getErrorHandler(
       `Error when fetching information about shell script execution on instance ${instanceId}`
     );
-    const {
-      CommandInvocations: [commandInvocationInfo]
-    } = await this.#createClient()
+    const { CommandInvocations } = await this.#createClient()
       .send(new ListCommandInvocationsCommand({ CommandId: commandId, InstanceId: instanceId }))
       .catch(errorHandler);
+    const [commandInvocationInfo] = requireAwsField(CommandInvocations, 'CommandInvocations');
     return commandInvocationInfo;
   };
 

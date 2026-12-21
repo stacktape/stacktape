@@ -8,12 +8,12 @@ import { CliError } from '@utils/errors';
 import { stpErrors } from '@errors';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { buildAndUpdateFunctionCode } from '../_utils/fn-deployment';
-import { initializeStackServicesForHotSwapDeploy } from '../_utils/initialization';
+import { initializeStackServicesForHotSwapDeploy, requiredArg } from '../_utils/initialization';
 import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 export const commandDeploymentScriptRun = async () => {
   const { args, stackContext } = await initializeStackServicesForHotSwapDeploy();
-  const { resourceName } = args;
+  const resourceName = requiredArg(args, 'resourceName');
 
   validateCorrectResourceExistence({
     resourceName,
@@ -22,11 +22,14 @@ export const commandDeploymentScriptRun = async () => {
   });
 
   const deploymentScript = configManager.deploymentScripts.find(({ name }) => name === resourceName);
+  if (!deploymentScript) {
+    throw new Error(`The configuration has no deployment script \`${resourceName}\`.`);
+  }
   await assertStageAwakeFor({ needs: deploymentScript.connectTo ?? [] });
   const { lambdaArn } = await buildAndUpdateFunctionCode(deploymentScript._nestedResources.scriptFunction.name);
 
   const [scriptParametersResolvedLocally] = await Promise.all([
-    configManager.resolveDirectives<StpDeploymentScript['parameters']>({
+    configManager.resolveDirectives<NonNullable<StpDeploymentScript['parameters']>>({
       itemToResolve: deploymentScript.parameters || {},
       resolveRuntime: true,
       useLocalResolve: true

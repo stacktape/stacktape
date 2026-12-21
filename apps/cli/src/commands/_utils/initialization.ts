@@ -46,9 +46,8 @@ import { consoleSignInRequiredError } from '@application-services/global-state-m
 import { publicCommandName } from 'src/config/cli/public-names';
 import { assertCommandPermissions, assertScopedProjectAccess } from './permission-guards';
 import type { StackContext } from '@domain-services/stack-context';
-import type { ConfigResolverContext } from '@domain-services/config-manager/config-resolver';
+import type { ConfigAuthoringParams, ConfigResolverContext } from '@domain-services/config-manager/config-resolver';
 import type { ConfigManagerInitContext } from '@domain-services/config-manager/context';
-import type { ConfigRunParams } from '@stacktape/config-authoring/tooling';
 import type { StacktapeCliArgs } from '../../config/cli/types';
 import type { GlobalConfigResponse } from '@stacktape-api/api-key-protected';
 import { getConfigPath } from '@utils/file-loaders';
@@ -60,9 +59,9 @@ import { finalizeTemplate, prepareTemplateForDeploy } from '@domain-services/tem
 export const getStackContext = (): StackContext =>
   Object.freeze({
     get accountId() {
-      return globalStateManager.targetAwsAccount.awsAccountId;
+      return globalStateManager.targetAwsAccountId;
     },
-    command: globalStateManager.command,
+    command: globalStateManager.runningCommand,
     get globallyUniqueStackHash() {
       return globalStateManager.targetStack.globallyUniqueStackHash;
     },
@@ -78,11 +77,11 @@ export const getConfigResolverContext = (stackContext?: StackContext): ConfigRes
   const args = globalStateManager.args;
   const user = globalStateManager.userData;
   const target = globalStateManager.invocationTarget;
-  const authoringParams: ConfigRunParams = {
+  const authoringParams: ConfigAuthoringParams = {
     projectName: stackContext?.projectName || globalStateManager.targetStack?.projectName || args.projectName,
     stage: stackContext?.stage || globalStateManager.targetStack?.stage || args.stage,
     region: stackContext?.region || globalStateManager.region,
-    command: stackContext?.command || globalStateManager.command,
+    command: stackContext?.command || globalStateManager.runningCommand,
     awsProfile: globalStateManager.awsProfileName,
     user: user ? { id: user.id, name: user.name, email: user.email } : undefined,
     cliArgs: { ...args }
@@ -99,7 +98,7 @@ export const getConfigResolverContext = (stackContext?: StackContext): ConfigRes
         templateManager
       },
       get accountId() {
-        return stackContext?.accountId || globalStateManager.targetAwsAccount.awsAccountId;
+        return stackContext?.accountId || globalStateManager.targetAwsAccountId;
       },
       ...(globalStateManager.localCredentialsProvider && {
         ensureAwsAccount: globalStateManager.resolveLocalAwsAccount
@@ -107,13 +106,13 @@ export const getConfigResolverContext = (stackContext?: StackContext): ConfigRes
       additionalArgs: { ...(globalStateManager.additionalArgs || {}) },
       awsProfile: globalStateManager.awsProfileName,
       cliArgs: { ...args },
-      command: stackContext?.command || globalStateManager.command,
+      command: stackContext?.command || globalStateManager.runningCommand,
       disableEmulation: Boolean(args.disableEmulation),
       region: stackContext?.region || globalStateManager.region,
       stage: stackContext?.stage || globalStateManager.targetStack?.stage || args.stage,
       workingDir: stackContext?.workingDir || globalStateManager.workingDir
     },
-    configPath: globalStateManager.configPath,
+    configPath: globalStateManager.configPath ?? undefined,
     presetConfig: globalStateManager.presetConfig,
     // Evaluation checks that the config declares the settings this invocation's target was resolved from.
     projectSettings:
@@ -278,13 +277,25 @@ const canUseConnectedAwsAccountInstead = (error: unknown) => {
 const assertNoConsoleAwsAccount = () => {
   if (globalStateManager.isAccountFree && globalStateManager.args.awsAccount) {
     throw consoleSignInRequiredError({
-      invocation: `${publicCommandName(globalStateManager.command)} --aws-account`,
+      invocation: `${publicCommandName(globalStateManager.runningCommand)} --aws-account`,
       reason: 'it names an AWS account connected in the Stacktape Console'
     });
   }
 };
 
 export const captureCommandArgs = (): Readonly<StacktapeCliArgs> => Object.freeze({ ...globalStateManager.args });
+
+/** An argument the command lists in `requiredArgs`: argument validation has rejected a run without it. */
+export const requiredArg = <K extends keyof StacktapeCliArgs>(
+  args: Readonly<StacktapeCliArgs>,
+  name: K
+): NonNullable<StacktapeCliArgs[K]> => {
+  const value = args[name];
+  if (value === undefined || value === null) {
+    throw new Error(`The required argument \`${name}\` is missing.`);
+  }
+  return value;
+};
 
 /**
  * For a command that only reads the user's AWS account, such as `stacktape cost`: local AWS credentials (the profile
@@ -333,8 +344,8 @@ export const initializePackageOperation = async () => {
 };
 
 export const initializeStackOperationLifecycle = async ({
-  commandModifiesStack,
-  commandRequiresDeployedStack,
+  commandModifiesStack = false,
+  commandRequiresDeployedStack = false,
   loadGlobalConfig,
   requiresControlPlane = true,
   requiresSubscription,
@@ -409,7 +420,7 @@ export const initializeStackOperationLifecycle = async ({
     rememberFreePlanNotice(subscription?.notice);
     await loadTargetStackContext({ skipRawConfig: skipRawConfigForTarget });
     assertCommandPermissions({
-      command: globalStateManager.command,
+      command: globalStateManager.runningCommand,
       stage: globalStateManager.stage,
       projectName: globalStateManager.targetStack?.projectName,
       role: globalStateManager.organizationData?.role,
@@ -479,7 +490,7 @@ export const initializeStackOperationLifecycle = async ({
               ),
             deploymentArtifactManager.init({
               packagingSource: packagingManager,
-              accountId: globalStateManager.targetAwsAccount.awsAccountId,
+              accountId: globalStateManager.targetAwsAccountId,
               globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash,
               stackActionType: stackManager.stackActionType,
               parent: loadMetadataFromAwsActivity
@@ -510,8 +521,8 @@ export const initializeStackOperationLifecycle = async ({
         : []),
       sesManager.init({ identities: configManager.allEmailsUsedInAlertNotifications }),
       thirdPartyProviderManager.init({
-        requireAtlasCredentialsParameter: configManager.requireAtlasCredentialsParameter,
-        requireUpstashCredentialsParameter: configManager.requireUpstashCredentialsParameter
+        requireAtlasCredentialsParameter: Boolean(configManager.requireAtlasCredentialsParameter),
+        requireUpstashCredentialsParameter: Boolean(configManager.requireUpstashCredentialsParameter)
       }),
       notificationManager.init({ consoleApiAccess: usesConsole })
     ]);
@@ -658,7 +669,7 @@ export const initializeRemoteDeployOperation = async () => {
       accountConnectionId: globalStateManager.targetAwsAccount.id,
       configPath: globalStateManager.configPath,
       systemId: globalStateManager.systemId,
-      userId: globalStateManager.userData.id
+      userId: globalStateManager.loadedUserData.id
     })
   } as const;
 };
@@ -890,7 +901,7 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   await loadTargetStackContext({ projectMustExist });
   if (!globalStateManager.isAccountFree) {
     assertCommandPermissions({
-      command: globalStateManager.command,
+      command: globalStateManager.runningCommand,
       stage: globalStateManager.stage,
       projectName: globalStateManager.targetStack?.projectName,
       role: globalStateManager.organizationData?.role,
@@ -935,7 +946,7 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
       stackName,
       organizationName: globalStateManager.organizationData?.name,
       awsAccountName: globalStateManager.targetAwsAccount.name,
-      command: globalStateManager.command
+      command: globalStateManager.runningCommand
     });
   }
   if (!stackInfoMap && stackManager.stackActionType !== 'delete') {
@@ -944,7 +955,7 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
 
   await deploymentArtifactManager.init({
     packagingSource: packagingManager,
-    accountId: globalStateManager.targetAwsAccount.awsAccountId,
+    accountId: globalStateManager.targetAwsAccountId,
     globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash,
     stackActionType: stackManager.stackActionType
   });
@@ -1045,7 +1056,7 @@ export const loadUserCredentials = async () => {
     getPermissionsBoundary: () => globalStateManager.permissionsBoundaryArn
   });
   loadUserDataActivity.succeed({
-    message: `Signed in as ${globalStateManager.userData.name} (${globalStateManager.organizationData.name})`
+    message: `Signed in as ${globalStateManager.loadedUserData.name} (${globalStateManager.loadedOrganization.organizationData.name})`
   });
 
   return Object.freeze({
@@ -1057,7 +1068,7 @@ export const loadUserCredentials = async () => {
 
 const recordStackOperationStart = async () => {
   if (globalStateManager.isAccountFree) return;
-  if (isRecordedCommand(globalStateManager.command)) {
+  if (isRecordedCommand(globalStateManager.runningCommand)) {
     await reportStackOperationStart();
     if (!isRemoteRunnerDeployInvocation()) {
       // stack operation end
@@ -1082,7 +1093,7 @@ const startStackOperationRecording = async ({ stackName, projectName }: { stackN
   if (globalStateManager.isAccountFree) return;
   // for recorded stacktape commands we are sending logs into cloudwatch
   // we are also recording the start and end of operation through Stacktape API
-  const command = globalStateManager.command;
+  const command = globalStateManager.runningCommand;
   const isCommandToBeRecorded = isRecordedCommand(command);
 
   // Remote runner launchers collect logs inside the remote execution. Commands recorded without logs keep their output
@@ -1097,7 +1108,8 @@ const startStackOperationRecording = async ({ stackName, projectName }: { stackN
     await recordStackOperationProgress({ stackName, projectName, logStreamName });
   }
 
-  if (shouldCollectLogs) {
+  // The log stream has a name exactly when the command collects logs.
+  if (shouldCollectLogs && logStreamName) {
     logCollectorStream.init({
       awsSdkManager,
       logGroupName: awsResourceNames.stackOperationsLogGroup(),

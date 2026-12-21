@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exec, executeGit } from '@utils/exec';
+import { capturedOutput, exec, executeGit } from '@utils/exec';
 
 // An ECR authorization token is short-lived but live, and a build argument or a container environment variable holds
 // whatever the user's configuration resolved into it. These stand-ins are unmistakable, cannot occur by accident and
@@ -31,7 +31,8 @@ mock.module('@utils/exec', () => ({
     const call = { command, args, params };
     return execStub ? execStub(call) : realExec(command, args, params);
   },
-  executeGit: realExecuteGit
+  executeGit: realExecuteGit,
+  capturedOutput
 }));
 
 // Imported once the runner above is in place, and in `beforeAll` because this file's target has no top-level await.
@@ -371,7 +372,7 @@ try {
       { cwd: join(import.meta.dir, '../../..'), disableStdout: true, disableStderr: true }
     );
 
-    const failure = JSON.parse(stdout);
+    const failure = JSON.parse(capturedOutput(stdout));
     expect(failure).toMatchObject({
       code: 'DOCKER_NOT_INSTALLED',
       message: 'Docker is not installed or not found in PATH.'

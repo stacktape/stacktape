@@ -4,7 +4,7 @@ import type { DockerBuildOutputArchitecture } from '@stacktape/packaging/runtime
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { exec } from '@utils/exec';
+import { capturedOutput, exec } from '@utils/exec';
 import { transformToUnixPath } from '@utils/fs-utils';
 import { getByteSize } from '@utils/misc';
 import { CliError } from '@utils/errors';
@@ -345,7 +345,7 @@ const toDockerEnvPassthrough = (
   return { env, flags };
 };
 
-const toBuildArgsPassthrough = (buildArgs: Record<string, string>) =>
+const toBuildArgsPassthrough = (buildArgs: Record<string, string> | undefined) =>
   toDockerEnvPassthrough(buildArgs || {}, { flag: '--build-arg', description: 'Build argument' });
 
 /**
@@ -393,7 +393,7 @@ export const execDocker = (commands: string[], args?: ExecDockerOptions) => {
     redactedValues,
     safeCommandDescription: describeDockerCommand(commands),
     ...(timeoutMs !== undefined && { rawOptions: { timeout: timeoutMs } })
-  });
+  }).then((result) => ({ ...result, stdout: capturedOutput(result.stdout), stderr: capturedOutput(result.stderr) }));
   return skipHandleError ? promise : promise.catch(handleDockerError);
 };
 

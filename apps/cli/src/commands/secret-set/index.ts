@@ -1,4 +1,5 @@
 import { globalStateManager } from '@application-services/global-state-manager';
+import { requireAwsField } from 'src/aws/response';
 import { tuiManager } from '@application-services/tui-manager';
 import { notificationManager } from '@domain-services/notification-manager';
 import { consoleLinks } from '@stacktape/naming/console-links';
@@ -37,7 +38,8 @@ export const commandSecretSet = async () => {
     !hasValue && !hasFile && !process.stdin.isTTY ? (await Bun.stdin.text()).replace(/\r?\n$/, '') : undefined;
   // Explicit input and piped stdin work in ordinary CLI mode as well as agent mode.
   if (!isTyped) {
-    requireSecretValueInput({ secretValue: args.secretValue ?? stdinValue, secretFile: args.secretFile });
+    const secretValue = args.secretValue ?? stdinValue;
+    requireSecretValueInput({ secretValue, secretFile: args.secretFile });
 
     let secretString: string;
     if (args.secretFile) {
@@ -46,7 +48,9 @@ export const commandSecretSet = async () => {
         workingDir
       });
     } else {
-      secretString = args.secretValue ?? stdinValue;
+      // `requireSecretValueInput` rejects a run with neither a file nor a value.
+      if (!secretValue) throw new Error('The secret has no value.');
+      secretString = secretValue;
     }
 
     await createNamedSecret({
@@ -113,7 +117,7 @@ const createNamedSecret = async ({
 
     if (forceUpdate) {
       const updateSpinner = tuiManager.createSpinner({ text: 'Updating secret' });
-      await awsSdkManager.secrets.update({ secretId: matchingSecret.ARN, value: secretValue });
+      await awsSdkManager.secrets.update({ secretId: requireAwsField(matchingSecret.ARN, 'ARN'), value: secretValue });
       updateSpinner.success({ text: `Secret "${secretName}" updated` });
       await notificationManager.reportEvent({ type: 'SECRET_UPDATED', title: `Secret "${secretName}" updated` });
       return;
@@ -131,7 +135,7 @@ const createNamedSecret = async ({
     });
     if (shouldUpdate) {
       const updateSpinner = tuiManager.createSpinner({ text: 'Updating secret' });
-      await awsSdkManager.secrets.update({ secretId: matchingSecret.ARN, value: secretValue });
+      await awsSdkManager.secrets.update({ secretId: requireAwsField(matchingSecret.ARN, 'ARN'), value: secretValue });
       updateSpinner.success({ text: `Secret "${secretName}" updated` });
       await notificationManager.reportEvent({ type: 'SECRET_UPDATED', title: `Secret "${secretName}" updated` });
       tuiManager.outro('Secret updated!');

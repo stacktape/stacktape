@@ -1,6 +1,6 @@
 import { setSpinnerQuiet } from './spinner';
 import type { LogLevel } from 'src/config/cli/types';
-import { CliError, type HandledError } from '@utils/errors';
+import { CliError, getErrorDetails, type HandledError } from '@utils/errors';
 import {
   legacyActivityFields,
   operationSession,
@@ -832,7 +832,7 @@ class TuiManager {
   }
 
   private toErrorDisplayData(error: HandledError): ErrorDisplayData {
-    const { prettyStackTrace, errorType, errorTrackingId } = error.details;
+    const { prettyStackTrace, errorType, errorTrackingId } = error.details ?? getErrorDetails(error);
     const isExpected = error instanceof CliError;
 
     const lastEventType = operationSession.lastActivity?.eventType;

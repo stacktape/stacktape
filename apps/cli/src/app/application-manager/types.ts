@@ -1,4 +1,4 @@
-export type CleanupHookFunction = (input?: {
+export type CleanupHookFunction = (input: {
   success: boolean;
   interrupted: boolean;
   err?: Error;

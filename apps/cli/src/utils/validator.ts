@@ -16,6 +16,7 @@ import { CliError } from '@utils/errors';
 import { cliCommands, type StacktapeCommand } from '../config/cli/commands';
 import { publicCommandName, publicFlag } from '../config/cli/public-names';
 import { getAllowedArgs, getArgInfo, getRequiredArgs } from '../config/cli/utils';
+import { requireAwsField } from 'src/aws/response';
 
 export const validateDomain = (domain: string) => {
   if (!domain.match(/^((?:(?:\w[.\-+]?)*\w)+)((?:(?:\w[.\-+]?){0,62}\w)+)\.(\w{2,6})$/)?.length) {
@@ -310,7 +311,8 @@ export const validateFormatDirectiveParams = (
 
 export const validateStackOutput = (propertyName: string, cfTemplate: CloudFormationTemplate, value: any) => {
   validateStackOutputName(propertyName);
-  const existingValue = cfTemplate.Outputs[propertyName];
+  // A template without outputs has no output that the new one could conflict with.
+  const existingValue = cfTemplate.Outputs?.[propertyName];
   if (existingValue && JSON.stringify(existingValue.Value) !== JSON.stringify(value)) {
     throw new CliError({
       category: 'CONFIG',
@@ -358,14 +360,15 @@ export const validateS3BucketName = (bucketName: string) => {
   }
 };
 
-export const validateAwsProfile = ({
+export const validateAwsProfile = <Profile extends { profile: string }>({
   availableAwsProfiles,
   profile
 }: {
-  availableAwsProfiles: { profile: string }[];
+  availableAwsProfiles: Profile[];
   profile: string;
-}) => {
-  if (!availableAwsProfiles.find((p) => p.profile === profile)) {
+}): Profile => {
+  const found = availableAwsProfiles.find((p) => p.profile === profile);
+  if (!found) {
     throw new CliError({
       category: 'CLI',
       code: 'CLI_AWS_PROFILE_NOT_FOUND',
@@ -378,6 +381,7 @@ export const validateAwsProfile = ({
       ]
     });
   }
+  return found;
 };
 
 export const validateAwsAccountUsability = ({
@@ -385,13 +389,14 @@ export const validateAwsAccountUsability = ({
   organization
 }: {
   account: GlobalStateConnectedAwsAccount;
-  organization: GlobalStateOrganization;
+  /** Unset for the account of local credentials, which is always usable. */
+  organization: GlobalStateOrganization | undefined;
 }) => {
   if (account.state !== 'ACTIVE' || !account.awsAccountId) {
     throw new CliError({
       category: 'AWS_ACCOUNT',
       code: 'AWS_ACCOUNT_UNUSABLE',
-      message: `AWS account \`${account.name}\` (${account.awsAccountId || 'no account ID'}) in organization \`${organization.name}\` is in state \`${account.state}\` and cannot be used.`,
+      message: `AWS account \`${account.name}\` (${account.awsAccountId || 'no account ID'})${organization ? ` in organization \`${organization.name}\`` : ''} is in state \`${account.state}\` and cannot be used.`,
       hints:
         account.state === 'PENDING'
           ? `Finish connecting the account at ${stacktapeConsoleUrl('/aws-accounts')}.`
@@ -423,5 +428,8 @@ export const validateCredentialsWithRespectToAccount = async ({
       }\` belong to account \`${identity.Account}\` (${identity.Arn}), not target account \`${targetAccount.name}\` (${targetAccount.awsAccountId}).`
     });
   }
-  return { ...credentials, identity: { account: identity.Account, arn: identity.Arn } };
+  return {
+    ...credentials,
+    identity: { account: requireAwsField(identity.Account, 'Account'), arn: requireAwsField(identity.Arn, 'Arn') }
+  };
 };

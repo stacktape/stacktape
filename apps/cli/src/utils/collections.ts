@@ -1,6 +1,6 @@
 class LinkedList<T> {
-  private _head: LinkedListItem<T>;
-  private _tail: LinkedListItem<T>;
+  private _head: LinkedListItem<T> | null;
+  private _tail: LinkedListItem<T> | null;
   private _length: number;
 
   constructor(...values: T[]) {
@@ -27,11 +27,11 @@ class LinkedList<T> {
     return this.iterator();
   }
 
-  get head(): T {
+  get head(): T | null {
     return this._head ? this._head.value : null;
   }
 
-  get tail(): T {
+  get tail(): T | null {
     return this._tail ? this._tail.value : null;
   }
 
@@ -46,7 +46,7 @@ class LinkedList<T> {
     }
 
     const newItem: LinkedListItem<T> = new LinkedListItem<T>(val);
-    let currentItem: LinkedListItem<T> = this._head;
+    let currentItem: LinkedListItem<T> | null = this._head;
 
     if (!currentItem) {
       return false;
@@ -114,7 +114,7 @@ class LinkedList<T> {
     return true;
   }
 
-  remove(val: T): T {
+  remove(val: T): T | undefined {
     let currentItem = this._head;
 
     if (!currentItem) {
@@ -123,21 +123,28 @@ class LinkedList<T> {
 
     if (currentItem.value === val) {
       this._head = currentItem.next;
-      this._head.prev = null;
+      if (this._head) {
+        this._head.prev = null;
+      } else {
+        // The only item was removed.
+        this._tail = null;
+      }
       currentItem.next = currentItem.prev = null;
       this._length--;
       return currentItem.value;
     }
     while (true) {
-      if (currentItem.value === val) {
+      // The head was checked above, and every later item has a previous one.
+      const previousItem = currentItem.prev;
+      if (currentItem.value === val && previousItem) {
         if (currentItem.next) {
           // special case for last element
-          currentItem.prev.next = currentItem.next;
-          currentItem.next.prev = currentItem.prev;
+          previousItem.next = currentItem.next;
+          currentItem.next.prev = previousItem;
           currentItem.next = currentItem.prev = null;
         } else {
-          currentItem.prev.next = null;
-          this._tail = currentItem.prev;
+          previousItem.next = null;
+          this._tail = previousItem;
           currentItem.next = currentItem.prev = null;
         }
         this._length--;
@@ -151,7 +158,7 @@ class LinkedList<T> {
     }
   }
 
-  removeHead(): T {
+  removeHead(): T | undefined {
     const currentItem = this._head;
 
     // empty list
@@ -160,14 +167,14 @@ class LinkedList<T> {
     }
 
     // single item list
-    if (!this._head.next) {
+    if (!currentItem.next) {
       this._head = null;
       this._tail = null;
 
       // full list
     } else {
-      this._head.next.prev = null;
-      this._head = this._head.next;
+      currentItem.next.prev = null;
+      this._head = currentItem.next;
       currentItem.next = currentItem.prev = null;
     }
 
@@ -175,7 +182,7 @@ class LinkedList<T> {
     return currentItem.value;
   }
 
-  removeTail(): T {
+  removeTail(): T | undefined {
     const currentItem = this._tail;
 
     // empty list
@@ -184,14 +191,14 @@ class LinkedList<T> {
     }
 
     // single item list
-    if (!this._tail.prev) {
+    if (!currentItem.prev) {
       this._head = null;
       this._tail = null;
 
       // full list
     } else {
-      this._tail.prev.next = null;
-      this._tail = this._tail.prev;
+      currentItem.prev.next = null;
+      this._tail = currentItem.prev;
       currentItem.next = currentItem.prev = null;
     }
 
@@ -201,7 +208,7 @@ class LinkedList<T> {
 
   first(num: number): T[] {
     const iter = this.iterator();
-    const result = [];
+    const result: T[] = [];
 
     const n = Math.min(num, this.length);
 
@@ -224,8 +231,8 @@ class LinkedList<T> {
 
 class LinkedListItem<T> {
   value: T;
-  next: LinkedListItem<T>;
-  prev: LinkedListItem<T>;
+  next: LinkedListItem<T> | null;
+  prev: LinkedListItem<T> | null;
 
   constructor(val: T) {
     this.value = val;
@@ -247,7 +254,7 @@ export class Stack<T> extends LinkedList<T> {
     this.prepend(val);
   }
 
-  pop(): T {
+  pop(): T | undefined {
     return this.removeHead();
   }
 }

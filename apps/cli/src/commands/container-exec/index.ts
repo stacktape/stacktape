@@ -1,4 +1,5 @@
 import type { StacktapeCliArgs } from 'src/config/cli/types';
+import { requireAwsField } from 'src/aws/response';
 import { tuiManager } from '@application-services/tui-manager';
 import { DesiredStatus } from '@aws-sdk/client-ecs';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
@@ -6,7 +7,7 @@ import { CliError } from '@utils/errors';
 import { runEcsExecCommand } from '@utils/ssm-session';
 import { containerErrors } from '../_utils/container-errors';
 import { isServiceTask, resolveDeployedEcsService } from '../_utils/deployed-ecs-service';
-import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { initializeStackServicesForWorkingWithDeployedStack, requiredArg } from '../_utils/initialization';
 import { assertStageAwakeFor } from '../_utils/sleeping-stage';
 
 type ContainerExecArgs = StacktapeCliArgs & { taskArn?: string };
@@ -18,10 +19,11 @@ export const commandContainerExec = async () => {
   });
   const args = capturedArgs as ContainerExecArgs;
 
-  const { command, resourceName } = args;
+  const resourceName = requiredArg(args, 'resourceName');
   await assertStageAwakeFor({ needs: [resourceName] });
 
-  const { task, containerName, clusterArn } = await resolveTargetContainer({ args });
+  const { task, containerName, clusterArn } = await resolveTargetContainer({ args, resourceName });
+  const command = requiredArg(args, 'command');
 
   const result = await runEcsExecCommand({
     clusterArn,
@@ -54,8 +56,8 @@ export const commandContainerExec = async () => {
   }
 };
 
-const resolveTargetContainer = async ({ args }: { args: ContainerExecArgs }) => {
-  const { resourceName, container, taskArn: specifiedTaskArn } = args;
+const resolveTargetContainer = async ({ args, resourceName }: { args: ContainerExecArgs; resourceName: string }) => {
+  const { container, taskArn: specifiedTaskArn } = args;
 
   const {
     clusterArn,
@@ -75,7 +77,9 @@ const resolveTargetContainer = async ({ args }: { args: ContainerExecArgs }) => 
       ecsClusterName: clusterArn,
       desiredStatus: DesiredStatus.RUNNING
     })
-  ).filter((task) => isServiceTask(task, serviceName));
+  )
+    .filter((task) => isServiceTask(task, serviceName))
+    .map((task) => ({ ...task, taskArn: requireAwsField(task.taskArn, 'taskArn') }));
 
   if (tasks.length === 0) {
     throw new CliError({
@@ -105,5 +109,8 @@ const resolveTargetContainer = async ({ args }: { args: ContainerExecArgs }) => 
   }
 
   const task = tasks.find(({ taskArn: tArn }) => tArn === taskArn);
+  if (!task) {
+    throw new Error(`Task \`${taskArn}\` is not among the running tasks.`);
+  }
   return { task, containerName: container || containersInTaskDefinition[0], clusterArn };
 };

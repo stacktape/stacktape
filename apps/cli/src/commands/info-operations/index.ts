@@ -59,7 +59,7 @@ const printOperations = ({
     allLines.push('', tuiManager.makeBold('Error Details:'));
     for (const op of failedOps) {
       allLines.push(
-        `  ${tuiManager.colorize('red', `[${publicCommandName(op.command)}]`)} ${op.projectName}-${op.stage}:`
+        `  ${tuiManager.colorize('red', `[${op.command ? publicCommandName(op.command) : 'N/A'}]`)} ${op.projectName}-${op.stage}:`
       );
       const descLines = (op.description || '').split('\n').slice(0, 5);
       for (const line of descLines) {

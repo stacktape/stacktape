@@ -87,7 +87,7 @@ import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
 import { getNestedSecretReferences } from './secret-references';
-import { getApexDomain } from '@utils/domains';
+import { requireApexDomain } from '@utils/domains';
 import { recordConfigResources } from '@utils/telemetry-context';
 import { startTiming } from '@utils/timings';
 import { ConfigResolver, type ConfigResolverContext } from './config-resolver';
@@ -2303,7 +2303,7 @@ export class ConfigManager {
         return;
       }
 
-      resultDomains.add(getApexDomain(domain.domainName));
+      resultDomains.add(requireApexDomain(domain.domainName));
     };
 
     // check load balancers and their domains

@@ -7,7 +7,7 @@ export const isS3NativeUploadHeader = (headerName: string) =>
   );
 
 export const automaticUploadFilterPresets: {
-  [presetName in DirectoryUpload['headersPreset']]: DirectoryUploadFilter[];
+  [presetName in NonNullable<DirectoryUpload['headersPreset']>]: DirectoryUploadFilter[];
 } = {
   'gatsby-static-website': [
     {

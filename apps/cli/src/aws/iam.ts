@@ -1,6 +1,7 @@
 import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
 import type { TuiManager as Printer } from '@application-services/tui-manager';
 import type { GetRoleCommandOutput, IAMClient } from '@aws-sdk/client-iam';
+import { requireAwsField } from './response';
 import {
   AttachRolePolicyCommand,
   CreateRoleCommand,
@@ -79,8 +80,10 @@ export class AwsIam {
     const errorHandler = this.#getErrorHandler(`Failed to add user ${userArn} to be a principal in role ${roleName}.`);
     await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true }).catch(errorHandler);
-    const { AssumeRolePolicyDocument } = role;
-    const parsedAssumeRolePolicy = JSON.parse(decodeURIComponent(AssumeRolePolicyDocument));
+    const { AssumeRolePolicyDocument } = requireAwsField(role, 'Role');
+    const parsedAssumeRolePolicy = JSON.parse(
+      decodeURIComponent(requireAwsField(AssumeRolePolicyDocument, 'AssumeRolePolicyDocument'))
+    );
     const rolePolicyAlreadyHasStatementForThisUser = parsedAssumeRolePolicy.Statement.find(
       ({ Principal }) => Principal?.AWS === userArn
     );
@@ -175,7 +178,11 @@ export class AwsIam {
     const errorHandler = this.#getErrorHandler(`Failed to update the trust policy of role ${roleName}.`);
     await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true }).catch(errorHandler);
-    const policy = JSON.parse(decodeURIComponent(role.AssumeRolePolicyDocument));
+    const policy = JSON.parse(
+      decodeURIComponent(
+        requireAwsField(requireAwsField(role, 'Role').AssumeRolePolicyDocument, 'AssumeRolePolicyDocument')
+      )
+    );
     const statements: unknown[] = [policy.Statement ?? []].flat();
     if (statements.some((existing) => isSameDeveloperTrustStatement(existing, statement))) return false;
     policy.Statement = [...statements, statement];
@@ -210,7 +217,7 @@ export class AwsIam {
       .catch(errorHandler);
     await waitUntilRoleExists(
       { client: this.#createClient(), maxWaitTime: 60 },
-      { RoleName: commandOutput.Role.RoleName }
+      { RoleName: requireAwsField(commandOutput.Role, 'Role').RoleName }
     );
     return commandOutput.Role;
   };

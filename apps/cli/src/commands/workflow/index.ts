@@ -1,4 +1,5 @@
 import type { ExecutionStatus, GetDurableExecutionResponse } from '@aws-sdk/client-lambda';
+import { requireAwsField } from 'src/aws/response';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
 import type { RunDetailJson, RunSummaryJson } from '@domain-services/durable-workflows/run-output';
 import type { RunStep } from '@domain-services/durable-workflows/run-history';
@@ -277,7 +278,11 @@ const findRun = async (workflow: DeployedWorkflow, runId: string | undefined) =>
   assertRunOfWorkflow(workflow, runArn);
   const execution = await awsSdkManager.durableExecutions.get({ runArn });
   assertRunOfWorkflow(workflow, execution.DurableExecutionArn);
-  return execution;
+  return {
+    ...execution,
+    DurableExecutionArn: requireAwsField(execution.DurableExecutionArn, 'DurableExecutionArn'),
+    DurableExecutionName: requireAwsField(execution.DurableExecutionName, 'DurableExecutionName')
+  };
 };
 
 const readPayload = async ({ payload, payloadFile }: WorkflowArgs): Promise<string> => {

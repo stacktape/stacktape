@@ -24,6 +24,7 @@ import {
 } from '@aws-sdk/client-ecr';
 import { chunkArray } from '@utils/misc';
 import { Buffer } from 'node:buffer';
+import { requireAwsField } from './response';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -113,12 +114,12 @@ export class AwsEcr {
     let { nextToken, imageIds } = await this.#createClient()
       .send(new ListImagesCommand({ repositoryName }))
       .catch(errorHandler);
-    pagedImageIds.push(imageIds);
+    pagedImageIds.push(requireAwsField(imageIds, 'imageIds'));
     while (nextToken) {
       ({ nextToken, imageIds } = await this.#createClient()
         .send(new ListImagesCommand({ repositoryName, nextToken }))
         .catch(errorHandler));
-      pagedImageIds.push(imageIds);
+      pagedImageIds.push(requireAwsField(imageIds, 'imageIds'));
     }
     return pagedImageIds.flat();
   };
@@ -168,7 +169,7 @@ export class AwsEcr {
       .catch(errorHandler);
     const image = images?.[0];
     if (!image?.imageManifest) {
-      errorHandler(new Error(`Image ${sourceTag} was not found.`));
+      throw errorHandler(new Error(`Image ${sourceTag} was not found.`));
     }
     await this.#createClient()
       .send(
@@ -289,8 +290,13 @@ export class AwsEcr {
   getAuthorization = async () => {
     const errorHandler = this.#getErrorHandler('Failed to get authorization data for Docker registry from AWS ECR.');
     const getAuthResponse = await this.#createClient().send(new GetAuthorizationTokenCommand({})).catch(errorHandler);
-    const { authorizationToken, proxyEndpoint } = getAuthResponse.authorizationData[0];
-    const [user, password] = Buffer.from(authorizationToken, 'base64').toString().split(':');
+    const { authorizationToken, proxyEndpoint } = requireAwsField(
+      getAuthResponse.authorizationData,
+      'authorizationData'
+    )[0];
+    const [user, password] = Buffer.from(requireAwsField(authorizationToken, 'authorizationToken'), 'base64')
+      .toString()
+      .split(':');
     return { user, password, proxyEndpoint };
   };
 }

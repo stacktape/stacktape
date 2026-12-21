@@ -377,16 +377,19 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
     }
   }
 
+  /** The runner for one chosen agent. */
+  const runnerOf =
+    (chosen: DetectedAgent, model: string | undefined): AgentRunner =>
+    (input, hooks) =>
+      (options.runSession ?? runAgentSessionWithRetry)(input, hooks, {
+        provider: chosen.id as 'claude-code' | 'codex',
+        executable: chosen.executable,
+        ...(model === undefined ? {} : { model })
+      });
+
   /** The runner for one chosen agent, or none at all — probes only, which is a valid choice. */
   const runnerFor = (chosen: DetectedAgent | undefined, model: string | undefined): AgentRunner | undefined =>
-    chosen === undefined
-      ? undefined
-      : (input, hooks) =>
-          (options.runSession ?? runAgentSessionWithRetry)(input, hooks, {
-            provider: chosen.id as 'claude-code' | 'codex',
-            executable: chosen.executable,
-            ...(model === undefined ? {} : { model })
-          });
+    chosen === undefined ? undefined : runnerOf(chosen, model);
 
   const mode = options.mode;
 
@@ -652,7 +655,7 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
               decisions,
               preferences,
               failure,
-              runAgent: runnerFor(repairAgent, repairModel),
+              runAgent: runnerOf(repairAgent, repairModel),
               onEvent: (event) => {
                 const entry = toTimelineEntry(event);
                 if (entry === undefined) return;

@@ -144,7 +144,13 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
   const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
 
   if (action === 'status') {
-    const io = createCliResizeIo({ bucketName });
+    // Showing the status deletes nothing, so it takes no operation lock.
+    const io = createCliResizeIo({
+      bucketName,
+      confirmLock: async () => {
+        throw new Error('Showing the resize status holds no operation lock.');
+      }
+    });
     const pending = listPendingResizes(await io.record.read(), io.now()).filter(
       (entry) => !resourceName || entry.resourceName === resourceName
     );

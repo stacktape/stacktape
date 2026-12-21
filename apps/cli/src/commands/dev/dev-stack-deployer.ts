@@ -90,7 +90,7 @@ export const packageDevStackImages = async (): Promise<string[]> => {
         images,
         deployedTemplate: stackManager.existingStackDetails ? templateManager.oldTemplate : undefined,
         repositoryUrl: deploymentArtifactManager.repositoryUrl,
-        storedImageTags: new Set(deploymentArtifactManager.previousImages.map(({ tag }) => tag).filter(Boolean))
+        storedImageTags: new Set(deploymentArtifactManager.previousImages.flatMap(({ tag }) => (tag ? [tag] : [])))
       })
     : [];
   deploymentArtifactManager.setKeptImages(
@@ -178,7 +178,7 @@ const packageExplainingSkippedBuilds = async ({
  */
 const addLocalCfResourceOutputs = () => {
   const resources = templateManager.template.Resources;
-  const references = findLocalCfResourceReferences(configManager.config);
+  const references = findLocalCfResourceReferences(configManager.loadedConfig);
   // Raw resources were checked before any AWS work; the template also names the resources Stacktape synthesizes.
   assertNoLocalCfSecretReferences({
     references,
@@ -411,7 +411,7 @@ export const deployDevStack = async ({
   // Refresh stack details.
   await stackManager.refetchStackDetails(globalStateManager.targetStack.stackName);
   await deployedStackOverviewManager.refreshStackInfoMap({
-    stackDetails: stackManager.existingStackDetails,
+    stackDetails: stackManager.deployedStackDetails,
     stackResources: stackManager.existingStackResources
   });
 

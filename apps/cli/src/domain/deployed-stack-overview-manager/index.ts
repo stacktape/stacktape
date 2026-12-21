@@ -55,7 +55,8 @@ class DeployedStackOverviewManager {
     stackResources,
     budgetInfo
   }: {
-    stackDetails: StackDetails;
+    /** Undefined when the stack does not exist yet. */
+    stackDetails: StackDetails | undefined;
     stackResources: EnrichedStackResourceInfo[];
     budgetInfo?: BudgetInfo;
   }) => {

@@ -21,7 +21,7 @@ export const commandSecretGet = async () => {
   const showValue = Boolean(args.showSensitiveValues);
   const value = !showValue
     ? '<<OMITTED>>'
-    : isJson(secretValue.SecretString)
+    : secretValue.SecretString !== undefined && isJson(secretValue.SecretString)
       ? JSON.parse(secretValue.SecretString)
       : secretValue.SecretString;
   const result = {

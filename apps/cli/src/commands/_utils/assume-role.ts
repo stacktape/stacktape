@@ -146,7 +146,7 @@ export const getLocalInvokeAwsCredentials = async ({
 
   const durationSeconds = isDevStack ? DEV_SESSION_DURATION_SECONDS : SESSION_DURATION_SECONDS;
   const roleArn = arns.iamRole({
-    accountId: globalStateManager.targetAwsAccount.awsAccountId,
+    accountId: globalStateManager.targetAwsAccountId,
     roleAwsName: workloadRoleName
   });
 

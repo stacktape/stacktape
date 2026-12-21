@@ -15,9 +15,7 @@ export const getHomeDir = (): string => {
   if (home) {
     return home;
   }
-  if (typeof homedir === 'function') {
-    return homedir();
-  }
+  return homedir();
 };
 
 export const isNonNullObject = (obj: any) => {
@@ -170,7 +168,12 @@ export const traverseToMaximalExtent = (
     };
   }
   let value = get(objectToTraverse, restPath[0]);
-  let validPath = value !== undefined && restPath.shift();
+  // Empty when not even the first key resolves. Its users only test whether it is empty.
+  let validPath = '';
+  if (value !== undefined) {
+    validPath = restPath[0];
+    restPath.shift();
+  }
 
   while (value !== undefined && restPath.length) {
     const potentialValue = get(objectToTraverse, `${validPath}.${restPath[0]}`);
@@ -246,7 +249,7 @@ export const processConcurrently = (jobs: ((...args: any[]) => Promise<any>)[], 
 };
 
 const streamToBuffer = (stream: Readable): Promise<Buffer> => {
-  const chunks = [];
+  const chunks: Buffer[] = [];
   return new Promise((resolve, reject) => {
     stream.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
     stream.on('error', (err) => reject(err));

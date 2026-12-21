@@ -1,4 +1,5 @@
 import { describePreviewDefaults } from '@domain-services/config-manager/utils/preview-defaults';
+import { requireAwsField } from 'src/aws/response';
 import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 import { deployedTemplateUsesSharedNetwork, prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
@@ -140,7 +141,7 @@ export const commandDiff = async () => {
 
   const stageNetwork = await prepareStageNetwork({ stage: stackContext.stage, mode: 'preview' });
   const stackPrice = startStackPriceEstimate({
-    config: config.config,
+    config: config.loadedConfig,
     region: stackContext.region,
     sharedNetwork: stageNetwork.decision.kind === 'shared',
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
@@ -168,10 +169,11 @@ export const commandDiff = async () => {
   });
 
   const { templateUrl, deleteTemplate } = await deploymentArtifacts.uploadPreviewTemplate();
-  let changes: Awaited<ReturnType<typeof stack.getChangeSet>>['changes'];
+  let changes: NonNullable<Awaited<ReturnType<typeof stack.getChangeSet>>['changes']>;
   try {
     await stack.validateTemplate({ templateUrl });
-    ({ changes } = await stack.getChangeSet({ templateUrl, includePropertyValues: true }));
+    const changeSet = await stack.getChangeSet({ templateUrl, includePropertyValues: true });
+    changes = requireAwsField(changeSet.changes, 'Changes');
   } finally {
     await deleteTemplate();
   }
@@ -194,7 +196,7 @@ export const commandDiff = async () => {
     changeEvidence: 'aws-change-set',
     deploymentVersion: stack.nextVersion,
     stackId: stack.existingStackDetails?.StackId,
-    previousDeploymentVersion: stack.lastVersion,
+    previousDeploymentVersion: stack.lastVersion ?? undefined,
     previousTemplate: template.oldTemplate,
     template: template.getTemplate(),
     artifacts: packagedWorkloads,

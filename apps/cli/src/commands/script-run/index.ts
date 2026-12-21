@@ -1,13 +1,14 @@
 import { tuiManager } from '@application-services/tui-manager';
 import { configManager } from '@domain-services/config-manager';
 import { stpErrors } from '@errors';
-import { initializeStackServicesForLocalResolve } from '../_utils/initialization';
+import { initializeStackServicesForLocalResolve, requiredArg } from '../_utils/initialization';
 import { assertStageAwakeFor, bastionOfCommand } from '../_utils/sleeping-stage';
 import { getExecutableScriptFunction } from './utils';
 
 export const commandScriptRun = async () => {
   const { args } = await initializeStackServicesForLocalResolve();
-  const { assumeRoleOfResource: requestedRole, scriptName } = args;
+  const { assumeRoleOfResource: requestedRole } = args;
+  const scriptName = requiredArg(args, 'scriptName');
 
   const scriptDefinition = configManager?.scripts?.[scriptName];
 

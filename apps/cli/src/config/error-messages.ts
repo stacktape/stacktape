@@ -260,7 +260,8 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
     return {
       type: 'DOMAIN_MANAGEMENT',
       message: `Cannot use domain ${bold(domainName)}. The domain ${bold(
-        getApexDomain(domainName)
+        // Null only for a name without a registrable domain, which these errors are never about.
+        String(getApexDomain(domainName))
       )} is not registered.`,
       hint: hintMessages.buyDomainHint()
     };
@@ -269,7 +270,8 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
     return {
       type: 'DOMAIN_MANAGEMENT',
       message: `Cannot use domain ${bold(domainName)}. DNS records of the domain ${bold(
-        getApexDomain(domainName)
+        // Null only for a name without a registrable domain, which these errors are never about.
+        String(getApexDomain(domainName))
       )} are not delegated to the hosted zone in your AWS account.`,
       hint: [
         `Manage domain setup in Stacktape Console: ${stacktapeConsoleUrl('/domains')}`,
@@ -416,7 +418,8 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
     return {
       type: 'DOMAIN_MANAGEMENT',
       message: `Cannot use domain name ${bold(domainName)}. DNS records for ${bold(
-        getApexDomain(domainName)
+        // Null only for a name without a registrable domain, which these errors are never about.
+        String(getApexDomain(domainName))
       )} are not delegated to your AWS account, or the domain is not configured in Stacktape yet.`,
       hint: [
         `If you want Stacktape to manage DNS and certificates, configure and verify the domain in Stacktape Console: ${stacktapeConsoleUrl('/domains')}`,

@@ -114,7 +114,8 @@ export class GlobalStateManager {
   additionalArgs: Record<string, string | boolean>;
   systemId: string;
   operationStart: Date;
-  configPath: string | null = null;
+  /** Undefined when no config file was found. */
+  configPath: string | null | undefined = null;
   invocationId = process.env.STP_INVOCATION_ID || `${dayjs().format('YYYY-MM-DDTHH-mm-ss-SSS')}_${generateShortUuid()}`;
   // populated with initial dummy variables so that resource resolving can work without loaded credentials
   credentials: ValidatedAwsCredentials = {
@@ -147,7 +148,7 @@ export class GlobalStateManager {
     projectId?: string;
   };
 
-  apiKey: string;
+  apiKey?: string;
 
   init = async (opts: RunCommandOptions) => {
     // The runner's override belongs to this invocation. Hooks and builds must not pass it to nested CLIs,
@@ -163,6 +164,7 @@ export class GlobalStateManager {
     this.#localAwsAccountSelection = undefined;
     this.operationStart = new Date();
     const { commands, args, config, additionalArgs } = opts;
+    const command = commands[0];
     this.rawCommands = commands;
     this.rawArgs = args;
     this.additionalArgs = additionalArgs || {};
@@ -170,7 +172,7 @@ export class GlobalStateManager {
     if (
       !runnerCredentials.apiKey &&
       runnerCredentials.githubActionsToken &&
-      !['version', 'help', 'login', 'logout', 'connect', 'upgrade', 'mcp:add', 'mcp:remove'].includes(this.command)
+      !['version', 'help', 'login', 'logout', 'connect', 'upgrade', 'mcp:add', 'mcp:remove'].includes(command)
     ) {
       const client = new ApiKeyProtectedClient();
       await client.init({ apiKey: runnerCredentials.githubActionsToken });
@@ -197,7 +199,7 @@ export class GlobalStateManager {
     // the target. Reading the config's settings is static and never runs project code.
     this.invocationTarget = await timeAsync('context:invocation-target', () =>
       resolveInvocationTarget({
-        command: this.command,
+        command,
         args: this.rawArgs,
         presetConfig: this.presetConfig,
         defaults: this.persistedState?.cliArgsDefaults,
@@ -212,14 +214,14 @@ export class GlobalStateManager {
     Object.assign(this.rawArgs, configProvidedArgs(this.invocationTarget));
 
     // Check if region is required but missing - we'll prompt for it in TTY mode
-    const requiredArgs = getRequiredArgs(this.command);
+    const requiredArgs = getRequiredArgs(command);
     const commandRequiresRegion = requiredArgs?.includes('region');
     const regionIsMissing = commandRequiresRegion && !this.regionValue;
     const shouldPromptForRegion = regionIsMissing && process.stdout.isTTY;
 
     validateArgs({
       rawArgs: this.rawArgs,
-      command: this.command,
+      command,
       defaults: {
         ...this.persistedState.cliArgsDefaults,
         // The profile's region is the last fallback, after the machine-wide default, exactly as the region getter.
@@ -260,17 +262,17 @@ export class GlobalStateManager {
     rememberEnvironmentApiKey(runnerCredentials.apiKey);
     this.apiKey = runnerCredentials.apiKey || (await this.loadStoredApiKey());
     // Without an API key, every command except the Console features runs account-free, on local AWS credentials.
-    const consoleReason = this.apiKey ? undefined : consoleOnlyReason({ command: this.command, args: this.rawArgs });
+    const consoleReason = this.apiKey ? undefined : consoleOnlyReason({ command, args: this.rawArgs });
     if (consoleReason) {
       const signInRequired = consoleSignInRequiredError({
-        invocation: consoleOnlyInvocation(this.command),
+        invocation: consoleOnlyInvocation(command),
         reason: consoleReason
       });
       if (!canPromptPerson(this.rawArgs as StacktapeCliArgs)) throw signInRequired;
       tuiManager.info(signInRequired.message);
       // Interactive sign-in: the browser (device code) or a pasted API key.
       const { runAuthFlow } = await import('../../commands/_utils/auth');
-      const authResult = await runAuthFlow({ command: this.command });
+      const authResult = await runAuthFlow({ command });
       if (!authResult.success || !authResult.apiKey) throw signInRequired;
       this.apiKey = authResult.apiKey;
       await this.saveApiKey({ apiKey: authResult.apiKey });
@@ -298,11 +300,18 @@ export class GlobalStateManager {
     return this.rawArgs;
   }
 
-  get command(): StacktapeCommand {
+  get command(): StacktapeCommand | null {
     if (!this.rawArgs) {
       return null;
     }
     return this.rawCommands[0];
+  }
+
+  /** The command, for code that runs after `init` has read the arguments. */
+  get runningCommand(): StacktapeCommand {
+    const { command } = this;
+    if (!command) throw new Error('The command was read before the CLI arguments were.');
+    return command;
   }
 
   get workingDir() {
@@ -328,6 +337,13 @@ export class GlobalStateManager {
 
   get stage() {
     const stage = this.args.stage || this.persistedState?.cliArgsDefaults.stage;
+    return stage;
+  }
+
+  /** The stage of a command that requires one: argument validation has rejected a run without it. */
+  get targetStage(): string {
+    const { stage } = this;
+    if (!stage) throw new Error('The stage was read before it was chosen.');
     return stage;
   }
 
@@ -406,32 +422,36 @@ export class GlobalStateManager {
     if (this.localCredentialsProvider) {
       throw new Error('The AWS account of the local credentials was read before resolveLocalAwsAccount looked it up.');
     }
+    const { connectedAwsAccounts } = this;
+    if (!connectedAwsAccounts) throw new Error('The connected AWS accounts were read before they were loaded.');
+    // Only the errors below name the organization.
+    const organizationName = () => this.loadedOrganization.organizationData.name;
     const awsAccount = this.#chosenAwsAccount;
     if (awsAccount) {
-      const account = this.connectedAwsAccounts?.find(({ name }) => name === awsAccount);
+      const account = connectedAwsAccounts.find(({ name }) => name === awsAccount);
       if (!account) {
         throw stpErrors.e65({
           accountName: awsAccount,
-          organizationName: this.organizationData.name,
-          connectedAwsAccounts: this.connectedAwsAccounts,
+          organizationName: organizationName(),
+          connectedAwsAccounts,
           isAwsAccountScoped: this.isAwsAccountScoped
         });
       }
       return account;
     }
-    if (this.connectedAwsAccounts.length < 1) {
+    if (connectedAwsAccounts.length < 1) {
       throw stpErrors.e66({
-        organizationName: this.organizationData.name,
+        organizationName: organizationName(),
         isAwsAccountScoped: this.isAwsAccountScoped
       });
     }
-    if (this.connectedAwsAccounts.length > 1) {
+    if (connectedAwsAccounts.length > 1) {
       throw stpErrors.e67({
-        organizationName: this.organizationData.name,
-        connectedAwsAccounts: this.connectedAwsAccounts
+        organizationName: organizationName(),
+        connectedAwsAccounts
       });
     }
-    return this.connectedAwsAccounts[0];
+    return connectedAwsAccounts[0];
   }
 
   /** The ID of the target AWS account. Only an account whose connection is still pending has none. */
@@ -439,6 +459,21 @@ export class GlobalStateManager {
     const { awsAccountId, name } = this.targetAwsAccount;
     if (!awsAccountId) throw new Error(`The AWS account "${name}" has no AWS account ID.`);
     return awsAccountId;
+  }
+
+  /** The organization and its connected AWS accounts that `setCurrentUserAndOrgData` stores. */
+  get loadedOrganization() {
+    const { organizationData, connectedAwsAccounts } = this;
+    if (!organizationData || !connectedAwsAccounts) {
+      throw new Error('The Console organization was read before it was loaded.');
+    }
+    return { organizationData, connectedAwsAccounts };
+  }
+
+  /** The signed-in user that `setCurrentUserAndOrgData` stores. */
+  get loadedUserData() {
+    if (!this.userData) throw new Error('The Console user was read before it was loaded.');
+    return this.userData;
   }
 
   reloadPersistedState = async () => {
@@ -587,10 +622,11 @@ export class GlobalStateManager {
       const { account, error } = await this.#localAwsAccount!;
       if (error) throw error;
       if (!account) return;
+      const { connectedAwsAccounts, organizationData } = this.loadedOrganization;
       const connected = matchConnectedAwsAccount({
         localAccount: account,
-        connectedAwsAccounts: this.connectedAwsAccounts,
-        organizationName: this.organizationData.name
+        connectedAwsAccounts,
+        organizationName: organizationData.name
       });
       this.awsAccountFromLocalCredentials = { name: connected.name, selectedBy: account.selector.label };
     })();
@@ -688,6 +724,13 @@ export class GlobalStateManager {
     this.#localAwsAccountLookup = undefined;
   };
 
+  #preparedLocalCredentialsProvider = () => {
+    if (!this.localCredentialsProvider) {
+      throw new Error('The local AWS credentials were used before prepareLocalAwsCredentials prepared them.');
+    }
+    return this.localCredentialsProvider;
+  };
+
   #localTargetAccount = (awsAccountId: string): GlobalStateConnectedAwsAccount => ({
     id: `local:${awsAccountId}`,
     organizationId: 'local',
@@ -722,7 +765,8 @@ export class GlobalStateManager {
   #lookUpLocalAwsAccountIdentity = async () => {
     const { getAwsCredentialsIdentity } = await import('src/aws/identity');
     const profile = this.#localCredentialProfile;
-    const credentials = await timeAsync('credentials:provider-chain', async () => this.localCredentialsProvider());
+    const credentialsProvider = this.#preparedLocalCredentialsProvider();
+    const credentials = await timeAsync('credentials:provider-chain', async () => credentialsProvider());
     const { account, arn } = await getAwsCredentialsIdentity({
       credentials,
       region: this.region,
@@ -793,16 +837,25 @@ export class GlobalStateManager {
           supportsDeployLimits: true
         })
       );
-      return { ...credentials, expiration: new Date(credentials.expiration), source: 'api' } as LoadedAwsCredentials;
+      return {
+        ...credentials,
+        // The Console leaves out the expiration of credentials that do not expire.
+        expiration: credentials.expiration ? new Date(credentials.expiration) : undefined,
+        source: 'api'
+      } as LoadedAwsCredentials;
     };
 
     // loading method ENV
     const loadCredentialsUsingEnv = (): LoadedAwsCredentials => {
+      const { AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey } = process.env;
+      if (!accessKeyId || !secretAccessKey) {
+        throw new Error('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are no longer set in the environment.');
+      }
       return {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+        accessKeyId,
+        secretAccessKey,
         sessionToken: process.env.AWS_SESSION_TOKEN,
-        expiration: process.env.EXPIRATION && new Date(process.env.EXPIRATION),
+        expiration: process.env.EXPIRATION ? new Date(process.env.EXPIRATION) : undefined,
         source: 'envVar'
       };
     };
@@ -812,7 +865,7 @@ export class GlobalStateManager {
       const { awsSdkManager } = await import('@utils/aws-sdk-manager');
       const credentials = await awsSdkManager.sts.assumeRoleCredentials({
         roleArn: getRoleArnFromSessionArn(this.credentials.identity.arn),
-        roleSessionName: `stp-user-session_${this.userData.id}`
+        roleSessionName: `stp-user-session_${this.loadedUserData.id}`
       });
       return {
         ...credentials,
@@ -823,8 +876,10 @@ export class GlobalStateManager {
 
     // loading method credentials FILE
     const loadCredentialsUsingCredentialsFile = (): LoadedAwsCredentials => {
-      validateAwsProfile({ availableAwsProfiles: this.availableAwsProfiles, profile: this.awsProfileName });
-      const profile = this.availableAwsProfiles.find((p) => p.profile === this.awsProfileName);
+      const profile = validateAwsProfile({
+        availableAwsProfiles: this.availableAwsProfiles,
+        profile: this.awsProfileName
+      });
       return {
         accessKeyId: profile.AWS_ACCESS_KEY_ID,
         secretAccessKey: profile.AWS_SECRET_ACCESS_KEY,
@@ -851,7 +906,7 @@ export class GlobalStateManager {
           break;
         case 'providerChain':
           creds = {
-            ...(await this.localCredentialsProvider()),
+            ...(await this.#preparedLocalCredentialsProvider()()),
             source: 'providerChain'
           };
           break;
@@ -942,8 +997,9 @@ export class GlobalStateManager {
   };
 
   getStackOperationLogStreamName = ({ stackName }: { stackName: string }) => {
-    if (RECORDED_STACKTAPE_COMMANDS.includes(this.command as StacktapeRecordedCommand)) {
-      return `${stackName}/${kebabCase(this.command)}/${this.invocationId}`;
+    const { command } = this;
+    if (command && RECORDED_STACKTAPE_COMMANDS.includes(command as StacktapeRecordedCommand)) {
+      return `${stackName}/${kebabCase(command)}/${this.invocationId}`;
     }
   };
 
@@ -952,7 +1008,7 @@ export class GlobalStateManager {
     return savePersistedState(this.persistedState);
   };
 
-  setConfigPath = (configPath: string) => {
+  setConfigPath = (configPath: string | undefined) => {
     this.configPath = configPath;
   };
 
@@ -974,7 +1030,7 @@ export class GlobalStateManager {
     const stackName = validateStackName({ projectName, stage });
     const globallyUniqueStackHash = getGloballyUniqueStackHash({
       region: this.region,
-      accountId: this.targetAwsAccount.awsAccountId,
+      accountId: this.targetAwsAccountId,
       stackName
     });
     this.targetStack = {
@@ -1003,7 +1059,7 @@ export class GlobalStateManager {
     const stage = await this.#resolveStage();
     const stackName = validateStackName({ projectName, stage });
     const { region } = this;
-    const accountId = () => this.targetAwsAccount.awsAccountId;
+    const accountId = () => this.targetAwsAccountId;
     this.targetStack = {
       projectName,
       stackName,
@@ -1043,7 +1099,7 @@ export class GlobalStateManager {
           message: projectName
             ? `Project "${projectName}" does not exist in organization ${this.organizationData?.name ?? 'of this API key'}.`
             : 'Choose the project with --projectName.',
-          hints: `${tuiManager.prettyCommand(this.command)} works on a deployed stage and does not create projects. Check the project name, or deploy the stack first.`
+          hints: `${tuiManager.prettyCommand(this.runningCommand)} works on a deployed stage and does not create projects. Check the project name, or deploy the stack first.`
         });
       }
       let chosenProjectName = projectName;
@@ -1078,7 +1134,10 @@ export class GlobalStateManager {
           .sort((p1, p2) => p1.name.localeCompare(p2.name))
           .map(({ name }) => ({ label: name, value: name }))
       });
-      return this.projects.find(({ name }) => name === existingProjectName);
+      const project = this.projects.find(({ name }) => name === existingProjectName);
+      if (!project)
+        throw new Error(`The chosen project "${existingProjectName}" is not in the list it was chosen from.`);
+      return project;
     };
     const projectName = this.args.projectName || this.persistedState?.cliArgsDefaults.projectName || configProjectName;
     if (!projectName) {

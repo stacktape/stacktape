@@ -1,4 +1,5 @@
 import type { ResolvedRemoteTarget } from '@domain-services/config-manager/resolved-types/resources';
+import { requireAwsField } from 'src/aws/response';
 import type { Task as ECSTask, ExecuteCommandCommandInput } from '@aws-sdk/client-ecs';
 import { DesiredStatus } from '@aws-sdk/client-ecs';
 import type { StartSessionCommandInput } from '@aws-sdk/client-ssm';
@@ -277,7 +278,9 @@ export const runBastionSsmShellSession = async ({ instanceId, region }: { instan
       hints: 'Check the session connection and retry the command.'
     });
   } finally {
-    await awsSdkManager.systemsManager.terminateSession({ sessionId: startSessionResponse.SessionId });
+    await awsSdkManager.systemsManager.terminateSession({
+      sessionId: requireAwsField(startSessionResponse.SessionId, 'SessionId')
+    });
   }
   return startSessionResponse.SessionId;
 };
@@ -304,9 +307,11 @@ export const runEcsExecSsmShellSession = async ({
   const pluginPath = await sessionManagerPluginPath();
   const startSessionResponse = await awsSdkManager.ecs.startExecSession(executeCommandCommandInput);
 
-  const clusterName = task.clusterArn.split('/').pop();
-  const taskId = task.taskArn.split('/').pop();
-  const targetContainerRuntimeId = task.containers.find(({ name }) => name === containerName)?.runtimeId;
+  const clusterName = requireAwsField(task.clusterArn, 'clusterArn').split('/').pop();
+  const taskId = requireAwsField(task.taskArn, 'taskArn').split('/').pop();
+  const targetContainerRuntimeId = requireAwsField(task.containers, 'containers').find(
+    ({ name }) => name === containerName
+  )?.runtimeId;
   const startSessionTargetParams = { Target: `ecs:${clusterName}_${taskId}_${targetContainerRuntimeId}` };
 
   try {
@@ -324,7 +329,9 @@ export const runEcsExecSsmShellSession = async ({
       hints: 'Check the session connection and retry the command.'
     });
   } finally {
-    await awsSdkManager.systemsManager.terminateSession({ sessionId: startSessionResponse.SessionId });
+    await awsSdkManager.systemsManager.terminateSession({
+      sessionId: requireAwsField(startSessionResponse.SessionId, 'SessionId')
+    });
   }
   return startSessionResponse.SessionId;
 };
@@ -388,7 +395,9 @@ export const runEcsExecCommand = async ({
       exitCode: result.exitCode ?? 1
     };
   } finally {
-    await awsSdkManager.systemsManager.terminateSession({ sessionId: startSessionResponse.SessionId });
+    await awsSdkManager.systemsManager.terminateSession({
+      sessionId: requireAwsField(startSessionResponse.SessionId, 'SessionId')
+    });
   }
 };
 
@@ -415,9 +424,13 @@ export const runSsmShellScript = async ({
 
   await wait(2000);
 
+  const commandId = requireAwsField(
+    requireAwsField(startShellScriptResponse.Command, 'Command').CommandId,
+    'CommandId'
+  );
   let executionInfo = await awsSdkManager.systemsManager.getShellScriptExecution({
     instanceId,
-    commandId: startShellScriptResponse.Command.CommandId
+    commandId
   });
   const commandFailureStatus = [
     CommandInvocationStatus.CANCELLED,
@@ -428,8 +441,8 @@ export const runSsmShellScript = async ({
 
   const logPrinter = new SsmExecuteScriptCloudwatchLogPrinter({
     logGroupName,
-    fetchSince: new Date(executionInfo.RequestedDateTime).getTime(),
-    commandId: executionInfo.CommandId,
+    fetchSince: new Date(requireAwsField(executionInfo.RequestedDateTime, 'RequestedDateTime')).getTime(),
+    commandId: requireAwsField(executionInfo.CommandId, 'CommandId'),
     instanceId
   });
 
@@ -443,7 +456,7 @@ export const runSsmShellScript = async ({
     await wait(2000);
     executionInfo = await awsSdkManager.systemsManager.getShellScriptExecution({
       instanceId,
-      commandId: startShellScriptResponse.Command.CommandId
+      commandId
     });
   }
 
@@ -511,7 +524,8 @@ export const getTunneledEnvironmentVariableReferences = ({
 }): TunneledEnvironmentVariableReference[] =>
   env.flatMap((envVar) =>
     tunnels.flatMap((tunnel) =>
-      tunnel.targetInfo.affectedReferencableParams
+      // A tunnel that no resource parameter refers to, such as the dev box relay, lists none.
+      (tunnel.targetInfo.affectedReferencableParams ?? [])
         .filter((paramName) => envVar.value === `$ResourceParam('${tunnel.targetInfo.targetStpName}', '${paramName}')`)
         .map((paramName) => ({
           envName: envVar.name,
@@ -537,14 +551,15 @@ export const substituteTunneledEndpointsInEnvironmentVars = ({
     let value = envVar.value;
     for (const tunnel of tunnels) {
       const original = `${value}`;
-      const injectedParam = tunnel.targetInfo.affectedReferencableParams.find(
+      const affectedParams = tunnel.targetInfo.affectedReferencableParams ?? [];
+      const injectedParam = affectedParams.find(
         (paramName) => envVar.name === injectedParameterEnvVarName(tunnel.targetInfo.targetStpName, paramName)
       );
       const explicitParam = references.find(
         (reference) =>
           reference.envName === envVar.name &&
           reference.targetStpName === tunnel.targetInfo.targetStpName &&
-          tunnel.targetInfo.affectedReferencableParams.some((paramName) => paramName === reference.paramName)
+          affectedParams.some((paramName) => paramName === reference.paramName)
       )?.paramName;
       const refersToTunnel =
         injectedParam !== undefined || explicitParam !== undefined || original.includes(`${tunnel.remoteHost}`);

@@ -225,7 +225,7 @@ export const cleanupOrphanedContainers = async ({
         };
       });
 
-    const isAlive =
+    const isAlive: (owner: { lockFile: string; pid: number }) => boolean =
       sessionIsAlive ??
       (await findLiveLockFiles(containers).then(
         (liveLockFiles) => (owner: { lockFile: string; pid: number }) =>

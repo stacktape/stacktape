@@ -570,14 +570,15 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
         )
       );
     };
+    const { configPath } = global;
+    if (!configPath) throw new Error('The configuration file was not found.');
     const [manifest, authored, supervisor] = await Promise.all([
       dependencyInputs(),
-      Promise.all([readFile(global.configPath, 'utf8'), import('../config-manager')]).then(
-        ([authored, { configManager }]) =>
-          JSON.stringify({
-            authored,
-            plan: configManager.allContainerWorkloads.find((item) => item.name === run.service)
-          })
+      Promise.all([readFile(configPath, 'utf8'), import('../config-manager')]).then(([authored, { configManager }]) =>
+        JSON.stringify({
+          authored,
+          plan: configManager.allContainerWorkloads.find((item) => item.name === run.service)
+        })
       ),
       readFile(run.supervisor)
     ]);

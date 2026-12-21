@@ -169,13 +169,12 @@ class NotificationManager {
   };
 
   reportError = async (errorStack: string) => {
-    const eventType = resolveOperationNotificationEventType({
-      command: globalStateManager.command,
-      messageType: 'error'
-    });
+    const { command } = globalStateManager;
+    if (!command) return;
+    const eventType = resolveOperationNotificationEventType({ command, messageType: 'error' });
     if (!eventType) return;
 
-    let text = `Error performing operation ${publicCommandName(globalStateManager.command)}`;
+    let text = `Error performing operation ${publicCommandName(command)}`;
     if (globalStateManager.targetStack?.stackName) {
       text += ` on stack ${globalStateManager.targetStack.stackName}`;
     }
@@ -203,10 +202,9 @@ class NotificationManager {
 
   // Resolve the event type based on the current command and message type
   #resolveEventType = (message: ProgressMessage): string | null => {
-    return resolveOperationNotificationEventType({
-      command: globalStateManager.command,
-      messageType: message.type
-    });
+    const { command } = globalStateManager;
+    if (!command) return null;
+    return resolveOperationNotificationEventType({ command, messageType: message.type });
   };
 }
 

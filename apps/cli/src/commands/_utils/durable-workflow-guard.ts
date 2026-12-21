@@ -91,7 +91,8 @@ export const findWorkflowFunctionsEndedByOperation = ({
   deployedStackInfoMap,
   existingStackResources
 }: {
-  operation: StackActionType;
+  /** Undefined for a command that does not change the stack. */
+  operation: StackActionType | undefined;
   /** The deployed template against the one the operation applies. */
   cfTemplateDiff: TemplateDiff;
   /** The two templates `cfTemplateDiff` compares; the diff leaves out resources that did not change. */

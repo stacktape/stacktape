@@ -9,6 +9,7 @@ import { ResourceStatus } from '@aws-sdk/client-cloudformation';
 import { DeploymentControllerType, DesiredStatus } from '@aws-sdk/client-ecs';
 import { consoleLinks } from '@stacktape/naming/console-links';
 import { wait } from '@utils/misc';
+import { requireAwsField } from './response';
 
 export class EcsServiceDeploymentStatusPoller {
   #serviceArn: string;
@@ -17,19 +18,19 @@ export class EcsServiceDeploymentStatusPoller {
   #ecs: Pick<AwsEcs, 'getService' | 'getTaskDefinition' | 'listTasks'>;
   #observability: Pick<AwsObservability, 'getLogEvents'>;
   #region: string;
-  #targetDeploymentOrTaskSet: Deployment | TaskSet;
+  #targetDeploymentOrTaskSet?: Deployment | TaskSet;
   #pollInterval: NodeJS.Timeout;
   #inspectDeploymentsCreatedAfterDate: Date;
   #pollInProgress = false;
   #printer?: Printer;
-  #failedTask: Task;
+  #failedTask?: Task;
   #failedContainersDetail: {
     name: string;
-    healthStatus: string;
-    exitCode: number;
-    reason: string;
-    logStreamLink: string;
-    logs: FilteredLogEvent[];
+    healthStatus?: string;
+    exitCode?: number;
+    reason?: string;
+    logStreamLink?: string;
+    logs?: FilteredLogEvent[];
   }[] = [];
 
   #warnMessagePrinted = false;
@@ -87,38 +88,51 @@ export class EcsServiceDeploymentStatusPoller {
       service.deploymentController?.type === DeploymentControllerType.CODE_DEPLOY
         ? service.taskSets?.find(
             ({ createdAt, status }) =>
-              status === 'ACTIVE' && new Date(createdAt) > this.#inspectDeploymentsCreatedAfterDate
+              status === 'ACTIVE' &&
+              createdAt !== undefined &&
+              new Date(createdAt) > this.#inspectDeploymentsCreatedAfterDate
           )
         : service.deployments?.find(
             ({ status, createdAt }) =>
-              status === 'PRIMARY' && new Date(createdAt) > this.#inspectDeploymentsCreatedAfterDate
+              status === 'PRIMARY' &&
+              createdAt !== undefined &&
+              new Date(createdAt) > this.#inspectDeploymentsCreatedAfterDate
           );
 
-    if (this.#targetDeploymentOrTaskSet) {
+    const targetDeploymentOrTaskSet = this.#targetDeploymentOrTaskSet;
+    if (targetDeploymentOrTaskSet) {
       const tasks = await this.#ecs.listTasks({
         ecsClusterName: this.#clusterName,
         desiredStatus: DesiredStatus.STOPPED
       });
       this.#failedTask = tasks.find(
-        ({ createdAt }) => new Date(createdAt) > new Date(this.#targetDeploymentOrTaskSet.createdAt)
+        ({ createdAt }) =>
+          createdAt !== undefined &&
+          targetDeploymentOrTaskSet.createdAt !== undefined &&
+          new Date(createdAt) > new Date(targetDeploymentOrTaskSet.createdAt)
       );
       // inspecting failed task
-      if (this.#failedTask) {
+      const failedTask = this.#failedTask;
+      if (failedTask) {
         // wait for logs to be delivered and other things before inspecting
         await wait(20000);
         const { taskDefinition } = await this.#ecs.getTaskDefinition({
-          ecsTaskDefinitionFamily: this.#failedTask.taskDefinitionArn
+          ecsTaskDefinitionFamily: requireAwsField(failedTask.taskDefinitionArn, 'taskDefinitionArn')
         });
-        const essentialContainers = taskDefinition.containerDefinitions
-          .filter(({ essential }) => essential)
-          .map(({ name }) => name);
+        const containerDefinitions = requireAwsField(
+          requireAwsField(taskDefinition, 'taskDefinition').containerDefinitions,
+          'containerDefinitions'
+        );
+        const essentialContainers = containerDefinitions.filter(({ essential }) => essential).map(({ name }) => name);
         await Promise.all(
-          this.#failedTask.containers
+          requireAwsField(failedTask.containers, 'containers')
             .filter(({ name }) => essentialContainers.includes(name))
             .map(async (failedContainerInfo) => {
-              const { name, healthStatus, exitCode, reason, runtimeId } = failedContainerInfo;
-              const logGroupName = taskDefinition.containerDefinitions.find(({ name: tdName }) => tdName === name)
-                .logConfiguration?.options?.['awslogs-group'];
+              const { healthStatus, exitCode, reason, runtimeId } = failedContainerInfo;
+              const name = requireAwsField(failedContainerInfo.name, 'container name');
+              // An essential container, so its definition is in the list.
+              const logGroupName = containerDefinitions.find(({ name: tdName }) => tdName === name)?.logConfiguration
+                ?.options?.['awslogs-group'];
               const logStreamName = logGroupName && runtimeId ? `ecs/${name}/${runtimeId.split('-')[0]}` : undefined;
               const logs =
                 logGroupName && logStreamName
@@ -154,7 +168,8 @@ export class EcsServiceDeploymentStatusPoller {
       return undefined;
     }
 
-    const failedTaskId = this.#failedTask.taskArn.split('/').at(-1);
+    const failedTaskArn = requireAwsField(this.#failedTask.taskArn, 'taskArn');
+    const failedTaskId = failedTaskArn.slice(failedTaskArn.lastIndexOf('/') + 1);
     const lines: string[] = [];
 
     // Container failure details
@@ -182,7 +197,7 @@ export class EcsServiceDeploymentStatusPoller {
           // Limit to last 15 relevant log lines
           const logsToShow = relevantLogs.slice(-15);
           for (const { timestamp, message: logMessage } of logsToShow) {
-            const time = new Date(timestamp).toTimeString().split(' ')[0];
+            const time = new Date(requireAwsField(timestamp, 'timestamp')).toTimeString().split(' ')[0];
             const trimmedMessage = logMessage.trim();
             lines.push(`  ${this.#printer.colorize('gray', time)} ${trimmedMessage}`);
           }
@@ -214,7 +229,7 @@ export class EcsServiceDeploymentStatusPoller {
    * Filters out noisy log messages that aren't useful for debugging.
    * Keeps error messages, stack traces, and startup failures.
    */
-  #filterRelevantLogs(logs: FilteredLogEvent[]): FilteredLogEvent[] {
+  #filterRelevantLogs(logs: FilteredLogEvent[]): (FilteredLogEvent & { message: string })[] {
     const noisePatterns = [
       /DeprecationWarning/i,
       /ExperimentalWarning/i,
@@ -225,7 +240,8 @@ export class EcsServiceDeploymentStatusPoller {
       /Server listening at http:\/\/172\./i // Internal Docker IPs
     ];
 
-    return logs.filter(({ message }) => {
+    return logs.filter((event): event is FilteredLogEvent & { message: string } => {
+      const { message } = event;
       if (!message) return false;
       // Always keep error-related messages
       if (/error|exception|fatal|failed|crash/i.test(message)) return true;

@@ -61,7 +61,7 @@ export const cfFailedEventHandlers: {
           event.LogicalResourceId
         )}. This is a helper resource which helps private services to communicate within the stack. In some cases, AWS fails to detect(due to eventual consistency) that the namespace is not in use anymore and refuses to delete it.`,
         hints: [
-          `Try running the command ${tuiManager.prettyCommand(globalStateManager.command)} again in a few minutes`
+          `Try running the command ${tuiManager.prettyCommand(globalStateManager.runningCommand)} again in a few minutes`
         ]
       };
     }
@@ -80,14 +80,14 @@ export const cfFailedEventHandlers: {
           'red',
           event.LogicalResourceId
         )} failed. This can happen if there are manual snapshots of your database (associated with this option group) or AWS did not manage to delete automated snapshots during "${
-          globalStateManager.command
+          globalStateManager.runningCommand
         }" operation.`,
         hints: [
           `If you made manual snapshots of the database, delete them first and then re-run ${tuiManager.prettyCommand(
-            globalStateManager.command
+            globalStateManager.runningCommand
           )} command.`,
           `If you did not make manual snapshots of the database, simply re-run ${tuiManager.prettyCommand(
-            globalStateManager.command
+            globalStateManager.runningCommand
           )} command`
         ]
       };
@@ -112,7 +112,7 @@ export const cfFailedEventHandlers: {
         )} failed. There are still resources attached to this VPC. This can happen when another stack uses this VPC (e.g., via connectTo or vpc.useExisting), or when AWS is still cleaning up resources like ENIs.`,
         hints: [
           'Check if another stack is using this VPC. If so, delete or update that stack first.',
-          `Wait a few minutes and re-run ${tuiManager.prettyCommand(globalStateManager.command)} command.`,
+          `Wait a few minutes and re-run ${tuiManager.prettyCommand(globalStateManager.runningCommand)} command.`,
           vpcConsoleUrl
             ? `Check attached resources in AWS console: ${vpcConsoleUrl}`
             : 'Check the AWS VPC console for remaining attached resources.'

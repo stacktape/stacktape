@@ -609,7 +609,7 @@ const requestedSessionTarget = async (): Promise<Partial<DevSessionTarget>> => {
 
 /** The target this session runs against, recorded in its lock file once the credentials are loaded. */
 const ownSessionTarget = (): DevSessionTarget => {
-  let account: { awsAccountId?: string; name?: string } | undefined;
+  let account: { awsAccountId?: string | null; name?: string } | undefined;
   try {
     account = globalStateManager.targetAwsAccount;
   } catch {
@@ -619,7 +619,8 @@ const ownSessionTarget = (): DevSessionTarget => {
   const viaConsole = account?.name !== undefined && !account.name.startsWith('local:');
   return {
     region: resolvedRegion() ?? '',
-    awsAccountId: account?.awsAccountId,
+    // A Console account whose connection is still pending has no ID yet; the lock compares such a session by name.
+    awsAccountId: account?.awsAccountId ?? undefined,
     ...(viaConsole ? { awsAccountName: account!.name } : { profile: explicitProfile() })
   };
 };
@@ -891,7 +892,7 @@ export const commandDev = async () => {
 
     // A failed workload leaves the rest of the session usable, and a rebuild after the fix starts it: a function that
     // failed to build keeps running its previous code, and a container or dev server that failed is not running.
-    if (result.readyPayload?.failedWorkloads.length) {
+    if (result.readyPayload?.failedWorkloads?.length) {
       throw sessionNotReadyError({
         payload: result.readyPayload,
         message: 'Dev mode runs, but workloads in it failed to start'
@@ -1096,7 +1097,7 @@ export const commandDev = async () => {
     requested: normalizeListArg(args.public),
     running: devCompatibleResources,
     configuredTypes: Object.fromEntries(
-      Object.entries(configManager.config.resources ?? {}).map(([name, resource]) => [name, resource.type])
+      Object.entries(configManager.loadedConfig.resources ?? {}).map(([name, resource]) => [name, resource.type])
     )
   });
   const publicUrlPassword = resolvePublicUrlPassword({
@@ -1389,7 +1390,7 @@ export const commandDev = async () => {
   // none: an update adds the outputs that local workloads read.
   const missingLocalOutputs = stackManager.existingStackDetails
     ? findMissingLocalCfResourceOutputs({
-        references: findLocalCfResourceReferences(configManager.config),
+        references: findLocalCfResourceReferences(configManager.loadedConfig),
         isDeployed: (resourceName) => Boolean(stackManager.getExistingResourceDetails(resourceName)),
         outputs: stackManager.lastDeploymentStackOutput
       })
@@ -1510,7 +1511,7 @@ export const commandDev = async () => {
     // Refresh stack details after deployment
     await stackManager.refetchStackDetails(stackContext.stackName);
     await deployedStackOverviewManager.refreshStackInfoMap({
-      stackDetails: stackManager.existingStackDetails,
+      stackDetails: stackManager.deployedStackDetails,
       stackResources: stackManager.existingStackResources
     });
   }

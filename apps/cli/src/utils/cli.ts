@@ -14,7 +14,7 @@ import { removedV3Commands, renamedV3Commands, v3CommandWarning, v3Flag } from '
 import { CliError } from './errors';
 
 export const transformToCliArgs = (args: StacktapeArgs) => {
-  const res = [];
+  const res: string[] = [];
   for (const argName in args) {
     if (typeof args[argName] === 'boolean') {
       if (args[argName] === true) {

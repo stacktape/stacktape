@@ -7,7 +7,7 @@ import { isDeployedRedisResourceType } from '@domain-services/deployed-stack-ove
 import { stpErrors } from '@errors';
 import { CliError } from '@utils/errors';
 import { startPortForwardingSessions } from '@utils/ssm-session';
-import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { initializeStackServicesForWorkingWithDeployedStack, requiredArg } from '../_utils/initialization';
 import { assertStageAwakeFor, bastionOfCommand } from '../_utils/sleeping-stage';
 
 export const commandBastionTunnel = async () => {
@@ -16,7 +16,8 @@ export const commandBastionTunnel = async () => {
     commandRequiresConfig: false
   });
 
-  const { bastionResource, resourceName } = args;
+  const { bastionResource } = args;
+  const resourceName = requiredArg(args, 'resourceName');
 
   const deployedStpResource = deployedStackOverviewManager.getStpResource({ nameChain: resourceName });
   if (!deployedStpResource) {
@@ -88,7 +89,7 @@ const isBastionTunnelingPossible = ({ resource }: { resource: StackInfoMapResour
   ) {
     return false;
   }
-  if (resource.resourceType === 'private-service' && !resource._nestedResources.loadBalancer) {
+  if (resource.resourceType === 'private-service' && !resource._nestedResources?.loadBalancer) {
     return false;
   }
   return true;

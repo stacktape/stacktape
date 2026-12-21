@@ -20,7 +20,8 @@ export class AwsCostManagement {
 
   listBudgets = async ({ accountId }: { accountId: string }) => {
     const errorHandler = this.#getErrorHandler('Failed to list budgets in the account.');
-    const result: Budget[][] = [];
+    // `Budgets` is absent from a page without budgets.
+    const result: (Budget[] | undefined)[] = [];
     let { NextToken, Budgets } = await this.#createBudgetsClient()
       .send(new DescribeBudgetsCommand({ AccountId: accountId }))
       .catch(errorHandler);

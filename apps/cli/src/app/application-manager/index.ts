@@ -12,6 +12,7 @@ import {
   getErrorDetails,
   getReturnableError,
   type HandledError,
+  type HandledErrorWithDetails,
   UnexpectedError
 } from '@utils/errors';
 import { killPythonBridge } from '@utils/file-loaders';
@@ -24,7 +25,7 @@ import { explainFailure, failureExplanationText } from '@stacktape/console-api/f
 import stripAnsi from 'strip-ansi';
 import kill from 'tree-kill';
 
-export const normalizeCliError = (value: unknown): HandledError => {
+export const normalizeCliError = (value: unknown): HandledErrorWithDetails => {
   let error: HandledError;
   if (value instanceof CliError || value instanceof UnexpectedError) {
     error = value;
@@ -39,8 +40,7 @@ export const normalizeCliError = (value: unknown): HandledError => {
       .filter((hint) => !error.hints.includes(hint));
     error.hints.unshift(...explanations);
   }
-  error.details = getErrorDetails(error);
-  return error;
+  return Object.assign(error, { details: getErrorDetails(error) });
 };
 
 /** Shell convention for a process ended by a signal: 128 + the signal number (SIGINT 130, SIGTERM 143). */

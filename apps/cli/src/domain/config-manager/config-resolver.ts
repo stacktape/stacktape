@@ -263,8 +263,14 @@ const getDirectiveDependenciesUnresolvedError = (rawDefinitions: string[]) => {
   });
 };
 
+/**
+ * The parameters a config function gets. The first read of the config, which looks for its project name, runs before
+ * the stage is chosen, so the stage can still be missing then, although `ConfigRunParams` declares it.
+ */
+export type ConfigAuthoringParams = Omit<ConfigRunParams, 'stage'> & { stage: string | undefined };
+
 export type ConfigResolverContext = Readonly<{
-  authoringParams: ConfigRunParams;
+  authoringParams: ConfigAuthoringParams;
   builtInDirectives: BuiltInDirectiveContext;
   configPath?: string;
   presetConfig?: StacktapeConfig;
@@ -379,7 +385,7 @@ export class ConfigResolver {
     projectSettings
   }: {
     filePath: string;
-    authoringParams: ConfigRunParams;
+    authoringParams: ConfigAuthoringParams;
     projectSettings?: ProjectSettings;
   }): Promise<CompiledStacktapeConfig> => {
     let defaultExport: unknown;
@@ -402,7 +408,7 @@ export class ConfigResolver {
     assertSettingsMatchStaticRead({ filePath, staticSettings: projectSettings, defaultExport });
 
     try {
-      const configFn = defaultExport as (params: ConfigRunParams) => unknown;
+      const configFn = defaultExport as (params: ConfigAuthoringParams) => unknown;
       const result = configFn(authoringParams);
       if (!isCompiledStacktapeConfig(result)) {
         assertStacktapePackageCurrent(filePath);
@@ -676,7 +682,8 @@ export class ConfigResolver {
 
     const params = await Promise.all(
       directive.params.map(async (param) => {
-        if (param.value !== null) {
+        // A literal is never null, so only a directive argument is looked up.
+        if (param.value !== null || !param.isDirective) {
           return param.value;
         }
         return this.#getDirectiveValue(resolution, param.definition);
@@ -736,6 +743,7 @@ export class ConfigResolver {
 
     while (resolution.queue.length) {
       const directive = resolution.queue.pop();
+      if (!directive) break;
       let outcome: QueuedDirectiveOutcome;
       try {
         outcome = await this.#processQueuedDirective(resolution, directive);

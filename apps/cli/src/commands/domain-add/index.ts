@@ -1,4 +1,5 @@
 import { stacktapeConsoleUrl } from 'src/config/params';
+import { requireAwsField } from 'src/aws/response';
 import type { CertificateDetail } from '@domain-services/domain-manager/types';
 import { tuiManager } from '@application-services/tui-manager';
 import { CertificateStatus } from '@aws-sdk/client-acm';
@@ -87,7 +88,9 @@ export const commandDomainAdd = async () => {
     tuiManager.success(
       `Hosted zone created. Update your registrar to use these name servers:\n${tuiManager.colorize(
         'cyan',
-        zoneInfo.DelegationSet.NameServers.map((ns) => `- ${ns}`).join('\n')
+        requireAwsField(zoneInfo.DelegationSet?.NameServers, 'NameServers')
+          .map((ns) => `- ${ns}`)
+          .join('\n')
       )}`
     );
 
@@ -99,7 +102,7 @@ export const commandDomainAdd = async () => {
     );
     tuiManager.warn(
       `If the domain is already in use, copy existing DNS records into the hosted zone first: ${consoleLinks.route53HostedZone(
-        zoneInfo.HostedZone.Id.split('/')[2]
+        requireAwsField(zoneInfo.HostedZone?.Id, 'HostedZone.Id').split('/')[2]
       )}\n`
     );
     tuiManager.info(
@@ -123,8 +126,12 @@ export const commandDomainAdd = async () => {
     return;
   }
   tuiManager.success('Domain ownership verified.');
-  let regionalCert = domainManager.getCorrectCertForDomainAndResource(domainName, 'application-load-balancer');
-  let usEast1Cert = domainManager.getCorrectCertForDomainAndResource(domainName, 'cdn');
+  // The domain may have no certificate yet.
+  let regionalCert: CertificateDetail | undefined = domainManager.getCorrectCertForDomainAndResource(
+    domainName,
+    'application-load-balancer'
+  );
+  let usEast1Cert: CertificateDetail | undefined = domainManager.getCorrectCertForDomainAndResource(domainName, 'cdn');
   if (!regionalCert || !usEast1Cert) {
     tuiManager.warn(`Stacktape can create free TLS certs for ${tuiManager.makeBold(domainName)} in your AWS account.`);
     const generateCerts = await tuiManager.promptConfirm({
@@ -143,11 +150,21 @@ export const commandDomainAdd = async () => {
       certRequests.push(awsSdkManager.domains.requestCertificate(domainName, true));
     }
     const requestedCerts = await Promise.all(certRequests);
-    regionalCert ||= requestedCerts.find(({ CertificateArn }) => !CertificateArn.includes(':us-east-1:'));
-    usEast1Cert ||= requestedCerts.find(({ CertificateArn }) => CertificateArn.includes(':us-east-1:'));
+    regionalCert ||= requestedCerts.find(
+      ({ CertificateArn }) => !requireAwsField(CertificateArn, 'CertificateArn').includes(':us-east-1:')
+    );
+    usEast1Cert ||= requestedCerts.find(({ CertificateArn }) =>
+      requireAwsField(CertificateArn, 'CertificateArn').includes(':us-east-1:')
+    );
     if (region === 'us-east-1') {
+      // Here one certificate serves both, and the search above finds it under either name.
       usEast1Cert ||= regionalCert;
+      regionalCert ||= usEast1Cert;
     }
+  }
+  // A missing certificate was requested above; in us-east-1 one certificate serves both.
+  if (!regionalCert || !usEast1Cert) {
+    throw new Error(`A TLS certificate for ${domainName} is missing after the requests.`);
   }
   tuiManager.success(`TLS certificate requests created for ${domainName}.`);
   const certsNeedingValidationRecord = [regionalCert, usEast1Cert].filter(
@@ -157,11 +174,16 @@ export const commandDomainAdd = async () => {
       certs.findIndex((comparedCert) => comparedCert?.CertificateArn === cert.CertificateArn) === index
   );
   if (certsNeedingValidationRecord.length) {
+    if (!zoneInfo) throw new Error(`The hosted zone of ${apexDomain} is missing.`);
+    const hostedZoneId = requireAwsField(zoneInfo.HostedZone?.Id, 'HostedZone.Id');
     await Promise.all(
       certsNeedingValidationRecord.map((cert) =>
         awsSdkManager.domains.upsertCertificateValidationRecord(
-          zoneInfo.HostedZone.Id,
-          cert.DomainValidationOptions.find((domainValOpt) => domainValOpt.ResourceRecord).ResourceRecord
+          hostedZoneId,
+          requireAwsField(
+            cert.DomainValidationOptions?.find((domainValOpt) => domainValOpt.ResourceRecord)?.ResourceRecord,
+            'ResourceRecord'
+          )
         )
       )
     );

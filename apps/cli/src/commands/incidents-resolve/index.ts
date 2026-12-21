@@ -1,9 +1,9 @@
 import { tuiManager } from '@application-services/tui-manager';
-import { initializeControlPlaneOperation } from '../_utils/initialization';
+import { initializeControlPlaneOperation, requiredArg } from '../_utils/initialization';
 
 export const commandIncidentsResolve = async () => {
   const { apiClient, args } = await initializeControlPlaneOperation();
-  const { success } = await apiClient.resolveIncident({ incidentId: args.incidentId });
+  const { success } = await apiClient.resolveIncident({ incidentId: requiredArg(args, 'incidentId') });
   tuiManager.info(
     success
       ? `Incident ${args.incidentId} resolved. A recurring signal reopens it automatically.`

@@ -85,33 +85,31 @@ const failedContainerNames = new Set<string>();
 /** Configs whose data directory and password are settled for this session; see `prepareLocalResource`. */
 const preparedConfigs = new Map<string, LocalResourceConfig>();
 
-const getDataDir = (resourceName: string) => {
-  const { stage } = globalStateManager;
-  return localStatePaths.devResourceDataDirectory({
+const getDataDir = (resourceName: string) =>
+  localStatePaths.devResourceDataDirectory({
     workingDirectory: globalStateManager.workingDir,
-    stage,
+    stage: globalStateManager.targetStage,
     resourceName
   });
-};
 
 const getPasswordFile = (resourceName: string) =>
   localStatePaths.devResourcePasswordFile({
     workingDirectory: globalStateManager.workingDir,
-    stage: globalStateManager.stage,
+    stage: globalStateManager.targetStage,
     resourceName
   });
 
 const getIdentityFile = (resourceName: string) =>
   localStatePaths.devResourceIdentityFile({
     workingDirectory: globalStateManager.workingDir,
-    stage: globalStateManager.stage,
+    stage: globalStateManager.targetStage,
     resourceName
   });
 
 const getStagePasswordFile = (resourceName: string) =>
   localStatePaths.devStagePasswordFile({
     projectName: globalStateManager.targetStack.projectName,
-    stage: globalStateManager.stage,
+    stage: globalStateManager.targetStage,
     resourceName
   });
 
@@ -125,7 +123,7 @@ const SHARED_DYNAMODB_LOCAL_NAME = 'dynamodb-local';
 const getLocalContainerName = ({ name, type }: LocalResourceConfig) =>
   getDevContainerName({
     projectName: globalStateManager.targetStack.projectName,
-    stage: globalStateManager.stage,
+    stage: globalStateManager.targetStage,
     workingDirectory: globalStateManager.workingDir,
     name: type === 'dynamodb' ? SHARED_DYNAMODB_LOCAL_NAME : name
   });
@@ -139,7 +137,7 @@ export const getLocalResourceContainerNames = (resourceNames: string[]): Set<str
     resourceNames.map((name) =>
       getDevContainerName({
         projectName: globalStateManager.targetStack.projectName,
-        stage: globalStateManager.stage,
+        stage: globalStateManager.targetStage,
         workingDirectory: globalStateManager.workingDir,
         name: configManager.dynamoDbTables?.some((table) => table.name === name) ? SHARED_DYNAMODB_LOCAL_NAME : name
       })

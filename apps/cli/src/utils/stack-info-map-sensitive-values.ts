@@ -4,6 +4,7 @@ import { CF_ESCAPED_DYNAMIC_REFERENCE_END, CF_ESCAPED_DYNAMIC_REFERENCE_START } 
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { chunkArray } from '@utils/misc';
 import { pRateLimit } from 'p-ratelimit';
+import { requireAwsField } from 'src/aws/response';
 
 const captureSecretsRegex = new RegExp(
   `${CF_ESCAPED_DYNAMIC_REFERENCE_START}(.*?)${CF_ESCAPED_DYNAMIC_REFERENCE_END}`,
@@ -93,10 +94,8 @@ const locallyResolveEscapedReference = async (escapedSecretString: string) => {
 
 const locallyResolveSSMParameter = async ({ ssmParameterName }: { ssmParameterName: string }) => {
   try {
-    const {
-      Parameter: { Value }
-    } = await awsSdkManager.parameterStore.get({ name: ssmParameterName });
-    return Value;
+    const { Parameter } = await awsSdkManager.parameterStore.get({ name: ssmParameterName });
+    return requireAwsField(requireAwsField(Parameter, 'Parameter').Value, 'Parameter.Value');
   } catch (err) {
     if (globalStateManager.logLevel === 'debug') {
       tuiManager.debug(`Failed to fetch SSM parameter ${ssmParameterName}: ${err}`);
@@ -119,7 +118,7 @@ const locallyResolveSecret = async ({
   try {
     const { SecretString } = await awsSdkManager.secrets.get({ secretId, versionId, versionStage });
     if (jsonKey) {
-      return JSON.parse(SecretString)[jsonKey];
+      return JSON.parse(requireAwsField(SecretString, 'SecretString'))[jsonKey];
     }
     return SecretString;
   } catch (err) {

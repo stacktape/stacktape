@@ -28,10 +28,15 @@ export const getDirectiveWithoutPath = (rawDirective: string): string => {
 };
 
 export const getDirectiveName = (str: string) => {
-  return str.match(/(?<=\$)(.*?)(?=\()/)[0];
+  const match = str.match(/(?<=\$)(.*?)(?=\()/);
+  if (!match) throw new Error(`\`${str}\` is not a directive.`);
+  return match[0];
 };
 
-export type DirectiveParam = { name?: string; isDirective?: true; definition?: string; value: any };
+/** A literal argument, or a directive used as an argument, which carries its definition. */
+export type DirectiveParam =
+  | { name?: string; isDirective: true; definition: string; value: any }
+  | { name?: string; isDirective?: undefined; definition?: undefined; value: any };
 
 const parseParam = (param: string): DirectiveParam => {
   if (!startsLikeDirective(param)) return { value: parseDirectiveLiteral(param) };

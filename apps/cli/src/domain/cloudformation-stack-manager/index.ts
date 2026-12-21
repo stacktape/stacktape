@@ -474,7 +474,7 @@ class StackManager {
     if (fetchedDetails.status === 'rejected') {
       throw fetchedDetails.reason;
     }
-    const waitUntilReady = (details: StackDetails) =>
+    const waitUntilReady = (details: StackDetails | null) =>
       this.waitForStackToBeReadyForOperation({
         stackDetails: details,
         commandModifiesStack,
@@ -498,13 +498,13 @@ class StackManager {
         ? listedResources.value
         : await awsSdkManager.cloudFormation.getResources(stackName);
 
-    this.existingStackDetails = stackDetails;
+    this.existingStackDetails = stackDetails ?? undefined;
     this.existingStackResources = this.#filterNonExistentResources(stackResources);
     const [detailedResources, , failedCleanupDeletions] = await Promise.all([
       this.#getDetailOfSelectedResources(this.existingStackResources),
       whileLoadingResourceDetails?.(),
       commandModifiesStack && globalStateManager.command !== 'dev'
-        ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(stackDetails)
+        ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(this.existingStackDetails)
         : ([] as MonitoredStackEvent[])
     ]);
     this.existingStackResources = detailedResources;
@@ -811,7 +811,7 @@ class StackManager {
         .then(this.#withoutResourcesBeingCleanedUp)
         .then(this.#getDetailOfSelectedResources)
     ]);
-    this.existingStackDetails = existingStackDetails;
+    this.existingStackDetails = existingStackDetails ?? undefined;
     this.existingStackResources = existingStackResources;
     refetchStackDataActivity.succeed({ message: 'Stack data refreshed' });
   };
@@ -960,12 +960,12 @@ class StackManager {
     activity: Activity;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
-    stackDetails: StackDetails;
+    stackDetails: StackDetails | null;
   }) => {
     const stackName = this.#stackName;
     const command = globalStateManager.command;
 
-    let stackDetails: StackDetails = currentStackDetails;
+    let stackDetails: StackDetails | null = currentStackDetails;
     if (!stackDetails) {
       if (commandRequiresDeployedStack) {
         throw stpErrors.e32({
@@ -985,8 +985,8 @@ class StackManager {
         // `delete` can return while AWS still removes resources that cost nothing.
         const description =
           stackDetails?.StackStatus === StackStatus.DELETE_IN_PROGRESS
-            ? `Waiting for AWS to finish the earlier delete of this stack before ${publicCommandName(globalStateManager.command)}`
-            : `Waiting for stack to be ready for ${publicCommandName(globalStateManager.command)} (current state: ${humanStatus})`;
+            ? `Waiting for AWS to finish the earlier delete of this stack before ${publicCommandName(globalStateManager.runningCommand)}`
+            : `Waiting for stack to be ready for ${publicCommandName(globalStateManager.runningCommand)} (current state: ${humanStatus})`;
         activity.update({ title: description });
         // Only an interactive terminal shows the description. A CI log that shows nothing while it waits looks hung.
         if (!announced.has(description)) {

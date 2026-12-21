@@ -57,10 +57,12 @@ export const respondToCloudformation = async ({
     Status: error ? 'FAILED' : 'SUCCESS',
     // maximum size for reason is 4k therefore we truncate error response
     Reason: error
-      ? `\n${`${error}`.slice(0, 800)}\n\nSee custom resource logs at:\n${consoleLinks.logGroup(
-          process.env.AWS_REGION,
-          logGroupName
-        )}`
+      ? `\n${`${error}`.slice(0, 800)}${
+          // Lambda always sets AWS_REGION.
+          process.env.AWS_REGION
+            ? `\n\nSee custom resource logs at:\n${consoleLinks.logGroup(process.env.AWS_REGION, logGroupName)}`
+            : ''
+        }`
       : 'Custom resource success',
     Data: data || {},
     ...(noEcho ? { NoEcho: true } : {})

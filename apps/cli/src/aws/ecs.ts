@@ -43,6 +43,7 @@ import {
 import type { StartSessionResponse } from '@aws-sdk/client-ssm';
 import { createWaiter, WaiterState } from '@smithy/util-waiter';
 import { chunkArray, lowerCaseFirstCharacterOfObjectKeys, serialize, wait } from '@utils/misc';
+import { requireAwsField } from './response';
 
 /** CloudFormation and the ECS SDK use different casing, including nested container properties. */
 export const toRegisterTaskDefinitionInput = (
@@ -304,8 +305,10 @@ export class AwsEcs {
   }) => {
     const errorHandler = this.#getErrorHandler('Failed to register new ECS task definition.');
     const lowerCasedProps = toRegisterTaskDefinitionInput(cloudformationEcsTaskDefinition);
-    return (await this.#createClient().send(new RegisterTaskDefinitionCommand(lowerCasedProps)).catch(errorHandler))
-      .taskDefinition;
+    const { taskDefinition } = await this.#createClient()
+      .send(new RegisterTaskDefinitionCommand(lowerCasedProps))
+      .catch(errorHandler);
+    return requireAwsField(taskDefinition, 'taskDefinition');
   };
 
   /** The ACTIVE revisions of every family whose name starts with `familyPrefix`, as ARNs. */
@@ -335,9 +338,10 @@ export class AwsEcs {
 
   startCodeDeployUpdate = async (parameters: CreateDeploymentCommandInput) => {
     const errorHandler = this.#getErrorHandler('Failed to start the update of ECS service (using CodeDeploy).');
-    return this.#createCodeDeployClient()
+    const result = await this.#createCodeDeployClient()
       .send(new CreateDeploymentCommand({ ...parameters }))
       .catch(errorHandler);
+    return { ...result, deploymentId: requireAwsField(result.deploymentId, 'deploymentId') };
   };
 
   waitForCodeDeployUpdate = async ({ deploymentId }: { deploymentId: string }) => {
@@ -597,9 +601,11 @@ export class AwsEcs {
       waiterInput,
       async (ecsClient, input) => {
         const serviceState = await ecsClient.send(new DescribeServicesCommand(input));
+        const service = requireAwsField(serviceState.services, 'services')[0];
+        const deployments = requireAwsField(service.deployments, 'deployments');
         const targetedDeployment = targetDeploymentId
-          ? serviceState.services[0].deployments.find(({ id }) => id === targetDeploymentId)
-          : serviceState.services[0].deployments.find(({ status }) => status === 'PRIMARY');
+          ? deployments.find(({ id }) => id === targetDeploymentId)
+          : deployments.find(({ status }) => status === 'PRIMARY');
 
         // A deployment the waiter has seen leaves the list after another one replaced it, or seems to in a stale read.
         const replaced = !targetedDeployment && seenDeployment && supersession(serviceState, seenDeployment);
@@ -637,7 +643,7 @@ export class AwsEcs {
         const converged = targetedDeployment.rolloutState
           ? targetedDeployment.rolloutState === DeploymentRolloutState.COMPLETED
           : targetedDeployment.runningCount === targetedDeployment.desiredCount;
-        const usesEarlySuccess = !!serviceState.services[0].deploymentConfiguration?.earlySuccessCriteria?.enable;
+        const usesEarlySuccess = !!service.deploymentConfiguration?.earlySuccessCriteria?.enable;
         if (converged) {
           return {
             state: WaiterState.SUCCESS,
@@ -655,11 +661,11 @@ export class AwsEcs {
         // ECS early success counts a task reached through Cloud Map as healthy before API Gateway sends it requests, so
         // it decides only when the waiter cannot read the health signals itself.
         if (
-          (await newTasksServe(ecsClient, serviceState.services[0], targetedDeployment)) ||
+          (await newTasksServe(ecsClient, service, targetedDeployment)) ||
           (!canCheckServing &&
             !allowUncheckedDiscovery &&
             usesEarlySuccess &&
-            (await reachedEarlySuccess(ecsClient, targetDeploymentId)))
+            (await reachedEarlySuccess(ecsClient, requireAwsField(targetedDeployment.id, 'deployment id'))))
         ) {
           finishedWhen =
             newTargetsChecked && newInstancesChecked
@@ -704,7 +710,7 @@ export class AwsEcs {
         }
         return errorHandler(error);
       });
-    return toSessionManagerSession(session);
+    return toSessionManagerSession(requireAwsField(session, 'session'));
   };
 
   /**
@@ -732,12 +738,12 @@ export class AwsEcs {
     let { nextToken, taskArns } = await this.#createClient().send(
       new ListTasksCommand({ cluster: ecsClusterName, desiredStatus })
     );
-    taskArnsList.push(...taskArns);
+    taskArnsList.push(...requireAwsField(taskArns, 'taskArns'));
     while (nextToken) {
       ({ nextToken, taskArns } = await this.#createClient().send(
         new ListTasksCommand({ cluster: ecsClusterName, nextToken, desiredStatus })
       ));
-      taskArnsList.push(...taskArns);
+      taskArnsList.push(...requireAwsField(taskArns, 'taskArns'));
     }
     return (
       await Promise.all(
@@ -747,7 +753,7 @@ export class AwsEcs {
       )
     )
       .flat()
-      .map(({ tasks }) => tasks)
+      .map(({ tasks }) => requireAwsField(tasks, 'tasks'))
       .flat();
   };
 }

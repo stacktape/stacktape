@@ -74,7 +74,7 @@ const processResource = ({
       deployedResourceInfo,
       showSensitiveValues
     }),
-    resourceType: deployedResourceInfo?.resourceType || calculatedResourceInfo?.resourceType,
+    resourceType: resourceTypeOf({ calculatedResourceInfo, deployedResourceInfo }),
     _nestedResources: hasNestedResources
       ? calculateComplexResourceMap({
           calculatedResourceMap: calculatedResourceInfo?._nestedResources,
@@ -105,8 +105,9 @@ const calculateCfChildResourcesOverviews = ({
     ...Object.entries(deployedResourceInfo?.cloudformationChildResources || {})
   ].forEach(([cfResourceName, { cloudformationResourceType }]) => {
     if (cfTemplateDiff) {
-      const diffedResource =
-        cfTemplateDiff.resources.logicalIds.includes(cfResourceName) && cfTemplateDiff.resources.get(cfResourceName);
+      const diffedResource = cfTemplateDiff.resources.logicalIds.includes(cfResourceName)
+        ? cfTemplateDiff.resources.get(cfResourceName)
+        : undefined;
       resources[cfResourceName] = {
         status: getChangeImpact(diffedResource),
         cloudformationResourceType: (diffedResource?.oldResourceType ||
@@ -118,6 +119,8 @@ const calculateCfChildResourcesOverviews = ({
           : undefined
       };
     } else {
+      // Without a template diff, both resource maps are the deployed one.
+      if (!deployedResourceInfo) throw new Error(`Resource ${cfResourceName} is missing from the deployed stack.`);
       resources[cfResourceName] = {
         status: ResourceImpact.NO_CHANGE,
         cloudformationResourceType:
@@ -166,7 +169,10 @@ const adjustReferenceableParams = ({
   Object.keys(calculatedResourceInfo?.referencableParams || {}).forEach((paramName) => {
     modifiedReferencableParams[paramName] = '<<unknown>>';
   });
-  Object.entries(deployedResourceInfo?.referencableParams || {}).forEach(([paramName, { value, ssmParameterName }]) => {
+  Object.entries(deployedResourceInfo?.referencableParams || {}).forEach(([paramName, param]) => {
+    // The map is read from JSON, which has no undefined values.
+    if (!param) return;
+    const { value, ssmParameterName } = param;
     if (ssmParameterName && !showSensitiveValues) {
       modifiedReferencableParams[paramName] = '<<OMITTED>>';
     } else {
@@ -187,10 +193,24 @@ const adjustLinks = ({
   Object.keys(calculatedResourceInfo?.links || {}).forEach((linkName) => {
     links[linkName] = '<<unknown>>';
   });
-  Object.keys(deployedResourceInfo?.links || {}).forEach((linkName) => {
-    links[linkName] = deployedResourceInfo.links[linkName];
+  const deployedLinks = deployedResourceInfo?.links || {};
+  Object.keys(deployedLinks).forEach((linkName) => {
+    links[linkName] = deployedLinks[linkName];
   });
   return links;
+};
+
+/** Called for each resource of either map, so the resource is in at least one of them. */
+const resourceTypeOf = ({
+  calculatedResourceInfo,
+  deployedResourceInfo
+}: {
+  calculatedResourceInfo?: StackInfoMapResource;
+  deployedResourceInfo?: StackInfoMapResource;
+}): DetailedStackResourceInfo['resourceType'] => {
+  const resourceType = deployedResourceInfo?.resourceType || calculatedResourceInfo?.resourceType;
+  if (!resourceType) throw new Error('A resource is in neither the calculated nor the deployed stack info map.');
+  return resourceType;
 };
 
 const calculateResourceAfterDeployType = ({
@@ -199,7 +219,7 @@ const calculateResourceAfterDeployType = ({
 }: {
   calculatedResourceInfo?: StackInfoMapResource;
   deployedResourceInfo?: StackInfoMapResource;
-}): DetailedStackResourceInfo['resourceType'] => {
+}): DetailedStackResourceInfo['afterUpdateResourceType'] => {
   return calculatedResourceInfo &&
     deployedResourceInfo &&
     calculatedResourceInfo.resourceType !== deployedResourceInfo.resourceType
@@ -320,13 +340,22 @@ export const getDetailedStackInfoMap = ({
   showSensitiveValues: boolean;
   cfTemplateDiff?: TemplateDiff;
 }): DetailedStackInfoMap => {
+  // Callers pass the deployed map, the calculated one with a template diff, or both.
+  const resourceMap = cfTemplateDiff ? calculatedStackInfoMap?.resources : deployedStackInfoMap?.resources;
+  if (!resourceMap) {
+    throw new Error(
+      'A detailed stack info map needs the calculated map with a template diff, or else the deployed map.'
+    );
+  }
   let customOutputs = deployedStackInfoMap?.customOutputs;
   // if we do not have user defined outputs from deployed stack, we go through calculated and list them as unknown
   if (!customOutputs) {
-    customOutputs = {};
+    if (!calculatedStackInfoMap) throw new Error('A detailed stack info map needs a deployed or a calculated map.');
+    const unknownOutputs: StackInfoMap['customOutputs'] = {};
     Object.keys(calculatedStackInfoMap.customOutputs).forEach((outputName) => {
-      customOutputs[outputName] = '<<unknown>>';
+      unknownOutputs[outputName] = '<<unknown>>';
     });
+    customOutputs = unknownOutputs;
   }
   const metadata: StackMetadata = {
     // @todo
@@ -343,7 +372,7 @@ export const getDetailedStackInfoMap = ({
     metadata,
     customOutputs,
     resources: calculateComplexResourceMap({
-      calculatedResourceMap: cfTemplateDiff ? calculatedStackInfoMap.resources : deployedStackInfoMap.resources,
+      calculatedResourceMap: resourceMap,
       deployedResourceMap: deployedStackInfoMap?.resources,
       cfTemplateDiff,
       showSensitiveValues

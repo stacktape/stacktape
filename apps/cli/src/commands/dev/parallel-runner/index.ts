@@ -1,4 +1,5 @@
 import { getRelayedLocalResourceNames } from '@domain-services/dev-network/placement';
+import { requireAwsField } from 'src/aws/response';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { SsmPortForwardingTunnel } from '@utils/ssm-session';
 import type { LocalResourceInstance } from '../local-resources';
@@ -724,6 +725,7 @@ const startContainerWorkload = async (
   });
 
   const containerDefinition = configManager.allContainerWorkloadContainers.find((job) => job.jobName === jobName);
+  if (!containerDefinition) throw new Error(`The configuration has no container \`${jobName}\`.`);
 
   // Check if resource is locally injected (not deployed to AWS)
   const isInjected = deployedStackOverviewManager.isLocallyInjectedResource(resourceName);
@@ -731,7 +733,7 @@ const startContainerWorkload = async (
   // Run container
   const localContainerName = getDevContainerName({
     projectName: globalStateManager.targetStack.projectName,
-    stage: globalStateManager.stage,
+    stage: globalStateManager.targetStage,
     workingDirectory: globalStateManager.workingDir,
     name: jobName
   });
@@ -769,7 +771,9 @@ const startContainerWorkload = async (
   // Two runs can run side by side unless both would listen on one port of the host network.
   const sideBySide = !hostNetwork || !ports.length;
   // A port behind a load balancer or an HTTP API serves HTTP; a rebuilt run must answer a request before it takes over.
-  const servesHttp = ['application-load-balancer', 'http-api-gateway'].includes(containerDefinition.events?.[0]?.type);
+  const firstEventType = containerDefinition.events?.[0]?.type;
+  const servesHttp =
+    firstEventType !== undefined && ['application-load-balancer', 'http-api-gateway'].includes(firstEventType);
   const packagingProperties = (containerDefinition.packaging as any)?.properties ?? {};
   const startCommand = [packagingProperties.startCommand, packagingProperties.command].flat().filter(Boolean).join(' ');
   const startupChangesData = startCommandMayChangeData(startCommand);
@@ -1549,7 +1553,7 @@ const readPreviousSessionEnd = (now: number) => {
   if (previousSessionEnd !== undefined) return previousSessionEnd;
   const file = localStatePaths.devSessionEndFile({
     workingDirectory: globalStateManager.workingDir,
-    stage: globalStateManager.stage
+    stage: globalStateManager.targetStage
   });
   const clockOffset = now - Date.now();
   applicationManager.registerCleanUpHook(async () => {
@@ -1712,11 +1716,14 @@ const startFunctionWorkload = async (resourceName: string, stackContext: StackCo
   const sessionEnd = await readPreviousSessionEnd(now);
   const fetchSince = getLogReadStart({ previousSessionEnd: sessionEnd, now });
   sessionLogReadStart = Math.min(sessionLogReadStart ?? fetchSince, fetchSince);
-  const logGroupName = getLogGroupInfoForStacktapeResource({
-    resourceName,
-    stackName: stackContext.stackName,
-    stackResources: stackManager.existingStackResources
-  }).PhysicalResourceId;
+  const logGroupName = requireAwsField(
+    getLogGroupInfoForStacktapeResource({
+      resourceName,
+      stackName: stackContext.stackName,
+      stackResources: stackManager.existingStackResources
+    }).PhysicalResourceId,
+    'PhysicalResourceId'
+  );
   const cloudwatchLogPrinter = new LambdaCloudwatchLogPrinter({
     fetchSince,
     logGroupAwsResourceName: logGroupName,
@@ -1748,7 +1755,7 @@ const startFunctionWorkload = async (resourceName: string, stackContext: StackCo
     resourceType: 'function',
     // A build that failed before it knew its files (a JavaScript bundle) leaves the entry file to watch.
     sourceFiles:
-      packagingOutput?.sourceFiles.map((f: any) => f.path) ??
+      packagingOutput?.sourceFiles?.map((f: any) => f.path) ??
       attemptedSourceFiles ??
       getFunctionEntryFiles(resourceName),
     rebuild: async () => {
@@ -1803,7 +1810,10 @@ const startFunctionWorkload = async (resourceName: string, stackContext: StackCo
       logPoll.boost();
       const workload = state.workloads.get(resourceName);
       if (workload) {
-        workload.sourceFiles = result.packagingOutput.sourceFiles.map((f: any) => f.path);
+        const { sourceFiles } = result.packagingOutput;
+        // A function build that succeeded always reports the files it read.
+        if (!sourceFiles) throw new Error(`The build of ${resourceName} reported no source files.`);
+        workload.sourceFiles = sourceFiles.map((f: any) => f.path);
       }
     }
   });

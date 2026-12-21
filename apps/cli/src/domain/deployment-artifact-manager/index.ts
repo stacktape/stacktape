@@ -422,6 +422,7 @@ class DeploymentArtifactManager {
   get availablePreviousVersions() {
     return this.previousObjects
       .filter((obj) => obj.name === CF_TEMPLATE_FILE_NAME_WITHOUT_EXT)
+      .filter(hasVersion)
       .map((obj) => obj.version);
   }
 

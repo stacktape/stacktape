@@ -34,7 +34,7 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { requireAwsField } from 'src/aws/response';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
-import { certificateCoversDomain, getApexDomain, normalizeDomainName } from '@utils/domains';
+import { certificateCoversDomain, normalizeDomainName, requireApexDomain } from '@utils/domains';
 import { validateDomain } from '@utils/validator';
 import { parse as tldtsParse } from 'tldts';
 import whoiser from 'whoiser';
@@ -216,7 +216,7 @@ export class DomainManager {
   }
 
   getDomainStatus = (domainName: string): StpDomainStatus => {
-    return this.domainStatuses[getApexDomain(domainName)];
+    return this.domainStatuses[requireApexDomain(domainName)];
   };
 
   getDefaultDomainForResource = ({

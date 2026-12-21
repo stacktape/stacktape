@@ -30,7 +30,7 @@ export const inspectDeployTargetWithDeployCredentials = async (): Promise<Deploy
     readDeployConfigSha256(args.configPath)
   ]);
   return classifyDeployTarget({
-    accountId: globalStateManager.targetAwsAccount.awsAccountId,
+    accountId: globalStateManager.targetAwsAccountId,
     projectName: args.projectName,
     stage: args.stage,
     region,

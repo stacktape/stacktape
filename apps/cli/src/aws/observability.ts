@@ -1,7 +1,7 @@
 import type { TuiManager } from '@application-services/tui-manager';
 import type { MetricAlarm, MetricDataQuery, MetricDataResult, StateValue } from '@aws-sdk/client-cloudwatch';
 import { DescribeAlarmsCommand, GetMetricDataCommand, type CloudWatchClient } from '@aws-sdk/client-cloudwatch';
-import type { FilteredLogEvent, InputLogEvent, OrderBy } from '@aws-sdk/client-cloudwatch-logs';
+import type { FilteredLogEvent, InputLogEvent, LogStream, OrderBy } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CreateLogGroupCommand,
   CreateLogStreamCommand,
@@ -64,7 +64,7 @@ export class AwsObservability {
       return [];
     }
     const handleError = this.#getErrorHandler(`Failed to get log streams for log group ${logGroupName}.`);
-    const result = [];
+    const result: LogStream[] = [];
     let amount = 0;
     let { logStreams, nextToken } = await this.#createLogsClient()
       .send(

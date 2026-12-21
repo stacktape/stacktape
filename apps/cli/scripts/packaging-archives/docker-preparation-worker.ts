@@ -242,7 +242,7 @@ const main = async () => {
   };
   const stackContext: StackContext = {
     accountId: ACCOUNT_ID,
-    command: globalStateManager.command,
+    command: globalStateManager.runningCommand,
     globallyUniqueStackHash: STACK_HASH,
     invocationId: globalStateManager.invocationId,
     projectName: PROJECT_NAME,

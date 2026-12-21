@@ -1,4 +1,5 @@
 import type { Script } from '@domain-services/config-manager/resolved-types/resources';
+import { requireAwsField } from 'src/aws/response';
 import type { ScriptFn } from '@utils/scripts';
 import type { SsmPortForwardingTunnel } from '@utils/ssm-session';
 import { join, resolve } from 'node:path';
@@ -86,7 +87,7 @@ const getBastionScriptExecutionFn = ({
     const executeSequence = [
       resolvedScriptDefinition.properties.executeCommand,
       ...(resolvedScriptDefinition.properties.executeCommands || [])
-    ].filter(Boolean);
+    ].filter((command): command is string => Boolean(command));
 
     let assumedRoleAWSEnvVars: EnvironmentVar[] = [];
 
@@ -100,7 +101,7 @@ const getBastionScriptExecutionFn = ({
 
     const connectToEnvVars: EnvironmentVar[] = Object.entries(
       deployedStackOverviewManager.locallyResolveEnvVariablesFromConnectTo(
-        resolvedScriptDefinition.properties.connectTo
+        resolvedScriptDefinition.properties.connectTo ?? []
       )
     ).map(([name, value]) => ({ name, value }));
 
@@ -127,7 +128,7 @@ const getBastionScriptExecutionFn = ({
       const env = getScriptEnv({
         userDefinedEnv: resolvedScriptDefinition.properties.environment,
         connectToEnv: connectToEnvVars,
-        command: globalStateManager.command,
+        command: globalStateManager.runningCommand,
         fullHookTrigger: hookTrigger,
         errorData,
         hookType,
@@ -137,7 +138,7 @@ const getBastionScriptExecutionFn = ({
       await runSsmShellScript({
         commands: executeSequence,
         env,
-        instanceId: bastionInstanceId,
+        instanceId: requireAwsField(bastionInstanceId, 'InstanceId'),
         cwd: resolvedScriptDefinition.properties.cwd
       });
       runScriptActivity.succeed({ message: `Script ${scriptDescription} finished` });
@@ -189,7 +190,7 @@ const createInjectedSecretMasker = ({
       Object.entries(
         deployedStackOverviewManager.getStpResource({ nameChain: [resourceName] })?.referencableParams || {}
       )
-        .filter(([, { ssmParameterName }]) => ssmParameterName)
+        .filter(([, param]) => param?.ssmParameterName)
         .map(([paramName]) => injectedParameterEnvVarName(resourceName, paramName))
     )
   ]);
@@ -244,7 +245,7 @@ const getLocalScriptExecutionFn = ({
 
     let connectToEnvVars: EnvironmentVar[] = Object.entries(
       deployedStackOverviewManager.locallyResolveEnvVariablesFromConnectTo(
-        resolvedScriptDefinition.properties.connectTo
+        resolvedScriptDefinition.properties.connectTo ?? []
       )
     ).map(([name, value]) => ({ name, value }));
     let userDefinedEnvVars: EnvironmentVar[] = resolvedScriptDefinition.properties.environment ?? [];
@@ -290,7 +291,7 @@ const getLocalScriptExecutionFn = ({
       getScriptEnv({
         userDefinedEnv: userDefinedEnvVars,
         connectToEnv: connectToEnvVars,
-        command: globalStateManager.command,
+        command: globalStateManager.runningCommand,
         region: globalStateManager.region,
         fullHookTrigger: hookTrigger,
         errorData,
