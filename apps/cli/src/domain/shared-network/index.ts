@@ -195,7 +195,7 @@ const ensureStack = async ({
           : Promise.resolve();
       const protectError = await protect.then(
         () => undefined,
-        (error: unknown) => error
+        (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
       );
       const current = await adapter.get(stack.StackId);
       // Protection cannot be changed on a stack being deleted; any other failure leaves the stack unguarded.

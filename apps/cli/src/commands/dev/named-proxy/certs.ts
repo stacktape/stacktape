@@ -56,7 +56,7 @@ const openssl = (args: string[], options?: { input?: string }): string => {
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`);
+    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`, { cause: err });
   }
 };
 
@@ -69,7 +69,7 @@ const opensslAsync = async (args: string[]): Promise<string> => {
     return stdout;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`);
+    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`, { cause: err });
   }
 };
 

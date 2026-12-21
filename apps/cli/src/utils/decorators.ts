@@ -21,7 +21,7 @@ export const skipInitIfInitialized = <T extends { init: (...args: never[]) => Pr
     try {
       initialization = originalInit(...args);
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
     registry.set(instance, initialization);
     void initialization.catch(() => {

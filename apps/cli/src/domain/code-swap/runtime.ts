@@ -82,7 +82,7 @@ export const prepareCodeSwapServices = async (
     if (lockLoss()) throw lockLoss();
   };
   const selected = updates.map((update) => all.get(update.workload.name));
-  const prepared = await Promise.allSettled(selected.map((runtime) => runtime?.prepared()));
+  const prepared = await Promise.allSettled(selected.map(async (runtime) => runtime?.prepared()));
   const configurationChanged = updates.some(taskConfigurationChanged);
   if (
     configurationChanged ||

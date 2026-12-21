@@ -278,5 +278,5 @@ export const ensureLoopbackRelays = async (network: DevContainerNetwork, ports: 
 export const stopLoopbackRelays = async () => {
   const started = await Promise.all([...relays.values()].map((relay) => relay.catch(() => undefined)));
   relays.clear();
-  await Promise.all(started.map((relay) => relay?.close()));
+  await Promise.all(started.map(async (relay) => relay?.close()));
 };

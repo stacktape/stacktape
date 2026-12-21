@@ -17,7 +17,7 @@ class PendingOperations {
         },
         (error: unknown) => {
           this.#operations.delete(id);
-          reject(error);
+          reject(error instanceof Error ? error : new Error(String(error)));
         }
       );
     });

@@ -164,7 +164,7 @@ test('command completion sends argument keys without values, while opt-out sends
     expect(await run('completion', true)).toBe('command-completed');
     expect(requests).toHaveLength(0);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -199,7 +199,7 @@ test('unexpected CLI errors send a useful exception envelope without user or cre
       expect(requests[0]!.body).not.toContain(value);
     }
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -230,7 +230,7 @@ test('a failed workflow callback or start sends no callback ID, payload, answer 
       for (const { body } of requests) expect(body).not.toContain(secret);
     }
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -270,7 +270,7 @@ test('init sends categories and measured outcomes without repository content, an
     expect(await run('init', true)).toBe('init-completed');
     expect(requests).toHaveLength(0);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -288,7 +288,7 @@ test('rejected analytics does not fail command completion, init or error reporti
       '$exception'
     ]);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -323,7 +323,7 @@ test('without an account nothing is sent before the notice, in CI or after an op
     expect(JSON.parse(await run('exception', false, { account: 'account-free' }))).toEqual({ id: null });
     expect(requests).toEqual([]);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -374,7 +374,7 @@ test('without an account a command reports only fixed labels, counts, durations 
       expect(eventsIn(requests)[0]!.properties).not.toHaveProperty(absent);
     }
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -413,7 +413,7 @@ test('without an account init and Console hints are reported without a person pr
       $process_person_profile: false
     });
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -430,7 +430,7 @@ test("every event from Stacktape's own machines is marked internal, crash report
       ['$exception', true]
     ]);
   } finally {
-    stop();
+    await stop();
   }
 });
 
@@ -476,6 +476,6 @@ test('a crash of the init page is an exception with our code places, and without
     await run('page-crash', true);
     expect(requests).toHaveLength(0);
   } finally {
-    stop();
+    await stop();
   }
 });

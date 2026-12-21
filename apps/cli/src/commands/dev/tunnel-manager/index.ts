@@ -700,7 +700,7 @@ export const startTunnel = async (
         // The box or its SSM session may be on its way back, for example a box that stopped while this session started:
         // keep asking in the background, as for any lost tunnel.
         void reconnect(request, signal, { warned: true }).catch(() => {});
-        throw new Error(`${(error as Error).message}. Stacktape keeps retrying in the background.`);
+        throw new Error(`${(error as Error).message}. Stacktape keeps retrying in the background.`, { cause: error });
       }
       await sleep(1000 * attempt, signal);
     }

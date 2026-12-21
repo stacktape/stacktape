@@ -222,7 +222,7 @@ export const processConcurrently = (jobs: ((...args: any[]) => Promise<any>)[], 
             clearInterval(interval);
           }
           if (!isErrored) {
-            return reject(err);
+            return reject(err instanceof Error ? err : new Error(String(err)));
           }
           isErrored = true;
         });

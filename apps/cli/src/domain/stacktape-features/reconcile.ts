@@ -503,7 +503,11 @@ export const reconcileStage = async ({
           ...(operation === 'delete' && keptByStackDelete && { keptByStackDelete })
         }),
         new Promise<never>((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          signal.addEventListener(
+            'abort',
+            () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))),
+            { once: true }
+          );
         })
       ]);
     } catch (error) {

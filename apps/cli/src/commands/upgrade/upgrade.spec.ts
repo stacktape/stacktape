@@ -246,7 +246,7 @@ describe('stacktape upgrade', () => {
       expect(installerFailure.code).toBe('CLI_UPGRADE_INSTALLER_FAILED');
       expect(installerFailure.message).toContain('exit code 3');
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 });

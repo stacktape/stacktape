@@ -2618,7 +2618,8 @@ export const startAgentServer = async (
         throw new Error(
           automaticPort
             ? `Ports ${requested} to ${port} were taken while the dev agent started. Choose a port with --agent-port.`
-            : `Port ${port} is already in use. Choose a different --agent-port.`
+            : `Port ${port} is already in use. Choose a different --agent-port.`,
+          { cause: error }
         );
       }
       port = next;

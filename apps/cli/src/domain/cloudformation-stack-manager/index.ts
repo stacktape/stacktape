@@ -1844,7 +1844,7 @@ class StackManager {
     let latestStackStatusReason: string | undefined;
     let stackStatusRequestInFlight = false;
     let failedStackStatusRequests = 0;
-    let stackStatusError: unknown;
+    let stackStatusError: Error | undefined;
     const refreshStackStatus = () => {
       if (stackStatusRequestInFlight || !lastStackActionTimestamp) return;
       stackStatusRequestInFlight = true;
@@ -1857,7 +1857,7 @@ class StackManager {
         })
         .catch((err) => {
           // A single failure is retried on a later poll; repeated failures stop the monitoring.
-          if (++failedStackStatusRequests >= 3) stackStatusError = err;
+          if (++failedStackStatusRequests >= 3) stackStatusError = err instanceof Error ? err : new Error(String(err));
         })
         .finally(() => {
           stackStatusRequestInFlight = false;
@@ -2223,7 +2223,7 @@ class StackManager {
               return;
             }
             cleanupMonitoring();
-            reject(err);
+            reject(err instanceof Error ? err : new Error(String(err)));
             return;
           }
           if (latestStackStatus === stackStatus) latestStackStatus = undefined;

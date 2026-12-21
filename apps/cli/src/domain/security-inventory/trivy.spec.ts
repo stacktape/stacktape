@@ -55,7 +55,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  server?.stop(true);
+  await server?.stop(true);
   if (toolsDirectory) await rm(toolsDirectory, { recursive: true, force: true });
   if (sourceDirectory) await rm(sourceDirectory, { recursive: true, force: true });
 });

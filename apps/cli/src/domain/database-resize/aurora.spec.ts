@@ -309,7 +309,7 @@ describe('Aurora resize through a temporary instance', () => {
     test('when an instance of that name exists that Stacktape did not create', async () => {
       const fake = createFakeRds();
       fake.seedAuroraCluster({ instanceClasses: ['db.t4g.medium'] });
-      fake.api.createInstance({
+      await fake.api.createInstance({
         DBInstanceIdentifier: TEMPORARY,
         DBClusterIdentifier: CLUSTER,
         Engine: 'aurora-postgresql',

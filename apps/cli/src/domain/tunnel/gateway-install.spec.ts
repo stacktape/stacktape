@@ -22,8 +22,8 @@ const largerGateway = `${TUNNEL_GATEWAY_SOURCE}\n${Array.from({ length: 120 }, (
 let server: ReturnType<typeof Bun.serve> | undefined;
 let directory: string | undefined;
 
-afterEach(() => {
-  server?.stop(true);
+afterEach(async () => {
+  await server?.stop(true);
   if (directory) rmSync(directory, { recursive: true, force: true });
   server = undefined;
   directory = undefined;
@@ -147,7 +147,7 @@ test('without the parameter it runs the gateway installed before, and without on
     gateway: 'installed gateway',
     ran: `python ${kept.gatewayPath} 10.230.9.138 ${keyParameterName} eu-west-1`
   });
-  server?.stop(true);
+  await server?.stop(true);
   rmSync(directory!, { recursive: true, force: true });
   const corrupt = await runStarter({ parameter: ['not base64 gzip', 'either'] });
   expect({ exitCode: corrupt.exitCode, gateway: corrupt.gateway }).toEqual({ exitCode: 1, gateway: undefined });

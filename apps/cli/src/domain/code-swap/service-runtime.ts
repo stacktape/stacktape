@@ -110,7 +110,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
   let completedStatuses: Status[] = [];
 
   let prepare: Promise<{ ids: string[]; statuses: Status[]; service: string; cluster: string }> | undefined;
-  let preparationError: unknown;
+  let preparationError: Error | undefined;
   // Set before the proposal write: an ambiguous write failure may still have published it.
   let proposal: { ids: string[]; revision: string } | undefined;
   let selectedWorkload: string | undefined;
@@ -735,8 +735,8 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     })();
     codeSwapTrackPreparation(prepare);
     // Handle rejection immediately, then propagate it at the image gate.
-    prepare.catch((error) => {
-      preparationError = error;
+    prepare.catch((error: unknown) => {
+      preparationError = error instanceof Error ? error : new Error(String(error));
     });
     return dockerfile();
   };
@@ -791,7 +791,8 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       return true;
     } catch (error) {
       // Another operation owns the stack now, so neither an abort nor the image fallback may change the service.
-      if (codeSwapLockLoss()) throw codeSwapLockLoss();
+      const lockLoss = codeSwapLockLoss();
+      if (lockLoss) throw lockLoss;
       const capReason =
         error instanceof Error && error.message.startsWith('Code swap skipped') ? error.message : undefined;
       if (capReason) {

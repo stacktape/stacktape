@@ -19,7 +19,7 @@ export const unzip = async ({
   return new Promise((resolve, reject) => {
     yauzl.open(zipFilePath, { lazyEntries: true }, (err, zipFile) => {
       if (err) {
-        reject(err);
+        reject(err instanceof Error ? err : new Error(String(err)));
         return;
       }
 
@@ -58,7 +58,7 @@ export const unzip = async ({
 
           zipFile.openReadStream(entry, (err, readStream) => {
             if (err) {
-              reject(err);
+              reject(err instanceof Error ? err : new Error(String(err)));
               return;
             }
 
@@ -74,7 +74,7 @@ export const unzip = async ({
             });
 
             readStream.on('error', (readErr) => {
-              reject(readErr);
+              reject(readErr instanceof Error ? readErr : new Error(String(readErr)));
             });
           });
         }

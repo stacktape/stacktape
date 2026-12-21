@@ -169,7 +169,7 @@ export class AwsEcr {
       .catch(errorHandler);
     const image = images?.[0];
     if (!image?.imageManifest) {
-      throw errorHandler(new Error(`Image ${sourceTag} was not found.`));
+      return errorHandler(new Error(`Image ${sourceTag} was not found.`));
     }
     await this.#createClient()
       .send(
