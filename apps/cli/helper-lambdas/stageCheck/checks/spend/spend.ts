@@ -248,7 +248,7 @@ const errorName = (error: unknown) => (error as { name?: string } | undefined)?.
 const withSpendData = (current: Parameters<Parameters<StageCheckContext['updateState']>[0]>[0], data: SpendData) => ({
   ...current,
   phase: data.stops.some(({ state }) => state === 'active') ? 'stopped' : 'watching',
-  data: data as unknown as Record<string, unknown>
+  data
 });
 
 /**

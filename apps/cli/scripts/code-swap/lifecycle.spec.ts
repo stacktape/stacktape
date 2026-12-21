@@ -50,7 +50,7 @@ const fixture = () => {
   let loseResponse = false;
   const conflict = () =>
     Object.assign(new Error('ConditionalCheckFailed'), { name: 'ConditionalCheckFailedException' });
-  const client = {
+  const client: Pick<DynamoDBClient, 'send'> = {
     send: async (command: unknown) => {
       if (command instanceof GetItemCommand) return { Item: items.get(command.input.Key!.pk!.S!) };
       if (command instanceof PutItemCommand) {
@@ -72,7 +72,7 @@ const fixture = () => {
       }
       throw new Error('Unexpected AWS request');
     }
-  } as unknown as Pick<DynamoDBClient, 'send'>;
+  };
   return {
     client,
     items,
@@ -227,7 +227,7 @@ test('an operation that took the lock over keeps the repair pending until it has
 
 test('a blue/green service next to a code-swap service gets the table protection on its role', () => {
   const service = 'bluegreen';
-  const template = {
+  const template: CloudFormationTemplate = {
     Resources: {
       [cfLogicalNames.ecsTaskRole(service)]: { Type: 'AWS::IAM::Role', Properties: {} },
       [cfLogicalNames.ecsTaskDefinition(service)]: {
@@ -239,7 +239,7 @@ test('a blue/green service next to a code-swap service gets the table protection
         Properties: { ECSService: { TaskDefinition: { Ref: cfLogicalNames.ecsTaskDefinition(service) } } }
       }
     }
-  } as unknown as CloudFormationTemplate;
+  };
   protectTaskRole(template, 'arn:aws:dynamodb:eu-west-1:123456789012:table/owned', service, `service:${service}`);
   const { Policies } = template.Resources[cfLogicalNames.ecsTaskRole(service)]!.Properties as {
     Policies: { PolicyName: string }[];
@@ -506,7 +506,7 @@ test('artifact cleanup uses the ordinary window, preserves cross-release bundles
     ['code-swap/api/releases/v000003.json', 'old'],
     ['code-swap/api/attempts/v000003-old.json', 'old']
   ]);
-  const s3 = {
+  const s3: Pick<import('@aws-sdk/client-s3').S3Client, 'send'> = {
     send: async (command: unknown) => {
       if (command instanceof ListObjectsV2Command) {
         // Force pagination even for this small fixture.
@@ -527,7 +527,7 @@ test('artifact cleanup uses the ordinary window, preserves cross-release bundles
       }
       throw new Error('Unexpected S3 command');
     }
-  } as unknown as Pick<import('@aws-sdk/client-s3').S3Client, 'send'>;
+  };
   await pruneCodeSwapArtifacts({ s3, bucket: 'test', currentRevision: 'v000010', protectedRevisions: ['v000002'] });
   expect([...objects.keys()].filter((key) => key.includes('v000003'))).toEqual([]);
   expect(objects.has('code-swap/api/bundles/v000001-rollback.tgz')).toBe(true);
@@ -550,7 +550,7 @@ test('opt-out waits for draining task revisions and refuses uncertain task evide
   let oldStatus = 'DEACTIVATING';
   let uncertain = false;
   let observedDrain = false;
-  const ecs = {
+  const ecs: Pick<import('@aws-sdk/client-ecs').ECSClient, 'send'> = {
     send: async (command: unknown) => {
       if (command instanceof DescribeServicesCommand) return { services: [{ taskDefinition: 'new' }] };
       if (command instanceof ListTasksCommand)
@@ -576,7 +576,7 @@ test('opt-out waits for draining task revisions and refuses uncertain task evide
       }
       throw new Error('Unexpected ECS command');
     }
-  } as unknown as Pick<import('@aws-sdk/client-ecs').ECSClient, 'send'>;
+  };
   await waitForRetiredCodeSwapTasks(ecs, 'arn:aws:ecs:eu-west-1:123:service/cluster/api');
   expect(observedDrain).toBe(true);
   expect(oldStatus).toBe('STOPPED');

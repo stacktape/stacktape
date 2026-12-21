@@ -3,7 +3,10 @@ import type { DeployPriceV1 } from '@domain-services/price-estimate/deploy-price
 import type { StackContext } from '@domain-services/stack-context';
 import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import type {
+  ResolvedEnvironmentVar,
+  ResolvedIamRoleStatement
+} from '@domain-services/config-manager/resolved-types/shared';
 import { exampleFeature } from './example-feature';
 import { stagePowerFeature } from './stage-power-feature';
 import { spendProtectionFeature } from './spend-protection/feature';
@@ -46,18 +49,18 @@ export type StacktapeFeatureDefinition = {
     /** Seconds a whole run may take, waits included. Runs are short: one transition, then the run ends. */
     runTimeout: number;
     /** What the workflow may change. Every statement comes from `role-statements.ts`. */
-    iamRoleStatements: (context: FeatureContext) => StpIamRoleStatement[];
+    iamRoleStatements: (context: FeatureContext) => ResolvedIamRoleStatement[];
     /**
      * More environment variables, set by the deploy. A value may be a CloudFormation reference to a resource of the
      * stack, which is how the workflow learns an ID that only CloudFormation knows.
      */
-    environment?: (context: FeatureContext) => EnvironmentVar[];
+    environment?: (context: FeatureContext) => ResolvedEnvironmentVar[];
   };
   /**
    * What the feature's check may read, beyond the settings and state records. Only `allowReadOnly` and
    * `allowCostMetrics` statements: the stage check never changes a resource.
    */
-  checkIamRoleStatements?: (context: FeatureContext) => StpIamRoleStatement[];
+  checkIamRoleStatements?: (context: FeatureContext) => ResolvedIamRoleStatement[];
   /**
    * Changes the finished template, for what the feature needs on the stack's own resources (spend protection tags the
    * scalable targets its role may change, and adds the schedule group and role that end its stops). Called only when

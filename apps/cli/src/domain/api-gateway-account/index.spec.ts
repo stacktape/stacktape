@@ -11,7 +11,7 @@ import {
 } from './index';
 
 const templateWith = (resources: Record<string, { Type: string; Properties?: Record<string, unknown> }>) =>
-  ({ Resources: resources }) as unknown as CloudFormationTemplate;
+  ({ Resources: resources }) satisfies CloudFormationTemplate;
 
 const api = (ProtocolType: 'WEBSOCKET' | 'HTTP') => ({ Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType } });
 const v2Stage = (properties: Record<string, unknown>) => ({

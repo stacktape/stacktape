@@ -23,11 +23,13 @@ afterEach(async () => {
 
 const serveChannels = (latestVersions: Record<string, string>) => {
   const requested: string[] = [];
-  globalThis.fetch = (async (url: string) => {
+  const serve = async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
     requested.push(url);
     const host = new URL(url).host;
     return Response.json({ latestVersion: latestVersions[host] });
-  }) as unknown as typeof fetch;
+  };
+  globalThis.fetch = Object.assign(serve, { preconnect: originalFetch.preconnect });
   return requested;
 };
 

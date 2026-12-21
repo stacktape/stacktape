@@ -4,6 +4,7 @@ import type { StpConvex } from '@domain-services/config-manager/resolved-types/c
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { StpRelationalDatabase } from '@domain-services/config-manager/resolved-types/relational-databases';
 import type { StackContext } from '@domain-services/stack-context';
+import type { ApplicationLoadBalancerAlarm, RelationalDatabaseAlarm } from '@stacktape/config/alarms';
 import type { DomainConfiguration } from '@stacktape/config/shared';
 /**
  * Convex config preprocessing.
@@ -25,6 +26,14 @@ const DEFAULT_CONVEX_BACKEND_IMAGE =
 
 const DEFAULT_CONVEX_DASHBOARD_IMAGE =
   'ghcr.io/get-convex/convex-dashboard@sha256:26bd4a89b097c5dd89e78d194a6b79c5c1b8cb1d02801b9946a9eb7b716e18dd';
+
+type ConvexAlarm = ApplicationLoadBalancerAlarm | RelationalDatabaseAlarm;
+
+const isDatabaseAlarm = (alarm: ConvexAlarm): alarm is RelationalDatabaseAlarm =>
+  alarm.trigger.type.startsWith('database-');
+
+const isLoadBalancerAlarm = (alarm: ConvexAlarm): alarm is ApplicationLoadBalancerAlarm =>
+  alarm.trigger.type.startsWith('application-load-balancer-');
 
 export const getConvexSecretName = ({
   nameChain,
@@ -171,7 +180,7 @@ export const buildConvexNestedResources = ({
           allowedHeaders: ['*']
         }
       ]
-    } as unknown as StpBucket['cors']
+    }
   });
 
   const backendImage = convex.backend?.image || DEFAULT_CONVEX_BACKEND_IMAGE;
@@ -182,7 +191,7 @@ export const buildConvexNestedResources = ({
 
   // Build the backend container workload. Convex exposes 3210 (cloud) + 3211 (site)
   // — both routed through the same ALB on different listener ports.
-  const backendContainerWorkload = {
+  const backendContainerWorkload: StpContainerWorkload = {
     type: 'multi-container-workload' as const,
     name: backendChild.name,
     nameChain: backendChild.nameChain,
@@ -249,23 +258,23 @@ export const buildConvexNestedResources = ({
           { name: 'SITE_PROXY_PORT', value: 3211 },
           {
             name: 'S3_STORAGE_MODULES_BUCKET',
-            value: `$ResourceParam('${modulesBucketRef}', 'name')` as unknown as string
+            value: `$ResourceParam('${modulesBucketRef}', 'name')`
           },
           {
             name: 'S3_STORAGE_FILES_BUCKET',
-            value: `$ResourceParam('${filesBucketRef}', 'name')` as unknown as string
+            value: `$ResourceParam('${filesBucketRef}', 'name')`
           },
           {
             name: 'S3_STORAGE_SEARCH_BUCKET',
-            value: `$ResourceParam('${searchBucketRef}', 'name')` as unknown as string
+            value: `$ResourceParam('${searchBucketRef}', 'name')`
           },
           {
             name: 'S3_STORAGE_EXPORTS_BUCKET',
-            value: `$ResourceParam('${exportsBucketRef}', 'name')` as unknown as string
+            value: `$ResourceParam('${exportsBucketRef}', 'name')`
           },
           {
             name: 'S3_STORAGE_SNAPSHOT_IMPORTS_BUCKET',
-            value: `$ResourceParam('${snapshotImportsBucketRef}', 'name')` as unknown as string
+            value: `$ResourceParam('${snapshotImportsBucketRef}', 'name')`
           },
           // Placeholder POSTGRES_URL — the convex resolver patches this with a
           // properly-formed Fn::Sub at template-override time. Stacktape's normal
@@ -301,11 +310,11 @@ export const buildConvexNestedResources = ({
         stopTimeout: 30
       }
     ]
-  } as unknown as StpContainerWorkload;
+  };
 
   const dashboardEnabled = convex.dashboard?.enabled !== false;
-  const dashboardContainerWorkload = dashboardEnabled
-    ? ({
+  const dashboardContainerWorkload: StpContainerWorkload | undefined = dashboardEnabled
+    ? {
         type: 'multi-container-workload' as const,
         name: dashboardChild.name,
         nameChain: dashboardChild.nameChain,
@@ -350,11 +359,11 @@ export const buildConvexNestedResources = ({
             stopTimeout: 5
           }
         ]
-      } as unknown as StpContainerWorkload)
+      }
     : undefined;
 
   // Database default: smallest single-AZ Postgres 16, scoping-workloads-in-vpc.
-  const database = {
+  const database: StpRelationalDatabase = {
     type: 'relational-database' as const,
     name: databaseChild.name,
     nameChain: databaseChild.nameChain,
@@ -379,16 +388,16 @@ export const buildConvexNestedResources = ({
     preferredMaintenanceWindow: convex.database?.preferredMaintenanceWindow,
     logging: convex.database?.logging,
     deletionProtection: convex.deletionProtection ?? false,
-    alarms: convex.alarms?.filter((alarm) => alarm.trigger.type.startsWith('database-')),
+    alarms: convex.alarms?.filter(isDatabaseAlarm),
     disabledGlobalAlarms: convex.disabledGlobalAlarms
-  } as unknown as StpRelationalDatabase;
+  };
 
   const collectedCustomDomains: DomainConfiguration[] = [];
   if (convex.customDomains?.cloud) collectedCustomDomains.push(convex.customDomains.cloud);
   if (convex.customDomains?.site) collectedCustomDomains.push(convex.customDomains.site);
   if (convex.customDomains?.dashboard) collectedCustomDomains.push(convex.customDomains.dashboard);
 
-  const loadBalancer = {
+  const loadBalancer: StpApplicationLoadBalancer = {
     type: 'application-load-balancer' as const,
     name: albChild.name,
     nameChain: albChild.nameChain,
@@ -401,9 +410,9 @@ export const buildConvexNestedResources = ({
           { protocol: 'HTTPS' as const, port: 3211 },
           ...(dashboardEnabled ? [{ protocol: 'HTTPS' as const, port: 6791 }] : [])
         ],
-    alarms: convex.alarms?.filter((alarm) => alarm.trigger.type.startsWith('application-load-balancer-')),
+    alarms: convex.alarms?.filter(isLoadBalancerAlarm),
     disabledGlobalAlarms: convex.disabledGlobalAlarms
-  } as unknown as StpApplicationLoadBalancer;
+  };
 
   return {
     backendContainerWorkload,

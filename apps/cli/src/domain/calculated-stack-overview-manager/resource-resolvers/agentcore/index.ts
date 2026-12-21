@@ -39,7 +39,11 @@ import type {
   AgentCoreRuntimeEndpointConfig
 } from '@stacktape/config/agentcore';
 import type { JsBundleSharedProps, PrebuiltImageCwPackagingProps } from '@stacktape/config/deployment-artifacts';
-import type { CloudformationTag, EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import type { CloudformationTag } from '@stacktape/config/shared';
+import type {
+  ResolvedEnvironmentVar,
+  ResolvedIamRoleStatement
+} from '@domain-services/config-manager/resolved-types/shared';
 
 const BEDROCK_AGENTCORE_PRINCIPAL = 'bedrock-agentcore.amazonaws.com';
 const PENDING_IMAGE_URI = '000000000000.dkr.ecr.us-east-1.amazonaws.com/pending:pending';
@@ -391,7 +395,7 @@ const resolveAgentCoreBrowsers = () => {
                   getBrowserRecordingS3BucketArn({
                     ...browser.recording,
                     bucketName: recordingBucketName
-                  }) as unknown as string
+                  })
                 ]
               },
               {
@@ -400,7 +404,7 @@ const resolveAgentCoreBrowsers = () => {
                   getBrowserRecordingS3ObjectArn({
                     ...browser.recording,
                     bucketName: recordingBucketName
-                  }) as unknown as string
+                  })
                 ]
               }
             ]
@@ -474,7 +478,7 @@ const getAgentCoreExecutionRole = ({
 }: {
   stpResourceName: string;
   roleSuffix: string;
-  iamRoleStatements?: StpIamRoleStatement[];
+  iamRoleStatements?: ResolvedIamRoleStatement[];
   accessToResourcesRequiringRoleChanges?: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices?: never[];
 }) =>
@@ -532,25 +536,40 @@ const getAgentCoreExecutionRole = ({
     ]
   });
 
-const getLinkedAgentCoreEnvironment = (runtime: StpAgentCoreRuntime): EnvironmentVar[] =>
-  [
-    runtime.useMemory && {
-      name: 'STP_AGENTCORE_MEMORY_ID',
-      value: getAtt(cfLogicalNames.agentCoreMemory(runtime.useMemory), 'MemoryId')
-    },
-    runtime.useGateway && {
-      name: 'STP_AGENTCORE_GATEWAY_URL',
-      value: getAtt(cfLogicalNames.agentCoreGateway(runtime.useGateway), 'GatewayUrl')
-    },
-    runtime.useBrowser && {
-      name: 'STP_AGENTCORE_BROWSER_ID',
-      value: getAtt(cfLogicalNames.agentCoreBrowser(runtime.useBrowser), 'BrowserId')
-    },
-    runtime.useCodeInterpreter && {
-      name: 'STP_AGENTCORE_CODE_INTERPRETER_ID',
-      value: getAtt(cfLogicalNames.agentCoreCodeInterpreter(runtime.useCodeInterpreter), 'CodeInterpreterId')
-    }
-  ].filter(Boolean) as unknown as EnvironmentVar[];
+const getLinkedAgentCoreEnvironment = (runtime: StpAgentCoreRuntime): ResolvedEnvironmentVar[] => [
+  ...(runtime.useMemory
+    ? [
+        {
+          name: 'STP_AGENTCORE_MEMORY_ID',
+          value: getAtt(cfLogicalNames.agentCoreMemory(runtime.useMemory), 'MemoryId')
+        }
+      ]
+    : []),
+  ...(runtime.useGateway
+    ? [
+        {
+          name: 'STP_AGENTCORE_GATEWAY_URL',
+          value: getAtt(cfLogicalNames.agentCoreGateway(runtime.useGateway), 'GatewayUrl')
+        }
+      ]
+    : []),
+  ...(runtime.useBrowser
+    ? [
+        {
+          name: 'STP_AGENTCORE_BROWSER_ID',
+          value: getAtt(cfLogicalNames.agentCoreBrowser(runtime.useBrowser), 'BrowserId')
+        }
+      ]
+    : []),
+  ...(runtime.useCodeInterpreter
+    ? [
+        {
+          name: 'STP_AGENTCORE_CODE_INTERPRETER_ID',
+          value: getAtt(cfLogicalNames.agentCoreCodeInterpreter(runtime.useCodeInterpreter), 'CodeInterpreterId')
+        }
+      ]
+    : [])
+];
 
 const getRuntimeEndpoints = (runtime: StpAgentCoreRuntime): AgentCoreRuntimeEndpointConfig[] =>
   (runtime.endpoints?.length ? runtime.endpoints : ['default']).map((endpoint) =>
@@ -602,10 +621,10 @@ const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCo
   );
 };
 
-const getGatewayToolIamStatements = (gateway: StpAgentCoreGateway): StpIamRoleStatement[] =>
+const getGatewayToolIamStatements = (gateway: StpAgentCoreGateway): ResolvedIamRoleStatement[] =>
   (gateway.tools || []).map((tool) => ({
     Action: ['lambda:InvokeFunction'],
-    Resource: [getGatewayToolLambdaArn(tool, gateway) as unknown as string]
+    Resource: [getGatewayToolLambdaArn(tool, gateway)]
   }));
 
 const getAuthorizerConfiguration = (authorizer?: AgentCoreJwtAuthorizerConfig) =>

@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { getAugmentedEnvironment, shipsSourceMapsInPackage } from './environment';
+import type { EnvironmentVar } from '@stacktape/config/shared';
 
-const nodeOptionsOf = (environment: { name: string; value: string | number | boolean }[]) =>
-  environment.find(({ name }) => name === 'NODE_OPTIONS')?.value;
+const nodeOptionsOf = (environment: EnvironmentVar[]) => environment.find(({ name }) => name === 'NODE_OPTIONS')?.value;
 
 // A build that ships maps on Node 22+ is proved by the config-loading scenario's NODE_OPTIONS.
 describe('--enable-source-maps follows the source maps', () => {
   test('a build that keeps maps out of the package does not set a flag that would read them', () => {
-    const environment = getAugmentedEnvironment({
+    const environment = getAugmentedEnvironment<EnvironmentVar>({
       workloadType: 'function',
       packagingType: 'js-bundle',
       entryfilePath: 'src/handler.ts',

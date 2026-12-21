@@ -57,7 +57,7 @@ export const createOpenTuiApp = async (
   const captured: { renderer: CliRenderer | null } = { renderer: null };
 
   const RendererCapture = () => {
-    captured.renderer = useRenderer() as unknown as CliRenderer;
+    captured.renderer = useRenderer();
     return component();
   };
 

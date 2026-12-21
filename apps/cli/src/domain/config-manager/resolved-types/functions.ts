@@ -14,8 +14,11 @@ import type { RemixWeb } from '@stacktape/config/remix-web';
 import type { SolidStartWeb } from '@stacktape/config/solidstart-web';
 import type { SvelteKitWeb } from '@stacktape/config/sveltekit-web';
 import type { TanStackWeb } from '@stacktape/config/tanstack-web';
+import type { ResolvedEnvironmentVar, ResolvedIamRoleStatement } from './shared';
 
-export type StpLambdaFunction = Omit<LambdaFunctionProps, 'alarms'> & {
+export type StpLambdaFunction = Omit<LambdaFunctionProps, 'alarms' | 'environment' | 'iamRoleStatements'> & {
+  environment?: ResolvedEnvironmentVar[];
+  iamRoleStatements?: ResolvedIamRoleStatement[];
   /** A function's alarms, or a durable workflow's, which also watch its runs. */
   alarms?: DurableWorkflowAlarm[];
   name: string;

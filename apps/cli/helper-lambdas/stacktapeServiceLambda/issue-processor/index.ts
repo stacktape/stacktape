@@ -53,8 +53,8 @@ type LambdaRuntimeError = {
   errorType: string;
   errorMessage: string;
   stack?: string[];
-  /** Go panic format: array of {path, line, label} objects */
-  stackTrace?: Array<{ path: string; line: number; label: string }>;
+  /** Ruby: an array of strings like "/path/file.rb:2:in `method'". Go panic: an array of {path, line, label} objects. */
+  stackTrace?: Array<string | { path: string; line: number; label: string }>;
 };
 
 /** Extracts RequestId from Lambda log prefix */
@@ -516,15 +516,21 @@ const parseLogMessageForError = (
     if (jsonError.stackTrace && Array.isArray(jsonError.stackTrace)) {
       if (typeof jsonError.stackTrace[0] === 'string') {
         // Ruby format: stackTrace is an array of strings like "/path/file.rb:2:in `method'"
-        stackTrace = parseStackTraceMultiLang(jsonError.stackTrace as unknown as string[]);
+        stackTrace = parseStackTraceMultiLang(jsonError.stackTrace.filter((frame) => typeof frame === 'string'));
       } else {
         // Go panic format: [{path, line, label}]
-        stackTrace = jsonError.stackTrace.map((f) => ({
-          function: f.label || '<unknown>',
-          file: f.path || '<unknown>',
-          line: f.line || 0,
-          column: 0
-        }));
+        stackTrace = jsonError.stackTrace.flatMap((f) =>
+          typeof f === 'string'
+            ? []
+            : [
+                {
+                  function: f.label || '<unknown>',
+                  file: f.path || '<unknown>',
+                  line: f.line || 0,
+                  column: 0
+                }
+              ]
+        );
       }
     } else if (jsonError.stack && Array.isArray(jsonError.stack)) {
       // JS/TS, Python: stack is an array of strings — parse with multi-lang parser

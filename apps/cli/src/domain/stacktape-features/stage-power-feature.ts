@@ -24,7 +24,7 @@ import {
   scheduledWakeLeadMinutes,
   unstoppableServiceReason
 } from '@stacktape/cost/sleep-plan';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -607,7 +607,7 @@ export const resolveStagePowerSettings = (context: FeatureContext): StagePowerSe
  * `whenIdle`: pointing a route at the waker and back, and a load balancer rule at the waker's target group and back.
  * Each statement names the stack's own routes and rules.
  */
-const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+const visitSwapStatements = (settings: StagePowerSettings | undefined): ResolvedIamRoleStatement[] => {
   const swaps = settings?.whenIdle?.swaps ?? [];
   const routes = swaps.flatMap((swap) => (swap.kind === 'http-api-route' ? [swap] : []));
   const rules = swaps.flatMap((swap) => (swap.kind === 'listener-rule' ? [swap] : []));
@@ -642,7 +642,7 @@ const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRo
  * queues. `cloudwatch:GetMetricData` and `sqs:GetQueueAttributes` on a queue come once: the retention
  * watch's statements already allow them for its queues.
  */
-const idleCheckStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+const idleCheckStatements = (settings: StagePowerSettings | undefined): ResolvedIamRoleStatement[] => {
   const whenIdle = settings?.whenIdle;
   if (!whenIdle) return [];
   const watched = new Set((settings.queues ?? []).map(({ resourceName }) => resourceName));
@@ -666,7 +666,7 @@ const rdsArn = (kind: 'cluster' | 'db', logicalId: string) =>
   `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:${kind}:\${${logicalId}}`;
 
 /** Reading the status of the stage's own databases, for the workflow and for the check. */
-const databaseReadStatements = (targets: PowerTarget[]): StpIamRoleStatement[] => {
+const databaseReadStatements = (targets: PowerTarget[]): ResolvedIamRoleStatement[] => {
   const clusters = targets.filter(({ kind }) => kind === 'cluster');
   const instances = targets.filter(({ kind }) => kind === 'instance');
   return [

@@ -12,7 +12,7 @@ import { configManager } from '@domain-services/config-manager';
 import { getPropsOfResourceReferencedInConfig } from '@domain-services/config-manager/utils/resource-lookup';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import type { KafkaTopicIntegration, KafkaTopicIntegrationProps } from '@stacktape/config/events';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { CliError } from '@utils/errors';
 import { createHash } from 'node:crypto';
 
@@ -52,7 +52,7 @@ const getKafkaDataPlaneArn = ({
     '/',
     select(2, split('/', clusterArn)),
     `/${resourceName}`
-  ]) as unknown as string;
+  ]);
 
 export const validateKafkaSecretArn = (functionName: string, arn: string) => {
   const match = arn.match(/^arn:(aws(?:-us-gov|-cn)?):secretsmanager:([^:]+):(\d{12}):secret:[A-Za-z0-9/_+=.@-]+$/);
@@ -253,14 +253,14 @@ export const resolveKafkaTopicEvents = ({
   lambdaFunction
 }: {
   lambdaFunction: StpLambdaFunction | StpHelperLambdaFunction;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   validateKafkaEventsForFunction({ lambdaFunction });
   const { name, cfLogicalName, aliasLogicalName, events, nameChain } = lambdaFunction;
-  const statements: StpIamRoleStatement[] = [];
+  const statements: ResolvedIamRoleStatement[] = [];
   const lambdaEndpointArn = aliasLogicalName ? ref(aliasLogicalName) : getAtt(cfLogicalName, 'Arn');
   const managedClusterArns = new Map<string, string | Intrinsic>();
-  const topicArns = new Map<string, string>();
-  const groupArns = new Map<string, string>();
+  const topicArns = new Map<string, string | Intrinsic>();
+  const groupArns = new Map<string, string | Intrinsic>();
   const secretArns = new Set<string>();
   let needsEc2Access = false;
 
@@ -333,7 +333,7 @@ export const resolveKafkaTopicEvents = ({
       resource: getEventSourceMapping({ eventDetails: details, lambdaEndpointArn })
     });
   });
-  const clusterArns = [...managedClusterArns.values()] as string[];
+  const clusterArns = [...managedClusterArns.values()];
   if (clusterArns.length) {
     statements.push(
       { Effect: 'Allow', Action: ['kafka:DescribeClusterV2'], Resource: clusterArns },

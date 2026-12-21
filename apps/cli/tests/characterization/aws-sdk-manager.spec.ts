@@ -64,7 +64,7 @@ describe.serial('AWS SDK manager', () => {
       sendCalls.push(command);
       return respond(sendCalls.length);
     };
-    STSClient.prototype.send = stubbedSend as unknown as typeof originalSend;
+    STSClient.prototype.send = stubbedSend;
     stubInstalledByThisTest = true;
   };
 

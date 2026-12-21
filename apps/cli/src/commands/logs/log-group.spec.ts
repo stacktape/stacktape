@@ -103,7 +103,7 @@ describe('stacktape logs: log group of a named resource', () => {
           links: {},
           outputs: {}
         }
-      } as unknown as StackInfoMap['resources'],
+      } satisfies StackInfoMap['resources'],
       stackResources: [
         { LogicalResourceId: 'AppLogGroup', PhysicalResourceId: containerLogGroup }
       ] as unknown as EnrichedStackResourceInfo[],

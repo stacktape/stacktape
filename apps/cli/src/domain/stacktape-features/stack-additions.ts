@@ -18,7 +18,10 @@ import {
 import { STACKTAPE_TRPC_API_ENDPOINT } from '../../config/params';
 import { STACK_LOCK_S3_KEY } from '@domain-services/stack-operation-lock/lock';
 import { ref, sub } from '@stacktape/cloudformation/intrinsics';
-import type { EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import type {
+  ResolvedEnvironmentVar,
+  ResolvedIamRoleStatement
+} from '@domain-services/config-manager/resolved-types/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -117,16 +120,17 @@ export const buildStageSettings = (
 };
 
 const deploymentBucketObjectArn = ({ stack }: FeatureContext, key: string) =>
-  sub(
-    `arn:\${AWS::Partition}:s3:::${awsResourceNames.deploymentBucket(stack.globallyUniqueStackHash)}/${key}`
-  ) as unknown as string;
+  sub(`arn:\${AWS::Partition}:s3:::${awsResourceNames.deploymentBucket(stack.globallyUniqueStackHash)}/${key}`);
 
 /**
  * Reading the settings of any revision, and reading and replacing the state record and its copy. A write is allowed
  * only with `If-Match`: the role can replace the version it read and can never create an object, also not after a
  * stack delete removed the record.
  */
-export const getRecordStatements = (context: FeatureContext, { lease }: { lease: boolean }): StpIamRoleStatement[] => {
+export const getRecordStatements = (
+  context: FeatureContext,
+  { lease }: { lease: boolean }
+): ResolvedIamRoleStatement[] => {
   const lock = deploymentBucketObjectArn(context, STACK_LOCK_S3_KEY);
   const written = [
     deploymentBucketObjectArn(context, STAGE_STATE_S3_KEY),
@@ -150,13 +154,13 @@ export const getRecordStatements = (context: FeatureContext, { lease }: { lease:
       Action: ['s3:PutObject'],
       Resource: written,
       Condition: { Null: { 's3:if-match': 'false' } }
-    } as StpIamRoleStatement
+    } as ResolvedIamRoleStatement
   ];
 };
 
-export const getRuntimeEnvironment = (context: FeatureContext, settingsRevision: string): EnvironmentVar[] => [
+export const getRuntimeEnvironment = (context: FeatureContext, settingsRevision: string): ResolvedEnvironmentVar[] => [
   { name: STAGE_RUNTIME_ENV.stackName, value: context.stack.stackName },
-  { name: STAGE_RUNTIME_ENV.stackId, value: ref('AWS::StackId') as unknown as string },
+  { name: STAGE_RUNTIME_ENV.stackId, value: ref('AWS::StackId') },
   {
     name: STAGE_RUNTIME_ENV.deploymentBucket,
     value: awsResourceNames.deploymentBucket(context.stack.globallyUniqueStackHash)
@@ -228,12 +232,12 @@ export const getInternalWorkflowFunctions = (
  * What every internal workflow may do besides what its feature asks for: read settings, keep state, hold the lease, and
  * read its own stack's CloudFormation status. A run changes nothing while CloudFormation is changing the stack.
  */
-export const getInternalWorkflowBaseStatements = (context: FeatureContext): StpIamRoleStatement[] => [
+export const getInternalWorkflowBaseStatements = (context: FeatureContext): ResolvedIamRoleStatement[] => [
   ...getRecordStatements(context, { lease: true }),
   {
     Effect: 'Allow',
     Action: ['cloudformation:DescribeStacks'],
-    Resource: [ref('AWS::StackId') as unknown as string]
+    Resource: [ref('AWS::StackId')]
   }
 ];
 
@@ -281,7 +285,7 @@ export const getStageCheckFunction = (
           Object.fromEntries(
             workflows.map(({ stacktapeFeature, aliasLogicalName }) => [stacktapeFeature, ref(aliasLogicalName!)])
           )
-        ) as unknown as string
+        )
       }
     ]
   };
@@ -297,7 +301,7 @@ export const getStageCheckFunction = (
 export const getStageCheckBaseStatements = (
   context: FeatureContext,
   workflows: StpHelperLambdaFunction[]
-): StpIamRoleStatement[] => [
+): ResolvedIamRoleStatement[] => [
   ...getRecordStatements(context, { lease: false }),
   ...(workflows.length
     ? [
@@ -305,17 +309,14 @@ export const getStageCheckBaseStatements = (
           Effect: 'Allow',
           Action: ['lambda:InvokeFunction'],
           // Only the alias: a run started on it keeps the version it started with.
-          Resource: workflows.map(({ aliasLogicalName }) => ref(aliasLogicalName!)) as unknown as string[]
+          Resource: workflows.map(({ aliasLogicalName }) => ref(aliasLogicalName!))
         },
         {
           Effect: 'Allow',
           // To notice a run that failed before it wrote anything to the state record.
           Action: ['lambda:ListDurableExecutionsByFunction'],
-          Resource: workflows.map(
-            ({ resourceName }) =>
-              sub(
-                `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`
-              ) as unknown as string
+          Resource: workflows.map(({ resourceName }) =>
+            sub(`arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`)
           )
         }
       ]

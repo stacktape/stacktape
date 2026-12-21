@@ -364,6 +364,15 @@ export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | 
   return count;
 };
 
+/**
+ * An event that may explain a failure. The stack's own event carries a stack status in `ResourceStatus`: CloudFormation
+ * reports the stack as one of its resources.
+ */
+type FailureEvent = Omit<StackEvent, 'ResourceStatus'> & {
+  LogicalResourceId: string;
+  ResourceStatus?: ResourceStatus | StackStatus;
+};
+
 class StackManager {
   callerIdentity: AwsCallerIdentity;
   /** Undefined when the stack does not exist yet. */
@@ -1682,7 +1691,7 @@ class StackManager {
     } = {}
   ): Promise<StackMonitoringResult> => {
     const handledEvents = new Set<string>();
-    const potentialErrorCausingEvents: { [logicalResourceId: string]: StackEvent & { LogicalResourceId: string } } = {};
+    const potentialErrorCausingEvents: { [logicalResourceId: string]: FailureEvent } = {};
     const completeResources = new Set<string>();
     // Resources a delete leaves in place because of their DeletionPolicy.
     const skippedResources = new Set<string>();
@@ -2120,7 +2129,7 @@ class StackManager {
               StackName: this.#stackName,
               LogicalResourceId: this.#stackName,
               ResourceType: 'AWS::CloudFormation::Stack',
-              ResourceStatus: failedStackStatus as unknown as ResourceStatus,
+              ResourceStatus: failedStackStatus,
               ResourceStatusReason: stackStatusReason,
               Timestamp: new Date(),
               EventId: `${this.#stackName}-status`,
@@ -2484,7 +2493,7 @@ class StackManager {
     potentialErrorCausingEvents
   }: {
     // cfStackOperation: 'create' | 'update' | 'remove';
-    potentialErrorCausingEvents: { [logicalResourceId: string]: StackEvent & { LogicalResourceId: string } };
+    potentialErrorCausingEvents: { [logicalResourceId: string]: FailureEvent };
   }): Promise<{ errorMessage: string; hints?: string[] }[]> => {
     // not all off the error events are relevant
     // we filter out those which are relevant for the user

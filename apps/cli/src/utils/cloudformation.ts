@@ -1,7 +1,7 @@
 import { isIntrinsic, sub, type CloudFormationValue, type Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { StackResourceSummary } from '@aws-sdk/client-cloudformation';
 import { serialize } from '@utils/misc';
-import type { EnvironmentVar } from '@stacktape/config/shared';
+import type { ResolvedEnvironmentVar } from '@domain-services/config-manager/resolved-types/shared';
 
 const ALLOWED_LOG_RETENTION_DAYS = [
   1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653
@@ -16,8 +16,20 @@ export const getCloudFormationLogRetentionDays = (retentionDays: number) => {
   return retentionDays as (typeof ALLOWED_LOG_RETENTION_DAYS)[number];
 };
 
+/**
+ * A value as the deploy writes it into the template, for a reader that gets it after CloudFormation resolved it: an
+ * intrinsic may stand in place of any string, and the reader (a custom resource, an event rule's target) sees `T`.
+ */
+export type InTemplate<T> = T extends string
+  ? CloudFormationValue<T>
+  : T extends readonly (infer Item)[]
+    ? InTemplate<Item>[]
+    : T extends object
+      ? { [Key in keyof T]: InTemplate<T[Key]> }
+      : T;
+
 export const getCfEnvironment = (
-  envVars: EnvironmentVar[] | undefined
+  envVars: ResolvedEnvironmentVar[] | undefined
 ): { Name: string; Value: CloudFormationValue<string> }[] => {
   return (envVars || []).map(({ name: envName, value: envValue }) => {
     // validateEnvVariableValue(envName, envValue);

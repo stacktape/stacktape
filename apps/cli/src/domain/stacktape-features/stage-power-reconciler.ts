@@ -211,7 +211,7 @@ export const stagePowerReconciler: StageReconciler = {
       // The record of what the sleep stopped is gone. What is stopped now can still be seen on the resources.
       const found = await beforeFromLiveState({ aws: aws(), settings: power });
       if (!isEmptyBefore(found)) {
-        state = { phase: 'asleep', before: found as unknown as Record<string, unknown> };
+        state = { phase: 'asleep', before: found };
         await updateState(() => state);
         info(
           'The record of what the sleep stopped was lost. Stacktape starts what it finds stopped: services come back with one task, and the deploy sets what the config says.'

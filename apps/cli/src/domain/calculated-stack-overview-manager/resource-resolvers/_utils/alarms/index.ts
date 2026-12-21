@@ -3,7 +3,7 @@ import { cfnResource } from '@stacktape/cloudformation/resource';
 import type { InputTransformer, RuleProperties, Target } from '@stacktape/cloudformation/resources/aws-events-rule';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type {
-  AlarmNotificationEventRuleInput,
+  AlarmNotificationEventRuleInputTemplate,
   StpAlarmEnabledResource
 } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
@@ -160,7 +160,7 @@ const getInputTemplate = ({ alarm, resource }: { alarm: AlarmDefinition; resourc
     calculatedStackOverviewManager.context.stackName,
     alarm.name
   );
-  const inputTemplate: AlarmNotificationEventRuleInput = {
+  const inputTemplate: AlarmNotificationEventRuleInputTemplate = {
     sourceEventId: '<sourceEventId>',
     description: '<description>',
     time: '<time>',
@@ -172,7 +172,7 @@ const getInputTemplate = ({ alarm, resource }: { alarm: AlarmDefinition; resourc
     affectedResource: getAffectedResourceInfo({ alarm, resource }),
     comparisonOperator: getComparisonOperator({ alarm }),
     measuringUnit: measuringUnits[alarm.trigger.type],
-    alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)) as unknown as string,
+    alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)),
     statFunction: getStatFunction({ alarm }),
     ...(isDurableWorkflowRunAlarm(alarm) ? { stateReason: '<stateReason>' } : {})
   };
@@ -190,7 +190,7 @@ const getEventRuleForAlarmNotification = ({ alarm, resource }: { alarm: AlarmDef
   //   affectedResource: getAffectedResourceInfo({ alarm, resource }),
   //   comparisonOperator: getComparisonOperator({ alarm }),
   //   measuringUnit: measuringUnits[alarm.trigger.type],
-  //   alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)) as unknown as string,
+  //   alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)),
   //   statFunction: getStatFunction({ alarm })
   // };
   return cfnResource('AWS::Events::Rule', {

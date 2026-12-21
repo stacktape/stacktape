@@ -206,14 +206,14 @@ describe('stacktape-app.com addresses', () => {
   });
 
   test('a stack with hashed default domains keeps them, and a chosen name still works there', async () => {
-    const deployedTemplate = {
+    const deployedTemplate: CloudFormationTemplate = {
       Resources: {
         StpDefaultDomainCertCustomResource: {
           Type: 'AWS::CloudFormation::CustomResource',
           Properties: { defaultDomainCert: { certDomainSuffix: '.stacktape-app.com', version: 2 } }
         }
       }
-    } as unknown as CloudFormationTemplate;
+    };
     const fakeConsole = consoleFake({ version: 2 });
     const template = await synthesize(
       { ...resources, api: httpApi({ customDomains: [{ domainName: 'api-myshop.stacktape-app.com' }] }) },

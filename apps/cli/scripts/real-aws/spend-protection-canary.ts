@@ -78,7 +78,7 @@ import {
   CHECK_SECONDS_PER_TICK,
   estimateMonitoringCost
 } from '@domain-services/stacktape-features/spend-protection/prices';
-import type { SpendData } from '@helper-lambdas/spendStop/contract';
+import { readSpendData, type SpendData } from '@helper-lambdas/spendStop/contract';
 import { createLeverClients, otherWaysIn } from '@helper-lambdas/spendStop/levers';
 import { buildPlan } from '@helper-lambdas/stageCheck/checks/spend/decide';
 import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
@@ -228,15 +228,19 @@ const readStateRecord = async (clients: Clients, bucket: string) => {
   };
 };
 
+/** The spend data in the state record, read the way the feature reads it; undefined before the check wrote any. */
+const storedSpendData = (data: Record<string, unknown> | undefined) =>
+  data === undefined ? undefined : readSpendData(data);
+
 const spendData = async (clients: Clients, bucket: string) =>
-  (await readStateRecord(clients, bucket)).record.features['spend-stop']?.data as unknown as SpendData | undefined;
+  storedSpendData((await readStateRecord(clients, bucket)).record.features['spend-stop']?.data);
 
 /** Changes the spend data in a stage's state record, with a conditional write like every other writer. */
 const updateSpendData = async (clients: Clients, bucket: string, change: (data: SpendData) => void) => {
   for (let attempt = 0; attempt < 6; attempt++) {
     const { etag, record } = await readStateRecord(clients, bucket);
     const feature = record.features['spend-stop'] ?? { phase: 'watching' };
-    const data = (feature.data as unknown as SpendData | undefined) ?? {
+    const data: SpendData = storedSpendData(feature.data) ?? {
       formatVersion: 1,
       events: [],
       stops: [],
@@ -247,7 +251,7 @@ const updateSpendData = async (clients: Clients, bucket: string, change: (data: 
       lastWindowEnd: null
     };
     change(data);
-    record.features['spend-stop'] = { ...feature, data: data as unknown as Record<string, unknown> };
+    record.features['spend-stop'] = { ...feature, data };
     try {
       // Marked like every writer that knows the stage's records: the bucket refuses other writes to the state record.
       await clients.s3.send(

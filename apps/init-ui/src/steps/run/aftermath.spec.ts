@@ -3,9 +3,21 @@ import type { DeployModel } from '../../deploy-model';
 import type { WizardState } from '../../session';
 import { preparedText } from './aftermath';
 
-const stateWith = (resources: Record<string, unknown>) => ({ composition: { resources } }) as unknown as WizardState;
-const modelAt = (build: 'pending' | 'failed') =>
-  ({ phases: [{ id: 'BUILD_AND_PACKAGE', status: build }] }) as unknown as DeployModel;
+type Resources = NonNullable<WizardState['composition']>['resources'];
+
+const stateWith = (resources: Resources): WizardState => ({
+  phase: 'reviewing',
+  projectName: 'shop',
+  timeline: [],
+  answers: {},
+  composition: { resources, provenance: {}, gaps: [], unsetSettings: [], deployable: true }
+});
+const modelAt = (build: 'pending' | 'failed'): DeployModel => ({
+  phases: [{ id: 'BUILD_AND_PACKAGE', label: 'Building your code', status: build, message: '', steps: [] }],
+  resources: [],
+  notices: [],
+  log: []
+});
 
 const database = { type: 'relational-database', properties: { masterUserPassword: "$Secret('shop-db.password')" } };
 
@@ -17,7 +29,7 @@ describe('what a deploy prepared before the app', () => {
   });
 
   test('an app without secrets leaves at most its build files', () => {
-    expect(preparedText(stateWith({ app: { type: 'function' } }), modelAt('failed'))).toBe(
+    expect(preparedText(stateWith({ app: { type: 'function', properties: {} } }), modelAt('failed'))).toBe(
       'Build files prepared on AWS may still exist.'
     );
   });

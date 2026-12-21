@@ -47,7 +47,7 @@ export class PromptManager {
    * to deliver bytes to the stream presenter afterwards. A disposable proxy
    * confines readline lifecycle changes while forwarding raw terminal input.
    */
-  private async run(question: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async run(question: prompts.PromptObject): Promise<Record<string, unknown>> {
     const input = new PassThrough();
     Object.defineProperty(input, 'isTTY', { value: Boolean(process.stdin.isTTY) });
     Object.defineProperty(input, 'isRaw', { get: () => process.stdin.isRaw });
@@ -64,11 +64,14 @@ export class PromptManager {
     process.stdin.ref();
     process.stdin.resume();
     try {
-      return (await prompts({ ...question, stdin: input } as unknown as Parameters<typeof prompts>[0], {
-        onCancel: () => {
-          throw new UserCancelledError();
+      return (await prompts(
+        { ...question, stdin: input },
+        {
+          onCancel: () => {
+            throw new UserCancelledError();
+          }
         }
-      })) as Record<string, unknown>;
+      )) as Record<string, unknown>;
     } finally {
       process.stdin.off('data', forward);
       input.end();

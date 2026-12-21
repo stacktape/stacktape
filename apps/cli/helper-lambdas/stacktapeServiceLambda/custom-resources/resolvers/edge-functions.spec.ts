@@ -127,7 +127,7 @@ describe('edge functions custom resource deletion', () => {
   });
 });
 
-const newEdgeFunction = {
+const newEdgeFunction: EdgeFunctionProps = {
   ...edgeFunction,
   artifactBucketName: 'shop-production-deployment-bucket',
   artifactS3Key: 'cdnOriginRequestLambda/abc.zip',
@@ -137,7 +137,7 @@ const newEdgeFunction = {
   runtime: 'nodejs22.x',
   logging: { retentionDays: 3 },
   preprocessedRolePolicies: [{ PolicyName: 'access', PolicyDocument: { Statement: [] } }]
-} as unknown as EdgeFunctionProps;
+};
 
 /**
  * Answers every request of a new edge function's creation. `createFunction` and `createBucket` can be given extra

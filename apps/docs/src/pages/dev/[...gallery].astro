@@ -237,13 +237,13 @@ const before = 'A paragraph of the page before the picture, as a writer would pu
 const after = 'The text goes on after the picture.';
 
 // Kit parts no picture uses yet, so they are seen (and kept working) too.
-const stackConfig = {
+const stackConfig: StacktapeConfig = {
   resources: {
     web: { type: 'hosting-bucket', properties: { uploadDirectoryPath: './dist', hostingContentType: 'single-page-app' } },
     api: {
       type: 'web-service',
       properties: {
-        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        packaging: { type: 'buildpack', properties: { sourceDirectoryPath: '.' } },
         resources: { cpu: 1, memory: 2048 },
         connectTo: ['mainDb', 'jobQueue']
       }
@@ -258,7 +258,7 @@ const stackConfig = {
       }
     }
   }
-} as unknown as StacktapeConfig;
+};
 const stackOnPhone = {
   zones: [{ id: 'vpc', kind: 'vpc', name: 'VPC' }],
   nodes: [

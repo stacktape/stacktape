@@ -1,4 +1,4 @@
-import { getAtt } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, type CloudFormationValue } from '@stacktape/cloudformation/intrinsics';
 import { operationProgress } from '@application-services/operation-manager';
 import { ParameterNotFound } from '@aws-sdk/client-ssm';
 import { configManager } from '@domain-services/config-manager';
@@ -14,6 +14,11 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import type { MongoDbAtlasProvider, UpstashProvider } from '@stacktape/config/providers';
+
+/** A provider's config, with credentials the deploy reads from the stack's credentials provider when they are missing. */
+type ProviderCredentialsInTemplate<Provider, Credential extends keyof Provider> = Omit<Provider, Credential> & {
+  [Key in Credential]: CloudFormationValue<string>;
+};
 
 class ThirdPartyProviderManager {
   init = async ({
@@ -67,29 +72,31 @@ class ThirdPartyProviderManager {
     }
   };
 
-  getAtlasMongoDbProviderConfig = (): MongoDbAtlasProvider => {
+  /** Credentials missing from the config come from the stack's credentials provider when CloudFormation runs. */
+  getAtlasMongoDbProviderConfig = (): ProviderCredentialsInTemplate<
+    MongoDbAtlasProvider,
+    'privateKey' | 'publicKey' | 'organizationId'
+  > => {
     return {
       privateKey:
         configManager.mongoDbAtlasProvider?.privateKey ||
-        (getAtt(cfLogicalNames.atlasMongoCredentialsProvider(), 'privateKey') as unknown as string),
+        getAtt(cfLogicalNames.atlasMongoCredentialsProvider(), 'privateKey'),
       publicKey:
         configManager.mongoDbAtlasProvider?.publicKey ||
-        (getAtt(cfLogicalNames.atlasMongoCredentialsProvider(), 'publicKey') as unknown as string),
+        getAtt(cfLogicalNames.atlasMongoCredentialsProvider(), 'publicKey'),
       organizationId:
         configManager.mongoDbAtlasProvider?.organizationId ||
-        (getAtt(cfLogicalNames.atlasMongoCredentialsProvider(), 'organizationId') as unknown as string),
+        getAtt(cfLogicalNames.atlasMongoCredentialsProvider(), 'organizationId'),
       accessibility: configManager.mongoDbAtlasProvider?.accessibility
     };
   };
 
-  getUpstashProviderConfig = (): UpstashProvider => {
+  getUpstashProviderConfig = (): ProviderCredentialsInTemplate<UpstashProvider, 'accountEmail' | 'apiKey'> => {
     return {
       accountEmail:
         configManager.upstashProvider?.accountEmail ||
-        (getAtt(cfLogicalNames.upstashCredentialsProvider(), 'accountEmail') as unknown as string),
-      apiKey:
-        configManager.upstashProvider?.apiKey ||
-        (getAtt(cfLogicalNames.upstashCredentialsProvider(), 'apiKey') as unknown as string)
+        getAtt(cfLogicalNames.upstashCredentialsProvider(), 'accountEmail'),
+      apiKey: configManager.upstashProvider?.apiKey || getAtt(cfLogicalNames.upstashCredentialsProvider(), 'apiKey')
     };
   };
 }

@@ -355,7 +355,7 @@ describe('before a database resize', () => {
     stack: { name: 'shop-staging', projectName: 'shop', stage: 'staging', region: 'eu-west-1' },
     stageType: { type: 'non-production', source: 'explicit', positivelyNonProduction: true },
     alertChannels: [],
-    features: { 'stage-power': FAKE_STAGE_SETTINGS as unknown as Record<string, unknown> }
+    features: { 'stage-power': FAKE_STAGE_SETTINGS }
   });
   const resize = async (power: FeatureState | undefined, fake: Awaited<ReturnType<typeof sleepingStage>>) => {
     const store = createMemoryRecordStore({

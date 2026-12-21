@@ -476,7 +476,7 @@ describe('the power check while the stage is paused', () => {
     }).whilePaused!({
       time: new Date('2026-12-01T22:00:00Z'),
       settings: settingsFor(),
-      featureSettings: featureSettings as unknown as Record<string, unknown>,
+      featureSettings: featureSettings,
       state,
       signal: new AbortController().signal,
       deadline: Number.MAX_SAFE_INTEGER,

@@ -134,7 +134,7 @@ const template = (instanceClass: string, more: Record<string, unknown> = {}): Cl
         Properties: { DBInstanceClass: instanceClass, AllocatedStorage: '20', ...more }
       }
     }
-  }) as unknown as CloudFormationTemplate;
+  }) satisfies CloudFormationTemplate;
 
 const postgres = (instanceSize: string): StpRelationalDatabase => ({
   name: 'db',

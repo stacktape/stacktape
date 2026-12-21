@@ -18,9 +18,9 @@ import {
   METRICS_PER_NAT_GATEWAY,
   metricsPerSubject
 } from '@helper-lambdas/stageCheck/checks/spend/meters';
-import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, ref, sub, type Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { type CloudFormationTemplate, cfnResource } from '@stacktape/cloudformation/resource';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { CliError } from '@utils/errors';
 import type { FeatureContext, StacktapeFeatureDefinition } from '../definitions';
@@ -323,11 +323,11 @@ export const releaseCanRestore = ({
 
 const queueArns = (settings: SpendProtectionSettings) =>
   lambdaSubjects(settings).flatMap(({ triggers }) =>
-    triggers.flatMap(({ source, sourceArn, sourceLogicalId }) =>
+    triggers.flatMap<string | Intrinsic>(({ source, sourceArn, sourceLogicalId }) =>
       source !== 'sqs'
         ? []
         : sourceLogicalId
-          ? [stackResource.arnAttribute(sourceLogicalId).arn as unknown as string]
+          ? [stackResource.arnAttribute(sourceLogicalId).arn]
           : sourceArn
             ? [sourceArn]
             : []
@@ -335,10 +335,10 @@ const queueArns = (settings: SpendProtectionSettings) =>
   );
 
 /** What the workflow may do: exactly the two levers on the stack's own resources, and the reads they need. */
-const workflowStatements = (context: FeatureContext): StpIamRoleStatement[] => {
+const workflowStatements = (context: FeatureContext): ResolvedIamRoleStatement[] => {
   const settings = getSpendSettings(context);
   if (!settings) return [];
-  const statements: StpIamRoleStatement[] = [
+  const statements: ResolvedIamRoleStatement[] = [
     allowReadOnly({ actions: ['cloudformation:ListStackResources'], resources: [ref('AWS::StackId')] }),
     allowReadOnly({ actions: ['cloudwatch:GetMetricData'] })
   ];
@@ -409,7 +409,7 @@ const leverOneMappingArns = (subjects: Extract<SpendSubject, { meter: 'lambda' }
   );
 
 /** What the check may read, beyond the records. Nothing that changes a resource. */
-const checkStatements = (context: FeatureContext): StpIamRoleStatement[] => {
+const checkStatements = (context: FeatureContext): ResolvedIamRoleStatement[] => {
   const settings = getSpendSettings(context);
   if (!settings) return [];
   const queues = queueArns(settings);
@@ -510,7 +510,7 @@ export const spendProtectionFeature: StacktapeFeatureDefinition = {
       return [
         {
           name: SPEND_SCHEDULER_ROLE_ENV,
-          value: getAtt(cfLogicalNames.spendStopSchedulerRole(), 'Arn') as unknown as string
+          value: getAtt(cfLogicalNames.spendStopSchedulerRole(), 'Arn')
         }
       ];
     }

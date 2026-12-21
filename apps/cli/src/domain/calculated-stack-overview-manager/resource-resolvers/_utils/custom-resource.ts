@@ -1,4 +1,5 @@
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
+import type { InTemplate } from '@utils/cloudformation';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt } from '@stacktape/cloudformation/intrinsics';
 import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
@@ -20,9 +21,9 @@ export const getCustomResource = <T>({
 };
 
 export const getStpServiceCustomResource = <T extends keyof StpServiceCustomResourceProperties>(
-  properties: Pick<StpServiceCustomResourceProperties, T>
+  properties: InTemplate<Pick<StpServiceCustomResourceProperties, T>>
 ) => {
-  return getCustomResource<Pick<StpServiceCustomResourceProperties, T>>({
+  return getCustomResource({
     serviceToken: getAtt(configManager.stacktapeServiceLambdaProps.cfLogicalName, 'Arn'),
     properties
   });

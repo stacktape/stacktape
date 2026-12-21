@@ -251,7 +251,7 @@ describe('what decides a smaller database class and a bastion (recorded in eu-we
           }
         }
       }
-    } as unknown as ScannedStack['stackInfo']
+    } satisfies ScannedStack['stackInfo']
   };
   const account = (overrides: Parameters<typeof sendOf>[0] = {}, allocatedGib = 20) =>
     sendOf({

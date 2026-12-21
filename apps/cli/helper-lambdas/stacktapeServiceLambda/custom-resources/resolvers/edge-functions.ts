@@ -3,7 +3,7 @@ import type {
   StpServiceCustomResourceEdgeFunctionProps,
   StpServiceCustomResourceProperties
 } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
-import type { FunctionConfiguration, Runtime } from '@aws-sdk/client-lambda';
+import type { FunctionConfiguration } from '@aws-sdk/client-lambda';
 import {
   CloudWatchLogs,
   ResourceNotFoundException as LogGroupNotFoundException
@@ -499,7 +499,7 @@ const modifyFunctionConfiguration = async (
     FunctionName: lambdaResourceName,
     Handler: lambdaProps.handler,
     MemorySize: Number(lambdaProps.memory),
-    Runtime: lambdaProps.runtime as unknown as Runtime,
+    Runtime: lambdaProps.runtime,
     Timeout: Number(lambdaProps.timeout)
   });
 };
@@ -536,7 +536,7 @@ const createFunction = async (
         FunctionName: lambdaResourceName,
         Handler: lambdaProps.handler,
         Role: roleArn,
-        Runtime: lambdaProps.runtime as unknown as Runtime,
+        Runtime: lambdaProps.runtime,
         Timeout: Number(lambdaProps.timeout)
       });
       return;

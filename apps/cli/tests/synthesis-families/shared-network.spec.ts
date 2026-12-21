@@ -263,14 +263,14 @@ resources:
 
   test('fails the deploy when a resource admits the stage group next to a function in the no-access group', async () => {
     const { assertNoAccessGroupIsolation } = await import('../../src/domain/shared-network/no-access-group');
-    const admitting = {
+    const admitting: CloudFormationTemplate = {
       Resources: {
         Ingress: {
           Type: 'AWS::EC2::SecurityGroupIngress',
           Properties: { GroupId: 'sg-x', SourceSecurityGroupId: { 'Fn::GetAtt': [stageGroup.Ref, 'GroupId'] } }
         }
       }
-    } as unknown as CloudFormationTemplate;
+    };
     await expect(assertNoAccessGroupIsolation(admitting)).rejects.toThrow('admits the stage group');
   });
 });
@@ -279,7 +279,7 @@ describe('the shared NAT stack', () => {
   test('creates its instance profile through its own function, not the 2-minute AWS::IAM::InstanceProfile', async () => {
     const { buildSharedNatTemplate, SHARED_NAT_CONTRACT_VERSION } =
       await import('../../src/domain/shared-network/template');
-    const nat = buildSharedNatTemplate({ region: 'eu-west-1' }) as unknown as { Resources: Record<string, Resource> };
+    const nat: { Resources: Record<string, Resource> } = buildSharedNatTemplate({ region: 'eu-west-1' });
     expect(Object.values(nat.Resources).map(({ Type }) => Type)).not.toContain('AWS::IAM::InstanceProfile');
     expect(nat.Resources.InstanceProfile.Type).toBe('AWS::CloudFormation::CustomResource');
     expect(nat.Resources.InstanceProfile.Properties?.ServiceToken).toEqual({
@@ -306,7 +306,7 @@ describe('the shared NAT stack', () => {
     deployed.Resources.InstanceProfile = {
       Type: 'AWS::IAM::InstanceProfile',
       Properties: { Roles: [{ Ref: 'Role' }] }
-    } as unknown as Resource;
+    } satisfies Resource;
     delete deployed.Resources.InstanceProfileFunction;
     deployed.Resources.LaunchTemplate.Properties!.LaunchTemplateData.UserData = { 'Fn::Base64': 'old boot script' };
     deployed.Outputs.ContractVersion = { Value: '1' };

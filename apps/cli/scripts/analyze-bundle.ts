@@ -50,6 +50,12 @@ type Metafile = {
   outputs: Record<string, { bytes: number; inputs: Record<string, { bytesInOutput: number }>; entryPoint?: string }>;
 };
 
+/** Bun returns a metafile only when the build asks for one, as every build here does. */
+const requireMetafile = (metafile: Metafile | undefined): Metafile => {
+  if (!metafile) throw new Error('Bun.build returned no metafile.');
+  return metafile;
+};
+
 export type ModuleAttribution = {
   /** Repository-relative path of the input module. */
   path: string;
@@ -316,7 +322,7 @@ const main = async () => {
   if (!build.success) {
     throw new Error(`The release bundle failed to build:\n${build.logs.map((log) => log.message).join('\n')}`);
   }
-  const metafile = build.metafile as unknown as Metafile;
+  const metafile = requireMetafile(build.metafile);
   const toRepoPath = (metafilePath: string) => relative(repoRoot, resolve(cliRoot, metafilePath)).split('\\').join('/');
   const attribution = attributeBundle({ metafile, toRepoPath });
 
@@ -354,7 +360,7 @@ const main = async () => {
         `The release executable failed to build:\n${compileBuild.logs.map((log) => log.message).join('\n')}`
       );
     }
-    const compiledAttribution = attributeBundle({ metafile: compileBuild.metafile as unknown as Metafile, toRepoPath });
+    const compiledAttribution = attributeBundle({ metafile: requireMetafile(compileBuild.metafile), toRepoPath });
     const compiledPaths = new Set(compiledAttribution.modules.map((module) => module.path));
     compiled = {
       executableBytes: (await stat(executablePath)).size,

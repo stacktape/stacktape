@@ -599,7 +599,7 @@ test('repairing UPDATE_FAILED removes abandoned attempts while retaining the dep
     await deleteObsoleteArtifacts({
       deploymentArtifacts: deploymentArtifactManager,
       fixedFailedUpdate: true,
-      deployedTemplate: { Resources: {} } as unknown as CloudFormationTemplate
+      deployedTemplate: { Resources: {} } satisfies CloudFormationTemplate
     });
     const keys = ((await s3.send(new ListObjectsV2Command({ Bucket: bucket }))).Contents ?? [])
       .map(({ Key }) => Key ?? '')

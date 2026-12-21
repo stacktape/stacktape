@@ -39,7 +39,7 @@ import type { ConfigManager } from '../index';
 import { getPropsOfResourceReferencedInConfig } from './resource-lookup';
 import type { LambdaPackaging } from '@stacktape/config/deployment-artifacts';
 import type { LambdaRuntime } from '@stacktape/config/primitives';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { configErrors } from '../errors';
 
 export const getBatchJobTriggerLambdaEnvironment = ({
@@ -56,7 +56,7 @@ export const getBatchJobTriggerLambdaEnvironment = ({
     },
     {
       name: 'STATE_MACHINE_ARN',
-      value: ref(cfLogicalNames.batchStateMachine(batchJobName)) as unknown as string
+      value: ref(cfLogicalNames.batchStateMachine(batchJobName))
     },
     {
       name: 'BATCH_JOB_NAME_BASE',
@@ -70,7 +70,7 @@ export const getBatchJobTriggerLambdaAccessControl = ({ batchJobName }: { batchJ
     {
       Effect: 'Allow',
       Action: ['states:StartExecution'],
-      Resource: [ref(cfLogicalNames.batchStateMachine(batchJobName)) as unknown as string]
+      Resource: [ref(cfLogicalNames.batchStateMachine(batchJobName))]
     }
   ];
 };
@@ -98,11 +98,11 @@ export const getStacktapeServiceLambdaEnvironment = ({
   return [
     {
       name: 'AWS_PARTITION',
-      value: ref('AWS::Partition') as unknown as string
+      value: ref('AWS::Partition')
     },
     {
       name: 'AWS_ACCOUNT_ID',
-      value: ref('AWS::AccountId') as unknown as string
+      value: ref('AWS::AccountId')
     },
     {
       name: 'STACK_NAME',
@@ -153,7 +153,7 @@ export const getStacktapeServiceLambdaPermissionsBoundaryStatements = ({
 }: {
   permissionsBoundaryArn: string | undefined;
   stackContext: Pick<StackContext, 'accountId' | 'stackName' | 'region'>;
-}): StpIamRoleStatement[] =>
+}): ResolvedIamRoleStatement[] =>
   permissionsBoundaryArn
     ? [
         {
@@ -173,7 +173,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
 }: {
   activeConfig: ConfigManager;
   stackContext: StackContext;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   const { allAuroraDatabases, databases, allResourcesRequiringVpc, deploymentScripts } = activeConfig;
   const { accountId, globallyUniqueStackHash, region, stackName } = stackContext;
   const hasDeployedVpcResources = allResourcesRequiringVpc.some(
@@ -215,12 +215,10 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
           ? [
               sub('arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/${vpcId}', {
                 vpcId: vpcManager.getVpcId()
-              }) as unknown as string
+              })
             ]
           : []),
-        sub(
-          `arn:\${AWS::Partition}:ec2:\${AWS::Region}:\${AWS::AccountId}:vpc-peering-connection/*`
-        ) as unknown as string
+        sub(`arn:\${AWS::Partition}:ec2:\${AWS::Region}:\${AWS::AccountId}:vpc-peering-connection/*`)
       ]
     },
     {
@@ -230,7 +228,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
     }
   ];
 
-  const edgeFunctions: StpIamRoleStatement[] = [
+  const edgeFunctions: ResolvedIamRoleStatement[] = [
     // todo
     // role related statements
     {
@@ -277,7 +275,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
     },
     // log group related statements
     {
-      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*' } as unknown as string],
+      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*' }],
       Action: ['*'],
       Effect: 'Allow'
     },
@@ -311,7 +309,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
     }
   ];
 
-  const publishLambdaVersion: StpIamRoleStatement[] = [
+  const publishLambdaVersion: ResolvedIamRoleStatement[] = [
     {
       Resource: ['*'],
       Action: ['lambda:PublishVersion', 'lambda:GetFunction', 'lambda:DeleteFunction'],
@@ -319,7 +317,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
     },
     // log group related statements
     {
-      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*' } as unknown as string],
+      Resource: [{ 'Fn::Sub': 'arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*' }],
       Action: ['*'],
       Effect: 'Allow'
     }
@@ -329,14 +327,13 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
     ...(allAuroraDatabases.length
       ? [
           {
-            Resource: allAuroraDatabases.map(
-              ({ name }) =>
-                sub(
-                  `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:cluster:${awsResourceNames.dbCluster(
-                    stackName,
-                    name
-                  )}`
-                ) as unknown as string
+            Resource: allAuroraDatabases.map(({ name }) =>
+              sub(
+                `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:cluster:${awsResourceNames.dbCluster(
+                  stackName,
+                  name
+                )}`
+              )
             ),
             Action: ['rds:ModifyDBCluster'],
             Effect: 'Allow'
@@ -346,18 +343,17 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
     ...(databases.length
       ? [
           {
-            Resource: databases.map(
-              ({ name, engine }) =>
-                sub(
-                  `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:${
-                    engine.type === 'aurora-mysql' ||
-                    engine.type === 'aurora-postgresql' ||
-                    engine.type === 'aurora-mysql-serverless-v2' ||
-                    engine.type === 'aurora-postgresql-serverless-v2'
-                      ? awsResourceNames.auroraDbInstance(name, stackName, 0)
-                      : awsResourceNames.dbInstance(name, stackName)
-                  }`
-                ) as unknown as string
+            Resource: databases.map(({ name, engine }) =>
+              sub(
+                `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:${
+                  engine.type === 'aurora-mysql' ||
+                  engine.type === 'aurora-postgresql' ||
+                  engine.type === 'aurora-mysql-serverless-v2' ||
+                  engine.type === 'aurora-postgresql-serverless-v2'
+                    ? awsResourceNames.auroraDbInstance(name, stackName, 0)
+                    : awsResourceNames.dbInstance(name, stackName)
+                }`
+              )
             ),
             Action: ['rds:ModifyDBInstance'],
             Effect: 'Allow'
@@ -375,13 +371,13 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
               stackName
             }
           )}/*`
-        ) as unknown as string,
+        ),
         sub(
           `arn:\${AWS::Partition}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter${getSsmParameterStoreStackPrefix({
             stackName,
             region
           })}/*`
-        ) as unknown as string
+        )
       ],
       Action: [
         'ssm:DeleteParameter',
@@ -408,7 +404,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
                   accountId,
                   lambdaAwsName: resourceName,
                   region
-                }) as unknown as string
+                })
             ),
             Action: ['lambda:InvokeFunction'],
             Effect: 'Allow'
@@ -442,11 +438,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
       // NOTE: We intentionally don't restrict this by resource tags.
       // Older stacks may have ECS CapacityProviders without tags, and then the custom resource would fail during stack deletion.
       // We restrict access by name prefix instead (all Stacktape resources are prefixed with stackName).
-      Resource: [
-        sub(
-          `arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:capacity-provider/${stackName}*`
-        ) as unknown as string
-      ],
+      Resource: [sub(`arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:capacity-provider/${stackName}*`)],
       Action: ['ecs:UpdateCapacityProvider'],
       Effect: 'Allow'
     }
@@ -457,7 +449,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
       Resource: [
         sub(
           `arn:\${AWS::Partition}:elasticloadbalancing:\${AWS::Region}:\${AWS::AccountId}:targetgroup/${stackName}*/*`
-        ) as unknown as string
+        )
       ],
       Action: [
         'elasticloadbalancing:DescribeTargetHealth',
@@ -499,7 +491,7 @@ export const getStacktapeServiceLambdaCustomResourceInducedStatements = ({
 
   const ssmGetAnyStpParameter = [
     {
-      Resource: [sub('arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/stp/*') as unknown as string],
+      Resource: [sub('arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/stp/*')],
 
       Action: ['ssm:GetParameter']
     }
@@ -544,7 +536,7 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
 }: {
   activeConfig: ConfigManager;
   deploymentBucketName: string;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   const {
     allSecretNamesUsedInAlarmNotifications,
     allParameterNamesUsedInAlarmNotifications,
@@ -558,11 +550,8 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
   return [
     // Counts the workflows' failed and timed-out runs once a minute for their run alarms.
     checkedWorkflows.length && {
-      Resource: checkedWorkflows.map(
-        ({ resourceName }) =>
-          sub(
-            `arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`
-          ) as unknown as string
+      Resource: checkedWorkflows.map(({ resourceName }) =>
+        sub(`arn:\${AWS::Partition}:lambda:\${AWS::Region}:\${AWS::AccountId}:function:${resourceName}`)
       ),
       Action: ['lambda:ListDurableExecutionsByFunction']
     },
@@ -574,44 +563,33 @@ export const getStacktapeServiceLambdaAlarmNotificationInducedStatements = ({
     // Records which notifications of an alarm event were sent, so a retried invocation sends each one once. A stack
     // that sleeps also records there whether the stage slept when an alarm fired, to keep its recovery quiet too.
     (hasInlineAlarmNotificationChannels || alarmsQuietWhileAsleep) && {
-      Resource: [
-        sub(`arn:\${AWS::Partition}:s3:::${deploymentBucketName}/${ALARM_DELIVERY_MARKER_PREFIX}*`) as unknown as string
-      ],
+      Resource: [sub(`arn:\${AWS::Partition}:s3:::${deploymentBucketName}/${ALARM_DELIVERY_MARKER_PREFIX}*`)],
       Action: ['s3:GetObject', 's3:PutObject']
     },
     // A stack that sleeps reads the sleep's phase from the state record before it sends an alarm. Read only.
     alarmsQuietWhileAsleep && {
-      Resource: [sub(`arn:\${AWS::Partition}:s3:::${deploymentBucketName}/${STAGE_STATE_S3_KEY}`) as unknown as string],
+      Resource: [sub(`arn:\${AWS::Partition}:s3:::${deploymentBucketName}/${STAGE_STATE_S3_KEY}`)],
       Action: ['s3:GetObject']
     },
     allParameterNamesUsedInAlarmNotifications.length && {
       Resource: allParameterNamesUsedInAlarmNotifications
         .map((paramName) => (paramName.startsWith('/') ? paramName : `/${paramName}`))
-        .map(
-          (paramName) =>
-            sub(
-              `arn:\${AWS::Partition}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter${paramName}`
-            ) as unknown as string
-        ),
+        .map((paramName) => sub(`arn:\${AWS::Partition}:ssm:\${AWS::Region}:\${AWS::AccountId}:parameter${paramName}`)),
       Action: ['ssm:GetParameters', 'ssm:GetParameter']
     },
     allSecretNamesUsedInAlarmNotifications.length && {
-      Resource: allSecretNamesUsedInAlarmNotifications.map(
-        (secretName) =>
-          sub(
-            `arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:${secretName}-*`
-          ) as unknown as string
+      Resource: allSecretNamesUsedInAlarmNotifications.map((secretName) =>
+        sub(`arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:${secretName}-*`)
       ),
       Action: ['secretsmanager:GetSecretValue']
     },
     allEmailSenders.length && {
-      Resource: allEmailSenders.map(
-        (senderName) =>
-          sub(
-            `arn:\${AWS::Partition}:ses:\${AWS::Region}:\${AWS::AccountId}:identity/${sesManager.getVerifiedIdentityForEmail(
-              { email: senderName }
-            )}`
-          ) as unknown as string
+      Resource: allEmailSenders.map((senderName) =>
+        sub(
+          `arn:\${AWS::Partition}:ses:\${AWS::Region}:\${AWS::AccountId}:identity/${sesManager.getVerifiedIdentityForEmail(
+            { email: senderName }
+          )}`
+        )
       ),
       Action: ['ses:SendEmail']
     }
@@ -625,15 +603,14 @@ export const getStacktapeServiceLambdaReleaseCommandStatements = ({
 }: {
   activeConfig: ConfigManager;
   stackContext: StackContext;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   if (stackContext.command === 'dev') return [];
   const workloads = [...activeConfig.allContainerWorkloads, ...activeConfig.releaseTaskWorkloads].filter(
     ({ releaseCommand }) => releaseCommand !== undefined
   );
   if (!workloads.length) return [];
   const { accountId, stackName, region } = stackContext;
-  const ecsArn = (resource: string) =>
-    sub(`arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:${resource}`) as unknown as string;
+  const ecsArn = (resource: string) => sub(`arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:${resource}`);
   const clusters = workloads.map(({ name }) => awsResourceNames.ecsCluster(name, stackName));
   return [
     {
@@ -656,7 +633,7 @@ export const getStacktapeServiceLambdaReleaseCommandStatements = ({
     {
       // Names and not references: a task role's policy can refer to a queue that this Lambda creates.
       Resource: [
-        getAtt(cfLogicalNames.ecsExecutionRole(), 'Arn') as unknown as string,
+        getAtt(cfLogicalNames.ecsExecutionRole(), 'Arn'),
         ...workloads.map(({ name }) =>
           arns.iamRole({
             accountId,
@@ -676,7 +653,7 @@ export const getStacktapeServiceLambdaEcsRedeployInducedStatements = ({
 }: {
   activeConfig: ConfigManager;
   stackName: string;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   const { allContainerWorkloads } = activeConfig;
   const allBlueGreenWorkloads = allContainerWorkloads.filter(({ deployment }) => deployment);
   return allContainerWorkloads.length
@@ -702,20 +679,18 @@ export const getStacktapeServiceLambdaEcsRedeployInducedStatements = ({
         {
           Resource: ['*'],
           Action: ['autoscaling:DescribeAutoScalingGroups']
-        }
-      ].concat(
-        allBlueGreenWorkloads.length
+        },
+        ...(allBlueGreenWorkloads.length
           ? [
               {
                 Resource: allContainerWorkloads
                   .filter(({ deployment }) => deployment)
-                  .map(
-                    ({ name }) =>
-                      sub(
-                        `arn:\${AWS::Partition}:codedeploy:\${AWS::Region}:\${AWS::AccountId}:deploymentgroup:${awsResourceNames.ecsCodeDeployApp(
-                          stackName
-                        )}/${awsResourceNames.codeDeployDeploymentGroup({ stackName, stpResourceName: name })}`
-                      ) as unknown as string
+                  .map(({ name }) =>
+                    sub(
+                      `arn:\${AWS::Partition}:codedeploy:\${AWS::Region}:\${AWS::AccountId}:deploymentgroup:${awsResourceNames.ecsCodeDeployApp(
+                        stackName
+                      )}/${awsResourceNames.codeDeployDeploymentGroup({ stackName, stpResourceName: name })}`
+                    )
                   ),
                 Action: ['codedeploy:CreateDeployment', 'codedeploy:ListDeployments']
               },
@@ -725,7 +700,7 @@ export const getStacktapeServiceLambdaEcsRedeployInducedStatements = ({
                     `arn:\${AWS::Partition}:codedeploy:\${AWS::Region}:\${AWS::AccountId}:application:${awsResourceNames.ecsCodeDeployApp(
                       stackName
                     )}`
-                  ) as unknown as string
+                  )
                 ],
                 Action: ['codedeploy:RegisterApplicationRevision', 'codedeploy:GetApplicationRevision']
               },
@@ -734,12 +709,12 @@ export const getStacktapeServiceLambdaEcsRedeployInducedStatements = ({
                 Action: ['codedeploy:GetDeploymentConfig']
               }
             ]
-          : []
-      )
+          : [])
+      ]
     : [];
 };
 
-export const getStacktapeServiceLambdaCustomTaggingInducedStatement = (): StpIamRoleStatement[] => {
+export const getStacktapeServiceLambdaCustomTaggingInducedStatement = (): ResolvedIamRoleStatement[] => {
   return [
     {
       Resource: ['*'],
@@ -763,7 +738,7 @@ export const getStacktapeServiceLambdaNatFailoverStatements = ({
 }: {
   activeConfig: ConfigManager;
   stackContext: StackContext;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   const { kind, availabilityZones } = activeConfig.natSettings;
   // Kept for a single zone too: while a stack moves from `ha-ec2` to `ec2`, the probe rule still fires until
   // CloudFormation removes it, after the role has already lost these statements otherwise.
@@ -816,7 +791,7 @@ export const getStacktapeServiceLambdaIssueDetectionStatements = ({
   issueDetectionEnabled
 }: {
   issueDetectionEnabled: boolean;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   if (!issueDetectionEnabled) return [];
   return [{ Resource: ['*'], Action: ['logs:GetLogEvents', 'logs:FilterLogEvents'] }];
 };
@@ -829,7 +804,7 @@ export const getStacktapeServiceLambdaIssueDetectionStatements = ({
 export const getAwsPartition = (region: string) =>
   region.startsWith('cn-') ? 'aws-cn' : region.startsWith('us-gov-') ? 'aws-us-gov' : 'aws';
 
-export const getLambdaTracingRoleStatements = ({ region }: { region: string }): StpIamRoleStatement[] => {
+export const getLambdaTracingRoleStatements = ({ region }: { region: string }): ResolvedIamRoleStatement[] => {
   const partition = getAwsPartition(region);
   return [
     {
@@ -856,7 +831,7 @@ export const getStacktapeServiceLambdaTracingStatements = ({
 }: {
   tracingEnabled: boolean;
   region: string;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   if (!tracingEnabled) return [];
   const partition = getAwsPartition(region);
   const applicationSignalsServiceRoleArn = `arn:${partition}:iam::*:role/aws-service-role/application-signals.cloudwatch.amazonaws.com/AWSServiceRoleForCloudWatchApplicationSignals`;
@@ -915,7 +890,7 @@ export const getStacktapeServiceLambdaUptimeMonitoringStatements = ({
   accountId: string;
   deploymentBucketName: string;
   region: string;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   if (!uptimeMonitoringEnabled) return [];
   const partition = getAwsPartition(region);
   return [
