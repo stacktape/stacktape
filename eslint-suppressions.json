@@ -92,15 +92,12 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 7
+      "count": 5
     },
     "complexity": {
       "count": 2
     },
     "max-depth": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 2
     }
   },
@@ -199,10 +196,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-lambda-bucket.ts": {
@@ -475,12 +469,9 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -580,16 +571,13 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 4
     },
     "max-depth": {
       "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/cli/helper-lambdas/stagePower/workflow.test.ts": {
@@ -2154,13 +2142,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 11
+      "count": 8
     },
     "@typescript-eslint/only-throw-error": {
       "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 3
     }
   },
   "apps/cli/scripts/real-aws/stage-features-canary.ts": {
@@ -4526,14 +4511,6 @@
       "count": 1
     }
   },
-  "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/appsync-apis/index.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
-    }
-  },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/aws-cdk-construct/index.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -4851,7 +4828,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 15
+      "count": 14
     },
     "@typescript-eslint/only-throw-error": {
       "count": 1
@@ -4866,9 +4843,6 @@
       "count": 5
     },
     "max-depth": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -5893,13 +5867,10 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 3
     },
     "complexity": {
       "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
     }
   },
   "apps/cli/src/domain/stacktape-features/stack-additions.ts": {
@@ -5928,10 +5899,7 @@
   },
   "apps/cli/src/domain/stacktape-features/stage-power-reconciler.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/cli/src/domain/stacktape-features/stage-records.ts": {

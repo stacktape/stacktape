@@ -8,7 +8,7 @@ import {
   readAppSyncSchema
 } from '@domain-services/config-manager/utils/appsync-apis';
 import { domainManager } from '@domain-services/domain-manager';
-import { getAtt } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, type Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getResourcesNeededForLogForwarding } from '../_utils/log-forwarding';
 import {
@@ -116,8 +116,8 @@ const resolveAppSyncApi = (resource: StpAppSyncApi) => {
     });
   }
 
-  let url = defaultUrl;
-  let realtimeUrl = defaultRealtimeUrl;
+  let url: string | Intrinsic = defaultUrl;
+  let realtimeUrl: string | Intrinsic = defaultRealtimeUrl;
   if (resource.customDomain) {
     const { customCertificateArn, disableDnsRecordCreation, domainName } = resource.customDomain;
     const certificateArn = customCertificateArn || domainManager.getCertificateForDomain(domainName, 'appsync-api');
@@ -150,8 +150,8 @@ const resolveAppSyncApi = (resource: StpAppSyncApi) => {
       });
     }
     const customDomainUrls = getAppSyncCustomDomainUrls(domainName);
-    url = customDomainUrls.url as unknown as typeof defaultUrl;
-    realtimeUrl = customDomainUrls.realtimeUrl as unknown as typeof defaultRealtimeUrl;
+    url = customDomainUrls.url;
+    realtimeUrl = customDomainUrls.realtimeUrl;
     calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
       nameChain: resource.nameChain,
       paramName: 'customDomainUrl',

@@ -169,7 +169,7 @@ export const runSpendStop = async ({
       const stop = data.stops.find((candidate) => candidate.stopId === stopId);
       if (stop) changeStop(stop);
       const phase = phaseOf(data);
-      const next = { ...state, phase, data: data as unknown as Record<string, unknown> } as FeatureState;
+      const next = { ...state, phase, data } as FeatureState;
       if (finish === 'finished') return states.withOperationFinished(next, { phase });
       if (finish === 'started') {
         return states.withOperationStarted(next, { phase: 'stopping', operation: operation('stop', now()) });
@@ -225,10 +225,7 @@ export const runSpendStop = async ({
         }
       }
       const phase = phaseOf(data);
-      return states.withOperationFinished(
-        { ...state, phase, data: data as unknown as Record<string, unknown> } as FeatureState,
-        { phase }
-      );
+      return states.withOperationFinished({ ...state, phase, data } as FeatureState, { phase });
     });
   };
 

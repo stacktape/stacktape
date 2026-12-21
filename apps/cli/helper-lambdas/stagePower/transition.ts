@@ -293,7 +293,7 @@ const withData = (state: FeatureState | undefined, data: Partial<PowerData>): Fe
 
 const withBefore = (state: FeatureState | undefined, before: PowerBefore): FeatureState => {
   const { before: _before, ...others } = state ?? { phase: 'awake' };
-  return { ...others, ...(isEmptyBefore(before) ? {} : { before: before as unknown as Record<string, unknown> }) };
+  return { ...others, ...(isEmptyBefore(before) ? {} : { before }) };
 };
 
 /** Removes one entry of `before`: its resource is back, or no longer there. */

@@ -1,4 +1,4 @@
-import type { OperationEvent, StackEvent } from '@aws-sdk/client-cloudformation';
+import type { OperationEvent, ResourceStatus, StackEvent, StackStatus } from '@aws-sdk/client-cloudformation';
 import type { EcsServiceDeploymentStatusPoller } from 'src/aws/ecs-deployment-monitoring';
 import type { LambdaProvisionedConcurrencyPoller } from 'src/aws/lambda-provisioned-concurrency-monitoring';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -10,8 +10,15 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudformationChildResources } from '@utils/stack-info-map';
 import { explainDeployLimitsDenial } from 'src/aws/permissions-boundary';
 
-/** A failed resource's stack event, with the resource and the reason it failed. */
-export type FailedStackEvent = StackEvent & { LogicalResourceId: string; ResourceStatusReason: string };
+/**
+ * A failed resource's stack event, with the resource and the reason it failed. The stack's own event carries a stack
+ * status in `ResourceStatus`: CloudFormation reports the stack as one of its resources.
+ */
+export type FailedStackEvent = Omit<StackEvent, 'ResourceStatus'> & {
+  LogicalResourceId: string;
+  ResourceStatusReason: string;
+  ResourceStatus?: ResourceStatus | StackStatus;
+};
 
 export const cfFailedEventHandlers: {
   eventMatchFunction: (event: FailedStackEvent) => boolean;
@@ -292,7 +299,7 @@ export const cfFailedEventHandlers: {
  * Whether CloudFormation stopped the operation in its pre-deployment validation. Its stack event says only "Validation
  * failed with N error(s). Call DescribeEvents…"; the findings are operation events (see `getValidationErrors`).
  */
-export const isPreDeploymentValidationFailure = (event: StackEvent) =>
+export const isPreDeploymentValidationFailure = (event: Pick<StackEvent, 'DetailedStatus' | 'ResourceStatusReason'>) =>
   event.DetailedStatus === 'VALIDATION_FAILED' ||
   /^Validation failed with \d+ error/.test(event.ResourceStatusReason ?? '');
 
