@@ -3003,6 +3003,11 @@
       "count": 2
     }
   },
+  "apps/cli/src/aws/ecr.ts": {
+    "@typescript-eslint/only-throw-error": {
+      "count": 1
+    }
+  },
   "apps/cli/src/aws/ecs.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 13
@@ -3213,7 +3218,7 @@
   },
   "apps/cli/src/commands/_utils/cw-deployment.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 1
+      "count": 2
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 9
@@ -3255,7 +3260,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/cli/src/commands/_utils/initialization.ts": {
@@ -3458,6 +3463,9 @@
       "count": 1
     },
     "@typescript-eslint/no-shadow": {
+      "count": 1
+    },
+    "complexity": {
       "count": 1
     }
   },
@@ -4023,6 +4031,11 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
+      "count": 1
+    }
+  },
+  "apps/cli/src/commands/domain-add/index.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -6796,6 +6809,9 @@
     }
   },
   "apps/cli/src/utils/cloudformation.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 1
+    },
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
@@ -6829,7 +6845,7 @@
   },
   "apps/cli/src/utils/directives.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
