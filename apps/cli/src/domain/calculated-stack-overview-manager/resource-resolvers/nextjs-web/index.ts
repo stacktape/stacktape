@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
 import { templateManager } from '@domain-services/template-manager';
@@ -112,21 +113,23 @@ export const resolveNextjsWebs = async () => {
     });
 
     const resource = calculatedStackOverviewManager.getStpResource({ nameChain: nextjsWeb.nameChain });
-    const cdnResource = resource._nestedResources.serverFunction || resource._nestedResources.bucket;
+    // The resolvers of the website's server function and bucket have already added them as nested resources.
+    const nestedResources = requirePresent(resource._nestedResources, `nested resources of ${nextjsWeb.name}`);
+    const cdnResource = nestedResources.serverFunction || nestedResources.bucket;
 
     resource.referencableParams = getWebsiteUrlParams({
       customDomains: nextjsWeb.customDomains,
-      cdnUrl: cdnResource.referencableParams.cdnUrl
+      cdnUrl: requirePresent(cdnResource.referencableParams.cdnUrl, `CDN URL of ${nextjsWeb.name}`)
     });
 
-    if (resource._nestedResources.serverEdgeFunction) {
-      Object.entries(resource._nestedResources.serverEdgeFunction.links).forEach(([linkName, linkValue]) => {
+    if (nestedResources.serverEdgeFunction) {
+      Object.entries(nestedResources.serverEdgeFunction.links).forEach(([linkName, linkValue]) => {
         if (linkName.startsWith('logs')) {
           resource.links[`${linkName}-server`] = linkValue;
         }
       });
     } else {
-      resource.links['logs-server'] = resource._nestedResources.serverFunction.links.logs;
+      resource.links['logs-server'] = nestedResources.serverFunction.links.logs;
     }
   });
 };

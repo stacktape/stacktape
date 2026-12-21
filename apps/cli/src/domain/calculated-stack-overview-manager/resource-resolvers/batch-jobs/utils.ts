@@ -91,7 +91,7 @@ export const getBatchJobExecutionRole = ({
   containerSecretValueFroms
 }: {
   workloadName: string;
-  iamRoleStatements: StpIamRoleStatement[];
+  iamRoleStatements: StpIamRoleStatement[] | undefined;
   accessToResourcesRequiringRoleChanges: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices: never[];
   containerSecretValueFroms: string[];

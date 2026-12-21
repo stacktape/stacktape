@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { cfEvaluatedLinks } from '@domain-services/calculated-stack-overview-manager/cloudformation-links';
 import { configManager } from '@domain-services/config-manager';
@@ -124,7 +125,10 @@ const resolveAppSyncApi = (resource: StpAppSyncApi) => {
     calculatedStackOverviewManager.addCfChildResource({
       cfLogicalName: domainLogicalName,
       nameChain: resource.nameChain,
-      resource: getAppSyncDomain({ certificateArn, domainName })
+      resource: getAppSyncDomain({
+        certificateArn: requirePresent(certificateArn, `certificate ARN of ${domainName}`),
+        domainName
+      })
     });
     calculatedStackOverviewManager.addCfChildResource({
       cfLogicalName: cfLogicalNames.appsyncApiDomainAssociation(domainName),
@@ -138,7 +142,10 @@ const resolveAppSyncApi = (resource: StpAppSyncApi) => {
         nameChain: resource.nameChain,
         resource: getAppSyncDnsRecord({
           domainName,
-          hostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+          hostedZoneId: requirePresent(
+            domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+            `hosted zone ID of ${domainName}`
+          )
         })
       });
     }

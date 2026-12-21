@@ -1608,9 +1608,9 @@ export const getCloudfrontDnsRecord = (
       HostedZoneId: 'Z2FDTNDATAQYW2'
     },
     HostedZoneId: requirePresent(
-      domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone,
-      `hosted zone of ${domainName}`
-    ).Id
+      domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+      `hosted zone ID of ${domainName}`
+    )
   });
 
 // const getSimplifiedDomainName = (fullDomainName: string) => {

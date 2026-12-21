@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { StpAstroWeb } from '@domain-services/config-manager/resolved-types/astro-web';
 import type { StpNuxtWeb } from '@domain-services/config-manager/resolved-types/nuxt-web';
 import type { StpRemixWeb } from '@domain-services/config-manager/resolved-types/remix-web';
@@ -70,11 +71,12 @@ const resolveSsrWeb = (ssrWeb: SsrWebResource, resourceType: SsrWebResourceType)
 
   // Set up referencable params and links
   const resource = calculatedStackOverviewManager.getStpResource({ nameChain: ssrWeb.nameChain });
-  const cdnResource = resource._nestedResources.serverFunction;
+  // the resolver of the website's server function has already added it as a nested resource
+  const cdnResource = requirePresent(resource._nestedResources, `nested resources of ${ssrWeb.name}`).serverFunction;
 
   resource.referencableParams = getWebsiteUrlParams({
     customDomains: ssrWeb.customDomains,
-    cdnUrl: cdnResource.referencableParams.cdnUrl
+    cdnUrl: requirePresent(cdnResource.referencableParams.cdnUrl, `CDN URL of ${ssrWeb.name}`)
   });
 
   resource.links['logs-server'] = cdnResource.links.logs;

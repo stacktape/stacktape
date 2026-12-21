@@ -836,7 +836,7 @@ export const awsResourceNames = {
     });
   },
   // limit 256 https://docs.aws.amazon.com/cli/latest/reference/sns/create-topic.html
-  snsTopic(stpResourceName: string, stackName: string, isFifo: boolean) {
+  snsTopic(stpResourceName: string, stackName: string, isFifo: boolean | undefined) {
     return buildResourceName({
       proposedResourceName: `${stackName}-${stpResourceName}${isFifo ? '.fifo' : ''}`,
       lengthLimit: 256

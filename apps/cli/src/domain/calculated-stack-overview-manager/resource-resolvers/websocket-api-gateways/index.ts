@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { defaultLogRetentionDays } from '@config';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { cfEvaluatedLinks } from '@domain-services/calculated-stack-overview-manager/cloudformation-links';
@@ -123,7 +124,10 @@ const resolveWebsocketApiGateway = (resource: StpWebSocketApiGateway) => {
           nameChain,
           resource: getWebsocketApiDnsRecord({
             fullyQualifiedDomainName: domainName,
-            hostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+            hostedZoneId: requirePresent(
+              domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+              `hosted zone ID of ${domainName}`
+            )
           })
         });
       }

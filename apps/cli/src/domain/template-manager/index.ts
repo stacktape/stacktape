@@ -105,7 +105,7 @@ export class TemplateManager {
   addResource = (resourceInfo: {
     cfLogicalName: string;
     resource: AnyCloudFormationResource;
-    initial: boolean;
+    initial?: boolean;
     // nameChain: string[]; // required just so we don't forget to add it to every place
   }) => {
     const { cfLogicalName, resource, initial } = resourceInfo;

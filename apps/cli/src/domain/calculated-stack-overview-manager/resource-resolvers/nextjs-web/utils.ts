@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type {
   CacheBehavior,
@@ -184,7 +185,11 @@ export const getDistributionRootObjectTemplateOverride =
 
 export const getAssetReplacerTemplateOverride =
   (nextjsWeb: StpNextjsWeb) => async (template: CloudFormationTemplate) => {
-    const targetLambda = nextjsWeb._nestedResources.serverFunction || nextjsWeb._nestedResources.serverEdgeFunction;
+    // A Next.js website has either a server function or a server edge function.
+    const targetLambda = requirePresent(
+      nextjsWeb._nestedResources.serverFunction || nextjsWeb._nestedResources.serverEdgeFunction,
+      `server function of ${nextjsWeb.name}`
+    );
     const { s3Key } = deploymentArtifactManager.getLambdaS3UploadInfo({
       artifactName: targetLambda.name,
       packaging: targetLambda.packaging
@@ -194,7 +199,11 @@ export const getAssetReplacerTemplateOverride =
       cfLogicalNames.openNextAssetReplacerCustomResource(nextjsWeb.name)
     ].Properties as StpServiceCustomResourceProperties;
 
-    assetReplacerCfResourceProperties.assetReplacer.zipFileS3Key = s3Key;
+    const assetReplacer = requirePresent(
+      assetReplacerCfResourceProperties.assetReplacer,
+      `asset replacer properties of ${nextjsWeb.name}`
+    );
+    assetReplacer.zipFileS3Key = s3Key;
 
     if (nextjsWeb._nestedResources.serverEdgeFunction) {
       const variablesToInject = getResolvedConnectToEnvironmentVariables({
@@ -214,7 +223,7 @@ export const getAssetReplacerTemplateOverride =
         return acc;
       }, {});
 
-      assetReplacerCfResourceProperties.assetReplacer.replacements.push({
+      assetReplacer.replacements.push({
         includeFilesPattern: 'index-wrap.mjs',
         searchString: EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER,
         replaceString: transformIntoCloudformationSubstitutedString({
@@ -231,7 +240,9 @@ export const getAssetReplacerTemplateOverride =
     // adding dependency
     const dependentResourceCfLogicalName = nextjsWeb._nestedResources.serverEdgeFunction
       ? cfLogicalNames.customResourceEdgeLambda(nextjsWeb._nestedResources.serverEdgeFunction.name)
-      : cfLogicalNames.lambda(nextjsWeb._nestedResources.serverFunction.name);
+      : cfLogicalNames.lambda(
+          requirePresent(nextjsWeb._nestedResources.serverFunction, `server function of ${nextjsWeb.name}`).name
+        );
 
     template.Resources[dependentResourceCfLogicalName].DependsOn = (
       (template.Resources[dependentResourceCfLogicalName].DependsOn || []) as string[]

@@ -287,7 +287,7 @@ export const getUserPoolClientResource = (
 };
 
 export const getIdentityProviderResource = (
-  providerProps: StpUserAuthPool['identityProviders'][number],
+  providerProps: NonNullable<StpUserAuthPool['identityProviders']>[number],
   userPoolName: string
 ) => {
   const { type, attributeMapping, providerDetails, authorizeScopes } = providerProps;
@@ -306,7 +306,11 @@ export const getIdentityProviderResource = (
   });
 };
 
-const getIdentityProviderDetails = ({ clientId, clientSecret, type }: StpUserAuthPool['identityProviders'][number]) => {
+const getIdentityProviderDetails = ({
+  clientId,
+  clientSecret,
+  type
+}: NonNullable<StpUserAuthPool['identityProviders']>[number]) => {
   switch (type) {
     case 'LoginWithAmazon': {
       return {
@@ -335,6 +339,13 @@ const getIdentityProviderDetails = ({ clientId, clientSecret, type }: StpUserAut
         client_secret: clientSecret,
         authorize_scopes: 'email profile openid'
       };
+    }
+    default: {
+      throw new ExpectedError(
+        'CONFIG_VALIDATION',
+        `Stacktape cannot create an identity provider of type ${type}.`,
+        'Use one of the supported identity provider types: Facebook, Google, LoginWithAmazon or OIDC.'
+      );
     }
   }
 };

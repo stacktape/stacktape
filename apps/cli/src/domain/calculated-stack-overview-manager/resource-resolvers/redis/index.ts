@@ -170,7 +170,7 @@ const resolveNodeBasedRedis = ({
   });
   if (isSharded) {
     // adding monitoring link for each shard
-    Array.from({ length: numShards }).forEach((_, shardNumMinusOne) => {
+    Array.from({ length: numShards ?? 0 }).forEach((_, shardNumMinusOne) => {
       const shardNumber = shardNumMinusOne + 1;
       calculatedStackOverviewManager.addStacktapeResourceLink({
         linkName: `metrics-shard-${`${shardNumber}`.padStart(4, '0')}`,

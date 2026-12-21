@@ -30,6 +30,7 @@ import {
   mergeConnectToEnvironmentVariables
 } from '../_utils/connect-to-helper';
 import { getAtlasMongoRoleAssociatedUserResource, getPoliciesForRoles } from '../_utils/role-helpers';
+import { requirePresent } from '../_utils/require-present';
 import { getLambdaFunctionSecurityGroup } from '../functions/utils';
 import type {
   AgentCoreBrowserProps,
@@ -130,9 +131,9 @@ const resolveAgentCoreRuntimes = () => {
           MaxLifetime: runtime.lifecycle.maxLifetimeSeconds,
           IdleRuntimeSessionTimeout: runtime.lifecycle.idleTimeoutSeconds
         },
-        RequestHeaderConfiguration: runtime.requestHeaders?.length && {
-          RequestHeaderAllowlist: runtime.requestHeaders
-        },
+        RequestHeaderConfiguration: runtime.requestHeaders?.length
+          ? { RequestHeaderAllowlist: runtime.requestHeaders }
+          : undefined,
         AuthorizerConfiguration: getAuthorizerConfiguration(runtime.authorizer),
         NetworkConfiguration: useVpc
           ? {
@@ -376,20 +377,31 @@ export const getAgentCoreGatewayResource = ({
 const resolveAgentCoreBrowsers = () => {
   configManager.agentCoreBrowsers.forEach((browser) => {
     const roleLogicalName = cfLogicalNames.agentCoreBrowserRole(browser.name);
+    const recordingBucketName = browser.recording?.bucketName;
     calculatedStackOverviewManager.addCfChildResource({
       cfLogicalName: roleLogicalName,
       resource: getAgentCoreExecutionRole({
         stpResourceName: browser.name,
         roleSuffix: 'browser',
-        iamRoleStatements: browser.recording?.bucketName
+        iamRoleStatements: recordingBucketName
           ? [
               {
                 Action: ['s3:GetBucketLocation', 's3:ListBucket'],
-                Resource: [getBrowserRecordingS3BucketArn(browser.recording) as unknown as string]
+                Resource: [
+                  getBrowserRecordingS3BucketArn({
+                    ...browser.recording,
+                    bucketName: recordingBucketName
+                  }) as unknown as string
+                ]
               },
               {
                 Action: ['s3:PutObject', 's3:GetObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
-                Resource: [getBrowserRecordingS3ObjectArn(browser.recording) as unknown as string]
+                Resource: [
+                  getBrowserRecordingS3ObjectArn({
+                    ...browser.recording,
+                    bucketName: recordingBucketName
+                  }) as unknown as string
+                ]
               }
             ]
           : []
@@ -407,10 +419,12 @@ const resolveAgentCoreBrowsers = () => {
         NetworkConfiguration: { NetworkMode: 'PUBLIC' },
         RecordingConfig: browser.recording && {
           Enabled: browser.recording.enabled,
-          S3Location: browser.recording.bucketName && {
-            Bucket: browser.recording.bucketName,
-            Prefix: browser.recording.prefix || ''
-          }
+          S3Location: browser.recording.bucketName
+            ? {
+                Bucket: browser.recording.bucketName,
+                Prefix: browser.recording.prefix || ''
+              }
+            : undefined
         },
         Tags: getAgentCoreTags(browser.tags)
       }) as any,
@@ -556,21 +570,22 @@ export const getRuntimeEndpointVersion = (
   endpoint: AgentCoreRuntimeEndpointConfig
 ): string | ReturnType<typeof getAtt> => endpoint.runtimeVersion || getAtt(runtimeCfLogicalName, 'AgentRuntimeVersion');
 
-export const getBrowserRecordingS3ObjectArn = (recording: NonNullable<AgentCoreBrowserProps['recording']>) => {
+type BrowserRecordingBucket = NonNullable<AgentCoreBrowserProps['recording']> & { bucketName: string };
+
+export const getBrowserRecordingS3ObjectArn = (recording: BrowserRecordingBucket) => {
   const prefix = recording.prefix || '';
   return isLiteralBucketName(recording.bucketName)
     ? `arn:aws:s3:::${recording.bucketName}/${prefix}*`
     : join('', ['arn:aws:s3:::', recording.bucketName, '/', prefix, '*']);
 };
 
-export const getBrowserRecordingS3BucketArn = (recording: NonNullable<AgentCoreBrowserProps['recording']>) => {
+export const getBrowserRecordingS3BucketArn = (recording: BrowserRecordingBucket) => {
   return isLiteralBucketName(recording.bucketName)
     ? `arn:aws:s3:::${recording.bucketName}`
     : join('', ['arn:aws:s3:::', recording.bucketName]);
 };
 
-const isLiteralBucketName = (bucketName: NonNullable<AgentCoreBrowserProps['recording']>['bucketName']) =>
-  typeof bucketName === 'string' && !getIsDirective(bucketName);
+const isLiteralBucketName = (bucketName: string) => typeof bucketName === 'string' && !getIsDirective(bucketName);
 
 const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCoreGateway) => {
   if (tool.lambdaArn) {
@@ -579,7 +594,7 @@ const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCo
   return getAtt(
     resolveReferenceToLambdaFunction({
       activeConfig: configManager,
-      stpResourceReference: tool.function,
+      stpResourceReference: requirePresent(tool.function, `function of gateway tool ${tool.name}`),
       referencedFrom: gateway.name,
       referencedFromType: gateway.type as any
     }).cfLogicalName,

@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { getAtt, join } from '@stacktape/cloudformation/intrinsics';
 import type { StacktapeResourceOutput } from '@domain-services/stack-info/types';
 import type { StpHttpApiGateway } from '@domain-services/config-manager/resolved-types/http-api-gateways';
@@ -149,7 +150,10 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
           cfLogicalName: cfLogicalNames.dnsRecord(domainName),
           resource: getHttpApiDnsRecord({
             fullyQualifiedDomainName: domainName,
-            hostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+            hostedZoneId: requirePresent(
+              domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+              `hosted zone ID of ${domainName}`
+            )
           }),
           nameChain
         });

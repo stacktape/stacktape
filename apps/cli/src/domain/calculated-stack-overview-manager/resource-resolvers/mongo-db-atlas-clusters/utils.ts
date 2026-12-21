@@ -18,6 +18,7 @@ import { transformToCidr } from '@utils/misc';
 import { ExpectedError } from '@utils/errors';
 import { snakeCase } from 'change-case';
 import { findBestFittingAvailableRegion } from '../_utils/regions';
+import { requirePresent } from '../_utils/require-present';
 
 const getAtlasVpcNetworkContainerCidrBlock = () =>
   vpcManager.getVpcCidr().startsWith('172.') ? '10.0.0.0/21' : '172.16.0.0/21';
@@ -189,6 +190,11 @@ export const getAtlasMongoMasterUserResource = ({
   resource: StpMongoDbAtlasCluster;
 }) => {
   const atlasMongoProviderConfig = thirdPartyProviderManager.getAtlasMongoDbProviderConfig();
+  // the resolver creates the master user only when the cluster has admin user credentials
+  const adminUserCredentials = requirePresent(
+    resource.adminUserCredentials,
+    `admin user credentials of ${stpResourceName}`
+  );
   const resourceType: SupportedMongoAtlasV1CfResourceType = 'MongoDB::StpAtlasV1::DatabaseUser';
   return {
     Type: resourceType,
@@ -206,8 +212,8 @@ export const getAtlasMongoMasterUserResource = ({
           Name: awsResourceNames.atlasMongoCluster(stpResourceName)
         }
       ],
-      Username: resource.adminUserCredentials.userName,
-      Password: resource.adminUserCredentials.password,
+      Username: adminUserCredentials.userName,
+      Password: adminUserCredentials.password,
       ApiKeys: {
         PublicKey: atlasMongoProviderConfig.publicKey,
         PrivateKey: atlasMongoProviderConfig.privateKey
