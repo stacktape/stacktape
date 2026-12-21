@@ -449,11 +449,13 @@ export const synthesizeDenseFixture = async ({
 };
 
 const setDatabaseOverrides = (overrides: ResourceOverrides) => {
-  (configManager.config.resources.database as { overrides?: ResourceOverrides }).overrides = overrides;
+  (defined(configManager.config, 'the config').resources.database as { overrides?: ResourceOverrides }).overrides =
+    overrides;
 };
 
 const setWebServiceOverrides = (overrides: ResourceOverrides) => {
-  (configManager.config.resources.web as { overrides?: ResourceOverrides }).overrides = overrides;
+  (defined(configManager.config, 'the config').resources.web as { overrides?: ResourceOverrides }).overrides =
+    overrides;
 };
 
 const captureRejectedError = async (operation: () => Promise<unknown>) => {
@@ -1920,7 +1922,7 @@ describe('full synthesis contract', () => {
     await expect(
       synthesizeDenseFixture({
         beforeFinalize: () => {
-          (configManager.config.resources.files as any).overrides = {
+          (defined(configManager.config, 'the config').resources.files as any).overrides = {
             NotAChildResource: { BucketName: 'invalid-override-target' }
           };
         }

@@ -56,7 +56,14 @@ const loadConfig = async (
         deployedStackOverviewManager,
         stackManager: {
           getExistingResourceDetails: stackManager.getExistingResourceDetails,
-          existingStackDetails: { ...stackManager.existingStackDetails, stackOutput }
+          // No stack is loaded here: the directives only read the outputs.
+          existingStackDetails: {
+            StackName: 'secret-config-test',
+            CreationTime: new Date(0),
+            StackStatus: 'CREATE_COMPLETE',
+            ...stackManager.existingStackDetails,
+            stackOutput
+          }
         },
         templateManager: template
       },
@@ -77,7 +84,7 @@ const loadConfig = async (
   resolver.registerBuiltInDirectives();
   const resolve = (local: boolean) =>
     resolver.resolveDirectives<Record<string, string>>({
-      itemToResolve: resolver.rawConfig.variables,
+      itemToResolve: defined(resolver.rawConfig, 'the raw config').variables,
       resolveRuntime: true,
       useLocalResolve: local
     });

@@ -58,7 +58,13 @@ export const findConfigSchemaSourceFiles = async () => {
 
 export const getJsonSchemaGenerator = async (rootDir = process.cwd()) => {
   const sourceFiles = await findConfigSchemaSourceFiles();
-  const compilerOptions = { ...(await readJson(join(rootDir, 'tsconfig.json'))).compilerOptions };
+  // The published schema is generated without `strictNullChecks`, which leaves `null` out of unions. With the check on,
+  // every `| null` in the configuration model would enter the schema. `config-schema-overrides.ts` restores the few
+  // places where `null` is a valid value.
+  const compilerOptions = {
+    ...(await readJson(join(rootDir, 'tsconfig.json'))).compilerOptions,
+    strictNullChecks: false
+  };
 
   logInfo('Building JSON schema generator');
   assertConfigPackageCompiles();

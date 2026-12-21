@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { exportedValueNames, sharedComponentNames } from '../lint/no-duplicate-ui-component.js';
-import { countSuppressions, recordGrowth } from './check-lint-record.ts';
+import { countSuppressions, recordGrowth, unexplainedGrowth } from './check-lint-record.ts';
 import {
   type AstroBlock,
   compareWithRecord,
@@ -144,6 +144,16 @@ test("the record is written in bun lint's format, and growth is counted per rule
     { rule: 'eqeqeq', base: 0, current: 1 }
   ]);
   assert.throws(() => parseRecord('{"src/a.ts": {"no-empty": {"count": 0}}}'));
+});
+
+test('a rebaselined total explains growth only from its own starting total and up to its limit', () => {
+  const rebaselined = { eqeqeq: { from: 3, to: 7 } };
+  assert.deepEqual(unexplainedGrowth([{ rule: 'eqeqeq', base: 3, current: 7 }], rebaselined), []);
+  // More than the limit.
+  assert.equal(unexplainedGrowth([{ rule: 'eqeqeq', base: 3, current: 8 }], rebaselined).length, 1);
+  // The change is merged: the base is no longer the starting total.
+  assert.equal(unexplainedGrowth([{ rule: 'eqeqeq', base: 7, current: 8 }], rebaselined).length, 1);
+  assert.equal(unexplainedGrowth([{ rule: 'no-empty', base: 3, current: 7 }], rebaselined).length, 1);
 });
 
 // Built from pieces, so that the comments in this file are not counted by the check it tests.

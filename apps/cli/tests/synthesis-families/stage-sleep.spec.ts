@@ -22,6 +22,7 @@ import { planSleepOfConfig } from '@stacktape/cost/sleep-plan';
 import { describeSleepOffForProduction } from '@domain-services/config-manager/utils/production-sleep';
 import type { CliError } from '@utils/errors';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { defined } from '../defined';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 
@@ -590,7 +591,7 @@ describe('one config with sleep, deployed to a stage that counts as production',
     // Without the feature, the deploy wakes a stage that slept and removes its sleep (`featuresOfConfig`).
     expect(configManager.stacktapeFeatures.map(({ definition }) => definition.feature)).not.toContain('stage-power');
     // The stored config has no `sleep` either, so `stacktape cost` and the Console do not price the stage as sleeping.
-    expect(configManager.config.stackConfig?.sleep).toBeUndefined();
+    expect(defined(configManager.config, 'the config').stackConfig?.sleep).toBeUndefined();
     expect((configManager.rawConfig as any).stackConfig.sleep).toBeUndefined();
     expect(planSleepOfConfig(configManager.rawConfig)).toBeUndefined();
     expect(describeSleepOffForProduction(configManager.sleepOffForProduction!)).toBe(notice);

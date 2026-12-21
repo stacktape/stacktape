@@ -340,7 +340,7 @@ export default defineConfig({ projectName: 'directive-project' }, () => ({
     await resolver.loadRawConfig({ context });
     resolver.registerBuiltInDirectives();
     await resolver.loadResolvedConfig();
-    expect(resolver.resolvedConfig.variables).toEqual({
+    expect(resolver.resolvedConfig?.variables).toEqual({
       databaseUrl: "$CfFormat('postgres://app:{}@db.internal/app', $Secret('db.password'))"
     });
   });
