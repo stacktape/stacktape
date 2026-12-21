@@ -119,7 +119,7 @@ describe('cleanup keeps the artifacts in use', () => {
           }
         })
       }
-    }) as unknown as CloudFormationTemplate;
+    }) satisfies CloudFormationTemplate;
   const config = {
     deploymentConfig: { previousVersionsToKeep: 25 },
     allContainersRequiringPackaging: [],

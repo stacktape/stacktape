@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { GetAttIntrinsic, JoinIntrinsic, SelectIntrinsic } from '@stacktape/cloudformation/intrinsics';
 import {
   buildDevPublicEndpoints,
   getDevPublicEndpointParamIntrinsic,
@@ -85,10 +86,10 @@ describe('public endpoints of a dev stack', () => {
   });
 
   test('the dev stack references the URL and the host of the endpoint, without the trailing slash', () => {
-    const host: unknown = {
+    const host: SelectIntrinsic = {
       'Fn::Select': [2, { 'Fn::Split': ['/', { 'Fn::GetAtt': ['apiPublicEndpointUrl', 'FunctionUrl'] }] }]
     };
-    const url: unknown = { 'Fn::Join': ['', ['https://', host]] };
+    const url: JoinIntrinsic = { 'Fn::Join': ['', ['https://', host]] };
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'api',
@@ -96,7 +97,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'url',
         transport: 'serverless'
       })
-    ).toEqual(url as never);
+    ).toEqual(url);
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'api',
@@ -104,7 +105,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'domain',
         transport: 'serverless'
       })
-    ).toEqual(host as never);
+    ).toEqual(host);
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'api',
@@ -213,7 +214,7 @@ describe('public endpoints of a dev stack', () => {
   });
 
   test('the dev stack references the address and the host of a WebSocket endpoint', () => {
-    const host: unknown = { 'Fn::GetAtt': ['webPublicEndpointDistribution', 'DomainName'] };
+    const host: GetAttIntrinsic = { 'Fn::GetAtt': ['webPublicEndpointDistribution', 'DomainName'] };
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'web',
@@ -221,7 +222,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'url',
         transport: 'relay'
       })
-    ).toEqual({ 'Fn::Join': ['', ['https://', host]] } as never);
+    ).toEqual({ 'Fn::Join': ['', ['https://', host]] });
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'web',
@@ -229,7 +230,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'domain',
         transport: 'relay'
       })
-    ).toEqual(host as never);
+    ).toEqual(host);
   });
 
   test('WebSocket endpoints add their origin to the fingerprint', () => {

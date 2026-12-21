@@ -188,7 +188,7 @@
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.ts": {
@@ -397,21 +397,11 @@
       "count": 2
     }
   },
-  "apps/cli/helper-lambdas/stageCheck/checks/power-idle.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stageCheck/checks/power-idle.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     },
     "complexity": {
-      "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stageCheck/checks/power.test.ts": {
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -447,7 +437,7 @@
   },
   "apps/cli/helper-lambdas/stageCheck/checks/spend/spend.test.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 4
+      "count": 2
     }
   },
   "apps/cli/helper-lambdas/stageCheck/checks/spend/spend.ts": {
@@ -813,9 +803,6 @@
   "apps/cli/scripts/code-swap/lifecycle.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 4
     }
   },
   "apps/cli/scripts/code-swap/lifecycle.ts": {
@@ -3130,11 +3117,6 @@
       "count": 1
     }
   },
-  "apps/cli/src/commands/_utils/workflow-versions.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/cli/src/commands/ai-connect/agent-sign-ins.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 5
@@ -3206,7 +3188,7 @@
   },
   "apps/cli/src/commands/database-resize/deploy-hook.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/src/commands/database-resize/deploy-hook.ts": {
@@ -3231,11 +3213,6 @@
     },
     "complexity": {
       "count": 1
-    }
-  },
-  "apps/cli/src/commands/database-resize/plan.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
     }
   },
   "apps/cli/src/commands/database-resize/plan.ts": {
@@ -3917,7 +3894,7 @@
   },
   "apps/cli/src/commands/logs/log-group.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/src/commands/logs/log-group.ts": {
@@ -4253,11 +4230,6 @@
       "count": 1
     }
   },
-  "apps/cli/src/domain/api-gateway-account/index.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/cli/src/domain/api-gateway-account/index.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -4553,7 +4525,7 @@
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/functions/events/kafka-topic/index.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/functions/events/kafka-topic/index.ts": {
@@ -5050,7 +5022,7 @@
   },
   "apps/cli/src/domain/config-manager/utils/alarms.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/cli/src/domain/config-manager/utils/alarms.ts": {
@@ -5279,7 +5251,7 @@
       "count": 3
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 6
+      "count": 1
     }
   },
   "apps/cli/src/domain/cost/stage-facts.ts": {
@@ -5466,7 +5438,7 @@
   },
   "apps/cli/src/domain/deployment-artifact-manager/rollback-artifacts.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/cli/src/domain/deployment-artifact-manager/shared-layer-compatibility.ts": {
@@ -5494,11 +5466,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 8
-    }
-  },
-  "apps/cli/src/domain/deployment-artifact-manager/source-maps.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 3
     }
   },
   "apps/cli/src/domain/deployment-artifact-manager/source-maps.ts": {
@@ -5662,7 +5629,7 @@
   },
   "apps/cli/src/domain/price-estimate/sleep-price.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/cli/src/domain/price-estimate/stack-price.spec.ts": {
@@ -5789,7 +5756,7 @@
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 5
+      "count": 3
     }
   },
   "apps/cli/src/domain/stacktape-features/spend-protection/reconciler.ts": {
@@ -5820,11 +5787,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
-    }
-  },
-  "apps/cli/src/domain/stacktape-features/stage-power-reconciler.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/cli/src/domain/stacktape-features/stage-power-reconciler.ts": {
@@ -5894,9 +5856,6 @@
   "apps/cli/src/domain/template-manager/service-lambda-created-resources.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 7
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 3
     }
   },
   "apps/cli/src/domain/template-manager/service-lambda-created-resources.ts": {
@@ -5932,9 +5891,6 @@
   "apps/cli/src/domain/tunnel/dev-endpoints.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
-    },
-    "stacktape/no-widen-then-assert": {
-      "count": 3
     }
   },
   "apps/cli/src/domain/tunnel/dev-endpoints.ts": {
@@ -6823,11 +6779,6 @@
       "count": 1
     }
   },
-  "apps/cli/tests/characterization/aws-sdk-manager.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/cli/tests/characterization/cdn-selectors.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -6903,12 +6854,7 @@
   },
   "apps/cli/tests/characterization/nextjs-materialization.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 4
-    }
-  },
-  "apps/cli/tests/characterization/stack-event-pagination.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/cli/tests/characterization/synthesis-contract.spec.ts": {
@@ -6982,7 +6928,7 @@
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/tests/config-loading/directives.spec.ts": {
@@ -6993,9 +6939,6 @@
   "apps/cli/tests/data-connections/connections.spec.ts": {
     "@typescript-eslint/require-array-sort-compare": {
       "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 4
     }
   },
   "apps/cli/tests/data-safety/baseline-identity.ts": {
@@ -7070,9 +7013,6 @@
     },
     "max-depth": {
       "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/cli/tests/ministack/domain-add.spec.ts": {
@@ -7167,7 +7107,7 @@
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/cli/tests/synthesis-families/referenceable-params.spec.ts": {
@@ -7188,7 +7128,7 @@
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 7
+      "count": 4
     }
   },
   "apps/cli/tests/synthesis-families/spend-protection.spec.ts": {
@@ -7205,9 +7145,6 @@
     },
     "@typescript-eslint/require-array-sort-compare": {
       "count": 3
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/cli/tests/synthesis-families/stacktape-features.spec.ts": {
@@ -7600,11 +7537,6 @@
       "count": 1
     }
   },
-  "apps/init-ui/e2e/wizard.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
-    }
-  },
   "apps/init-ui/src/App.tsx": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -7872,11 +7804,6 @@
       "count": 35
     }
   },
-  "apps/init-ui/src/stage-sleep.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/init-ui/src/stage-sleep.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -7992,16 +7919,6 @@
       "count": 1
     }
   },
-  "apps/init-ui/src/steps/deploy/deploy-readiness.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 4
-    }
-  },
-  "apps/init-ui/src/steps/review-costs.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 3
-    }
-  },
   "apps/init-ui/src/steps/review-costs.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -8087,11 +8004,6 @@
       "count": 1
     }
   },
-  "apps/init-ui/src/steps/run/aftermath.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
-    }
-  },
   "apps/init-ui/src/steps/run/failure.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -8108,11 +8020,6 @@
   "apps/init-ui/src/steps/run/run-state.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 6
-    }
-  },
-  "apps/init-ui/src/steps/run/target.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/init-ui/src/steps/run/target.tsx": {
@@ -8196,11 +8103,6 @@
   "apps/vscode-extension/scripts/smoke.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
-    }
-  },
-  "apps/vscode-extension/src/language-server/schema-resolver.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/vscode-extension/src/language-server/server.ts": {
@@ -8986,7 +8888,7 @@
   },
   "packages/cost/src/stage-reads.test.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/cost/src/stage-reads.ts": {
@@ -9224,11 +9126,6 @@
       "count": 2
     }
   },
-  "packages/packaging/src/es/native-dependencies.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "packages/packaging/src/es/native-dependencies.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -9394,11 +9291,6 @@
   "packages/stack-info/src/metric-queries.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
-    }
-  },
-  "packages/stack-info/src/metric-targets.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "packages/stack-info/src/metric-targets.ts": {

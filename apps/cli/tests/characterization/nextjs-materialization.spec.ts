@@ -627,9 +627,9 @@ describe('Next.js web materialization', () => {
         name === insertFunctionName ? { digest, artifactPath: 'insert.zip', skipped: false } : undefined
     } as unknown as Parameters<typeof deploymentArtifactManager.setPackagingSource>[0]);
     const finalizedProperties = async () => {
-      const template = {
+      const template: CloudFormationTemplate = {
         Resources: { [logicalName]: getDynamoInsertCustomResource(nextjsWeb) }
-      } as unknown as CloudFormationTemplate;
+      };
       await getDynamoInsertTemplateOverride(nextjsWeb)(template);
       return asCloudformationValue(template.Resources[logicalName].Properties);
     };

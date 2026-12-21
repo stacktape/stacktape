@@ -128,7 +128,7 @@ describe('the tip a deploy of a non-production stage without sleep prints', () =
       readDeployedConfig: async () => undefined,
       suggestSleepFor: 'staging'
     });
-  const withStackConfig = (stackConfig: object) => ({ ...config(), stackConfig }) as unknown as StacktapeConfig;
+  const withStackConfig = (stackConfig: object) => ({ ...config(), stackConfig }) satisfies StacktapeConfig;
 
   test('prices the suggested hours with the same rule as a config that has them, and says how to hide it', async () => {
     const result = await suggest(config());

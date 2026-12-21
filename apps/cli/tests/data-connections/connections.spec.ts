@@ -571,7 +571,7 @@ test('a deployed function keeps its own security group admitted for the deploy t
       ]
     }
   };
-  const databaseGroupName = databaseGroup(await synthesizeOver({ Resources: {} } as unknown as CloudFormationTemplate));
+  const databaseGroupName = databaseGroup(await synthesizeOver({ Resources: {} } satisfies CloudFormationTemplate));
 
   const moving = await synthesizeOver({
     Resources: {
@@ -581,7 +581,7 @@ test('a deployed function keeps its own security group admitted for the deploy t
       WebhookSecurityGroup: ownGroup('webhook'),
       WebhookFunction: deployedFunction('WebhookSecurityGroup')
     }
-  } as unknown as CloudFormationTemplate);
+  } satisfies CloudFormationTemplate);
   const apiGroup = functionSecurityGroup(moving, 'ApiFunction');
   expect(apiGroup).not.toBe('ApiSecurityGroup');
   expect(databaseIngressSources(moving)).toEqual([apiGroup, 'ApiSecurityGroup']);
@@ -807,7 +807,7 @@ test('a new function connected to Aurora is created while the instances are; con
   });
   const referencesInstance = (resource: unknown) => JSON.stringify(resource).includes('"OrdersDbInstance');
 
-  const created = await synthesizeOver({ Resources: {} } as unknown as CloudFormationTemplate);
+  const created = await synthesizeOver({ Resources: {} } satisfies CloudFormationTemplate);
   expect((created.Resources.OrdersDbInstance1 as { Properties: Record<string, unknown> }).Properties).toMatchObject({
     DBInstanceIdentifier: 'data-test-orders-1'
   });
@@ -848,7 +848,7 @@ test('a new function connected to Aurora is created while the instances are; con
   // A deployed function that now reaches a database being created must not run its new code before the database exists.
   const connecting = await synthesizeOver({
     Resources: { WorkerFunction: { Type: 'AWS::Lambda::Function', Properties: { Environment: { Variables: {} } } } }
-  } as unknown as CloudFormationTemplate);
+  } satisfies CloudFormationTemplate);
   expect(hosts(connecting, 'WorkerFunction')).toEqual(hosts(created, 'WarmFunction'));
 
   // Deployed functions keep the form they were deployed with, so the change updates no deployed function.

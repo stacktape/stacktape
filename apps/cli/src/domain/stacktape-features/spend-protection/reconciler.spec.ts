@@ -148,7 +148,7 @@ const reconcile = async ({
     ? undefined
     : {
         phase: 'stopped',
-        data: { ...emptySpendData(), stops, events } as unknown as Record<string, unknown>,
+        data: { ...emptySpendData(), stops, events } satisfies Record<string, unknown>,
         ...(operationInState ? { operation: operationInState } : {})
       };
   const enabled: string[] = [];
@@ -641,7 +641,7 @@ describe('before a delete', () => {
     const whilePaused = (state: SpendData, at: number) =>
       warnAboutStopsWhilePaused({
         time: new Date(at),
-        state: { phase: 'stopped', data: state as unknown as Record<string, unknown> }
+        state: { phase: 'stopped', data: state }
       });
     // Said on the first paused tick, before the end time.
     expect(whilePaused(data, NOW + 5 * 60_000)).toBe(

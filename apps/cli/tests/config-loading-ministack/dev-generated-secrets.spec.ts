@@ -151,7 +151,7 @@ test('a dev start or deployment restores a generated secret an older CLI schedul
   configManager.config = {
     resources: {},
     variables: { queueUrl: "$CfFormat('amqp://app:{}@queue.internal', $Secret('shop-queue.password'))" }
-  } as unknown as typeof configManager.config;
+  } satisfies typeof configManager.config;
   try {
     await ensureMissingSecretsCreated({ projectName: 'shop', devStackName: 'shop-bob' });
   } finally {
