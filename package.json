@@ -38,8 +38,8 @@
     "fmt:check": "bun fmt --no-script --check && dprint check",
     "generate": "turbo run generate",
     "generate:check": "turbo run generate:check",
-    "lint": "oxlint . --deny-warnings --report-unused-disable-directives",
-    "lint:fix": "oxlint . --fix --deny-warnings --report-unused-disable-directives",
+    "lint": "bun lint --no-script",
+    "lint:fix": "bun lint --no-script --fix",
     "migrate:console": "pnpm dev:cli script:run --scriptName migrateDb --region eu-west-1 --stage production --configPath ../console/api/stacktape.ts --projectName console-app --awsAccount stacktape-dev",
     "migrate:console:dev": "pnpm console:dev:reservation check && pnpm dev:cli script:run --scriptName migrateDbDev --region eu-west-1 --stage dev --configPath ../console/api/stacktape.ts --projectName console-app --awsAccount stacktape-dev",
     "parameters:check:console:dev": "pnpm --filter @stacktape/console-api-app run parameters:check --stage dev",
@@ -82,20 +82,10 @@
     "dprint": "catalog:",
     "jscpd": "catalog:",
     "knip": "catalog:",
-    "lint-staged": "catalog:",
-    "oxlint": "catalog:",
     "publint": "catalog:",
     "sherif": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:"
-  },
-  "lint-staged": {
-    "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}": [
-      "bun fmt --no-script --no-error-on-unmatched-pattern",
-      "oxlint --fix --deny-warnings --report-unused-disable-directives --no-error-on-unmatched-pattern"
-    ],
-    "*.{json,jsonc,css,scss,md,mdx,yaml,yml}": "bun fmt --no-script --no-error-on-unmatched-pattern",
-    "*.astro": "dprint fmt --allow-no-files"
   },
   "engines": {
     "bun": "1.5.0",

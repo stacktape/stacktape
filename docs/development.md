@@ -31,6 +31,10 @@ Use package filters during development, for example `pnpm --filter @stacktape/cl
 `pnpm test:packaging-e2e` before a packaging-sensitive release; it needs Docker and downloads pinned build inputs, but
 does not contact AWS.
 
+`pnpm lint` runs `bun lint`, Bun's built-in linter, with the rules under `[lint]` in the root `bunfig.toml`. Typed in a
+shell, `bun lint` runs the `lint` script instead; use `pnpm lint` or `bun lint --no-script`. The pre-commit hook runs
+`bun fmt --staged` and `bun lint --staged --fix` on the files being committed.
+
 ## Run an application
 
 There is no root `dev` command because the applications do not form one useful process.

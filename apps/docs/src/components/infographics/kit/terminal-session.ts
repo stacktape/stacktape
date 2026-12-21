@@ -8,7 +8,7 @@
  * things with double brackets, because plain output cannot say them:
  *   `[[mark]]` before a line          the line the text is about
  *   `[[hide: Label]]` … `[[/hide]]`   lines folded behind "Label"
- *   `[[green: text]]`                 a colour the rules do not know (see `TONES`)
+ *   `[[green: text]]`                 a colour the rules do not know (see `Tone`)
  */
 export type Span = { text: string; css?: string };
 export type Line = {
@@ -25,8 +25,8 @@ export type Line = {
 export type Block = { label?: string; lines: Line[] };
 export type Session = { blocks: Block[]; commands: string[] };
 
-const TONES = ['green', 'red', 'yellow', 'blue', 'cyan', 'gray', 'bold'] as const;
-const tone = (text: string, ...names: Array<(typeof TONES)[number]>): Span => ({
+type Tone = 'green' | 'red' | 'yellow' | 'blue' | 'cyan' | 'gray' | 'bold';
+const tone = (text: string, ...names: Array<Tone>): Span => ({
   text,
   css: names.map((name) => `term-${name}`).join(' ')
 });
@@ -77,12 +77,12 @@ const inlineSpans = (text: string): Span[] =>
     .filter(Boolean)
     .map((part) => {
       const marked = part.match(/^\[\[(\w+): (.+)\]\]$/);
-      if (marked) return tone(marked[2], marked[1] as (typeof TONES)[number]);
+      if (marked) return tone(marked[2], marked[1] as Tone);
       if (/^`.+`$/.test(part)) return tone(part.slice(1, -1), 'cyan', 'bold');
       return { text: part };
     });
 
-const GLYPHS: Record<string, (typeof TONES)[number]> = { '✓': 'green', '✗': 'red', '!': 'yellow', i: 'cyan' };
+const GLYPHS: Record<string, Tone> = { '✓': 'green', '✗': 'red', '!': 'yellow', i: 'cyan' };
 
 /** What a finished step printed: `label — outcome · 1.2s`. A step of a step, indented, has a bold label. */
 const stepSpans = (text: string, boldLabel: boolean): Span[] => {

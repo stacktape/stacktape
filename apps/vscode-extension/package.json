@@ -30,7 +30,7 @@
     "build": "node scripts/build.ts",
     "build:dev": "node scripts/build.ts --dev",
     "dev": "node scripts/build.ts --dev --watch",
-    "lint": "oxlint src scripts --deny-warnings --report-unused-disable-directives",
+    "lint": "bun lint --no-script src scripts",
     "typecheck": "bun check",
     "test": "bun test src && pnpm build && node scripts/smoke.ts",
     "test:host": "pnpm build && node scripts/test-extension-host.ts",
@@ -53,7 +53,6 @@
     "@vscode/vsce": "4.1.1",
     "esbuild": "catalog:",
     "jsonc-parser": "3.3.1",
-    "oxlint": "catalog:",
     "typescript": "catalog:"
   },
   "contributes": {

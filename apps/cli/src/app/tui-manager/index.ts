@@ -930,14 +930,6 @@ class TuiManager {
     this.emitOutputRecord({ type: 'result', ok, code, message, data });
   }
 
-  private writeInfoLine(line: string) {
-    if (this.outputMode === 'jsonl') {
-      this.emitOutputRecord({ type: 'log', level: 'info', source: 'cli', message: line });
-      return;
-    }
-    console.info(line);
-  }
-
   private writeInfoLines(lines: string[]) {
     if (this.outputMode === 'jsonl') {
       this.emitOutputRecord({ type: 'log', level: 'info', source: 'cli', message: lines.join('\n') });
