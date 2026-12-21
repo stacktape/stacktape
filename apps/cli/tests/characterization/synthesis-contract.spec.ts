@@ -26,6 +26,7 @@ import { getStackCfTemplateDescription } from '@stacktape/naming/stacks';
 import type { ResourceOverrides } from '@stacktape/config/shared';
 import { CliError } from '@utils/errors';
 import { defined } from '../defined';
+import { at, listAt, listOrEmptyAt, optionalAt, recordAt, textAt } from '../json-path';
 import {
   ApplicationLoadBalancer,
   ApplicationLoadBalancerIntegration,
@@ -650,30 +651,42 @@ const normalizeIamStatement = (statement: Record<string, unknown>) => ({
   ...(statement.Condition !== undefined && { condition: sortValue(statement.Condition) })
 });
 
-const normalizeRoleTrust = (role: any) => role.Properties.AssumeRolePolicyDocument.Statement.map(normalizeIamStatement);
+const normalizeRoleTrust = (role: unknown) =>
+  listAt(role, 'Properties', 'AssumeRolePolicyDocument', 'Statement').map((statement) =>
+    normalizeIamStatement(recordAt(statement))
+  );
 
-const normalizeRolePolicies = (role: any) =>
-  (role.Properties.Policies ?? []).flatMap(({ PolicyDocument, PolicyName }: any) =>
-    PolicyDocument.Statement.map((statement: Record<string, unknown>) => ({
-      policyName: PolicyName,
-      ...normalizeIamStatement(statement)
+const normalizeRolePolicies = (role: unknown) =>
+  listOrEmptyAt(role, 'Properties', 'Policies').flatMap((policy) =>
+    listAt(policy, 'PolicyDocument', 'Statement').map((statement) => ({
+      policyName: at(policy, 'PolicyName'),
+      ...normalizeIamStatement(recordAt(statement))
     }))
   );
+
+/** Every statement of a role's inline policies. */
+const roleStatementsOf = (role: unknown) =>
+  listAt(role, 'Properties', 'Policies').flatMap((policy) => listAt(policy, 'PolicyDocument', 'Statement'));
+
+/** Whether a policy statement grants `action`, read the way IAM lists it: one action or a list of them. */
+const grantsAction = (statement: unknown, action: string) => {
+  const actions = at(statement, 'Action');
+  return (Array.isArray(actions) || typeof actions === 'string') && actions.includes(action);
+};
 
 const selectedIamRoleNames = ['ApiRole', 'WorkerRole', 'WebRole', 'StpEcsExecutionRole'] as const;
 
 export const createNormalizedIamManifest = (template: CloudFormationTemplate) => {
-  const resources = template.Resources as Record<string, any>;
+  const resources = template.Resources;
 
   return Object.fromEntries(
     selectedIamRoleNames.map((roleName) => {
       const role = resources[roleName];
+      const managedPolicyArns = at(role, 'Properties', 'ManagedPolicyArns');
       return [
         roleName,
         {
-          ...(role.Properties.ManagedPolicyArns && {
-            managedPolicyArns: normalizeIamSequence(role.Properties.ManagedPolicyArns)
-          }),
+          ...(managedPolicyArns ? { managedPolicyArns: normalizeIamSequence(managedPolicyArns) } : {}),
           trust: normalizeRoleTrust(role),
           policies: normalizeRolePolicies(role).sort((left, right) =>
             JSON.stringify(left).localeCompare(JSON.stringify(right))
@@ -747,14 +760,14 @@ describe('full synthesis contract', () => {
         stage: 'context-stage'
       }
     });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
 
     expect(globalStateManager.targetStack.stackName).toBe('characterization-baseline');
     expect(globalStateManager.region).toBe('eu-west-1');
     expect(Object.isFrozen(calculatedStackOverviewManager.context)).toBe(true);
-    expect(resources.ApiFunction.Properties.FunctionName).toBe('context-owned-stack-api');
-    expect(resources.JobsQueue.Properties.QueueName).toBe('context-owned-stack-jobs.fifo');
-    expect(resources.RecordsGlobalTable.Properties.TableName).toBe('context-owned-stack-records-yyyyyyyy');
+    expect(at(resources, 'ApiFunction', 'Properties', 'FunctionName')).toBe('context-owned-stack-api');
+    expect(at(resources, 'JobsQueue', 'Properties', 'QueueName')).toBe('context-owned-stack-jobs.fifo');
+    expect(at(resources, 'RecordsGlobalTable', 'Properties', 'TableName')).toBe('context-owned-stack-records-yyyyyyyy');
     expect(template.Description).toBe(getStackCfTemplateDescription('context-project', 'context-stage', 'yyyyyyyy'));
   });
 
@@ -840,7 +853,7 @@ describe('full synthesis contract', () => {
 
   test('synthesizes DSQL with connection metadata, scoped admin access, and deletion protection', async () => {
     const template = await synthesizeDenseFixture({ includeDsql: true });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
 
     expect(resources.DsqlDatabaseDsqlCluster).toMatchObject({
       Type: 'AWS::DSQL::Cluster',
@@ -849,21 +862,19 @@ describe('full synthesis contract', () => {
         KmsEncryptionKey: 'arn:aws:kms:eu-west-1:123456789999:key/dsql-key'
       }
     });
-    expect(resources.DsqlDatabaseDsqlCluster.Properties.Tags).toContainEqual({
+    expect(at(resources, 'DsqlDatabaseDsqlCluster', 'Properties', 'Tags')).toContainEqual({
       Key: 'stp:stack-name',
       Value: 'characterization-baseline'
     });
 
-    const apiStatements = resources.ApiRole.Properties.Policies.flatMap(
-      ({ PolicyDocument }: { PolicyDocument: { Statement: any[] } }) => PolicyDocument.Statement
-    );
+    const apiStatements = roleStatementsOf(resources.ApiRole);
     expect(apiStatements).toContainEqual({
       Effect: 'Allow',
       Action: ['dsql:DbConnectAdmin'],
       Resource: [{ 'Fn::GetAtt': ['DsqlDatabaseDsqlCluster', 'ResourceArn'] }]
     });
 
-    const apiEnvironment = resources.ApiFunction.Properties.Environment.Variables as Record<string, unknown>;
+    const apiEnvironment = recordAt(resources, 'ApiFunction', 'Properties', 'Environment', 'Variables');
     expect(apiEnvironment).toMatchObject({
       STP_DSQL_DATABASE_DATABASE_NAME: 'postgres',
       STP_DSQL_DATABASE_ENDPOINT: { 'Fn::GetAtt': ['DsqlDatabaseDsqlCluster', 'Endpoint'] },
@@ -887,20 +898,26 @@ describe('full synthesis contract', () => {
 
   test('synthesizes uptime checks into the shared monitoring custom resource', async () => {
     const template = await synthesizeDenseFixture({ includeUptimeCheck: true });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
     const monitoring = resources[cfLogicalNames.customResourceUptimeMonitoring()];
 
     expect(monitoring).toMatchObject({ Type: 'AWS::CloudFormation::CustomResource' });
-    const props = monitoring.Properties.uptimeMonitoring;
+    const props = at(monitoring, 'Properties', 'uptimeMonitoring');
+    const regionAssignments = listAt(props, 'regionAssignments');
     // A check is assigned only to its own regions: the single-region homepage check must not leak
     // into us-east-1.
-    expect(props.regionAssignments.map(({ region }) => region)).toEqual(['eu-west-1', 'us-east-1']);
+    expect(regionAssignments.map((assignment) => at(assignment, 'region'))).toEqual(['eu-west-1', 'us-east-1']);
     const byRegion = Object.fromEntries(
-      props.regionAssignments.map(({ region, checks }) => [region, checks.map(({ checkName }) => checkName).sort()])
+      regionAssignments.map((assignment) => [
+        at(assignment, 'region'),
+        listAt(assignment, 'checks')
+          .map((check) => textAt(check, 'checkName'))
+          .sort()
+      ])
     );
     expect(byRegion['eu-west-1']).toEqual(['apiUptime', 'homepageUptime']);
     expect(byRegion['us-east-1']).toEqual(['apiUptime']);
-    const apiCheck = props.regionAssignments[0].checks.find(({ checkName }) => checkName === 'apiUptime');
+    const apiCheck = listAt(regionAssignments, 0, 'checks').find((check) => at(check, 'checkName') === 'apiUptime');
     expect(apiCheck).toMatchObject({
       v: 1,
       checkName: 'apiUptime',
@@ -914,23 +931,25 @@ describe('full synthesis contract', () => {
       followRedirects: true,
       enabled: true
     });
-    expect(typeof apiCheck.revision).toBe('string');
-    expect(apiCheck.revision).toHaveLength(24);
+    expect(typeof at(apiCheck, 'revision')).toBe('string');
+    expect(at(apiCheck, 'revision')).toHaveLength(24);
     // The final-template override replaced the placeholder with the real upload key.
-    expect(props.proberArtifact.s3Key).toContain('uptimeProber/');
-    expect(props.proberArtifact.digest).toBe('characterization');
-    expect(props.apiUrl).toMatch(/^https:\/\//);
+    expect(at(props, 'proberArtifact', 's3Key')).toContain('uptimeProber/');
+    expect(at(props, 'proberArtifact', 'digest')).toBe('characterization');
+    expect(at(props, 'apiUrl')).toMatch(/^https:\/\//);
 
     // The service lambda role gained the scoped provisioning permissions.
     const allStatements = Object.values(resources)
-      .filter((resource: any) => resource.Type === 'AWS::IAM::Role')
-      .flatMap((role: any) => role.Properties.Policies || [])
-      .flatMap((policy: any) => policy.PolicyDocument.Statement);
+      .filter((resource) => resource.Type === 'AWS::IAM::Role')
+      .flatMap((role) => listOrEmptyAt(role, 'Properties', 'Policies'))
+      .flatMap((policy) => listAt(policy, 'PolicyDocument', 'Statement'));
     expect(
       allStatements.some(
-        (statement: any) =>
-          (statement.Action || []).includes('ssm:PutParameter') &&
-          (statement.Resource || []).some((resource: string) => String(resource).includes('/stacktape/uptime-checks'))
+        (statement) =>
+          grantsAction(statement, 'ssm:PutParameter') &&
+          listOrEmptyAt(statement, 'Resource').some(
+            (resource) => typeof resource === 'string' && resource.includes('/stacktape/uptime-checks')
+          )
       )
     ).toBe(true);
 
@@ -941,32 +960,30 @@ describe('full synthesis contract', () => {
 
   test('synthesizes a synthetic test into a canary, execution role, alarm and notification rule', async () => {
     const template = await synthesizeDenseFixture({ includeSyntheticTest: true });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
 
     const canary = resources[cfLogicalNames.syntheticCanary('homepageFlow')];
     expect(canary).toMatchObject({ Type: 'AWS::Synthetics::Canary' });
-    expect(canary.Properties.Name).toBe('characterization-baseline-homepageflow');
-    expect(canary.Properties.RuntimeVersion).toBe('syn-nodejs-playwright-8.0');
-    expect(canary.Properties.Schedule).toEqual({ Expression: 'rate(10 minutes)' });
-    expect(canary.Properties.Code.Handler).toBe('index.handler');
+    expect(at(canary, 'Properties', 'Name')).toBe('characterization-baseline-homepageflow');
+    expect(at(canary, 'Properties', 'RuntimeVersion')).toBe('syn-nodejs-playwright-8.0');
+    expect(at(canary, 'Properties', 'Schedule')).toEqual({ Expression: 'rate(10 minutes)' });
+    expect(at(canary, 'Properties', 'Code', 'Handler')).toBe('index.handler');
     // The script bundled to CJS: the runtime package stays external, the handler is exported.
-    expect(canary.Properties.Code.Script).toContain('@aws/synthetics-playwright');
-    expect(canary.Properties.Code.Script).toContain('handler');
+    expect(at(canary, 'Properties', 'Code', 'Script')).toContain('@aws/synthetics-playwright');
+    expect(at(canary, 'Properties', 'Code', 'Script')).toContain('handler');
     // The runtime import()s the script; without this lexer annotation the CJS named export is
     // invisible and every run fails.
-    expect(canary.Properties.Code.Script).toContain('0 && (module.exports = { handler });');
-    expect(canary.Properties.RunConfig).toMatchObject({ TimeoutInSeconds: 60, MemoryInMB: 1024 });
-    expect(canary.Properties.ProvisionedResourceCleanup).toBe('AUTOMATIC');
-    expect(canary.Properties.ArtifactS3Location).toMatch(/^s3:\/\/.+\/synthetics\/homepageFlow$/);
+    expect(at(canary, 'Properties', 'Code', 'Script')).toContain('0 && (module.exports = { handler });');
+    expect(at(canary, 'Properties', 'RunConfig')).toMatchObject({ TimeoutInSeconds: 60, MemoryInMB: 1024 });
+    expect(at(canary, 'Properties', 'ProvisionedResourceCleanup')).toBe('AUTOMATIC');
+    expect(at(canary, 'Properties', 'ArtifactS3Location')).toMatch(/^s3:\/\/.+\/synthetics\/homepageFlow$/);
 
     const role = resources[cfLogicalNames.syntheticCanaryRole('homepageFlow')];
-    const roleStatements = role.Properties.Policies[0].PolicyDocument.Statement;
-    expect(roleStatements.some((statement: any) => (statement.Action || []).includes('cloudwatch:PutMetricData'))).toBe(
-      true
-    );
+    const roleStatements = listAt(role, 'Properties', 'Policies', 0, 'PolicyDocument', 'Statement');
+    expect(roleStatements.some((statement) => grantsAction(statement, 'cloudwatch:PutMetricData'))).toBe(true);
 
     const alarm = resources[cfLogicalNames.cloudwatchAlarm('homepageFlow-availability')];
-    expect(alarm.Properties).toMatchObject({
+    expect(at(alarm, 'Properties')).toMatchObject({
       Namespace: 'CloudWatchSynthetics',
       MetricName: 'SuccessPercent',
       Threshold: 100,
@@ -976,17 +993,17 @@ describe('full synthesis contract', () => {
       TreatMissingData: 'ignore',
       Period: 600
     });
-    expect(alarm.Properties.Dimensions).toEqual([
+    expect(at(alarm, 'Properties', 'Dimensions')).toEqual([
       { Name: 'CanaryName', Value: 'characterization-baseline-homepageflow' }
     ]);
 
     const rule = resources[cfLogicalNames.cloudwatchAlarmEventBusNotificationRule('homepageFlow-availability')];
     // OK only counts as a recovery when it follows a real failure; INSUFFICIENT_DATA -> OK on a new
     // test's first passing run must not announce anything.
-    expect(rule.Properties.EventPattern.detail).toEqual({
+    expect(at(rule, 'Properties', 'EventPattern', 'detail')).toEqual({
       $or: [{ state: { value: ['ALARM'] } }, { state: { value: ['OK'] }, previousState: { value: ['ALARM'] } }]
     });
-    const inputTemplate = rule.Properties.Targets[0].InputTransformer.InputTemplate;
+    const inputTemplate = at(rule, 'Properties', 'Targets', 0, 'InputTransformer', 'InputTemplate');
     const templateText = typeof inputTemplate === 'string' ? inputTemplate : JSON.stringify(inputTemplate);
     expect(templateText).toContain('synthetic-test-failure');
     expect(templateText).toContain('console-channel');
@@ -1016,8 +1033,8 @@ describe('full synthesis contract', () => {
     const existing = await synthesizeDenseFixture({
       existingStackResources: existingResourcesOf(created, artifactStore)
     });
-    const resources = existing.Resources as Record<string, any>;
-    expect(resources.StpDeploymentBucket.Properties).toEqual({
+    const resources = existing.Resources;
+    expect(at(resources, 'StpDeploymentBucket', 'Properties')).toEqual({
       BucketName: bucketName,
       AccelerateConfiguration: { AccelerationStatus: 'Enabled' },
       BucketEncryption: {
@@ -1025,7 +1042,11 @@ describe('full synthesis contract', () => {
       },
       CorsConfiguration: { CorsRules: [{ AllowedHeaders: ['*'], AllowedMethods: ['GET'], AllowedOrigins: ['*'] }] }
     });
-    expect(resources.StpDeploymentBucketPolicy.Properties.PolicyDocument.Statement.map(normalizeIamStatement)).toEqual([
+    expect(
+      listAt(resources, 'StpDeploymentBucketPolicy', 'Properties', 'PolicyDocument', 'Statement').map(
+        normalizeIamStatement
+      )
+    ).toEqual([
       {
         effect: 'Deny',
         actions: ['s3:*'],
@@ -1036,7 +1057,7 @@ describe('full synthesis contract', () => {
         ]
       }
     ]);
-    expect(resources.StpContainerRepository.Properties).toMatchObject({
+    expect(at(resources, 'StpContainerRepository', 'Properties')).toMatchObject({
       RepositoryName: 'xxxxxxxx-stp-multi-container-workload-repo',
       ImageScanningConfiguration: { ScanOnPush: true }
     });
@@ -1054,7 +1075,7 @@ describe('full synthesis contract', () => {
 
   test('synthesizes tracing: layers and env for functions, sidecar and IAM for containers', async () => {
     const template = await synthesizeDenseFixture({ includeTracing: true });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
 
     // Account-level enablement exists exactly once. Traced workloads do not wait for it to activate.
     expect(resources[cfLogicalNames.customResourceTransactionSearch()]).toMatchObject({
@@ -1066,45 +1087,49 @@ describe('full synthesis contract', () => {
     // environment shows in the template.
     const workerFn = resources[cfLogicalNames.lambda('worker')];
     expect(
-      (workerFn.Properties.Layers || []).some((layer: any) => String(layer).includes('AWSOpenTelemetryDistro'))
+      listOrEmptyAt(workerFn, 'Properties', 'Layers').some(
+        (layer) => typeof layer === 'string' && layer.includes('AWSOpenTelemetryDistro')
+      )
     ).toBe(false);
-    expect(workerFn.Properties.Environment.Variables.AWS_LAMBDA_EXEC_WRAPPER).toBeUndefined();
-    expect(workerFn.Properties.Environment.Variables).toMatchObject({
+    expect(at(workerFn, 'Properties', 'Environment', 'Variables', 'AWS_LAMBDA_EXEC_WRAPPER')).toBeUndefined();
+    expect(at(workerFn, 'Properties', 'Environment', 'Variables')).toMatchObject({
       OTEL_SERVICE_NAME: 'worker',
       OTEL_TRACES_SAMPLER: 'parentbased_traceidratio',
       OTEL_TRACES_SAMPLER_ARG: '0.3',
       OTEL_RESOURCE_ATTRIBUTES:
         'stacktape.project=characterization,stacktape.stage=baseline,stacktape.resource=worker,deployment.environment.name=baseline'
     });
-    expect(workerFn.DependsOn ?? []).not.toContain(cfLogicalNames.customResourceTransactionSearch());
+    expect(at(workerFn, 'DependsOn') ?? []).not.toContain(cfLogicalNames.customResourceTransactionSearch());
     // Active tracing is what gives the OTel distro its UDP export path in traces-only mode; without
     // it the daemon address does not exist and spans vanish silently.
-    expect(workerFn.Properties.TracingConfig).toEqual({ Mode: 'Active' });
+    expect(at(workerFn, 'Properties', 'TracingConfig')).toEqual({ Mode: 'Active' });
 
     // Container side: the web service's task runs the hard-bounded collector sidecar.
     const webWorkloadName = 'web';
     const taskDefinition = resources[cfLogicalNames.ecsTaskDefinition(webWorkloadName)];
-    const containerNames = taskDefinition.Properties.ContainerDefinitions.map(({ Name }: any) => Name);
+    const containers = listAt(taskDefinition, 'Properties', 'ContainerDefinitions');
+    const containerNames = containers.map((container) => at(container, 'Name'));
     expect(containerNames).toContain('stp-otel-collector');
-    const collector = taskDefinition.Properties.ContainerDefinitions.find(
-      ({ Name }: any) => Name === 'stp-otel-collector'
-    );
-    expect(collector.Essential).toBe(false);
-    expect(collector.Cpu).toBe(128);
-    expect(collector.Memory).toBe(256);
+    const collector = containers.find((container) => at(container, 'Name') === 'stp-otel-collector');
+    expect(at(collector, 'Essential')).toBe(false);
+    expect(at(collector, 'Cpu')).toBe(128);
+    expect(at(collector, 'Memory')).toBe(256);
     // The sidecar carries no ECS health check; see the Cloud Map registration test below.
-    expect(collector.HealthCheck).toBeUndefined();
-    const collectorConfig = collector.Environment.find(({ Name }: any) => Name === 'AOT_CONFIG_CONTENT').Value;
+    expect(at(collector, 'HealthCheck')).toBeUndefined();
+    const collectorConfig = at(
+      listAt(collector, 'Environment').find((variable) => at(variable, 'Name') === 'AOT_CONFIG_CONTENT'),
+      'Value'
+    );
     expect(collectorConfig).toContain('https://xray.eu-west-1.amazonaws.com/v1/traces');
     expect(collectorConfig).toContain('sigv4auth');
     expect(collectorConfig).toContain('memory_limiter');
     // connectTo variables (which can carry database credentials) never reach the collector.
-    expect(collector.Environment.map(({ Name }: any) => Name)).toEqual(['AOT_CONFIG_CONTENT']);
+    expect(listAt(collector, 'Environment').map((variable) => at(variable, 'Name'))).toEqual(['AOT_CONFIG_CONTENT']);
 
-    const appContainer = taskDefinition.Properties.ContainerDefinitions.find(
-      ({ Name }: any) => !Name.startsWith('stp-otel')
+    const appContainer = containers.find((container) => !textAt(container, 'Name').startsWith('stp-otel'));
+    const appEnvironment = Object.fromEntries(
+      listAt(appContainer, 'Environment').map((variable) => [textAt(variable, 'Name'), at(variable, 'Value')])
     );
-    const appEnvironment = Object.fromEntries(appContainer.Environment.map(({ Name, Value }: any) => [Name, Value]));
     expect(appEnvironment).toMatchObject({
       OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318',
       OTEL_METRICS_EXPORTER: 'none',
@@ -1113,11 +1138,11 @@ describe('full synthesis contract', () => {
 
     // Task role can write spans; the ECS service does not wait for Transaction Search.
     const taskRole = resources[cfLogicalNames.ecsTaskRole(webWorkloadName)];
-    const taskRoleActions = (taskRole.Properties.Policies || [])
-      .flatMap((policy: any) => policy.PolicyDocument.Statement)
-      .flatMap((statement: any) => statement.Action || []);
+    const taskRoleActions = listOrEmptyAt(taskRole, 'Properties', 'Policies')
+      .flatMap((policy) => listAt(policy, 'PolicyDocument', 'Statement'))
+      .flatMap((statement) => at(statement, 'Action') || []);
     expect(taskRoleActions).toContain('xray:PutSpans');
-    expect(resources[cfLogicalNames.ecsService(webWorkloadName, false)].DependsOn ?? []).not.toContain(
+    expect(at(resources, cfLogicalNames.ecsService(webWorkloadName, false), 'DependsOn') ?? []).not.toContain(
       cfLogicalNames.customResourceTransactionSearch()
     );
     // The collector gets its own log group.
@@ -1126,12 +1151,12 @@ describe('full synthesis contract', () => {
     // Zero churn without tracing: none of this exists in the baseline template.
     const baseline = await synthesizeDenseFixture();
     expect(baseline.Resources[cfLogicalNames.customResourceTransactionSearch()]).toBeUndefined();
-    const baselineTask = baseline.Resources[cfLogicalNames.ecsTaskDefinition(webWorkloadName)] as any;
-    expect(baselineTask.Properties.ContainerDefinitions.map(({ Name }: any) => Name)).not.toContain(
-      'stp-otel-collector'
-    );
-    const baselineWorker = baseline.Resources[cfLogicalNames.lambda('worker')] as any;
-    expect(baselineWorker.Properties.Environment.Variables.AWS_LAMBDA_EXEC_WRAPPER).toBeUndefined();
+    const baselineTask = baseline.Resources[cfLogicalNames.ecsTaskDefinition(webWorkloadName)];
+    expect(
+      listAt(baselineTask, 'Properties', 'ContainerDefinitions').map((container) => at(container, 'Name'))
+    ).not.toContain('stp-otel-collector');
+    const baselineWorker = baseline.Resources[cfLogicalNames.lambda('worker')];
+    expect(at(baselineWorker, 'Properties', 'Environment', 'Variables', 'AWS_LAMBDA_EXEC_WRAPPER')).toBeUndefined();
 
     // Dev stacks skip tracing entirely.
     const devTemplate = await synthesizeDenseFixture({ includeTracing: true, command: 'dev' });
@@ -1148,30 +1173,34 @@ describe('full synthesis contract', () => {
     // "Exceeded attempts to wait". Assert the invariant over every registered workload so no future
     // sidecar can reintroduce it.
     for (const template of [await synthesizeDenseFixture({ includeTracing: true }), await synthesizeDenseFixture()]) {
-      const resources = template.Resources as Record<string, any>;
+      const resources = template.Resources;
       const registeredServices = Object.values(resources).filter(
-        (resource: any) => resource.Type === 'AWS::ECS::Service' && resource.Properties.ServiceRegistries?.length
+        (resource) =>
+          resource.Type === 'AWS::ECS::Service' && listOrEmptyAt(resource, 'Properties', 'ServiceRegistries').length > 0
       );
       expect(registeredServices.length).toBeGreaterThan(0);
 
       // The registries these services use are Cloud Map services with custom health config, which is
       // what makes ECS responsible for reporting instance health at all.
       for (const service of registeredServices) {
-        for (const registry of service.Properties.ServiceRegistries) {
-          const registryLogicalName = registry.RegistryArn['Fn::GetAtt'][0];
-          expect(resources[registryLogicalName].Type).toBe('AWS::ServiceDiscovery::Service');
-          expect(resources[registryLogicalName].Properties.HealthCheckCustomConfig).toBeDefined();
+        for (const registry of listAt(service, 'Properties', 'ServiceRegistries')) {
+          const registryLogicalName = textAt(registry, 'RegistryArn', 'Fn::GetAtt', 0);
+          expect(at(resources, registryLogicalName, 'Type')).toBe('AWS::ServiceDiscovery::Service');
+          expect(at(resources, registryLogicalName, 'Properties', 'HealthCheckCustomConfig')).toBeDefined();
         }
       }
 
       const unreportableTasks = registeredServices
-        .map((service: any) => {
-          const taskDefinitionLogicalName = service.Properties.TaskDefinition.Ref;
-          const containers = resources[taskDefinitionLogicalName].Properties.ContainerDefinitions as any[];
-          const healthChecked = containers.filter(({ HealthCheck }) => HealthCheck);
-          const essentialHealthChecked = healthChecked.filter(({ Essential }) => Essential !== false);
+        .map((service) => {
+          const taskDefinitionLogicalName = textAt(service, 'Properties', 'TaskDefinition', 'Ref');
+          const containers = listAt(resources, taskDefinitionLogicalName, 'Properties', 'ContainerDefinitions');
+          const healthChecked = containers.filter((container) => at(container, 'HealthCheck'));
+          const essentialHealthChecked = healthChecked.filter((container) => at(container, 'Essential') !== false);
           return healthChecked.length > 0 && essentialHealthChecked.length === 0
-            ? { taskDefinitionLogicalName, healthCheckedContainers: healthChecked.map(({ Name }) => Name) }
+            ? {
+                taskDefinitionLogicalName,
+                healthCheckedContainers: healthChecked.map((container) => at(container, 'Name'))
+              }
             : undefined;
         })
         .filter(Boolean);
@@ -1237,9 +1266,13 @@ describe('full synthesis contract', () => {
       compiledConfig: buildConfig({ sidecarEssential: true }),
       workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
     });
-    const containers = (template.Resources as Record<string, any>)[cfLogicalNames.ecsTaskDefinition('app')].Properties
-      .ContainerDefinitions as any[];
-    expect(containers.find(({ Name }) => Name === 'metrics')).toMatchObject({
+    const containers = listAt(
+      template.Resources,
+      cfLogicalNames.ecsTaskDefinition('app'),
+      'Properties',
+      'ContainerDefinitions'
+    );
+    expect(containers.find((container) => at(container, 'Name') === 'metrics')).toMatchObject({
       Essential: true,
       HealthCheck: { Command: ['CMD-SHELL', 'exit 0'] }
     });
@@ -1247,7 +1280,7 @@ describe('full synthesis contract', () => {
 
   test('synthesizes the complete AppSync Lambda-resolver and connectTo contract', async () => {
     const template = await synthesizeDenseFixture({ includeAppsync: true });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
     const apiLogicalName = cfLogicalNames.appsyncApi('graphql');
     const schemaLogicalName = cfLogicalNames.appsyncApiSchema('graphql');
     const logRoleLogicalName = cfLogicalNames.appsyncApiLogRole('graphql');
@@ -1291,7 +1324,7 @@ describe('full synthesis contract', () => {
       Type: 'AWS::AppSync::GraphQLSchema',
       Properties: { ApiId: { 'Fn::GetAtt': [apiLogicalName, 'ApiId'] } }
     });
-    expect(resources[schemaLogicalName].Properties.Definition).toContain('user(id: ID!): User');
+    expect(at(resources, schemaLogicalName, 'Properties', 'Definition')).toContain('user(id: ID!): User');
     expect(resources[logGroupLogicalName]).toMatchObject({
       Type: 'AWS::Logs::LogGroup',
       Properties: { RetentionInDays: 30 }
@@ -1304,7 +1337,9 @@ describe('full synthesis contract', () => {
         }
       }
     });
-    expect(resources[dataSourceRoleLogicalName].Properties.Policies[0].PolicyDocument.Statement).toEqual([
+    expect(
+      at(resources, dataSourceRoleLogicalName, 'Properties', 'Policies', 0, 'PolicyDocument', 'Statement')
+    ).toEqual([
       {
         Action: ['lambda:InvokeFunction'],
         Effect: 'Allow',
@@ -1331,15 +1366,18 @@ describe('full synthesis contract', () => {
       }
     });
 
-    const handlerEnvironment = resources[handlerLogicalName].Properties.Environment.Variables;
+    const handlerEnvironment = at(resources, handlerLogicalName, 'Properties', 'Environment', 'Variables');
     expect(handlerEnvironment).toMatchObject({
       STP_GRAPHQL_API_ID: { 'Fn::GetAtt': [apiLogicalName, 'ApiId'] },
       STP_GRAPHQL_ARN: { 'Fn::GetAtt': [apiLogicalName, 'Arn'] },
       STP_GRAPHQL_URL: { 'Fn::GetAtt': [apiLogicalName, 'GraphQLUrl'] }
     });
-    const handlerStatements = resources[cfLogicalNames.lambdaRole('graphqlHandler')].Properties.Policies.flatMap(
-      ({ PolicyDocument }: any) => PolicyDocument.Statement
-    );
+    const handlerStatements = listAt(
+      resources,
+      cfLogicalNames.lambdaRole('graphqlHandler'),
+      'Properties',
+      'Policies'
+    ).flatMap((policy) => listAt(policy, 'PolicyDocument', 'Statement'));
     expect(handlerStatements).toContainEqual({
       Effect: 'Allow',
       Action: ['appsync:GraphQL'],
@@ -1375,78 +1413,78 @@ describe('full synthesis contract', () => {
 
   test('synthesizes MSK Serverless with IAM networking, scoped Lambda access, and on-demand endpoints', async () => {
     const template = await synthesizeDenseFixture({ includeKafka: true });
-    const resources = template.Resources as Record<string, any>;
-    const cluster = Object.values(resources).find(({ Type }: any) => Type === 'AWS::MSK::ServerlessCluster') as any;
+    const resources = template.Resources;
+    const cluster = Object.values(resources).find(({ Type }) => Type === 'AWS::MSK::ServerlessCluster');
     const mapping = Object.values(resources).find(
-      ({ Type, Properties }: any) => Type === 'AWS::Lambda::EventSourceMapping' && Properties.Topics?.[0] === 'orders'
-    ) as any;
+      ({ Type, Properties }) =>
+        Type === 'AWS::Lambda::EventSourceMapping' && optionalAt(Properties, 'Topics', 0) === 'orders'
+    );
     const endpoints = Object.values(resources).filter(
-      ({ Type, Properties }: any) => Type === 'AWS::EC2::VPCEndpoint' && Properties.VpcEndpointType === 'Interface'
-    ) as any[];
+      ({ Type, Properties }) => Type === 'AWS::EC2::VPCEndpoint' && at(Properties, 'VpcEndpointType') === 'Interface'
+    );
 
-    expect(cluster.Properties.ClientAuthentication).toEqual({ Sasl: { Iam: { Enabled: true } } });
-    expect(cluster.Properties.VpcConfigs[0].SecurityGroups).toHaveLength(1);
+    expect(at(cluster, 'Properties', 'ClientAuthentication')).toEqual({ Sasl: { Iam: { Enabled: true } } });
+    expect(at(cluster, 'Properties', 'VpcConfigs', 0, 'SecurityGroups')).toHaveLength(1);
     // Brokers talk to each other through a standalone self-ingress; an inline self-reference would be a
     // CloudFormation circular dependency, and an open CIDR would expose the IAM port.
-    const clusterSecurityGroupId = cluster.Properties.VpcConfigs[0].SecurityGroups[0].Ref;
+    const clusterSecurityGroupId = textAt(cluster, 'Properties', 'VpcConfigs', 0, 'SecurityGroups', 0, 'Ref');
     const selfIngress = Object.values(resources).find(
-      ({ Type, Properties }: any) =>
-        Type === 'AWS::EC2::SecurityGroupIngress' && Properties.GroupId?.Ref === clusterSecurityGroupId
-    ) as any;
-    expect(selfIngress.Properties).toEqual({
+      ({ Type, Properties }) =>
+        Type === 'AWS::EC2::SecurityGroupIngress' && optionalAt(Properties, 'GroupId', 'Ref') === clusterSecurityGroupId
+    );
+    expect(at(selfIngress, 'Properties')).toEqual({
       GroupId: { Ref: clusterSecurityGroupId },
       SourceSecurityGroupId: { Ref: clusterSecurityGroupId },
       FromPort: 9098,
       ToPort: 9098,
       IpProtocol: 'tcp'
     });
-    const inlineIngress = (resources[clusterSecurityGroupId].Properties.SecurityGroupIngress ?? []) as {
-      SourceSecurityGroupId?: unknown;
-    }[];
-    expect(inlineIngress.map(({ SourceSecurityGroupId }) => SourceSecurityGroupId)).not.toContainEqual({
+    const inlineIngress = listOrEmptyAt(resources, clusterSecurityGroupId, 'Properties', 'SecurityGroupIngress');
+    expect(inlineIngress.map((rule) => at(rule, 'SourceSecurityGroupId'))).not.toContainEqual({
       Ref: clusterSecurityGroupId
     });
-    expect(mapping.Properties).toMatchObject({
+    expect(at(mapping, 'Properties')).toMatchObject({
       EventSourceArn: { Ref: expect.any(String) },
       StartingPosition: 'LATEST',
       Topics: ['orders']
     });
-    expect(mapping.DependsOn).toEqual([
+    expect(at(mapping, 'DependsOn')).toEqual([
       cfLogicalNames.kafkaOnDemandVpcEndpoint('lambda'),
       cfLogicalNames.kafkaOnDemandVpcEndpoint('sts')
     ]);
-    expect(endpoints.map(({ Properties }) => Properties.ServiceName).sort(compareCodeUnits)).toEqual([
+    expect(endpoints.map(({ Properties }) => textAt(Properties, 'ServiceName')).sort(compareCodeUnits)).toEqual([
       'com.amazonaws.eu-west-1.lambda',
       'com.amazonaws.eu-west-1.sts'
     ]);
-    expect(endpoints.every(({ Properties }) => Properties.PrivateDnsEnabled === true)).toBe(true);
-    expect(endpoints.every(({ Properties }) => Properties.PolicyDocument === undefined)).toBe(true);
+    expect(endpoints.every(({ Properties }) => at(Properties, 'PrivateDnsEnabled') === true)).toBe(true);
+    expect(endpoints.every(({ Properties }) => at(Properties, 'PolicyDocument') === undefined)).toBe(true);
     const endpointSecurityGroup = Object.values(resources).find(
-      ({ Type, Properties }: any) =>
+      ({ Type, Properties }) =>
         Type === 'AWS::EC2::SecurityGroup' &&
-        Properties.GroupDescription === 'PrivateLink endpoints used by Lambda on-demand Kafka event-source mappings'
-    ) as any;
-    expect(endpointSecurityGroup.Properties.SecurityGroupIngress).toEqual([
+        at(Properties, 'GroupDescription') ===
+          'PrivateLink endpoints used by Lambda on-demand Kafka event-source mappings'
+    );
+    expect(at(endpointSecurityGroup, 'Properties', 'SecurityGroupIngress')).toEqual([
       { CidrIp: '172.16.0.0/16', FromPort: 443, ToPort: 443, IpProtocol: 'tcp' }
     ]);
 
     const apiRole = resources.ApiRole;
-    const statements = apiRole.Properties.Policies.flatMap(({ PolicyDocument }: any) => PolicyDocument.Statement);
-    expect(statements.some(({ Action }: any) => Action?.includes?.('kafka:GetBootstrapBrokers'))).toBe(true);
-    expect(statements.some(({ Action }: any) => Action?.includes?.('kafka-cluster:ReadData'))).toBe(true);
-    expect(statements.some(({ Action }: any) => Action?.includes?.('kafka-cluster:DeleteTopic'))).toBe(false);
+    const statements = roleStatementsOf(apiRole);
+    expect(statements.some((statement) => grantsAction(statement, 'kafka:GetBootstrapBrokers'))).toBe(true);
+    expect(statements.some((statement) => grantsAction(statement, 'kafka-cluster:ReadData'))).toBe(true);
+    expect(statements.some((statement) => grantsAction(statement, 'kafka-cluster:DeleteTopic'))).toBe(false);
   });
 
   test('grants Kafka event-source permissions without requiring connectTo or function VPC attachment', async () => {
     const template = await synthesizeDenseFixture({ includeKafka: true, kafkaConnectTo: false });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
     const apiFunction = resources[cfLogicalNames.lambda('api')];
-    const statements = resources[cfLogicalNames.lambdaRole('api')].Properties.Policies.flatMap(
-      ({ PolicyDocument }: any) => PolicyDocument.Statement
-    );
+    const statements = roleStatementsOf(resources[cfLogicalNames.lambdaRole('api')]);
 
-    expect(apiFunction.Properties.VpcConfig).toBeUndefined();
-    expect(JSON.stringify(apiFunction.Properties.Environment.Variables)).not.toContain('STP_KAFKA_CLUSTER');
+    expect(at(apiFunction, 'Properties', 'VpcConfig')).toBeUndefined();
+    expect(JSON.stringify(at(apiFunction, 'Properties', 'Environment', 'Variables'))).not.toContain(
+      'STP_KAFKA_CLUSTER'
+    );
     for (const action of [
       'kafka:DescribeClusterV2',
       'kafka:GetBootstrapBrokers',
@@ -1459,14 +1497,14 @@ describe('full synthesis contract', () => {
       'ec2:DescribeNetworkInterfaces',
       'ec2:DeleteNetworkInterface'
     ]) {
-      expect(statements.some(({ Action }: any) => Action?.includes?.(action))).toBe(true);
+      expect(statements.some((statement) => grantsAction(statement, action))).toBe(true);
     }
-    expect(statements.some(({ Action }: any) => Action?.includes?.('kafka-cluster:CreateTopic'))).toBe(false);
-    expect(statements.some(({ Action }: any) => Action?.includes?.('kafka-cluster:WriteData'))).toBe(false);
+    expect(statements.some((statement) => grantsAction(statement, 'kafka-cluster:CreateTopic'))).toBe(false);
+    expect(statements.some((statement) => grantsAction(statement, 'kafka-cluster:WriteData'))).toBe(false);
     // Reads are scoped to the one topic on this cluster, never to every topic in the account.
     const clusterArn = { Ref: cfLogicalNames.kafkaServerlessCluster('kafkaCluster') };
-    const topicRead = statements.find(({ Action }: any) => Action?.includes?.('kafka-cluster:ReadData'));
-    expect(topicRead.Resource).toEqual([
+    const topicRead = statements.find((statement) => grantsAction(statement, 'kafka-cluster:ReadData'));
+    expect(at(topicRead, 'Resource')).toEqual([
       {
         'Fn::Join': [
           '',
@@ -1489,7 +1527,8 @@ describe('full synthesis contract', () => {
     );
     expect(
       Object.values(localTemplate.Resources).some(
-        ({ Type, Properties }: any) => Type === 'AWS::Lambda::EventSourceMapping' && Properties.Topics?.[0] === 'orders'
+        ({ Type, Properties }) =>
+          Type === 'AWS::Lambda::EventSourceMapping' && optionalAt(Properties, 'Topics', 0) === 'orders'
       )
     ).toBe(false);
     expect(JSON.stringify(localTemplate)).not.toContain('kafka:GetBootstrapBrokers');
@@ -1519,7 +1558,7 @@ describe('full synthesis contract', () => {
     const tableActionsOf = (template: CloudFormationTemplate, roleName: string) =>
       normalizeRolePolicies(template.Resources[roleName])
         .filter(({ resources }: { resources?: unknown[] }) => JSON.stringify(resources ?? []).includes(tableLogicalId))
-        .flatMap(({ actions }: { actions: string[] }) => actions);
+        .flatMap(({ actions }) => actions);
 
     const localTemplate = await synthesizeDenseFixture({ command: 'dev', webConnectsToRecords: true });
     expect(localTemplate.Resources[tableLogicalId]).toBeUndefined();
@@ -1547,16 +1586,25 @@ describe('full synthesis contract', () => {
       scopedDatabase: true,
       remoteResources: ['database']
     });
-    const ingress = (template.Resources[cfLogicalNames.dbSecurityGroup('database')] as any).Properties
-      .SecurityGroupIngress as { SourceSecurityGroupId?: { Ref: string } }[];
-    const sources = ingress.map(({ SourceSecurityGroupId }) => SourceSecurityGroupId?.Ref).filter(Boolean);
+    const ingress = listAt(
+      template.Resources,
+      cfLogicalNames.dbSecurityGroup('database'),
+      'Properties',
+      'SecurityGroupIngress'
+    );
+    const sources = ingress
+      .map((rule) => optionalAt(rule, 'SourceSecurityGroupId', 'Ref'))
+      .filter((source): source is string => typeof source === 'string' && source !== '');
     expect(sources).not.toContain(cfLogicalNames.workloadSecurityGroup('web'));
-    for (const source of sources) expect(template.Resources[source!]).toBeDefined();
+    for (const source of sources) expect(template.Resources[source]).toBeDefined();
     // A full deployment admits the web service's tasks.
     const deployed = await synthesizeDenseFixture({ scopedDatabase: true });
-    const deployedSources = (
-      deployed.Resources[cfLogicalNames.dbSecurityGroup('database')] as any
-    ).Properties.SecurityGroupIngress.map(({ SourceSecurityGroupId }: any) => SourceSecurityGroupId?.Ref);
+    const deployedSources = listAt(
+      deployed.Resources,
+      cfLogicalNames.dbSecurityGroup('database'),
+      'Properties',
+      'SecurityGroupIngress'
+    ).map((rule) => optionalAt(rule, 'SourceSecurityGroupId', 'Ref'));
     expect(deployedSources).toContain(cfLogicalNames.workloadSecurityGroup('web'));
   });
 
@@ -1613,7 +1661,7 @@ describe('full synthesis contract', () => {
 
   test('synthesizes a complete WebSocket API with automatic handler access', async () => {
     const template = await synthesizeDenseFixture({ includeWebsocket: true });
-    const resources = template.Resources as Record<string, any>;
+    const resources = template.Resources;
     const apiLogicalName = cfLogicalNames.websocketApi('realtime');
     const stageLogicalName = cfLogicalNames.websocketApiStage('realtime');
     const connectRouteLogicalName = cfLogicalNames.websocketApiRoute({
@@ -1638,12 +1686,12 @@ describe('full synthesis contract', () => {
       DependsOn: [connectRouteLogicalName, messageRouteLogicalName, messageRouteResponseLogicalName],
       Properties: { AutoDeploy: true, StageName: 'default' }
     });
-    expect(resources[connectRouteLogicalName].Properties).toMatchObject({
+    expect(at(resources, connectRouteLogicalName, 'Properties')).toMatchObject({
       AuthorizationType: 'CUSTOM',
       AuthorizerId: { Ref: cfLogicalNames.websocketApiAuthorizer('realtime') },
       RouteKey: '$connect'
     });
-    expect(resources[messageRouteLogicalName].Properties).toMatchObject({
+    expect(at(resources, messageRouteLogicalName, 'Properties')).toMatchObject({
       AuthorizationType: 'NONE',
       RouteKey: 'sendMessage',
       RouteResponseSelectionExpression: '$default'
@@ -1664,7 +1712,7 @@ describe('full synthesis contract', () => {
         IdentitySource: ['route.request.header.Authorization']
       }
     });
-    expect(resources[cfLogicalNames.websocketApiAuthorizer('realtime')].Properties).not.toHaveProperty(
+    expect(at(resources, cfLogicalNames.websocketApiAuthorizer('realtime'), 'Properties')).not.toHaveProperty(
       'AuthorizerPayloadFormatVersion'
     );
 
@@ -1672,7 +1720,7 @@ describe('full synthesis contract', () => {
       stpResourceName: 'realtimeHandler',
       stpWebsocketApiGatewayName: 'realtime'
     });
-    expect(resources[integrationLogicalName].Properties).toEqual({
+    expect(at(resources, integrationLogicalName, 'Properties')).toEqual({
       ApiId: { Ref: apiLogicalName },
       IntegrationMethod: 'POST',
       IntegrationType: 'AWS_PROXY',
@@ -1685,7 +1733,7 @@ describe('full synthesis contract', () => {
       }
     });
     for (const route of [connectRouteLogicalName, messageRouteLogicalName]) {
-      expect(resources[route].Properties.Target).toEqual({
+      expect(at(resources, route, 'Properties', 'Target')).toEqual({
         'Fn::Join': ['/', ['integrations', { Ref: integrationLogicalName }]]
       });
     }
@@ -1693,7 +1741,7 @@ describe('full synthesis contract', () => {
       stpResourceNameOfLambda: 'realtimeHandler',
       stpResourceNameOfWebsocketApiGateway: 'realtime'
     });
-    expect(resources[permissionName].Properties).toEqual({
+    expect(at(resources, permissionName, 'Properties')).toEqual({
       Action: 'lambda:InvokeFunction',
       FunctionName: { 'Fn::GetAtt': ['RealtimeHandlerFunction', 'Arn'] },
       Principal: 'apigateway.amazonaws.com',
@@ -1704,7 +1752,7 @@ describe('full synthesis contract', () => {
     });
     const handler = resources[cfLogicalNames.lambda('realtimeHandler')];
     // Clients connect to the `default` stage and the handler posts to connections through the same stage.
-    expect(handler.Properties.Environment.Variables).toMatchObject({
+    expect(at(handler, 'Properties', 'Environment', 'Variables')).toMatchObject({
       STP_REALTIME_API_ID: { Ref: apiLogicalName },
       STP_REALTIME_MANAGEMENT_ENDPOINT: {
         'Fn::Sub': [
@@ -1716,9 +1764,9 @@ describe('full synthesis contract', () => {
     });
     const role = resources[cfLogicalNames.lambdaRole('realtimeHandler')];
     expect(
-      role.Properties.Policies.flatMap(
-        ({ PolicyDocument }: { PolicyDocument: { Statement: unknown[] } }) => PolicyDocument.Statement
-      ).filter((statement: { Action: string[] }) => statement.Action.includes('execute-api:ManageConnections'))
+      listAt(role, 'Properties', 'Policies')
+        .flatMap(({ PolicyDocument }: { PolicyDocument: { Statement: unknown[] } }) => PolicyDocument.Statement)
+        .filter((statement: { Action: string[] }) => statement.Action.includes('execute-api:ManageConnections'))
     ).toEqual([
       {
         Effect: 'Allow',
@@ -1735,7 +1783,7 @@ describe('full synthesis contract', () => {
         }))
       }
     ]);
-    expect(resources[stageLogicalName].Properties.AccessLogSettings).toMatchObject({
+    expect(at(resources, stageLogicalName, 'Properties', 'AccessLogSettings')).toMatchObject({
       DestinationArn: { 'Fn::GetAtt': [cfLogicalNames.websocketApiLogGroup('realtime'), 'Arn'] }
     });
     // Access logs need the account's API Gateway CloudWatch role; dev stacks leave them out.
@@ -1752,9 +1800,9 @@ describe('full synthesis contract', () => {
   });
 
   test('applies resource and final transforms during real template finalization', () => {
-    const resources = synthesizedTemplate.Resources as Record<string, any>;
+    const resources = synthesizedTemplate.Resources;
 
-    expect(resources.FilesBucket.Properties.VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    expect(at(resources, 'FilesBucket', 'Properties', 'VersioningConfiguration')).toEqual({ Status: 'Enabled' });
     expect(synthesizedTemplate.Metadata).toMatchObject({ ConfigAuthoringFinalTransform: true });
   });
 
@@ -1924,7 +1972,9 @@ describe('full synthesis contract', () => {
     await expect(
       synthesizeDenseFixture({
         beforeFinalize: () => {
-          (defined(configManager.config, 'the config').resources.files as any).overrides = {
+          const files = defined(configManager.config, 'the config').resources.files;
+          if (files?.type !== 'bucket') throw new Error('Expected the fixture resource `files` to be a bucket.');
+          files.overrides = {
             NotAChildResource: { BucketName: 'invalid-override-target' }
           };
         }
@@ -2020,9 +2070,9 @@ describe('full synthesis contract', () => {
   });
 
   test('applies the shared EventBridge target contract to an SQS queue', () => {
-    const rule = (synthesizedTemplate.Resources as Record<string, any>).JobsEvent0Rule;
+    const rule = synthesizedTemplate.Resources.JobsEvent0Rule;
 
-    expect(rule.Properties.Targets).toEqual([
+    expect(at(rule, 'Properties', 'Targets')).toEqual([
       expect.objectContaining({
         Arn: { 'Fn::GetAtt': ['JobsQueue', 'Arn'] },
         DeadLetterConfig: { Arn: { 'Fn::GetAtt': ['DeadLettersQueue', 'Arn'] } },
@@ -2042,20 +2092,20 @@ describe('full synthesis contract', () => {
   });
 
   test('characterizes selected encryption and public/network access controls', () => {
-    const resources = synthesizedTemplate.Resources as Record<string, any>;
+    const resources = synthesizedTemplate.Resources;
 
-    expect(resources.FilesBucket.Properties.PublicAccessBlockConfiguration).toEqual({
+    expect(at(resources, 'FilesBucket', 'Properties', 'PublicAccessBlockConfiguration')).toEqual({
       BlockPublicAcls: false,
       BlockPublicPolicy: false,
       IgnorePublicAcls: false,
       RestrictPublicBuckets: false
     });
-    expect(resources.DatabaseDbInstance.Properties).toMatchObject({
+    expect(at(resources, 'DatabaseDbInstance', 'Properties')).toMatchObject({
       PubliclyAccessible: true,
       StorageEncrypted: true,
       VPCSecurityGroups: [{ Ref: 'DatabaseSecurityGroup' }]
     });
-    expect(resources.DatabaseSecurityGroup.Properties.SecurityGroupIngress).toEqual([
+    expect(at(resources, 'DatabaseSecurityGroup', 'Properties', 'SecurityGroupIngress')).toEqual([
       {
         CidrIp: '0.0.0.0/0',
         FromPort: 5432,
@@ -2063,7 +2113,7 @@ describe('full synthesis contract', () => {
         ToPort: 5432
       }
     ]);
-    expect(resources.WebSecurityGroup.Properties.SecurityGroupIngress).toEqual([
+    expect(at(resources, 'WebSecurityGroup', 'Properties', 'SecurityGroupIngress')).toEqual([
       {
         Description: 'from http api gateway web.httpApiGateway to 3000',
         FromPort: 3000,
@@ -2072,7 +2122,7 @@ describe('full synthesis contract', () => {
         ToPort: 3000
       }
     ]);
-    expect(resources.WebService.Properties.NetworkConfiguration).toEqual({
+    expect(at(resources, 'WebService', 'Properties', 'NetworkConfiguration')).toEqual({
       AwsvpcConfiguration: {
         AssignPublicIp: 'ENABLED',
         SecurityGroups: [{ Ref: 'WebSecurityGroup' }],
@@ -2082,23 +2132,23 @@ describe('full synthesis contract', () => {
   });
 
   test('preserves explicit infrastructure behavior across synthesis', () => {
-    const resources = synthesizedTemplate.Resources as Record<string, any>;
+    const resources = synthesizedTemplate.Resources;
 
-    expect(resources.ApiFunction.Properties).toMatchObject({
+    expect(at(resources, 'ApiFunction', 'Properties')).toMatchObject({
       FunctionName: 'characterization-baseline-api',
       MemorySize: 512,
       Role: { 'Fn::GetAtt': ['ApiRole', 'Arn'] }
     });
-    expect(resources.WorkerFunction.Properties).toMatchObject({
+    expect(at(resources, 'WorkerFunction', 'Properties')).toMatchObject({
       FunctionName: 'characterization-baseline-worker',
       Timeout: 30
     });
-    expect(resources.WorkerEvent0EventSourceMapping.Properties).toMatchObject({
+    expect(at(resources, 'WorkerEvent0EventSourceMapping', 'Properties')).toMatchObject({
       BatchSize: 5,
       EventSourceArn: { 'Fn::GetAtt': ['JobsQueue', 'Arn'] },
       FunctionName: { 'Fn::GetAtt': ['WorkerFunction', 'Arn'] }
     });
-    expect(resources.JobsQueue.Properties).toMatchObject({
+    expect(at(resources, 'JobsQueue', 'Properties')).toMatchObject({
       FifoQueue: true,
       QueueName: 'characterization-baseline-jobs.fifo',
       RedrivePolicy: {
@@ -2106,7 +2156,7 @@ describe('full synthesis contract', () => {
         deadLetterTargetArn: { 'Fn::GetAtt': ['DeadLettersQueue', 'Arn'] }
       }
     });
-    expect(resources.RecordsGlobalTable.Properties).toMatchObject({
+    expect(at(resources, 'RecordsGlobalTable', 'Properties')).toMatchObject({
       BillingMode: 'PAY_PER_REQUEST',
       TableName: 'characterization-baseline-records-xxxxxxxx',
       KeySchema: [
@@ -2114,14 +2164,14 @@ describe('full synthesis contract', () => {
         { AttributeName: 'recordId', KeyType: 'RANGE' }
       ]
     });
-    expect(resources.StpApiGatewayAnyRecordsProxyAuthorizer.Properties).toMatchObject({
+    expect(at(resources, 'StpApiGatewayAnyRecordsProxyAuthorizer', 'Properties')).toMatchObject({
       AuthorizerType: 'JWT',
       ApiId: { Ref: 'ApiGatewayApi' },
       JwtConfiguration: {
         Audience: [{ Ref: 'AuthPoolUserPoolClient' }]
       }
     });
-    expect(resources.AuditEvent0Rule.Properties).toMatchObject({
+    expect(at(resources, 'AuditEvent0Rule', 'Properties')).toMatchObject({
       State: 'ENABLED',
       EventPattern: {
         source: ['characterization'],
@@ -2130,35 +2180,41 @@ describe('full synthesis contract', () => {
       EventBusName: { 'Fn::GetAtt': ['EventsEventBus', 'Arn'] }
     });
     // A valid input transformer reaches the target with its paths map and templated input.
-    const [auditTarget] = resources.AuditEvent0Rule.Properties.Targets;
-    expect(auditTarget.InputTransformer.InputPathsMap).toEqual({ recordId: '$.detail.recordId' });
-    expect(JSON.stringify(auditTarget.InputTransformer.InputTemplate)).toContain('<recordId>');
+    const [auditTarget] = listAt(resources, 'AuditEvent0Rule', 'Properties', 'Targets');
+    expect(at(auditTarget, 'InputTransformer', 'InputPathsMap')).toEqual({ recordId: '$.detail.recordId' });
+    expect(JSON.stringify(at(auditTarget, 'InputTransformer', 'InputTemplate'))).toContain('<recordId>');
 
-    const apiPolicyStatements = resources.ApiRole.Properties.Policies.flatMap(
-      ({ PolicyDocument }: { PolicyDocument: { Statement: any[] } }) => PolicyDocument.Statement
-    );
-    const apiActions = apiPolicyStatements.flatMap(({ Action }: { Action: string | string[] }) => Action);
+    const apiPolicyStatements = roleStatementsOf(resources.ApiRole);
+    const apiActions = apiPolicyStatements.flatMap((statement) => at(statement, 'Action'));
     for (const action of ['dynamodb:PutItem', 's3:ListBucket', 'sqs:SendMessage', 'events:PutEvents']) {
       expect(apiActions).toContain(action);
     }
     // The debug agent only reads queues (see the agent role tests).
-    const debugAgentSqsActions = resources.StpDebugAgentRole.Properties.Policies.find(
-      ({ PolicyName }: { PolicyName: string }) => PolicyName === 'sqs-access'
-    ).PolicyDocument.Statement[0].Action;
+    const debugAgentSqsActions = at(
+      listAt(resources, 'StpDebugAgentRole', 'Properties', 'Policies').find(
+        (policy) => at(policy, 'PolicyName') === 'sqs-access'
+      ),
+      'PolicyDocument',
+      'Statement',
+      0,
+      'Action'
+    );
     expect(debugAgentSqsActions).toContain('sqs:GetQueueAttributes');
     expect(debugAgentSqsActions).not.toContain('sqs:SendMessage');
     for (const method of ['GET', 'PUT', 'POST', 'DELETE']) {
-      expect(resources.FilesBucket.Properties.CorsConfiguration.CorsRules[0].AllowedMethods).toContain(method);
+      expect(
+        at(resources, 'FilesBucket', 'Properties', 'CorsConfiguration', 'CorsRules', 0, 'AllowedMethods')
+      ).toContain(method);
     }
-    expect(resources.ApiFunction.Properties.Tags).toContainEqual({
+    expect(at(resources, 'ApiFunction', 'Properties', 'Tags')).toContainEqual({
       Key: 'suite',
       Value: 'characterization'
     });
-    expect(resources.ApiFunction.Properties.Tags).toContainEqual({
+    expect(at(resources, 'ApiFunction', 'Properties', 'Tags')).toContainEqual({
       Key: 'stp:stack-name',
       Value: 'characterization-baseline'
     });
-    expect(resources.DatabaseDbInstance.Properties).toMatchObject({
+    expect(at(resources, 'DatabaseDbInstance', 'Properties')).toMatchObject({
       DBInstanceIdentifier: 'characterization-baseline-database',
       DBInstanceClass: 'db.t4g.micro',
       Engine: 'postgres',
@@ -2167,12 +2223,12 @@ describe('full synthesis contract', () => {
       DBSubnetGroupName: { Ref: 'DatabaseDbSubnetGroup' },
       VPCSecurityGroups: [{ Ref: 'DatabaseSecurityGroup' }]
     });
-    expect(resources.StpVpc.Properties).toMatchObject({
+    expect(at(resources, 'StpVpc', 'Properties')).toMatchObject({
       CidrBlock: '172.16.0.0/16',
       EnableDnsHostnames: true,
       EnableDnsSupport: true
     });
-    expect(resources.WebTaskDefinition.Properties).toMatchObject({
+    expect(at(resources, 'WebTaskDefinition', 'Properties')).toMatchObject({
       Family: 'characterization-baseline-web-task-definition',
       NetworkMode: 'awsvpc',
       Cpu: '256',
@@ -2181,15 +2237,15 @@ describe('full synthesis contract', () => {
       ExecutionRoleArn: { 'Fn::GetAtt': ['StpEcsExecutionRole', 'Arn'] },
       TaskRoleArn: { 'Fn::GetAtt': ['WebRole', 'Arn'] }
     });
-    expect(resources.WebTaskDefinition.Properties.ContainerDefinitions[0]).toMatchObject({
+    expect(at(resources, 'WebTaskDefinition', 'Properties', 'ContainerDefinitions', 0)).toMatchObject({
       Name: 'service-container',
       PortMappings: [{ HostPort: 3000, ContainerPort: 3000, Protocol: 'tcp', Name: 'port-3000' }]
     });
-    expect(resources.WebTaskDefinition.Properties.ContainerDefinitions[0].Environment).toContainEqual({
+    expect(at(resources, 'WebTaskDefinition', 'Properties', 'ContainerDefinitions', 0, 'Environment')).toContainEqual({
       Name: 'APP_MODE',
       Value: 'baseline'
     });
-    expect(resources.WebService.Properties).toMatchObject({
+    expect(at(resources, 'WebService', 'Properties')).toMatchObject({
       LaunchType: 'FARGATE',
       Cluster: { Ref: 'WebCluster' },
       TaskDefinition: { Ref: 'WebTaskDefinition' },
@@ -2246,12 +2302,12 @@ describe('load balancer and CDN synthesis contract', () => {
   test('routes the integrated Lambda through a target group on the HTTPS listener', () => {
     const [rule] = resourcesOfType('AWS::ElasticLoadBalancingV2::ListenerRule');
 
-    expect(rule.Properties.Priority).toBe(1);
-    expect(rule.Properties.Conditions).toContainEqual({
+    expect(at(rule, 'Properties', 'Priority')).toBe(1);
+    expect(at(rule, 'Properties', 'Conditions')).toContainEqual({
       Field: 'path-pattern',
       PathPatternConfig: { Values: ['/*'] }
     });
-    expect(rule.Properties.Actions[0].Type).toBe('forward');
+    expect(at(rule, 'Properties', 'Actions', 0, 'Type')).toBe('forward');
     expect(resourcesOfType('AWS::ElasticLoadBalancingV2::TargetGroup')[0].Properties.TargetType).toBe('lambda');
   });
 
@@ -2406,28 +2462,32 @@ const accountId = '111111111111';
  * IAM's answers for the Allow statements of an agent role in a template synthesized for stack `shop-dev`: what
  * CloudFormation substitutes for this test's account and region, where a logical ID becomes the resource's name.
  */
+/** A policy statement's condition block: operator, then condition key, then the value it compares with. */
+const conditionOf = (condition: unknown) =>
+  condition === undefined
+    ? undefined
+    : Object.fromEntries(Object.entries(recordAt(condition)).map(([operator, keys]) => [operator, recordAt(keys)]));
+
 const agentRoleAccess = (template: CloudFormationTemplate, roleLogicalId: string) => {
-  const resources = template.Resources as Record<string, any>;
-  const statements = resources[roleLogicalId].Properties.Policies.flatMap(
-    ({ PolicyDocument }: { PolicyDocument: { Statement: any[] } }) => PolicyDocument.Statement
-  ) as { Effect: string; Action: string[]; Resource: unknown; Condition?: Record<string, Record<string, any>> }[];
+  const resources = template.Resources;
+  const statements = roleStatementsOf(resources[roleLogicalId]).map((statement) => ({
+    Effect: at(statement, 'Effect'),
+    Action: listAt(statement, 'Action').map((action) => textAt(action)),
+    Resource: at(statement, 'Resource'),
+    Condition: conditionOf(at(statement, 'Condition'))
+  }));
   const allows = statements.filter(({ Effect }) => Effect === 'Allow');
   const physicalName = (logicalName: string) => {
     const properties = resources[logicalName]?.Properties ?? {};
-    return (
-      properties.DBInstanceIdentifier ??
-      properties.DBClusterIdentifier ??
-      properties.ReplicationGroupId ??
-      properties.DomainName ??
-      properties.Name ??
-      `${logicalName}-id`
-    );
+    const name = ['DBInstanceIdentifier', 'DBClusterIdentifier', 'ReplicationGroupId', 'DomainName', 'Name']
+      .map((key) => at(properties, key))
+      .find((value) => value !== undefined && value !== null);
+    return name === undefined ? `${logicalName}-id` : textAt(name);
   };
   const resolve = (value: unknown): string => {
     if (typeof value === 'string') return value;
-    const { 'Fn::Sub': sub, Ref: ref } = value as Record<string, any>;
-    if (ref === 'AWS::Region') return region;
-    return (sub as string).replaceAll(/\$\{([^}]+)\}/g, (_, name: string) =>
+    if (at(value, 'Ref') === 'AWS::Region') return region;
+    return textAt(value, 'Fn::Sub').replaceAll(/\$\{([^}]+)\}/g, (_, name: string) =>
       name === 'AWS::Region'
         ? region
         : name === 'AWS::AccountId'
@@ -2479,7 +2539,11 @@ const agentRoleAccess = (template: CloudFormationTemplate, roleLogicalId: string
       .filter(
         (action) => !/^[a-z0-9-]+:(Admin)?(Get|Describe|List|Query|Scan|BatchGet|Filter|StartQuery|GET)/.test(action)
       );
-  const firstOfType = (type: string) => Object.keys(resources).find((name) => resources[name].Type === type)!;
+  const firstOfType = (type: string) =>
+    defined(
+      Object.keys(resources).find((name) => resources[name]?.Type === type),
+      `a ${type} resource`
+    );
   return { isAllowed, allows, resolve, physicalName, firstOfType, expectEveryStatementInRegion, nonReadActions };
 };
 
@@ -2500,7 +2564,7 @@ test('the debug agent role reads only its own stack, in its own region', async (
     includeSyntheticTest: true,
     includeOpenSearch: true
   });
-  const resources = template.Resources as Record<string, any>;
+  const resources = template.Resources;
   const { isAllowed, physicalName, firstOfType, expectEveryStatementInRegion, nonReadActions } = agentRoleAccess(
     template,
     'StpDebugAgentRole'
@@ -2544,7 +2608,7 @@ test('the debug agent role reads only its own stack, in its own region', async (
   ).toBe(false);
 
   // ECS lists services and tasks by cluster; a task definition read has no resource, only the region.
-  const clusterArn = `arn:aws:ecs:${region}:${accountId}:cluster/${resources[firstOfType('AWS::ECS::Cluster')].Properties.ClusterName}`;
+  const clusterArn = `arn:aws:ecs:${region}:${accountId}:cluster/${textAt(resources, firstOfType('AWS::ECS::Cluster'), 'Properties', 'ClusterName')}`;
   expect(isAllowed('ecs:ListServices', '*', { ...own, cluster: clusterArn })).toBe(true);
   expect(
     isAllowed('ecs:ListServices', '*', {
@@ -2614,7 +2678,7 @@ test('the dev agent role reads only its own stack, in its own region', async () 
     command: 'dev',
     remoteResources: ['records', 'database']
   });
-  const resources = template.Resources as Record<string, any>;
+  const resources = template.Resources;
   const { isAllowed, physicalName, firstOfType, expectEveryStatementInRegion, nonReadActions } = agentRoleAccess(
     template,
     'StpDevAgentRole'
