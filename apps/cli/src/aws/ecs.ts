@@ -359,7 +359,9 @@ export class AwsEcs {
             `[${parsedError.result.reason.deploymentInfo.errorInformation.code}]: ${parsedError.result.reason.deploymentInfo.errorInformation.message}`
           );
         }
-      } catch {}
+      } catch {
+        // Not the waiter's JSON: report the original error.
+      }
       errorHandler(errorToReport);
     });
   };

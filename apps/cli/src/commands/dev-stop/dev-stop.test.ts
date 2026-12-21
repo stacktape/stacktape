@@ -135,7 +135,9 @@ test('dev:stop returns after the agent has finished stopping', async () => {
     stopIfRunning(agent);
     try {
       process.kill(descendantPid, 'SIGKILL');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
 }, 60_000);
 
@@ -155,11 +157,15 @@ test.skipIf(process.platform === 'win32').each(['ignores-stop', 'rejects-stop'] 
       stopIfRunning(unrelated.agent);
       try {
         process.kill(unrelated.descendantPid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
       stopIfRunning(agent);
       try {
         process.kill(descendantPid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }
   },
   60_000
@@ -454,7 +460,9 @@ test.skipIf(process.platform === 'win32')(
         stopIfRunning(agent);
         try {
           process.kill(descendantPid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The process has already exited.
+        }
       }
       await rm(home, { recursive: true, force: true });
     }
@@ -498,7 +506,9 @@ test.skipIf(process.platform === 'win32')(
       stopIfRunning(other.agent);
       try {
         process.kill(other.descendantPid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
       await rm(home, { recursive: true, force: true });
     }
   },

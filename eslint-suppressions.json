@@ -2112,9 +2112,6 @@
   "apps/cli/src/app/application-manager/index.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
-    },
-    "no-empty": {
-      "count": 4
     }
   },
   "apps/cli/src/app/command-lifecycle/index.ts": {
@@ -2175,20 +2172,12 @@
       "count": 1
     }
   },
-  "apps/cli/src/app/tui-manager/debug.ts": {
-    "no-empty": {
-      "count": 2
-    }
-  },
   "apps/cli/src/app/tui-manager/dev/state.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
-    },
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/app/tui-manager/dev/utils.ts": {
@@ -2224,9 +2213,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 5
     }
   },
   "apps/cli/src/app/tui-manager/interaction/coordinator.ts": {
@@ -2258,9 +2244,6 @@
       "count": 2
     },
     "complexity": {
-      "count": 1
-    },
-    "no-empty": {
       "count": 1
     }
   },
@@ -2316,9 +2299,6 @@
   "apps/cli/src/app/tui-manager/progress/stream-presenter.ts": {
     "complexity": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 3
     }
   },
   "apps/cli/src/app/tui-manager/progress/views/dashboard.tsx": {
@@ -2350,16 +2330,8 @@
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 5
     },
-    "no-empty": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 1
-    }
-  },
-  "apps/cli/src/app/tui-manager/runtime/lifecycle.ts": {
-    "no-empty": {
-      "count": 6
     }
   },
   "apps/cli/src/app/tui-manager/runtime/opentui.ts": {
@@ -2375,16 +2347,8 @@
     "complexity": {
       "count": 1
     },
-    "no-empty": {
-      "count": 9
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 1
-    }
-  },
-  "apps/cli/src/app/tui-manager/runtime/presentation-controller.ts": {
-    "no-empty": {
-      "count": 3
     }
   },
   "apps/cli/src/app/tui-manager/spinner.ts": {
@@ -2470,9 +2434,6 @@
     },
     "complexity": {
       "count": 3
-    },
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/aws/edge-functions.ts": {
@@ -2532,11 +2493,6 @@
     },
     "stacktape/no-chained-type-assertions": {
       "count": 2
-    }
-  },
-  "apps/cli/src/aws/lambda-provisioned-concurrency-monitoring.ts": {
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/aws/lambda.ts": {
@@ -2944,9 +2900,6 @@
     },
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 5
     }
   },
   "apps/cli/src/commands/dev-stop/index.ts": {
@@ -2960,18 +2913,10 @@
     },
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/commands/dev/__tests__/config-change.test.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
-  "apps/cli/src/commands/dev/__tests__/dev-server-process.test.ts": {
-    "no-empty": {
       "count": 1
     }
   },
@@ -2988,9 +2933,6 @@
   "apps/cli/src/commands/dev/agent-daemon.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 11
-    },
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/commands/dev/agent-env-masking.ts": {
@@ -3197,9 +3139,6 @@
     },
     "complexity": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/commands/dev/local-resources/container-helpers.ts": {
@@ -3260,9 +3199,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 1
     }
   },
   "apps/cli/src/commands/dev/local-resources/postgres.ts": {
@@ -3290,9 +3226,6 @@
     }
   },
   "apps/cli/src/commands/dev/named-proxy/certs.ts": {
-    "no-empty": {
-      "count": 7
-    },
     "preserve-caught-error": {
       "count": 2
     },
@@ -5785,9 +5718,6 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 8
-    },
-    "no-empty": {
-      "count": 2
     }
   },
   "apps/cli/src/domain/tunnel/relay-transport.spec.ts": {
@@ -5854,17 +5784,9 @@
       "count": 1
     }
   },
-  "apps/cli/src/init/agent/transports/claude-cli.spec.ts": {
-    "no-empty": {
-      "count": 1
-    }
-  },
   "apps/cli/src/init/agent/transports/claude-cli.ts": {
     "complexity": {
       "count": 1
-    },
-    "no-empty": {
-      "count": 2
     }
   },
   "apps/cli/src/init/agent/transports/codex-cli.ts": {

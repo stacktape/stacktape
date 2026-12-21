@@ -75,7 +75,9 @@ export class TtyRuntime {
           handle.renderer.on('blur', () => {
             this._windowFocused = false;
           });
-        } catch {}
+        } catch {
+          // Focus tracking is optional; the renderer works without it.
+        }
         const cleanup = options.onReady?.(handle.renderer);
         if (typeof cleanup === 'function') this.readyCleanup = cleanup;
         tuiDebug('RUNTIME', 'start() complete — active');
@@ -118,7 +120,9 @@ export class TtyRuntime {
       try {
         await this.handle.destroy();
         rendererDestroyed = true;
-      } catch {}
+      } catch {
+        // The renderer may already be gone; rendererDestroyed stays false.
+      }
       this.handle = null;
     }
     this.runReadyCleanup();
@@ -150,7 +154,9 @@ export class TtyRuntime {
       try {
         await handle?.destroy();
         await lateHandle?.destroy();
-      } catch {}
+      } catch {
+        // The renderer may already be gone.
+      }
       this.phase = 'idle';
     })();
   }
@@ -166,7 +172,9 @@ export class TtyRuntime {
   private runReadyCleanup() {
     try {
       this.readyCleanup?.();
-    } catch {}
+    } catch {
+      // A failed cleanup of the ready hook must not stop the shutdown.
+    }
     this.readyCleanup = null;
   }
 
@@ -186,10 +194,14 @@ export class TtyRuntime {
 export const forceRestoreTerminal = () => {
   try {
     process.stdout.write('\x1B[?1000l\x1B[?1002l\x1B[?1003l\x1B[?1006l\x1B[?1015l\x1B[?25h\x1B[0 q');
-  } catch {}
+  } catch {
+    // stdout is gone, so there is no terminal to restore.
+  }
   try {
     if (process.stdin.isTTY && process.stdin.isRaw) {
       process.stdin.setRawMode(false);
     }
-  } catch {}
+  } catch {
+    // stdin may already be closed.
+  }
 };

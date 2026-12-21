@@ -210,15 +210,20 @@ export class PresentationController {
       process.stdin.on('data', drain);
       process.stdin.resume();
       await new Promise((resolve) => setTimeout(resolve, 75));
-      while (process.stdin.read() !== null) {}
+      while (process.stdin.read() !== null) {
+        // Discard the input that is already buffered.
+      }
     } catch {
+      // stdin may already be closed.
     } finally {
       try {
         process.stdin.off('data', drain);
         if (process.stdin.isTTY && process.stdin.isRaw) process.stdin.setRawMode(false);
         process.stdin.pause();
         process.stdin.unref();
-      } catch {}
+      } catch {
+        // stdin may already be closed.
+      }
     }
   }
 }

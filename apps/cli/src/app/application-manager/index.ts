@@ -202,10 +202,14 @@ class ApplicationManager {
     if (this.usesStdinWatch) {
       try {
         if (process.stdin.isTTY && process.stdin.isRaw) process.stdin.setRawMode(false);
-      } catch {}
+      } catch {
+        // stdin may already be closed; leaving raw mode is best effort.
+      }
       try {
         process.stdin.destroy();
-      } catch {}
+      } catch {
+        // stdin may already be destroyed.
+      }
     }
 
     // Run cleanup hooks. For dev command, the cleanup hook tears down the dev TUI
@@ -374,7 +378,9 @@ class ApplicationManager {
       if (errorTrackingId) {
         process.stderr.write(`Error ID: ${errorTrackingId}\n`);
       }
-    } catch {}
+    } catch {
+      // stderr is gone, so the error cannot be shown anywhere.
+    }
   };
 
   private removeOwnProcessListeners = () => {
@@ -407,7 +413,9 @@ class ApplicationManager {
       if (shouldWriteTerminalControlSequences({ outputMode: tuiManager.mode, stdoutIsTty: process.stdout.isTTY })) {
         try {
           process.stdout.write('\x1B[?25h');
-        } catch {}
+        } catch {
+          // stdout is gone, so there is no cursor to show.
+        }
       }
     };
 

@@ -21,7 +21,9 @@ const isEnabled = () => {
     if (enabled) {
       try {
         writeFileSync(LOG_FILE, `=== TUI Debug Log started ${new Date().toISOString()} ===\n`);
-      } catch {}
+      } catch {
+        // The debug log is optional; a failed write must not affect the command.
+      }
     }
   }
   return enabled;
@@ -33,5 +35,7 @@ export const tuiDebug = (tag: string, message: string, data?: Record<string, unk
   const line = data ? `[${ts}] [${tag}] ${message} ${JSON.stringify(data)}` : `[${ts}] [${tag}] ${message}`;
   try {
     appendFileSync(LOG_FILE, `${line}\n`);
-  } catch {}
+  } catch {
+    // The debug log is optional; a failed write must not affect the command.
+  }
 };

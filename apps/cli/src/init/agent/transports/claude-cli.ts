@@ -196,7 +196,9 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
       if (child.pid !== undefined) {
         try {
           process.kill(-child.pid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The process group has already exited.
+        }
       }
     };
 
@@ -216,7 +218,9 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
         }
         try {
           process.kill(-child.pid, 'SIGTERM');
-        } catch {}
+        } catch {
+          // The process group has already exited.
+        }
         termination = new Promise<void>((resolveTermination) => {
           setTimeout(() => {
             forceStopChild();

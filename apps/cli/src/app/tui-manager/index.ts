@@ -193,7 +193,9 @@ class TuiManager {
           tuiDebug('TUI', 'renderer error', { message: error.message, stack: error.stack });
           try {
             process.stderr.write(`\n[TUI render error] ${error.message}\n`);
-          } catch {}
+          } catch {
+            // stderr is gone, so the render error cannot be shown.
+          }
         }
       });
     }
@@ -265,7 +267,9 @@ class TuiManager {
       renderer.setTerminalTitle(
         `stacktape ${header.action.toLowerCase()}: ${header.projectName} → ${header.stageName}`
       );
-    } catch {}
+    } catch {
+      // Not every terminal supports a title.
+    }
   }
 
   /**
@@ -288,7 +292,9 @@ class TuiManager {
     const body = `${action}${target} (${fmt.formatDuration(elapsedMs)})`;
     try {
       renderer.triggerNotification(body, title);
-    } catch {}
+    } catch {
+      // Not every terminal supports notifications.
+    }
   }
 
   /** Plain-text exit summary for non-interactive output and pre-renderer failures. */
@@ -308,7 +314,9 @@ class TuiManager {
     for (const line of renderExitSummaryLines(state)) {
       try {
         process.stdout.write(`${line}\n`);
-      } catch {}
+      } catch {
+        // stdout is gone, so the summary cannot be shown.
+      }
     }
   }
 
@@ -906,7 +914,9 @@ class TuiManager {
     );
     try {
       process.stderr.write(`${errorString}\n`);
-    } catch {}
+    } catch {
+      // stderr is gone, so the error cannot be shown.
+    }
   }
 
   /**

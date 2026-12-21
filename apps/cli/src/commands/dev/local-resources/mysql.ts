@@ -57,7 +57,9 @@ export const parseMysqlDataWriters = (output: string): MysqlDataWriter[] => {
     else if (kind === 'history') {
       try {
         add(JSON.parse(value).upgrade_history?.at(-1)?.version, 'MySQL');
-      } catch {}
+      } catch {
+        // A history entry that is not JSON names no version.
+      }
     } else if (kind === 'info' || kind === 'redo') add(value);
   }
   return writers;

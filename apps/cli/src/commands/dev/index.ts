@@ -1740,7 +1740,9 @@ export const commandDev = async () => {
     for (const line of cleanupLines) {
       try {
         process.stdout.write(`${line}\n`);
-      } catch {}
+      } catch {
+        // stdout is gone, so the cleanup progress cannot be shown.
+      }
     }
 
     setSpinnerAgentMode(false);
