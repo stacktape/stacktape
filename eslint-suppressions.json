@@ -340,14 +340,6 @@
       "count": 2
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/issue-processor/index.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/nat-failover/index.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 9
@@ -618,13 +610,10 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 1
     },
     "complexity": {
       "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
     }
   },
   "apps/cli/scripts/benchmark-zod-compilation.ts": {
@@ -1893,7 +1882,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/only-throw-error": {
       "count": 2
@@ -1902,9 +1891,6 @@
       "count": 2
     },
     "no-empty": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -2159,15 +2145,12 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 33
+      "count": 32
     },
     "@typescript-eslint/only-throw-error": {
       "count": 2
     },
     "complexity": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -2223,12 +2206,9 @@
       "count": 17
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 9
+      "count": 8
     },
     "@typescript-eslint/only-throw-error": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -2291,10 +2271,7 @@
   },
   "apps/cli/scripts/release-demo.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 12
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 3
+      "count": 9
     }
   },
   "apps/cli/scripts/release-workflow.spec.ts": {
@@ -2443,12 +2420,9 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 41
+      "count": 40
     },
     "complexity": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -2762,12 +2736,9 @@
   },
   "apps/cli/src/app/tui-manager/prompt/inline.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 4
     },
     "no-empty": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -2784,16 +2755,13 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1
     },
     "no-empty": {
       "count": 9
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/cli/src/app/tui-manager/runtime/presentation-controller.ts": {
@@ -2935,17 +2903,6 @@
   "apps/cli/src/aws/identity-cache.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    }
-  },
-  "apps/cli/src/aws/identity.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
     }
   },
   "apps/cli/src/aws/lambda-provisioned-concurrency-monitoring.ts": {
@@ -4020,12 +3977,9 @@
   },
   "apps/cli/src/commands/mcp/cli-planning.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -4072,9 +4026,6 @@
   },
   "apps/cli/src/commands/mcp/index.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -4497,10 +4448,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 15
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
+      "count": 14
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/application-load-balancers/index.ts": {
@@ -5060,13 +5008,13 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 25
+      "count": 24
     },
     "complexity": {
       "count": 2
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/src/domain/config-manager/normalized-resource.ts": {
@@ -5126,22 +5074,13 @@
     }
   },
   "apps/cli/src/domain/config-manager/utils/convex.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 10
-    },
     "complexity": {
       "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 10
     }
   },
   "apps/cli/src/domain/config-manager/utils/durable-workflows.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/cli/src/domain/config-manager/utils/kafka-events.spec.ts": {
@@ -5267,9 +5206,6 @@
   },
   "apps/cli/src/domain/config-manager/utils/uptime-checks.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -5278,15 +5214,12 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 9
+      "count": 7
     },
     "complexity": {
       "count": 2
     },
     "max-depth": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 2
     }
   },
@@ -5721,12 +5654,9 @@
   },
   "apps/cli/src/domain/price-estimate/deploy-price.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "complexity": {
       "count": 1
     },
-    "stacktape/no-chained-type-assertions": {
+    "complexity": {
       "count": 1
     }
   },
@@ -5974,12 +5904,9 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 15
+      "count": 14
     },
     "complexity": {
-      "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
@@ -6414,10 +6341,10 @@
   },
   "apps/cli/src/init/template-preview/synthesize.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 8
+      "count": 4
     },
     "stacktape/no-chained-type-assertions": {
-      "count": 5
+      "count": 1
     }
   },
   "apps/cli/src/init/terminal-output.spec.ts": {
@@ -6626,9 +6553,6 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },

@@ -918,13 +918,10 @@ export class ConfigManager {
   }
 
   get convexes() {
-    return this.getResourcesFromConfig('convex').map(
-      (convex) =>
-        ({
-          ...convex,
-          _nestedResources: buildConvexNestedResources({ convex, stackContext: this.stackContext })
-        }) as unknown as StpConvex
-    );
+    return this.getResourcesFromConfig('convex').map((convex): StpConvex => ({
+      ...convex,
+      _nestedResources: buildConvexNestedResources({ convex, stackContext: this.stackContext })
+    }));
   }
 
   get efsFilesystems() {

@@ -382,6 +382,13 @@ const validateCdnSelectors = ({ config }: { config: StacktapeConfig | null }) =>
   }
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** The `properties` of a config entry that the schema has not checked yet; `{}` when it has none. */
+const propertiesOf = (entry: unknown): Record<string, unknown> =>
+  isRecord(entry) && isRecord(entry.properties) ? entry.properties : {};
+
 /**
  * Stacktape v4 renamed `redis-cluster` to `redis` and moved the node settings under `engine`. The schema error alone
  * would not say how to keep an existing cache, so a v3 resource gets the exact replacement for its settings.
@@ -394,9 +401,8 @@ const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig | n
     return;
   }
   const [name, resource] = legacyResources[0];
-  const { engineVersion, defaultUserPassword, accessibility, automatedBackupRetentionDays, dev, ...nodeProperties } = ((
-    resource as unknown as { properties?: Record<string, unknown> }
-  ).properties || {}) as Record<string, unknown>;
+  const { engineVersion, defaultUserPassword, accessibility, automatedBackupRetentionDays, dev, ...nodeProperties } =
+    propertiesOf(resource);
   const engineProperties = { ...nodeProperties, version: engineVersion || '6.2' };
   const replacement = {
     type: 'redis',
@@ -432,8 +438,8 @@ const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig | n
  */
 const validateNoPipeStdio = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, script] of Object.entries(config?.scripts || {})) {
-    const properties = (script as unknown as { properties?: Record<string, unknown> } | undefined)?.properties;
-    if (!properties || !('pipeStdio' in properties)) continue;
+    const properties = propertiesOf(script);
+    if (!('pipeStdio' in properties)) continue;
     const { pipeStdio } = properties;
     const replacement =
       properties.stdioMode !== undefined

@@ -125,7 +125,7 @@ export const buildUptimeChecksSyncPayload = ({
     timeoutSeconds: check.timeoutSeconds,
     followRedirects: check.followRedirects,
     ...(check.assertions
-      ? { assertions: check.assertions as unknown as SyncUptimeChecksParams['checks'][number]['assertions'] }
+      ? { assertions: check.assertions.map(({ type, properties }) => ({ type, properties: { ...properties } })) }
       : {}),
     regions: check.regions,
     consecutiveFailures: check.evaluation?.consecutiveFailures ?? 2,

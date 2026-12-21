@@ -767,6 +767,8 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   // For working on one step: `..._SKIP=3,4,5b,5c` leaves out the steps whose numbers are listed. A full run skips none.
   const skipped = new Set((process.env[`${PREFIX}SKIP`] ?? '').split(',').filter(Boolean));
+  /** `optionalStep` skips every step 5 when step 5a, which deploys stage b, is skipped. */
+  const STAGE_B_SKIPPED = 'Step 5a, which deploys stage b, was skipped.';
   const optionalStep = async (name: string, body: () => Promise<unknown>) => {
     // Steps 5b and 5c work on stage b, which step 5a deploys.
     if (skipped.has(name.split(' ')[0]!) || (name.startsWith('5') && skipped.has('5a'))) {
@@ -1024,7 +1026,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     // Stage b is deployed now, so the wait for stage a's first scheduled tick overlaps it.
     const skipsStageB = skipped.has('5a');
     const b = skipsStageB
-      ? (undefined as unknown as Deployed)
+      ? undefined
       : await step('5a deploy stage b, told to tag stage a', async () => {
           await cli('deploy', 'bb', {
             fixture: { ...FEATURE_ON, STP_INTERNAL_EXAMPLE_TARGET_FUNCTION: a.targetFunction },
@@ -1046,6 +1048,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
 
     // 5. Stage b's workflow is refused on stage a's function, and the check reports it once.
     await optionalStep('5b the role is refused on a function of another stack', async () => {
+      if (!b) throw new Error(STAGE_B_SKIPPED);
       const { runId } = await tick(clients, b);
       const listed = await findRun(clients, b, runId);
       const ended = await until("stage b's run to end", 2 * 60_000, async () => {
@@ -1104,6 +1107,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
 
     // A rollback restores a template that names an earlier settings revision. Its record must still be there.
     await optionalStep('5c a rollback goes back to the settings of the release it restores', async () => {
+      if (!b) throw new Error(STAGE_B_SKIPPED);
       const revisionOf = async () =>
         ((await stackInfoOf(clients, b.stack.stackName)).metadata.stageSettingsRevision as { value: string }).value;
       const functionRevision = async () =>
@@ -1137,6 +1141,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     // changed. It is stopped at its first write, before it reaches CloudFormation.
     if (mainCheckout) {
       await optionalStep('5d an older Stacktape cannot start a deploy of a stack with a feature', async () => {
+        if (!b) throw new Error(STAGE_B_SKIPPED);
         const describe = async () => {
           const stack = await describeStack(clients.cloudFormation, b.stack.stackName);
           return { status: stack?.StackStatus, updatedAt: stack?.LastUpdatedTime?.toISOString() };

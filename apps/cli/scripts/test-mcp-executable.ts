@@ -847,7 +847,7 @@ const verify = async () => {
         { allowInputRequired: true }
       );
       assert(isInputRequiredResult(result));
-      return result as unknown as InputRequiredResult;
+      return result;
     };
     const retry = (required: InputRequiredResult, args = original, accept = true) => ({
       name: 'stacktape_cli',

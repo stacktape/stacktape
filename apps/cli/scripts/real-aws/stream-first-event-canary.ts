@@ -98,34 +98,43 @@ type State = {
   cleanupVerified?: boolean;
 };
 
+const isAgentPort = (port: unknown): port is number =>
+  typeof port === 'number' && Number.isInteger(port) && port > 1024 && port < 65536;
+
 export const validateStreamEventRecoveryState = (value: unknown, options: Options): State => {
   check(typeof value === 'object' && value !== null, 'Recovery state must be an object.');
   const candidate = value as Record<string, unknown>;
+  const { accountId, owner, region, projectName, directory, createAttempted, agentPorts } = candidate;
   check(
-    candidate.accountId === options.accountId &&
-      candidate.owner === options.owner &&
-      candidate.region === options.region,
+    accountId === options.accountId && owner === options.owner && region === options.region,
     'Recovery state identity differs from this run.'
   );
   check(
-    typeof candidate.projectName === 'string' &&
-      new RegExp(`^stream-${options.owner}-[a-f0-9]{6}$`).test(candidate.projectName),
+    typeof projectName === 'string' && new RegExp(`^stream-${options.owner}-[a-f0-9]{6}$`).test(projectName),
     'Recovery resource names differ from this run.'
   );
   check(
-    typeof candidate.directory === 'string' &&
-      isAbsolute(candidate.directory) &&
-      candidate.directory.startsWith(join(tmpdir(), 'stacktape-stream-event-')),
+    typeof directory === 'string' &&
+      isAbsolute(directory) &&
+      directory.startsWith(join(tmpdir(), 'stacktape-stream-event-')),
     'Recovery directory is not a canary temporary directory.'
   );
-  check(typeof candidate.createAttempted === 'boolean', 'Recovery state has no creation marker.');
+  check(typeof createAttempted === 'boolean', 'Recovery state has no creation marker.');
   check(
-    candidate.agentPorts === undefined ||
-      (Array.isArray(candidate.agentPorts) &&
-        candidate.agentPorts.every((port) => Number.isInteger(port) && port > 1024 && port < 65536)),
+    agentPorts === undefined || (Array.isArray(agentPorts) && agentPorts.every(isAgentPort)),
     'Recovery agent ports are malformed.'
   );
-  return candidate as unknown as State;
+  return {
+    accountId,
+    owner,
+    region,
+    projectName,
+    directory,
+    createAttempted,
+    agentPorts,
+    awsAccountName: typeof candidate.awsAccountName === 'string' ? candidate.awsAccountName : undefined,
+    cleanupVerified: typeof candidate.cleanupVerified === 'boolean' ? candidate.cleanupVerified : undefined
+  };
 };
 
 const DEV_STAGE = 'dev';
