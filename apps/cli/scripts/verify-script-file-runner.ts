@@ -40,9 +40,24 @@ export const verifyScriptFileRunner = async ({ binaryPath, directory }: { binary
     join(project, 'scripts', 'exits.ts'),
     "setTimeout(() => { console.log('exiting with 3'); process.exit(3); }, 50);\n"
   );
+  // Many scripts do their work only when they are the entry point.
+  await writeFile(
+    join(project, 'scripts', 'guarded.ts'),
+    [
+      "if (import.meta.main) console.log('ran as the entry point');",
+      "if (require.main === module) console.log('ran as the main module');",
+      ''
+    ].join('\n')
+  );
+  // An active timer must not keep a failed script running.
+  await writeFile(
+    join(project, 'scripts', 'throws-with-timer.ts'),
+    "setInterval(() => {}, 1000);\nawait Promise.resolve();\nthrow new Error('failed with a timer active');\n"
+  );
+  await writeFile(join(project, 'scripts', 'never-settles.ts'), 'await new Promise(() => {});\n');
   await writeFile(
     join(project, 'stacktape.yml'),
-    ['succeeds', 'throws', 'exits']
+    ['succeeds', 'throws', 'exits', 'guarded']
       .map((name) => `  ${name}:\n    type: local-script\n    properties:\n      executeScript: scripts/${name}.ts\n`)
       .join('')
       .replace(/^/, 'resources: {}\nscripts:\n')
@@ -61,18 +76,35 @@ export const verifyScriptFileRunner = async ({ binaryPath, directory }: { binary
     AWS_EC2_METADATA_DISABLED: 'true'
   };
 
-  // The script runner by itself prints only what the script prints and exits with the script's code.
-  const direct = Bun.spawnSync({
-    cmd: [binaryPath, '__run-script-file', join(project, 'scripts', 'exits.ts')],
-    cwd: project,
-    env,
-    stdout: 'pipe',
-    stderr: 'pipe',
-    timeout: 30_000
-  });
-  const directOutput = `${direct.stdout.toString()}${direct.stderr.toString()}`;
-  if (direct.exitCode !== 3 || directOutput !== 'exiting with 3\n') {
-    throw new Error(`The script runner exited with ${direct.exitCode} and printed:\n${directOutput}`);
+  // The script runner by itself prints only what the script prints and exits as `bun run <file>` would. A runner that
+  // hangs is stopped after 15 seconds and fails the check.
+  const runDirectly = (scriptName: string) => {
+    const result = Bun.spawnSync({
+      cmd: [binaryPath, '__run-script-file', join(project, 'scripts', scriptName)],
+      cwd: project,
+      env,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: 15_000
+    });
+    return { exitCode: result.exitCode, output: `${result.stdout.toString()}${result.stderr.toString()}` };
+  };
+  const direct = runDirectly('exits.ts');
+  if (direct.exitCode !== 3 || direct.output !== 'exiting with 3\n') {
+    throw new Error(`The script runner exited with ${direct.exitCode} and printed:\n${direct.output}`);
+  }
+  const throwsWithTimer = runDirectly('throws-with-timer.ts');
+  if (throwsWithTimer.exitCode !== 1 || !throwsWithTimer.output.includes('failed with a timer active')) {
+    throw new Error(
+      `The script that threw with a timer active exited with ${throwsWithTimer.exitCode}:\n${throwsWithTimer.output}`
+    );
+  }
+  // `bun run` exits with 13 when the script's top-level `await` can never finish.
+  const neverSettles = runDirectly('never-settles.ts');
+  if (neverSettles.exitCode !== 13 || !neverSettles.output.includes('unsettled top-level await')) {
+    throw new Error(
+      `The script whose top-level await never settles exited with ${neverSettles.exitCode}:\n${neverSettles.output}`
+    );
   }
 
   const server = Bun.serve({
@@ -139,6 +171,12 @@ export const verifyScriptFileRunner = async ({ binaryPath, directory }: { binary
     const throws = await runScript('throws');
     if (throws.exitCode !== 1 || !throws.output.includes('script failed on purpose')) {
       throw new Error(`The throwing script exited with ${throws.exitCode}:\n${throws.output}`);
+    }
+    const guarded = await runScript('guarded');
+    for (const expected of ['ran as the entry point', 'ran as the main module']) {
+      if (guarded.exitCode !== 0 || !guarded.output.includes(expected)) {
+        throw new Error(`The guarded script exited with ${guarded.exitCode} without "${expected}":\n${guarded.output}`);
+      }
     }
     const exits = await runScript('exits');
     if (exits.exitCode !== 1 || !exits.output.includes('exit code 3')) {

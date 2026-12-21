@@ -19,14 +19,17 @@ export const SCRIPT_FILE_RUNNER_ARGUMENT = '__run-script-file';
 /** Whether this process was started to run a script file. */
 export const isScriptFileRunner = () => process.argv[2] === SCRIPT_FILE_RUNNER_ARGUMENT;
 
-/** Imports the script file named after `SCRIPT_FILE_RUNNER_ARGUMENT`. The process exits when the script's work ends. */
+/**
+ * Imports the script file named after `SCRIPT_FILE_RUNNER_ARGUMENT`. The caller awaits the returned promise at the top
+ * level of the executable's entry, so Bun handles the script's outcome as it does for `bun run <file>`: a thrown error
+ * exits with 1 even while a timer is still active, and a top-level `await` that never settles exits with 13.
+ */
 export const runScriptFile = () => {
   const scriptPath = resolve(process.argv[3] ?? '');
   // The script sees the arguments `bun run <file>` would give it.
   process.argv = [process.argv[0] ?? process.execPath, scriptPath, ...process.argv.slice(4)];
-  import(pathToFileURL(scriptPath).href).catch((error: unknown) => {
-    // Printed as Bun prints an uncaught error: message, source line and stack.
-    console.error(error);
-    process.exitCode = 1;
-  });
+  // Makes the script the entry point, so `import.meta.main` and `require.main === module` are true in it, as many
+  // scripts check before they do their work.
+  (Bun as { main: string }).main = scriptPath;
+  return import(pathToFileURL(scriptPath).href);
 };

@@ -58,7 +58,7 @@ const runCli = async () => {
 // A process started only to run a customer's script loads nothing of the CLI: its modules change the environment and
 // the exit handling when they load (`script-file-runner.ts`).
 if (isScriptFileRunner()) {
-  runScriptFile();
+  await runScriptFile();
 } else {
   runCli().catch((error: unknown) => {
     // Only loading the CLI's modules can fail here; `runCli` handles everything after that.
