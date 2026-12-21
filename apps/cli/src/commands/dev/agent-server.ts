@@ -2384,6 +2384,7 @@ export const buildStartupMessage = (params: {
   const port = params.port ?? agentPort;
   const logFile = params.logFile ?? agentState.logFile;
   const tokenFile = port ? localStatePaths.devAgentTokenFile({ port }) : agentTokenFile;
+  if (!tokenFile) throw new Error('The startup message was built before the dev agent started.');
   const baseUrl = `http://${AGENT_HOST}:${port}`;
   const lines: string[] = [];
 

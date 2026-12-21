@@ -632,8 +632,10 @@ setInterval(() => {}, 1000);
     expect(ports).toContain(port);
     expect(new Set(ports).size).toBe(2);
     for (const result of [first, second]) {
-      const token = (await readFile(result.readyPayload!.tokenFile, 'utf8')).trim();
-      expect(result.readyPayload!.tokenFile).toEndWith(`${result.port}.token`);
+      const tokenFile = result.readyPayload?.tokenFile;
+      if (!tokenFile) throw new Error('The agent reported no token file.');
+      const token = (await readFile(tokenFile, 'utf8')).trim();
+      expect(tokenFile).toEndWith(`${result.port}.token`);
       const reply = await send(result.port!, { path: '/status', headers: { authorization: `Bearer ${token}` } });
       expect(reply.status).toBe(200);
     }

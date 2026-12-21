@@ -79,10 +79,12 @@ export const getDevNetworkDemand = ({ noTunnel }: { noTunnel: boolean }) => {
       .map(({ name }) => name)
       .filter((name) => !remoteResourceNames.has(name))
   );
-  const stackKeepsOwnVpc = filterResourcesForDevMode(
-    configManager.allResourcesRequiringVpc,
-    configManager.deploymentContext
-  ).some(
+  // The list is typed with gaps (a service's nested container workload), but the resolved config always fills them.
+  const resourcesRequiringVpc = configManager.allResourcesRequiringVpc.map((resource) => {
+    if (!resource) throw new Error('A resource that requires a VPC is missing from the configuration.');
+    return resource;
+  });
+  const stackKeepsOwnVpc = filterResourcesForDevMode(resourcesRequiringVpc, configManager.deploymentContext).some(
     (resource) =>
       resource.type !== 'batch-job' &&
       !(

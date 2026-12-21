@@ -340,6 +340,13 @@ export class GlobalStateManager {
     return stage;
   }
 
+  /** The stage of a command that requires one: argument validation has rejected a run without it. */
+  get targetStage(): string {
+    const { stage } = this;
+    if (!stage) throw new Error('The stage was read before it was chosen.');
+    return stage;
+  }
+
   get awsProfileName() {
     return this.rawArgs.profile || process.env.AWS_PROFILE || this.persistedState?.cliArgsDefaults.profile || 'default';
   }
