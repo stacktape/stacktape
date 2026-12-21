@@ -251,9 +251,9 @@ export const assertStageAwakeFor = async ({ needs }: { needs: (string | undefine
       instanceId: bastionInstanceId,
       // The user's role may not allow `ssm:DescribeInstanceInformation`: the command then goes on as it did before.
       isOnline: () =>
-        awsSdkManager.systemsManager.isInstanceOnline({ instanceId: bastionInstanceId }).catch((error) => {
+        awsSdkManager.systemsManager.isInstanceOnline({ instanceId: bastionInstanceId }).catch((readError) => {
           tuiManager.debug(
-            `Could not read the SSM status of ${bastionInstanceId}: ${(error as Error)?.message ?? error}`
+            `Could not read the SSM status of ${bastionInstanceId}: ${(readError as Error)?.message ?? readError}`
           );
           return true;
         }),

@@ -1624,10 +1624,10 @@ export const createDevToolHandler = (dependencies: DevToolDependencies = {}) => 
     if (sessionResult.ok === false) {
       // Without an ID, an aws call reads the stage of the one start that failed in the project and stage it addresses.
       if (action === 'aws' && devSessionId === undefined) {
-        const { failedStart, ambiguous } = await selectFailedStart(toolArgs, getProjectRoots);
+        const { failedStart: selectedStart, ambiguous } = await selectFailedStart(toolArgs, getProjectRoots);
         if (ambiguous) return toToolText(ambiguous);
-        if (failedStart) {
-          return toToolText(await callAwsForFailedStart({ failedStart, toolArgs, signal, clientName }));
+        if (selectedStart) {
+          return toToolText(await callAwsForFailedStart({ failedStart: selectedStart, toolArgs, signal, clientName }));
         }
       }
       return toToolText(sessionResult.output);

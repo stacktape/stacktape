@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import * as tar from 'tar';
 import { generateReleaseChecksums } from '../../checksums';
 import { EXPECTED_RELEASE_ARCHIVES } from '../../verify-candidate-assets';
@@ -29,7 +29,7 @@ const launcherPackage = async (root: string, version: string) => {
   await mkdir(join(packageDir, 'bin'), { recursive: true });
   await writeFile(join(packageDir, 'package.json'), JSON.stringify({ version }));
   await copyFile(join(import.meta.dir, 'stacktape.js'), join(packageDir, 'bin', 'stacktape.js'));
-  await symlink(resolve(import.meta.dir, '../../../../node_modules'), join(packageDir, 'node_modules'));
+  await symlink(resolvePath(import.meta.dir, '../../../../node_modules'), join(packageDir, 'node_modules'));
   return packageDir;
 };
 

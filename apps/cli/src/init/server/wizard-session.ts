@@ -713,9 +713,9 @@ export const startWizardSession = async ({
     after: CompositionResult;
     region: string;
   }): Promise<{ isSame: boolean; price?: { before: PriceEstimate; after: PriceEstimate } }> => {
-    const dataOf = (result: CompositionResult) =>
+    const dataOf = (composed: CompositionResult) =>
       JSON.stringify(
-        Object.entries(result.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
+        Object.entries(composed.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
       );
     const [was, now] = await Promise.all([
       estimateOnce(renderYaml(before), region),
@@ -1207,7 +1207,7 @@ export const startWizardSession = async ({
         error: error instanceof Error ? error.message : String(error),
         isInconclusive: true as const
       }))
-      .then((result) => ({ result, stage, region }));
+      .then((compiledResult) => ({ result: compiledResult, stage, region }));
     templates.set(key, compiled);
     // A handful is plenty: the page asks for the current configuration, and going back to one is common.
     for (const old of [...templates.keys()].slice(0, -6)) templates.delete(old);
@@ -1217,15 +1217,15 @@ export const startWizardSession = async ({
   /** What a deploy would refuse in an edited file. */
   const problemsOfEdit = async (edit: ConfigEdit): Promise<ConfigProblem[]> => {
     if (Object.keys(resourcesOfText(edit.yaml) ?? {}).length === 0) return [await nothingToDeploy(edit)];
-    const { result } = await compileYaml(edit.yaml);
-    if (!('error' in result) || result.isInconclusive === true) return [];
+    const { result: compiled } = await compileYaml(edit.yaml);
+    if (!('error' in compiled) || compiled.isInconclusive === true) return [];
     // A problem the generated file has too is not one the edit made, and the page let that file through.
     const generated = configText?.yaml;
     if (generated !== undefined && generated !== edit.yaml) {
       const { result: unedited } = await compileYaml(generated);
-      if ('error' in unedited && unedited.error === result.error) return [];
+      if ('error' in unedited && unedited.error === compiled.error) return [];
     }
-    return configProblems(result.error, edit);
+    return configProblems(compiled.error, edit);
   };
 
   /** The text of an edited file with the configuration it defines, or why it defines none. */
@@ -1409,21 +1409,24 @@ export const startWizardSession = async ({
   };
 
   /** Sleep turned on or off in an edited file. */
-  const writeSleepIntoEdit = async (choice: StageSleepChoice): Promise<void> => {
+  const writeSleepIntoEdit = async (sleepAnswer: StageSleepChoice): Promise<void> => {
     const edit = configEdit;
     if (edit === undefined || !isWorking(edit) || deploymentInFlight()) return;
     const count = configEditCount;
-    const write = { path: ['stackConfig', 'sleep'], ...(choice === 'on' ? { value: SLEEP_WHEN_UNUSED } : {}) };
+    const sleepWrite = {
+      path: ['stackConfig', 'sleep'],
+      ...(sleepAnswer === 'on' ? { value: SLEEP_WHEN_UNUSED } : {})
+    };
     const source =
       edit.typescript === undefined
-        ? writeIntoText(edit.yaml, [], [write])
-        : writeStackSettingIntoTypescript(await readTypescriptConfig(edit.typescript), [write]);
+        ? writeIntoText(edit.yaml, [], [sleepWrite])
+        : writeStackSettingIntoTypescript(await readTypescriptConfig(edit.typescript), [sleepWrite]);
     const next =
       source === undefined
         ? undefined
         : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
     if (count !== configEditCount) return;
-    const expected = applyWrites(configOfText(edit.yaml) ?? {}, [write]);
+    const expected = applyWrites(configOfText(edit.yaml) ?? {}, [sleepWrite]);
     if (next === undefined || next.error !== undefined || !isSameConfig(configOfText(next.yaml), expected)) {
       refuse("Couldn't update this because your code computes it. Edit it in the file.");
       return;
@@ -2482,10 +2485,10 @@ export const startWizardSession = async ({
               if (yaml === undefined) {
                 return Promise.resolve({ status: 'unavailable', detail: 'There is no configuration yet.' });
               }
-              return compileYaml(yaml).then(({ result, stage, region }): WizardTemplatePreview =>
-                'error' in result
-                  ? { status: 'failed', config: yaml, error: result.error }
-                  : { status: 'ready', config: yaml, text: result.text, owners: result.owners, stage, region }
+              return compileYaml(yaml).then(({ result: preview, stage, region }): WizardTemplatePreview =>
+                'error' in preview
+                  ? { status: 'failed', config: yaml, error: preview.error }
+                  : { status: 'ready', config: yaml, text: preview.text, owners: preview.owners, stage, region }
               );
             }
           }),
@@ -2637,9 +2640,9 @@ export const startWizardSession = async ({
         if (facts === undefined || composition === undefined || deploymentInFlight()) return buildState();
         // A setting of the whole stage, not a question about the code: in an edited file it is edited in place.
         if (decisionId === STAGE_SLEEP_DECISION) {
-          const choice = STAGE_SLEEP_OPTIONS.find((option) => option === value);
-          if (choice === undefined || sleepChoice() === undefined) return buildState();
-          if (configEdit !== undefined) return inTurn(() => writeSleepIntoEdit(choice));
+          const sleepAnswer = STAGE_SLEEP_OPTIONS.find((option) => option === value);
+          if (sleepAnswer === undefined || sleepChoice() === undefined) return buildState();
+          if (configEdit !== undefined) return inTurn(() => writeSleepIntoEdit(sleepAnswer));
         }
         const before = { facts, answer: answers[decisionId] };
         // "Run the migration on each deploy" for a migration nothing runs yet: the same decision an agent raises when it

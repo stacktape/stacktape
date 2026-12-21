@@ -175,13 +175,13 @@ describe('Codex config.toml', () => {
   });
 
   test('refuses to rewrite a server defined as an inline table', async () => {
-    const original = 'mcp_servers = { stacktape = { command = "old" } }\n';
-    const path = await tempFile('config.toml', original);
+    const inlineTableConfig = 'mcp_servers = { stacktape = { command = "old" } }\n';
+    const path = await tempFile('config.toml', inlineTableConfig);
 
     await expect(
       upsertCodexServer({ path, name: 'stacktape', command: 'stacktape', args: ['mcp'], env: {} })
     ).rejects.toThrow('automatically because of its format');
-    expect(await readFile(path, 'utf-8')).toBe(original);
+    expect(await readFile(path, 'utf-8')).toBe(inlineTableConfig);
   });
 
   test('leaves table-like text inside multi-line strings alone', async () => {
@@ -196,8 +196,8 @@ describe('Codex config.toml', () => {
       '[other]',
       '"""'
     ];
-    const original = [...instructions, '', '[mcp_servers.stacktape]', 'command = "old"', ''].join('\n');
-    const path = await tempFile('config.toml', original);
+    const multilineConfig = [...instructions, '', '[mcp_servers.stacktape]', 'command = "old"', ''].join('\n');
+    const path = await tempFile('config.toml', multilineConfig);
 
     await upsertCodexServer({ path, name: 'stacktape', command: 'stacktape', args: ['mcp'], env });
     const updated = await readFile(path, 'utf-8');

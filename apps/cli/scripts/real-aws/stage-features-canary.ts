@@ -964,8 +964,8 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
         'The copy of the state record is not in the bucket.'
       );
       // The check may not invoke the stack's service function, which can change resources of any stack.
-      const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
-      const partition = identity.Arn!.split(':')[1];
+      const callerIdentity = await clients.sts.send(new GetCallerIdentityCommand({}));
+      const partition = callerIdentity.Arn!.split(':')[1];
       const functionArn = (name: string) =>
         `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${name}`;
       const mayInvoke = async (resourceArn: string) => {
@@ -1188,10 +1188,10 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
           throw new Error(`The example run failed: ${runError?.ErrorType}: ${runError?.ErrorMessage}`);
         }
         // A run that ended without making its change says why in its result.
-        const run = await runResult(clients, first.DurableExecutionArn!);
+        const runOutcome = await runResult(clients, first.DurableExecutionArn!);
         assert(
-          run.status !== 'SUCCEEDED' || run.result?.outcome === 'touched',
-          `The scheduled run did not make its change: ${JSON.stringify(run.result)}`
+          runOutcome.status !== 'SUCCEEDED' || runOutcome.result?.outcome === 'touched',
+          `The scheduled run did not make its change: ${JSON.stringify(runOutcome.result)}`
         );
         const record = await readStageState(clients, a.stack.deploymentBucket);
         return record?.features.example?.data?.touches ? record : undefined;
@@ -1286,8 +1286,8 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       await heldBriefly.release();
       // Another run may make its change first (the scheduled tick starts runs too), so this run's own steps are read.
       const names = await until('the waiting run to make its change', 3 * 60_000, async () => {
-        const steps = await stepNames(clients, waiting.DurableExecutionArn!);
-        return steps.includes('touch') ? steps : undefined;
+        const seenSteps = await stepNames(clients, waiting.DurableExecutionArn!);
+        return seenSteps.includes('touch') ? seenSteps : undefined;
       });
       assert(names.includes('begin-2'), `The run did not take the lease on a later attempt: ${names.join(', ')}`);
       const waited = await until('the change to be recorded', 60_000, async () => {

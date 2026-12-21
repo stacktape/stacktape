@@ -28,17 +28,17 @@ const buildFixtureSite = async ({ root, command }: { root: string; command: stri
       group: true
     }),
     createPackagingError: ({ message }) => new Error(message),
-    executeProcess: async (command, args, options) => {
-      const result = await runProcess({
-        command,
+    executeProcess: async (processCommand, args, options) => {
+      const processResult = await runProcess({
+        command: processCommand,
         args,
         cwd: options.cwd ?? root,
         // The environment the product prepared for the build, as the CLI's process runner passes it on.
         env: options.env as Record<string, string>,
         timeoutMs: 20_000
       });
-      assertProcessSucceeded(result);
-      return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
+      assertProcessSucceeded(processResult);
+      return { stdout: processResult.stdout, stderr: processResult.stderr, exitCode: processResult.exitCode ?? 1 };
     }
   });
   return { result };

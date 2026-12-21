@@ -348,12 +348,12 @@ describe('the shared NAT stack', () => {
 describe('the shared network stack', () => {
   test('adds its janitor and the no-access group without touching the resources or exports of version 1', async () => {
     const { buildSharedNetworkTemplate } = await import('../../src/domain/shared-network/template');
-    const network = buildSharedNetworkTemplate() as unknown as {
+    const networkTemplate = buildSharedNetworkTemplate() as unknown as {
       Resources: Record<string, Resource>;
       Outputs: Record<string, { Export?: { Name: string } }>;
     };
     const version3 = ['NoAccessSecurityGroup', 'KeeperRole', 'Keeper'];
-    const janitor = Object.keys(network.Resources).filter((logicalId) => logicalId.startsWith('Janitor'));
+    const janitor = Object.keys(networkTemplate.Resources).filter((logicalId) => logicalId.startsWith('Janitor'));
     expect(janitor.sort()).toEqual([
       'JanitorDeletionBarrier',
       'JanitorFunction',
@@ -362,7 +362,7 @@ describe('the shared network stack', () => {
       'JanitorSchedule'
     ]);
     // Version 1 resources neither reference nor depend on the janitor, so the upgrade only adds resources.
-    const version1 = Object.entries(network.Resources).filter(
+    const version1 = Object.entries(networkTemplate.Resources).filter(
       ([logicalId]) => !logicalId.startsWith('Janitor') && !version3.includes(logicalId)
     );
     expect(version1).toHaveLength(22);
@@ -371,13 +371,13 @@ describe('the shared network stack', () => {
       expect(JSON.stringify(resource)).not.toMatch(/"(Keeper|NoAccess)/);
     }
     // The janitor must not reference the keepers' resources: its barrier waits for them to be deleted first.
-    for (const [logicalId, resource] of Object.entries(network.Resources)) {
+    for (const [logicalId, resource] of Object.entries(networkTemplate.Resources)) {
       if (logicalId.startsWith('Janitor')) expect(JSON.stringify(resource)).not.toMatch(/"(Keeper|NoAccess)/);
     }
-    expect(network.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupIngress).toBeUndefined();
-    expect(network.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupEgress).toBeUndefined();
+    expect(networkTemplate.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupIngress).toBeUndefined();
+    expect(networkTemplate.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupEgress).toBeUndefined();
     expect(
-      Object.values(network.Outputs)
+      Object.values(networkTemplate.Outputs)
         .flatMap(({ Export }) => (Export ? [Export.Name] : []))
         .sort()
     ).toEqual([

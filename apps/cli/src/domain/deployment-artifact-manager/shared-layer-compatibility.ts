@@ -59,10 +59,10 @@ const scan = (path: string, data: Buffer): Module => {
       else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name)
         result.exports.add(statement.name.text);
       else if (ts.isVariableStatement(statement)) {
-        for (const declaration of statement.declarationList.declarations) {
-          if (ts.isIdentifier(declaration.name)) result.exports.add(declaration.name.text);
-          else result.uncertain = true;
-        }
+        // A destructuring export (`export const { a } = ...`) names bindings this does not resolve.
+        const names = statement.declarationList.declarations.map((declaration) => declaration.name);
+        for (const name of names.filter(ts.isIdentifier)) result.exports.add(name.text);
+        if (names.some((name) => !ts.isIdentifier(name))) result.uncertain = true;
       } else result.uncertain = true;
     }
   }

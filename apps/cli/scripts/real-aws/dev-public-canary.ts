@@ -233,6 +233,18 @@ const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
 let cliBuilt = false;
 
 /** One source-built CLI command in agent mode, with every JSON line and when it arrived. */
+/** The JSON object a line of the CLI's output holds, if it holds one. */
+const jsonObjectOf = (line: string) => {
+  if (!line.startsWith('{')) return undefined;
+  try {
+    const value: unknown = JSON.parse(line);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    // Not JSON: not a CLI record.
+    return undefined;
+  }
+};
+
 const runCli = async (options: CanaryOptions, state: State, args: string[], extraEnv: Record<string, string> = {}) => {
   const startedAt = Date.now();
   const child = Bun.spawn({
@@ -254,14 +266,8 @@ const runCli = async (options: CanaryOptions, state: State, args: string[], extr
       while (newline >= 0) {
         const line = buffer.slice(0, newline).trim();
         buffer = buffer.slice(newline + 1);
-        if (line.startsWith('{')) {
-          try {
-            const value: unknown = JSON.parse(line);
-            if (isRecord(value)) records.push({ ...value, receivedAt: Date.now() } as CliRecord);
-          } catch {
-            // Not JSON: not a CLI record.
-          }
-        }
+        const value = jsonObjectOf(line);
+        if (value) records.push({ ...value, receivedAt: Date.now() } as CliRecord);
         newline = buffer.indexOf('\n');
       }
     }
@@ -1056,9 +1062,9 @@ const runWebSocketJourney = async ({
     await stopRunning();
 
     await step('changing the kind of an address another session serves is refused and changes nothing', async () => {
-      const first = await startDev(options, state, publicArgs);
-      expectOk(first.run, 'dev --public api,web');
-      agentPort = first.agentPort;
+      const firstStart = await startDev(options, state, publicArgs);
+      expectOk(firstStart.run, 'dev --public api,web');
+      agentPort = firstStart.agentPort;
       const refused = await startDev(
         options,
         state,
@@ -1336,7 +1342,7 @@ const cleanupDevNetwork = async (clients: Clients, options: CanaryOptions, state
         )
       : true
   };
-  const left = Object.entries(verification).filter(([, isGone]) => !isGone);
+  const left = Object.entries(verification).filter(([, removed]) => !removed);
   assert(!left.length, `The dev network cleanup left: ${left.map(([name]) => name).join(', ')}`);
   return { deletedBy, verifiedGone: Object.keys(verification) };
 };

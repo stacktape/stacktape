@@ -100,6 +100,53 @@ const assertZipWithinLambdaLimit = async (zipPath: string) => {
   }
 };
 
+type RuntimeReadiness =
+  | { body: string }
+  | { portLost: true }
+  | { portLost: false; invocationUrl: string | undefined; lastError: unknown };
+
+/**
+ * Invokes a started runtime container, retrying until it answers. When its published port stays refused for ten seconds
+ * and another container may be tried, it reports the port as lost.
+ */
+const pollLambdaRuntime = async (
+  name: string,
+  event: Record<string, unknown>,
+  mayReplaceContainer: boolean
+): Promise<RuntimeReadiness> => {
+  let invocationUrl: string | undefined;
+  let lastError: unknown;
+  let refusedSince: number | undefined;
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    let refused = false;
+    try {
+      const portOutput = await run('docker', ['port', name, '8080/tcp']);
+      const port = portOutput.stdout.trim().match(/:(\d+)$/)?.[1];
+      if (port) {
+        invocationUrl = `http://127.0.0.1:${port}/2015-03-31/functions/function/invocations`;
+        const response = await fetch(invocationUrl, {
+          method: 'POST',
+          body: JSON.stringify(event)
+        });
+        const body = await response.text();
+        if (!response.ok) {
+          throw new Error(`Lambda runtime returned HTTP ${response.status}: ${body}`);
+        }
+        return { body };
+      }
+    } catch (error) {
+      lastError = error;
+      refused = (error as { code?: string }).code === 'ECONNREFUSED';
+    }
+    refusedSince = refused ? (refusedSince ?? Date.now()) : undefined;
+    if (refusedSince !== undefined && Date.now() - refusedSince >= 10_000 && mayReplaceContainer) {
+      return { portLost: true };
+    }
+    await Bun.sleep(250);
+  }
+  return { portLost: false, invocationUrl, lastError };
+};
+
 const invokeLambdaRuntime = async ({
   functionPath,
   handler = 'index.handler',
@@ -144,40 +191,15 @@ const invokeLambdaRuntime = async ({
         handler
       ]);
 
-      let invocationUrl: string | undefined;
-      let lastError: unknown;
-      let refusedSince: number | undefined;
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        let refused = false;
-        try {
-          const portOutput = await run('docker', ['port', name, '8080/tcp']);
-          const port = portOutput.stdout.trim().match(/:(\d+)$/)?.[1];
-          if (port) {
-            invocationUrl = `http://127.0.0.1:${port}/2015-03-31/functions/function/invocations`;
-            const response = await fetch(invocationUrl, {
-              method: 'POST',
-              body: JSON.stringify(event)
-            });
-            const body = await response.text();
-            if (!response.ok) {
-              throw new Error(`Lambda runtime returned HTTP ${response.status}: ${body}`);
-            }
-            return body;
-          }
-        } catch (error) {
-          lastError = error;
-          refused = (error as { code?: string }).code === 'ECONNREFUSED';
-        }
-        refusedSince = refused ? (refusedSince ?? Date.now()) : undefined;
-        if (refusedSince !== undefined && Date.now() - refusedSince >= 10_000 && container < 3) continue runtimes;
-        await Bun.sleep(250);
-      }
+      const readiness = await pollLambdaRuntime(name, event, container < 3);
+      if ('body' in readiness) return readiness.body;
+      if (readiness.portLost) continue runtimes;
       const logs = await run('docker', ['logs', name]).catch((error) => ({
         stdout: '',
         stderr: String(error)
       }));
       throw new Error(
-        `Lambda runtime at ${invocationUrl ?? 'an unpublished port'} did not become ready: ${String(lastError)}\n${logs.stdout}\n${logs.stderr}`
+        `Lambda runtime at ${readiness.invocationUrl ?? 'an unpublished port'} did not become ready: ${String(readiness.lastError)}\n${logs.stdout}\n${logs.stderr}`
       );
     } finally {
       await run('docker', ['rm', '--force', name]).catch(() => undefined);

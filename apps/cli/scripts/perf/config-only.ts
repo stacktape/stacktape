@@ -842,14 +842,16 @@ export const checkConfigOnlySample = ({
     else if (evidence.configSha256 !== variant.sha256) {
       problems.push(`the recorded configuration is not the ${evidence.variant} variant`);
     }
-    const expected = { configSha256: evidence.configSha256, source: shape.source };
+    const expectedEvidence = { configSha256: evidence.configSha256, source: shape.source };
     // Saved evidence is read back as JSON, so a missing state is a problem to report, not a crash.
     problems.push(
       ...(evidence.before
-        ? stateProblems({ state: evidence.before, ...expected, output: false }).map((problem) => `before: ${problem}`)
+        ? stateProblems({ state: evidence.before, ...expectedEvidence, output: false }).map(
+            (problem) => `before: ${problem}`
+          )
         : ['before: no project state was recorded']),
       ...(evidence.after
-        ? stateProblems({ state: evidence.after, ...expected }).map((problem) => `after: ${problem}`)
+        ? stateProblems({ state: evidence.after, ...expectedEvidence }).map((problem) => `after: ${problem}`)
         : ['after: no project state was recorded'])
     );
   }
@@ -1162,9 +1164,10 @@ const populationProblemsOf = ({
     if (warmUps.length !== 1 || warmUps[0]!.round !== 0) {
       problems.push(`${size}, ${state}: ${warmUps.length} warm-up samples instead of 1 in round 0`);
     }
-    for (let round = 1; round <= retainedWanted; round++) {
-      const inRound = ofState.filter((result) => !result.warmUp && result.round === round).length;
-      if (inRound !== 1) problems.push(`${size}, ${state}: ${inRound} retained samples in round ${round} instead of 1`);
+    for (let roundNumber = 1; roundNumber <= retainedWanted; roundNumber++) {
+      const inRound = ofState.filter((result) => !result.warmUp && result.round === roundNumber).length;
+      if (inRound !== 1)
+        problems.push(`${size}, ${state}: ${inRound} retained samples in round ${roundNumber} instead of 1`);
     }
   }
   const controls = results.filter(({ state }) => state === CONFIG_CONTROL);

@@ -38,7 +38,8 @@ const run = async (fixture: Awaited<ReturnType<typeof createOperationsFixture>>,
 };
 const payload = (events: ReturnType<typeof parseCliJsonl>['events']) => {
   const event = events.find(
-    (event) => event.type === 'log' && typeof event.message === 'string' && event.message.startsWith('{')
+    (candidate) =>
+      candidate.type === 'log' && typeof candidate.message === 'string' && candidate.message.startsWith('{')
   );
   expect(event).toBeDefined();
   return JSON.parse(event?.message as string) as Record<string, unknown>;

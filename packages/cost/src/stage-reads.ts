@@ -1411,6 +1411,24 @@ const readDatabase = async ({
 /** GetMetricData returns at most 100,800 values per call: 100 queries of 336 hourly values stay well inside. */
 const QUERIES_PER_CALL = 100;
 
+type CollectedMetric = { timestamps: Date[]; values: number[]; complete: boolean };
+
+const collectMetricPage = (
+  collected: Map<string, CollectedMetric>,
+  response: CostScanApi['cloudwatch:GetMetricData']['output']
+) => {
+  for (const metric of response.MetricDataResults ?? []) {
+    if (!metric.Id) continue;
+    const entry = collected.get(metric.Id) ?? { timestamps: [], values: [], complete: true };
+    entry.timestamps.push(...(metric.Timestamps ?? []));
+    entry.values.push(...(metric.Values ?? []));
+    // PartialData with a NextToken continues on the next page; any other status leaves the series incomplete.
+    if (metric.StatusCode !== 'Complete' && !(metric.StatusCode === 'PartialData' && response.NextToken))
+      entry.complete = false;
+    collected.set(metric.Id, entry);
+  }
+};
+
 /**
  * Runs the scan's metric queries. Only series read completely are returned: a query CloudWatch refused, answered in
  * part or failed with is unknown, and its key is in `unreadable`, never a series of zeros. A failed batch does not
@@ -1432,7 +1450,7 @@ export const readMetrics = async ({
   const start = windowStart(windowEnd, windowDays);
   for (let index = 0; index < requests.length; index += QUERIES_PER_CALL) {
     const batch = requests.slice(index, index + QUERIES_PER_CALL);
-    const collected = new Map<string, { timestamps: Date[]; values: number[]; complete: boolean }>();
+    const collected = new Map<string, CollectedMetric>();
     try {
       let nextToken: string | undefined;
       do {
@@ -1443,16 +1461,7 @@ export const readMetrics = async ({
           ScanBy: 'TimestampAscending',
           NextToken: nextToken
         });
-        for (const metric of response.MetricDataResults ?? []) {
-          if (!metric.Id) continue;
-          const entry = collected.get(metric.Id) ?? { timestamps: [], values: [], complete: true };
-          entry.timestamps.push(...(metric.Timestamps ?? []));
-          entry.values.push(...(metric.Values ?? []));
-          // PartialData with a NextToken continues on the next page; any other status leaves the series incomplete.
-          if (metric.StatusCode !== 'Complete' && !(metric.StatusCode === 'PartialData' && response.NextToken))
-            entry.complete = false;
-          collected.set(metric.Id, entry);
-        }
+        collectMetricPage(collected, response);
         nextToken = response.NextToken;
       } while (nextToken);
     } catch {

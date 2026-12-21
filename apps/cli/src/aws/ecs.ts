@@ -398,9 +398,9 @@ export class AwsEcs {
     // target revision carries the ID of the deployment it rolls out. Services without early success, and callers
     // that may not read service deployments, keep waiting for `rolloutState`.
     let canReadServiceDeployments = true;
-    const reachedEarlySuccess = async (ecsClient: ECSClient, deploymentId: string) => {
+    const reachedEarlySuccess = async (ecsClient: ECSClient, targetedDeploymentId: string) => {
       if (!canReadServiceDeployments) return false;
-      const revisionId = deploymentId.split('/').at(-1);
+      const revisionId = targetedDeploymentId.split('/').at(-1);
       try {
         const { serviceDeployments } = await ecsClient.send(
           new ListServiceDeploymentsCommand({ service: ecsServiceArn, cluster: ecsClusterName })

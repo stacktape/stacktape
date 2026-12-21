@@ -35,6 +35,34 @@ const discardCurrentLine = (text: string): string => {
   return lastNewline === -1 ? '' : text.slice(0, lastNewline + 1);
 };
 
+/** The index of a CSI sequence's final byte, or the end of `message` when it has none. */
+const csiFinalByte = (message: string, start: number): number => {
+  let index = start;
+  while (index < message.length) {
+    const code = message.charCodeAt(index);
+    if (code >= 64 && code <= 126) break;
+    index++;
+  }
+  return index;
+};
+
+/**
+ * The index of the last character of a string terminator (ESC \), or of a BEL when `endsAtBell`, or the end of
+ * `message` when the sequence is not terminated.
+ */
+const terminatorEnd = (message: string, start: number, { endsAtBell }: { endsAtBell: boolean }): number => {
+  let index = start;
+  while (index < message.length) {
+    if (endsAtBell && message.charCodeAt(index) === 7) break;
+    if (message.charCodeAt(index) === 27 && message[index + 1] === '\\') {
+      index++;
+      break;
+    }
+    index++;
+  }
+  return index;
+};
+
 /**
  * Normalizes raw process output into clean printable lines: strips ANSI/OSC/DCS
  * escape sequences and control chars, expands tabs, and collapses `\r`-overwrite
@@ -50,25 +78,12 @@ export const normalizeLogLines = (message: string): string[] => {
       const next = message[i + 1];
       if (next === '[') {
         // CSI sequence: ESC [ <params> <final byte>
-        i += 2;
-        while (i < message.length) {
-          const c = message.charCodeAt(i);
-          if (c >= 64 && c <= 126) break;
-          i++;
-        }
+        i = csiFinalByte(message, i + 2);
         continue;
       }
       if (next === ']') {
         // OSC sequence: ESC ] ... (ST | BEL)
-        i += 2;
-        while (i < message.length) {
-          if (message.charCodeAt(i) === 7) break;
-          if (message.charCodeAt(i) === 27 && message[i + 1] === '\\') {
-            i++;
-            break;
-          }
-          i++;
-        }
+        i = terminatorEnd(message, i + 2, { endsAtBell: true });
         continue;
       }
       if (next === '(' || next === ')' || next === '*' || next === '+') {
@@ -77,14 +92,7 @@ export const normalizeLogLines = (message: string): string[] => {
       }
       if (next === 'P') {
         // DCS: ESC P ... ST
-        i += 2;
-        while (i < message.length) {
-          if (message.charCodeAt(i) === 27 && message[i + 1] === '\\') {
-            i++;
-            break;
-          }
-          i++;
-        }
+        i = terminatorEnd(message, i + 2, { endsAtBell: false });
         continue;
       }
       i++;
@@ -93,12 +101,7 @@ export const normalizeLogLines = (message: string): string[] => {
 
     // 8-bit CSI (0x9B)
     if (code === 0x9b) {
-      i++;
-      while (i < message.length) {
-        const c = message.charCodeAt(i);
-        if (c >= 64 && c <= 126) break;
-        i++;
-      }
+      i = csiFinalByte(message, i + 1);
       continue;
     }
 

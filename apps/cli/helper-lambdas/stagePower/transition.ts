@@ -400,9 +400,8 @@ const capture = async (
       if (!cluster || !live) continue;
       if (!live.stoppable) {
         skip(target.resourceName, 'It does not run on Fargate with rolling updates, so it keeps running.');
-        for (const need of needsOf(settings, target.resourceName)) {
-          if (!kept.has(need)) kept.set(need, target.resourceName);
-        }
+        const keptNeeds = [...needsOf(settings, target.resourceName)].filter((candidate) => !kept.has(candidate));
+        for (const need of keptNeeds) kept.set(need, target.resourceName);
         continue;
       }
       const resourceId = scalingResourceId(cluster, physicalId);
@@ -838,29 +837,27 @@ export const advanceSleep = async (
       const { resourceName, cluster, service, scaling } = entry;
       const live = await aws.describeService(cluster, service);
       if (!live) continue;
-      if (scaling) {
-        const suspended = await aws.describeScaling(scaling.resourceId);
-        // Before the count goes to 0, so that no scaling rule brings tasks back while the stage sleeps.
-        if (suspended && !allSuspended(suspended)) {
-          const what = `suspend the scaling of ${resourceName}`;
-          const outcome = await access.mutate(what, (signal) =>
-            aws.setScalingSuspended(scaling.resourceId, ALL_SUSPENDED, signal)
-          );
-          if (outcome.outcome === 'unknown') throw new OutcomeUnknownError(what);
-          if (outcome.outcome === 'refused') {
-            if (isThrottle(outcome.code)) {
-              round.pending.push(resourceName);
-            } else if (isAccessDenied(outcome.code)) {
-              // The role reaches a scaling target only through the stack's tag, which targets from before 2023 lack.
-              // A scheduled action could then start tasks after the database and the NAT instance are gone, so the
-              // service keeps running, and so does what it uses.
-              await keepServiceRunning(context, entry, UNSUSPENDABLE_SCALING_REASON);
-            } else {
-              round.refused.push(`AWS refused to ${what} (${outcome.code}).`);
-            }
-            // The tasks stay until the scaling is suspended.
-            continue;
+      const suspended = scaling ? await aws.describeScaling(scaling.resourceId) : undefined;
+      // Before the count goes to 0, so that no scaling rule brings tasks back while the stage sleeps.
+      if (scaling && suspended && !allSuspended(suspended)) {
+        const what = `suspend the scaling of ${resourceName}`;
+        const outcome = await access.mutate(what, (signal) =>
+          aws.setScalingSuspended(scaling.resourceId, ALL_SUSPENDED, signal)
+        );
+        if (outcome.outcome === 'unknown') throw new OutcomeUnknownError(what);
+        if (outcome.outcome === 'refused') {
+          if (isThrottle(outcome.code)) {
+            round.pending.push(resourceName);
+          } else if (isAccessDenied(outcome.code)) {
+            // The role reaches a scaling target only through the stack's tag, which targets from before 2023 lack.
+            // A scheduled action could then start tasks after the database and the NAT instance are gone, so the
+            // service keeps running, and so does what it uses.
+            await keepServiceRunning(context, entry, UNSUSPENDABLE_SCALING_REASON);
+          } else {
+            round.refused.push(`AWS refused to ${what} (${outcome.code}).`);
           }
+          // The tasks stay until the scaling is suspended.
+          continue;
         }
       }
       if (live.desiredCount > 0) {
@@ -1346,7 +1343,7 @@ export const probeForeignTargets = async (
   foreign: NonNullable<StagePowerSettings['foreignTargets']>
 ): Promise<Record<string, string>> => {
   const result: Record<string, string> = {};
-  const attempt = async (name: string, call: (signal: AbortSignal) => Promise<unknown>) => {
+  const probeCall = async (name: string, call: (signal: AbortSignal) => Promise<unknown>) => {
     try {
       await call(AbortSignal.timeout(PROBE_CALL_MS));
       result[name] = 'allowed';
@@ -1356,13 +1353,13 @@ export const probeForeignTargets = async (
   };
   const { service, cluster, instance, group, scalableTarget } = foreign;
   if (service) {
-    await attempt('describeService', () => aws.describeService(service.cluster, service.service));
-    await attempt('setServiceDesiredCount', (signal) =>
+    await probeCall('describeService', () => aws.describeService(service.cluster, service.service));
+    await probeCall('setServiceDesiredCount', (signal) =>
       aws.setServiceDesiredCount(service.cluster, service.service, 1, signal)
     );
   }
   if (scalableTarget) {
-    await attempt('setScalingSuspended', (signal) =>
+    await probeCall('setScalingSuspended', (signal) =>
       aws.setScalingSuspended(
         scalableTarget,
         { dynamicScalingIn: false, dynamicScalingOut: false, scheduledScaling: false },
@@ -1371,15 +1368,15 @@ export const probeForeignTargets = async (
     );
   }
   if (cluster) {
-    await attempt('stopCluster', (signal) => aws.stopCluster(cluster, signal));
-    await attempt('startCluster', (signal) => aws.startCluster(cluster, signal));
+    await probeCall('stopCluster', (signal) => aws.stopCluster(cluster, signal));
+    await probeCall('startCluster', (signal) => aws.startCluster(cluster, signal));
   }
   if (instance) {
-    await attempt('stopInstance', (signal) => aws.stopInstance(instance, signal));
-    await attempt('startInstance', (signal) => aws.startInstance(instance, signal));
+    await probeCall('stopInstance', (signal) => aws.stopInstance(instance, signal));
+    await probeCall('startInstance', (signal) => aws.startInstance(instance, signal));
   }
   if (group) {
-    await attempt('setGroupSize', (signal) => aws.setGroupSize(group, { minSize: 1, desiredCapacity: 1 }, signal));
+    await probeCall('setGroupSize', (signal) => aws.setGroupSize(group, { minSize: 1, desiredCapacity: 1 }, signal));
   }
   return result;
 };

@@ -422,7 +422,7 @@ export const startRelayTunnelClient = async (
     await sendHead(
       stream,
       101,
-      headers.filter(([name]) => !HOP_BY_HOP_OF_UPGRADE.has(name.toLowerCase()))
+      headers.filter(([headerName]) => !HOP_BY_HOP_OF_UPGRADE.has(headerName.toLowerCase()))
     );
     if (head.length) await sendData(stream, head);
     const upstream = (async () => {

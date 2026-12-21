@@ -184,8 +184,11 @@ export const referencedLogicalNames = (value: unknown, found = new Set<string>()
       else if (key === 'Fn::GetAtt' && typeof item === 'string') found.add(item.split('.')[0]!);
       else if (key === 'Fn::Sub') {
         const text = Array.isArray(item) ? item[0] : item;
-        if (typeof text === 'string')
-          for (const [, name] of text.matchAll(/\$\{([A-Za-z0-9]+)[.}]/g)) if (name) found.add(name);
+        const names =
+          typeof text === 'string'
+            ? [...text.matchAll(/\$\{([A-Za-z0-9]+)[.}]/g)].flatMap(([, name]) => (name ? [name] : []))
+            : [];
+        for (const name of names) found.add(name);
         referencedLogicalNames(item, found);
       } else referencedLogicalNames(item, found);
     }

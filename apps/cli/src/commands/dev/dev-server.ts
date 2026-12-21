@@ -308,8 +308,8 @@ export const startDevServer = async ({
     ...(config.environment || {}),
     FORCE_COLOR: '1'
   };
-  for (const name of config.withheldEnvNames ?? []) {
-    if (!config.environment || !(name in config.environment)) delete env[name];
+  for (const withheldName of config.withheldEnvNames ?? []) {
+    if (!config.environment || !(withheldName in config.environment)) delete env[withheldName];
   }
 
   env.PORT = String(targetPort);

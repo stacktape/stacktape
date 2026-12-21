@@ -122,6 +122,37 @@ const main = async () => {
   const downloaded = new Map<string, { sha256: string; bytes: number; published: string | null }>();
   const record: Record<string, unknown>[] = [];
   const manifest = {} as ExternalToolManifest;
+  const downloadAsset = async (tool: ExternalTool, platform: SupportedPlatform, source: Source) => {
+    const bytes = await fetchBytes(source.url);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const published = await publishedSha256(source.url);
+    if (published !== null && published !== sha256) {
+      throw new Error(`${source.url} has SHA-256 ${sha256}, but its release publishes ${published}.`);
+    }
+    // The resolver's own extraction proves the recorded executable path.
+    const directory = join(work, `${tool}-${platform}`);
+    await mkdir(directory, { recursive: true });
+    const archivePath = join(directory, 'archive');
+    await writeFile(archivePath, bytes);
+    const asset = { ...source, sha256, bytes: bytes.length };
+    const executable = await extractExecutable({ archivePath, asset, directory });
+    record.push({
+      tool,
+      url: source.url,
+      bytes: bytes.length,
+      sha256,
+      publishedSha256: published,
+      executable: source.executable,
+      executableBytes: (await stat(executable)).size,
+      executableSha256: createHash('sha256')
+        .update(await readFile(executable))
+        .digest('hex')
+    });
+    const facts = { sha256, bytes: bytes.length, published };
+    downloaded.set(source.url, facts);
+    console.info(`${tool} ${platform}: ${bytes.length} bytes, ${sha256}${published ? ' (matches the release)' : ''}`);
+    return facts;
+  };
   try {
     for (const [tool, { version, assets }] of Object.entries(SOURCES) as [
       ExternalTool,
@@ -129,39 +160,7 @@ const main = async () => {
     ][]) {
       manifest[tool] = { version, assets: {} };
       for (const [platform, source] of Object.entries(assets) as [SupportedPlatform, Source][]) {
-        let facts = downloaded.get(source.url);
-        if (!facts) {
-          const bytes = await fetchBytes(source.url);
-          const sha256 = createHash('sha256').update(bytes).digest('hex');
-          const published = await publishedSha256(source.url);
-          if (published !== null && published !== sha256) {
-            throw new Error(`${source.url} has SHA-256 ${sha256}, but its release publishes ${published}.`);
-          }
-          // The resolver's own extraction proves the recorded executable path.
-          const directory = join(work, `${tool}-${platform}`);
-          await mkdir(directory, { recursive: true });
-          const archivePath = join(directory, 'archive');
-          await writeFile(archivePath, bytes);
-          const asset = { ...source, sha256, bytes: bytes.length };
-          const executable = await extractExecutable({ archivePath, asset, directory });
-          record.push({
-            tool,
-            url: source.url,
-            bytes: bytes.length,
-            sha256,
-            publishedSha256: published,
-            executable: source.executable,
-            executableBytes: (await stat(executable)).size,
-            executableSha256: createHash('sha256')
-              .update(await readFile(executable))
-              .digest('hex')
-          });
-          facts = { sha256, bytes: bytes.length, published };
-          downloaded.set(source.url, facts);
-          console.info(
-            `${tool} ${platform}: ${bytes.length} bytes, ${sha256}${published ? ' (matches the release)' : ''}`
-          );
-        }
+        const facts = downloaded.get(source.url) ?? (await downloadAsset(tool, platform, source));
         manifest[tool].assets[platform] = { ...source, sha256: facts.sha256, bytes: facts.bytes };
       }
     }

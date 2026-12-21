@@ -10,7 +10,7 @@ const waitFor = async (description: string, ready: () => boolean, timeout = 5000
   const deadline = Date.now() + timeout;
   while (!ready()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}.`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 10));
   }
 };
 
@@ -33,7 +33,7 @@ for (const behavior of ['heartbeat', 'reconnect-cleanup', 'startup-cleanup', 're
       remotes.set(id, remote);
       control?.write(JSON.stringify({ Connection: id }) + '\0');
     });
-    await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolvePromise) => relay.listen(0, '127.0.0.1', resolvePromise));
     const publicPort = (relay.address() as AddressInfo).port;
     const server = createServer((socket) => {
       sockets.add(socket);
@@ -70,7 +70,7 @@ for (const behavior of ['heartbeat', 'reconnect-cleanup', 'startup-cleanup', 're
       socket.on('data', receive);
       socket.on('error', () => {});
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
     const serverPort = (server.address() as AddressInfo).port;
     const driver = join(directory, 'session.ts');
     await writeFile(
@@ -216,14 +216,14 @@ process.stdin.once('data', async () => {
       expect(child.exitCode, output).toBe(0);
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) resolve();
-        else child.once('close', () => resolve());
+      await new Promise<void>((resolvePromise) => {
+        if (child.exitCode !== null || child.signalCode !== null) resolvePromise();
+        else child.once('close', () => resolvePromise());
       });
       for (const socket of sockets) socket.destroy();
       await Promise.all([
-        new Promise<void>((resolve) => server.close(() => resolve())),
-        new Promise<void>((resolve) => relay.close(() => resolve()))
+        new Promise<void>((resolvePromise) => server.close(() => resolvePromise())),
+        new Promise<void>((resolvePromise) => relay.close(() => resolvePromise()))
       ]);
       await rm(directory, { recursive: true, force: true });
     }

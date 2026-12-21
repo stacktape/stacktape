@@ -182,8 +182,8 @@ export const startPortSwitch = async ({ port, targetPort }: { port: number; targ
   if (ipv6) listeners.push(ipv6);
   return {
     /** `undefined` refuses connections until a run serves again. */
-    setTarget: (port: number | undefined) => {
-      target = port;
+    setTarget: (servingPort: number | undefined) => {
+      target = servingPort;
     },
     close: () => Promise.all(listeners.map((listener) => listener.close())).then(() => undefined)
   };

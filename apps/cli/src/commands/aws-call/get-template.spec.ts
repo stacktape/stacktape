@@ -334,7 +334,7 @@ test('long logical IDs and a large outputs section stay within one MCP result', 
   // With more resources than their IDs fit, the index counts them per type.
   deployed['long-ids-more'] = {
     Resources: Object.fromEntries(
-      Array.from({ length: 130 }, (_, index) => [longId(`M${index}`), { Type: 'AWS::SQS::Queue' }])
+      Array.from({ length: 130 }, (_, position) => [longId(`M${position}`), { Type: 'AWS::SQS::Queue' }])
     )
   };
   const counted = (await getTemplate('long-ids-more')) as { data: { TemplateIndex: Record<string, unknown> } };

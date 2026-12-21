@@ -310,7 +310,7 @@ const visit = ({
   host = HOST,
   headers = {},
   body,
-  ticket
+  ticket: gatewayTicket
 }: {
   path: string;
   method?: string;
@@ -329,7 +329,7 @@ const visit = ({
       headers: {
         host,
         'x-forwarded-for': '198.51.100.7',
-        ...(ticket ? { [GATEWAY_TICKET_HEADER]: ticket } : {}),
+        ...(gatewayTicket ? { [GATEWAY_TICKET_HEADER]: gatewayTicket } : {}),
         ...headers
       }
     });

@@ -194,30 +194,31 @@ export const useNewDistributionInputs = ({
     }
 
     const deployedBehaviors = getCacheBehaviors(deployedDistribution);
-    for (const [behaviorKey, behavior] of getCacheBehaviors(distribution)) {
-      for (const association of getAssociations(behavior)) {
-        const customResourceId = getHelperCustomResource(association.LambdaFunctionARN, resources);
-        if (!customResourceId) continue;
-        if (!deployedDistribution) {
-          const version = prepared.edgeVersions.find(
-            ({ customResourceLogicalId }) => customResourceLogicalId === customResourceId
-          );
-          const props = getServiceProperties(resources[customResourceId], 'edgeLambda') as EdgeLambdaProperties;
-          if (version && describesFunction(props, version.function)) association.LambdaFunctionARN = version.versionArn;
-          continue;
-        }
-        const deployedVersion = getAssociations(deployedBehaviors.get(behaviorKey)).find(
-          ({ EventType }) => EventType === association.EventType
-        )?.LambdaFunctionARN;
-        // Only a version of this helper's function: the behavior may have used another edge function before.
-        const functionName = getServiceProperties(resources[customResourceId], 'edgeLambda')?.resourceName;
-        if (
-          typeof deployedVersion === 'string' &&
-          deployedVersion.split(':')[6] === functionName &&
-          deployedUnchanged(customResourceId)
-        ) {
-          association.LambdaFunctionARN = deployedVersion;
-        }
+    const associations = [...getCacheBehaviors(distribution)].flatMap(([behaviorKey, behavior]) =>
+      getAssociations(behavior).map((association) => ({ behaviorKey, association }))
+    );
+    for (const { behaviorKey, association } of associations) {
+      const customResourceId = getHelperCustomResource(association.LambdaFunctionARN, resources);
+      if (!customResourceId) continue;
+      if (!deployedDistribution) {
+        const version = prepared.edgeVersions.find(
+          ({ customResourceLogicalId }) => customResourceLogicalId === customResourceId
+        );
+        const props = getServiceProperties(resources[customResourceId], 'edgeLambda') as EdgeLambdaProperties;
+        if (version && describesFunction(props, version.function)) association.LambdaFunctionARN = version.versionArn;
+        continue;
+      }
+      const deployedVersion = getAssociations(deployedBehaviors.get(behaviorKey)).find(
+        ({ EventType }) => EventType === association.EventType
+      )?.LambdaFunctionARN;
+      // Only a version of this helper's function: the behavior may have used another edge function before.
+      const functionName = getServiceProperties(resources[customResourceId], 'edgeLambda')?.resourceName;
+      if (
+        typeof deployedVersion === 'string' &&
+        deployedVersion.split(':')[6] === functionName &&
+        deployedUnchanged(customResourceId)
+      ) {
+        association.LambdaFunctionARN = deployedVersion;
       }
     }
   }

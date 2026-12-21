@@ -68,6 +68,12 @@ const findClosestMatch = (value: string, candidates: readonly unknown[], maxDist
 };
 
 // Build source map from YAML file for line numbers
+/** "Did you mean ...?" for the candidate closest to `value`, or undefined when none is close enough. */
+const didYouMean = (value: string, candidates: readonly unknown[]): string | undefined => {
+  const suggestion = findClosestMatch(value, candidates);
+  return suggestion ? `Did you mean ${inlineCode(`"${suggestion}"`)}?` : undefined;
+};
+
 const buildSourceMap = (configPath: string | undefined): SourceMap | null => {
   if (!configPath || configPath.endsWith('.ts') || configPath.endsWith('.js')) {
     return null; // TypeScript configs don't have line numbers we can map
@@ -359,12 +365,7 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
         message = `Invalid ${thingType} type ${inlineCode(formatActualValue(actualValue))}`;
 
-        if (typeof actualValue === 'string') {
-          const suggestion = findClosestMatch(actualValue, validTypes);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
-        }
+        if (typeof actualValue === 'string') hint = didYouMean(actualValue, validTypes) ?? hint;
       } else {
         message = `Invalid type ${inlineCode(formatActualValue(actualValue))}`;
       }
@@ -390,16 +391,10 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
         if (isTopLevelResource) {
           message = `Invalid resource type ${inlineCode(`"${configType}"`)}`;
-          const suggestion = findClosestMatch(configType, STACKTAPE_RESOURCE_TYPES);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
+          hint = didYouMean(configType, STACKTAPE_RESOURCE_TYPES) ?? hint;
         } else if (isTopLevelScript) {
           message = `Invalid script type ${inlineCode(`"${configType}"`)}`;
-          const suggestion = findClosestMatch(configType, SCRIPT_TYPES);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
+          hint = didYouMean(configType, SCRIPT_TYPES) ?? hint;
         } else {
           message = `Invalid type ${inlineCode(`"${configType}"`)}`;
         }
@@ -419,12 +414,7 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
         message = `Invalid value ${inlineCode(actualStr)}`;
 
         // Try to find a close match for "did you mean?"
-        if (typeof actualValue === 'string') {
-          const suggestion = findClosestMatch(actualValue, values);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
-        }
+        if (typeof actualValue === 'string') hint = didYouMean(actualValue, values) ?? hint;
       }
     }
   } else if (issue.code === 'unrecognized_keys') {

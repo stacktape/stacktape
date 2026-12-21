@@ -433,13 +433,13 @@ test.skipIf(process.platform === 'win32')(
     await mkdir(otherWorktree, { recursive: true });
     const other = await startProjectAgent(home, { projectDirectory: otherWorktree, stage: 'dev' });
     const dev = await startProjectAgent(home, { projectDirectory: project, stage: 'dev' });
-    const test = await startProjectAgent(home, { projectDirectory: project, stage: 'test' });
+    const testStage = await startProjectAgent(home, { projectDirectory: project, stage: 'test' });
     try {
       const ambiguous = await runCli(['dev:stop', '--cwd', project], { home });
       expect(ambiguous.exitCode).toBe(1);
       expect(parseResult(ambiguous.output)).toMatchObject({ ok: false, code: 'CLI_DEV_STOP_AMBIGUOUS' });
-      expect(parseResult(ambiguous.output)?.message).toContain(`fixture/test on port ${test.port}`);
-      expect([isRunning(dev.agent.pid!), isRunning(test.agent.pid!), isRunning(other.agent.pid!)]).toEqual([
+      expect(parseResult(ambiguous.output)?.message).toContain(`fixture/test on port ${testStage.port}`);
+      expect([isRunning(dev.agent.pid!), isRunning(testStage.agent.pid!), isRunning(other.agent.pid!)]).toEqual([
         true,
         true,
         true
@@ -448,9 +448,9 @@ test.skipIf(process.platform === 'win32')(
       const stopped = await runCli(['dev:stop', '--cwd', project, '--stage', 'test'], { home });
       expect(stopped.exitCode).toBe(0);
       expect(parseResult(stopped.output)?.data?.result).toEqual({
-        stopped: [{ port: test.port, projectName: 'fixture', stage: 'test' }]
+        stopped: [{ port: testStage.port, projectName: 'fixture', stage: 'test' }]
       });
-      expect([isRunning(dev.agent.pid!), isRunning(test.agent.pid!), isRunning(other.agent.pid!)]).toEqual([
+      expect([isRunning(dev.agent.pid!), isRunning(testStage.agent.pid!), isRunning(other.agent.pid!)]).toEqual([
         true,
         false,
         true
@@ -465,7 +465,7 @@ test.skipIf(process.platform === 'win32')(
       expect(nothing.output).toContain(`in ${otherWorktree}`);
       expect(isRunning(other.agent.pid!)).toBeTrue();
     } finally {
-      for (const { agent, descendantPid } of [other, dev, test]) {
+      for (const { agent, descendantPid } of [other, dev, testStage]) {
         stopIfRunning(agent);
         try {
           process.kill(descendantPid, 'SIGKILL');

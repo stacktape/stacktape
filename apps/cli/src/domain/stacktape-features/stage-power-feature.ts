@@ -436,8 +436,9 @@ const resolveTargets = (
     [config.openSearchDomains, 'Sleep does not stop OpenSearch. It keeps running.'],
     [config.kafkaClusters, 'Sleep does not stop Kafka. It keeps running.']
   ];
-  for (const [resources, reason] of alwaysOn) {
-    for (const { name, nameChain } of resources) stillBilling.push(billing(displayName(nameChain, name), reason));
+  for (const [alwaysOnResources, reason] of alwaysOn) {
+    for (const { name, nameChain } of alwaysOnResources)
+      stillBilling.push(billing(displayName(nameChain, name), reason));
   }
 
   const queues: WatchedQueue[] = config.sqsQueues.flatMap((queue) => {

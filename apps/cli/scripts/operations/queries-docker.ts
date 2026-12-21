@@ -45,7 +45,8 @@ const commandPayload = async (
   assert.deepEqual(fixture.api.unexpected, []);
   if (expectedCode !== 'OK') return { run, result, payload: undefined };
   const event = events.find(
-    (event) => event.type === 'log' && typeof event.message === 'string' && event.message.startsWith('{')
+    (candidate) =>
+      candidate.type === 'log' && typeof candidate.message === 'string' && candidate.message.startsWith('{')
   );
   assert.ok(event && typeof event.message === 'string', 'Query emitted no result payload');
   return { run, result, payload: JSON.parse(event.message) as Record<string, unknown> };

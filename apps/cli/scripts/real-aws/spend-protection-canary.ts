@@ -912,7 +912,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           const seconds = (at: string | null | undefined) =>
             at ? Math.round((Date.parse(at) - startedAt) / 1000) : null;
           let stopActiveAt: number | undefined;
-          const found = await until(
+          const foundInTime = await until(
             'a stop of aa in effect and both proposals of bb waiting',
             BURST_LIMIT_MS,
             async () => {
@@ -952,9 +952,12 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
             await latency.poll().catch(() => undefined);
           }
           return {
-            ...found,
-            alertAfterSeconds: { aa: seconds(found.aa.event?.alertedAt), bb: seconds(found.bb.event?.alertedAt) },
-            aaStopAfterSeconds: seconds(found.aa.stop.startedAt),
+            ...foundInTime,
+            alertAfterSeconds: {
+              aa: seconds(foundInTime.aa.event?.alertedAt),
+              bb: seconds(foundInTime.bb.event?.alertedAt)
+            },
+            aaStopAfterSeconds: seconds(foundInTime.aa.stop.startedAt),
             dataLatency: latency.summary(startedAt, Date.now())
           };
         }

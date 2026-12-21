@@ -153,6 +153,17 @@ const cliEnvironment = (options: CanaryOptions, home: string, extra: Record<stri
 };
 
 /** A running `stacktape … --agent` process and its JSON lines. */
+/** The JSON event a log record carries in its message, if it carries one. */
+const logEventOf = (record: CliRecord) => {
+  if (record.type !== 'log' || !record.message?.startsWith('{')) return undefined;
+  try {
+    return JSON.parse(record.message);
+  } catch {
+    // A log message that is not JSON is kept without an event.
+    return undefined;
+  }
+};
+
 const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv: Record<string, string> = {}) => {
   const startedAt = Date.now();
   const child = Bun.spawn({
@@ -186,14 +197,7 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
         text += `${line}\n`;
         try {
           const record = JSON.parse(line) as CliRecord;
-          let event: Record<string, unknown> | undefined;
-          if (record.type === 'log' && record.message?.startsWith('{')) {
-            try {
-              event = JSON.parse(record.message);
-            } catch {
-              // A log message that is not JSON is kept without an event.
-            }
-          }
+          const event: Record<string, unknown> | undefined = logEventOf(record);
           records.push({ ...record, receivedAt: Date.now(), ...(event ? { event } : {}) });
         } catch {
           // Not JSON: kept only in the text.
@@ -644,14 +648,14 @@ const main = async () => {
       // SQS may hand a request to a long poll of the stopped session; it then waits for the visibility timeout.
       const restarted = tunnel();
       const ready = await restarted.ready();
-      const first: number[] = [];
+      const firstRequestsMs: number[] = [];
       for (let index = 0; index < 5; index++) {
         const response = await timed(`${url}/ping`);
         assert(response.status === 200, `A request after the restart answered ${response.status}.`);
-        first.push(Math.round(response.ms));
+        firstRequestsMs.push(Math.round(response.ms));
       }
       await restarted.stop('SIGINT');
-      return { connectMs: ready.tunnelMs, wallMs: ready.wallMs, firstRequestsMs: first };
+      return { connectMs: ready.tunnelMs, wallMs: ready.wallMs, firstRequestsMs };
     });
 
     await step('a password from the environment', async () => {

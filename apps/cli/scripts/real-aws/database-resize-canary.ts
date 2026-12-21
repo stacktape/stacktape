@@ -735,6 +735,17 @@ const awsTagKeys = (tags: DBInstance['TagList']) =>
 
 // ----- One variant ------------------------------------------------------------------------------------------------
 
+/** Reads the instance every 15 seconds for up to 30 minutes, until it is available, and returns the last read. */
+const waitUntilAvailable = async (clients: Clients, identifier: string) => {
+  let instance: DBInstance | undefined;
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    instance = await describeInstance(clients, identifier);
+    if (instance?.DBInstanceStatus === 'available') break;
+    await sleep(15_000);
+  }
+  return instance;
+};
+
 const runVariant = async ({
   variant,
   options,
@@ -1130,12 +1141,7 @@ const runVariant = async ({
               Tags: [{ Key: OWNER_TAG, Value: options.owner }]
             })
           );
-          let restored: DBInstance | undefined;
-          for (let attempt = 0; attempt < 120; attempt += 1) {
-            restored = await describeInstance(clients, restoredId);
-            if (restored?.DBInstanceStatus === 'available') break;
-            await sleep(15_000);
-          }
+          const restored = await waitUntilAvailable(clients, restoredId);
           assert(restored?.DBInstanceStatus === 'available', `The restored instance is ${restored?.DBInstanceStatus}.`);
           const client = new pg.Client({
             host: restored.Endpoint?.Address,
@@ -1281,6 +1287,14 @@ const describeDeleteOrder = async ({
 };
 
 /** Deletes one variant's stack with the CLI and proves with AWS that nothing of it is left. */
+/** AWS refuses to delete a copy that has deletion protection, which a copy of a protected database gets. */
+const unprotectCopy = async (clients: Clients, identifier: string) => {
+  if (!(await describeInstance(clients, identifier))?.DeletionProtection) return;
+  await clients.rds
+    .send(new ModifyDBInstanceCommand({ DBInstanceIdentifier: identifier, DeletionProtection: false }))
+    .catch((error: unknown) => console.warn(String(error)));
+};
+
 export const cleanupVariant = async ({
   variant,
   options,
@@ -1398,16 +1412,10 @@ export const cleanupVariant = async ({
       verification.deleteError = String(cliError).slice(0, 600);
       for (const deployment of await listBlueGreen(clients, primaryId)) {
         const deleteTarget = deployment.Status !== 'SWITCHOVER_COMPLETED';
-        // AWS refuses to delete a copy that has deletion protection, which a copy of a protected database gets.
-        for (const { TargetMember } of deleteTarget ? (deployment.SwitchoverDetails ?? []) : []) {
-          const targetId = TargetMember?.split(':db:')[1];
-          if (!targetId?.startsWith(`${stackName}-`)) continue;
-          if ((await describeInstance(clients, targetId))?.DeletionProtection) {
-            await clients.rds
-              .send(new ModifyDBInstanceCommand({ DBInstanceIdentifier: targetId, DeletionProtection: false }))
-              .catch((error: unknown) => console.warn(String(error)));
-          }
-        }
+        const ownCopies = (deleteTarget ? (deployment.SwitchoverDetails ?? []) : [])
+          .map(({ TargetMember }) => TargetMember?.split(':db:')[1])
+          .filter((targetId): targetId is string => Boolean(targetId?.startsWith(`${stackName}-`)));
+        for (const targetId of ownCopies) await unprotectCopy(clients, targetId);
         await clients.rds
           .send(
             new DeleteBlueGreenDeploymentCommand({

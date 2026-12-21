@@ -304,13 +304,13 @@ describe('the line a deploy prints for sleep', () => {
   });
 
   test('says when the stage sleeps with only a schedule, only whenIdle, or neither', async () => {
-    const resources = { web: privateResources.web, mainDb: privateResources.mainDb };
-    await synthesize({ sleep: { awakeHours }, stackConfig, resources });
+    const sleepResources = { web: privateResources.web, mainDb: privateResources.mainDb };
+    await synthesize({ sleep: { awakeHours }, stackConfig, resources: sleepResources });
     // Only `whenIdle` puts the waker in front of the stage: with awake hours alone a visit finds it asleep.
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(
       'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance outside the awake hours (Monday to Friday, 08:00 to 19:00, Europe/Prague). The wake starts about 12 minutes before 08:00, so the stage is up at 08:00. Outside those hours, opening its address does not wake it: use `stacktape stage wake` or the Console. Some'
     );
-    await synthesize({ sleep: { whenIdle: true }, stackConfig, resources });
+    await synthesize({ sleep: { whenIdle: true }, stackConfig, resources: sleepResources });
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(
       "Sleep: Stacktape stops `web`, `mainDb` and the NAT instance once nobody has used the stage for 30 minutes. Opening the stage's address wakes it in about 5 minutes, because `mainDb` has to start. To keep `mainDb` running, list it in `sleep.keepAwake`. Some"
     );
@@ -333,7 +333,7 @@ describe('the line a deploy prints for sleep', () => {
     expect(describeSleepOnDeploy(powerSettings())).toContain(
       'The wake starts about 8 minutes before 08:00, so the stage is up at 08:00.'
     );
-    await synthesize({ sleep: {}, stackConfig, resources });
+    await synthesize({ sleep: {}, stackConfig, resources: sleepResources });
     expect(describeSleepOnDeploy(powerSettings())).toStartWith(
       'Sleep: Stacktape stops `web`, `mainDb` and the NAT instance only when someone puts the stage to sleep (`stacktape stage sleep` or the Console).'
     );

@@ -715,15 +715,15 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     ];
     if (variablesToInject.length) {
       const templateResourceProps = template.Resources[cfLogicalName].Properties as FunctionProperties;
-      const environment = {
+      const templateEnvironment = {
         Variables: {
           ...((templateResourceProps.Environment as Environment)?.Variables || {})
         }
       };
-      templateResourceProps.Environment = environment;
-      environment.Variables = Object.fromEntries(
+      templateResourceProps.Environment = templateEnvironment;
+      templateEnvironment.Variables = Object.fromEntries(
         mergeConnectToEnvironmentVariables(
-          Object.entries(environment.Variables).map(([Name, Value]) => ({ Name, Value })),
+          Object.entries(templateEnvironment.Variables).map(([Name, Value]) => ({ Name, Value })),
           variablesToInject
         ).map(({ Name, Value }) => [Name, Value])
       );

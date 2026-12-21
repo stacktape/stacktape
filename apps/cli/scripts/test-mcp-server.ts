@@ -1088,6 +1088,20 @@ const runClaudeCode = async (testCase: TestCase): Promise<StreamEvent[]> => {
 
 // ─── Parser ────────────────────────────────────────────────────────────────────
 
+/** The texts of a tool result, which arrives either as a list of blocks or as an object with `content`. */
+const toolResultTexts = (tur: StreamEvent['tool_use_result']): string[] => {
+  if (Array.isArray(tur)) return tur.flatMap((result) => (result.type === 'text' && result.text ? [result.text] : []));
+  if (!tur || typeof tur !== 'object') return [];
+  const content = (tur as Record<string, unknown>).content;
+  if (typeof content === 'string') return [content];
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((item) =>
+    typeof item === 'object' && item && (item as Record<string, unknown>).text
+      ? [String((item as Record<string, unknown>).text)]
+      : []
+  );
+};
+
 const parseResults = (testCase: TestCase, events: StreamEvent[]): TestResult => {
   const initEvent = events.find((e) => e.type === 'system' && e.subtype === 'init');
   const resultEvent = events.find((e) => e.type === 'result');
@@ -1115,25 +1129,7 @@ const parseResults = (testCase: TestCase, events: StreamEvent[]): TestResult => 
     }
     // Handle tool_use_result in both array and object forms
     if (event.type === 'user') {
-      const tur = event.tool_use_result;
-      if (Array.isArray(tur)) {
-        for (const result of tur) {
-          if (result.type === 'text' && result.text) {
-            toolResults.push({ toolUseId: '', content: result.text });
-          }
-        }
-      } else if (tur && typeof tur === 'object') {
-        const content = (tur as Record<string, unknown>).content;
-        if (typeof content === 'string') {
-          toolResults.push({ toolUseId: '', content });
-        } else if (Array.isArray(content)) {
-          for (const item of content) {
-            if (typeof item === 'object' && item && (item as Record<string, unknown>).text) {
-              toolResults.push({ toolUseId: '', content: String((item as Record<string, unknown>).text) });
-            }
-          }
-        }
-      }
+      for (const content of toolResultTexts(event.tool_use_result)) toolResults.push({ toolUseId: '', content });
     }
   }
 
@@ -1579,7 +1575,7 @@ const main = async () => {
       await writeFile(join(resultsDir, `${tc.id}-raw.json`), JSON.stringify(events, null, 2));
 
       console.info(
-        `  → Score: ${result.scores.total.toFixed(1)}/10 | Tools: ${result.toolCalls.map((tc) => tc.name).join(', ') || 'none'} | Cost: $${result.costUsd.toFixed(4)} | ${(result.durationMs / 1000).toFixed(1)}s`
+        `  → Score: ${result.scores.total.toFixed(1)}/10 | Tools: ${result.toolCalls.map((call) => call.name).join(', ') || 'none'} | Cost: $${result.costUsd.toFixed(4)} | ${(result.durationMs / 1000).toFixed(1)}s`
       );
     } catch (err) {
       console.info(`  → ERROR: ${(err as Error).message}`);

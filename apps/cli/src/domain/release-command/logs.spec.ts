@@ -57,11 +57,11 @@ afterEach(() => {
 // The log lines were messages, which the deploy dashboard does not show, so they appeared only after the deploy ended.
 test('prints release command log lines as output of the running activity, and as messages once it ended', async () => {
   await planReleaseCommands({ skip: false, stackExists: false, bucketName: 'my-app-dev-deployment-bucket' });
-  const release = operationProgress.start({ kind: 'RUN_RELEASE_COMMAND', title: 'Running release command' });
+  const releaseActivity = operationProgress.start({ kind: 'RUN_RELEASE_COMMAND', title: 'Running release command' });
   logEvents = [{ eventId: '1', message: 'Applying migration `20261208094512_invoice_status_required`\n' }];
-  const logs = await startReleaseCommandLogs({ output: (lines) => release.output(lines, 'stdout') });
+  const logs = await startReleaseCommandLogs({ output: (lines) => releaseActivity.output(lines, 'stdout') });
   await new Promise((resolve) => setTimeout(resolve, 50));
-  release.fail();
+  releaseActivity.fail();
   logEvents = [...logEvents, { eventId: '2', message: 'Error: P3018' }];
   await logs.stop();
 

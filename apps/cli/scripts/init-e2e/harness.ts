@@ -327,7 +327,7 @@ export const interruptSourceInitDuringAnalysis = async ({
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
-    child.once('close', (code, signal) => resolve({ code, signal }))
+    child.once('close', (code, exitSignal) => resolve({ code, signal: exitSignal }))
   );
 
   try {

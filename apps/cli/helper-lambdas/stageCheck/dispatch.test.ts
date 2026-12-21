@@ -457,12 +457,12 @@ describe('a stage check tick', () => {
       });
     // A deploy named the next release and died while CloudFormation rolled back: this function is the old release.
     state.set(JSON.stringify({ ...state.json<StageStateRecord>(), settingsRevision: 'the-next-release' }));
-    const paused = (alerts: Extract<TickResult, { status: 'ran' }>['alerts']): TickResult => ({
+    const paused = (sentAlerts: Extract<TickResult, { status: 'ran' }>['alerts']): TickResult => ({
       status: 'ran',
       paused: 'not-active-release',
       checks: [],
       runsStarted: [],
-      alerts,
+      alerts: sentAlerts,
       alertsNotSent: []
     });
     expect(await tick()).toEqual(paused([]));

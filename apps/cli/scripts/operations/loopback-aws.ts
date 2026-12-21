@@ -202,7 +202,9 @@ export const startLoopbackAws = async (upstream?: string): Promise<LoopbackAws> 
         const forwarded = await fetch(`${upstream}${incoming.url}`, {
           method: incoming.method,
           headers: Object.fromEntries(
-            Object.entries(incoming.headers).filter(([key]) => !['host', 'connection', 'content-length'].includes(key))
+            Object.entries(incoming.headers).filter(
+              ([headerName]) => !['host', 'connection', 'content-length'].includes(headerName)
+            )
           ) as Record<string, string>,
           ...(request.rawBytes.length ? { body: request.rawBytes } : {})
         });

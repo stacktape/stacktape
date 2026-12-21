@@ -346,6 +346,17 @@ const DYNAMODB_WRITE =
 const READS_OBJECT =
   /\bGetObjectCommand\b|\.getObject\s*\(|\bget_object\s*\(|\bdownload_file(?:obj)?\s*\(|\.GetObject\s*\(/;
 
+/** Makes each service a consumer of the buckets whose notifications invoke it, for a handler that reads the object. */
+const connectToNotifyingBuckets = (services: readonly ServiceFactInput[], dependencies: readonly DependencyFact[]) => {
+  for (const service of services) {
+    for (const trigger of service.functionTriggers ?? []) {
+      if (trigger.type !== 'object-storage') continue;
+      const bucket = dependencies.find((dependency) => dependency.name === trigger.dependencyName);
+      if (bucket !== undefined && !bucket.consumedBy.includes(service.name)) bucket.consumedBy.push(service.name);
+    }
+  }
+};
+
 /**
  * Whether the service's own writes could invoke it again through this trigger. A stream handler that only reads its
  * table, or publishes another detail type to its bus, can be given that table or bus; one that writes the table or
@@ -660,13 +671,7 @@ export const enrichEnvironmentUsage = async ({
     // A bucket notification grants no access to the bucket. A handler that reads the object it was invoked for needs
     // `connectTo` on that bucket, or `GetObject` fails with AccessDenied.
     if (sources.some(({ contents }) => READS_OBJECT.test(contents))) {
-      for (const service of unit.services) {
-        for (const trigger of service.functionTriggers ?? []) {
-          if (trigger.type !== 'object-storage') continue;
-          const bucket = dependencies.find((dependency) => dependency.name === trigger.dependencyName);
-          if (bucket !== undefined && !bucket.consumedBy.includes(service.name)) bucket.consumedBy.push(service.name);
-        }
-      }
+      connectToNotifyingBuckets(unit.services, dependencies);
     }
     if (occurrences.size === 0) continue;
 

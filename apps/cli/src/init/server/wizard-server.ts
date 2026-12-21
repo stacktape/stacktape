@@ -1104,14 +1104,14 @@ export const startWizardServer = async ({
         try {
           const text = await readBody(request);
           const body: unknown = text.trim() === '' ? {} : JSON.parse(text);
-          const action = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
-          if (action === undefined) {
+          const signInAction = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
+          if (signInAction === undefined) {
             json(response, 400, {
               error: "Couldn't start sign-in. Reload the page and try again."
             });
             return;
           }
-          await hooks.onSignIn(action);
+          await hooks.onSignIn(signInAction);
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {
@@ -1276,13 +1276,13 @@ export const startWizardServer = async ({
           });
           return;
         }
-        const action = url.pathname.slice('/api/console-connection/'.length);
-        if (action !== 'connect' && action !== 'dismiss') {
+        const connectionAction = url.pathname.slice('/api/console-connection/'.length);
+        if (connectionAction !== 'connect' && connectionAction !== 'dismiss') {
           json(response, 404, { error: 'Not found.' });
           return;
         }
         try {
-          await hooks.onConsoleConnection(action);
+          await hooks.onConsoleConnection(connectionAction);
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {

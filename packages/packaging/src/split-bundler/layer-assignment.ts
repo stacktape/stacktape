@@ -153,12 +153,9 @@ export const assignChunksToLayers = (
         const chunk = chunkByName.get(chunkName);
         if (!chunk) continue;
 
-        for (const dep of chunk.dependsOn) {
-          if (!layerCandidates.has(dep)) {
-            layerCandidates.delete(chunkName);
-            changed = true;
-            break;
-          }
+        if (chunk.dependsOn.some((dep) => !layerCandidates.has(dep))) {
+          layerCandidates.delete(chunkName);
+          changed = true;
         }
       }
     }

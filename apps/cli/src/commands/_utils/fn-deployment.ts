@@ -330,18 +330,18 @@ export const resolveSharedLayerVersions = async (
     parent
   }: { /** The activity the publications belong to: the hotswap update or the uploads. */ parent?: Activity } = {}
 ): Promise<Map<number, string>> => {
-  const arns = new Map<number, string>();
+  const layerVersionArns = new Map<number, string>();
   await Promise.all(
     layers.map(async (layer) => {
       if (layer.cfnVersionArn && layer.cfnIdentity === layer.identity) {
-        arns.set(layer.layerNumber, layer.cfnVersionArn);
+        layerVersionArns.set(layer.layerNumber, layer.cfnVersionArn);
         return;
       }
       const published = (await awsSdkManager.lambda.listLayerVersions({ layerName: layer.layerName })).find(
         ({ description }) => parseFastDeploymentLayerVersion(description) === layer.identity
       );
       if (published) {
-        arns.set(layer.layerNumber, published.arn);
+        layerVersionArns.set(layer.layerNumber, published.arn);
         return;
       }
       const endPublish = startTiming('fast-deploy:publish-layer', {
@@ -366,10 +366,10 @@ export const resolveSharedLayerVersions = async (
         ? await parent.run({ ...spec, outlivesParent: true }, publish)
         : await operationProgress.run(spec, publish);
       endPublish();
-      arns.set(layer.layerNumber, requireAwsField(LayerVersionArn, 'LayerVersionArn'));
+      layerVersionArns.set(layer.layerNumber, requireAwsField(LayerVersionArn, 'LayerVersionArn'));
     })
   );
-  return arns;
+  return layerVersionArns;
 };
 
 /**
@@ -531,8 +531,8 @@ export const updateFunctionCode = async ({
     layerFirst,
     bridge: Boolean(transitionalLayerArns)
   });
-  const attachLayers = async (layerArns: string[]) => {
-    const update = await awsSdkManager.lambda.updateFunctionLayers({ lambdaResourceName, layerArns });
+  const attachLayers = async (arnsToAttach: string[]) => {
+    const update = await awsSdkManager.lambda.updateFunctionLayers({ lambdaResourceName, layerArns: arnsToAttach });
     if (update.LastUpdateStatus !== 'Successful') await awsSdkManager.lambda.waitUntilUpdated({ lambdaResourceName });
   };
   if (layerFirst && updatedLayerArns) await attachLayers(updatedLayerArns);

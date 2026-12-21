@@ -223,10 +223,8 @@ export const planSecrets = (state: WizardState, resources: Resources): SecretsPl
     for (const { name: variable, value } of environmentOf(resource)) {
       usedVariables.add(variable);
       for (const secretName of secretsIn(value)) {
-        if (!requiredSet.has(secretName)) {
-          if (!setByStacktape.includes(variable)) setByStacktape.push(variable);
-          continue;
-        }
+        if (!requiredSet.has(secretName) && !setByStacktape.includes(variable)) setByStacktape.push(variable);
+        if (!requiredSet.has(secretName)) continue;
         if (placed.has(secretName)) continue;
         placed.add(secretName);
         const fact = variables.find((entry) => entry.name === variable);

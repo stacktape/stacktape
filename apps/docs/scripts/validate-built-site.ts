@@ -234,15 +234,14 @@ for (const [filePath, html] of htmlByFile) {
       continue;
     }
 
-    if (url.hash && targetFile.endsWith('.html')) {
-      const targetHtml = htmlByFile.get(targetFile) ?? readFileSync(targetFile, 'utf8');
-      const fragment = decodeURIComponent(url.hash.slice(1));
-      if (fragment && !idsFor(targetHtml).has(fragment)) {
-        // The frozen v3 pages keep the anchors they linked to, including the listed ones v3 itself lacked.
-        const known = isArchive && KNOWN_MISSING_ARCHIVE_ANCHORS.has(`${shownPath} ${rawReference}`);
-        if (known) archiveFragmentNotices.add(`${shownPath} ${rawReference}`);
-        else fail(`${shownPath}: missing fragment ${rawReference}`);
-      }
+    if (!url.hash || !targetFile.endsWith('.html')) continue;
+    const targetHtml = htmlByFile.get(targetFile) ?? readFileSync(targetFile, 'utf8');
+    const fragment = decodeURIComponent(url.hash.slice(1));
+    if (fragment && !idsFor(targetHtml).has(fragment)) {
+      // The frozen v3 pages keep the anchors they linked to, including the listed ones v3 itself lacked.
+      const known = isArchive && KNOWN_MISSING_ARCHIVE_ANCHORS.has(`${shownPath} ${rawReference}`);
+      if (known) archiveFragmentNotices.add(`${shownPath} ${rawReference}`);
+      else fail(`${shownPath}: missing fragment ${rawReference}`);
     }
   }
 }

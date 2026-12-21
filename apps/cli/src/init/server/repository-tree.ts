@@ -169,23 +169,23 @@ export const readRepositoryTree = async ({
         ownIgnore === '' ? directory.rules : [...directory.rules, ...parseGitignore(ownIgnore, directory.path)];
       for (const entry of entries.toSorted(byName)) {
         const path = directory.path === '' ? entry.name : `${directory.path}/${entry.name}`;
-        if (entry.isDirectory()) {
-          if (
-            isSkippedDirectory(entry.name, directory.path.split('/').at(-1)) ||
-            EXTRA_SKIPPED_DIRECTORIES.has(entry.name) ||
-            isIgnored(rules, path, true)
-          ) {
-            continue;
-          }
+        const isDirectory = entry.isDirectory();
+        if (
+          isDirectory &&
+          !isSkippedDirectory(entry.name, directory.path.split('/').at(-1)) &&
+          !EXTRA_SKIPPED_DIRECTORIES.has(entry.name) &&
+          !isIgnored(rules, path, true)
+        ) {
           next.push({ path, rules });
-        } else if (entry.isFile() && classifyFileAccess(path) !== 'blocked' && !isIgnored(rules, path, false)) {
-          if (files.length >= maxFiles) {
-            truncated = true;
-            break walk;
-          }
-          files.push(path);
         }
+        if (isDirectory) continue;
         // Symbolic links are left out: a link can point outside the repository, and its name is not the project.
+        if (!entry.isFile() || classifyFileAccess(path) === 'blocked' || isIgnored(rules, path, false)) continue;
+        if (files.length >= maxFiles) {
+          truncated = true;
+          break walk;
+        }
+        files.push(path);
       }
     }
     queue = next;

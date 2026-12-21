@@ -163,10 +163,10 @@ export const otherWaysIn = async ({
     try {
       do {
         const page = await clients.lambda.send(new ListEventSourceMappingsCommand({ FunctionName: name, Marker }));
-        for (const { UUID, EventSourceArn } of page.EventSourceMappings ?? []) {
-          if (UUID === undefined || !mappingUuids.includes(UUID))
-            found.add(`another trigger (${EventSourceArn ?? UUID})`);
-        }
+        const otherMappings = (page.EventSourceMappings ?? []).filter(
+          ({ UUID }) => UUID === undefined || !mappingUuids.includes(UUID)
+        );
+        for (const { UUID, EventSourceArn } of otherMappings) found.add(`another trigger (${EventSourceArn ?? UUID})`);
         Marker = page.NextMarker;
       } while (Marker);
     } catch (error) {
@@ -303,6 +303,41 @@ export const stopStatus = async (
 };
 
 /**
+ * Sets a function's reserved concurrency back. AWS keeps a minimum of unreserved concurrency in the account, so the old
+ * value can be refused for good: the function is then left unreserved rather than at 0, and the returned note says so.
+ */
+const restoreReservedConcurrency = async ({
+  clients,
+  guard,
+  functionName,
+  reservedConcurrency,
+  unreserve
+}: {
+  clients: LeverClients;
+  guard: ChangeGuard;
+  functionName: string;
+  reservedConcurrency: number;
+  unreserve: () => Promise<unknown>;
+}) => {
+  const restore = new PutFunctionConcurrencyCommand({
+    FunctionName: functionName,
+    ReservedConcurrentExecutions: reservedConcurrency
+  });
+  try {
+    await change(
+      (abortSignal) => clients.lambda.send(restore, { abortSignal }),
+      guard,
+      `restore the reserved concurrency of ${functionName}`
+    );
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
+    await unreserve();
+    return `AWS refused to set the reserved concurrency of ${functionName} back to ${reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
+  }
+};
+
+/**
  * Restores exactly what `before` recorded, item by item, and only where the live value is still the one the stop put
  * there. Returns the updated record and whether every item is done (restored, or no longer the stop's to restore).
  * Throws `LeverBusyError` when an item is changing and must be tried again.
@@ -365,23 +400,13 @@ export const restoreStop = async (
       if (before.reservedConcurrency === null) {
         await unreserve();
       } else {
-        const restore = new PutFunctionConcurrencyCommand({
-          FunctionName: before.functionName,
-          ReservedConcurrentExecutions: before.reservedConcurrency
+        fallback = await restoreReservedConcurrency({
+          clients,
+          guard,
+          functionName: before.functionName,
+          reservedConcurrency: before.reservedConcurrency,
+          unreserve
         });
-        try {
-          await change(
-            (abortSignal) => clients.lambda.send(restore, { abortSignal }),
-            guard,
-            `restore the reserved concurrency of ${before.functionName}`
-          );
-        } catch (error) {
-          // AWS keeps a minimum of unreserved concurrency in the account, so the old value can be refused for good.
-          // The function is then left unreserved rather than at 0.
-          if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
-          await unreserve();
-          fallback = `AWS refused to set the reserved concurrency of ${before.functionName} back to ${before.reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
-        }
       }
     }
   } catch (error) {

@@ -218,7 +218,7 @@ describe('durable workflow connections', () => {
     };
     expect(workflow.VpcConfig?.SecurityGroupIds.length).toBeGreaterThan(0);
     expect(Object.keys(workflow.Environment.Variables).some((name) => name.startsWith('STP_EVENTS_'))).toBe(true);
-    const actions = roleStatements(template, 'IngestRole').flatMap(({ actions }) => actions);
+    const actions = roleStatements(template, 'IngestRole').flatMap(({ actions: statementActions }) => statementActions);
     expect(actions).toEqual(expect.arrayContaining(['kafka-cluster:Connect', 'kafka-cluster:ReadData']));
   });
 });

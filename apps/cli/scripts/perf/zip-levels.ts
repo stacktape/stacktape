@@ -74,38 +74,37 @@ const main = async () => {
 
   const rows: string[][] = [];
   try {
-    for (const { label, directory } of inputs) {
-      for (const backend of backends) {
-        for (const level of LEVELS) {
-          const durations: number[] = [];
-          let bytes = 0;
-          for (let run = 0; run < runs; run += 1) {
-            const started = performance.now();
-            const path = await archive({
-              backend,
-              directory,
-              outputDirectory,
-              fileNameBase: `${label}-${backend}-${level}-${run}`,
-              level
-            });
-            durations.push(performance.now() - started);
-            bytes = (await stat(path)).size;
-            await rm(path);
-          }
-          const milliseconds = median(durations);
-          const uploadSeconds = UPLOAD_MEGABITS_PER_SECOND.map((speed) => (bytes * 8) / (speed * 1_000_000));
-          rows.push([
-            label,
-            backend,
-            String(level),
-            milliseconds.toFixed(0),
-            (bytes / 1024 / 1024).toFixed(2),
-            ...uploadSeconds.map((seconds) => seconds.toFixed(2)),
-            (milliseconds / 1000 + uploadSeconds[1]!).toFixed(2)
-          ]);
-          console.error(rows.at(-1)!.join(' '));
-        }
+    const cases = inputs.flatMap(({ label, directory }) =>
+      backends.flatMap((backend) => LEVELS.map((level) => ({ label, directory, backend, level })))
+    );
+    for (const { label, directory, backend, level } of cases) {
+      const durations: number[] = [];
+      let bytes = 0;
+      for (let run = 0; run < runs; run += 1) {
+        const started = performance.now();
+        const path = await archive({
+          backend,
+          directory,
+          outputDirectory,
+          fileNameBase: `${label}-${backend}-${level}-${run}`,
+          level
+        });
+        durations.push(performance.now() - started);
+        bytes = (await stat(path)).size;
+        await rm(path);
       }
+      const milliseconds = median(durations);
+      const uploadSeconds = UPLOAD_MEGABITS_PER_SECOND.map((speed) => (bytes * 8) / (speed * 1_000_000));
+      rows.push([
+        label,
+        backend,
+        String(level),
+        milliseconds.toFixed(0),
+        (bytes / 1024 / 1024).toFixed(2),
+        ...uploadSeconds.map((seconds) => seconds.toFixed(2)),
+        (milliseconds / 1000 + uploadSeconds[1]!).toFixed(2)
+      ]);
+      console.error(rows.at(-1)!.join(' '));
     }
   } finally {
     await rm(outputDirectory, { recursive: true, force: true });

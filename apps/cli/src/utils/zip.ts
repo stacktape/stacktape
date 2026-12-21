@@ -66,7 +66,7 @@ const writeArchiveStream = ({
     throwIfFailed: () => void;
   }) => void | Promise<void>;
 }) =>
-  new Promise<void>((resolve, reject) => {
+  new Promise<void>((resolveWrite, rejectWrite) => {
     // `wx`: the temporary name is unique to this call, so an existing file would mean something else owns it.
     const output = createWriteStream(outputPath, { flags: 'wx' });
     let failure: { error: Error } | undefined;
@@ -79,7 +79,7 @@ const writeArchiveStream = ({
       archive.abort();
       output.destroy();
       waiting?.reject(failure.error);
-      if (!adding) reject(failure.error);
+      if (!adding) rejectWrite(failure.error);
     };
     const throwIfFailed = () => {
       if (failure) throw failure.error;
@@ -89,15 +89,15 @@ const writeArchiveStream = ({
         ? Promise.reject(failure.error)
         : written >= count
           ? Promise.resolve()
-          : new Promise<void>((resolve, reject) => {
-              waiting = { count, resolve, reject };
+          : new Promise<void>((resolveWritten, rejectWritten) => {
+              waiting = { count, resolve: resolveWritten, reject: rejectWritten };
             });
     archive.on('entry', () => {
       written += 1;
       if (waiting && written >= waiting.count) {
-        const { resolve } = waiting;
+        const { resolve: resolveWaiting } = waiting;
         waiting = undefined;
-        resolve();
+        resolveWaiting();
       }
     });
     output.on('error', fail);
@@ -107,7 +107,7 @@ const writeArchiveStream = ({
       if (failure) return;
       stat(outputPath).then(({ size }) => {
         if (size === archive.pointer()) {
-          resolve();
+          resolveWrite();
         } else {
           fail(new Error(`The archive at ${outputPath} has ${size} of its ${archive.pointer()} bytes.`));
         }
@@ -119,7 +119,7 @@ const writeArchiveStream = ({
       .catch(fail)
       .then(() => {
         adding = false;
-        if (failure) return reject(failure.error);
+        if (failure) return rejectWrite(failure.error);
         return archive.finalize();
       })
       .catch(fail);

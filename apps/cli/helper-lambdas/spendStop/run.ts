@@ -119,6 +119,30 @@ type Begun = {
   scheduleName: string | null;
 };
 
+/**
+ * Deletes the end schedule of a stop that did not go through. A schedule that could not be deleted is left recorded:
+ * the check starts a run that removes it.
+ */
+const removeEndSchedule = async ({
+  clients,
+  groupName,
+  name,
+  guard
+}: {
+  clients: LeverClients;
+  groupName: string;
+  name: string | null;
+  guard: ChangeGuard;
+}): Promise<'removed' | 'left' | 'unknown'> => {
+  if (!name) return 'left';
+  try {
+    await deleteExpirySchedule({ clients, groupName, name, guard });
+    return 'removed';
+  } catch (deleteError) {
+    return isOutcomeUnknown(deleteError) ? 'unknown' : 'left';
+  }
+};
+
 export const runSpendStop = async ({
   event,
   dependencies,
@@ -471,12 +495,14 @@ export const runSpendStop = async ({
           if (!spend.scheduleGroupName || !dependencies.schedulerRoleArn) {
             throw new LeverRefusedError('The schedule that ends the stop by itself is not deployed.');
           }
-          const event = readSpendData(writer.state()?.data)?.events.find(({ eventId }) => eventId === stop.eventId);
+          const spendEvent = readSpendData(writer.state()?.data)?.events.find(
+            ({ eventId }) => eventId === stop.eventId
+          );
           const { hours } = await retentionHeadroomHours({
             queueUrl,
             clients: dependencies.leverClients,
             now: at,
-            eventSince: Date.parse(event?.since ?? stop.proposedAt),
+            eventSince: Date.parse(spendEvent?.since ?? stop.proposedAt),
             maxStopHours: maxStopHours(spend)
           });
           if (hours < Math.min(MIN_STOP_HOURS, maxStopHours(spend))) {
@@ -559,25 +585,17 @@ export const runSpendStop = async ({
         }
         const reason = `AWS refused the change (${errorName(error)}).`;
         if (restored.done) {
-          let scheduleRemoved = false;
-          if (begun.scheduleName) {
-            try {
-              await deleteExpirySchedule({
-                clients: dependencies.leverClients,
-                groupName: spend.scheduleGroupName!,
-                name: begun.scheduleName,
-                guard
-              });
-              scheduleRemoved = true;
-            } catch (deleteError) {
-              if (isOutcomeUnknown(deleteError)) return { unknown: true };
-              // Left recorded: the check starts a run that removes it.
-            }
-          }
+          const schedule = await removeEndSchedule({
+            clients: dependencies.leverClients,
+            groupName: spend.scheduleGroupName!,
+            name: begun.scheduleName,
+            guard
+          });
+          if (schedule === 'unknown') return { unknown: true };
           await updateStop(
             writer,
             (stop) => {
-              if (scheduleRemoved) stop.scheduleName = null;
+              if (schedule === 'removed') stop.scheduleName = null;
               release(stop, 'refused', `${reason} Nothing is stopped.`);
             },
             { failed: reason }

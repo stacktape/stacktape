@@ -542,7 +542,7 @@ export const executeDeleteOperation = async ({
   if (retainedSharedResources?.length) {
     tui.info(
       `Retained shared resources (used by other projects or stages):\n${retainedSharedResources
-        .map(({ identity, stackName }) => `- ${identity} (${stackName})`)
+        .map(({ identity, stackName: ownerStackName }) => `- ${identity} (${ownerStackName})`)
         .join('\n')}`
     );
   }

@@ -1013,6 +1013,34 @@ const composeDependency = (
   }
 };
 
+/** Gives each service using a dependency we left alone its address variables as secret references. */
+const addExistingDependencyVariables = ({
+  dependency,
+  externalVariables,
+  gaps
+}: {
+  dependency: DependencyFact;
+  externalVariables: Map<string, Array<{ name: string; value: unknown }>>;
+  gaps: CompositionGap[];
+}) => {
+  for (const serviceName of dependency.consumedBy) {
+    const forService = externalVariables.get(serviceName) ?? [];
+    for (const variableName of dependency.addressedBy) {
+      const secretName = secretNameFor(variableName);
+      if (secretName === undefined) continue;
+      forService.push({
+        name: variableName,
+        value: `$Secret('${secretName}')`
+      });
+      gaps.push({
+        subject: `${serviceName}.${variableName}`,
+        message: `${variableName} points to your existing database. Stacktape won't create or change it. Enter its value in the ${secretName} secret before you deploy.`
+      });
+    }
+    externalVariables.set(serviceName, forService);
+  }
+};
+
 /** Resource names must read well in a config file and be unique within it. */
 const uniqueName = (preferred: string, taken: Set<string>): string => {
   const base = preferred
@@ -1189,22 +1217,7 @@ export const composeConfig = ({
         // `connectTo` has nothing to name — and a container deployed without `DATABASE_URL` starts,
         // crashes, and looks like our bug. The variable goes in as a secret reference: the user
         // already has the connection string, we have never read it, and the file stays coherent.
-        for (const serviceName of dependency.consumedBy) {
-          const forService = externalVariables.get(serviceName) ?? [];
-          for (const variableName of dependency.addressedBy) {
-            const secretName = secretNameFor(variableName);
-            if (secretName === undefined) continue;
-            forService.push({
-              name: variableName,
-              value: `$Secret('${secretName}')`
-            });
-            gaps.push({
-              subject: `${serviceName}.${variableName}`,
-              message: `${variableName} points to your existing database. Stacktape won't create or change it. Enter its value in the ${secretName} secret before you deploy.`
-            });
-          }
-          externalVariables.set(serviceName, forService);
-        }
+        addExistingDependencyVariables({ dependency, externalVariables, gaps });
         continue;
       }
       // They asked for their own: compose it as though it had never been hosted anywhere.
@@ -2398,13 +2411,14 @@ const buildServiceResource = ({
       const dependencyName = dependencyResourceNames.get(trigger.dependencyName);
       if (dependencyName === undefined) continue;
       if (trigger.type === 'websocket') {
-        for (const routeKey of trigger.routeKeys) {
-          if (skippedWebsocketRoutes.includes(routeKey)) continue;
-          events.push({
-            type: 'websocket-api-gateway',
-            properties: { websocketApiGatewayName: dependencyName, routeKey }
-          });
-        }
+        events.push(
+          ...trigger.routeKeys
+            .filter((routeKey) => !skippedWebsocketRoutes.includes(routeKey))
+            .map((routeKey) => ({
+              type: 'websocket-api-gateway',
+              properties: { websocketApiGatewayName: dependencyName, routeKey }
+            }))
+        );
         continue;
       }
       if (trigger.type === 'dynamodb-stream') {

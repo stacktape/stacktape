@@ -451,7 +451,7 @@ const main = async () => {
     })
   );
   // Tasks that change the deployed stack run alone, each followed by a redeploy of the original project.
-  for (const job of jobs.filter((job) => job.task.changesStack)) {
+  for (const job of jobs.filter((candidate) => candidate.task.changesStack)) {
     results.push(await runOne(job.task, job.iteration, outDir, { apiUrl, legacyOrderId }));
     resetStack();
   }

@@ -630,21 +630,20 @@ const reconnect = async (
         return;
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof LeaseRefusedError) {
-          if (held) {
-            onStageLost({ label: error.holder.label, resourceName });
-            return;
-          }
-          if (!warned) tuiManager.warn(refusalMessage(resourceName, error.holder));
-          warned = true;
-          await sleep(REFUSED_RETRY_MS, signal);
-          continue;
+        const refused = error instanceof LeaseRefusedError ? error : undefined;
+        if (refused && held) {
+          onStageLost({ label: refused.holder.label, resourceName });
+          return;
         }
         if (!warned) {
-          tuiManager.warn(`Tunnel for ${resourceName} is reconnecting: ${(error as Error).message}`);
-          warned = true;
+          tuiManager.warn(
+            refused
+              ? refusalMessage(resourceName, refused.holder)
+              : `Tunnel for ${resourceName} is reconnecting: ${(error as Error).message}`
+          );
         }
-        await sleep(Math.min(1000 * attempt, MAX_RECONNECT_DELAY_MS), signal);
+        warned = true;
+        await sleep(refused ? REFUSED_RETRY_MS : Math.min(1000 * attempt, MAX_RECONNECT_DELAY_MS), signal);
       }
     }
   } catch (error) {

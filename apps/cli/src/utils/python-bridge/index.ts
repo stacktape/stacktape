@@ -162,7 +162,7 @@ class PythonBridgeNotConnected extends Error {
 
 function isPythonException(name, exc) {
   // @ts-expect-error todo
-  const thunk = (exc) => exc instanceof PythonException && exc.exception && exc.exception.type.name === name;
+  const thunk = (error) => error instanceof PythonException && error.exception && error.exception.type.name === name;
   if (exc === undefined) {
     return thunk;
   }

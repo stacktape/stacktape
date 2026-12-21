@@ -178,7 +178,7 @@ const isContainerGone = async (name: string): Promise<boolean> => {
       () => false
     );
     if (!exists) return true;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((wake) => setTimeout(wake, 200));
   }
   return false;
 };

@@ -55,23 +55,20 @@ export const composeLocalScripts = ({
         continue;
       }
       // `STP_DB_CONNECTION_STRING` is what `connectTo: [db]` injects, so the connection is the whole wiring.
-      if (variable.name.startsWith('STP_')) {
-        for (const [, composed] of composedDependencies) {
-          if (variable.name.startsWith(`STP_${toUpperSnake(composed.resourceName)}_`))
-            connectTo.add(composed.resourceName);
-        }
+      if (!variable.name.startsWith('STP_')) continue;
+      for (const [, composed] of composedDependencies) {
+        if (variable.name.startsWith(`STP_${toUpperSnake(composed.resourceName)}_`))
+          connectTo.add(composed.resourceName);
       }
     }
 
     // The command runs a tool whose source is not in the repository (`prisma db seed`): it reaches the databases with
     // the variables the application itself uses for them.
     if (script.environmentVariables.length === 0) {
-      for (const service of services) {
-        for (const variable of service.environmentVariables) {
-          if (variable.role !== 'infra-dependency' || variable.dependencyName === undefined) continue;
-          const composed = composedDependencies.get(variable.dependencyName);
-          if (composed !== undefined && DATABASE_KINDS.has(composed.kind)) wire(variable.name, variable.dependencyName);
-        }
+      for (const variable of services.flatMap((service) => service.environmentVariables)) {
+        if (variable.role !== 'infra-dependency' || variable.dependencyName === undefined) continue;
+        const composed = composedDependencies.get(variable.dependencyName);
+        if (composed !== undefined && DATABASE_KINDS.has(composed.kind)) wire(variable.name, variable.dependencyName);
       }
     }
 

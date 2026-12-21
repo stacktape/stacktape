@@ -92,7 +92,7 @@ export const startSourceWatcher = async ({
     settled: async () => {
       while (inFlight.size || quietTimers.size) {
         await Promise.all(inFlight);
-        if (quietTimers.size) await new Promise((resolve) => setTimeout(resolve, CHANGE_QUIET_MS));
+        if (quietTimers.size) await new Promise((wake) => setTimeout(wake, CHANGE_QUIET_MS));
       }
     },
     close: async () => {

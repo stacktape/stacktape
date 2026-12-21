@@ -20,7 +20,7 @@ export const defaultDomainCert: ServiceLambdaResolver<StpServiceCustomResourcePr
     const region = requireEnv('AWS_REGION');
     const regions = region === 'us-east-1' ? [region] : [region, 'us-east-1'];
     [cert, usEast1Cert] = await Promise.all(
-      regions.map((region) => getSuitableCertificateForRegion(currentProps.certDomainSuffix, region))
+      regions.map((certRegion) => getSuitableCertificateForRegion(currentProps.certDomainSuffix, certRegion))
     );
     if (firstDomainValidation(cert).ValidationStatus !== DomainStatus.SUCCESS) {
       // Created only here: a stack without the Console has no API endpoint, and needs none for a validated certificate.

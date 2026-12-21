@@ -98,13 +98,14 @@ export const readTerraformBlocks = (
         continue;
       }
       const { opens, closes } = braceCounts(line);
-      if (depth === 1) {
-        const literal =
-          /^\s*([a-z0-9_]+)\s*=\s*(?:"([^"]*)"|(\d+(?:\.\d+)?)|((?:var|local)\.[a-zA-Z0-9_]+))\s*(?:#.*)?$/.exec(line);
-        if (literal !== null) {
-          const value = literal[2] ?? literal[3] ?? (literal[4] === undefined ? undefined : literals[literal[4]]);
-          if (value !== undefined) attributes[literal[1]!] = value;
-        }
+      // Only the block's own attributes, not those of blocks nested in it.
+      const literal =
+        depth === 1
+          ? /^\s*([a-z0-9_]+)\s*=\s*(?:"([^"]*)"|(\d+(?:\.\d+)?)|((?:var|local)\.[a-zA-Z0-9_]+))\s*(?:#.*)?$/.exec(line)
+          : null;
+      if (literal !== null) {
+        const value = literal[2] ?? literal[3] ?? (literal[4] === undefined ? undefined : literals[literal[4]]);
+        if (value !== undefined) attributes[literal[1]!] = value;
       }
       depth += opens - closes;
     }
@@ -158,13 +159,12 @@ const terraformLiterals = (contents: string): Record<string, string> => {
     while (depth > 0 && cursor < lines.length - 1) {
       cursor += 1;
       const line = lines[cursor] ?? '';
-      if (depth === 1) {
-        const literal = /^\s*([a-zA-Z0-9_]+)\s*=\s*(?:"([^"]*)"|(\d+(?:\.\d+)?))\s*(?:#.*)?$/.exec(line);
-        if (literal !== null) {
-          const value = literal[2] ?? literal[3] ?? '';
-          if (variable !== null && literal[1] === 'default') values[`var.${variable[1]}`] = value;
-          if (locals) values[`local.${literal[1]}`] = value;
-        }
+      const literal =
+        depth === 1 ? /^\s*([a-zA-Z0-9_]+)\s*=\s*(?:"([^"]*)"|(\d+(?:\.\d+)?))\s*(?:#.*)?$/.exec(line) : null;
+      if (literal !== null) {
+        const value = literal[2] ?? literal[3] ?? '';
+        if (variable !== null && literal[1] === 'default') values[`var.${variable[1]}`] = value;
+        if (locals) values[`local.${literal[1]}`] = value;
       }
       const counts = braceCounts(line);
       depth += counts.opens - counts.closes;

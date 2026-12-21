@@ -129,6 +129,17 @@ const verifyAccount = async (clients: Clients, options: CanaryOptions) => {
 
 type CliRecord = { ts?: string; type?: string; message?: string; eventType?: string; status?: string };
 
+/** The JSON event a log record carries in its message, if it carries one. */
+const logEventOf = (record: CliRecord) => {
+  if (record.type !== 'log' || !record.message?.startsWith('{')) return undefined;
+  try {
+    return JSON.parse(record.message);
+  } catch {
+    // A log message that is not JSON is kept without an event.
+    return undefined;
+  }
+};
+
 const startCli = (
   options: CanaryOptions,
   home: string,
@@ -186,14 +197,7 @@ const startCli = (
         text += `${line}\n`;
         try {
           const record = JSON.parse(line) as CliRecord;
-          let event: Record<string, unknown> | undefined;
-          if (record.type === 'log' && record.message?.startsWith('{')) {
-            try {
-              event = JSON.parse(record.message);
-            } catch {
-              // A log message that is not JSON is kept without an event.
-            }
-          }
+          const event: Record<string, unknown> | undefined = logEventOf(record);
           records.push({ ...record, receivedAt: Date.now(), ...(event ? { event } : {}) });
         } catch {
           // Not JSON: kept only in the text.

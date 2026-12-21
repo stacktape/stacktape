@@ -109,12 +109,11 @@ describe('resource settings', () => {
         const values = setting.control === 'domain' ? ['app.example.com', ''] : setting.options.map((o) => o.value);
         for (const value of values) {
           const properties = applySetting(resource, { setting: setting.id, value }, context);
-          if (properties === undefined) {
-            if (setting.options.find((option) => option.value === value)?.disabledReason === undefined) {
-              rejected.push(`${name}.${setting.id}=${String(value)} was refused`);
-            }
-            continue;
-          }
+          const refusalExpected =
+            setting.options.find((option) => option.value === value)?.disabledReason !== undefined;
+          if (properties === undefined && !refusalExpected)
+            rejected.push(`${name}.${setting.id}=${String(value)} was refused`);
+          if (properties === undefined) continue;
           const problem = valid({ ...RESOURCES, [name]: { ...resource, properties } });
           if (problem !== undefined) rejected.push(`${name}.${setting.id}=${String(value)}: ${problem}`);
           // Reading it back gives the value written.

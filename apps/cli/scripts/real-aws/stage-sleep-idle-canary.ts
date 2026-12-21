@@ -942,6 +942,22 @@ const verifyStackGone = async (clients: Clients, options: CanaryOptions, stack: 
   return result;
 };
 
+/** Starts a stopped Aurora cluster and waits until it runs, because AWS deletes an Aurora cluster only while it runs. */
+const runCluster = async (clients: Clients, id: string) => {
+  if ((await clusterStatus(clients, id)) === 'stopped') {
+    await clients.rds.send(new StartDBClusterCommand({ DBClusterIdentifier: id }));
+  }
+  await until(
+    `cluster ${id} to run`,
+    30 * MINUTE,
+    async () => {
+      const status = await clusterStatus(clients, id);
+      return !status || status === 'available';
+    },
+    15_000
+  );
+};
+
 const deleteStack = async ({
   clients,
   options,
@@ -1000,20 +1016,7 @@ const deleteStack = async ({
       } catch (cliError) {
         console.warn(`Stacktape delete failed; deleting the owned stack directly. ${String(cliError).slice(0, 600)}`);
         verification.cliDeleteError = String(cliError).slice(0, 600);
-        for (const id of stackState.databaseClusterIds) {
-          if ((await clusterStatus(clients, id)) === 'stopped') {
-            await clients.rds.send(new StartDBClusterCommand({ DBClusterIdentifier: id }));
-          }
-          await until(
-            `cluster ${id} to run`,
-            30 * MINUTE,
-            async () => {
-              const status = await clusterStatus(clients, id);
-              return !status || status === 'available';
-            },
-            15_000
-          );
-        }
+        for (const id of stackState.databaseClusterIds) await runCluster(clients, id);
         await clients.cloudFormation.send(new DeleteStackCommand({ StackName: stack.StackId }));
         verification.deletedBy = 'CloudFormation DeleteStack after a failed stacktape delete';
       }
@@ -1091,7 +1094,7 @@ const runReviewScenario = async ({
   state,
   step,
   deploy,
-  cleanup
+  cleanup: cleanupAll
 }: {
   clients: Clients;
   state: State;
@@ -1358,7 +1361,7 @@ const runReviewScenario = async ({
 
   await step('6 delete ir; nothing is left', async () => {
     const startedAt = Date.now();
-    const verification = await cleanup();
+    const verification = await cleanupAll();
     return { deleteSeconds: Math.round((Date.now() - startedAt) / 1000), verification };
   });
 };
@@ -1584,8 +1587,8 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
           35 * MINUTE,
           async () => {
             if (ticks++ % 3 === 0) await tick(clients, ia);
-            const state = await powerState(clients, ia.stack);
-            return state?.phase === 'asleep' && !state.operation ? state : undefined;
+            const power = await powerState(clients, ia.stack);
+            return power?.phase === 'asleep' && !power.operation ? power : undefined;
           },
           30_000
         );
@@ -1742,8 +1745,8 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         10 * MINUTE,
         async () => {
           await tick(clients, ia);
-          const state = await powerState(clients, ia.stack);
-          return dataOf(state).request?.source === 'work' ? state : undefined;
+          const power = await powerState(clients, ia.stack);
+          return dataOf(power).request?.source === 'work' ? power : undefined;
         },
         20_000
       );
@@ -1780,9 +1783,9 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         'the routes to lead to the waker while going to sleep',
         5 * MINUTE,
         async () => {
-          const state = await powerState(clients, ia.stack);
-          if (state?.phase !== 'going-to-sleep') return undefined;
-          return (await routesOf(clients, ia)).every((where) => where === 'waker') ? state : undefined;
+          const power = await powerState(clients, ia.stack);
+          if (power?.phase !== 'going-to-sleep') return undefined;
+          return (await routesOf(clients, ia)).every((where) => where === 'waker') ? power : undefined;
         },
         1000
       );
@@ -1861,12 +1864,12 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         async () => (await request(ia.url)).body.includes('r2'),
         5000
       );
-      const state = await powerState(clients, ia.stack);
+      const power = await powerState(clients, ia.stack);
       return {
         deploySeconds: Math.round(result.durationMs / 1000),
         routes,
         newReleaseAnswersAfterSeconds: seconds,
-        state: { phase: state?.phase, why: dataOf(state).why, heldAwakeUntil: dataOf(state).heldAwakeUntil },
+        state: { phase: power?.phase, why: dataOf(power).why, heldAwakeUntil: dataOf(power).heldAwakeUntil },
         saidItWakes: /asleep\. Waking it before the deploy/.test(JSON.stringify(result.records))
       };
     });

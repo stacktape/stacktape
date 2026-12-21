@@ -29,7 +29,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { Client } from 'pg';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -198,7 +198,7 @@ const secondMachineDirectory = (state: State) => join(state.directory, 'second-m
  * apart: a database started after another stopped can take the same port.
  */
 const localDatabasePort = (state: State, stage: string, directory: string) => {
-  const directoryHash = createHash('sha256').update(resolve(directory)).digest('hex').slice(0, 8);
+  const directoryHash = createHash('sha256').update(resolvePath(directory)).digest('hex').slice(0, 8);
   const containers = spawnSync('docker', ['ps', '--format', '{{.Names}} {{.Ports}}'], { encoding: 'utf8' }).stdout;
   const port = Number(
     containers
@@ -618,10 +618,10 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       throw error;
     }
   };
-  const invoke = async (state: State, name: string, payload: unknown, stage = STAGE) => {
+  const invoke = async (devState: State, name: string, payload: unknown, stage = STAGE) => {
     const result = await lambda.send(
       new InvokeCommand({
-        FunctionName: functionName(state, name, stage),
+        FunctionName: functionName(devState, name, stage),
         Payload: Buffer.from(JSON.stringify(payload))
       })
     );
@@ -682,13 +682,13 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
    * a deployed function of each stage must reach that stage's own local database through the box.
    */
   const startPair = async (
-    state: State,
+    devState: State,
     { agentPort, pairPort, extraArgs }: { agentPort: number; pairPort: number; extraArgs?: string[] }
   ) => {
     const startAt = Date.now();
     const [first, pair] = await Promise.all([
-      startAgent(options, state, agentPort, STAGE, { extraArgs }),
-      startAgent(options, state, pairPort, PAIR_STAGE)
+      startAgent(options, devState, agentPort, STAGE, { extraArgs }),
+      startAgent(options, devState, pairPort, PAIR_STAGE)
     ]);
     const sessions = { [STAGE]: { ...first, port: agentPort }, [PAIR_STAGE]: { ...pair, port: pairPort } };
     const readyAfterSeconds: Record<string, number> = {};
@@ -700,7 +700,7 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       readyAfterSeconds[stage] = (Date.now() - startAt) / 1000;
       const ping = await waitUntil(
         `the ${stage} stage to reach its local database`,
-        () => invoke(state, 'queryArm', { op: 'ping' }, stage),
+        () => invoke(devState, 'queryArm', { op: 'ping' }, stage),
         180_000
       );
       check(ping.ping === 1, `The ${stage} stage answered ${JSON.stringify(ping)}.`);
