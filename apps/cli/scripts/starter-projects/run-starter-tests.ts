@@ -80,13 +80,14 @@ const main = async () => {
         mode: 'github'
       });
       const manifest = await readPackageJson(projectDistPath);
-      for (const dependencies of [manifest.dependencies, manifest.devDependencies]) {
-        for (const name of Object.keys(dependencies ?? {})) {
-          const packageDirectory = WORKSPACE_PACKAGES[name];
-          if (!dependencies || !packageDirectory) continue;
-          if (!tarballs.has(name)) tarballs.set(name, await packWorkspacePackage(packageDirectory, workDirectory));
-          dependencies[name] = `file:${tarballs.get(name)}`;
-        }
+      const dependencyNames = [manifest.dependencies, manifest.devDependencies].flatMap((dependencies) =>
+        Object.keys(dependencies ?? {}).map((name) => ({ dependencies, name }))
+      );
+      for (const { dependencies, name } of dependencyNames) {
+        const packageDirectory = WORKSPACE_PACKAGES[name];
+        if (!dependencies || !packageDirectory) continue;
+        if (!tarballs.has(name)) tarballs.set(name, await packWorkspacePackage(packageDirectory, workDirectory));
+        dependencies[name] = `file:${tarballs.get(name)}`;
       }
       await writeFile(join(projectDistPath, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 

@@ -98,15 +98,15 @@ const attempt = async (rev, commit = true, completeTimeout = 35000) => {
   }, completeTimeout);
 };
 const test = async (name, fn) => {
-  const start = performance.now();
+  const startedAt = performance.now();
   try {
     const evidence = await fn();
-    results.push({ name, pass: true, durationMs: performance.now() - start, evidence });
+    results.push({ name, pass: true, durationMs: performance.now() - startedAt, evidence });
   } catch (error) {
     results.push({
       name,
       pass: false,
-      durationMs: performance.now() - start,
+      durationMs: performance.now() - startedAt,
       error: String(error),
       logs: logs.slice(-8192)
     });
@@ -399,10 +399,10 @@ const main = async () => {
     await test('B3 clean and nonzero short-lived children allow prepare and swap', async () => {
       await start();
       assert.equal((await attempt('workers', false)).state, 'prepared');
-      const results = [];
+      const childResults = [];
       for (const path of ['/short-child', '/nonzero-child']) {
         const r = await fetch(url + path, { headers: { 'X-Lab-Prepare': '1' } });
-        results.push(await r.json());
+        childResults.push(await r.json());
       }
       await sleep(500);
       assert.equal((await status()).state, 'prepared');
@@ -412,10 +412,10 @@ const main = async () => {
         return s.state === 'complete' && s.revision === 'workers' && s;
       });
       assert.deepEqual(
-        results.map((r) => r.code),
+        childResults.map((r) => r.code),
         [0, 17]
       );
-      return { results, complete };
+      return { results: childResults, complete };
     });
     await stop();
     await test('B3 startup failure with stopped grandchild reaps full tree and preserves baseline', async () => {

@@ -205,8 +205,8 @@ const workflowCli = (runner: Runner, options: CanaryOptions, run: string) => {
   const awaitRun = async (runId: string, until: (run: Json) => boolean, what: string) => {
     const startedAt = Date.now();
     for (;;) {
-      const run = await show(runId).catch(() => undefined);
-      if (run && until(run)) return run;
+      const shown = await show(runId).catch(() => undefined);
+      if (shown && until(shown)) return shown;
       assert(Date.now() - startedAt < RUN_TIMEOUT_MS, `Run ${runId} did not reach "${what}" within 3 minutes.`);
       await sleep(3000);
     }

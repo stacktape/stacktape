@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from '
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import { Client, isInputRequiredResult, type InputRequiredResult } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { getPlatform } from '@utils/bin-executable';
@@ -189,7 +189,7 @@ const verify = async () => {
     resolveReason: null,
     deploymentVersion: 'v000042',
     gitCommit: 'abc123',
-    signals: Array.from({ length: 12 }, (_, i) => ({
+    signals: Array.from({ length: 12 }, (_signal, i) => ({
       kind: signalKinds[i % signalKinds.length],
       state: i % 3 ? 'ACTIVE' : 'RECOVERED',
       title: 'signal-evidence-' + 'y'.repeat(180)
@@ -292,7 +292,7 @@ const verify = async () => {
       'Use only --candidate-binary=<extracted release binary>.'
     );
     const candidateBinary = candidateArgument
-      ? resolve(candidateArgument.slice('--candidate-binary='.length))
+      ? resolvePath(candidateArgument.slice('--candidate-binary='.length))
       : undefined;
     const install = candidateBinary
       ? undefined

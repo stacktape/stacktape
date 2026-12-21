@@ -703,6 +703,22 @@ const verifyStackGone = async (clients: Clients, options: CanaryOptions, stack: 
   return result;
 };
 
+/** Starts a stopped Aurora cluster and waits until it runs, because AWS deletes an Aurora cluster only while it runs. */
+const runCluster = async (clients: Clients, id: string) => {
+  if ((await clusterStatus(clients, id)) === 'stopped') {
+    await clients.rds.send(new StartDBClusterCommand({ DBClusterIdentifier: id }));
+  }
+  await until(
+    `cluster ${id} to run`,
+    30 * MINUTE,
+    async () => {
+      const status = await clusterStatus(clients, id);
+      return !status || status === 'available';
+    },
+    15_000
+  );
+};
+
 const cleanupStack = async ({
   clients,
   options,
@@ -765,21 +781,7 @@ const cleanupStack = async ({
       } catch (cliError) {
         console.warn(`Stacktape delete failed; deleting the owned stack directly. ${String(cliError).slice(0, 600)}`);
         verification.cliDeleteError = String(cliError).slice(0, 600);
-        // AWS deletes an Aurora cluster only while it runs.
-        for (const id of stackState.databaseClusterIds) {
-          if ((await clusterStatus(clients, id)) === 'stopped') {
-            await clients.rds.send(new StartDBClusterCommand({ DBClusterIdentifier: id }));
-          }
-          await until(
-            `cluster ${id} to run`,
-            30 * MINUTE,
-            async () => {
-              const status = await clusterStatus(clients, id);
-              return !status || status === 'available';
-            },
-            15_000
-          );
-        }
+        for (const id of stackState.databaseClusterIds) await runCluster(clients, id);
         await clients.cloudFormation.send(new DeleteStackCommand({ StackName: stack.StackId }));
         verification.deletedBy = 'CloudFormation DeleteStack after a failed stacktape delete';
       }

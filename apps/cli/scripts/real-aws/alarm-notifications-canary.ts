@@ -488,12 +488,12 @@ export const runAlarmNotificationsCanary = async ({ cleanupOnly = false }: { cle
     const firedAt = Date.now();
 
     const expectedChannels = ['teams', 'discord', 'webhook'] as const;
-    const delivered = (requests: ReceivedRequest[], state: 'triggered' | 'resolved') =>
+    const delivered = (requests: ReceivedRequest[], alarmState: 'triggered' | 'resolved') =>
       expectedChannels.every((channel) =>
-        requests.some((request) => channelOf(request) === channel && announcedState(request) === state)
+        requests.some((request) => channelOf(request) === channel && announcedState(request) === alarmState)
       ) &&
       consoleReportsOf(requests).some(
-        ({ input }) => input.type === (state === 'triggered' ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED')
+        ({ input }) => input.type === (alarmState === 'triggered' ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED')
       );
     const firing = await waitFor('the firing notifications', ALARM_TIMEOUT_MS, async () => {
       const requests = await readRequests();

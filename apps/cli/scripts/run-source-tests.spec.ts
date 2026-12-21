@@ -117,8 +117,8 @@ test('interrupting the runner removes its active test process', async () => {
       try {
         pid = Number(await readFile(join(cwd, 'active.pid'), 'utf8'));
         break;
-      } catch (error) {
-        if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error;
+      } catch (caught) {
+        if (!(caught && typeof caught === 'object' && 'code' in caught && caught.code === 'ENOENT')) throw caught;
         await Bun.sleep(20);
       }
     }
@@ -131,8 +131,8 @@ test('interrupting the runner removes its active test process', async () => {
       try {
         process.kill(pid!, 0);
         await Bun.sleep(20);
-      } catch (error) {
-        if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ESRCH')) throw error;
+      } catch (caught) {
+        if (!(caught && typeof caught === 'object' && 'code' in caught && caught.code === 'ESRCH')) throw caught;
         running = false;
       }
     }
@@ -144,8 +144,8 @@ test('interrupting the runner removes its active test process', async () => {
     if (pid) {
       try {
         process.kill(pid, 'SIGKILL');
-      } catch (error) {
-        expect(error).toHaveProperty('code', 'ESRCH');
+      } catch (caught) {
+        expect(caught).toHaveProperty('code', 'ESRCH');
       }
     }
   }

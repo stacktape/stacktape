@@ -172,8 +172,8 @@ export const createOperationsFixture = async (cliPath: string, extraEnvironment:
       finished,
       output: () => stdout,
       write: (input: string) => (tty ? child.terminal?.write(input) : child.stdin?.write(input)),
-      waitFor: async (text: string, from = 0, timeoutMs = 15_000) => {
-        const deadlineAt = Date.now() + timeoutMs;
+      waitFor: async (text: string, from = 0, waitTimeoutMs = 15_000) => {
+        const deadlineAt = Date.now() + waitTimeoutMs;
         while (!stripAnsi(stdout.slice(from)).includes(text)) {
           if (child.exitCode !== null || Date.now() > deadlineAt) {
             throw new Error(`CLI did not show ${text}; status ${child.exitCode}: ${stripAnsi(stdout).slice(-2000)}`);

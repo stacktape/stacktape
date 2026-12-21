@@ -230,17 +230,17 @@ const main = async () => {
       filter: (path) =>
         !path.split('/').some((part) => ['node_modules', '.stacktape', '.venv', '__pycache__'].includes(part))
     });
-    const config = JSON.parse(await readFile(join(root, 'configs/stacktape', appName, 'stacktape.yml'), 'utf8'));
-    config.projectName = name;
+    const appConfig = JSON.parse(await readFile(join(root, 'configs/stacktape', appName, 'stacktape.yml'), 'utf8'));
+    appConfig.projectName = name;
     if (services.length === 1) {
-      config.resources[services[0]!] = config.resources.api;
-      delete config.resources.api;
-      config.stackConfig.outputs = [{ name: `${services[0]}Url`, value: `$ResourceParam('${services[0]}', 'url')` }];
+      appConfig.resources[services[0]!] = appConfig.resources.api;
+      delete appConfig.resources.api;
+      appConfig.stackConfig.outputs = [{ name: `${services[0]}Url`, value: `$ResourceParam('${services[0]}', 'url')` }];
     }
-    config.stackConfig.tags = [{ name: 'code-swap-benchmark-owner', value: owner }];
+    appConfig.stackConfig.tags = [{ name: 'code-swap-benchmark-owner', value: owner }];
     for (const service of services) {
       // Exercise wildcard application permissions beneath explicit table Denies.
-      config.resources[service].properties.iamRoleStatements = [
+      appConfig.resources[service].properties.iamRoleStatements = [
         { Effect: 'Allow', Action: ['dynamodb:*'], Resource: ['*'] }
       ];
       if (python) continue;
@@ -253,10 +253,10 @@ const main = async () => {
         join(cwd, 'entry.mjs'),
         "import { createApp } from './server.mjs'; import { permissionProbe } from './permission-probe.mjs'; import { revision } from './revision.mjs'; const app = createApp(); app.get('/_swap/slow', (req,res) => { setTimeout(() => res.json({revision}), Number(req.query.ms ?? 1000)); }); let heldMemory; app.post('/_swap/memory', (req,res) => { heldMemory = Buffer.alloc(192*1024*1024, 1); res.json({bytes:heldMemory.length}); }); app.get('/_swap/permissions', async (req,res) => { try { res.json(await permissionProbe(String(req.query.tasks).split(','), undefined, String(req.query.services ?? '').split(',').filter(Boolean))); } catch(error) { res.status(500).json({error:String(error)}); } }); const server = app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0'); process.on('SIGTERM', () => server.close());\n"
       );
-      config.resources[service].properties.packaging.properties.entryfilePath =
+      appConfig.resources[service].properties.packaging.properties.entryfilePath =
         services.length > 1 ? `${service}/entry.mjs` : 'entry.mjs';
     }
-    await save(join(owned.directory, 'stacktape.json'), config);
+    await save(join(owned.directory, 'stacktape.json'), appConfig);
     owned.stackAttempted = true;
     owned.tableAttempted = true;
     await save(statePath, state);
@@ -348,7 +348,7 @@ const main = async () => {
     // Save before slower recovery cases, so interruption always leaves usable evidence.
     await save(join(directory, 'probes.json'), samples);
     assert(!samples.some((item) => item.status !== 200 || item.error), 'Request failures occurred during swaps.');
-    for (const service of services.filter((service) => !changed.includes(service)))
+    for (const service of services.filter((candidate) => !changed.includes(candidate)))
       assert(
         samples.filter((item) => item.service === service).every((item) => item.revision === 'baseline'),
         'An unchanged service changed code.'
@@ -566,10 +566,10 @@ const main = async () => {
         });
         assert(memory.ok, 'Could not establish the owned memory-screen scenario.');
       } else {
-        config.resources[services[0]!].properties.environment = [
+        appConfig.resources[services[0]!].properties.environment = [
           { name: 'CODE_SWAP_FALLBACK_PROOF', value: 'enabled' }
         ];
-        await save(join(owned.directory, 'stacktape.json'), config);
+        await save(join(owned.directory, 'stacktape.json'), appConfig);
       }
       await edit(owned, 'image-fallback');
       await invoke(cliArgs(state, owned, 'deploy'), join(directory, 'fallback.log'));
@@ -610,8 +610,8 @@ const main = async () => {
         stdout: output,
         stderr: output
       });
-      let killed = false;
-      try {
+      // Kills the deploy once it has written a release it has not committed yet.
+      const killAtCheckpoint = async () => {
         for (const deadline = Date.now() + 120000; Date.now() < deadline;) {
           const current = await ddb.send(
             new GetItemCommand({
@@ -625,11 +625,15 @@ const main = async () => {
             JSON.parse(current.Item.data!.S!).Committed?.Revision !== JSON.parse(current.Item.data!.S!).HistoryVersion
           ) {
             child.kill('SIGKILL');
-            killed = true;
-            break;
+            return true;
           }
           await Bun.sleep(20);
         }
+        return false;
+      };
+      let killed = false;
+      try {
+        killed = await killAtCheckpoint();
       } finally {
         if (!killed) child.kill('SIGTERM');
         await child.exited;
@@ -657,9 +661,9 @@ const main = async () => {
         );
       }
       lifecycle.imageRollback = true;
-      for (const service of services) config.resources[service].properties.codeSwap = false;
+      for (const service of services) appConfig.resources[service].properties.codeSwap = false;
       await edit(owned, 'opted-out');
-      await save(join(owned.directory, 'stacktape.json'), config);
+      await save(join(owned.directory, 'stacktape.json'), appConfig);
       await invoke(cliArgs(state, owned, 'deploy'), join(directory, 'opt-out.log'));
       for (const service of changed) {
         const current = await sample(service, urls[service]);

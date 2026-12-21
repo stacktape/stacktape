@@ -387,7 +387,7 @@ test('a refusal waits for every task to observe this attempt, and old completion
 // Two supervisors against one release record, following the poll loop in supervisor/main.go: a proposal starts a
 // candidate and reports this revision; an abort stops it. A task that never read the proposal ignores the abort.
 const supervisedFleet = (reads: Record<string, boolean>) => {
-  const record = { phase: 'commit', revision: 'v000001' };
+  const commitRecord = { phase: 'commit', revision: 'v000001' };
   const tasks = Object.keys(reads).map((id) => ({
     id,
     prepared: false,
@@ -395,10 +395,10 @@ const supervisedFleet = (reads: Record<string, boolean>) => {
   }));
   const poll = (id: string) => {
     const task = tasks.find((item) => item.id === id)!;
-    if (task.prepared && (record.phase === 'abort' || record.revision !== 'v000002')) {
+    if (task.prepared && (commitRecord.phase === 'abort' || commitRecord.revision !== 'v000002')) {
       task.prepared = false;
       task.status = { revision: 'v000002', state: 'aborted', timings: { candidateReaped: true } };
-    } else if (!task.prepared && record.phase === 'prepare' && record.revision === 'v000002') {
+    } else if (!task.prepared && commitRecord.phase === 'prepare' && commitRecord.revision === 'v000002') {
       task.prepared = true;
       task.status = { revision: 'v000002', state: 'prepared', timings: {} };
     }
@@ -407,7 +407,7 @@ const supervisedFleet = (reads: Record<string, boolean>) => {
     for (const task of tasks) if (reads[task.id]) poll(task.id);
   }, 2);
   return {
-    record,
+    record: commitRecord,
     statuses: async (ids: string[]) => ids.map((id) => tasks.find((task) => task.id === id)!.status),
     stop: () => clearInterval(timer)
   };

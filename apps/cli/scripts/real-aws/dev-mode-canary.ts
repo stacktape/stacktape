@@ -51,7 +51,7 @@ import { cp, mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/p
 import { request as httpRequest } from 'node:http';
 import { createConnection, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import stripAnsi from 'strip-ansi';
 import { asError } from './caught-error';
 
@@ -516,7 +516,7 @@ const docker: DockerRunner = (args) => {
  */
 const containerPrefix = (options: Pick<Options, 'projectName' | 'stage'>, state: Pick<State, 'workDirectory'>) =>
   `stp-${options.projectName}-${options.stage}-${createHash('sha256')
-    .update(resolve(projectDirectory(state)))
+    .update(resolvePath(projectDirectory(state)))
     .digest('hex')
     .slice(0, 8)}`;
 export const apiContainerName = (

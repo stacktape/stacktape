@@ -163,7 +163,7 @@ export const runProcess = async ({
   ).finally(() => {
     clearTimeout(timeout);
     if (forceTimer !== undefined) clearTimeout(forceTimer);
-    for (const [signal, handler] of signalHandlers) process.off(signal, handler);
+    for (const [signalName, handler] of signalHandlers) process.off(signalName, handler);
   });
 
   return {

@@ -240,7 +240,7 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
       ...(await json<Sample[]>(join(location, `${result.label}-polls.json`), [])),
       ...(await json<Sample[]>(join(location, `${result.label}-business.json`), []))
     ];
-    for (const p of polls.filter((p) => p.error || p.status === 0 || p.status >= 400)) {
+    for (const p of polls.filter((candidate) => candidate.error || candidate.status === 0 || candidate.status >= 400)) {
       const begin = toAws(p.requestStartMs ?? p.hostMs - p.rttMs);
       const end = toAws(p.hostMs);
       // A request that crosses a transition stays visible; never explain it away based only on its end time.
@@ -313,7 +313,9 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
     ['setup-business', 'setup-business.json']
   ] as const) {
     const samples = await json<Sample[]>(join(location, file), []);
-    for (const p of samples.filter((p) => p.error || p.status === 0 || p.status >= 400)) {
+    for (const p of samples.filter(
+      (candidate) => candidate.error || candidate.status === 0 || candidate.status >= 400
+    )) {
       const label = p.phase?.split(':')[0];
       const edit = results.find((r) => r.label === label);
       const nearest =

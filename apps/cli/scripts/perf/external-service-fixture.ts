@@ -333,11 +333,11 @@ export const startExternalServiceFixture = async ({
           bytesIn += early.length;
           upstream.write(early);
         }
-        client.on('data', (chunk: Buffer) => {
-          bytesIn += chunk.length;
+        client.on('data', (clientChunk: Buffer) => {
+          bytesIn += clientChunk.length;
         });
-        upstream.on('data', (chunk: Buffer) => {
-          bytesOut += chunk.length;
+        upstream.on('data', (upstreamChunk: Buffer) => {
+          bytesOut += upstreamChunk.length;
         });
         client.pipe(upstream);
         upstream.pipe(client);

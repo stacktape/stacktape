@@ -384,27 +384,28 @@ const cleanup = async (state: State, owned: Owned) => {
       if (!missing(error)) throw error;
     }
   }
-  for (const serviceName of owned.services ?? ['api']) {
+  const families = (owned.services ?? ['api']).flatMap((serviceName) => {
     const family = awsResourceNames.ecsTaskDefinitionFamily(serviceName, `${owned.name}-bench`);
-    for (const status of ['ACTIVE', 'INACTIVE'] as const) {
-      let nextToken: string | undefined;
-      do {
-        const definitions = await ecs.send(new ListTaskDefinitionsCommand({ familyPrefix: family, status, nextToken }));
-        const exact = (definitions.taskDefinitionArns ?? []).filter(
-          (arn) => arn.split('/').at(-1)?.split(':')[0] === family
-        );
-        for (const arn of exact) {
-          if (status === 'ACTIVE')
-            await retryEcsCleanup(() => ecs.send(new DeregisterTaskDefinitionCommand({ taskDefinition: arn })));
-          await retryEcsCleanup(async () => {
-            const deleted = await ecs.send(new DeleteTaskDefinitionsCommand({ taskDefinitions: [arn] }));
-            assert(!deleted.failures?.length, 'Owned task-definition deletion failed.');
-          });
-          await Bun.sleep(1200);
-        }
-        nextToken = definitions.nextToken;
-      } while (nextToken);
-    }
+    return (['ACTIVE', 'INACTIVE'] as const).map((status) => ({ family, status }));
+  });
+  for (const { family, status } of families) {
+    let nextToken: string | undefined;
+    do {
+      const definitions = await ecs.send(new ListTaskDefinitionsCommand({ familyPrefix: family, status, nextToken }));
+      const exact = (definitions.taskDefinitionArns ?? []).filter(
+        (arn) => arn.split('/').at(-1)?.split(':')[0] === family
+      );
+      for (const arn of exact) {
+        if (status === 'ACTIVE')
+          await retryEcsCleanup(() => ecs.send(new DeregisterTaskDefinitionCommand({ taskDefinition: arn })));
+        await retryEcsCleanup(async () => {
+          const deleted = await ecs.send(new DeleteTaskDefinitionsCommand({ taskDefinitions: [arn] }));
+          assert(!deleted.failures?.length, 'Owned task-definition deletion failed.');
+        });
+        await Bun.sleep(1200);
+      }
+      nextToken = definitions.nextToken;
+    } while (nextToken);
   }
   // Request deletion for every service before waiting; ECS can retain each family's revisions for an hour.
   for (const serviceName of owned.services ?? ['api']) {
@@ -536,9 +537,9 @@ const cleanup = async (state: State, owned: Owned) => {
     jobName: 'api-service-container'
   });
   for (const image of localImages.filter(
-    (image) =>
-      image.Repository === `${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/${owned.repository}` ||
-      [localImage, `${localImage}-code-swap-base`].includes(image.Repository)
+    (candidate) =>
+      candidate.Repository === `${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/${owned.repository}` ||
+      [localImage, `${localImage}-code-swap-base`].includes(candidate.Repository)
   ))
     await invoke(
       ['docker', 'image', 'rm', `${image.Repository}:${image.Tag}`],
@@ -891,282 +892,289 @@ const main = async () => {
     process.env.STP_CODE_SWAP_BENCH_FIXTURE ?? '/home/congy/projects/deploy-benchmarks/fixtures/containers/node'
   );
   try {
-    for (const memory of [512, 1024] as const)
-      for (const count of [1, 2] as const) {
-        if (!selections.includes(`${memory}-${count}`)) continue;
-        const name = `v4swap-${owner.slice(0, 8)}-${memory}-${count}`;
-        const stackHash = getGloballyUniqueStackHash({
-          stackName: `${name}-bench`,
-          accountId: ACCOUNT,
-          region: REGION
-        });
-        const owned: Owned = {
-          name,
-          owner,
-          table: customerPath ? `${name}-bench-code-swap` : `${name}-control`,
-          bucket: awsResourceNames.deploymentBucket(stackHash),
-          repository: awsResourceNames.deploymentEcrRepo(stackHash),
-          directory: join(directory, `${memory}-${count}`)
-        };
-        state.resources.push(owned);
-        await mkdir(owned.directory, { recursive: true });
-        await save(join(directory, 'state.json'), state);
-        assert(!(await getStack(owned)), 'Stack name already exists.');
-        let tableExists = false;
-        try {
-          await ddb.send(new DescribeTableCommand({ TableName: owned.table }));
-          tableExists = true;
-        } catch (error) {
-          if (!missing(error)) throw error;
-        }
-        assert(!tableExists, 'Table name already exists.');
-        await cp(fixture, owned.directory, {
-          recursive: true,
-          filter: (path) => !path.split('/').some((part) => part === 'node_modules' || part === '.stacktape')
-        });
-        await invoke(
-          ['npm', 'ci', '--ignore-scripts', '--prefix', owned.directory],
-          join(owned.directory, 'install.log')
+    const selected = ([512, 1024] as const)
+      .flatMap((memory) => ([1, 2] as const).map((count) => ({ memory, count })))
+      .filter(({ memory, count }) => selections.includes(`${memory}-${count}`));
+    // Preserve gateway failures and supervisor transitions before owned log groups are removed.
+    const exportLogs = async (owned: Owned) => {
+      const logs = new CloudWatchLogsClient(clients);
+      for (const [exportName, logGroupName, filterPattern] of [
+        ['gateway-errors', `/aws/vendedlogs/${owned.name}-bench/api-gateway/api/access-logs`, '{ $.status = "5*" }'],
+        ['supervisor-events', `/stp/${owned.name}-bench/ecs/api/service-container/process-logs`, '"supervisorEvent"']
+      ]) {
+        const events: FilteredLogEvent[] = [];
+        let nextToken: string | undefined;
+        do {
+          const page = await logs.send(new FilterLogEventsCommand({ logGroupName, filterPattern, nextToken }));
+          events.push(...(page.events ?? []));
+          nextToken = page.nextToken;
+        } while (nextToken);
+        await save(join(owned.directory, `${exportName}.json`), events);
+      }
+    };
+    // What a selection does while the traffic runs: the customer path, or the scenario the arguments choose.
+    const exerciseCustomerPath = async (owned: Owned, run: CodeSwapRun, url: string) => {
+      const swaps: Awaited<ReturnType<typeof edit>>[] = [];
+      const baselineSource = await readFile(join(owned.directory, 'revision.mjs'), 'utf8');
+      for (let i = 1; i <= (retentionOnly ? 1 : 2); i++) {
+        const outcome = await edit(
+          state,
+          owned,
+          run,
+          url,
+          i,
+          i === 2 ? { source: baselineSource, revision: 'baseline' } : undefined
         );
-        // Stacktape's bundler resolves import.meta.url at build time. Start the fixture's exported app explicitly.
+        assert((outcome.details as { mode?: string })?.mode === 'swap', 'Customer deploy did not swap code.');
+        swaps.push(outcome);
+      }
+      const path = join(owned.directory, 'stacktape.json');
+      const config = JSON.parse(await readFile(path, 'utf8'));
+      if (retentionOnly) {
+        const before = await s3.send(new ListObjectsV2Command({ Bucket: owned.bucket, Prefix: 'code-swap/' }));
+        assert((before.KeyCount ?? 0) > 0, 'Swap did not create code-swap artifacts.');
+        delete config.resources.api.properties.codeSwap;
+        await save(path, config);
+        await invoke(cliArgs(state, owned, 'deploy'), join(owned.directory, 'opt-out.log'));
+        const after = await s3.send(new ListObjectsV2Command({ Bucket: owned.bucket, Prefix: 'code-swap/' }));
+        assert((after.KeyCount ?? 0) === 0, 'Opt-out left code-swap artifacts behind.');
+        await save(join(owned.directory, 'retention-proof.json'), {
+          swaps,
+          before: before.KeyCount,
+          after: after.KeyCount
+        });
+      } else {
+        config.resources.api.properties.environment = [{ name: 'PHASE5_BASE_CHANGE', value: '1' }];
+        await save(path, config);
+        const fallback = await edit(state, owned, run, url, 3);
+        assert(
+          (fallback.details as { mode?: string; fallback?: string })?.mode === 'image',
+          'Expected an image fallback.'
+        );
+        await save(join(owned.directory, 'customer-proof.json'), { swaps, fallback });
+      }
+    };
+    const exerciseScenario = async ({
+      owned,
+      run,
+      url,
+      memory,
+      count
+    }: {
+      owned: Owned;
+      run: CodeSwapRun;
+      url: string;
+      memory: number;
+      count: number;
+    }) => {
+      if (process.argv.includes('--recovery-only')) {
+        await qualifyReleaseRecovery(state, owned, run, url, {
+          clients,
+          guard,
+          invoke,
+          cliArgs,
+          save,
+          configure,
+          primaryTasks,
+          waitForFleet,
+          edit,
+          samplePublic
+        });
+      } else if (process.argv.includes('--lifecycle-only') || process.argv.includes('--cap-lifecycle')) {
+        run.mode = 'swap';
+        await edit(state, owned, run, url, 1);
+      } else if (process.argv.includes('--image-penalty-only')) {
+        run.mode = 'image';
+        const controls: {
+          checked: boolean;
+          outcome: Awaited<ReturnType<typeof edit>>;
+          clock: ReturnType<typeof calibrateClock>;
+          allServingSeconds: number;
+          cliExitSeconds: number;
+        }[] = [];
+        for (const [index, checked] of [false, true].entries()) {
+          run.readinessControl = checked;
+          const outcome = await edit(state, owned, run, url, 101 + index);
+          const polls: Poll[] = JSON.parse(
+            await readFile(join(owned.directory, `${outcome.label}-polls.json`), 'utf8')
+          );
+          const clock = calibrateClock(polls, 3000);
+          controls.push({
+            checked,
+            outcome,
+            clock,
+            allServingSeconds: outcome.allMs! / clock.rate / 1000,
+            cliExitSeconds: outcome.exitMs! / clock.rate / 1000
+          });
+        }
+        await save(join(directory, 'image-readiness-penalty.json'), {
+          scope: 'One paired image control, same drain/app/CLI; no Phase1 distribution claim',
+          controls,
+          addedServingSeconds: controls[1]!.allServingSeconds - controls[0]!.allServingSeconds
+        });
+      } else if (process.argv.includes('--memory-fallback')) {
+        assert(memory === 512 && count === 1, 'The memory fallback fixture requires 512-1.');
+        const entry = join(owned.directory, 'entry.mjs');
+        const source = await readFile(entry, 'utf8');
+        await writeFile(entry, source + '\nglobalThis.__benchmarkWorkingSet=Buffer.alloc(180*1024*1024,0x5a);\n');
+        const overlap = await edit(state, owned, run, url, 1);
+        await writeFile(entry, source);
+        const fallback = await edit(state, owned, run, url, 2);
+        const first = overlap.details as {
+          mode: string;
+          completed: { timings: { memoryBefore: { peakBytes: number }; memoryAfter: { peakBytes: number } } }[];
+        };
+        const second = fallback.details as { mode: string; fallback: string };
+        assert(
+          first.mode === 'swap' && second.mode === 'image' && second.fallback === 'memory_screen',
+          'Expected one swap followed by exactly one memory image fallback.'
+        );
+        const polls: Poll[] = JSON.parse(await readFile(join(owned.directory, `${fallback.label}-polls.json`), 'utf8'));
+        const clock = calibrateClock(polls, 3000);
+        await save(join(directory, 'memory-fallback.json'), {
+          pass: true,
+          otherwiseEligibleAttempts: 2,
+          memoryFallbacks: 1,
+          fallbackRate: 0.5,
+          overlap,
+          fallback,
+          clock,
+          allServingSeconds: fallback.allMs! / clock.rate / 1000,
+          cliExitSeconds: fallback.exitMs! / clock.rate / 1000
+        });
+      } else {
+        // Twenty uninterrupted edits on each exact fleet. Image controls use the same app, checks, caches and source build.
+        for (const mode of process.argv.includes('--regression') ? (['swap'] as const) : (['swap', 'image'] as const)) {
+          run.mode = mode;
+          for (let i = 1; i <= 20; i++) await edit(state, owned, run, url, i);
+        }
+      }
+    };
+    for (const { memory, count } of selected) {
+      const name = `v4swap-${owner.slice(0, 8)}-${memory}-${count}`;
+      const stackHash = getGloballyUniqueStackHash({
+        stackName: `${name}-bench`,
+        accountId: ACCOUNT,
+        region: REGION
+      });
+      const owned: Owned = {
+        name,
+        owner,
+        table: customerPath ? `${name}-bench-code-swap` : `${name}-control`,
+        bucket: awsResourceNames.deploymentBucket(stackHash),
+        repository: awsResourceNames.deploymentEcrRepo(stackHash),
+        directory: join(directory, `${memory}-${count}`)
+      };
+      state.resources.push(owned);
+      await mkdir(owned.directory, { recursive: true });
+      await save(join(directory, 'state.json'), state);
+      assert(!(await getStack(owned)), 'Stack name already exists.');
+      let tableExists = false;
+      try {
+        await ddb.send(new DescribeTableCommand({ TableName: owned.table }));
+        tableExists = true;
+      } catch (error) {
+        if (!missing(error)) throw error;
+      }
+      assert(!tableExists, 'Table name already exists.');
+      await cp(fixture, owned.directory, {
+        recursive: true,
+        filter: (path) => !path.split('/').some((part) => part === 'node_modules' || part === '.stacktape')
+      });
+      await invoke(
+        ['npm', 'ci', '--ignore-scripts', '--prefix', owned.directory],
+        join(owned.directory, 'install.log')
+      );
+      // Stacktape's bundler resolves import.meta.url at build time. Start the fixture's exported app explicitly.
+      await writeFile(
+        join(owned.directory, 'entry.mjs'),
+        "import { createApp } from './server.mjs'; const server = createApp().listen(Number(process.env.PORT ?? 8080), '0.0.0.0'); process.on('SIGTERM', () => server.close());\n"
+      );
+      if (!customerPath) {
+        await cp(join(import.meta.dir, 'fixtures/permission-probe.mjs'), join(owned.directory, 'permission-probe.mjs'));
         await writeFile(
           join(owned.directory, 'entry.mjs'),
-          "import { createApp } from './server.mjs'; const server = createApp().listen(Number(process.env.PORT ?? 8080), '0.0.0.0'); process.on('SIGTERM', () => server.close());\n"
+          "import { createApp } from './server.mjs'; import { permissionProbe } from './permission-probe.mjs'; const app=createApp(); app.get('/_security', async(req,res)=>{try { res.json(await permissionProbe(String(req.query.tasks).split(','))); } catch(error) { res.status(500).json({error:String(error)}); }}); const server=app.listen(Number(process.env.PORT ?? 8080),'0.0.0.0'); process.on('SIGTERM',()=>server.close());\n"
         );
-        if (!customerPath) {
-          await cp(
-            join(import.meta.dir, 'fixtures/permission-probe.mjs'),
-            join(owned.directory, 'permission-probe.mjs')
-          );
-          await writeFile(
-            join(owned.directory, 'entry.mjs'),
-            "import { createApp } from './server.mjs'; import { permissionProbe } from './permission-probe.mjs'; const app=createApp(); app.get('/_security', async(req,res)=>{try { res.json(await permissionProbe(String(req.query.tasks).split(','))); } catch(error) { res.status(500).json({error:String(error)}); }}); const server=app.listen(Number(process.env.PORT ?? 8080),'0.0.0.0'); process.on('SIGTERM',()=>server.close());\n"
-          );
-        }
-        owned.tableAttempted = true;
-        await save(join(directory, 'state.json'), state);
-        await configure(owned, memory, count);
-        const run: CodeSwapRun = {
-          recordService: 'node',
-          artifactService: 'api',
-          service: 'api',
-          name,
-          owner,
-          table: owned.table,
-          mode: 'swap',
-          supervisor: state.supervisor,
-          result: join(owned.directory, 'setup-result.json'),
-          memory,
-          count
-        };
-        const runFile = join(owned.directory, 'run.json');
-        await save(runFile, run);
-        owned.stackAttempted = true;
-        await save(join(directory, 'state.json'), state);
-        await invoke(cliArgs(state, owned, 'deploy'), join(owned.directory, 'setup.log'), {
-          ...(customerPath ? { STP_CODE_SWAP_BENCH_RESULT: run.result } : { STP_CODE_SWAP_BENCH_RUN: runFile })
-        });
-        const stack = await ownedStack(owned);
-        owned.stackId = stack!.StackId;
-        await save(join(directory, 'state.json'), state);
-        const url = await endpoint(owned);
-        const initialFleet = await waitForFleet(owned, count);
-        const setupTraffic: Poll[] = [];
-        trafficPhase = 'setup-readiness';
-        try {
-          await waitForInitialRoutes(url, initialFleet.ids, setupTraffic);
-        } finally {
-          await save(join(owned.directory, 'setup-traffic.json'), setupTraffic);
-        }
-
-        if (process.argv.includes('--over-cap-only')) {
-          await qualifyOverCap(state, owned, run, url);
-          await cleanup(state, owned);
-          continue;
-        }
-        const setupBusiness: Poll[] = [];
-        const traffic: Poll[] = [];
-        trafficPhase = 'baseline';
-        const trafficController = new AbortController();
-        const trafficLoop = (async () => {
-          while (!trafficController.signal.aborted) {
-            traffic.push(await samplePublic(url, 0));
-            await Bun.sleep(35);
-          }
-        })();
-        try {
-          await Bun.sleep(10000);
-          await business(url, setupBusiness);
-          if (customerPath) {
-            const swaps: Awaited<ReturnType<typeof edit>>[] = [];
-            const baselineSource = await readFile(join(owned.directory, 'revision.mjs'), 'utf8');
-            for (let i = 1; i <= (retentionOnly ? 1 : 2); i++) {
-              const outcome = await edit(
-                state,
-                owned,
-                run,
-                url,
-                i,
-                i === 2 ? { source: baselineSource, revision: 'baseline' } : undefined
-              );
-              assert((outcome.details as { mode?: string })?.mode === 'swap', 'Customer deploy did not swap code.');
-              swaps.push(outcome);
-            }
-            const path = join(owned.directory, 'stacktape.json');
-            const config = JSON.parse(await readFile(path, 'utf8'));
-            if (retentionOnly) {
-              const before = await s3.send(new ListObjectsV2Command({ Bucket: owned.bucket, Prefix: 'code-swap/' }));
-              assert((before.KeyCount ?? 0) > 0, 'Swap did not create code-swap artifacts.');
-              delete config.resources.api.properties.codeSwap;
-              await save(path, config);
-              await invoke(cliArgs(state, owned, 'deploy'), join(owned.directory, 'opt-out.log'));
-              const after = await s3.send(new ListObjectsV2Command({ Bucket: owned.bucket, Prefix: 'code-swap/' }));
-              assert((after.KeyCount ?? 0) === 0, 'Opt-out left code-swap artifacts behind.');
-              await save(join(owned.directory, 'retention-proof.json'), {
-                swaps,
-                before: before.KeyCount,
-                after: after.KeyCount
-              });
-            } else {
-              config.resources.api.properties.environment = [{ name: 'PHASE5_BASE_CHANGE', value: '1' }];
-              await save(path, config);
-              const fallback = await edit(state, owned, run, url, 3);
-              assert(
-                (fallback.details as { mode?: string; fallback?: string })?.mode === 'image',
-                'Expected an image fallback.'
-              );
-              await save(join(owned.directory, 'customer-proof.json'), { swaps, fallback });
-            }
-          } else if (process.argv.includes('--recovery-only')) {
-            await qualifyReleaseRecovery(state, owned, run, url, {
-              clients,
-              guard,
-              invoke,
-              cliArgs,
-              save,
-              configure,
-              primaryTasks,
-              waitForFleet,
-              edit,
-              samplePublic
-            });
-          } else if (process.argv.includes('--lifecycle-only') || process.argv.includes('--cap-lifecycle')) {
-            run.mode = 'swap';
-            await edit(state, owned, run, url, 1);
-          } else if (process.argv.includes('--image-penalty-only')) {
-            run.mode = 'image';
-            const controls: {
-              checked: boolean;
-              outcome: Awaited<ReturnType<typeof edit>>;
-              clock: ReturnType<typeof calibrateClock>;
-              allServingSeconds: number;
-              cliExitSeconds: number;
-            }[] = [];
-            for (const [index, checked] of [false, true].entries()) {
-              run.readinessControl = checked;
-              const outcome = await edit(state, owned, run, url, 101 + index);
-              const polls: Poll[] = JSON.parse(
-                await readFile(join(owned.directory, `${outcome.label}-polls.json`), 'utf8')
-              );
-              const clock = calibrateClock(polls, 3000);
-              controls.push({
-                checked,
-                outcome,
-                clock,
-                allServingSeconds: outcome.allMs! / clock.rate / 1000,
-                cliExitSeconds: outcome.exitMs! / clock.rate / 1000
-              });
-            }
-            await save(join(directory, 'image-readiness-penalty.json'), {
-              scope: 'One paired image control, same drain/app/CLI; no Phase1 distribution claim',
-              controls,
-              addedServingSeconds: controls[1]!.allServingSeconds - controls[0]!.allServingSeconds
-            });
-          } else if (process.argv.includes('--memory-fallback')) {
-            assert(memory === 512 && count === 1, 'The memory fallback fixture requires 512-1.');
-            const entry = join(owned.directory, 'entry.mjs');
-            const source = await readFile(entry, 'utf8');
-            await writeFile(entry, source + '\nglobalThis.__benchmarkWorkingSet=Buffer.alloc(180*1024*1024,0x5a);\n');
-            const overlap = await edit(state, owned, run, url, 1);
-            await writeFile(entry, source);
-            const fallback = await edit(state, owned, run, url, 2);
-            const first = overlap.details as {
-              mode: string;
-              completed: { timings: { memoryBefore: { peakBytes: number }; memoryAfter: { peakBytes: number } } }[];
-            };
-            const second = fallback.details as { mode: string; fallback: string };
-            assert(
-              first.mode === 'swap' && second.mode === 'image' && second.fallback === 'memory_screen',
-              'Expected one swap followed by exactly one memory image fallback.'
-            );
-            const polls: Poll[] = JSON.parse(
-              await readFile(join(owned.directory, `${fallback.label}-polls.json`), 'utf8')
-            );
-            const clock = calibrateClock(polls, 3000);
-            await save(join(directory, 'memory-fallback.json'), {
-              pass: true,
-              otherwiseEligibleAttempts: 2,
-              memoryFallbacks: 1,
-              fallbackRate: 0.5,
-              overlap,
-              fallback,
-              clock,
-              allServingSeconds: fallback.allMs! / clock.rate / 1000,
-              cliExitSeconds: fallback.exitMs! / clock.rate / 1000
-            });
-          } else {
-            // Twenty uninterrupted edits on each exact fleet. Image controls use the same app, checks, caches and source build.
-            for (const mode of process.argv.includes('--regression')
-              ? (['swap'] as const)
-              : (['swap', 'image'] as const)) {
-              run.mode = mode;
-              for (let i = 1; i <= 20; i++) await edit(state, owned, run, url, i);
-            }
-          }
-        } finally {
-          trafficController.abort();
-          await trafficLoop;
-          await save(join(owned.directory, 'continuous-traffic.json'), traffic);
-          await save(join(owned.directory, 'setup-business.json'), setupBusiness);
-          // Preserve gateway failures and supervisor transitions before owned log groups are removed.
-          const logs = new CloudWatchLogsClient(clients);
-          for (const [name, logGroupName, filterPattern] of [
-            [
-              'gateway-errors',
-              `/aws/vendedlogs/${owned.name}-bench/api-gateway/api/access-logs`,
-              '{ $.status = "5*" }'
-            ],
-            [
-              'supervisor-events',
-              `/stp/${owned.name}-bench/ecs/api/service-container/process-logs`,
-              '"supervisorEvent"'
-            ]
-          ]) {
-            const events: FilteredLogEvent[] = [];
-            let nextToken: string | undefined;
-            do {
-              const page = await logs.send(new FilterLogEventsCommand({ logGroupName, filterPattern, nextToken }));
-              events.push(...(page.events ?? []));
-              nextToken = page.nextToken;
-            } while (nextToken);
-            await save(join(owned.directory, `${name}.json`), events);
-          }
-        }
-        if (process.argv.includes('--lifecycle-only') || process.argv.includes('--cap-lifecycle')) {
-          const sample = await samplePublic(url, 0);
-          await qualifyLifecycle(owned, url, sample.revision, {
-            clients,
-            guard,
-            save,
-            count: process.argv.includes('--cap-lifecycle') ? 10 : 2
-          });
-          if (process.argv.includes('--cap-lifecycle')) {
-            await waitForFleet(owned, 1);
-            await qualifyOverCap(state, owned, run, url);
-          }
-        }
-        await cleanup(state, owned);
       }
+      owned.tableAttempted = true;
+      await save(join(directory, 'state.json'), state);
+      await configure(owned, memory, count);
+      const run: CodeSwapRun = {
+        recordService: 'node',
+        artifactService: 'api',
+        service: 'api',
+        name,
+        owner,
+        table: owned.table,
+        mode: 'swap',
+        supervisor: state.supervisor,
+        result: join(owned.directory, 'setup-result.json'),
+        memory,
+        count
+      };
+      const runFile = join(owned.directory, 'run.json');
+      await save(runFile, run);
+      owned.stackAttempted = true;
+      await save(join(directory, 'state.json'), state);
+      await invoke(cliArgs(state, owned, 'deploy'), join(owned.directory, 'setup.log'), {
+        ...(customerPath ? { STP_CODE_SWAP_BENCH_RESULT: run.result } : { STP_CODE_SWAP_BENCH_RUN: runFile })
+      });
+      const stack = await ownedStack(owned);
+      owned.stackId = stack!.StackId;
+      await save(join(directory, 'state.json'), state);
+      const url = await endpoint(owned);
+      const initialFleet = await waitForFleet(owned, count);
+      const setupTraffic: Poll[] = [];
+      trafficPhase = 'setup-readiness';
+      try {
+        await waitForInitialRoutes(url, initialFleet.ids, setupTraffic);
+      } finally {
+        await save(join(owned.directory, 'setup-traffic.json'), setupTraffic);
+      }
+
+      if (process.argv.includes('--over-cap-only')) {
+        await qualifyOverCap(state, owned, run, url);
+        await cleanup(state, owned);
+        continue;
+      }
+      const setupBusiness: Poll[] = [];
+      const traffic: Poll[] = [];
+      trafficPhase = 'baseline';
+      const trafficController = new AbortController();
+      const trafficLoop = (async () => {
+        while (!trafficController.signal.aborted) {
+          traffic.push(await samplePublic(url, 0));
+          await Bun.sleep(35);
+        }
+      })();
+      try {
+        await Bun.sleep(10000);
+        await business(url, setupBusiness);
+        if (customerPath) await exerciseCustomerPath(owned, run, url);
+        else await exerciseScenario({ owned, run, url, memory, count });
+      } finally {
+        trafficController.abort();
+        await trafficLoop;
+        await save(join(owned.directory, 'continuous-traffic.json'), traffic);
+        await save(join(owned.directory, 'setup-business.json'), setupBusiness);
+        await exportLogs(owned);
+      }
+      if (process.argv.includes('--lifecycle-only') || process.argv.includes('--cap-lifecycle')) {
+        const sample = await samplePublic(url, 0);
+        await qualifyLifecycle(owned, url, sample.revision, {
+          clients,
+          guard,
+          save,
+          count: process.argv.includes('--cap-lifecycle') ? 10 : 2
+        });
+        if (process.argv.includes('--cap-lifecycle')) {
+          await waitForFleet(owned, 1);
+          await qualifyOverCap(state, owned, run, url);
+        }
+      }
+      await cleanup(state, owned);
+    }
   } catch (error) {
     await save(join(directory, 'failure.json'), {
       name: error instanceof Error ? error.name : 'unknown',

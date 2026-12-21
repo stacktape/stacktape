@@ -602,7 +602,7 @@ const main = async () => {
       ]);
       // Well past the bound the driver is still waiting: stop it and report that.
       let stillWaiting = false;
-      const deadline = setTimeout(
+      const deadlineTimer = setTimeout(
         () => {
           stillWaiting = true;
           child.kill('SIGKILL');
@@ -610,7 +610,7 @@ const main = async () => {
         Math.min(bounds.idleMs, bounds.totalMs) + 10_000
       );
       const result = await finish(child);
-      clearTimeout(deadline);
+      clearTimeout(deadlineTimer);
       return { result, stillWaiting, elapsedMs: Math.round(performance.now() - started) };
     };
     const failedWithinBound = (run: Awaited<ReturnType<typeof boundedRun>>, boundMs: number, reason: RegExp) =>
@@ -673,6 +673,21 @@ const main = async () => {
     // A matching checksum is not permission to extract sibling paths or publish archive links as executables.
     const sentinel = join(work, 'outside-extraction');
     await writeFile(sentinel, 'untouched outside file', { mode: 0o600 });
+    const hostileZip = (tool: Parameters<typeof syntheticExecutable>[0], executable: string, attack: string) => {
+      const malicious = new AdmZip();
+      const entry = malicious.addFile(
+        executable,
+        Buffer.from(attack === 'symlink' ? sentinel : syntheticExecutable(tool))
+      );
+      if (attack === 'symlink') entry.attr = (0o120777 << 16) >>> 0;
+      malicious.addFile('xx/escaped-member', Buffer.from('unwanted sibling'));
+      // Equal-length replacement preserves the ZIP's offsets, while putting traversal in both member headers.
+      const body: Uint8Array = Buffer.from(malicious.toBuffer());
+      for (let offset = 0; (offset = Buffer.from(body).indexOf('xx/escaped-member', offset)) !== -1; offset += 3) {
+        body.set(Buffer.from('../'), offset);
+      }
+      return body;
+    };
     for (const [tool, platform, archive] of [
       ['railpack', 'macos', 'railpack.tar.gz'],
       ['session-manager-plugin', 'linux', 'session-manager-plugin.deb'],
@@ -688,18 +703,7 @@ const main = async () => {
         const escaped = join(work, 'escaped-member');
         let body: Uint8Array;
         if (archive.endsWith('.zip')) {
-          const malicious = new AdmZip();
-          const entry = malicious.addFile(
-            executable,
-            Buffer.from(attack === 'symlink' ? sentinel : syntheticExecutable(tool))
-          );
-          if (attack === 'symlink') entry.attr = (0o120777 << 16) >>> 0;
-          malicious.addFile('xx/escaped-member', Buffer.from('unwanted sibling'));
-          // Equal-length replacement preserves the ZIP's offsets, while putting traversal in both member headers.
-          body = Buffer.from(malicious.toBuffer());
-          for (let offset = 0; (offset = Buffer.from(body).indexOf('xx/escaped-member', offset)) !== -1; offset += 3) {
-            body.set(Buffer.from('../'), offset);
-          }
+          body = hostileZip(tool, executable, attack);
         } else {
           const data = hostileTar([
             { path: escaped, body: 'absolute member must stay absent' },

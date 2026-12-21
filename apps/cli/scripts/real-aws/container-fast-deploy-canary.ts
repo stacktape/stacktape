@@ -540,14 +540,13 @@ const observeService = (
         const taskAt = Date.now();
         for (const task of tasks) {
           if (!task.taskArn) continue;
-          if (observation.deploymentId && task.startedBy === observation.deploymentId) {
-            observation.taskArns.add(task.taskArn);
-            observation.tasks.set(task.taskArn, task);
-            firstTime(observation.firstSeen, `${task.taskArn}:${task.lastStatus}`, taskAt);
-            if (task.healthStatus === 'HEALTHY') firstTime(observation.firstSeen, `${task.taskArn}:HEALTHY`, taskAt);
-          } else if (before.taskArns.has(task.taskArn)) {
-            observation.tasks.set(task.taskArn, task);
-          }
+          const ofDeployment = observation.deploymentId && task.startedBy === observation.deploymentId;
+          if (!ofDeployment && before.taskArns.has(task.taskArn)) observation.tasks.set(task.taskArn, task);
+          if (!ofDeployment) continue;
+          observation.taskArns.add(task.taskArn);
+          observation.tasks.set(task.taskArn, task);
+          firstTime(observation.firstSeen, `${task.taskArn}:${task.lastStatus}`, taskAt);
+          if (task.healthStatus === 'HEALTHY') firstTime(observation.firstSeen, `${task.taskArn}:HEALTHY`, taskAt);
         }
         const oldTasks = [...before.taskArns].map((arn) => observation.tasks.get(arn));
         if (oldTasks.length && oldTasks.every((task) => task?.lastStatus === 'STOPPED')) {
@@ -561,10 +560,11 @@ const observeService = (
           const newIps = new Set(
             [...observation.taskArns].map((arn) => ipOf(observation.tasks.get(arn)!)).filter(Boolean)
           );
-          for (const { Target, TargetHealth } of TargetHealthDescriptions ?? []) {
-            if (Target?.Id && newIps.has(Target.Id)) {
-              firstTime(observation.firstSeen, `target:${Target.Id}:${TargetHealth?.State}`, healthAt);
-            }
+          const newTargets = (TargetHealthDescriptions ?? []).filter(
+            ({ Target }) => Target?.Id && newIps.has(Target.Id)
+          );
+          for (const { Target, TargetHealth } of newTargets) {
+            firstTime(observation.firstSeen, `target:${Target?.Id}:${TargetHealth?.State}`, healthAt);
           }
           const oldStillRegistered = (TargetHealthDescriptions ?? []).some(
             ({ Target, TargetHealth }) => Target?.Id && before.ips.has(Target.Id) && TargetHealth?.State !== 'draining'
@@ -752,7 +752,7 @@ const measure = async ({
     const publicReady = () =>
       observers.every(({ observation }) => {
         const recent = observation.probes.slice(-8);
-        return recent.length === 8 && recent.every(({ release, error }) => release && !error);
+        return recent.length === 8 && recent.every(({ release: released, error }) => released && !error);
       });
     const warmupDeadline = Date.now() + 60_000;
     while (!publicReady() && Date.now() < warmupDeadline) await sleep(250);

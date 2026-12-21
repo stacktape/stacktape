@@ -1400,14 +1400,14 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
             deployment.exitCode === 0 && deployment.result?.outcome === 'packaged',
             `Deployment ${index + 1} failed: ${deployment.result?.error?.message ?? 'no result'}`
           );
-          const operations = deployment.dockerOperations.map(({ operation }) => operation);
+          const deploymentOperations = deployment.dockerOperations.map(({ operation }) => operation);
           expect(
             !deployment.dockerOperations.some(
               ({ operation, reason }) => operation.startsWith('buildx build') || reason === 'cache builder'
             ),
-            `Deployment ${index + 1} used the registry cache builder: ${operations}.`
+            `Deployment ${index + 1} used the registry cache builder: ${deploymentOperations}.`
           );
-          const pushes = operations.filter((operation) => operation === 'push').length;
+          const pushes = deploymentOperations.filter((operation) => operation === 'push').length;
           expect(pushes === 2, `Deployment ${index + 1} pushed ${pushes} images.`);
           expectBuiltImagesPushed(deployment, `Deployment ${index + 1}`);
         });
@@ -1717,9 +1717,9 @@ const main = async () => {
           }) === localImageName
       ) ?? localImageName;
     const cacheTags = new Map(
-      (deployments[0] ? imageBuilds(deployments[0]) : []).map(({ args }) => [
-        jobOfLocalImage(valueAfter(args, '-t')!),
-        tagOf(valueAfter(args, '--cache-to') ?? '')
+      (deployments[0] ? imageBuilds(deployments[0]) : []).map(({ args: buildArgs }) => [
+        jobOfLocalImage(valueAfter(buildArgs, '-t')!),
+        tagOf(valueAfter(buildArgs, '--cache-to') ?? '')
       ])
     );
     await check('registry cache: each job keeps its cache tag through every deployment while the job exists', () => {

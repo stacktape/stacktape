@@ -224,6 +224,16 @@ const describeError = (error: unknown) =>
 
 const rotate = <T>(items: readonly T[], by: number) => items.map((_, index) => items[(index + by) % items.length]!);
 
+/** The samples of a suite in run order: round 0 to `samples`, each with the items rotated by its number. */
+const rotatedRounds = <T>(samples: number, items: readonly T[]) =>
+  Array.from({ length: samples + 1 }, (_, round) => rotate(items, round).map((item) => ({ round, item }))).flat();
+
+/** Refuses to start rather than find out afterwards: `docker` on the sample's PATH must be the one it needs. */
+const refuseOtherDocker = (path: string[], expected: string | null, refusal: (resolved: string | null) => string) => {
+  const resolved = Bun.which('docker', { PATH: path.join(':') }) ?? null;
+  if (resolved !== expected) throw new Error(refusal(resolved));
+};
+
 /**
  * The harness's own peak resident set (`VmHWM`). Linux carries it into every child the harness spawns, so a child's
  * reported max RSS is the child's own only when it is higher.
@@ -531,21 +541,19 @@ const runInside = async ({ out }: { out: string }) => {
         report.fixtures[`commands-${name}`] = { before: await getFixtureIdentity(project), after: null };
       }
       await writeReport();
-      for (let round = 0; round <= config.commandSamples; round++) {
-        for (const install of rotate(config.installs, round)) {
-          for (const { scenario, args, project } of rotate(COMMAND_SCENARIOS, round)) {
-            await runOne({
-              suite: 'commands',
-              scenario,
-              install,
-              round,
-              cmd: [install.executable, ...args],
-              cwd: project ? projects[project] : startupCwd,
-              path: commandPath,
-              timings: true,
-              afterExit: async ({ directory }) => ({ command: await readCommandEvidence({ scenario, directory }) })
-            });
-          }
+      for (const { round, item: install } of rotatedRounds(config.commandSamples, config.installs)) {
+        for (const { scenario, args, project } of rotate(COMMAND_SCENARIOS, round)) {
+          await runOne({
+            suite: 'commands',
+            scenario,
+            install,
+            round,
+            cmd: [install.executable, ...args],
+            cwd: project ? projects[project] : startupCwd,
+            path: commandPath,
+            timings: true,
+            afterExit: async ({ directory }) => ({ command: await readCommandEvidence({ scenario, directory }) })
+          });
         }
       }
       for (const [name, project] of Object.entries(projects)) {
@@ -601,36 +609,35 @@ const runInside = async ({ out }: { out: string }) => {
           '--region',
           'eu-west-1'
         ];
-        for (let round = 0; round <= config.packageSamples; round++) {
-          for (const situation of rotate(DOCKER_SITUATIONS, round)) {
-            const guard =
-              situation === 'docker-absent' ? undefined : await guardFor(`${fixtureKey}-${situation}`, situation);
-            const path = guard ? [guard.binDirectory, tools, ...SYSTEM_PATH] : [tools, withoutDocker.directory];
-            // Refuse to start rather than find out afterwards: the Docker answer this situation needs.
-            const resolved = Bun.which('docker', { PATH: path.join(':') }) ?? null;
-            if (resolved !== (guard?.dockerPath ?? null)) {
-              throw new Error(`Refusing to run ${situation}: docker resolves to ${resolved}.`);
+        for (const { round, item: situation } of rotatedRounds(config.packageSamples, DOCKER_SITUATIONS)) {
+          const guard =
+            situation === 'docker-absent' ? undefined : await guardFor(`${fixtureKey}-${situation}`, situation);
+          const path = guard ? [guard.binDirectory, tools, ...SYSTEM_PATH] : [tools, withoutDocker.directory];
+          // Refuse to start rather than find out afterwards: the Docker answer this situation needs.
+          refuseOtherDocker(
+            path,
+            guard?.dockerPath ?? null,
+            (resolved) => `Refusing to run ${situation}: docker resolves to ${resolved}.`
+          );
+          await runOne({
+            suite: 'package',
+            scenario: `${functions}-functions-${situation}`,
+            install: packageInstall,
+            round,
+            cmd: command,
+            cwd: project,
+            path,
+            guard,
+            timings: true,
+            packageCase: {
+              functions: manifest.functions.map(({ name }) => name),
+              situation,
+              helperLambdas: packageInstall.helperLambdas.map(({ path: helperPath, sha256 }) => ({
+                file: basename(helperPath),
+                sha256
+              }))
             }
-            await runOne({
-              suite: 'package',
-              scenario: `${functions}-functions-${situation}`,
-              install: packageInstall,
-              round,
-              cmd: command,
-              cwd: project,
-              path,
-              guard,
-              timings: true,
-              packageCase: {
-                functions: manifest.functions.map(({ name }) => name),
-                situation,
-                helperLambdas: packageInstall.helperLambdas.map(({ path, sha256 }) => ({
-                  file: basename(path),
-                  sha256
-                }))
-              }
-            });
-          }
+          });
         }
         report.fixtures[fixtureKey]!.after = await getFixtureIdentity(project);
         await writeReport();
@@ -723,61 +730,60 @@ const runInside = async ({ out }: { out: string }) => {
           '--region',
           'eu-west-1'
         ];
-        for (let round = 0; round <= config.ciInstallSamples; round++) {
-          for (const managerSetup of rotate(ready, round)) {
-            const { manager } = managerSetup;
-            const layout = managerLayout(ciRoot, manager);
-            for (const state of rotate(CI_INSTALL_STATES, round)) {
-              report.currentStep = `ci-install ${manager} ${state} ${round} preparation`;
-              const sample = await prepareSample({
+        const ciSamples = rotatedRounds(config.ciInstallSamples, ready).flatMap(({ round, item: managerSetup }) => {
+          const layout = managerLayout(ciRoot, managerSetup.manager);
+          return rotate(CI_INSTALL_STATES, round).map((state) => ({ round, managerSetup, layout, state }));
+        });
+        for (const { round, managerSetup, layout, state } of ciSamples) {
+          const { manager } = managerSetup;
+          report.currentStep = `ci-install ${manager} ${state} ${round} preparation`;
+          const sample = await prepareSample({
+            layout,
+            manager,
+            state,
+            setup: managerSetup,
+            env: environmentFor(managerExtra(manager)),
+            node: toolPaths.node
+          });
+          await runOne({
+            suite: 'ci-install',
+            scenario: `${manager}-${state}`,
+            install: packageInstall,
+            round,
+            cmd: command,
+            cwd: layout.project,
+            path: ciPath,
+            extraEnv: managerExtra(manager),
+            timings: true,
+            packageCase: { functions: [FUNCTION_NAME], situation: 'docker-absent', helperLambdas },
+            afterExit: async () => {
+              const inspected = await inspectAfterSample({
                 layout,
                 manager,
-                state,
-                setup: managerSetup,
-                env: environmentFor(managerExtra(manager)),
+                expectedInputs: sample.expectedInputs,
+                validMarker: sample.validMarkerAfter,
+                sizesBefore: sample.sizes,
+                extractDirectory: join(ciRoot, 'extracted', `${manager}-${state}-${round}`),
+                invocationEnv: { HOME: home, PATH: ciPath.join(':'), LANG: 'C.UTF-8' },
                 node: toolPaths.node
               });
-              await runOne({
-                suite: 'ci-install',
-                scenario: `${manager}-${state}`,
-                install: packageInstall,
-                round,
-                cmd: command,
-                cwd: layout.project,
-                path: ciPath,
-                extraEnv: managerExtra(manager),
-                timings: true,
-                packageCase: { functions: [FUNCTION_NAME], situation: 'docker-absent', helperLambdas },
-                afterExit: async () => {
-                  const inspected = await inspectAfterSample({
-                    layout,
-                    manager,
-                    expectedInputs: sample.expectedInputs,
-                    validMarker: sample.validMarkerAfter,
-                    sizesBefore: sample.sizes,
-                    extractDirectory: join(ciRoot, 'extracted', `${manager}-${state}-${round}`),
-                    invocationEnv: { HOME: home, PATH: ciPath.join(':'), LANG: 'C.UTF-8' },
-                    node: toolPaths.node
-                  });
-                  return {
-                    ciInstall: {
-                      manager,
-                      state,
-                      pnpmVersion,
-                      lockSha256: managerSetup.lockSha256!,
-                      restore: sample.restore,
-                      preparationMs: sample.preparationMs,
-                      before: sample.before,
-                      after: inspected.after,
-                      growth: inspected.growth,
-                      invocation: inspected.invocation,
-                      rootScriptRan: inspected.rootScriptRan
-                    }
-                  };
+              return {
+                ciInstall: {
+                  manager,
+                  state,
+                  pnpmVersion,
+                  lockSha256: managerSetup.lockSha256!,
+                  restore: sample.restore,
+                  preparationMs: sample.preparationMs,
+                  before: sample.before,
+                  after: inspected.after,
+                  growth: inspected.growth,
+                  invocation: inspected.invocation,
+                  rootScriptRan: inspected.rootScriptRan
                 }
-              });
+              };
             }
-          }
+          });
         }
       }
 
@@ -852,10 +858,11 @@ const runInside = async ({ out }: { out: string }) => {
           const guard = await guardFor(`config-only-functions-${functions}`, 'platform-ready');
           const path = [guard.binDirectory, tools, ...SYSTEM_PATH];
           // Refuse to start rather than find out afterwards: every sample needs the simulating guard's answer.
-          const resolved = Bun.which('docker', { PATH: path.join(':') }) ?? null;
-          if (resolved !== guard.dockerPath) {
-            throw new Error(`Refusing to run config-only: docker resolves to ${resolved}.`);
-          }
+          refuseOtherDocker(
+            path,
+            guard.dockerPath,
+            (resolved) => `Refusing to run config-only: docker resolves to ${resolved}.`
+          );
           shapes.push({ functions, names, project, texts, guard, path, replaced: null });
           report.fixtures[`config-only-functions-${functions}`] = {
             before: await getFixtureIdentity(project),
@@ -950,11 +957,12 @@ const runInside = async ({ out }: { out: string }) => {
           });
         };
 
-        for (let round = 0; round <= config.configOnlySamples; round++) {
-          for (const shape of rotate(shapes, round)) {
-            for (const state of rotate(CONFIG_ONLY_BLOCKS, round).flat()) await runState(shape, state, round);
-          }
-        }
+        const configOnlySamples = rotatedRounds(config.configOnlySamples, shapes).flatMap(({ round, item: shape }) =>
+          rotate(CONFIG_ONLY_BLOCKS, round)
+            .flat()
+            .map((state) => ({ round, shape, state }))
+        );
+        for (const { round, shape, state } of configOnlySamples) await runState(shape, state, round);
         // The control: the CLI must refuse every CONFIG_REVISION value made a list, so it reads the entry the deployment
         // edit changed. Then the base is written back.
         for (const shape of shapes) {

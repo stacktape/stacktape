@@ -49,20 +49,20 @@ const ThrottledOctokit = Octokit.plugin(retry, throttling);
 export const octokit = new ThrottledOctokit({
   auth: GITHUB_AUTH_TOKEN,
   throttle: {
-    onRateLimit: (retryAfter, options, octokit, retryCount) => {
-      octokit.log.warn(`Rate limit hit for ${options.method} ${options.url}`);
+    onRateLimit: (retryAfter, options, client, retryCount) => {
+      client.log.warn(`Rate limit hit for ${options.method} ${options.url}`);
       // Retry twice on rate limit
       if (retryCount < 2) {
-        octokit.log.info(`Retrying after ${retryAfter} seconds (attempt ${retryCount + 1})`);
+        client.log.info(`Retrying after ${retryAfter} seconds (attempt ${retryCount + 1})`);
         return true;
       }
       return false;
     },
-    onSecondaryRateLimit: (retryAfter, options, octokit, retryCount) => {
-      octokit.log.warn(`Secondary rate limit hit for ${options.method} ${options.url}`);
+    onSecondaryRateLimit: (retryAfter, options, client, retryCount) => {
+      client.log.warn(`Secondary rate limit hit for ${options.method} ${options.url}`);
       // Retry once on secondary rate limit
       if (retryCount < 1) {
-        octokit.log.info(`Retrying after ${retryAfter} seconds (attempt ${retryCount + 1})`);
+        client.log.info(`Retrying after ${retryAfter} seconds (attempt ${retryCount + 1})`);
         return true;
       }
       return false;
