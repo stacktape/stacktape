@@ -147,7 +147,7 @@ export const buildEsDevDockerfile = ({
   runtime = 'node'
 }: {
   dependencies: { name: string; version: string }[];
-  requiresGlibcBinaries: boolean;
+  requiresGlibcBinaries: boolean | undefined;
   packageManager: SupportedEsPackageManager;
   nodeVersion: number;
   runtime?: JsBundleImageRuntime | undefined;

@@ -1632,7 +1632,8 @@ export class PackagingManager {
       ),
       warn: (message) => tuiManager.warn(message)
     });
-    packagingOutputs.forEach((result) => this.#recordPackagedJob(result));
+    // The list leaves out the functions the web does not have.
+    packagingOutputs.forEach((result) => result && this.#recordPackagedJob(result));
   };
 
   #ssrWebJob = (
@@ -2046,10 +2047,12 @@ export class PackagingManager {
   };
 
   getTargetCpuArchitectureForContainer = (resources: BatchJobResources | ContainerWorkloadResourcesConfig) => {
-    if ((resources as ContainerWorkloadResourcesConfig).instanceTypes?.length) {
+    const { instanceTypes } = resources as ContainerWorkloadResourcesConfig;
+    if (instanceTypes?.length) {
+      const [firstInstanceType] = instanceTypes;
       return ec2Manager.ec2InstanceTypes
-        .find(({ InstanceType }) => InstanceType === (resources as ContainerWorkloadResourcesConfig).instanceTypes[0])
-        ?.ProcessorInfo.SupportedArchitectures.includes('arm64')
+        .find(({ InstanceType }) => InstanceType === firstInstanceType)
+        ?.ProcessorInfo?.SupportedArchitectures?.includes('arm64')
         ? 'linux/arm64'
         : 'linux/amd64';
     }

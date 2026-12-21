@@ -66,7 +66,7 @@ export const buildJsBundleImage = async ({
     };
     /** The local image tag a production build produces; the job name `name` when not given. Dev builds use a shared base image. */
     localImageName?: string | undefined;
-    requiresGlibcBinaries: boolean;
+    requiresGlibcBinaries?: boolean | undefined;
     nodeTarget: string;
     minify: boolean;
     cacheFromRef?: string | undefined;
@@ -306,7 +306,7 @@ const buildDevBaseImage = async ({
 }: {
   buildContextPath: string;
   languageSpecificBundleOutput: LanguageSpecificBundleOutput;
-  requiresGlibcBinaries: boolean;
+  requiresGlibcBinaries: boolean | undefined;
   nodeVersion: number;
   runtime: JsBundleImageRuntime;
   activity: PackagingActivity;
@@ -451,7 +451,7 @@ const createEsDockerFile = async ({
   buildContextPath
 }: {
   languageSpecificBundleOutput: LanguageSpecificBundleOutput;
-  requiresGlibcBinaries: boolean;
+  requiresGlibcBinaries?: boolean | undefined;
   customDockerBuildCommands?: string[] | undefined;
   nodeVersion: number;
   runtime: JsBundleImageRuntime;

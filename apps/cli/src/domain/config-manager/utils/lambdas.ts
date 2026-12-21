@@ -1082,7 +1082,7 @@ export const getLambdaRuntime = ({
 }: {
   packaging: LambdaPackaging | HelperLambdaPackaging;
   name: string;
-  runtime: LambdaRuntime;
+  runtime: LambdaRuntime | undefined;
   isEdgeFunction?: boolean;
 }): LambdaRuntime => {
   if (runtime) {

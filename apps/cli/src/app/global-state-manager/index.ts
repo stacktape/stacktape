@@ -434,12 +434,10 @@ export class GlobalStateManager {
     return this.connectedAwsAccounts[0];
   }
 
-  /** The target account's ID. Loading credentials already refuses an account without one (a connection not finished). */
+  /** The ID of the target AWS account. Only an account whose connection is still pending has none. */
   get targetAwsAccountId(): string {
     const { awsAccountId, name } = this.targetAwsAccount;
-    if (!awsAccountId) {
-      throw new Error(`AWS account ${name} has no account ID: its connection to Stacktape is not finished.`);
-    }
+    if (!awsAccountId) throw new Error(`The AWS account "${name}" has no AWS account ID.`);
     return awsAccountId;
   }
 
