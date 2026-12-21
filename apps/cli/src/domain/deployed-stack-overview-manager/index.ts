@@ -29,6 +29,7 @@ import { traverseResourcesInMap } from '@utils/stack-info-map';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { memoizeGetters } from '@utils/memoize-getters';
+import { valueAtPath } from '@utils/misc';
 import { locallyResolveSensitiveValues } from '@utils/stack-info-map-sensitive-values';
 import { capitalCase } from 'change-case';
 import get from 'lodash/get';
@@ -331,9 +332,15 @@ class DeployedStackOverviewManager {
       case 'AWS::CloudFormation::CustomResource': {
         // A fast deployment runs a due release command itself.
         if (isOnlyReleaseCommandRunChange(change)) return undefined;
-        const publishedFunction = (change.newValue?.Properties as Record<string, any> | undefined)?.publishLambdaVersion
-          ?.functionName?.Ref;
-        if (publishedFunction) {
+        const publishedFunction = valueAtPath(
+          change.newValue,
+          'Properties',
+          'publishLambdaVersion',
+          'functionName',
+          'Ref'
+        );
+        // A `Ref` names a logical ID, which is always a string.
+        if (typeof publishedFunction === 'string' && publishedFunction) {
           const isWorkflow = this.deployedFunctions.some(
             ({ resource }) =>
               resource.resourceType === 'durable-workflow' && cfLogicalName in resource.cloudformationChildResources

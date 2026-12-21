@@ -6,7 +6,7 @@ import { execa, execaNode } from 'execa';
 import { jsonlEmitter } from '../app/tui-manager/output/jsonl';
 import { logCollectorStream } from '../../src/utils/log-collector';
 import { isDirAccessible } from './fs-utils';
-import { serialize } from './misc';
+import { isNonNullObject, serialize } from './misc';
 import { CliError } from './errors';
 import { StreamTransformer } from './streams';
 import { stopProcessGroupOnExit, stopProcessTree, type ProcessTreeStopResult } from './process-tree';
@@ -36,7 +36,7 @@ type ExecProps = {
   transformStdoutPut?: StdTransformer | StdTransformer[];
   disableStderr?: boolean;
   disableStdout?: boolean;
-  env?: { [key: string]: any };
+  env?: { [key: string]: string | undefined };
   cwd?: string;
   rawOptions?: Pick<Options, 'shell' | 'timeout'>;
   logDetails?: boolean;
@@ -199,37 +199,45 @@ const setupLineCallback = (stream: NodeJS.ReadableStream, callback: (line: strin
  * description is what keeps the secret out of all of them at once. The child's own stdout and stderr are left
  * untouched, so the reason the command failed is still there.
  */
-const redactCommandEcho = (err: any, safeCommandDescription: string) => {
-  if (!err || typeof err !== 'object') {
+const redactCommandEcho = (err: unknown, safeCommandDescription: string) => {
+  if (!isNonNullObject(err)) {
     return err;
   }
-  const echoedCommands = [err.command, err.escapedCommand].filter((echo) => typeof echo === 'string' && echo !== '');
+  const echoedCommands = [Reflect.get(err, 'command'), Reflect.get(err, 'escapedCommand')].filter(
+    (echo): echo is string => typeof echo === 'string' && echo !== ''
+  );
   if (echoedCommands.length === 0) {
     return err;
   }
   const redact = (value: string) =>
     echoedCommands.reduce((redacted, echo) => redacted.split(echo).join(safeCommandDescription), value);
   for (const property of ['message', 'shortMessage', 'stack']) {
-    if (typeof err[property] === 'string') {
-      err[property] = redact(err[property]);
+    const value: unknown = Reflect.get(err, property);
+    if (typeof value === 'string') {
+      Reflect.set(err, property, redact(value));
     }
   }
-  err.command = safeCommandDescription;
-  err.escapedCommand = safeCommandDescription;
+  Reflect.set(err, 'command', safeCommandDescription);
+  Reflect.set(err, 'escapedCommand', safeCommandDescription);
   return err;
 };
 
 /** Strings a rejection can carry, in the order a consumer is likely to read them. */
 const ERROR_TEXT_PROPERTIES = ['message', 'shortMessage', 'stack', 'stdout', 'stderr', 'all'];
 
-const redactValuesInError = (err: any, values: string[]) => {
+const redactValuesInError = (err: unknown, values: string[]) => {
   const secrets = values.filter((value) => typeof value === 'string' && value !== '');
-  if (!err || typeof err !== 'object' || !secrets.length) {
+  if (!isNonNullObject(err) || !secrets.length) {
     return err;
   }
   for (const property of ERROR_TEXT_PROPERTIES) {
-    if (typeof err[property] === 'string') {
-      err[property] = secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), err[property]);
+    const value: unknown = Reflect.get(err, property);
+    if (typeof value === 'string') {
+      Reflect.set(
+        err,
+        property,
+        secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), value)
+      );
     }
   }
   return err;

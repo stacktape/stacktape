@@ -676,7 +676,7 @@ export class PackagingManager {
 
     // Prepare entrypoints for split bundling
     const entrypoints: LambdaEntrypoint[] = nodeLambdas.map(({ name, type, packaging }) => {
-      const jobName = getJobName({ workloadName: name, workloadType: type as any });
+      const jobName = getJobName({ workloadName: name, workloadType: type });
       return {
         name,
         entryfilePath: join(globalStateManager.workingDir, (packaging.properties as any).entryfilePath),
@@ -952,7 +952,7 @@ export class PackagingManager {
 
     // Now zip each lambda and add to packaged jobs
     const zipPromises = nodeLambdas.map(async ({ name, type }) => {
-      const jobName = getJobName({ workloadName: name, workloadType: type as any });
+      const jobName = getJobName({ workloadName: name, workloadType: type });
       const lambdaOutput = splitResult.lambdaOutputs.get(name);
       const lambdaStep = lambdaSteps.get(name)!;
 

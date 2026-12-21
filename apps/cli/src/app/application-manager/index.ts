@@ -25,6 +25,12 @@ import { explainFailure, failureExplanationText } from '@stacktape/console-api/f
 import stripAnsi from 'strip-ansi';
 import kill from 'tree-kill';
 
+/** The start of a thrown value's message, for debug logs. */
+const messagePreview = (err: unknown) =>
+  typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
+    ? err.message.slice(0, 200)
+    : undefined;
+
 export const normalizeCliError = (value: unknown): HandledErrorWithDetails => {
   let error: HandledError;
   if (value instanceof CliError || value instanceof UnexpectedError) {
@@ -58,7 +64,7 @@ class ApplicationManager {
   private stopRequested = false;
   usesStdinWatch = false;
   private interruptionEnding?: () => { finished: boolean };
-  private signalHandlers: { signal: string; handler: (...args: any[]) => void }[] = [];
+  private signalHandlers: { signal: string; handler: (...args: unknown[]) => void }[] = [];
 
   init = async () => {
     if (!this.isInitialized) {
@@ -106,8 +112,8 @@ class ApplicationManager {
     return getReturnableError(stacktapeError);
   };
 
-  gracefullyHandleError = async (err: any) => {
-    tuiDebug('APP', 'gracefullyHandleError()', { message: err?.message?.slice?.(0, 200) });
+  gracefullyHandleError = async (err: unknown) => {
+    tuiDebug('APP', 'gracefullyHandleError()', { message: messagePreview(err) });
     const stacktapeError = normalizeCliError(err);
     // Capture the error before teardown so every presenter can include it in
     // the final operation state.
@@ -117,9 +123,9 @@ class ApplicationManager {
     tuiManager.error(stacktapeError);
   };
 
-  handleError = async (err: any, skipCleanup = false) => {
+  handleError = async (err: unknown, skipCleanup = false) => {
     tuiDebug('APP', 'handleError()', {
-      message: err?.message?.slice?.(0, 200),
+      message: messagePreview(err),
       isInterrupted: this.isInterrupted,
       skipCleanup
     });
@@ -290,7 +296,7 @@ class ApplicationManager {
   }: {
     success: boolean;
     interrupted?: boolean;
-    err?: Error;
+    err?: unknown;
     hookFailure?: Error;
   }) => {
     const { command, args } = globalStateManager;

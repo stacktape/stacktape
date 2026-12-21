@@ -69,7 +69,7 @@ class DevTuiStateManager {
   }
 
   private setState(updates: Partial<DevTuiState>) {
-    const changed = Object.entries(updates).some(([key, value]) => !Object.is((this.state as any)[key], value));
+    const changed = Object.entries(updates).some(([key, value]) => !Object.is(Reflect.get(this.state, key), value));
     if (!changed) return;
     this.state = { ...this.state, ...updates };
     this.notify();
@@ -228,7 +228,7 @@ class DevTuiStateManager {
     const updated = items.map((item) => {
       if (!matches(item)) return item;
       const next = { ...item, ...updates };
-      const didChange = Object.keys(next).some((key) => !Object.is((item as any)[key], (next as any)[key]));
+      const didChange = Object.keys(next).some((key) => !Object.is(Reflect.get(item, key), Reflect.get(next, key)));
       if (!didChange) return item;
       changed = true;
       return next;

@@ -397,7 +397,7 @@ export const execDocker = (commands: string[], args?: ExecDockerOptions) => {
     disableStderr: true,
     // Stacktape's own variable is applied last: a configured name that would shadow it is rejected by
     // `toDockerEnvPassthrough`, and this makes sure no other caller can turn BuildKit off by accident either.
-    env: { ...env, DOCKER_BUILDKIT: 1 },
+    env: { ...env, DOCKER_BUILDKIT: '1' },
     cwd: cwd || process.cwd(),
     stdinInput,
     redactedValues,
@@ -832,7 +832,7 @@ export const dockerRun = async ({
     transformStdoutPut,
     // The container's environment — connection strings, resolved secrets — travels here rather than as `-e VAR=value`
     // arguments; `dockerArgs` only names the variables. See `toDockerEnvPassthrough`.
-    env: { ...containerEnvironment.env, DOCKER_BUILDKIT: 1 },
+    env: { ...containerEnvironment.env, DOCKER_BUILDKIT: '1' },
     safeCommandDescription: describeDockerCommand(['run', ...dockerArgs])
   });
 };

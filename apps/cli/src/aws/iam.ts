@@ -1,4 +1,4 @@
-import { valueText, compareCodeUnits } from '@utils/misc';
+import { valueText, compareCodeUnits, valueAtPath } from '@utils/misc';
 import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
 import type { TuiManager as Printer } from '@application-services/tui-manager';
 import type { GetRoleCommandOutput, IAMClient } from '@aws-sdk/client-iam';
@@ -200,7 +200,7 @@ export class AwsIam {
     maxSessionDuration
   }: {
     roleName: string;
-    assumeRolePolicyDocument: Record<string, any>;
+    assumeRolePolicyDocument: Record<string, unknown>;
     description?: string;
     maxSessionDuration?: number;
   }) => {
@@ -228,7 +228,7 @@ export class AwsIam {
     assumeRolePolicyDocument
   }: {
     roleName: string;
-    assumeRolePolicyDocument: Record<string, any>;
+    assumeRolePolicyDocument: Record<string, unknown>;
   }) => {
     const errorHandler = this.#getErrorHandler(`Unable to update role ${roleName} assume policy.`);
     await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
@@ -344,14 +344,14 @@ export const getDeveloperTrustStatement = (identityArn: string): DeveloperTrustS
 
 /** IAM may return a one-element list as a string, so the comparison ignores that and the order of the ARNs. */
 const isSameDeveloperTrustStatement = (existing: unknown, statement: DeveloperTrustStatement): boolean => {
-  const canonical = (value: any) =>
+  const canonical = (value: unknown) =>
     JSON.stringify({
-      effect: value?.Effect,
-      principal: [value?.Principal?.AWS].flat(),
-      action: [value?.Action].flat(),
-      principalArns: [value?.Condition?.ArnLike?.['aws:PrincipalArn']]
+      effect: valueAtPath(value, 'Effect'),
+      principal: [valueAtPath(value, 'Principal', 'AWS')].flat(),
+      action: [valueAtPath(value, 'Action')].flat(),
+      principalArns: [valueAtPath(value, 'Condition', 'ArnLike', 'aws:PrincipalArn')]
         .flat()
-        .sort((left, right) => compareCodeUnits(left, right))
+        .sort((left, right) => compareCodeUnits(String(left), String(right)))
     });
   return canonical(existing) === canonical(statement);
 };

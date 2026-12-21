@@ -60,10 +60,19 @@ const mapPropertiesLeavingOutFailures = (node: object, mapValue: (value: unknown
   return res;
 };
 
-export const transformIntoCloudformationSubstitutedString = (value: any): Intrinsic => {
+/**
+ * A `null` value cannot be mapped: the traversals throw on it, so the property that holds it is left out, as
+ * `mapPropertiesLeavingOutFailures` describes.
+ */
+const refuseNull = (node: object | null): object => {
+  if (node === null) throw new TypeError('Cannot convert null to object');
+  return node;
+};
+
+export const transformIntoCloudformationSubstitutedString = (value: unknown): Intrinsic => {
   let subNum = 0;
   const subs = {};
-  const detectAndSubstituteCloudformationFunctions = (node: any) => {
+  const detectAndSubstituteCloudformationFunctions = (node: unknown): unknown => {
     if (Array.isArray(node)) {
       return node.map((nodeValue) => detectAndSubstituteCloudformationFunctions(nodeValue));
     }
@@ -73,7 +82,7 @@ export const transformIntoCloudformationSubstitutedString = (value: any): Intrin
         subs[`sub${currSubNum}`] = node;
         return `\${sub${currSubNum}}`;
       }
-      return mapPropertiesLeavingOutFailures(node, detectAndSubstituteCloudformationFunctions);
+      return mapPropertiesLeavingOutFailures(refuseNull(node), detectAndSubstituteCloudformationFunctions);
     }
     return node;
   };

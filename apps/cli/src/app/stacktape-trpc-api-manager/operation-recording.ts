@@ -51,8 +51,9 @@ export const recordStackOperationProgress = async ({
  * that keeps its cause apart, such as the exception a TypeScript config threw, adds that cause on the next line. Its
  * code frame stays out, because it can quote source lines.
  */
-const failureDescription = (error: Error) => {
-  const message = error.message || `${error}`;
+const failureDescription = (error: unknown) => {
+  const thrownMessage = typeof error === 'object' && error !== null && 'message' in error ? error.message : undefined;
+  const message = typeof thrownMessage === 'string' && thrownMessage ? thrownMessage : `${error}`;
   const cause = error instanceof CliError ? error.errorDetails?.title : undefined;
   return scrubSensitiveText(stripAnsi(cause && !message.includes(cause) ? `${message}\n${cause}` : message));
 };
@@ -68,7 +69,7 @@ export const recordStackOperationEnd = async ({
 }: {
   success: boolean;
   interrupted: boolean;
-  error?: Error;
+  error?: unknown;
   /** The `afterDeploy` hook failure of a deploy that finished: the operation succeeded, the command did not. */
   hookFailure?: Error;
   stackName?: string;

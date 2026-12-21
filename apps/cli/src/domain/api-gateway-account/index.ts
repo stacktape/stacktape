@@ -3,7 +3,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
-import { wait } from '@utils/misc';
+import { valueAtPath, wait } from '@utils/misc';
 
 // One role per account: IAM is global, and every region's API Gateway account settings can point at it.
 export const API_GATEWAY_CLOUDWATCH_ROLE_NAME = 'stacktape-api-gateway-cloudwatch-logs';
@@ -13,25 +13,21 @@ const REGISTRATION_TIMEOUT_MS = 150_000;
 const REGISTRATION_RETRY_MS = 20_000;
 const RETRYABLE_REGISTRATION_ERRORS = new Set(['BadRequestException', 'TooManyRequestsException']);
 
-/** A member of a template value, or undefined when the value is not an object. */
-const field = (value: unknown, key: string): unknown =>
-  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
-
 const isLoggingOn = (settings: unknown) => {
-  const loggingLevel = field(settings, 'LoggingLevel');
+  const loggingLevel = valueAtPath(settings, 'LoggingLevel');
   return (
     typeof settings === 'object' &&
     settings !== null &&
-    ((!!loggingLevel && loggingLevel !== 'OFF') || !!field(settings, 'DataTraceEnabled'))
+    ((!!loggingLevel && loggingLevel !== 'OFF') || !!valueAtPath(settings, 'DataTraceEnabled'))
   );
 };
 
 /** REST stage settings that make API Gateway write logs with the account's role: access logs or execution logs. */
 const restStageLogs = (settings: unknown) => {
-  const methodSettings = field(settings, 'MethodSettings');
+  const methodSettings = valueAtPath(settings, 'MethodSettings');
   return (
     !!settings &&
-    (!!field(settings, 'AccessLogSetting') ||
+    (!!valueAtPath(settings, 'AccessLogSetting') ||
       isLoggingOn(settings) ||
       (Array.isArray(methodSettings) ? methodSettings : []).some(isLoggingOn))
   );
@@ -47,16 +43,19 @@ export const templateNeedsApiGatewayCloudWatchRole = (template: CloudFormationTe
   const resources = template.Resources ?? {};
   return Object.values(resources).some(({ Type, Properties = {} }) => {
     if (Type === 'AWS::ApiGateway::Stage' || Type === 'AWS::Serverless::Api') return restStageLogs(Properties);
-    if (Type === 'AWS::ApiGateway::Deployment') return restStageLogs(field(Properties, 'StageDescription'));
+    if (Type === 'AWS::ApiGateway::Deployment') return restStageLogs(valueAtPath(Properties, 'StageDescription'));
     if (Type !== 'AWS::ApiGatewayV2::Stage') return false;
-    const routeSettings = field(Properties, 'RouteSettings');
+    const routeSettings = valueAtPath(Properties, 'RouteSettings');
     const logs =
-      !!field(Properties, 'AccessLogSettings') ||
-      isLoggingOn(field(Properties, 'DefaultRouteSettings')) ||
+      !!valueAtPath(Properties, 'AccessLogSettings') ||
+      isLoggingOn(valueAtPath(Properties, 'DefaultRouteSettings')) ||
       Object.values(typeof routeSettings === 'object' && routeSettings !== null ? routeSettings : {}).some(isLoggingOn);
-    const apiLogicalName = field(field(Properties, 'ApiId'), 'Ref');
-    const api = typeof apiLogicalName === 'string' ? field(resources, apiLogicalName) : undefined;
-    return logs && field(field(api, 'Properties'), 'ProtocolType') === 'WEBSOCKET';
+    const apiLogicalName = valueAtPath(Properties, 'ApiId', 'Ref');
+    return (
+      logs &&
+      typeof apiLogicalName === 'string' &&
+      valueAtPath(resources, apiLogicalName, 'Properties', 'ProtocolType') === 'WEBSOCKET'
+    );
   });
 };
 

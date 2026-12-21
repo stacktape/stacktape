@@ -24,6 +24,13 @@ export const isNonNullObject = (obj: unknown): obj is object => {
   return obj !== null && typeof obj === 'object';
 };
 
+/**
+ * The value under `keys` in an untyped value (a template, a parsed file, an AWS document), or `undefined` where the path
+ * leaves objects. `valueAtPath(resource, 'Properties', 'ApiId', 'Ref')` reads `resource?.Properties?.ApiId?.Ref`.
+ */
+export const valueAtPath = (value: unknown, ...keys: string[]): unknown =>
+  keys.reduce<unknown>((current, key) => (isNonNullObject(current) ? Reflect.get(current, key) : undefined), value);
+
 export const wait = (ms: number) => {
   return new Promise((resolve) => setTimeout(resolve, ms));
 };

@@ -101,7 +101,7 @@ type LocalAccountLookupOptions = {
 export class GlobalStateManager {
   isInitialized = false;
   persistedState: PersistedState;
-  awsConfigFileContent: any;
+  awsConfigFileContent: Awaited<ReturnType<typeof loadAwsConfigFileContent>>;
   availableAwsProfiles: Awaited<ReturnType<typeof listAwsProfiles>>;
   helperLambdaDetails: HelperLambdaDetails;
   rawCommands: StacktapeCommand[];
@@ -182,8 +182,8 @@ export class GlobalStateManager {
     }
     this.persistedState = {
       systemId: null,
-      cliArgsDefaults: {} as any,
-      otherDefaults: {} as any
+      cliArgsDefaults: {},
+      otherDefaults: {}
     };
     [this.persistedState, this.awsConfigFileContent, this.availableAwsProfiles, this.helperLambdaDetails] =
       await Promise.all([

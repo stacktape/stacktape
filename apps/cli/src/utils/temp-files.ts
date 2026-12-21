@@ -10,7 +10,7 @@ export const deleteTempFolder = () => {
   );
 };
 
-export const saveToInitialCfTemplateFile = (contents: any) => {
+export const saveToInitialCfTemplateFile = (contents: string) => {
   return fsExtra.outputFile(
     fsPaths.absoluteInitialCfTemplateFilePath({
       invocationId: globalStateManager.invocationId
@@ -19,7 +19,7 @@ export const saveToInitialCfTemplateFile = (contents: any) => {
   );
 };
 
-export const saveToCfTemplateFile = (contents: any) => {
+export const saveToCfTemplateFile = (contents: string) => {
   return fsExtra.outputFile(
     fsPaths.absoluteCfTemplateFilePath({
       invocationId: globalStateManager.invocationId
@@ -28,7 +28,7 @@ export const saveToCfTemplateFile = (contents: any) => {
   );
 };
 
-export const saveToStpTemplateFile = (contents: any) => {
+export const saveToStpTemplateFile = (contents: string) => {
   return fsExtra.outputFile(
     fsPaths.absoluteStpTemplateFilePath({
       invocationId: globalStateManager.invocationId

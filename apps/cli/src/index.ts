@@ -141,7 +141,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
     reserveStdoutForProtocol();
   }
 
-  let commandResult: any = null;
+  let commandResult: unknown = null;
   let completedCommandError: Error | undefined;
   try {
     await applicationManager.init();
@@ -226,7 +226,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
         scriptName,
         errorMessage: error instanceof Error ? error.message : `${error}`
       });
-      const errorDetails = (returnableError as any).details || {};
+      const errorDetails = returnableError.details;
       tuiManager.emitJsonlResult({
         ok: false,
         code: errorDetails.code || 'AFTER_DEPLOY_HOOK_FAILED',
@@ -285,7 +285,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
     await notificationManager.reportError(returnableError.stack || returnableError.message || String(returnableError));
     endReportError();
     // stop() already called (and awaited) inside handleError() — no need to call again
-    const errorDetails = (returnableError as any).details || {};
+    const errorDetails = returnableError.details;
     tuiManager.emitJsonlResult({
       ok: false,
       code: errorDetails.code || 'INTERNAL_ERROR',
