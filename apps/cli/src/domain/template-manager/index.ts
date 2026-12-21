@@ -157,10 +157,8 @@ export class TemplateManager {
     if (exportOutput && !stackName) {
       throw new Error('Template manager was used before its stack name was initialized.');
     }
-    let Value: any = value.toString ? value.toString() : value;
-    if (Value === '[object Object]') {
-      Value = value.valueOf();
-    }
+    // An intrinsic stays the object it is; a number or a boolean becomes the text an output holds.
+    const Value = typeof value === 'object' ? value : String(value);
 
     if (!overwriteExisting) {
       validateStackOutput(cfOutputName, this.template, Value);

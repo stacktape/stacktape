@@ -22,7 +22,7 @@ import {
   supportedWorkloadExtensions
 } from '@config';
 import { isDirAccessible, isFileAccessible } from '@utils/fs-utils';
-import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric } from '@utils/misc';
+import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric, valueText } from '@utils/misc';
 import { GUARDRAIL_TITLES, guardrailScope } from '@stacktape/console-api/guardrails';
 import { CliError } from '@utils/errors';
 import { isGravitonInstanceSize } from './nat';
@@ -443,7 +443,7 @@ const validateNoPipeStdio = ({ config }: { config: StacktapeConfig | null }) => 
     const { pipeStdio } = properties;
     const replacement =
       properties.stdioMode !== undefined
-        ? `Delete \`pipeStdio\`; the script already sets \`stdioMode: ${String(properties.stdioMode)}\`.`
+        ? `Delete \`pipeStdio\`; the script already sets \`stdioMode: ${valueText(properties.stdioMode)}\`.`
         : pipeStdio === false
           ? 'Replace it with `stdioMode: ignore`.'
           : 'Replace it with `stdioMode: capture`, or delete it: `capture` is the default.';

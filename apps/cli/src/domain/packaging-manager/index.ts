@@ -415,17 +415,21 @@ export class PackagingManager {
       const readsLocalStore = !usesRemoteCache && !(await needsStacktapeBuilder({ builderImages }));
       await Promise.all(
         [
-          options.dockerBuildOutputArchitecture && this.#prepareDockerPlatform(options.dockerBuildOutputArchitecture),
-          usesRemoteCache && this.#prepareRemoteDockerCache(),
-          readsLocalStore &&
-            (baseImages ?? []).map((reference) =>
-              this.#prepareBaseImage({ reference, platform: options.dockerBuildOutputArchitecture })
-            ),
+          options.dockerBuildOutputArchitecture
+            ? this.#prepareDockerPlatform(options.dockerBuildOutputArchitecture)
+            : Promise.resolve(),
+          usesRemoteCache ? this.#prepareRemoteDockerCache() : Promise.resolve(),
+          readsLocalStore
+            ? (baseImages ?? []).map((reference) =>
+                this.#prepareBaseImage({ reference, platform: options.dockerBuildOutputArchitecture })
+              )
+            : [],
           // A frontend runs on the builder's platform whatever the build targets.
-          readsLocalStore &&
-            (builderImages ?? []).map((reference) =>
-              this.#prepareBaseImage({ reference, platform: HOST_DOCKER_PLATFORM })
-            )
+          readsLocalStore
+            ? (builderImages ?? []).map((reference) =>
+                this.#prepareBaseImage({ reference, platform: HOST_DOCKER_PLATFORM })
+              )
+            : []
         ].flat()
       );
       return buildDockerImage({ ...options, ...(builderImages ? { builderImages } : {}) });

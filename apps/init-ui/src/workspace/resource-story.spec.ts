@@ -4,6 +4,7 @@ import {
   bestEvidence,
   citationOf,
   evidenceSays,
+  lineRange,
   locate,
   quoteLabel,
   quotedOn,
@@ -231,6 +232,30 @@ describe('checking a citation against its file', () => {
       text: ['provider = "sqlite"', 'url      = env("DATABASE_URL")']
     });
     expect(citationOf(story, undefined)).toBeUndefined();
+  });
+
+  it('orders lit lines by number when they cross from one digit to two', () => {
+    const lines = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`);
+    lines[8] = 'datasource db {';
+    lines[9] = '  url = env("DATABASE_URL")';
+    const evidence = { file: 'schema.prisma', line: 10, quote: 'url = env(' };
+    const story = {
+      name: 'mainDatabase',
+      type: 'relational-database',
+      plainName: 'Database',
+      evidence,
+      citations: [evidence, { file: 'schema.prisma', line: 9, quote: 'datasource db' }]
+    };
+    const file = {
+      path: 'schema.prisma',
+      status: 'shown' as const,
+      text: lines.join('\n'),
+      lineCount: lines.length,
+      truncated: false,
+      masked: false
+    };
+    expect(citationOf(story, file)?.lines).toEqual([9, 10]);
+    expect(lineRange(citationOf(story, file), evidence)).toBe('9–10');
   });
 
   it('knows the dependency a resource stands for, and the resources Stacktape adds for another', () => {

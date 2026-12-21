@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { resolveAwsServiceName } from '@stacktape/aws-read-only/operations';
 import { CliError } from '@utils/errors';
 
@@ -45,7 +46,7 @@ export const scopeToStackWithoutOutputs = ({
     throw new CliError({
       category: 'CLI',
       code: 'CLI_AWS_CALL_STACK_NOT_TARGET',
-      message: `This call reads stack ${stackName}, not ${String(requested)}.`,
+      message: `This call reads stack ${stackName}, not ${valueText(requested)}.`,
       hints: 'Leave out StackName, or pass the name or ID of this stack.'
     });
   }

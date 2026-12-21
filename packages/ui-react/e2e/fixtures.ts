@@ -54,7 +54,8 @@ export const test = base.extend<{ networkBoundary: void }, { galleryURL: string 
           socket.connectToServer();
         } else {
           unexpectedOrigins.add(origin);
-          socket.close();
+          // The test fails on the recorded origin after it ends, so it need not wait for the socket to close.
+          void socket.close();
         }
       });
       await use();

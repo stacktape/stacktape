@@ -52,7 +52,7 @@ export type DevNetworkSession = {
    */
   ready: Promise<void>;
   /** Whether `ready` has settled, and its error once it rejected, so a failed dev stack deployment reports the cause. */
-  readyState: () => { settled: boolean; error?: unknown };
+  readyState: () => { settled: boolean; error?: Error };
   /** Removes this session's stage holder record (see `holdStage`). */
   releaseStage: () => Promise<void>;
 };
@@ -524,10 +524,11 @@ export const startDevNetworkSession = async ({
     return { lose: () => {}, release: async () => {} };
   });
   if (stageLost) heldStage.lose();
-  const state: { settled: boolean; error?: unknown } = { settled: false };
+  const state: { settled: boolean; error?: Error } = { settled: false };
   ready.then(
     () => (state.settled = true),
-    (error) => Object.assign(state, { settled: true, error })
+    (error: unknown) =>
+      Object.assign(state, { settled: true, error: error instanceof Error ? error : new Error(String(error)) })
   );
   session = {
     network,

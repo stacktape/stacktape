@@ -1005,7 +1005,9 @@ export const runInteractiveLauncher = async (): Promise<InteractiveLauncherResul
     try {
       process.stdin.pause();
       process.stdin.unref();
-    } catch {}
+    } catch {
+      // stdin may already be closed.
+    }
   }
   return result;
 };

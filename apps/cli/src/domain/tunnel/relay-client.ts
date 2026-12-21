@@ -145,7 +145,9 @@ const parseHolder = (body: string): TunnelLease | undefined => {
         expiresAt: Number.POSITIVE_INFINITY
       };
     }
-  } catch {}
+  } catch {
+    // A body that is not JSON names no holder.
+  }
   return undefined;
 };
 
@@ -441,7 +443,9 @@ export const startRelayTunnelClient = async (
       let event: GatewayEvent | undefined;
       try {
         event = JSON.parse(data.toString('utf8'));
-      } catch {}
+      } catch {
+        // A message that is not JSON is not an event.
+      }
       if (event?.type === 'taken-over') {
         finish({
           reason: 'taken-over',

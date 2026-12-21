@@ -36,13 +36,15 @@ const file = async (path: string, contents: string, mode = 0o644) => {
 const readZip = (zipPath: string): Promise<Record<string, string>> =>
   new Promise((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (openError, zipFile) => {
-      if (openError || !zipFile) return reject(openError);
+      if (openError || !zipFile)
+        return reject(openError instanceof Error ? openError : new Error('yauzl opened no archive.'));
       const entries: Record<string, string> = {};
       zipFile.on('error', reject);
       zipFile.on('entry', (entry: yauzl.Entry) => {
         const mode = (entry.externalFileAttributes >>> 16).toString(8);
         zipFile.openReadStream(entry, (streamError, stream) => {
-          if (streamError || !stream) return reject(streamError);
+          if (streamError || !stream)
+            return reject(streamError instanceof Error ? streamError : new Error('yauzl opened no entry stream.'));
           const chunks: Buffer[] = [];
           stream.on('data', (chunk: Buffer) => chunks.push(chunk));
           stream.on('end', () => {
@@ -130,7 +132,7 @@ describe('archiveItem', () => {
 
     const years = await new Promise<Record<string, number>>((resolve, reject) => {
       yauzl.open(archivePath, (error, zipFile) => {
-        if (error || !zipFile) return reject(error);
+        if (error || !zipFile) return reject(error instanceof Error ? error : new Error('yauzl opened no archive.'));
         const found: Record<string, number> = {};
         zipFile.on('entry', (entry: yauzl.Entry) => (found[entry.fileName] = entry.getLastModDate().getFullYear()));
         zipFile.on('end', () => resolve(found));

@@ -138,7 +138,8 @@ const parseToml = (path: string, text: string): Record<string, unknown> => {
     return Bun.TOML.parse(text) as Record<string, unknown>;
   } catch (error) {
     throw new Error(
-      `${path} isn't valid TOML: ${error instanceof Error ? error.message : String(error)}. Fix the file and try again.`
+      `${path} isn't valid TOML: ${error instanceof Error ? error.message : String(error)}. Fix the file and try again.`,
+      { cause: error }
     );
   }
 };

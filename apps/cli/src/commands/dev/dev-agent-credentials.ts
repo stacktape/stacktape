@@ -95,7 +95,8 @@ export const getDevAgentCredentials = async ({ retryForMs = 30_000 }: { retryFor
     if (isAccessDenied(cause)) refusalConfirmed = true;
     throw new Error(
       `The agent could not assume the dev agent role ${arn}, so it does not read AWS: ${cause.message}. ` +
-        'It does not fall back to your own AWS credentials. Restart dev mode to update the dev stack and its role.'
+        'It does not fall back to your own AWS credentials. Restart dev mode to update the dev stack and its role.',
+      { cause: err }
     );
   }
 };

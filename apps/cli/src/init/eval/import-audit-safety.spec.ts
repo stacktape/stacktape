@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 /**
  * Every repository from the two adversarial init audits and the review of their fix, through the complete init
  * pipeline.
@@ -124,8 +125,8 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
     expect(
       ofType(outcome, 'function')
         .map((resource) => (resource.properties.packaging as { properties: { handlerFunction?: string } }).properties)
-        .map((properties) => properties.handlerFunction)
-        .toSorted()
+        .map((properties) => properties.handlerFunction ?? '')
+        .toSorted((left, right) => compareCodeUnits(left, right))
     ).toEqual(['read', 'write']),
   'r2ss/57-java-acme-control': (outcome) => expect(ofType(outcome, 'function')).toHaveLength(1),
   'r2ss/58-spring-acme-control': (outcome) => expect(webService(outcome).properties.port).toBe(8088),
@@ -264,8 +265,8 @@ const SAFE: Record<string, (outcome: Outcome) => void> = {
   'r2ah/31-sls-two-handler-pairs': (outcome) =>
     expect(
       routes(outcome)
-        .map((route) => route.path)
-        .toSorted()
+        .map((route) => String(route.path))
+        .toSorted((left, right) => compareCodeUnits(left, right))
     ).toEqual(['/', '/other']),
   'r2ah/32-sls-s3-delete-filter': (outcome) =>
     expect(events(outcome, 's3')[0]?.properties).toMatchObject({

@@ -90,7 +90,9 @@ export const createOpenTuiApp = async (
         .waitForThemeMode(1000)
         .then((mode) => mode && setDetectedThemeMode(mode))
         .catch(() => {});
-    } catch {}
+    } catch {
+      // Theme detection is optional; the default theme stays.
+    }
   }
 
   return {
@@ -110,6 +112,7 @@ export const createOpenTuiApp = async (
         }
         captured.renderer?.destroy();
       } catch {
+        // The renderer may already be gone.
       } finally {
         if (retainRawInput && originalSetRawMode) process.stdin.setRawMode = originalSetRawMode;
       }
@@ -118,7 +121,9 @@ export const createOpenTuiApp = async (
           process.stdin.setRawMode(true);
           process.stdin.resume();
         }
-      } catch {}
+      } catch {
+        // stdin may already be closed.
+      }
       try {
         if (captured.renderer) {
           // destroy() may defer finalization while a render cycle is in flight;
@@ -126,13 +131,19 @@ export const createOpenTuiApp = async (
           // callers write plain text to the terminal.
           await Promise.race([captured.renderer.idle(), new Promise<void>((resolve) => setTimeout(resolve, 500))]);
         }
-      } catch {}
+      } catch {
+        // The renderer may already be gone.
+      }
       if (retainRawInput) {
         try {
           if (process.stdin.isTTY) process.stdin.setRawMode(true);
           process.stdin.resume();
-          while (process.stdin.read() !== null) {}
-        } catch {}
+          while (process.stdin.read() !== null) {
+            // Discard the input that is already buffered.
+          }
+        } catch {
+          // stdin may already be closed.
+        }
       }
       if (options?.releaseStdinOnDestroy ?? true) {
         try {
@@ -141,7 +152,9 @@ export const createOpenTuiApp = async (
             process.stdin.pause();
             process.stdin.unref();
           }
-        } catch {}
+        } catch {
+          // stdin may already be closed.
+        }
       }
       captured.renderer = null;
       tuiDebug('RENDERER', 'handle.destroy() complete');
@@ -150,13 +163,17 @@ export const createOpenTuiApp = async (
       tuiDebug('RENDERER', 'handle.suspend()');
       try {
         captured.renderer?.suspend();
-      } catch {}
+      } catch {
+        // The renderer may already be gone.
+      }
     },
     resume: () => {
       tuiDebug('RENDERER', 'handle.resume()');
       try {
         captured.renderer?.resume();
-      } catch {}
+      } catch {
+        // The renderer may already be gone.
+      }
     }
   };
 };

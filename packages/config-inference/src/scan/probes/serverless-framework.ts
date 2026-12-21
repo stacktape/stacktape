@@ -555,7 +555,8 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
         if (
           declaredType === 'http' &&
           settings.integration !== undefined &&
-          !['lambda-proxy', 'aws-proxy', 'aws_proxy'].includes(String(settings.integration))
+          (typeof settings.integration !== 'string' ||
+            !['lambda-proxy', 'aws-proxy', 'aws_proxy'].includes(settings.integration))
         ) {
           omitFor(review, `${declaredType}.integration`);
         }

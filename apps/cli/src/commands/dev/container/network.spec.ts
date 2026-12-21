@@ -28,7 +28,7 @@ const read = (host: string, port: number) =>
   new Promise<string>((resolve) => {
     let data = '';
     const socket = connect({ host, port });
-    socket.on('data', (chunk) => (data += chunk));
+    socket.on('data', (chunk) => (data += chunk.toString()));
     socket.on('close', () => resolve(data));
     socket.on('error', () => resolve(data));
   });

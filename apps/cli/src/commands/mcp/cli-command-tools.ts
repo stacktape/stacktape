@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { publicCommandName, resolveCommandName } from '../../config/cli/public-names';
 import { parseCliInput, resolveFlagName } from '../../utils/cli';
 import type { StacktapeCommand } from '../../config/cli/commands';
@@ -550,7 +551,7 @@ const validateReadOnlyDiagnosticArgs = ({
   return {
     ok: false,
     code: 'VALIDATION_ERROR',
-    message: `Unsupported read-only operation \`${String(args.operation)}\` for \`${publicCommandName(command)}\`.`,
+    message: `Unsupported read-only operation \`${valueText(args.operation)}\` for \`${publicCommandName(command)}\`.`,
     data: { supportedReadOnlyOperations: alternatives },
     nextActions: [
       `Choose one of the supported read-only operations: ${alternatives.map((operation) => `\`${operation}\``).join(', ')}.`,

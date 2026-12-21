@@ -1,6 +1,6 @@
 import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import type { StacktapeFeature } from '../stage-runtime/contracts';
-import type { StageSettingsRecord } from '../stage-runtime/stage-settings';
+import { slackChannelLabel, type StageSettingsRecord } from '../stage-runtime/stage-settings';
 import type { FeatureState, StageAlert } from '../stage-runtime/stage-state';
 
 /**
@@ -151,7 +151,7 @@ const report = ({
       channel.type === 'console-channel'
         ? { name: channel.properties.channelName, type: 'console-channel' as const, properties: {} }
         : {
-            name: `#${String(channel.properties.channel ?? '').replace(/^#/u, '')}`,
+            name: slackChannelLabel(channel.properties),
             type: 'slack_app' as const,
             properties: channel.properties
           }

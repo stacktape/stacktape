@@ -267,9 +267,10 @@ describe('docker login credential handling', () => {
 
   test('still classifies a Docker that disappears between the PATH check and the spawn', async () => {
     // The race the preflight cannot close. Both runtimes report it as an ENOENT spawn error.
-    const enoent: any = new Error('spawn docker ENOENT');
-    enoent.code = 'ENOENT';
-    enoent.command = 'docker login [arguments omitted]';
+    const enoent = Object.assign(new Error('spawn docker ENOENT'), {
+      code: 'ENOENT',
+      command: 'docker login [arguments omitted]'
+    });
 
     execStub = () => Promise.reject(enoent);
     const error = await withPath(dockerOnPathDirectory, () =>

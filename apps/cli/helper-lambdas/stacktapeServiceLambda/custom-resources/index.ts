@@ -2,7 +2,10 @@ import type {
   ServiceLambdaResolver,
   ServiceLambdaResolverInvocation
 } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
-import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
+import type {
+  ResolvedServiceCustomResourceProperties,
+  StpServiceCustomResourceProperties
+} from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type { CloudFormationCustomResourceHandler, CloudFormationCustomResourceUpdateEvent, Context } from 'aws-lambda';
 import { respondToCloudformation } from 'src/aws/cloudformation';
 import { getAwsSdkManager } from '../utils';
@@ -75,8 +78,8 @@ const resolversMap: { [Name in ResolverName]: ServiceLambdaResolver<StpServiceCu
 /** Runs the resolver of one custom-resource kind with that kind's properties. */
 const runResolver = <Name extends ResolverName>(
   resolverName: Name,
-  currentResourceProperties: StpServiceCustomResourceProperties | undefined,
-  previousResourceProperties: StpServiceCustomResourceProperties | undefined,
+  currentResourceProperties: ResolvedServiceCustomResourceProperties | undefined,
+  previousResourceProperties: ResolvedServiceCustomResourceProperties | undefined,
   operation: 'Create' | 'Update' | 'Delete',
   physicalResourceId: string | undefined,
   lambdaContext: Context,
@@ -86,8 +89,7 @@ const runResolver = <Name extends ResolverName>(
   // always expected to be there. A nullish check rather than a truthy one: an empty array or object is a valid
   // payload, only an absent one is a broken resource.
   const resolver: ServiceLambdaResolver<StpServiceCustomResourceProperties[Name]> = resolversMap[resolverName];
-  const currentResolverProperties: StpServiceCustomResourceProperties[Name] | undefined =
-    currentResourceProperties?.[resolverName];
+  const currentResolverProperties = currentResourceProperties?.[resolverName];
   if (currentResolverProperties === null || currentResolverProperties === undefined) {
     throw new Error(`Missing current properties for Stacktape custom-resource resolver "${resolverName}".`);
   }
@@ -113,9 +115,9 @@ const handler: CloudFormationCustomResourceHandler = async (event, context) => {
     chainState?: Record<string, unknown>;
   };
   try {
-    const currentResourceProperties = event.ResourceProperties as StpServiceCustomResourceProperties;
+    const currentResourceProperties = event.ResourceProperties as ResolvedServiceCustomResourceProperties;
     const previousResourceProperties = (event as CloudFormationCustomResourceUpdateEvent)
-      .OldResourceProperties as StpServiceCustomResourceProperties;
+      .OldResourceProperties as ResolvedServiceCustomResourceProperties;
 
     const detectedResolvers = new Set<string>();
 

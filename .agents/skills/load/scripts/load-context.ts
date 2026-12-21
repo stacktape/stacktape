@@ -133,6 +133,9 @@ const isRecord = (value: unknown): value is Json =>
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+/** A tool's output as text: a string as it is, anything else as JSON. */
+const textOf = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
+
 const safeJson = (raw: string): Json => {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -656,11 +659,11 @@ const parseCodex = async (session: Session): Promise<Transcript> => {
       let output: unknown = payload.output;
       if (isRecord(output)) output = output.output ?? JSON.stringify(output);
       else if (Array.isArray(output)) output = messageText(output);
-      let text = output === undefined || output === null ? '' : String(output);
+      let text = output === undefined || output === null ? '' : textOf(output);
       // Codex wraps shell output in a JSON envelope with metadata; unwrap it when present.
       if (text.startsWith('{') && text.slice(0, 200).includes('"output"')) {
         const inner = safeJson(text);
-        if (inner.output !== undefined && inner.output !== null) text = String(inner.output);
+        if (inner.output !== undefined && inner.output !== null) text = textOf(inner.output);
       }
       push('tool_result', text, ts);
     }

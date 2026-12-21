@@ -788,7 +788,7 @@ export const stopPublicUrls = async () => {
   const current = session;
   if (!current || current.stopped) return;
   current.stopped = true;
-  await Promise.allSettled([...current.workloads.values()].map((workload) => workload.client?.stop()));
+  await Promise.allSettled([...current.workloads.values()].map(async (workload) => workload.client?.stop()));
 };
 
 export const registerPublicUrlCleanupHook = createCleanupHook('public-urls', stopPublicUrls);

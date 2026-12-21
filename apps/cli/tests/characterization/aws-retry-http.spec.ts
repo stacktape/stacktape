@@ -43,9 +43,9 @@ const cloudFormation = new AwsCloudFormationStacks({
     throw error;
   }
 });
-afterAll(() => {
+afterAll(async () => {
   client.destroy();
-  server.stop(true);
+  await server.stop(true);
 });
 
 test('the real retry middleware preserves missing-stack errors for normal creation preflight', async () => {

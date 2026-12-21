@@ -263,7 +263,9 @@ const replaceStaleLockFile = async (lockPath: string, stale: AgentLockFile | nul
     // Another start replaces it; a mutex left by a killed start is removed once it is old.
     try {
       if (Date.now() - statSync(mutex).mtimeMs > 10_000) rmSync(mutex, { recursive: true, force: true });
-    } catch {}
+    } catch {
+      // The mutex was removed meanwhile; try to take it again.
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
     return;
   }

@@ -52,7 +52,9 @@ describe('the lambda-source probe', () => {
     root = repo.root;
 
     const output = await lambdaSourceProbe.run(createProbeContext(repo.root, repo.files));
-    const entrypoints = (output.services ?? []).map((service) => service.functionEntrypoint).toSorted();
+    const entrypoints = (output.services ?? [])
+      .map((service) => service.functionEntrypoint ?? '')
+      .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 
     expect(entrypoints).toEqual(['functions/ingest.py', 'functions/resize.ts', 'functions/thumbnail.js']);
   });

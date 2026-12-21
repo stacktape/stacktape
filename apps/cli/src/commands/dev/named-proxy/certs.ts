@@ -40,7 +40,9 @@ const fixOwnership = (...paths: string[]): void => {
   for (const p of paths) {
     try {
       chownSync(p, parseInt(uid, 10), parseInt(gid || uid, 10));
-    } catch {}
+    } catch {
+      // A file that cannot be handed to the sudo user stays owned by root.
+    }
   }
 };
 
@@ -54,7 +56,7 @@ const openssl = (args: string[], options?: { input?: string }): string => {
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`);
+    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`, { cause: err });
   }
 };
 
@@ -67,7 +69,7 @@ const opensslAsync = async (args: string[]): Promise<string> => {
     return stdout;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`);
+    throw new Error(`openssl failed: ${message}. Install openssl to use HTTPS dev proxy.`, { cause: err });
   }
 };
 
@@ -152,10 +154,14 @@ const generateServerCert = (stateDir: string): { certPath: string; keyPath: stri
 
   try {
     unlinkSync(csrPath);
-  } catch {}
+  } catch {
+    // A leftover signing request is harmless.
+  }
   try {
     unlinkSync(extPath);
-  } catch {}
+  } catch {
+    // A leftover extensions file is harmless.
+  }
 
   chmodSync(serverKeyPath, 0o600);
   chmodSync(serverCertPath, 0o644);
@@ -218,7 +224,9 @@ const getMacLoginKeychainPath = (): string => {
     const result = execFileSync('security', ['default-keychain'], { encoding: 'utf-8', timeout: 5000 }).trim();
     const match = result.match(/"(.+)"/);
     if (match?.[1]) return match[1];
-  } catch {}
+  } catch {
+    // Use the default login keychain below.
+  }
   return join(homedir(), 'Library', 'Keychains', 'login.keychain-db');
 };
 
@@ -368,10 +376,14 @@ const generateHostCertAsync = async (
 
   try {
     await unlink(csrPath);
-  } catch {}
+  } catch {
+    // A leftover signing request is harmless.
+  }
   try {
     await unlink(extPath);
-  } catch {}
+  } catch {
+    // A leftover extensions file is harmless.
+  }
 
   await chmod(keyPath, 0o600);
   await chmod(certPath, 0o644);
@@ -411,7 +423,9 @@ export const createSNICallback = (
         cache.set(servername, ctx);
         cb(null, ctx);
         return;
-      } catch {}
+      } catch {
+        // No usable certificate for this name yet: one is created below.
+      }
     }
 
     const existing = pending.get(servername);

@@ -16,14 +16,14 @@ import {
 import { errorName, withPermissionRetry, withPhysicalResourceId } from './service-lambda-created-resources';
 
 type EventsRuleProps = NonNullable<StpServiceCustomResourceProperties['eventsRule']>;
-type TargetProps = Record<string, unknown>;
+type TargetProps = { Input?: string; InputPath?: string; [property: string]: unknown };
 
 /**
  * The event bus name, or `undefined` for the default bus. Templates name a bus of the same stack by ARN
  * (`Fn::GetAtt` `Arn`); a rule can only be on a bus of its own account, so its name identifies it.
  */
 const eventBusNameOf = (props: EventsRuleProps) => {
-  const value = props.EventBusName === undefined ? undefined : String(props.EventBusName);
+  const value = props.EventBusName;
   const name = value?.startsWith('arn:') ? value.slice(value.indexOf(':event-bus/') + ':event-bus/'.length) : value;
   return name === undefined || name === 'default' ? undefined : name;
 };
@@ -48,8 +48,8 @@ export const toTarget = (target: TargetProps): Target => {
   return {
     Id: String(target.Id),
     Arn: String(target.Arn),
-    ...(target.Input !== undefined && { Input: String(target.Input) }),
-    ...(target.InputPath !== undefined && { InputPath: String(target.InputPath) }),
+    ...(target.Input !== undefined && { Input: target.Input }),
+    ...(target.InputPath !== undefined && { InputPath: target.InputPath }),
     ...(inputTransformer && {
       InputTransformer: {
         InputTemplate: String(inputTransformer.InputTemplate),
@@ -90,9 +90,9 @@ const putRule = async (events: EventBridgeClient, props: EventsRuleProps, withTa
         ...(props.EventPattern !== undefined && {
           EventPattern: typeof props.EventPattern === 'string' ? props.EventPattern : JSON.stringify(props.EventPattern)
         }),
-        ...(props.ScheduleExpression !== undefined && { ScheduleExpression: String(props.ScheduleExpression) }),
-        ...(props.State !== undefined && { State: String(props.State) as 'ENABLED' }),
-        ...(props.Description !== undefined && { Description: String(props.Description) }),
+        ...(props.ScheduleExpression !== undefined && { ScheduleExpression: props.ScheduleExpression }),
+        ...(props.State !== undefined && { State: props.State }),
+        ...(props.Description !== undefined && { Description: props.Description }),
         ...(withTags && getTags(props).length && { Tags: getTags(props) })
       })
     )

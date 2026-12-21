@@ -60,6 +60,7 @@ import {
   WebService,
   defineConfig
 } from '@stacktape/config-authoring';
+import { compareCodeUnits } from '@utils/misc';
 
 const createDenseConfig = ({
   includeAppsync = false,
@@ -1414,7 +1415,7 @@ describe('full synthesis contract', () => {
       cfLogicalNames.kafkaOnDemandVpcEndpoint('lambda'),
       cfLogicalNames.kafkaOnDemandVpcEndpoint('sts')
     ]);
-    expect(endpoints.map(({ Properties }) => Properties.ServiceName).sort()).toEqual([
+    expect(endpoints.map(({ Properties }) => Properties.ServiceName).sort(compareCodeUnits)).toEqual([
       'com.amazonaws.eu-west-1.lambda',
       'com.amazonaws.eu-west-1.sts'
     ]);
@@ -1881,7 +1882,8 @@ describe('full synthesis contract', () => {
   });
 
   test('preserves a primitive value thrown by an authored transform', async () => {
-    const authoredError = 'plain authored transform failure';
+    // Typed as what a transform can throw: anything, not only an Error.
+    const authoredError: unknown = 'plain authored transform failure';
     const error = await captureRejectedError(() =>
       synthesizeDenseFixture({
         beforeFinalize: () => {

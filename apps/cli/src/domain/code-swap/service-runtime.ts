@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { pythonHashLock, strictPythonPlan, pythonEnvironmentFingerprint } from './python';
 import { execDocker } from '../../utils/docker';
 import { codeSwapIntegration } from './integration';
@@ -110,7 +111,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
   let completedStatuses: Status[] = [];
 
   let prepare: Promise<{ ids: string[]; statuses: Status[]; service: string; cluster: string }> | undefined;
-  let preparationError: unknown;
+  let preparationError: Error | undefined;
   // Set before the proposal write: an ambiguous write failure may still have published it.
   let proposal: { ids: string[]; revision: string } | undefined;
   let selectedWorkload: string | undefined;
@@ -221,7 +222,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     releaseRecord ??= await readReleaseRecord(ddb, run.table, run.recordService);
     const bundle = data.Revision
       ? {
-          Revision: String(data.Revision),
+          Revision: valueText(data.Revision),
           Key: String(data.Key),
           Sha256: String(data.Sha256),
           Size: Number(data.Size)
@@ -735,8 +736,8 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     })();
     codeSwapTrackPreparation(prepare);
     // Handle rejection immediately, then propagate it at the image gate.
-    prepare.catch((error) => {
-      preparationError = error;
+    prepare.catch((error: unknown) => {
+      preparationError = error instanceof Error ? error : new Error(String(error));
     });
     return dockerfile();
   };
@@ -791,7 +792,8 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       return true;
     } catch (error) {
       // Another operation owns the stack now, so neither an abort nor the image fallback may change the service.
-      if (codeSwapLockLoss()) throw codeSwapLockLoss();
+      const lockLoss = codeSwapLockLoss();
+      if (lockLoss) throw lockLoss;
       const capReason =
         error instanceof Error && error.message.startsWith('Code swap skipped') ? error.message : undefined;
       if (capReason) {
@@ -1134,7 +1136,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       reasons[String(result.fallback)] ??
       result.fallback ??
       (run.optOut ? 'code swap disabled' : 'initial opt-in');
-    tuiManager.info(`Image deploy for ${run.service}: ${reason}.`);
+    tuiManager.info(`Image deploy for ${run.service}: ${valueText(reason)}.`);
   };
 
   const codeSwapImageExtension = async (workloadName: string) => {

@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 /**
  * `stacktape init` must write a config that `stacktape dev` can run without hand edits.
  *
@@ -87,12 +88,12 @@ const resourcesOf = (result: GreenfieldResult): Record<string, Resource> => {
         !(resource.properties as { accessibility?: { accessibilityMode?: string } }).accessibility?.accessibilityMode
     )
     .map(([name]) => [name, 'HIGH'])
-    .toSorted();
+    .toSorted((left, right) => compareCodeUnits(left.join(','), right.join(',')));
   expect(
     production.findings
       .filter(({ ruleId }) => ruleId === 'database-reachable-from-internet')
       .map(({ resourceName, severity }) => [resourceName, severity])
-      .toSorted()
+      .toSorted((left, right) => compareCodeUnits(left.join(','), right.join(',')))
   ).toEqual(publicDatabases);
   return result.composition.config.resources as Record<string, Resource>;
 };

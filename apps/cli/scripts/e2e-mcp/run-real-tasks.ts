@@ -285,7 +285,10 @@ const parseCodex = (events: any[]) => {
   return { calls, finalText: texts.join('\n'), usage };
 };
 
-const shellCommand = (call: ToolCall) => String((call.input as { command?: unknown })?.command ?? '');
+const shellCommand = (call: ToolCall) => {
+  const command = (call.input as { command?: unknown })?.command;
+  return typeof command === 'string' ? command : '';
+};
 
 const stacktapeCommandsFrom = (calls: ToolCall[], shimCalls: { args: string[] }[]) => {
   const commands: string[] = [];

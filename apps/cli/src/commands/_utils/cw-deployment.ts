@@ -41,7 +41,12 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getJobName } from '@stacktape/naming/workload-names';
 import { NOT_YET_KNOWN_IDENTIFIER } from 'src/config/constants';
-import { lowerCaseFirstCharacterOfEveryWord, lowerCaseFirstCharacterOfObjectKeys, serialize } from '@utils/misc';
+import {
+  lowerCaseFirstCharacterOfEveryWord,
+  lowerCaseFirstCharacterOfObjectKeys,
+  serialize,
+  valueText
+} from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { replaceCloudformationRefFunctionsWithCfPhysicalIds } from '@utils/cloudformation';
 import { getAwsSynchronizedTime } from '@utils/time';
@@ -221,7 +226,7 @@ const resolveTaskDefinitionLocally = async ({
     if (containerDef.LogConfiguration) {
       const options = (containerDef.LogConfiguration as LogConfiguration).Options;
       if (!options) {
-        throw new Error(`The log configuration of container \`${containerDef.Name}\` has no options.`);
+        throw new Error(`The log configuration of container \`${valueText(containerDef.Name)}\` has no options.`);
       }
       options['awslogs-group'] = awsResourceNames.containerLogGroup({
         stackName: globalStateManager.targetStack.stackName,

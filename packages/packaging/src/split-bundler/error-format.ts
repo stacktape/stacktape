@@ -3,8 +3,14 @@ import { isAbsolute, relative } from 'node:path';
 type DiagnosticPosition = { file: string; line: number; column: number };
 
 const messageFrom = (value: unknown): string => {
-  if (typeof value === 'object' && value !== null && 'message' in value && value.message) {
-    return String(value.message);
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'message' in value &&
+    typeof value.message === 'string' &&
+    value.message
+  ) {
+    return value.message;
   }
   return String(value);
 };

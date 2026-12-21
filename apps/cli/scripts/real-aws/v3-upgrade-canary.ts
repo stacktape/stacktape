@@ -77,6 +77,7 @@ import {
   sleep
 } from './source-cli-canary';
 import { cleanupEdgeFunctions, type EdgeFunction, readEdgeFunctions } from './static-site-canary';
+import { asError } from './caught-error';
 
 const PREFIX = 'STP_AWS_V3_UPGRADE_';
 const SCRIPT = 'test:real-aws-v3-upgrade';
@@ -192,7 +193,7 @@ type State = {
 
 const param = (infoMap: InfoMap, resource: string, name: string) => {
   const value = infoMap.resources?.[resource]?.referencableParams?.[name]?.value;
-  return value === undefined ? undefined : String(value);
+  return value === undefined ? undefined : typeof value === 'string' ? value : JSON.stringify(value);
 };
 
 export const resolveOptions = (env: Env = process.env): Options => {
@@ -1155,7 +1156,7 @@ export const runV3UpgradeCanary = async ({ cleanupOnly = false }: { cleanupOnly?
   const persist = () => writeJson(options.stateFile, state);
   const writeReport = () => (options.reportFile ? writeJson(options.reportFile, report) : Promise.resolve());
 
-  let bodyError: unknown;
+  let bodyError: Error | undefined;
   const cleanupErrors: unknown[] = [];
   try {
     if (!cleanupOnly) {
@@ -1188,7 +1189,7 @@ export const runV3UpgradeCanary = async ({ cleanupOnly = false }: { cleanupOnly?
       if (failures.length) throw new Error(failures.join('\n'));
     }
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
     report.error = String(error).slice(0, 4000);
   } finally {
     await writeReport().catch(() => undefined);

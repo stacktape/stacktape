@@ -345,7 +345,8 @@ export const updateStageState = async ({
   createWriteId?: () => string;
 }): Promise<StageStateRecord> => {
   const writeId = createWriteId();
-  let failure: unknown;
+  // The error of the last attempt whose request may have been applied.
+  let failure: { error: unknown } | undefined;
   for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
     signal?.throwIfAborted();
     const current = await readStageState(store);
@@ -355,7 +356,7 @@ export const updateStageState = async ({
       await writeBackup(backupStore, current.record);
       return current.record;
     }
-    if (failure) throw failure;
+    if (failure) throw failure.error;
     if (expectedGeneration !== undefined && current.record.generation !== expectedGeneration) {
       throw new StaleGenerationError(expectedGeneration, current.record.generation);
     }
@@ -379,10 +380,10 @@ export const updateStageState = async ({
     } catch (error) {
       // The request may have been applied. The next round reads the record: it returns if the write is there, and
       // otherwise reports this error.
-      failure = error;
+      failure = { error };
     }
   }
-  if (failure) throw failure;
+  if (failure) throw failure.error;
   throw new StageStateBusyError();
 };
 

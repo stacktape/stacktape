@@ -60,6 +60,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { randomBytes } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -735,8 +736,8 @@ export const runNatInstanceCanary = async ({ cleanupOnly = false }: { cleanupOnl
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let activeLoop: ReturnType<typeof startInvokeLoop> | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
@@ -942,14 +943,14 @@ export const runNatInstanceCanary = async ({ cleanupOnly = false }: { cleanupOnl
     );
     assert(routesAreHome(await readRoutes(clients, topology)), 'The routes are not home after the unchanged redeploy.');
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (activeLoop) await activeLoop.stop().catch(() => undefined);
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options) };
       }
     }
@@ -999,8 +1000,8 @@ export const runNatKindSwitchCanary = async ({ cleanupOnly = false }: { cleanupO
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let activeLoop: ReturnType<typeof startInvokeLoop> | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
@@ -1196,14 +1197,14 @@ export const runNatKindSwitchCanary = async ({ cleanupOnly = false }: { cleanupO
       `Not every private route table uses the single instance: ${singleTargets.join(', ')}.`
     );
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (activeLoop) await activeLoop.stop().catch(() => undefined);
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, 'switch') };
       }
     }
@@ -1252,8 +1253,8 @@ export const runSingleNatCanary = async ({ cleanupOnly = false }: { cleanupOnly?
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -1365,13 +1366,13 @@ export const runSingleNatCanary = async ({ cleanupOnly = false }: { cleanupOnly?
     };
     await writeReport();
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, 'single') };
       }
     }

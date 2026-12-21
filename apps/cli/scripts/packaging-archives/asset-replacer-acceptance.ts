@@ -663,7 +663,7 @@ const main = async () => {
     outdir: fixtureDirectory,
     naming: FIXTURE_SERVER_FILE
   });
-  assert.ok(built.success, built.logs.join('\n'));
+  assert.ok(built.success, built.logs.map(({ message }) => message).join('\n'));
 
   const trees = {
     first: serverFunctionTree('first', createValues(), { 'first-only.txt': { contents: 'only in the first input\n' } }),

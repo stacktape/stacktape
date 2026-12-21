@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 import { describe, expect, test } from 'bun:test';
 import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import type { LambdaClient } from '@aws-sdk/client-lambda';
@@ -244,7 +245,11 @@ describe('listing the runs in progress of a workflow', () => {
             : []
     }));
     const runs = await lambda.listOpenDurableExecutions({ functionName: 'app-prod-onboarding', maxItems: 50 });
-    expect(requested.toSorted()).toEqual([['PAUSED'], ['PAUSING'], ['RUNNING']]);
+    expect(requested.toSorted((left, right) => compareCodeUnits(left.join(','), right.join(',')))).toEqual([
+      ['PAUSED'],
+      ['PAUSING'],
+      ['RUNNING']
+    ]);
     expect(runs.map(({ DurableExecutionArn }) => DurableExecutionArn)).toEqual(['run-1', 'run-2', 'run-3']);
   });
 

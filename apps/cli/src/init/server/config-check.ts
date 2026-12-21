@@ -182,7 +182,7 @@ const lineOfToken = (text: string, token: string, from = 1): number | undefined 
 /** How many single-letter changes turn one word into the other. */
 const changesBetween = (left: string, right: string): number => {
   let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (const [row, letter] of [...left].entries()) {
+  for (const [row, letter] of Array.from(left).entries()) {
     const current = [row + 1];
     for (let column = 1; column <= right.length; column += 1) {
       const replaced = previous[column - 1]! + (letter === right[column - 1] ? 0 : 1);

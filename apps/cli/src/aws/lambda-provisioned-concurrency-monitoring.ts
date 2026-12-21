@@ -86,7 +86,9 @@ export class LambdaProvisionedConcurrencyPoller {
 
         await this.#fetchLogs();
       }
-    } catch {}
+    } catch {
+      // A failed poll is retried on the next interval.
+    }
 
     this.#pollInProgress = false;
   };

@@ -178,9 +178,12 @@ function singleQueue() {
       done = resolve;
     });
     return new Promise((resolve, reject) => {
-      wait.finally(() => {
-        f().then(resolve).catch(reject);
-      });
+      // The queue only waits for the previous call; this call settles the returned promise.
+      void wait
+        .finally(() => {
+          f().then(resolve).catch(reject);
+        })
+        .catch(reject);
     }).finally(() => done());
   };
 }
@@ -204,7 +207,7 @@ function dedent(code) {
   if (!offset) {
     return code;
   }
-  const match = new RegExp(`^${new Array(offset).join('\\s?')}`);
+  const match = new RegExp(`^${'\\s?'.repeat(offset - 1)}`);
   return lines.map((line) => line.replace(match, '')).join('\n');
 }
 

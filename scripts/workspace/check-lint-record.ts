@@ -66,13 +66,7 @@ export const recordGrowth = (current: LintRecord, base: LintRecord) => {
 // checks on in the CLI they find problems in existing code that they could not find before. Such a change lists here
 // the totals its record may reach. An entry applies only while origin/main still has the `from` total, so it stops
 // applying once the change is merged. Remove the entries then.
-const rebaselinedTotals: Record<string, { from: number; to: number }> = {
-  '@typescript-eslint/await-thenable': { from: 1, to: 7 },
-  '@typescript-eslint/no-unsafe-type-assertion': { from: 2493, to: 2710 },
-  '@typescript-eslint/only-throw-error': { from: 3, to: 61 },
-  '@typescript-eslint/require-array-sort-compare': { from: 32, to: 46 },
-  '@typescript-eslint/switch-exhaustiveness-check': { from: 1, to: 2 }
-};
+const rebaselinedTotals: Record<string, { from: number; to: number }> = {};
 
 /** The growth that no entry of `rebaselined` explains. */
 export const unexplainedGrowth = (

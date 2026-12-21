@@ -1140,7 +1140,8 @@ export const awsSamProbe: Probe = {
                 'functionEntrypoint'
               );
         const handler = resolveDeclaredValue(declared.Handler, scope);
-        const runtimeName = String(resolveDeclaredValue(declared.Runtime, scope) ?? '');
+        const runtime = resolveDeclaredValue(declared.Runtime, scope);
+        const runtimeName = typeof runtime === 'string' ? runtime : '';
         // .NET's handler names the method; script runtimes' handler names an export of the entry file.
         const functionHandler =
           typeof handler !== 'string'

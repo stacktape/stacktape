@@ -161,14 +161,14 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       }
       expect(existsSync(join(installDir, 'helper-lambdas'))).toBe(true);
 
-      server.stop(true);
+      await server.stop(true);
       const cached = await run();
       expect(cached.exitCode, cached.stderr).toBe(0);
       expect(cached.stdout).toBe(`Stacktape version: ${version}.\n`);
       expect(cached.stderr).not.toContain('Installing');
       expect((await run(['--fail'])).exitCode).toBe(7);
     } finally {
-      server?.stop(true);
+      await server?.stop(true);
       await rm(root, { recursive: true, force: true });
     }
   },

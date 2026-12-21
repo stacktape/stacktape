@@ -49,7 +49,7 @@ test('multiple diagrams keep their SVG definitions and references isolated', () 
 const quiet = <T,>(render: () => T) => {
   const originalError = console.error;
   console.error = (...args: unknown[]) => {
-    if (String(args[0] ?? '').includes('useLayoutEffect')) return;
+    if (typeof args[0] === 'string' && args[0].includes('useLayoutEffect')) return;
     originalError(...args);
   };
   try {

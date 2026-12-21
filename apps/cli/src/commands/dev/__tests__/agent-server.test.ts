@@ -667,7 +667,9 @@ setInterval(() => {}, 1000);
     for (const pid of pids) {
       try {
         process.kill(pid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }
     if (originalTokenDirectory === undefined) delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
     else process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = originalTokenDirectory;

@@ -3,6 +3,7 @@ import type { StacktapeResourceOutput } from '@domain-services/stack-info/types'
 import type { StpResourceType } from '@domain-services/config-manager/resolved-types/resources';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
+import { valueText } from '@utils/misc';
 
 const getTypedOutputsForResource = <T extends StpResourceType>(resource: {
   resourceType: T;
@@ -29,7 +30,7 @@ export const getResourceTypeSpecificInfoLines = ({
       typedOutputs.integrations.forEach(({ url, method, resourceName }, index, arr) => {
         const methodPart = `[${tuiManager.colorize('yellow', method)}]`;
         const resourceNamePart = `(${tuiManager.colorize('cyan', resourceName)})`;
-        const urlPart = tuiManager.colorize('green', url.toString());
+        const urlPart = tuiManager.colorize('green', valueText(url));
         const startLineDecorator = `${arr.length - 1 === index ? '└' : '├'}`;
         linesToPrint.push(`  ${startLineDecorator} ${methodPart} ${urlPart} ${resourceNamePart}`);
       });
@@ -163,12 +164,12 @@ export const getResourceInfoLines = ({
       }
       return `${tuiManager.colorize('blue', `${paramName}`)}: ${
         !ssmParameterName || (ssmParameterName && showSensitiveValues)
-          ? param?.value
+          ? valueText(param?.value)
           : tuiManager.colorize('gray', '<<HIDDEN>>')
       }`;
     });
   const linksLines = Object.entries(links).map(
-    ([linkName, link]) => `${tuiManager.colorize('green', `${linkName}`)}: ${link}`
+    ([linkName, link]) => `${tuiManager.colorize('green', `${linkName}`)}: ${valueText(link)}`
   );
 
   referencableParamLines.forEach((line, index, arr) =>

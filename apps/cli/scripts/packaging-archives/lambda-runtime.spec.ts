@@ -50,7 +50,7 @@ describe('invoking the Lambda runtime emulator', () => {
   test('keeps retrying a refused connection only until the deadline', async () => {
     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('unused') });
     const { port } = server;
-    server.stop(true);
+    await server.stop(true);
     const startedAt = Date.now();
 
     await expectRejectedWithin(
@@ -63,7 +63,7 @@ describe('invoking the Lambda runtime emulator', () => {
   test('reports a port that refuses for 10 s as lost, so the caller can start a new container', async () => {
     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('unused') });
     const { port } = server;
-    server.stop(true);
+    await server.stop(true);
     const startedAt = Date.now();
 
     const error = await postBeforeDeadline({

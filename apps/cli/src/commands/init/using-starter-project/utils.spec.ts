@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { compileFunction } from 'node:vm';
 import { pathExists, readJson } from 'fs-extra';
 import { parse } from 'yaml';
 import * as authoring from '@stacktape/config-authoring';
@@ -111,12 +112,11 @@ describe('commands printed after a starter is created', () => {
 /** Runs an emitted `stacktape.ts` against the real authoring classes and returns the config it defines. */
 const evaluateTypeScriptConfig = (source: string): Record<string, unknown> => {
   const injected = Object.entries(authoring);
-  const factory = new Function(
-    'exports',
-    ...injected.map(([name]) => name),
+  const factory = compileFunction(
     source
       .replace(/^import\s*\{[\s\S]*?\}\s*from\s*['"]stacktape['"];?\s*/m, '')
-      .replace('export default', 'exports.default =')
+      .replace('export default', 'exports.default ='),
+    ['exports', ...injected.map(([name]) => name)]
   ) as (exports: { default?: unknown }, ...injected: unknown[]) => void;
   const module: { default?: (params: Record<string, unknown>) => { config: Record<string, unknown> } } = {};
   factory(module, ...injected.map(([, value]) => value));

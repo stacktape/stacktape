@@ -89,7 +89,9 @@ const identify = (request: IncomingMessage, rawBytes: Buffer): AwsRequest => {
   let input: Record<string, unknown> = {};
   try {
     input = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
-  } catch {}
+  } catch {
+    // A body that is not JSON is treated as no input.
+  }
   return {
     service,
     region,
@@ -116,7 +118,12 @@ export const toQueryXml = (value: unknown): string => {
       .map(([key, item]) => `<${key}>${toQueryXml(item)}</${key}>`)
       .join('');
   }
-  return escapeXml(String(value));
+  return typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+    ? escapeXml(String(value))
+    : '';
 };
 
 const send = (response: ServerResponse, request: AwsRequest, reply: Exclude<AwsReply, { kind: 'hang' }>) => {

@@ -79,6 +79,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { hasDevApiKey } from './source-cli-canary';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -628,8 +629,8 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -720,13 +721,13 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
     await checkCliScan(options, state, report, secret);
     await checkRulesInput(options, state, report, secret);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     process.off('SIGINT', onSignal);

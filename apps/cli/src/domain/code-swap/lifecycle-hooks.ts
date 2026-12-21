@@ -130,7 +130,7 @@ export const codeSwapOperation = async (operation: 'deploy' | 'rollback' | 'dele
 
 export const codeSwapInterrupted = () => interrupted;
 
-let lockLoss: unknown;
+let lockLoss: Error | undefined;
 /**
  * Throws if another operation took over the stack lock. A swap calls it after its waits, right before it changes
  * running tasks: a paused process does not notice by itself that its lease ended.
@@ -138,7 +138,7 @@ let lockLoss: unknown;
 export const codeSwapConfirmLock = async () => {
   if (lockLoss) throw lockLoss;
   await held?.lock.confirm().catch((error: unknown) => {
-    lockLoss = error;
+    lockLoss = error instanceof Error ? error : new Error(String(error));
     throw error;
   });
 };

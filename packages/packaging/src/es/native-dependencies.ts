@@ -164,7 +164,15 @@ const getInstallationManifest = (plan: LambdaDependencyPlan, group: InstalledPac
     .toSorted(([left], [right]) => (left < right ? -1 : 1));
   return {
     private: true,
-    dependencies: Object.fromEntries(group.map(({ name, version }) => [name, version] as const).toSorted()),
+    // Sorted by `name,version`, the text the default sort compared, so the manifest and the artifact hash stay the same.
+    dependencies: Object.fromEntries(
+      group
+        .map(({ name, version }) => [name, version] as const)
+        .toSorted((left, right) => {
+          const [leftText, rightText] = [left.join(','), right.join(',')];
+          return leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
+        })
+    ),
     overrides: Object.fromEntries(overrides)
   };
 };

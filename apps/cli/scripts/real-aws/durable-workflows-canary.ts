@@ -91,6 +91,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { asError } from './caught-error';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -817,8 +818,8 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   const home = await mkdtemp(join(tmpdir(), 'stp-dw-canary-home-'));
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -1109,7 +1110,7 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
       home,
       expectFailure: true
     });
-    const refusal = String(refused.result.message ?? '');
+    const refusal = typeof refused.result.message === 'string' ? refused.result.message : '';
     report.unconfirmedDelete = { code: refused.result.code, message: refusal.slice(0, 1200) };
     await writeReport();
     assert(
@@ -1120,14 +1121,14 @@ export const runDurableWorkflowsCanary = async ({ cleanupOnly = false }: { clean
     assert(await describeStack(clients.cloudFormation, stackName), 'The refused delete removed the stack.');
     mark('guardChecked');
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName, home);
         mark('cleanupVerified');
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options) };
       }
     }

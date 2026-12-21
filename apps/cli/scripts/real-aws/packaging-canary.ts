@@ -32,6 +32,7 @@ import { isAbsolute, join } from 'node:path';
 import stripAnsi from 'strip-ansi';
 import { catalogIdentity } from '../../_test-stacks/packaging-smoke/src/status-catalog';
 import { assertPackagingStages, parseCliJsonl } from '../verify-source-cli-aws-readonly';
+import { asError } from './caught-error';
 
 const OPT_IN = 'STP_AWS_CANARY_DEPLOY';
 const DISPOSABLE_CONFIRMATION = 'STP_AWS_CANARY_CONFIRM_DISPOSABLE';
@@ -157,10 +158,9 @@ export const resolveCanaryOptions = ({
     const profile = env[AWS_PROFILE]?.trim();
     assert(profile, `${AWS_PROFILE} must name the exact local AWS profile to use.`);
     assert(
-      ![...profile].some((character) => {
-        const codePoint = character.codePointAt(0) ?? 0;
-        return codePoint < 32 || codePoint === 127;
-      }),
+      !Array.from(profile, (character) => character.codePointAt(0) ?? 0).some(
+        (codePoint) => codePoint < 32 || codePoint === 127
+      ),
       `${AWS_PROFILE} must not contain control characters.`
     );
     credentials = { mode: 'profile', profile };
@@ -281,7 +281,9 @@ const terminateActiveChild = (force = false) => {
   } catch {
     try {
       activeChild.kill(force ? 'SIGKILL' : 'SIGTERM');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
 };
 
@@ -318,7 +320,9 @@ const runCliProcessOutput = async ({
     forceKillTimer = setTimeout(() => {
       try {
         terminateActiveChild(true);
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }, terminationGraceMs);
   }, commandTimeoutMs);
 
@@ -865,7 +869,8 @@ const cleanup = async (clients: AwsClients, options: CanaryOptions, env: Environ
     } catch (fallbackError) {
       throw new AggregateError(
         [cliError, fallbackError],
-        `Both Stacktape and CloudFormation cleanup failed for ${stackName}.`
+        `Both Stacktape and CloudFormation cleanup failed for ${stackName}.`,
+        { cause: fallbackError }
       );
     }
     console.warn(`Stacktape cleanup failed for ${stackName}; direct CloudFormation deletion succeeded.`);
@@ -898,8 +903,8 @@ export const runPackagingCanary = async ({
     inheritedEnvironment: env
   });
   let deploymentAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let interruptedSignal: NodeJS.Signals | undefined;
   const handleSignal = (signal: NodeJS.Signals) => {
     interruptedSignal ??= signal;
@@ -967,13 +972,13 @@ export const runPackagingCanary = async ({
     if (interruptedSignal) throw new Error(`Canary interrupted by ${interruptedSignal}.`);
     console.info(`Verified deploy, live invocation, no-op, update, and cleanup readiness for ${stackName}.`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deploymentAttempted) {
       try {
         await cleanup(clients, options, initialEnv);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     await rm(join(cliDirectory, '.stacktape', invocationId), { recursive: true, force: true });

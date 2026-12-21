@@ -50,7 +50,9 @@ class DevTuiStateManager {
     for (const listener of this.listeners) {
       try {
         listener(this.state);
-      } catch {}
+      } catch {
+        // One failing listener must not stop the others from being notified.
+      }
     }
   }
 

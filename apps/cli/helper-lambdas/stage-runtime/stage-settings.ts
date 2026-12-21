@@ -21,6 +21,10 @@ export type StageAlertChannel =
   | { type: 'console-channel'; properties: { channelName: string } }
   | { type: 'slack-app'; properties: Record<string, unknown> };
 
+/** How an alert names a Slack channel: `#` and the channel's name, which its properties may give with or without `#`. */
+export const slackChannelLabel = (properties: Record<string, unknown>): string =>
+  `#${typeof properties.channel === 'string' ? properties.channel.replace(/^#/u, '') : ''}`;
+
 export type StageSettingsContent = {
   formatVersion: typeof STAGE_SETTINGS_FORMAT_VERSION;
   stack: { name: string; projectName: string; stage: string; region: string };

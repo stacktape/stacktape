@@ -329,7 +329,7 @@ export class S3Sync {
           return;
         }
         errorOccurred = true;
-        reject(err);
+        reject(err instanceof Error ? err : new Error(String(err)));
       };
 
       this.s3

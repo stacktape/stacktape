@@ -13,6 +13,14 @@ const formatHoverMarkdown = (description: string, defaultValue?: string): string
   return parts.join('\n\n');
 };
 
+/** A schema default as the hover shows it: a list as JSON, not as its items joined with commas. */
+const defaultText = (value: unknown): string | undefined =>
+  value === undefined || value === null
+    ? undefined
+    : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : JSON.stringify(value);
+
 // --- Schema helpers ---
 
 const resolveRef = (root: Record<string, unknown>, ref: string): Record<string, unknown> | null => {
@@ -179,7 +187,7 @@ const collectHovers = (
           line,
           character: col,
           length: keyRange[1] - keyRange[0],
-          docs: formatHoverMarkdown(hoverDesc, propSchema.default != null ? String(propSchema.default) : undefined)
+          docs: formatHoverMarkdown(hoverDesc, defaultText(propSchema.default))
         });
       }
 
