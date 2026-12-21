@@ -122,6 +122,17 @@ export const keepRawTailInLogFile = ({ command, rawTail }: { command: string; ra
   }
 };
 
+/** The object a log message holds as JSON, or undefined when the message is not a JSON object. */
+const jsonObjectOf = (message: string): Record<string, unknown> | undefined => {
+  try {
+    const payload = JSON.parse(message);
+    if (payload && typeof payload === 'object') return payload as Record<string, unknown>;
+  } catch {
+    // ignore non-json log message
+  }
+  return undefined;
+};
+
 const extractJsonLogPayload = (rawTail?: string): Record<string, unknown> | undefined => {
   if (!rawTail) return undefined;
   const lines = rawTail
@@ -133,14 +144,8 @@ const extractJsonLogPayload = (rawTail?: string): Record<string, unknown> | unde
     try {
       const parsed = JSON.parse(line);
       if (parsed?.type === 'log' && typeof parsed.message === 'string') {
-        try {
-          const messagePayload = JSON.parse(parsed.message);
-          if (messagePayload && typeof messagePayload === 'object') {
-            return messagePayload as Record<string, unknown>;
-          }
-        } catch {
-          // ignore non-json log message
-        }
+        const messagePayload = jsonObjectOf(parsed.message);
+        if (messagePayload) return messagePayload;
       }
     } catch {
       // ignore non-json tail line

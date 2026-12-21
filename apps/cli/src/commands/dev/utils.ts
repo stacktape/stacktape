@@ -74,12 +74,14 @@ const substituteLocalWorkloadDirectives = (
         const params = getDirectiveParams('ResourceParam', value);
         const resourceName = params[0]?.value;
         const paramName = params[1]?.value;
-        if (typeof resourceName === 'string' && localWorkloadAddresses[resourceName]) {
-          // Substitute with local address if this is a local workload
-          if (paramName === 'address' || paramName === 'url') {
-            result[key] = localWorkloadAddresses[resourceName];
-            continue;
-          }
+        // Substitute with local address if this is a local workload
+        if (
+          typeof resourceName === 'string' &&
+          localWorkloadAddresses[resourceName] &&
+          (paramName === 'address' || paramName === 'url')
+        ) {
+          result[key] = localWorkloadAddresses[resourceName];
+          continue;
         }
       } catch {
         // Ignore parsing errors, let directive resolution handle it
@@ -193,7 +195,6 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
       onWaitingForTrust: jobDetails.onWaitingForAwsRole
     });
     const sessionDuration = isDevStack ? DEV_SESSION_DURATION_SECONDS : SESSION_DURATION_SECONDS;
-    const workloadName = jobDetails.workloadName;
     const expiryTimer = setTimeout(
       () => {
         tuiManager.warn(

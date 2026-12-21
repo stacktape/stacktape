@@ -346,9 +346,9 @@ export class S3Sync {
         },
         this.s3RetryCount,
         this.s3RetryDelay,
-        (err) => {
-          if (err) {
-            downloader.emit('error', err);
+        (downloadErr) => {
+          if (downloadErr) {
+            downloader.emit('error', downloadErr);
             return;
           }
           downloader.emit('end');
@@ -498,23 +498,23 @@ export class S3Sync {
 
         if (recursive) {
           data.CommonPrefixes.forEach((dirObj) => {
-            const prefix = dirObj.Prefix;
-            pend.go((cb: PendCallback) => {
-              findAllS3Objects(undefined, prefix, cb);
+            const commonPrefix = dirObj.Prefix;
+            pend.go((prefixCb: PendCallback) => {
+              findAllS3Objects(undefined, commonPrefix, prefixCb);
             });
           });
           data.CommonPrefixes = [];
         }
 
         if (data.IsTruncated) {
-          pend.go((cb: PendCallback) => {
+          pend.go((pageCb: PendCallback) => {
             const nextMarker = data.NextMarker || data.Contents[data.Contents.length - 1].Key;
-            findAllS3Objects(nextMarker, prefix, cb);
+            findAllS3Objects(nextMarker, prefix, pageCb);
           });
         }
 
-        pend.wait((err: unknown) => {
-          cb(err);
+        pend.wait((childErr: unknown) => {
+          cb(childErr);
         });
       });
     };
@@ -666,8 +666,8 @@ export class S3Sync {
         ee.emit('error', err);
       });
       let deleteData: DeleteObjectsCommandOutput | undefined;
-      deleter.on('data', (data) => {
-        deleteData = data;
+      deleter.on('data', (deleteResult) => {
+        deleteData = deleteResult;
       });
       deleter.on('end', () => {
         ee.emit('end', deleteData);
@@ -851,14 +851,14 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean) 
     }
     const thisObjectsToDelete = objectsToDelete;
     objectsToDelete = [];
-    const params = {
+    const deleteParams = {
       Bucket: bucket,
       Delete: {
         Objects: thisObjectsToDelete,
         Quiet: true
       }
     };
-    const deleter = self.deleteObjects(params);
+    const deleter = self.deleteObjects(deleteParams);
     deleter.on('error', handleError);
     deleter.on('end', () => {
       if (fatalError) {

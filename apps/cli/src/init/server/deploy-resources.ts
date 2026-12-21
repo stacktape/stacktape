@@ -75,11 +75,11 @@ export const foldDeployResource = (resources: Map<string, DeployResource>, event
     }
     if (existing !== undefined && existing.status === 'complete' && !restarts) continue;
     const startedAt = isoTime(mention?.since) ?? at;
-    const type = typeof mention?.resourceType === 'string' ? mention.resourceType : existing?.type;
+    const resourceType = typeof mention?.resourceType === 'string' ? mention.resourceType : existing?.type;
     resources.delete(id);
     resources.set(id, {
       id,
-      ...(type === undefined ? {} : { type }),
+      ...(resourceType === undefined ? {} : { type: resourceType }),
       action: action ?? existing?.action ?? 'CREATE',
       status: 'in-progress',
       ...(startedAt === undefined ? {} : { startedAt })
@@ -93,14 +93,14 @@ export const foldDeployResource = (resources: Map<string, DeployResource>, event
     if (typeof mention?.name !== 'string') continue;
     const existing = resources.get(mention.name);
     const action = actionOf(mention.action) ?? existing?.action ?? 'CREATE';
-    const type = typeof mention.resourceType === 'string' ? mention.resourceType : existing?.type;
+    const resourceType = typeof mention.resourceType === 'string' ? mention.resourceType : existing?.type;
     // Started under the same action: its start stands. Finished between two ticks: nobody saw it start.
     const startedAt = existing?.action === action && existing.status === 'in-progress' ? existing.startedAt : undefined;
     if (existing?.status === 'complete' && existing.action === action) continue;
     resources.delete(mention.name);
     resources.set(mention.name, {
       id: mention.name,
-      ...(type === undefined ? {} : { type }),
+      ...(resourceType === undefined ? {} : { type: resourceType }),
       action,
       status: 'complete',
       ...(startedAt === undefined ? {} : { startedAt }),

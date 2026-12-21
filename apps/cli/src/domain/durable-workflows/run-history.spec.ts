@@ -116,12 +116,12 @@ describe('nested operations recorded on AWS', () => {
   test('a callback that is waiting is listed for an answer', () => {
     const partial = recorded('callback-success');
     expect(partial.steps).toHaveLength(2);
-    const events = (
+    const historyEvents = (
       JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-callback-success.json'), 'utf8')) as {
         Events: DurableHistoryEvent[];
       }
     ).Events.filter(({ EventId }) => (EventId ?? 0) <= 6);
-    const waiting = buildRunHistory(events);
+    const waiting = buildRunHistory(historyEvents);
     expect(pendingCallbacks(waiting).map(({ displayName }) => displayName)).toEqual(['approval (callback)']);
     expect(currentStep(waiting)?.displayName).toBe('approval (callback)');
   });
@@ -176,12 +176,12 @@ describe('nested operations recorded on AWS', () => {
   test('waitForCondition: each check is an attempt; it is done after the last one', () => {
     const run = recorded('wait-for-condition');
     expect(run.steps[0]).toMatchObject({ subType: 'WaitForCondition', status: 'succeeded', attempts: 3 });
-    const events = (
+    const historyEvents = (
       JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-wait-for-condition.json'), 'utf8')) as {
         Events: DurableHistoryEvent[];
       }
     ).Events.filter(({ EventId }) => (EventId ?? 0) <= 4);
-    expect(buildRunHistory(events).steps[0]).toMatchObject({
+    expect(buildRunHistory(historyEvents).steps[0]).toMatchObject({
       status: 'waiting',
       output: { value: '1' },
       nextAttemptAt: '2026-11-30T01:21:29.034Z'
@@ -219,12 +219,12 @@ describe('nested operations recorded on AWS', () => {
   });
 
   test('events arrive out of order and are sorted by id', () => {
-    const events = (
+    const historyEvents = (
       JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-step-wait-step.json'), 'utf8')) as {
         Events: DurableHistoryEvent[];
       }
     ).Events;
-    expect(buildRunHistory(events.toReversed())).toEqual(buildRunHistory(events));
+    expect(buildRunHistory(historyEvents.toReversed())).toEqual(buildRunHistory(historyEvents));
   });
 });
 

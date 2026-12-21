@@ -87,9 +87,9 @@ describe('dev network leases', () => {
     let firstRead = true;
     const delayedStore: LeaseStore = {
       ...store,
-      list: async (prefix) => {
-        const snapshot = await store.list(prefix);
-        if (firstRead && prefix.endsWith('/ports')) {
+      list: async (listPrefix) => {
+        const snapshot = await store.list(listPrefix);
+        if (firstRead && listPrefix.endsWith('/ports')) {
           firstRead = false;
           earlierRead();
           await earlierWaits;
@@ -164,9 +164,9 @@ describe('dev network leases', () => {
     const deleted: string[] = [];
     const slowStore: LeaseStore = {
       ...store,
-      list: async (prefix) => {
-        const snapshot = await store.list(prefix);
-        if (first && prefix === leasePrefix) {
+      list: async (listPrefix) => {
+        const snapshot = await store.list(listPrefix);
+        if (first && listPrefix === leasePrefix) {
           first = false;
           readLeases();
           await resumed;

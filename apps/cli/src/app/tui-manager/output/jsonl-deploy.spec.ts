@@ -241,7 +241,7 @@ const expectWellFormedStream = () => {
     'REGISTER_ECS_TASK_DEFINITION',
     'UPDATE_ECS_SERVICE'
   ]);
-  for (const record of [...events(), ...plans()].filter((record) => resourceWork.has(record.eventType))) {
+  for (const record of [...events(), ...plans()].filter((candidate) => resourceWork.has(candidate.eventType))) {
     expect(record.subject?.resource).toBeDefined();
   }
 

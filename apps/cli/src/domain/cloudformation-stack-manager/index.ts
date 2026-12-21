@@ -711,8 +711,8 @@ class StackManager {
     // earlier state, so the template no longer describes it, and continuing may have to replace it. Such resources that
     // the failed deploys created are recreated too (data stores excepted, which CloudFormation then updates in place).
     if (this.continuesFailedStack) {
-      for (const { LogicalResourceId, ResourceStatus, ResourceType } of this.existingStackResources) {
-        const failed = ResourceStatus === 'UPDATE_FAILED' || ResourceStatus === 'UPDATE_ROLLBACK_COMPLETE';
+      for (const { LogicalResourceId, ResourceStatus: status, ResourceType } of this.existingStackResources) {
+        const failed = status === 'UPDATE_FAILED' || status === 'UPDATE_ROLLBACK_COMPLETE';
         if (failed && !(ResourceType && DATA_RESOURCE_TYPES.has(ResourceType))) {
           const logicalId = requireAwsField(LogicalResourceId, 'LogicalResourceId');
           if (this.#isNewSinceLastRelease(logicalId)) replaced.add(logicalId);
@@ -2297,17 +2297,16 @@ class StackManager {
                 return await finish(end, { endEvent: event });
               }
               // if we are performing update and cleanup is happening after successful update
-              if (startsCleanup(event)) {
-                // When the same batch already holds the end of the cleanup, its failures can still be reported here.
-                const cleanupAlreadyFinished = filteredEvents.some(
-                  (laterEvent) => isStackEvent(laterEvent) && endOf(laterEvent) === 'succeeded'
-                );
-                if (end === 'cleanup-started' && !cleanupAlreadyFinished) {
-                  handleProgress();
-                  return await finish(end, { endEvent: event });
-                }
-                startCleanup();
+              const cleanupStarts = startsCleanup(event);
+              // When the same batch already holds the end of the cleanup, its failures can still be reported here.
+              const cleanupAlreadyFinished =
+                cleanupStarts &&
+                filteredEvents.some((laterEvent) => isStackEvent(laterEvent) && endOf(laterEvent) === 'succeeded');
+              if (cleanupStarts && end === 'cleanup-started' && !cleanupAlreadyFinished) {
+                handleProgress();
+                return await finish(end, { endEvent: event });
               }
+              if (cleanupStarts) startCleanup();
             } else {
               handleResourceEvent(event, { live: true });
             }

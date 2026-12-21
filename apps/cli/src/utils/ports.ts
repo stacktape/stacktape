@@ -217,12 +217,12 @@ export const parsePsStartTime = (lstart: string): number | undefined => {
 export const getProcessStart = async (pid: number): Promise<string | undefined> => {
   try {
     if (process.platform === 'linux') {
-      const [stat, bootId] = await Promise.all([
+      const [procStat, bootId] = await Promise.all([
         readFile(`/proc/${pid}/stat`, 'utf8'),
         readFile('/proc/sys/kernel/random/boot_id', 'utf8')
       ]);
       // The command name in parentheses can hold spaces, so fields are counted after its last `)`; it is field 2.
-      const startTicks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      const startTicks = procStat.slice(procStat.lastIndexOf(')') + 2).split(' ')[19];
       return startTicks && /^\d+$/.test(startTicks) ? `linux:${bootId.trim()}:${startTicks}` : undefined;
     }
     if (process.platform === 'win32') return undefined;

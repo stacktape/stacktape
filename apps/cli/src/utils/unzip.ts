@@ -56,9 +56,9 @@ export const unzip = async ({
           // Extract file
           ensureDirSync(dirname(filePath));
 
-          zipFile.openReadStream(entry, (err, readStream) => {
-            if (err) {
-              reject(err instanceof Error ? err : new Error(String(err)));
+          zipFile.openReadStream(entry, (openErr, readStream) => {
+            if (openErr) {
+              reject(openErr instanceof Error ? openErr : new Error(String(openErr)));
               return;
             }
 

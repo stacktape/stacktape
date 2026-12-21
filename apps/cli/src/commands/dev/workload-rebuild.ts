@@ -150,8 +150,8 @@ export const createWorkloadRebuilder = ({
       let timer: ReturnType<typeof setTimeout> | undefined;
       const result = await Promise.race([
         answer,
-        new Promise<'timeout'>((resolve) => {
-          timer = setTimeout(() => resolve('timeout'), Math.max(0, deadline - Date.now()));
+        new Promise<'timeout'>((resolveTimeout) => {
+          timer = setTimeout(() => resolveTimeout('timeout'), Math.max(0, deadline - Date.now()));
         })
       ]).finally(() => clearTimeout(timer));
       if (generation !== configGeneration) continue;

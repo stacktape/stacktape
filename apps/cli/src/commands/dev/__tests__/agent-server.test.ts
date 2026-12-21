@@ -1010,10 +1010,10 @@ test('the startup examples run as printed: PowerShell on Windows, Bash elsewhere
   const directory = await mkdtemp(join(tmpdir(), "stp agent's examples-"));
   const previousTokenDirectory = process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
   const requests: string[] = [];
-  const server = createHttpServer((request, response) => {
-    const authorized = request.headers.authorization === 'Bearer example-token';
-    const json = request.method !== 'POST' || request.headers['content-type'] === 'application/json';
-    requests.push(`${request.method} ${request.url} ${authorized && json ? 'accepted' : 'refused'}`);
+  const server = createHttpServer((incoming, response) => {
+    const authorized = incoming.headers.authorization === 'Bearer example-token';
+    const json = incoming.method !== 'POST' || incoming.headers['content-type'] === 'application/json';
+    requests.push(`${incoming.method} ${incoming.url} ${authorized && json ? 'accepted' : 'refused'}`);
     response.writeHead(authorized && json ? 200 : 401, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ ok: authorized && json }));
   });

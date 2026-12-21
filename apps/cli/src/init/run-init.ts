@@ -717,9 +717,9 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           : undefined,
       setUp: async (agentId) => {
         if (!isCodingAgentId(agentId)) return { ok: false, detail: 'This agent cannot be connected to Stacktape.' };
-        const agent = getCodingAgent(agentId);
+        const chosenAgent = getCodingAgent(agentId);
         const { agents, connectionCheck, projectEntries } = await setUpCodingAgents({
-          agents: [agent],
+          agents: [chosenAgent],
           cwd: repositoryRoot
         });
         const [outcome] = agents;
@@ -733,12 +733,12 @@ export const runInit = async (options: InitOptions = {}): Promise<InitOutcome> =
           return {
             ok: false,
             detail: override.removeCommand
-              ? `An older Stacktape entry in this project overrides the new one for ${agent.label}. Run \`${override.removeCommand}\` in this folder to remove it, then try again.`
-              : `A Stacktape entry in ${override.location} overrides the new one for ${agent.label} in this project. Remove that entry unless your team needs it, then try again.`
+              ? `An older Stacktape entry in this project overrides the new one for ${chosenAgent.label}. Run \`${override.removeCommand}\` in this folder to remove it, then try again.`
+              : `A Stacktape entry in ${override.location} overrides the new one for ${chosenAgent.label} in this project. Remove that entry unless your team needs it, then try again.`
           };
         }
-        say(`Connected ${agent.label} to Stacktape.`);
-        const reload = `${agent.reloadHint[0].toUpperCase()}${agent.reloadHint.slice(1)} to use Stacktape.`;
+        say(`Connected ${chosenAgent.label} to Stacktape.`);
+        const reload = `${chosenAgent.reloadHint[0].toUpperCase()}${chosenAgent.reloadHint.slice(1)} to use Stacktape.`;
         return {
           ok: true,
           detail: outcome.server?.change === 'unchanged' ? `Stacktape is already set up. ${reload}` : reload

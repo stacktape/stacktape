@@ -149,8 +149,8 @@ const getMachineId = () =>
     .slice(0, 16);
 
 /** The process ID and the machine in a session ID; sessions of a CLI older than this have no machine. */
-const parseSession = (session: string) => {
-  const match = /^(\d+)\.([0-9a-f]{16})\./.exec(session);
+const parseSession = (sessionId: string) => {
+  const match = /^(\d+)\.([0-9a-f]{16})\./.exec(sessionId);
   return match ? { pid: Number(match[1]), machine: match[2] } : undefined;
 };
 
@@ -279,7 +279,7 @@ export const assertStageNotRunningElsewhere = async ({
   ]).finally(() => timeout.abort());
   if (!endpoint) return none;
   const listed = (await listSessions(endpoint, stackName).catch(() => [])).filter(
-    ({ session }) => session !== owner.session
+    ({ session: holderSession }) => holderSession !== owner.session
   );
   const others = listed.filter((holder) => !isStaleHolder(holder, owner, isAlive));
   if (!others.length) {

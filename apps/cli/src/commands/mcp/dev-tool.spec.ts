@@ -1192,7 +1192,7 @@ describe('MCP dev tool arguments', () => {
   // port over received the invocation, because the token was read again and the request named no session.
   test('invoke asks for confirmation, reaches only the checked session and invokes nothing for a cancelled call', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'stacktape-mcp-invoke-'));
-    const originalTokenDirectory = process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
+    const tokenDirectoryBeforeTest = process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
     process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = join(directory, 'tokens');
     const invoked: { functionArn: string; event: unknown }[] = [];
     const functionArn = 'arn:aws:lambda:eu-west-1:123456789012:function:shop-dev-report';
@@ -1298,8 +1298,8 @@ describe('MCP dev tool arguments', () => {
       deployedStackOverviewManager.stackInfoMap = originalStackInfoMap;
       setDeployedFunctionClient(undefined);
       stopAgentServer();
-      if (originalTokenDirectory === undefined) delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
-      else process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = originalTokenDirectory;
+      if (tokenDirectoryBeforeTest === undefined) delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
+      else process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = tokenDirectoryBeforeTest;
       await rm(directory, { recursive: true, force: true });
     }
   });

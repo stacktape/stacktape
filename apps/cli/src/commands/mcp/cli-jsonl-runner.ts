@@ -404,8 +404,8 @@ export const runStacktapeCommandJsonl = async ({
   });
 
   const closePromise = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolveClose) => {
-    child.on('close', (exitCode, signal) => {
-      resolveClose({ exitCode, signal });
+    child.on('close', (exitCode, closeSignal) => {
+      resolveClose({ exitCode, signal: closeSignal });
     });
   });
 

@@ -1797,17 +1797,17 @@ const startFunctionWorkload = async (resourceName: string, stackContext: StackCo
       packagingManager.takeAttemptedSourceFiles(resourceName);
 
       // Extract package size from result (use zipped size for Lambda - already in MB)
-      const packageSize = result.packagingOutput?.zippedSize
+      const rebuiltSize = result.packagingOutput?.zippedSize
         ? `${result.packagingOutput.zippedSize} MB zipped`
         : undefined;
 
-      if (inRebuildPhase && packageSize) {
-        devTuiManager.setRebuildSize(resourceName, packageSize);
+      if (inRebuildPhase && rebuiltSize) {
+        devTuiManager.setRebuildSize(resourceName, rebuiltSize);
       }
 
       if (!inRebuildPhase) {
         if (useDevTui) {
-          devTuiManager.setWorkloadStatus(resourceName, 'running', { ...integrationInfo, size: packageSize });
+          devTuiManager.setWorkloadStatus(resourceName, 'running', { ...integrationInfo, size: rebuiltSize });
           devTuiManager.log(resourceName, 'Function redeployed');
         } else {
           tuiManager.info(`[${resourceName}] Function redeployed`);

@@ -13,7 +13,7 @@ const baseState: WizardState = {
 };
 
 /** What the server passed to its hooks, in order. Both reset by each `start()`. */
-let started: Array<{ agentId: string; modelId: string }> = [];
+let startedAnalyses: Array<{ agentId: string; modelId: string }> = [];
 let deployed: Array<{
   stage: string;
   region: string;
@@ -23,7 +23,7 @@ let signInActions: WizardSignInAction[] = [];
 let consoleActions: Array<'connect' | 'dismiss'> = [];
 
 const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]> = {}) => {
-  started = [];
+  startedAnalyses = [];
   deployed = [];
   signInActions = [];
   consoleActions = [];
@@ -42,7 +42,7 @@ const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]>
         }
       }),
       onStart: (choice) => {
-        started.push(choice);
+        startedAnalyses.push(choice);
       },
       onStopAnalysis: () => baseState,
       onWrite: () => {},
@@ -543,7 +543,7 @@ describe('starting the analysis', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(started).toEqual([{ agentId: 'claude-code', modelId: 'claude-sonnet-5-5' }]);
+    expect(startedAnalyses).toEqual([{ agentId: 'claude-code', modelId: 'claude-sonnet-5-5' }]);
   });
 
   it('rejects a body that is not two strings', async () => {

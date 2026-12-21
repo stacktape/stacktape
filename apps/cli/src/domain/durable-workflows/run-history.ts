@@ -378,10 +378,11 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
       const firstStart = Math.min(...startsSinceInvocation.map(({ at: startAt }) => startAt));
       if (invocationStart !== undefined && firstStart - invocationStart > LATE_START_MS) {
         // A start saved together with its end has no duration of its own to bound; only one saved on its own is late.
-        for (const start of startsSinceInvocation) {
-          if (start.at === firstStart && !start.savedWithEnd && toMs(steps.get(start.id)?.startedAt) === firstStart)
-            lateFirstStarts.add(start.id);
-        }
+        const lateStarts = startsSinceInvocation.filter(
+          (start) =>
+            start.at === firstStart && !start.savedWithEnd && toMs(steps.get(start.id)?.startedAt) === firstStart
+        );
+        for (const start of lateStarts) lateFirstStarts.add(start.id);
       }
       startsSinceInvocation = [];
     } else {
@@ -408,10 +409,11 @@ export const buildRunHistory = (events: readonly DurableHistoryEvent[]): RunHist
         const eventAt = toMs(at);
         if (eventType === 'StepStarted' && eventAt !== undefined)
           startsSinceInvocation.push({ id: event.Id, at: eventAt });
-        if (eventType === 'StepSucceeded' || eventType === 'StepFailed') {
-          const start = startsSinceInvocation.findLast(({ id }) => id === event.Id);
-          if (start && start.at === eventAt) start.savedWithEnd = true;
-        }
+        const start =
+          eventType === 'StepSucceeded' || eventType === 'StepFailed'
+            ? startsSinceInvocation.findLast(({ id }) => id === event.Id)
+            : undefined;
+        if (start && start.at === eventAt) start.savedWithEnd = true;
       }
     }
     lastEventAt = at;

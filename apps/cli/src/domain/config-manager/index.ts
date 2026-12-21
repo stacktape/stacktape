@@ -1472,12 +1472,12 @@ export class ConfigManager {
                         }
                       }
                     : loadBalancing?.type === 'network-load-balancer'
-                      ? loadBalancing.properties.ports.map(({ port, containerPort }) => ({
+                      ? loadBalancing.properties.ports.map(({ port: listenerPort, containerPort }) => ({
                           type: 'network-load-balancer',
                           properties: {
-                            containerPort: containerPort || port,
+                            containerPort: containerPort || listenerPort,
                             loadBalancerName: `${[...nameChain, networkLoadBalancerIdentifier].join('.')}`,
-                            listenerPort: port
+                            listenerPort
                           }
                         }))
                       : {
@@ -1580,9 +1580,9 @@ export class ConfigManager {
                   configParentResourceType: type,
                   customDomains: customDomains?.length ? customDomains : null,
                   disabledGlobalAlarms,
-                  listeners: loadBalancing.properties?.ports.map((port) => ({
-                    port: port.port,
-                    protocol: port.protocol || 'TLS',
+                  listeners: loadBalancing.properties?.ports.map((listener) => ({
+                    port: listener.port,
+                    protocol: listener.protocol || 'TLS',
                     customCertificateArns: null
                   }))
                 }

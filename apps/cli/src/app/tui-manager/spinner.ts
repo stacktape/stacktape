@@ -325,12 +325,12 @@ export const createSpinnerActivity = (spinner: Spinner, instance: string): Spinn
   const make = (title: string | undefined, subject: PackagingActivity['subject']): SpinnerActivity => {
     let ended = false;
     let currentTitle = title ?? '';
-    const end = (end?: { message?: string | undefined }) => {
+    const end = (ending?: { message?: string | undefined }) => {
       if (ended) return;
       ended = true;
-      if (end?.message) {
-        shared.lastMessage = end.message;
-        spinner.update(end.message);
+      if (ending?.message) {
+        shared.lastMessage = ending.message;
+        spinner.update(ending.message);
       }
     };
     const activity: SpinnerActivity = {

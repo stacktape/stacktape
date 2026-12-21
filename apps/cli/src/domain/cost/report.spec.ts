@@ -206,9 +206,9 @@ describe('cost report', () => {
   });
 
   const withSleep = (sleep: PriceSummary['sleep'], overrides: Partial<CostStageResult> = {}) => {
-    const base = stage();
-    if (base.estimate.basis !== 'deployed-config') throw new Error('fixture');
-    return stage({ ...overrides, estimate: { ...base.estimate, summary: { ...summary(63.2), sleep } } });
+    const sleeping = stage();
+    if (sleeping.estimate.basis !== 'deployed-config') throw new Error('fixture');
+    return stage({ ...overrides, estimate: { ...sleeping.estimate, summary: { ...summary(63.2), sleep } } });
   };
   const schedule = (minimum: boolean): PriceSummary['sleep'] => ({
     kind: 'schedule',
@@ -248,11 +248,11 @@ describe('cost report', () => {
   });
 
   test('idle-only sleep with unmeasured per-use charges reads as the always-awake cost, not a minimum that shrinks', () => {
-    const base = withSleep({ kind: 'unscheduled' });
-    if (base.estimate.basis !== 'deployed-config') throw new Error('fixture');
+    const unscheduled = withSleep({ kind: 'unscheduled' });
+    if (unscheduled.estimate.basis !== 'deployed-config') throw new Error('fixture');
     const idle = stage({
       estimate: {
-        ...base.estimate,
+        ...unscheduled.estimate,
         lowerBound: true,
         notMeasured: ['HTTP API requests (api)', 'jobs: SQS requests']
       }
@@ -727,8 +727,8 @@ describe('cost report', () => {
   test('a finding and its stage show the same saving: amounts are rounded once, to the cent (Astra P0 11)', () => {
     // One NAT finding of $124.497…: stored as $124.50, and the stage's saving rounds the same way.
     const finding = Math.round(124.4970000019 * 100) / 100;
-    const stage = Math.round(124.4970000019 * 100) / 100;
+    const stageTotal = Math.round(124.4970000019 * 100) / 100;
     expect(money(finding)).toBe('$124.50');
-    expect(money(stage)).toBe(money(finding));
+    expect(money(stageTotal)).toBe(money(finding));
   });
 });

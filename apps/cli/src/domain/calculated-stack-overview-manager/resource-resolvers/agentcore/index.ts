@@ -225,11 +225,11 @@ const resolveAgentCoreRuntimes = () => {
         connectTo: runtime.connectTo,
         localResolve: false
       });
-      const environmentVariables = (props.EnvironmentVariables || {}) as Record<string, CloudFormationValue<string>>;
-      props.EnvironmentVariables = environmentVariables;
+      const currentVariables = (props.EnvironmentVariables || {}) as Record<string, CloudFormationValue<string>>;
+      props.EnvironmentVariables = currentVariables;
       props.EnvironmentVariables = Object.fromEntries(
         mergeConnectToEnvironmentVariables(
-          Object.entries(environmentVariables).map(([Name, Value]) => ({ Name, Value })),
+          Object.entries(currentVariables).map(([Name, Value]) => ({ Name, Value })),
           variablesToInject
         ).map(({ Name, Value }) => [Name, Value])
       );

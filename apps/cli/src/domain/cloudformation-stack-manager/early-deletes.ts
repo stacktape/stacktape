@@ -81,9 +81,8 @@ const referencedLogicalIds = (value: unknown, found = new Set<string>()): Set<st
         else referencedLogicalIds(nested, found);
       } else if (key === 'Fn::Sub') {
         const [text, variables] = Array.isArray(nested) ? nested : [nested];
-        if (typeof text === 'string') {
-          for (const [, name] of text.matchAll(/\$\{([^}.!]+)[^}]*\}/g)) found.add(name);
-        }
+        const substituted = typeof text === 'string' ? [...text.matchAll(/\$\{([^}.!]+)[^}]*\}/g)] : [];
+        for (const [, name] of substituted) found.add(name);
         referencedLogicalIds(variables, found);
       } else referencedLogicalIds(nested, found);
     }

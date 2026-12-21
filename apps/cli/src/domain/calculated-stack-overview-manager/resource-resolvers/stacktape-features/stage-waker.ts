@@ -170,13 +170,13 @@ export const resolveStageWaker = ({
     // A sleeping route or rule leads to the waker's integration or target group, which the template does not show.
     // CloudFormation must delete the route or rule first, or deleting a sleeping stage fails with "in use".
     for (const swap of power.whenIdle!.swaps) {
-      const [logicalId, waker] =
+      const [logicalId, wakerLogicalId] =
         swap.kind === 'http-api-route'
           ? [swap.routeLogicalId, swap.wakerIntegrationLogicalId]
           : [swap.ruleLogicalId, swap.wakerTargetGroupLogicalId];
       const resource = template.Resources![logicalId] as { DependsOn?: string | string[] };
       const dependsOn = [resource.DependsOn ?? []].flat();
-      if (!dependsOn.includes(waker)) resource.DependsOn = [...dependsOn, waker];
+      if (!dependsOn.includes(wakerLogicalId)) resource.DependsOn = [...dependsOn, wakerLogicalId];
     }
   });
 };

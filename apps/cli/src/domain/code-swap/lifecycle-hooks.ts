@@ -291,7 +291,6 @@ export const codeSwapTemplate = async (template: CloudFormationTemplate) => {
     const app = containers[0]!;
     const imageHasSupervisor = codeSwapIntegration.imageHasSupervisor.get(run.service);
     if (imageHasSupervisor !== false) {
-      const { configManager } = await import('../config-manager');
       const workload = configManager.allContainerWorkloads.find((item) => item.name === run.service);
       if (workload) {
         const actualService = template.Resources[cfLogicalNames.ecsService(run.service, false)];
@@ -317,7 +316,6 @@ export const codeSwapTemplate = async (template: CloudFormationTemplate) => {
     }
     // A cached bundle skips the transform; a supervisor command in the image's cached template remains valid.
     if (imageHasSupervisor === false) {
-      const { configManager } = await import('../config-manager');
       const container = configManager.allContainerWorkloads.find((item) => item.name === run.service)?.containers[0];
       if (container && !process.env.STP_CODE_SWAP_BENCH_RUN) {
         delete app.HealthCheck;

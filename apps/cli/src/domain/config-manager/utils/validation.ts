@@ -716,24 +716,23 @@ export const validateGuardrails = ({
         if (!hasConfig) break;
         const { allowedInstanceSizes, blockedInstanceSizes } = guardrail.properties;
         if (!allowedInstanceSizes?.length && !blockedInstanceSizes?.length) break;
-        for (const db of configManager.databases) {
-          const engine = (db as StpRelationalDatabase).engine;
-          const instanceSizes = getDbInstanceSizes(engine);
-          for (const size of instanceSizes) {
-            if (allowedInstanceSizes?.length && !allowedInstanceSizes.includes(size)) {
-              throw guardrailViolation(
-                guardrail.type,
-                'GUARDRAIL_DATABASE_INSTANCE_SIZE_NOT_ALLOWED',
-                `Database \`${db.name}\` uses instance size \`${size}\`. Allowed sizes: ${allowedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
-              );
-            }
-            if (blockedInstanceSizes?.includes(size)) {
-              throw guardrailViolation(
-                guardrail.type,
-                'GUARDRAIL_DATABASE_INSTANCE_SIZE_BLOCKED',
-                `Database \`${db.name}\` uses blocked instance size \`${size}\`. Blocked sizes: ${blockedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
-              );
-            }
+        const databaseSizes = configManager.databases.flatMap((db) =>
+          getDbInstanceSizes((db as StpRelationalDatabase).engine).map((size) => ({ db, size }))
+        );
+        for (const { db, size } of databaseSizes) {
+          if (allowedInstanceSizes?.length && !allowedInstanceSizes.includes(size)) {
+            throw guardrailViolation(
+              guardrail.type,
+              'GUARDRAIL_DATABASE_INSTANCE_SIZE_NOT_ALLOWED',
+              `Database \`${db.name}\` uses instance size \`${size}\`. Allowed sizes: ${allowedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
+            );
+          }
+          if (blockedInstanceSizes?.includes(size)) {
+            throw guardrailViolation(
+              guardrail.type,
+              'GUARDRAIL_DATABASE_INSTANCE_SIZE_BLOCKED',
+              `Database \`${db.name}\` uses blocked instance size \`${size}\`. Blocked sizes: ${blockedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
+            );
           }
         }
         break;

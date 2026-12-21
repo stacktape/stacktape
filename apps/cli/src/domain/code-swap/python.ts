@@ -28,7 +28,7 @@ export const strictPythonPlan = (plan: RailpackPlan): RailpackPlan | undefined =
     }
     if (Array.isArray(value)) return value.map((item) => strict(item));
     if (value && typeof value === 'object')
-      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, strict(item, key)]));
+      return Object.fromEntries(Object.entries(value).map(([entryKey, item]) => [entryKey, strict(item, entryKey)]));
     return value;
   };
   const steps = plan.steps?.map((step) => strict(step));

@@ -83,7 +83,7 @@ export const getExactDocs = ({
       if (normalizedSourcePath && doc.sourcePath !== normalizedSourcePath) return false;
       if (
         normalizedHeadingPath?.length &&
-        normalizedHeadingPath.some((heading, index) => doc.headingPath[index] !== heading)
+        normalizedHeadingPath.some((heading, position) => doc.headingPath[position] !== heading)
       ) {
         return false;
       }

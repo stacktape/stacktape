@@ -164,7 +164,7 @@ export const removeContainerIfExists = async (containerName: string): Promise<vo
   const info = await inspectDockerContainer(containerName);
   // inspectDockerContainer returns {} when container doesn't exist, so check for Id
   if (info?.Id) {
-    const { stopDockerContainer, execDocker } = await import('@utils/docker');
+    const { stopDockerContainer } = await import('@utils/docker');
     if (info.State?.Running) {
       await stopDockerContainer(containerName, 5);
     }

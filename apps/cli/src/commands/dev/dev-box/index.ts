@@ -294,7 +294,7 @@ export class DevBoxConnection {
   #endpoint = (): RelayEndpoint => this.#relay;
 
   #open = async (): Promise<RelayEndpoint> => {
-    const { aws, openSession, pingRelay, relayTimeoutMs = 5 * 60_000, pollMs = 1000 } = this.#deps;
+    const { aws, openSession, pingRelay: pingOpenedRelay, relayTimeoutMs = 5 * 60_000, pollMs = 1000 } = this.#deps;
     const instanceId = this.#network.boxInstanceId;
     const { stackName } = this.#network;
     const onStart = () => this.#setStatus({ phase: 'starting-box' });
@@ -341,7 +341,7 @@ export class DevBoxConnection {
         this.#stopped.signal.throwIfAborted();
         if (sessionEnded) throw new Error('The SSM session to the dev box ended before its relay answered.');
         try {
-          const version = await pingRelay(relay);
+          const version = await pingOpenedRelay(relay);
           if (version >= minimumVersion) return version;
           throw new Error(`it still runs version ${version}`);
         } catch (error) {
