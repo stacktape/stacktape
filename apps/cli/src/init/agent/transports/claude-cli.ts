@@ -201,7 +201,7 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
     };
 
     const stopChild = () => {
-      if (termination) return termination;
+      if (termination !== undefined) return termination;
       if (process.platform === 'win32') {
         terminateChild(child);
         return Promise.resolve();
@@ -229,7 +229,8 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
 
     const timer = setTimeout(() => {
       timedOut = true;
-      stopChild();
+      // Stopping goes on in the background; the child's exit ends the run. The promise never rejects.
+      void stopChild();
     }, timeoutMs);
     timer.unref?.();
 

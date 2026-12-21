@@ -15,7 +15,7 @@ export const skipInitIfInitialized = <T extends { init: (...args: never[]) => Pr
   instance.init = ((...args: Parameters<T['init']>) => {
     const registry = serviceInitializations;
     const pendingInitialization = registry.get(instance);
-    if (pendingInitialization) return pendingInitialization;
+    if (pendingInitialization !== undefined) return pendingInitialization;
 
     let initialization: Promise<unknown>;
     try {

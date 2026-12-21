@@ -136,5 +136,10 @@ if (import.meta.main) {
   const { debug, keepUnarchived } = getCliArgs();
   // The release workflow uploads this directory to PostHog error tracking; it is not part of the archive.
   const errorTrackingSourceMapDirectory = argv.errorTrackingSourceMapDirectory as string | undefined;
-  buildDistPackage({ platform, version, debug, keepUnarchived, errorTrackingSourceMapDirectory });
+  buildDistPackage({ platform, version, debug, keepUnarchived, errorTrackingSourceMapDirectory }).catch(
+    (error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    }
+  );
 }

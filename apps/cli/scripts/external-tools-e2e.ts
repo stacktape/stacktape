@@ -805,7 +805,7 @@ const main = async () => {
     );
     // Stop the only download endpoint before resolving the warm cache again.
     // This establishes offline execution, rather than merely a request count while online.
-    server.stop(true);
+    await server.stop(true);
     const offline = await resolveIn('railpack', 'linux');
     const offlinePlanner = await finish(startDriver(['--call-site', 'planner', '--cwd', project]));
     check(
@@ -822,7 +822,7 @@ const main = async () => {
     for (const child of children) child.kill('SIGKILL');
     await Promise.all([...children].map((child) => child.exited));
     releaseStall();
-    server.stop(true);
+    await server.stop(true);
     await writeFile(
       join(outputDirectory, 'report.json'),
       `${JSON.stringify({ checks, requests: Object.fromEntries(requests), manifest }, null, 2)}\n`

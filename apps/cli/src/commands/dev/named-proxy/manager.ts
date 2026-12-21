@@ -194,7 +194,7 @@ const ensureProxyStarted = async (): Promise<{ proxyPort: number; tlsEnabled: bo
     return { proxyPort: state.proxyPort, tlsEnabled: state.tlsEnabled };
   }
 
-  if (state.startupPromise) {
+  if (state.startupPromise !== null) {
     return state.startupPromise;
   }
 

@@ -29,7 +29,8 @@ import { packagingMessages } from '@stacktape/packaging/runtime-contracts';
 import { operationProgress, type Activity, type TtyView } from '@application-services/operation-manager';
 import { exec } from '@utils/exec';
 
-plugin(createStacktapeOpenTuiBuildPlugin());
+// The plugin's `setup` is synchronous, so it is registered when `plugin` returns, and no promise is left to handle.
+void plugin(createStacktapeOpenTuiBuildPlugin());
 
 /** Pacing multiplier from argv[3] — `tui-demo deploy 3` runs 3x slower. */
 const SPEED = Math.max(0.1, Number(process.argv[3]) || 1);

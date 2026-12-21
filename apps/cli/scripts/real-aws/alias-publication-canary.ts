@@ -413,7 +413,7 @@ const runFirstDeployInTerminal = async ({
       transcript = `${transcript}${decoder.decode(chunk, { stream: true })}`.slice(-400_000);
       if (!offered && stripAnsi(transcript).replace(/\s+/g, ' ').includes(CICD_OFFER)) {
         offered = true;
-        child.stdin.write('\u0003');
+        await child.stdin.write('\u0003');
         await child.stdin.flush();
       }
     }

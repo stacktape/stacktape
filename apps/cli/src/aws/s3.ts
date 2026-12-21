@@ -222,7 +222,7 @@ export class AwsS3 {
       }
     );
     if (waiterResult.state !== WaiterState.SUCCESS) {
-      throw errorHandler(new Error(waiterResult.reason));
+      return errorHandler(new Error(waiterResult.reason));
     }
   };
 
@@ -579,8 +579,11 @@ export class AwsS3 {
       };
     };
     let lastStats = getStats();
-    const interval = setInterval(async () => {
-      await onProgress(lastStats);
+    // A progress report that fails is skipped, not an unhandled rejection that ends the command; the next tick reports.
+    const interval = setInterval(() => {
+      Promise.resolve()
+        .then(() => onProgress(lastStats))
+        .catch(() => {});
     }, 50);
     return new Promise((resolve, reject) => {
       uploader.on('error', (error: any) => {

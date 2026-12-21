@@ -827,7 +827,8 @@ class TuiManager {
       return;
     }
 
-    this.displayError(this.toErrorDisplayData(input));
+    // Written in the background, as callers have always used it; a failure stays an unhandled rejection.
+    void this.displayError(this.toErrorDisplayData(input));
   }
 
   private toErrorDisplayData(error: HandledError): ErrorDisplayData {

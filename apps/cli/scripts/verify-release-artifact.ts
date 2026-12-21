@@ -357,7 +357,7 @@ const verifyReleaseArtifact = async () => {
     }
     const tarballPath = candidateDirectory
       ? join(candidateDirectory, `stacktape-${version}.tgz`)
-      : (await pnpmPack({ packageDir: NPM_RELEASE_FOLDER_PATH, destination: fixtureDirectory })).filename;
+      : pnpmPack({ packageDir: NPM_RELEASE_FOLDER_PATH, destination: fixtureDirectory }).filename;
     const installedPackagePath = join(fixtureDirectory, 'node_modules', 'stacktape');
     await writeFile(join(fixtureDirectory, 'package.json'), JSON.stringify({ private: true }));
     // Use the workspace package manager, including on hosts without npm. A relative tarball

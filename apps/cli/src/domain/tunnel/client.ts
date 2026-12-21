@@ -464,7 +464,7 @@ export const startTunnelClient = async (
     }
   };
   const renewTimer = setInterval(() => {
-    if (stopping || renewing) return;
+    if (stopping || renewing !== undefined) return;
     renewing = renew().finally(() => (renewing = undefined));
   }, options.leaseRenewMs ?? LEASE_RENEW_MS);
 
@@ -486,7 +486,7 @@ export const startTunnelClient = async (
       stop: async () => {
         finish({ reason: 'stopped' });
         const requestsSettled = settleRequests();
-        if (renewing) await Promise.race([renewing, delay(STOP_GRACE_MS)]);
+        if (renewing !== undefined) await Promise.race([renewing, delay(STOP_GRACE_MS)]);
         await Promise.allSettled([leases.release(identity), requestsSettled]);
       },
       stats: () => ({ inFlight: inFlight.size, pollers })

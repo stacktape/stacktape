@@ -85,4 +85,7 @@ const main = async () => {
   process.exit(ok ? 0 : 1);
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -15,7 +15,7 @@ const getDefaults = async (
   defaultsInfo: typeof configurableGlobalDefaultCliArgs | typeof configurableGlobalDefaultOtherProps
 ) => {
   const result = {};
-  for await (const [propName, prop] of Object.entries(defaultsInfo)) {
+  for (const [propName, prop] of Object.entries(defaultsInfo)) {
     const currentValue = persistedData[propName] || prop.default;
     const hasValue = currentValue !== undefined && currentValue !== null;
     const currentValueRedacted = prop.isSensitive ? maskString(currentValue) : currentValue;

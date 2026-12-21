@@ -159,7 +159,8 @@ export function Workspace({
     (path: string) => {
       if (requested.current.has(path)) return;
       requested.current.add(path);
-      session
+      // Loads in the background; a file the session cannot read is shown as missing.
+      void session
         .readFile(path)
         .catch((): FileView => ({ path, status: 'not-shown', reason: 'missing' }))
         .then((view) => setFiles((current) => new Map(current).set(path, view)));

@@ -223,7 +223,7 @@ export class DevBoxConnection {
    * it is retried in the background. Rejects only when the session stops first.
    */
   connect = (): Promise<RelayEndpoint> => {
-    if (!this.#ready) {
+    if (this.#ready === undefined) {
       this.#ready = new Promise((resolve, reject) => {
         void this.#run(resolve).then(() => reject(new Error('The dev session stopped.')), reject);
       });

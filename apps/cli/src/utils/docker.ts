@@ -1014,7 +1014,7 @@ const containerdImageStore = new Map<string, Promise<boolean>>();
 const usesContainerdImageStore = () => {
   const key = dockerEndpointKey();
   let answer = containerdImageStore.get(key);
-  if (!answer) {
+  if (answer === undefined) {
     answer = execDocker(['info', '--format', '{{json .DriverStatus}}'], { timeoutMs: 10_000 }).then(
       ({ stdout }) => stdout.includes('io.containerd.snapshotter'),
       () => {
@@ -1043,7 +1043,7 @@ const stacktapeBuilders = new Map<string, Promise<void>>();
 export const ensureStacktapeBuilder = () => {
   const key = dockerEndpointKey();
   const existing = stacktapeBuilders.get(key);
-  if (existing) return existing;
+  if (existing !== undefined) return existing;
   const ensured = (async () => {
     const driverOf = async () => {
       try {

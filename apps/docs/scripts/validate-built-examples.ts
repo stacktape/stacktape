@@ -14,7 +14,9 @@ const output = resolve(appRoot, args[1] ?? 'dist');
 const walk = async (directory: string): Promise<string[]> => {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = await Promise.all(
-    entries.map((entry) => (entry.isDirectory() ? walk(join(directory, entry.name)) : [join(directory, entry.name)]))
+    entries.map(async (entry) =>
+      entry.isDirectory() ? await walk(join(directory, entry.name)) : [join(directory, entry.name)]
+    )
   );
   return files.flat().toSorted();
 };

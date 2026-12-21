@@ -315,7 +315,9 @@ class ApplicationManager {
       }
     });
     if (cleanupErrorMessages.length) {
-      this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
+      // Reported in the background, as before: the command does not wait for the error report. A failure here stays an
+      // unhandled rejection, which the CLI's own handler reports.
+      void this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
     }
     return promiseResults;
   };
@@ -341,7 +343,8 @@ class ApplicationManager {
       return;
     }
     if (err instanceof UserCancelledError) {
-      this.handleExitSignal('SIGINT');
+      // Runs on its own, as before; its failure stays an unhandled rejection.
+      void this.handleExitSignal('SIGINT');
       return;
     }
     this.isErrored = true;

@@ -22,6 +22,26 @@ export const sensitiveData: ServiceLambdaResolver<StpServiceCustomResourceProper
     interval: 1000, // 1s
     rate: 10 // 10 API calls per interval
   });
+  /**
+   * Deletes the stack's parameters, at most 10 per request (the `DeleteParameters` limit), and returns once all are
+   * gone. A Lambda is frozen after its handler returns, so a delete still in flight then may never happen.
+   * A parameter that is already gone counts as deleted: `DeleteParameters` lists it instead of failing. Any other
+   * error fails the operation, so a stack delete or update never reports success while the stack's secrets remain.
+   */
+  const deleteParameters = async (names: string[]) => {
+    await Promise.all(
+      chunkArray(names, 10).map(async (chunk) => {
+        console.info(`deleting parameters: ${chunk.join(', ')}...`);
+        const { InvalidParameters } = await limiter(() =>
+          ssmClient.send(new DeleteParametersCommand({ Names: chunk }))
+        );
+        if (InvalidParameters?.length) {
+          console.info(`parameters already deleted: ${InvalidParameters.join(', ')}`);
+        }
+        console.info(`deleting parameters: ${chunk.join(', ')} - SUCCESS`);
+      })
+    );
+  };
   if (operation === 'Create' || operation === 'Update') {
     // creating new/updating existing parameters
     await Promise.all(
@@ -62,22 +82,11 @@ export const sensitiveData: ServiceLambdaResolver<StpServiceCustomResourceProper
             !currentProps.find(({ ssmParameterName: currSSMParamName }) => currSSMParamName === ssmParameterName)
         )
         .map(({ ssmParameterName }) => ssmParameterName);
-      chunkArray(parameterNamesToBeDeleted, 10).map(async (chunk) => {
-        console.info(`deleting parameters: ${chunk.join(', ')}...`);
-        await limiter(() => ssmClient.send(new DeleteParametersCommand({ Names: chunk })));
-        console.info(`deleting parameters: ${chunk.join(', ')} - SUCCESS`);
-      });
+      await deleteParameters(parameterNamesToBeDeleted);
     }
   }
   if (operation === 'Delete') {
-    chunkArray(
-      currentProps.map(({ ssmParameterName }) => ssmParameterName),
-      10
-    ).map(async (chunk) => {
-      console.info(`deleting parameters: ${chunk.join(', ')}...`);
-      await limiter(() => ssmClient.send(new DeleteParametersCommand({ Names: chunk })));
-      console.info(`deleting parameters: ${chunk.join(', ')} - SUCCESS`);
-    });
+    await deleteParameters(currentProps.map(({ ssmParameterName }) => ssmParameterName));
   }
   return { data: {} };
 };

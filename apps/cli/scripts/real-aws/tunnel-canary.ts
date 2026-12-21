@@ -206,7 +206,8 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
     return code;
   });
   let exitCode: number | undefined;
-  exited.then((code) => (exitCode = code));
+  // Recorded whenever the process ends; `exited` never rejects.
+  void exited.then((code) => (exitCode = code));
   const waitFor = <T>(find: () => T | undefined, timeoutMs: number, what: string) =>
     new Promise<T>((resolve, reject) => {
       const check = () => {
@@ -490,7 +491,8 @@ const main = async () => {
   const tunnel = (args: string[] = [], env: Record<string, string> = {}) => {
     const cli = startCli(options, home, ['tunnel', '--port', `${app.port}`, '--name', tunnelName, ...args], env);
     running.add(cli);
-    cli.exited.then(() => running.delete(cli));
+    // Forgotten whenever it ends; `exited` never rejects.
+    void cli.exited.then(() => running.delete(cli));
     return cli;
   };
   let failure: unknown;

@@ -426,7 +426,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // waits for them. The stack is then created in one CloudFormation operation. When the deploy fails and leaves no
   // stack, they are deleted again.
   const artifactStoreCreation = createsStack ? deploymentArtifacts.createArtifactStore() : undefined;
-  if (artifactStoreCreation) {
+  if (artifactStoreCreation !== undefined) {
     // A build failure is the error to report; this one is reported where the upload waits for it.
     artifactStoreCreation.catch(() => {});
     application.registerCleanUpHook(async ({ success, interrupted, err }) => {
@@ -907,7 +907,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     // The findings were printed before the build; only the Console stores them and the dependency inventory.
     if (!securityAssessment || globalStateManager.isAccountFree) return;
     const securityInventory = await uploadSecurityInventory({
-      inventory: securityInventoryPromise ? await securityInventoryPromise : null,
+      inventory: securityInventoryPromise !== null ? await securityInventoryPromise : null,
       deploymentArtifacts,
       version: releaseVersion,
       tui

@@ -160,6 +160,7 @@ export const getRelativePath = (itemPath: string) => {
   return relative(process.cwd(), itemPath);
 };
 
+/** Resolves once every entry is removed, so nothing written to the folder afterwards races a removal. */
 export const deleteDirectoryContent = async (dirPath: string) => {
-  return readdirSync(dirPath).map((entry) => remove(join(dirPath, entry)));
+  await Promise.all(readdirSync(dirPath).map((entry) => remove(join(dirPath, entry))));
 };

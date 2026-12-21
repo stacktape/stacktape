@@ -11,7 +11,8 @@ import { plugin } from 'bun';
 import { writeFileSync } from 'node:fs';
 import { createStacktapeOpenTuiBuildPlugin } from '@scripts/support/opentui-loader';
 
-plugin(createStacktapeOpenTuiBuildPlugin());
+// The plugin's `setup` is synchronous, so it is registered when `plugin` returns, and no promise is left to handle.
+void plugin(createStacktapeOpenTuiBuildPlugin());
 
 const main = async () => {
   const { renderAllScenes } = await import('./support/tui-preview-scenes');

@@ -26,6 +26,26 @@ export const getCfEnvironment = (envVars: EnvironmentVar[]): { Name: string; Val
   });
 };
 
+/**
+ * Maps each property of an object and leaves out a property whose value cannot be mapped, for example a `null` value
+ * or an array or object that contains one.
+ *
+ * These traversals used to map each property in an `async` callback, so such a failure only rejected in the background
+ * and the property was missing from the result. Generated templates depend on that: keeping the property, or failing,
+ * would change a template customers already deploy. The property is still left out; only the stray rejection is gone.
+ */
+const mapPropertiesLeavingOutFailures = (node: object, mapValue: (value: unknown) => unknown) => {
+  const res = {};
+  Object.entries(node).forEach(([prop, nodeValue]) => {
+    try {
+      res[prop] = mapValue(nodeValue);
+    } catch {
+      // Left out, as before.
+    }
+  });
+  return res;
+};
+
 export const transformIntoCloudformationSubstitutedString = (value: any): Intrinsic => {
   let subNum = 0;
   const subs = {};
@@ -39,11 +59,7 @@ export const transformIntoCloudformationSubstitutedString = (value: any): Intrin
         subs[`sub${currSubNum}`] = node;
         return `\${sub${currSubNum}}`;
       }
-      const res = {};
-      Object.entries(node).map(async ([prop, nodeValue]) => {
-        res[prop] = detectAndSubstituteCloudformationFunctions(nodeValue);
-      });
-      return res;
+      return mapPropertiesLeavingOutFailures(node, detectAndSubstituteCloudformationFunctions);
     }
     return node;
   };
@@ -67,11 +83,9 @@ export const replaceCloudformationRefFunctionsWithCfPhysicalIds = (
       );
       return PhysicalResourceId;
     }
-    const res = {};
-    Object.entries(node).map(async ([prop, nodeValue]) => {
-      res[prop] = replaceCloudformationRefFunctionsWithCfPhysicalIds(nodeValue, availableStackResources);
-    });
-    return res;
+    return mapPropertiesLeavingOutFailures(node, (nodeValue) =>
+      replaceCloudformationRefFunctionsWithCfPhysicalIds(nodeValue, availableStackResources)
+    );
   }
   return node;
 };

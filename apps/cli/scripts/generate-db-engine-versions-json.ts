@@ -101,5 +101,8 @@ export const generateDbEngineVersionsFile = async () => {
 };
 
 if (import.meta.main) {
-  generateDbEngineVersionsFile();
+  generateDbEngineVersionsFile().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

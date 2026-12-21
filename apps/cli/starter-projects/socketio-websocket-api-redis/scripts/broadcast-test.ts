@@ -44,4 +44,7 @@ Promise.all(Array.from({ length: AMOUNT_OF_CONNECTIONS }).map(createSocketConnec
   console.info(`socket ${socket.id} - emitted hello message.`);
 
   disconnectSocket(socket);
+}).catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
 });

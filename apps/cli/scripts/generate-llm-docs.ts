@@ -1258,5 +1258,8 @@ export const generateLlmDocs = async ({
 };
 
 if (import.meta.main) {
-  generateLlmDocs();
+  generateLlmDocs().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

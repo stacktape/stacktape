@@ -156,7 +156,7 @@ export const computeDeployPrice = async ({
       };
     }
     if (!deployedVersion) return { ...result, noComparisonReason: 'This is the first deploy of the stage.' };
-    if (skipComparisonReason || !deployedRead) {
+    if (skipComparisonReason || deployedRead === undefined) {
       return { ...result, noComparisonReason: skipComparisonReason ?? 'The deployed version is unknown.' };
     }
     try {
