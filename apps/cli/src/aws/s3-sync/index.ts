@@ -8,10 +8,16 @@ import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import url from 'node:url';
 import type {
+  _Object,
+  CommonPrefix,
+  CompleteMultipartUploadCommandOutput,
   CopyObjectCommandInput,
+  CopyObjectCommandOutput,
   DeleteObjectsCommandInput,
+  DeleteObjectsCommandOutput,
   GetObjectCommandInput,
   ListObjectsCommandInput,
+  ListObjectsCommandOutput,
   ObjectIdentifier,
   PutObjectCommandInput,
   S3ClientConfig
@@ -41,9 +47,11 @@ interface S3SyncOptions {
   multipartDownloadSize?: number;
 }
 
+type ObjectParams = Omit<PutObjectCommandInput, 'Body'>;
+
 interface UploadFileParams {
   localFile: string;
-  s3Params: any;
+  s3Params: ObjectParams & { Bucket: string; Key: string };
   defaultContentType?: string;
 }
 
@@ -54,8 +62,14 @@ interface DownloadFileParams {
 
 interface ListObjectsParams {
   recursive?: boolean;
-  s3Params: any;
+  s3Params: ListObjectsCommandInput;
 }
+
+/** A page of `listObjects`, with `Contents` and `CommonPrefixes` always present. */
+type ListedObjects = ListObjectsCommandOutput & { Contents: _Object[]; CommonPrefixes: CommonPrefix[] };
+
+/** An S3 object found by `syncDir`; `key` is its `Key` without the synced prefix. */
+type SyncedS3Object = _Object & { Key: string; key: string };
 
 interface DeleteObjectsParams extends Omit<DeleteObjectsCommandInput, 'Bucket' | 'Delete'> {
   Bucket: string;
@@ -78,7 +92,12 @@ interface SyncDirParams {
   deleteRemoved?: boolean;
   followSymlinks?: boolean;
   s3Params: SyncS3Params;
-  getS3Params?: (filePath: string, stat: any, callback: (err: any, s3Params?: any) => void) => void;
+  /** Gives the parameters of one file, or none to skip it. `stat` is the local file, or the S3 object when downloading. */
+  getS3Params?: (
+    filePath: string,
+    stat: LocalFileStat | SyncedS3Object,
+    callback: (err: unknown, s3Params?: Record<string, unknown>) => void
+  ) => void;
   defaultContentType?: string;
   skipFiles?: string[];
 }
@@ -92,6 +111,22 @@ interface LocalFileStat extends Stats {
 interface ReadyLocalFileStat extends LocalFileStat {
   multipartETag: MultipartETag;
 }
+
+/** The parameters `syncDir` passes to each file upload or download, before it adds the file and its key. */
+interface FileTransferParams {
+  s3Params: SyncS3Params;
+  defaultContentType?: string;
+}
+
+type ProgressEvents = { progress: []; error: [unknown]; end: [] };
+
+/** What a download reports while it runs: `progressTotal` is known once S3 answers. */
+interface DownloadProgress {
+  progressAmount: number;
+  progressTotal?: number;
+}
+
+type FileDownloadEmitter = EventEmitter<ProgressEvents> & DownloadProgress;
 
 type PendCallback = (error?: unknown) => void;
 type RetryCallback<Result> = (error: unknown, result?: Result) => void;
@@ -129,9 +164,7 @@ export class S3Sync {
     if (this.multipartUploadSize > MAX_PUTOBJECT_SIZE) throw new Error('Maximum multipartUploadSize is 5GB.');
   }
 
-  deleteObjects(s3Params: DeleteObjectsParams): EventEmitter {
-    const ee = new EventEmitter();
-
+  deleteObjects(s3Params: DeleteObjectsParams) {
     const params = {
       Bucket: s3Params.Bucket,
       Delete: extend({}, s3Params.Delete),
@@ -140,12 +173,14 @@ export class S3Sync {
     const slices = chunkArray(params.Delete.Objects, MAX_DELETE_COUNT);
     const pend = new Pend();
 
-    (ee as any).progressAmount = 0;
-    (ee as any).progressTotal = params.Delete.Objects.length;
+    const ee = Object.assign(new EventEmitter<ProgressEvents & { data: [DeleteObjectsCommandOutput | undefined] }>(), {
+      progressAmount: 0,
+      progressTotal: params.Delete.Objects.length
+    });
 
     slices.forEach((slice) => {
       pend.go((cb: PendCallback) => {
-        doWithRetry(
+        doWithRetry<DeleteObjectsCommandOutput>(
           (innerCb) => {
             this.s3Pend.go(async (pendCb: PendCallback) => {
               params.Delete.Objects = slice;
@@ -165,7 +200,7 @@ export class S3Sync {
             if (err) {
               cb(err);
             } else {
-              (ee as any).progressAmount += slice.length;
+              ee.progressAmount += slice.length;
               ee.emit('progress');
               ee.emit('data', data);
               cb();
@@ -186,34 +221,42 @@ export class S3Sync {
     return ee;
   }
 
-  uploadFile(params: UploadFileParams): EventEmitter {
-    const uploader = new EventEmitter();
-    (uploader as any).progressMd5Amount = 0;
-    (uploader as any).progressAmount = 0;
-    (uploader as any).progressTotal = 0;
-
+  uploadFile(params: UploadFileParams) {
     const localFile = params.localFile;
     const s3Params = extend({}, params.s3Params);
 
     if (s3Params.ContentType === undefined) {
-      s3Params.ContentType = mime.getType(localFile);
+      // The SDK leaves out a header whose value is null or undefined.
+      s3Params.ContentType = mime.getType(localFile) ?? undefined;
     }
-
-    (uploader as any).abort = () => {
-      fatalError = true;
-    };
-
-    (uploader as any).getPublicUrl = () => {
-      return getPublicUrl(s3Params.Bucket, s3Params.Key, this.s3.config.region, this.s3.config.endpoint);
-    };
-
-    (uploader as any).getPublicUrlHttp = () => {
-      return getPublicUrlHttp(s3Params.Bucket, s3Params.Key, this.s3.config.endpoint);
-    };
 
     let fatalError = false;
 
-    const handleError = (err: any) => {
+    const uploader = Object.assign(
+      new EventEmitter<{
+        progress: [];
+        error: [unknown];
+        fileOpened: [fs.ReadStream];
+        fileClosed: [];
+        end: [CompleteMultipartUploadCommandOutput];
+      }>(),
+      {
+        progressMd5Amount: 0,
+        progressAmount: 0,
+        progressTotal: 0,
+        abort: () => {
+          fatalError = true;
+        },
+        getPublicUrl: () => {
+          return getPublicUrl(s3Params.Bucket, s3Params.Key, this.s3.config.region, this.s3.config.endpoint);
+        },
+        getPublicUrlHttp: () => {
+          return getPublicUrlHttp(s3Params.Bucket, s3Params.Key, this.s3.config.endpoint);
+        }
+      }
+    );
+
+    const handleError = (err: unknown) => {
       if (fatalError) {
         return;
       }
@@ -227,7 +270,7 @@ export class S3Sync {
         return handleError(err);
       }
 
-      (uploader as any).progressTotal = stat.size;
+      uploader.progressTotal = stat.size;
 
       try {
         // Use @aws-sdk/lib-storage for better Bun compatibility
@@ -252,8 +295,8 @@ export class S3Sync {
             return;
           }
           if (progress.loaded !== undefined && progress.total !== undefined) {
-            (uploader as any).progressAmount = progress.loaded;
-            (uploader as any).progressTotal = progress.total;
+            uploader.progressAmount = progress.loaded;
+            uploader.progressTotal = progress.total;
             uploader.emit('progress');
           }
         });
@@ -274,13 +317,13 @@ export class S3Sync {
     return uploader;
   }
 
-  downloadFile(params: DownloadFileParams): EventEmitter {
-    const downloader = new EventEmitter();
+  downloadFile(params: DownloadFileParams) {
     const localFile = params.localFile;
     const s3Params = extend({}, params.s3Params);
 
     const dirPath = path.dirname(localFile);
-    (downloader as any).progressAmount = 0;
+    const progress: DownloadProgress = { progressAmount: 0 };
+    const downloader: FileDownloadEmitter = Object.assign(new EventEmitter<ProgressEvents>(), progress);
 
     mkdirp(dirPath, (err) => {
       if (err) {
@@ -319,12 +362,12 @@ export class S3Sync {
   private async doDownload(
     localFile: string,
     s3Params: GetObjectCommandInput,
-    downloader: EventEmitter
+    downloader: FileDownloadEmitter
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       let errorOccurred = false;
 
-      const handleError = (err: any) => {
+      const handleError = (err: unknown) => {
         if (!err || errorOccurred) {
           return;
         }
@@ -339,8 +382,8 @@ export class S3Sync {
           const eTag = cleanETag(response.ETag);
           const eTagCount = getETagCount(eTag);
 
-          (downloader as any).progressTotal = contentLength;
-          (downloader as any).progressAmount = 0;
+          downloader.progressTotal = contentLength;
+          downloader.progressAmount = 0;
           downloader.emit('progress');
 
           const outStream = fs.createWriteStream(localFile);
@@ -349,7 +392,7 @@ export class S3Sync {
           outStream.on('error', handleError);
 
           multipartETag.on('progress', () => {
-            (downloader as any).progressAmount = multipartETag.bytes;
+            downloader.progressAmount = multipartETag.bytes;
             downloader.emit('progress');
           });
 
@@ -385,26 +428,26 @@ export class S3Sync {
    * @param params.recursive - whether to list recursively
    * @param params.s3Params - S3 parameters (Bucket, Delimiter, Marker, MaxKeys, Prefix)
    */
-  listObjects(params: ListObjectsParams): EventEmitter {
-    const ee = new EventEmitter();
+  listObjects(params: ListObjectsParams) {
     const s3Details = extend({}, params.s3Params);
     const recursive = !!params.recursive;
     let abort = false;
 
-    (ee as any).progressAmount = 0;
-    (ee as any).objectsFound = 0;
-    (ee as any).dirsFound = 0;
+    const ee = Object.assign(new EventEmitter<ProgressEvents & { data: [ListedObjects] }>(), {
+      progressAmount: 0,
+      objectsFound: 0,
+      dirsFound: 0,
+      abort: () => {
+        abort = true;
+      }
+    });
 
-    (ee as any).abort = () => {
-      abort = true;
-    };
-
-    const findAllS3Objects = (marker: string | null, prefix: string, cb: (err?: any) => void) => {
+    const findAllS3Objects = (marker: string | undefined, prefix: string | undefined, cb: PendCallback) => {
       if (abort) {
         return;
       }
 
-      const listObjectsInternal = (innerCb: (err: any, data?: any) => void) => {
+      const listObjectsInternal = (innerCb: RetryCallback<ListObjectsCommandOutput>) => {
         if (abort) {
           return;
         }
@@ -433,33 +476,31 @@ export class S3Sync {
         });
       };
 
-      doWithRetry(listObjectsInternal, this.s3RetryCount, this.s3RetryDelay, (err, data) => {
+      doWithRetry(listObjectsInternal, this.s3RetryCount, this.s3RetryDelay, (err, response) => {
         if (abort) {
           return;
         }
-        if (err) {
+        if (err || !response) {
           return cb(err);
         }
 
-        if (!data.Contents) {
-          data.Contents = [];
-        }
-        if (!data.CommonPrefixes) {
-          data.CommonPrefixes = [];
-        }
-        (ee as any).progressAmount += 1;
-        (ee as any).objectsFound += data.Contents.length;
-        (ee as any).dirsFound += data.CommonPrefixes.length;
+        const data: ListedObjects = Object.assign(response, {
+          Contents: response.Contents || [],
+          CommonPrefixes: response.CommonPrefixes || []
+        });
+        ee.progressAmount += 1;
+        ee.objectsFound += data.Contents.length;
+        ee.dirsFound += data.CommonPrefixes.length;
         ee.emit('progress');
         ee.emit('data', data);
 
         const pend = new Pend();
 
         if (recursive) {
-          data.CommonPrefixes.forEach((dirObj: any) => {
+          data.CommonPrefixes.forEach((dirObj) => {
             const prefix = dirObj.Prefix;
             pend.go((cb: PendCallback) => {
-              findAllS3Objects(null, prefix, cb);
+              findAllS3Objects(undefined, prefix, cb);
             });
           });
           data.CommonPrefixes = [];
@@ -495,16 +536,15 @@ export class S3Sync {
    * @param params.localDir - path on local file system to sync
    * @param params.s3Params - S3 parameters (Bucket, Key required)
    */
-  uploadDir(params: SyncDirParams): EventEmitter {
+  uploadDir(params: SyncDirParams) {
     return syncDir(this, params, true);
   }
 
-  downloadDir(params: SyncDirParams): EventEmitter {
+  downloadDir(params: SyncDirParams) {
     return syncDir(this, params, false);
   }
 
-  deleteDir(s3Params: ListObjectsCommandInput & { Bucket: string; MFA?: string }): EventEmitter {
-    const ee = new EventEmitter();
+  deleteDir(s3Params: ListObjectsCommandInput & { Bucket: string; MFA?: string }) {
     const bucket = s3Params.Bucket;
     const mfa = s3Params.MFA;
     const listObjectsParams = {
@@ -516,15 +556,14 @@ export class S3Sync {
     };
     const finder = this.listObjects(listObjectsParams);
     const pend = new Pend();
-    (ee as any).progressAmount = 0;
-    (ee as any).progressTotal = 0;
+    const ee = Object.assign(new EventEmitter<ProgressEvents>(), { progressAmount: 0, progressTotal: 0 });
 
     finder.on('error', (err) => {
       ee.emit('error', err);
     });
 
-    finder.on('data', (objects: any) => {
-      (ee as any).progressTotal += objects.Contents.length;
+    finder.on('data', (objects) => {
+      ee.progressTotal += objects.Contents.length;
       ee.emit('progress');
       if (objects.Contents.length > 0) {
         pend.go((cb: PendCallback) => {
@@ -538,11 +577,11 @@ export class S3Sync {
           };
           const deleter = this.deleteObjects(params);
           deleter.on('error', (err) => {
-            (finder as any).abort();
+            finder.abort();
             ee.emit('error', err);
           });
           deleter.on('end', () => {
-            (ee as any).progressAmount += objects.Contents.length;
+            ee.progressAmount += objects.Contents.length;
             ee.emit('progress');
             cb();
           });
@@ -559,12 +598,12 @@ export class S3Sync {
     return ee;
   }
 
-  copyObject(s3Params: CopyObjectParams): EventEmitter {
-    const ee = new EventEmitter();
+  copyObject(s3Params: CopyObjectParams) {
+    const ee = new EventEmitter<{ progress: []; error: [unknown]; end: [CopyObjectCommandOutput | undefined] }>();
     const params = extend({}, s3Params);
     delete params.MFA;
 
-    doWithRetry(
+    doWithRetry<CopyObjectCommandOutput>(
       (cb) => {
         this.s3Pend.go(async (pendCb: PendCallback) => {
           try {
@@ -591,8 +630,12 @@ export class S3Sync {
     return ee;
   }
 
-  moveObject(s3Params: CopyObjectParams): EventEmitter {
-    const ee = new EventEmitter();
+  moveObject(s3Params: CopyObjectParams) {
+    const ee = new EventEmitter<{
+      copySuccess: [CopyObjectCommandOutput | undefined];
+      error: [unknown];
+      end: [DeleteObjectsCommandOutput | undefined];
+    }>();
     const copier = this.copyObject(s3Params);
     const copySource = s3Params.CopySource;
     const mfa = s3Params.MFA;
@@ -622,7 +665,7 @@ export class S3Sync {
       deleter.on('error', (err) => {
         ee.emit('error', err);
       });
-      let deleteData: any;
+      let deleteData: DeleteObjectsCommandOutput | undefined;
       deleter.on('data', (data) => {
         deleteData = data;
       });
@@ -634,13 +677,16 @@ export class S3Sync {
     return ee;
   }
 
-  downloadBuffer(s3Params: GetObjectCommandInput): EventEmitter {
-    const downloader = new EventEmitter();
+  downloadBuffer(s3Params: GetObjectCommandInput) {
     const params = extend({}, s3Params);
 
-    (downloader as any).progressAmount = 0;
+    const progress: DownloadProgress = { progressAmount: 0 };
+    const downloader = Object.assign(
+      new EventEmitter<{ progress: []; error: [unknown]; end: [Buffer | undefined] }>(),
+      progress
+    );
 
-    doWithRetry(
+    doWithRetry<Buffer>(
       (cb) => {
         this.s3Pend.go(async (pendCb: PendCallback) => {
           try {
@@ -649,15 +695,15 @@ export class S3Sync {
             const eTag = cleanETag(response.ETag);
             const eTagCount = getETagCount(eTag);
 
-            (downloader as any).progressTotal = contentLength;
-            (downloader as any).progressAmount = 0;
+            downloader.progressTotal = contentLength;
+            downloader.progressAmount = 0;
             downloader.emit('progress');
 
             const outStream = new StreamSink();
             const multipartETag = new MultipartETag({ size: contentLength, count: eTagCount });
 
             multipartETag.on('progress', () => {
-              (downloader as any).progressAmount = multipartETag.bytes;
+              downloader.progressAmount = multipartETag.bytes;
               downloader.emit('progress');
             });
 
@@ -735,8 +781,19 @@ export class S3Sync {
   }
 }
 
-function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean): EventEmitter {
-  const ee = new EventEmitter();
+type SyncDirEvents = {
+  progress: [];
+  error: [unknown];
+  end: [];
+  fileDownloadStart: [string, string | undefined];
+  fileDownloadEnd: [string, string | undefined];
+  fileUploadStart: [string, string];
+  fileUploadEnd: [string, string];
+  copyStart: [string];
+  copySuccess: [string];
+};
+
+function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean) {
   const followSymlinks = params.followSymlinks == null ? true : !!params.followSymlinks;
   const localDir = params.localDir;
   const deleteRemoved = params.deleteRemoved === true;
@@ -752,7 +809,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
   };
   const getS3Params = params.getS3Params;
   const baseUpDownS3Params = extend({}, params.s3Params);
-  const upDownFileParams: any = {
+  const upDownFileParams: FileTransferParams = {
     s3Params: baseUpDownS3Params,
     defaultContentType: params.defaultContentType
   };
@@ -762,24 +819,26 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
   // this only works when direction is to S3
   const skipFiles: string[] = params.skipFiles || [];
 
-  (ee as any).activeTransfers = 0;
-  (ee as any).progressAmount = 0;
-  (ee as any).progressTotal = 0;
-  (ee as any).progressMd5Amount = 0;
-  (ee as any).progressMd5Total = 0;
-  (ee as any).objectsFound = 0;
-  (ee as any).filesFound = 0;
-  (ee as any).deleteAmount = 0;
-  (ee as any).deleteTotal = 0;
-  (ee as any).doneFindingFiles = false;
-  (ee as any).doneFindingObjects = false;
-  (ee as any).doneMd5 = false;
+  const ee = Object.assign(new EventEmitter<SyncDirEvents>(), {
+    activeTransfers: 0,
+    progressAmount: 0,
+    progressTotal: 0,
+    progressMd5Amount: 0,
+    progressMd5Total: 0,
+    objectsFound: 0,
+    filesFound: 0,
+    deleteAmount: 0,
+    deleteTotal: 0,
+    doneFindingFiles: false,
+    doneFindingObjects: false,
+    doneMd5: false
+  });
 
   const allLocalFiles: LocalFileStat[] = [];
-  const allS3Objects: any[] = [];
+  const allS3Objects: SyncedS3Object[] = [];
   let localFileCursor = 0;
   let s3ObjectCursor = 0;
-  let objectsToDelete: any[] = [];
+  let objectsToDelete: ObjectIdentifier[] = [];
 
   findAllS3Objects();
   startFindAllFiles();
@@ -805,7 +864,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       if (fatalError) {
         return;
       }
-      (ee as any).deleteAmount += thisObjectsToDelete.length;
+      ee.deleteAmount += thisObjectsToDelete.length;
       ee.emit('progress');
       checkDoMoreWork();
     });
@@ -821,10 +880,10 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
 
     // need to wait for a file or object. checkDoMoreWork will get called
     // again when that happens.
-    if (!localFileStat && !(ee as any).doneMd5) {
+    if (!localFileStat && !ee.doneMd5) {
       return;
     }
-    if (!s3Object && !(ee as any).doneFindingObjects) {
+    if (!s3Object && !ee.doneFindingObjects) {
       return;
     }
 
@@ -840,11 +899,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
     if (!localFileStat && !s3Object) {
       // if we don't have any pending deletes or uploads, we're actually done
       flushDeletes();
-      if (
-        (ee as any).deleteAmount >= (ee as any).deleteTotal &&
-        (ee as any).progressAmount >= (ee as any).progressTotal &&
-        (ee as any).activeTransfers === 0
-      ) {
+      if (ee.deleteAmount >= ee.deleteTotal && ee.progressAmount >= ee.progressTotal && ee.activeTransfers === 0) {
         ee.emit('end');
         // prevent checkDoMoreWork from doing any more work
         fatalError = true;
@@ -909,15 +964,15 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
 
     function deleteLocalDir() {
       const fullPath = path.join(localDir, localFileStat!.path);
-      (ee as any).deleteTotal += 1;
+      ee.deleteTotal += 1;
       remove(fullPath, (err) => {
         if (fatalError) {
           return;
         }
-        if (err && (err as any).code !== 'ENOENT') {
+        if (err && err.code !== 'ENOENT') {
           return handleError(err);
         }
-        (ee as any).deleteAmount += 1;
+        ee.deleteAmount += 1;
         ee.emit('progress');
         checkDoMoreWork();
       });
@@ -929,16 +984,16 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       if (!deleteRemoved) {
         return;
       }
-      (ee as any).deleteTotal += 1;
+      ee.deleteTotal += 1;
       const fullPath = path.join(localDir, localFileStat!.path);
       fs.unlink(fullPath, (err) => {
         if (fatalError) {
           return;
         }
-        if (err && (err as any).code !== 'ENOENT') {
+        if (err && err.code !== 'ENOENT') {
           return handleError(err);
         }
-        (ee as any).deleteAmount += 1;
+        ee.deleteAmount += 1;
         ee.emit('progress');
         checkDoMoreWork();
       });
@@ -973,26 +1028,28 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       }
 
       function startDownload() {
-        (ee as any).progressTotal += s3Object.Size;
+        // S3 lists every object with its size.
+        ee.progressTotal += s3Object.Size ?? 0;
         const fullKey = s3Object.Key;
-        upDownFileParams.s3Params.Key = fullKey;
-        upDownFileParams.localFile = fullPath;
-        const downloader = self.downloadFile(upDownFileParams);
+        const downloader = self.downloadFile({
+          localFile: fullPath,
+          s3Params: { ...upDownFileParams.s3Params, Key: fullKey }
+        });
         let prevAmountDone = 0;
-        (ee as any).activeTransfers++;
+        ee.activeTransfers++;
         ee.emit('fileDownloadStart', fullPath, fullKey);
         downloader.on('error', handleError);
         downloader.on('progress', () => {
           if (fatalError) {
             return;
           }
-          const delta = (downloader as any).progressAmount - prevAmountDone;
-          prevAmountDone = (downloader as any).progressAmount;
-          (ee as any).progressAmount += delta;
+          const delta = downloader.progressAmount - prevAmountDone;
+          prevAmountDone = downloader.progressAmount;
+          ee.progressAmount += delta;
           ee.emit('progress');
         });
         downloader.on('end', () => {
-          (ee as any).activeTransfers--;
+          ee.activeTransfers--;
           ee.emit('fileDownloadEnd', fullPath, fullKey);
           ee.emit('progress');
           checkDoMoreWork();
@@ -1036,15 +1093,16 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
 
       function startCopy() {
         const fullKey = prefix + localFileStat!.s3Path;
-        upDownFileParams.s3Params.Key = fullKey;
         const copier = self.copyObject({
-          CopySource: `${upDownFileParams.s3Params.Bucket}/${upDownFileParams.s3Params.Key}`,
+          CopySource: `${upDownFileParams.s3Params.Bucket}/${fullKey}`,
           TaggingDirective: 'REPLACE',
           MetadataDirective: 'REPLACE',
-          ContentType: mime.getType(fullPath),
-          ...upDownFileParams.s3Params
+          // The SDK leaves out a header whose value is null or undefined.
+          ContentType: mime.getType(fullPath) ?? undefined,
+          ...upDownFileParams.s3Params,
+          Key: fullKey
         });
-        (ee as any).activeTransfers++;
+        ee.activeTransfers++;
         ee.emit('copyStart', fullKey);
         copier.on('error', (err) => {
           handleError(err);
@@ -1056,7 +1114,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
           ee.emit('progress');
         });
         copier.on('end', () => {
-          (ee as any).activeTransfers--;
+          ee.activeTransfers--;
           ee.emit('copySuccess', fullKey);
           ee.emit('progress');
           checkDoMoreWork();
@@ -1094,32 +1152,34 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       }
 
       function startUpload() {
-        (ee as any).progressTotal += localFileStat!.size;
+        ee.progressTotal += localFileStat!.size;
         const fullKey = prefix + localFileStat!.s3Path;
-        upDownFileParams.s3Params.Key = fullKey;
-        upDownFileParams.localFile = fullPath;
-        const uploader = self.uploadFile(upDownFileParams);
+        const uploader = self.uploadFile({
+          ...upDownFileParams,
+          localFile: fullPath,
+          s3Params: { ...upDownFileParams.s3Params, Key: fullKey }
+        });
         let prevAmountDone = 0;
         let prevAmountTotal = localFileStat!.size;
-        (ee as any).activeTransfers++;
+        ee.activeTransfers++;
         ee.emit('fileUploadStart', fullPath, fullKey);
         uploader.on('error', handleError);
         uploader.on('progress', () => {
           if (fatalError) {
             return;
           }
-          const amountDelta = (uploader as any).progressAmount - prevAmountDone;
-          prevAmountDone = (uploader as any).progressAmount;
-          (ee as any).progressAmount += amountDelta;
+          const amountDelta = uploader.progressAmount - prevAmountDone;
+          prevAmountDone = uploader.progressAmount;
+          ee.progressAmount += amountDelta;
 
-          const totalDelta = (uploader as any).progressTotal - prevAmountTotal;
-          prevAmountTotal = (uploader as any).progressTotal;
-          (ee as any).progressTotal += totalDelta;
+          const totalDelta = uploader.progressTotal - prevAmountTotal;
+          prevAmountTotal = uploader.progressTotal;
+          ee.progressTotal += totalDelta;
 
           ee.emit('progress');
         });
         uploader.on('end', () => {
-          (ee as any).activeTransfers--;
+          ee.activeTransfers--;
           ee.emit('fileUploadEnd', fullPath, fullKey);
           ee.emit('progress');
           checkDoMoreWork();
@@ -1134,7 +1194,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
         return;
       }
       objectsToDelete.push({ Key: s3Object.Key });
-      (ee as any).deleteTotal += 1;
+      ee.deleteTotal += 1;
       ee.emit('progress');
       assert.ok(objectsToDelete.length <= 1000);
       if (objectsToDelete.length === 1000) {
@@ -1154,16 +1214,17 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
   function findAllS3Objects() {
     const finder = self.listObjects(listObjectsParams);
     finder.on('error', handleError);
-    finder.on('data', (data: any) => {
+    finder.on('data', (data) => {
       if (fatalError) {
         return;
       }
-      (ee as any).objectsFound += data.Contents.length;
+      ee.objectsFound += data.Contents.length;
       ee.emit('progress');
 
-      data.Contents.forEach((object: any) => {
-        object.key = object.Key.substring(prefix.length);
-        allS3Objects.push(object);
+      data.Contents.forEach((object) => {
+        // S3 lists every object with its key.
+        const objectKey = object.Key ?? '';
+        allS3Objects.push(Object.assign(object, { Key: objectKey, key: objectKey.substring(prefix.length) }));
       });
       checkDoMoreWork();
     });
@@ -1171,7 +1232,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       if (fatalError) {
         return;
       }
-      (ee as any).doneFindingObjects = true;
+      ee.doneFindingObjects = true;
       ee.emit('progress');
       checkDoMoreWork();
     });
@@ -1186,7 +1247,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
         return handleError(err);
       }
 
-      (ee as any).doneFindingFiles = true;
+      ee.doneFindingFiles = true;
       ee.emit('progress');
 
       allLocalFiles.sort((a, b) => {
@@ -1212,7 +1273,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       }
       const localFileStat = allLocalFiles[index];
       if (!localFileStat) {
-        (ee as any).doneMd5 = true;
+        ee.doneMd5 = true;
         ee.emit('progress');
         checkDoMoreWork();
         return;
@@ -1233,7 +1294,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
       multipartETag.on('progress', () => {
         const delta = multipartETag.bytes - prevBytes;
         prevBytes = multipartETag.bytes;
-        (ee as any).progressMd5Amount += delta;
+        ee.progressMd5Amount += delta;
       });
       multipartETag.on('end', () => {
         if (fatalError) {
@@ -1250,7 +1311,7 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
     }
   }
 
-  function findAllFiles(cb: (err?: any) => void) {
+  function findAllFiles(cb: (err?: unknown) => void) {
     const dirWithSlash = ensureSep(localDir);
 
     // Check if directory exists
@@ -1320,8 +1381,8 @@ function syncDir(self: S3Sync, params: SyncDirParams, directionIsToS3: boolean):
           const fileStat = stat as LocalFileStat;
           fileStat.path = relPath;
           fileStat.s3Path = toUnixSep(relPath);
-          (ee as any).filesFound += 1;
-          (ee as any).progressMd5Total += stat.size;
+          ee.filesFound += 1;
+          ee.progressMd5Total += stat.size;
           ee.emit('progress');
           allLocalFiles.push(fileStat);
         }
