@@ -23,7 +23,7 @@ const main = async () => {
   assert.equal(state.profile, 'stacktape-e2e');
   const owned = state.resources[0]!;
   const stack = await getStack(owned);
-  assert(stack?.Tags?.some((tag) => tag.Key === 'code-swap-benchmark-owner' && tag.Value === owned.owner));
+  assert(stack && stack.Tags?.some((tag) => tag.Key === 'code-swap-benchmark-owner' && tag.Value === owned.owner));
   const resources = (
     await new CloudFormationClient(clients).send(new DescribeStackResourcesCommand({ StackName: stack.StackId }))
   ).StackResources!;

@@ -371,8 +371,8 @@ describe('a dev session builds only the functions it runs', () => {
     };
   };
   const expectConsistent = (identity: Awaited<ReturnType<typeof workerIdentity>>) => {
-    expect(identity.templateTag).toBe(identity.keyDigest);
-    expect(identity.liveTag).toBe(identity.keyDigest);
+    expect<string | null | undefined>(identity.templateTag).toBe(identity.keyDigest);
+    expect<string | null | undefined>(identity.liveTag).toBe(identity.keyDigest);
     expect(identity.runningSha).toBe(identity.storedSha);
   };
 

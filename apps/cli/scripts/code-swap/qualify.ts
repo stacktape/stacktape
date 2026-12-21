@@ -68,7 +68,7 @@ const main = async () => {
       }, timeoutMs);
     const code = await child.exited;
     if (timer) clearTimeout(timer);
-    if (timedOut) throw new Error(`Timed out after ${timeoutMs / 1000} s: ${args.slice(0, 2).join(' ')}`);
+    if (timedOut && timeoutMs) throw new Error(`Timed out after ${timeoutMs / 1000} s: ${args.slice(0, 2).join(' ')}`);
     if (code) throw new Error(`Failed: ${args.slice(0, 2).join(' ')}`);
   };
   const reports: Record<string, unknown> = {};

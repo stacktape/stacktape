@@ -1,10 +1,12 @@
 import type { ServiceLambdaResolver } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
+import type { ResourcePolicy } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CloudWatchLogsClient,
   DescribeResourcePoliciesCommand,
   PutResourcePolicyCommand
 } from '@aws-sdk/client-cloudwatch-logs';
+import { requireValue } from '../../utils';
 
 export const openSearch: ServiceLambdaResolver<StpServiceCustomResourceProperties['openSearch']> = async (
   currentProps,
@@ -22,19 +24,23 @@ export const openSearch: ServiceLambdaResolver<StpServiceCustomResourcePropertie
   // check if policy exists, create if not
   if (operation === 'Create') {
     const cloudWatch = new CloudWatchLogsClient({ region: process.env.AWS_REGION });
-    const resourcePolicies = [];
+    const resourcePolicies: ResourcePolicy[] = [];
     let describeResponse = await cloudWatch.send(new DescribeResourcePoliciesCommand({}));
-    resourcePolicies.push(...describeResponse.resourcePolicies);
+    resourcePolicies.push(...requireValue(describeResponse.resourcePolicies, 'the CloudWatch Logs resource policies'));
     while (describeResponse.nextToken) {
       describeResponse = await cloudWatch.send(
         new DescribeResourcePoliciesCommand({ nextToken: describeResponse.nextToken })
       );
-      resourcePolicies.push(...describeResponse.resourcePolicies);
+      resourcePolicies.push(
+        ...requireValue(describeResponse.resourcePolicies, 'the CloudWatch Logs resource policies')
+      );
     }
-    const accountId = context.invokedFunctionArn.split(':')[4];
+    const accountId = requireValue(context, 'its Lambda context').invokedFunctionArn.split(':')[4];
     if (
       resourcePolicies?.some((policy) => {
-        const policyDocument: PolicyDocument = JSON.parse(policy.policyDocument);
+        const policyDocument: PolicyDocument = JSON.parse(
+          requireValue(policy.policyDocument, `the document of CloudWatch Logs resource policy ${policy.policyName}`)
+        );
         return !policyDocument.Statement.some((statement) => {
           return (
             statement.Effect === 'Allow' &&

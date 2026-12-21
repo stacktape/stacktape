@@ -3,7 +3,12 @@ import type {
   StpServiceCustomResourceFirewallProps,
   StpServiceCustomResourceProperties
 } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
-import type { CreateWebACLCommandInput, Rule as Wafv2Rule } from '@aws-sdk/client-wafv2';
+import type {
+  CreateWebACLCommandInput,
+  ManagedRuleGroupStatement,
+  RateBasedStatement,
+  Rule as Wafv2Rule
+} from '@aws-sdk/client-wafv2';
 import {
   CreateWebACLCommand,
   DeleteWebACLCommand,
@@ -12,6 +17,7 @@ import {
   UpdateWebACLCommand,
   WAFV2Client
 } from '@aws-sdk/client-wafv2';
+import { requireValue } from '../../utils';
 
 const DEFAULT_RULES: StpServiceCustomResourceFirewallProps['rules'] = [
   {
@@ -106,11 +112,13 @@ const getSummary = async ({
   firewall: StpServiceCustomResourceFirewallProps;
   client: WAFV2Client;
 }) => {
-  return (
-    await client.send(
-      new ListWebACLsCommand({ Scope: firewall.scope === 'regional' ? Scope.REGIONAL : Scope.CLOUDFRONT })
-    )
-  ).WebACLs.find((webACL) => webACL.Name === firewall.name);
+  const { WebACLs } = await client.send(
+    new ListWebACLsCommand({ Scope: firewall.scope === 'regional' ? Scope.REGIONAL : Scope.CLOUDFRONT })
+  );
+  return requireValue(
+    requireValue(WebACLs, 'the web ACLs WAF listed').find((webACL) => webACL.Name === firewall.name),
+    `web ACL ${firewall.name}, which WAF did not list`
+  );
 };
 
 const buildWebAclCommandInput = (firewall: StpServiceCustomResourceFirewallProps) => {
@@ -140,14 +148,16 @@ const buildWebAclCommandInput = (firewall: StpServiceCustomResourceFirewallProps
     };
   }
   if (firewall.rules) {
-    const rules = buildRulesInput(firewall);
+    const rules = buildRulesInput(firewall, firewall.rules);
     input.Rules = rules;
   }
   return input;
 };
 
-const buildRulesInput = (firewall: StpServiceCustomResourceFirewallProps) => {
-  const rules = firewall.rules;
+const buildRulesInput = (
+  firewall: StpServiceCustomResourceFirewallProps,
+  rules: NonNullable<StpServiceCustomResourceFirewallProps['rules']>
+) => {
   const rulesOutput: Wafv2Rule[] = rules.map((rule) => {
     const result: Wafv2Rule = {
       Name: [rule.properties.name, rule.type].join('-'),
@@ -162,23 +172,20 @@ const buildRulesInput = (firewall: StpServiceCustomResourceFirewallProps) => {
     };
     switch (rule.type) {
       case 'managed-rule-group':
-        result.Statement = {
-          ManagedRuleGroupStatement: {
-            Name: rule.properties.name,
-            VendorName: rule.properties.vendorName
-          }
+        const managedRuleGroupStatement: ManagedRuleGroupStatement = {
+          Name: rule.properties.name,
+          VendorName: rule.properties.vendorName
         };
+        result.Statement = { ManagedRuleGroupStatement: managedRuleGroupStatement };
         result.OverrideAction = {
           [rule.properties.overrideAction || 'None']: {}
         };
         if (rule.properties.excludedRules) {
-          result.Statement.ManagedRuleGroupStatement.ExcludedRules = rule.properties.excludedRules.map(
-            (excludedRule) => {
-              return {
-                Name: excludedRule
-              };
-            }
-          );
+          managedRuleGroupStatement.ExcludedRules = rule.properties.excludedRules.map((excludedRule) => {
+            return {
+              Name: excludedRule
+            };
+          });
         }
         break;
       case 'custom-rule-group':
@@ -194,23 +201,22 @@ const buildRulesInput = (firewall: StpServiceCustomResourceFirewallProps) => {
         }
         break;
       case 'rate-based-rule':
-        result.Statement = {
-          RateBasedStatement: {
-            Limit: Number(rule.properties.limit),
-            AggregateKeyType: rule.properties.aggregateBasedOn
-          }
+        const rateBasedStatement: RateBasedStatement = {
+          Limit: Number(rule.properties.limit),
+          AggregateKeyType: rule.properties.aggregateBasedOn
         };
+        result.Statement = { RateBasedStatement: rateBasedStatement };
         result.Action = {
           [rule.properties.action ?? 'Block']: {}
         };
         if (rule.properties.aggregateBasedOn === 'FORWARDED_IP') {
           if (!rule.properties.forwardedIPConfig) {
-            result.Statement.RateBasedStatement.ForwardedIPConfig = {
+            rateBasedStatement.ForwardedIPConfig = {
               FallbackBehavior: 'NO_MATCH',
               HeaderName: 'X-Forwarded-For'
             };
           } else {
-            result.Statement.RateBasedStatement.ForwardedIPConfig = {
+            rateBasedStatement.ForwardedIPConfig = {
               FallbackBehavior: rule.properties.forwardedIPConfig.fallbackBehavior,
               HeaderName: rule.properties.forwardedIPConfig.headerName
             };

@@ -68,6 +68,11 @@ const launch = async ({
 };
 
 /** Routes the launcher's GitHub download to a loopback server; every other network use fails. */
+const portOf = (server: { port?: number }) => {
+  if (server.port === undefined) throw new Error('The fixture server does not listen on a TCP port.');
+  return server.port;
+};
+
 const downloadPreload = (port: number) => `
 const http = require('node:http');
 const https = require('node:https');
@@ -135,7 +140,7 @@ test.skipIf(process.platform === 'win32')(
         }
       });
       const preload = join(root, 'download-fixture.cjs');
-      await writeFile(preload, downloadPreload(server.port));
+      await writeFile(preload, downloadPreload(portOf(server)));
       const run = (args?: string[]) => launch({ preload, packageDir, home, args });
 
       for (const invalid of [
@@ -252,7 +257,7 @@ test('npm launcher downloads the release archive of each supported host', async 
     const preload = join(root, 'host-fixture.cjs');
     await writeFile(
       preload,
-      `${downloadPreload(server.port)}
+      `${downloadPreload(portOf(server))}
 const os = require('node:os');
 os.platform = () => process.env.HOST_PLATFORM;
 os.arch = () => process.env.HOST_ARCH;

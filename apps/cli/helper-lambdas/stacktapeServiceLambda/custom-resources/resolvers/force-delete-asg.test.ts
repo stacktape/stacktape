@@ -64,7 +64,8 @@ describe('forceDeleteAsg', () => {
   });
 
   test('succeeds on an empty group without calling SetInstanceProtection', async () => {
-    const result = await runDelete([{ AutoScalingGroupName: ASG_NAME, Instances: [] } as AutoScalingGroup]);
+    const noInstances: Instance[] = [];
+    const result = await runDelete([{ AutoScalingGroupName: ASG_NAME, Instances: noInstances } as AutoScalingGroup]);
     expect(result.physicalResourceId).toBe(`${ASG_NAME}-fd`);
     expect(protectionCalls()).toEqual([]);
   });

@@ -327,7 +327,16 @@ const timeOf = (value: string | null | undefined) => (value ? Date.parse(value) 
  * The stack's entry points and the settings' queues, with what the reads need. A queue the stack does not have makes
  * the whole answer unknown.
  */
-const sourcesOf = async (reads: IdleReads, whenIdle: Pick<WhenIdleSettings, 'queues'>) => {
+type IdleSources = {
+  entryPoints: ActivitySource[];
+  queues: { resourceName: string; url: string }[];
+  queueActivity: ActivitySource[];
+};
+
+const sourcesOf = async (
+  reads: IdleReads,
+  whenIdle: Pick<WhenIdleSettings, 'queues'>
+): Promise<IdleSources | { missing: string }> => {
   const resources = await reads.resources();
   const queues = whenIdle.queues.map(({ resourceName, logicalId }) => ({
     resourceName,

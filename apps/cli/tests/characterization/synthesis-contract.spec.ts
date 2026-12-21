@@ -25,6 +25,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getStackCfTemplateDescription } from '@stacktape/naming/stacks';
 import type { ResourceOverrides } from '@stacktape/config/shared';
 import { CliError } from '@utils/errors';
+import { defined } from '../defined';
 import {
   ApplicationLoadBalancer,
   ApplicationLoadBalancerIntegration,
@@ -585,7 +586,7 @@ export const createSynthesisIdentityManifest = (template: CloudFormationTemplate
         })
     ),
     outputs: Object.fromEntries(
-      Object.entries(template.Outputs)
+      Object.entries(defined(template.Outputs, 'the template outputs'))
         .filter(([name]) => !ignoredOutputNames.has(name))
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([name, output]) => [
@@ -682,18 +683,9 @@ export const createNormalizedIamManifest = (template: CloudFormationTemplate) =>
 
 describe('full synthesis contract', () => {
   test('waits for every started resource resolver before returning the first observed failure', async () => {
-    let rejectEarlierInList: (reason: unknown) => void;
-    const earlierInList = new Promise((_, reject) => {
-      rejectEarlierInList = reject;
-    });
-    let rejectFirstInTime: (reason: unknown) => void;
-    const firstInTime = new Promise((_, reject) => {
-      rejectFirstInTime = reject;
-    });
-    let finishLateResolver: () => void;
-    const lateResolver = new Promise<void>((resolve) => {
-      finishLateResolver = resolve;
-    });
+    const { promise: earlierInList, reject: rejectEarlierInList } = Promise.withResolvers();
+    const { promise: firstInTime, reject: rejectFirstInTime } = Promise.withResolvers();
+    const { promise: lateResolver, resolve: finishLateResolver } = Promise.withResolvers<void>();
     const firstError = new Error('first resolver failure');
     const laterError = new Error('later resolver failure');
     const resolution = settleResourceResolvers([() => earlierInList, () => firstInTime, () => lateResolver]);
@@ -714,10 +706,7 @@ describe('full synthesis contract', () => {
   });
 
   test('settles earlier resolver work before propagating a later synchronous failure', async () => {
-    let rejectStartedResolver: (reason: unknown) => void;
-    const startedResolver = new Promise((_, reject) => {
-      rejectStartedResolver = reject;
-    });
+    const { promise: startedResolver, reject: rejectStartedResolver } = Promise.withResolvers();
     const synchronousError = new Error('synchronous resolver failure');
     const asynchronousError = new Error('asynchronous resolver failure');
     let startedAfterFailure = false;
@@ -2006,9 +1995,9 @@ describe('full synthesis contract', () => {
   });
 
   test('names exported outputs from the explicitly initialized stack context', () => {
-    expect((synthesizedTemplate.Outputs.apiUrl as { Export: { Name: string } }).Export.Name).toBe(
-      'CharacterizationBaselineApiUrl'
-    );
+    expect(
+      (defined(synthesizedTemplate.Outputs, 'the template outputs').apiUrl as { Export: { Name: string } }).Export.Name
+    ).toBe('CharacterizationBaselineApiUrl');
   });
 
   test('preserves resource identities, physical names, and dependency edges', async () => {
@@ -2211,7 +2200,10 @@ describe('full synthesis contract', () => {
 });
 
 describe('load balancer and CDN synthesis contract', () => {
-  const literalValue = <Value>(value: CloudFormationValue<Value>, description: string): Value => {
+  const literalValue = <Value>(value: CloudFormationValue<Value> | undefined, description: string): Value => {
+    if (value === undefined) {
+      throw new Error(`Expected a literal ${description}, but it is missing.`);
+    }
     if (isIntrinsic(value)) {
       throw new Error(`Expected a literal ${description}, received a CloudFormation intrinsic.`);
     }
@@ -2239,12 +2231,12 @@ describe('load balancer and CDN synthesis contract', () => {
       ])
     );
 
-    expect(byPort.get(80).Protocol).toBe('HTTP');
-    expect(byPort.get(80).DefaultActions[0]).toMatchObject({
+    expect(defined(byPort.get(80), 'the listener on port 80').Protocol).toBe('HTTP');
+    expect(defined(byPort.get(80), 'the listener on port 80').DefaultActions[0]).toMatchObject({
       Type: 'redirect',
       RedirectConfig: { Protocol: 'HTTPS', Port: '443', StatusCode: 'HTTP_301' }
     });
-    expect(byPort.get(443).Protocol).toBe('HTTPS');
+    expect(defined(byPort.get(443), 'the listener on port 443').Protocol).toBe('HTTPS');
   });
 
   test('routes the integrated Lambda through a target group on the HTTPS listener', () => {
@@ -2266,7 +2258,7 @@ describe('load balancer and CDN synthesis contract', () => {
       distribution.Properties.DistributionConfig,
       'CloudFront distribution configuration'
     );
-    const origins = distributionConfig.Origins;
+    const origins = defined(distributionConfig.Origins, 'the distribution origins');
 
     // One enabled CDN on one load balancer synthesizes exactly one distribution: the guard the resolvers branch on
     // decides both whether any distribution is built and how many, so the count is part of what it contracts for.
@@ -2285,10 +2277,12 @@ describe('load balancer and CDN synthesis contract', () => {
 
   test('routes an omitted-target CDN rewrite back to the load balancer origin', () => {
     const [distribution] = resourcesOfType('AWS::CloudFront::Distribution');
-    const { CacheBehaviors: cacheBehaviors, Origins: origins } = literalValue(
+    const distributionConfig = literalValue(
       distribution.Properties.DistributionConfig,
       'CloudFront distribution configuration'
     );
+    const origins = defined(distributionConfig.Origins, 'the distribution origins');
+    const cacheBehaviors = defined(distributionConfig.CacheBehaviors, 'the distribution cache behaviors');
 
     expect(origins[1]).toMatchObject({
       Id: 'edge1',
@@ -2710,8 +2704,14 @@ describe('a feature that acts inside the stack', () => {
       expect(JSON.stringify(withFeature.Resources[logicalId]), logicalId).toBe(JSON.stringify(resource));
     }
     // Besides the resources, only the stack info output changes: it lists the workflow and the settings revision.
-    const { [outputNames.stackInfoMap()]: _withFeatureInfo, ...otherOutputsWithFeature } = withFeature.Outputs;
-    const { [outputNames.stackInfoMap()]: _info, ...otherOutputs } = synthesizedTemplate.Outputs;
+    const { [outputNames.stackInfoMap()]: _withFeatureInfo, ...otherOutputsWithFeature } = defined(
+      withFeature.Outputs,
+      'the template outputs'
+    );
+    const { [outputNames.stackInfoMap()]: _info, ...otherOutputs } = defined(
+      synthesizedTemplate.Outputs,
+      'the template outputs'
+    );
     expect(JSON.stringify(otherOutputsWithFeature)).toBe(JSON.stringify(otherOutputs));
     expect(JSON.stringify({ ...withFeature, Resources: undefined, Outputs: undefined })).toBe(
       JSON.stringify({ ...synthesizedTemplate, Resources: undefined, Outputs: undefined })

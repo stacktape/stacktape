@@ -33,14 +33,12 @@ type Platform = 'linux' | 'alpine' | 'linux-arm' | 'macos' | 'macos-arm' | 'win'
 type Asset = { url: string; sha256: string; bytes: number; archive: 'tar.gz' | 'zip' | 'deb'; executable: string };
 type Manifest = Record<Tool, { version: string; assets: Partial<Record<Platform, Asset>> }>;
 type DownloadStart = { tool: Tool; version: string; bytes: number };
+/** A resolution that succeeded always has a path, and one that failed always has a message. */
 type DriverResult = {
-  ok: boolean;
-  path?: string;
   output?: string;
-  message?: string;
   code?: string;
   downloadStarts?: DownloadStart[];
-};
+} & ({ ok: true; path: string; message?: string } | { ok: false; path?: string; message: string });
 
 const CLI_ROOT = resolve(import.meta.dir, '..');
 const VERSIONS: Record<Tool, string> = { railpack: '0.40.1', 'session-manager-plugin': '1.2.707.0' };

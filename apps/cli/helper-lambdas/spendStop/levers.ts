@@ -5,6 +5,7 @@ import {
   GetFunctionConcurrencyCommand,
   GetPolicyCommand,
   LambdaClient,
+  type LambdaClientConfig,
   ListEventSourceMappingsCommand,
   ListProvisionedConcurrencyConfigsCommand,
   PutFunctionConcurrencyCommand,
@@ -45,7 +46,7 @@ export type LeverClients = {
   scheduler: Sender;
 };
 
-export const createLeverClients = (config: ConstructorParameters<typeof LambdaClient>[0]): LeverClients => ({
+export const createLeverClients = (config: LambdaClientConfig): LeverClients => ({
   lambda: new LambdaClient(config),
   sqs: new SQSClient(config as any),
   cloudWatch: new CloudWatchClient(config as any),

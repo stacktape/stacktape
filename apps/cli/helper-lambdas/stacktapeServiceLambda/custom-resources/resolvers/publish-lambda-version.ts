@@ -7,8 +7,8 @@ const lambdaClient = new LambdaClient({});
 export const publishLambdaVersion: ServiceLambdaResolver<
   StpServiceCustomResourceProperties['publishLambdaVersion']
 > = async (currentProps, _previousProps, operation, physicalResourceId) => {
-  let FunctionArn: string;
-  let Version: string;
+  let FunctionArn: string | undefined;
+  let Version: string | undefined;
   if (operation !== 'Delete') {
     console.info(`Calling publish function method (${currentProps.functionName})...`);
     ({ Version, FunctionArn } = await lambdaClient.send(
@@ -25,10 +25,8 @@ export const publishLambdaVersion: ServiceLambdaResolver<
   // the alias still references this version. Instead, let old versions accumulate - they are
   // lightweight (just metadata pointing to the same code) and Lambda handles version limits.
   // When the entire Lambda function is deleted, all versions are automatically cleaned up.
-  if (operation === 'Delete') {
-    console.info(
-      `Skipping deletion of function version (${physicalResourceId}) to prevent rollback failures. Version will be cleaned up when the Lambda function is deleted.`
-    );
-    return { data: {}, physicalResourceId };
-  }
+  console.info(
+    `Skipping deletion of function version (${physicalResourceId}) to prevent rollback failures. Version will be cleaned up when the Lambda function is deleted.`
+  );
+  return { data: {}, physicalResourceId };
 };

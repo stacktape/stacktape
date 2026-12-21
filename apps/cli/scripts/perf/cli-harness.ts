@@ -62,7 +62,7 @@ import type { DockerGuard, DockerGuardMode } from './docker-guard';
 import type { HostEnvironment, SourceIdentity } from './measurement-context';
 import type { DnsQuery, SandboxMasks } from './network-sandbox';
 import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync, realpathSync } from 'node:fs';
+import { createReadStream, type Dirent, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { freemem, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -243,7 +243,7 @@ const DIGEST_CONTENT_LIMIT_BYTES = 4 * 1024 * 1024;
 const digestTree = async (directory: string) => {
   const hash = createHash('sha256');
   const visit = async (relativePath: string) => {
-    const entries = await readdir(join(directory, relativePath), { withFileTypes: true }).catch(() => []);
+    const entries = await readdir(join(directory, relativePath), { withFileTypes: true }).catch((): Dirent[] => []);
     for (const entry of entries.toSorted((left, right) => (left.name < right.name ? -1 : 1))) {
       const path = join(relativePath, entry.name);
       const absolutePath = join(directory, path);
@@ -320,7 +320,8 @@ const runInside = async ({ out }: { out: string }) => {
     report.sandbox = assertNetworkSandbox();
     await writeReport();
     dns = await startDnsRecorder();
-    fixture = await startExternalServiceFixture();
+    const service = await startExternalServiceFixture();
+    fixture = service;
     const { work } = config;
     const home = join(work, 'home');
     await mkdir(home, { recursive: true });
@@ -655,8 +656,8 @@ const runInside = async ({ out }: { out: string }) => {
           getCliEnvironment({
             home,
             path: ciPath,
-            serviceUrl: fixture.serviceUrl,
-            proxyUrl: fixture.proxyUrl,
+            serviceUrl: service.serviceUrl,
+            proxyUrl: service.proxyUrl,
             extra: { DOCKER_CONFIG: join(work, 'docker-config'), ...extra }
           });
         const setup: CiInstallSetup = {

@@ -35,7 +35,8 @@ export type ServiceLambdaResolverInvocation = {
 };
 
 type ServiceLambdaResolverReturnValue = {
-  data: { [dataKey: string]: string };
+  /** The resource's attributes. An undefined value is left out of the response, so the attribute does not exist. */
+  data: { [dataKey: string]: string | undefined };
   physicalResourceId?: string;
   // chainInvocation is a optional property
   // you can use this property to tell the CustomResource not to respond to Cloudformation, but instead to run the "function" again with the same payload

@@ -54,7 +54,11 @@ describe('init canary fixture contracts', () => {
   });
 
   test('locks the topology and health target for every paid fixture', () => {
-    const cases = [
+    const cases: {
+      fixture: Parameters<typeof evaluateFixtureComposition>[0]['fixture'];
+      resources: Parameters<typeof stateWith>[0]['resources'];
+      health: string;
+    }[] = [
       {
         fixture: INIT_CANARY_FIXTURES['express-basic'],
         resources: { api: { type: 'web-service' } },

@@ -41,7 +41,12 @@ const main = async () => {
       throw error;
     }
   };
-  const audit = [];
+  const audit: {
+    name: string;
+    remainingTaskDefinitions: string[];
+    taskDefinitionsAbsent: boolean;
+    capacity: unknown;
+  }[] = [];
   for (const owned of state.resources) {
     const remaining: string[] = [];
     const family = awsResourceNames.ecsTaskDefinitionFamily('api', `${owned.name}-bench`);

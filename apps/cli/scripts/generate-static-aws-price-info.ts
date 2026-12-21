@@ -46,17 +46,27 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
     return productPriceInfo['us-east-1'] || productPriceInfo[productPriceInfoKeys[0]];
   };
 
+  /** The instance type and size of an instance price row, which every such row has. */
+  const instanceDetailsOf = (productName: string, regionalProductPrice: RegionalPricingInfo) => {
+    const instanceType = productName.split('-').at(2);
+    const metadata = regionalProductPrice.ADDITIONAL_METADATA;
+    if (instanceType === undefined || metadata === undefined) {
+      throw new Error(`The price row ${productName} has no instance type or size.`);
+    }
+    return { instanceType, metadata };
+  };
+
   Object.entries(ec2PriceInfo).forEach(([productName, product]) => {
     if (productName.startsWith('EC2-instance-') && productName.endsWith('Linux')) {
-      const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
-      if (regionalProductPrice.ADDITIONAL_METADATA.cpuArchitecture === 'x86') {
+      const { instanceType, metadata } = instanceDetailsOf(productName, regionalProductPrice);
+      if (metadata.cpuArchitecture === 'x86') {
         result.ec2Instances.push({
           label: instanceType,
-          additionalMessage: `vCpu: ${regionalProductPrice.ADDITIONAL_METADATA.vCpu}, memory: ${regionalProductPrice.ADDITIONAL_METADATA.memory}`,
+          additionalMessage: `vCpu: ${metadata.vCpu}, memory: ${metadata.memory}`,
           instanceType,
-          vCpu: regionalProductPrice.ADDITIONAL_METADATA.vCpu,
-          memory: regionalProductPrice.ADDITIONAL_METADATA.memory,
+          vCpu: metadata.vCpu,
+          memory: metadata.memory,
           monthlyCost: calculateFlatMonthlyCost(regionalProductPrice)
         });
       }
@@ -66,26 +76,26 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
   Object.entries(rdsPriceInfo).forEach(([productName, product]) => {
     // Single-AZ hours; the picker shows one price per size (Multi-AZ rows are named `RDS-instance-multi-az-…`).
     if (productName.startsWith('RDS-instance-db.') && productName.endsWith('postgres')) {
-      const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
+      const { instanceType, metadata } = instanceDetailsOf(productName, regionalProductPrice);
       result.rdsInstances.push({
         label: instanceType,
-        additionalMessage: `vCpu: ${regionalProductPrice.ADDITIONAL_METADATA.vCpu}, memory: ${regionalProductPrice.ADDITIONAL_METADATA.memory}`,
+        additionalMessage: `vCpu: ${metadata.vCpu}, memory: ${metadata.memory}`,
         instanceType,
-        vCpu: regionalProductPrice.ADDITIONAL_METADATA.vCpu,
-        memory: regionalProductPrice.ADDITIONAL_METADATA.memory,
+        vCpu: metadata.vCpu,
+        memory: metadata.memory,
         monthlyCost: calculateFlatMonthlyCost(regionalProductPrice)
       });
     }
     if (productName.startsWith('RDS-instance-db.') && productName.endsWith('aurora-postgresql')) {
-      const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
+      const { instanceType, metadata } = instanceDetailsOf(productName, regionalProductPrice);
       result.auroraInstances.push({
         label: instanceType,
-        additionalMessage: `vCpu: ${regionalProductPrice.ADDITIONAL_METADATA.vCpu}, memory: ${regionalProductPrice.ADDITIONAL_METADATA.memory}`,
+        additionalMessage: `vCpu: ${metadata.vCpu}, memory: ${metadata.memory}`,
         instanceType,
-        vCpu: regionalProductPrice.ADDITIONAL_METADATA.vCpu,
-        memory: regionalProductPrice.ADDITIONAL_METADATA.memory,
+        vCpu: metadata.vCpu,
+        memory: metadata.memory,
         monthlyCost: calculateFlatMonthlyCost(regionalProductPrice)
       });
     }
@@ -94,14 +104,14 @@ export const generateAwsPricingJson = (products: PricingInfo) => {
   Object.entries(elasticachePriceInfo).forEach(([productName, product]) => {
     // Redis OSS node hours, as before Valkey rows were added (`ElastiCache-instance-valkey-…`).
     if (productName.startsWith('ElastiCache-instance-cache.')) {
-      const instanceType = productName.split('-').at(2);
       const regionalProductPrice = getAnyRegionProductPrice(product);
+      const { instanceType, metadata } = instanceDetailsOf(productName, regionalProductPrice);
       result.elasticacheInstances.push({
         label: instanceType,
-        additionalMessage: `vCpu: ${regionalProductPrice.ADDITIONAL_METADATA.vCpu}, memory: ${regionalProductPrice.ADDITIONAL_METADATA.memory}`,
+        additionalMessage: `vCpu: ${metadata.vCpu}, memory: ${metadata.memory}`,
         instanceType,
-        vCpu: regionalProductPrice.ADDITIONAL_METADATA.vCpu,
-        memory: regionalProductPrice.ADDITIONAL_METADATA.memory,
+        vCpu: metadata.vCpu,
+        memory: metadata.memory,
         monthlyCost: calculateFlatMonthlyCost(regionalProductPrice)
       });
     }

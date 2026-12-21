@@ -1,5 +1,5 @@
 import type { StpServiceCustomResourceEdgeFunctionProps } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { CloudWatchLogs } from '@aws-sdk/client-cloudwatch-logs';
 import { IAM, NoSuchEntityException } from '@aws-sdk/client-iam';
 import {
@@ -19,6 +19,22 @@ const edgeFunction = {
   lambdaLogGroupName: '/aws/lambda/us-east-1.shop-production-stpOReq-eu-west-1',
   globallyUniqueStackHash: 'abc123'
 } as StpServiceCustomResourceEdgeFunctionProps;
+
+// The CLI always sets these on the Stacktape service function, which tags what it creates with them.
+const serviceFunctionEnvironment = {
+  STACK_NAME: 'shop-production',
+  PROJECT_NAME: 'shop',
+  STAGE: 'production',
+  GLOBALLY_UNIQUE_STACK_HASH: 'abc123'
+};
+const environmentBefore = { ...process.env };
+beforeAll(() => Object.assign(process.env, serviceFunctionEnvironment));
+afterAll(() => {
+  for (const name of Object.keys(serviceFunctionEnvironment)) {
+    if (environmentBefore[name] === undefined) delete process.env[name];
+    else process.env[name] = environmentBefore[name];
+  }
+});
 
 /** Records what the resolver deleted; every call resolves only after a delay, like a real request. */
 const stubAws = ({ deleteFunction }: { deleteFunction: () => Promise<unknown> }) => {

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
+import { defined } from '../defined';
 import {
   ENDPOINT_API_KEY_EXPIRES_AT,
   ENDPOINT_CUSTOM_CERTIFICATE_ARN,
@@ -96,8 +97,12 @@ test('an authored GraphQL field invokes its Lambda through a scoped data source 
   expect(schema.Properties.Definition).toContain('user(id: ID!): User');
   // Without a custom domain the published URLs are the AppSync defaults and no domain resources exist.
   const params = calculatedStackOverviewManager.stackInfoMap.resources.graphql.referencableParams;
-  expect(params.url.value).toEqual({ 'Fn::GetAtt': ['GraphqlAppSyncGraphQlApi', 'GraphQLUrl'] });
-  expect(params.realtimeUrl.value).toEqual({ 'Fn::GetAtt': ['GraphqlAppSyncGraphQlApi', 'RealtimeUrl'] });
+  expect(defined(params.url, 'the url parameter').value).toEqual({
+    'Fn::GetAtt': ['GraphqlAppSyncGraphQlApi', 'GraphQLUrl']
+  });
+  expect(defined(params.realtimeUrl, 'the realtimeUrl parameter').value).toEqual({
+    'Fn::GetAtt': ['GraphqlAppSyncGraphQlApi', 'RealtimeUrl']
+  });
   expect(resources[cfLogicalNames.appsyncApiDomain(ENDPOINT_CUSTOM_DOMAIN)]).toBeUndefined();
 });
 
@@ -121,9 +126,13 @@ test('a custom domain uses its us-east-1 certificate and publishes both endpoint
   // Connected workloads and the stack overview receive the custom-domain URLs, including the realtime path AppSync
   // serves subscriptions on.
   const params = calculatedStackOverviewManager.stackInfoMap.resources.graphql.referencableParams;
-  expect(params.url.value).toBe(`https://${ENDPOINT_CUSTOM_DOMAIN}/graphql`);
-  expect(params.customDomainUrl.value).toBe(`https://${ENDPOINT_CUSTOM_DOMAIN}/graphql`);
-  expect(params.realtimeUrl.value).toBe(`wss://${ENDPOINT_CUSTOM_DOMAIN}/graphql/realtime`);
+  expect(defined(params.url, 'the url parameter').value).toBe(`https://${ENDPOINT_CUSTOM_DOMAIN}/graphql`);
+  expect(defined(params.customDomainUrl, 'the customDomainUrl parameter').value).toBe(
+    `https://${ENDPOINT_CUSTOM_DOMAIN}/graphql`
+  );
+  expect(defined(params.realtimeUrl, 'the realtimeUrl parameter').value).toBe(
+    `wss://${ENDPOINT_CUSTOM_DOMAIN}/graphql/realtime`
+  );
 });
 
 test('an API-key endpoint publishes the key value, not its identifier, with an hour-rounded expiry', async () => {

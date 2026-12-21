@@ -69,11 +69,16 @@ export const getJsonSchemaGenerator = async (rootDir = process.cwd()) => {
   // been diagnostic-clean in this program. It must not hide a broken configuration model, so the package is
   // checked separately above. The check uses its own program on purpose: requesting diagnostics from the
   // generator's program reorders the unions it emits.
-  return buildGenerator(tsProgram, {
+  const generator = buildGenerator(tsProgram, {
     required: true,
     ignoreErrors: true,
     noExtraProps: true
   });
+  // `buildGenerator` returns null only for a program with errors it was not told to ignore.
+  if (!generator) {
+    throw new Error('Could not build the JSON schema generator for the Stacktape config.');
+  }
+  return generator;
 };
 
 /**

@@ -292,7 +292,7 @@ test('a dev start that keeps the dev stack checks each workflow and publishes ch
       calls.push([name, options]);
       if (name === 'broken') throw new Error('Build failed');
       return { codeUnchanged: name === 'reports' };
-    }) as unknown as Parameters<typeof publishChangedDurableWorkflowCode>[0]['buildAndUpdate']
+    }) as unknown as NonNullable<Parameters<typeof publishChangedDurableWorkflowCode>[0]>['buildAndUpdate']
   });
   // Every workflow is built and compared with the digest it runs; the function is the session's business.
   expect(calls).toEqual([

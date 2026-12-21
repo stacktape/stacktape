@@ -113,7 +113,7 @@ describe('source CLI AWS read-only smoke guardrails', () => {
         Layers: [{ 'Fn::GetAtt': ['SharedLayer', 'LayerVersionArn'] }]
       }
     });
-    const template = {
+    const template: { Resources: Record<string, unknown> } = {
       Resources: {
         SharedLayer: { Type: 'AWS::Lambda::LayerVersion', Properties: {} },
         RetryAdvisor: lambda('retryAdvisor'),

@@ -60,6 +60,7 @@ import {
   validateFargateCapacityTransitions
 } from '@domain-services/template-manager/fargate-capacity';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
+import { defined } from '../defined';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -215,7 +216,10 @@ describe('AgentCore family', () => {
     });
     expect((template.Resources[defaultEndpointId] as Resource).Properties?.AgentRuntimeVersion).toBe('1');
     expect(
-      calculatedStackOverviewManager.stackInfoMap.resources.supportAgent.referencableParams.endpointArn.value
+      defined(
+        calculatedStackOverviewManager.stackInfoMap.resources.supportAgent.referencableParams.endpointArn,
+        'the endpointArn parameter'
+      ).value
     ).toEqual({
       Ref: defaultEndpointId
     });
@@ -362,7 +366,10 @@ describe('AgentCore family', () => {
         .sort()
     ).toEqual([previewId, cfLogicalNames.agentCoreRuntimeEndpoint('reviewAgent', 'stable')].sort());
     expect(
-      calculatedStackOverviewManager.stackInfoMap.resources.reviewAgent.referencableParams.endpointArn.value
+      defined(
+        calculatedStackOverviewManager.stackInfoMap.resources.reviewAgent.referencableParams.endpointArn,
+        'the endpointArn parameter'
+      ).value
     ).toEqual({ Ref: previewId });
   });
 });
@@ -1857,8 +1864,12 @@ describe('Redis family', () => {
     ]) {
       expect(resourcesOfType(template, nodeOnly)).toEqual([]);
     }
-    expect(json(params().host.value)).toBe(json({ 'Fn::GetAtt': [cache.logicalId, 'Endpoint.Address'] }));
-    expect(json(params().readerPort.value)).toBe(json({ 'Fn::GetAtt': [cache.logicalId, 'ReaderEndpoint.Port'] }));
+    expect(json(defined(params().host, 'the host parameter').value)).toBe(
+      json({ 'Fn::GetAtt': [cache.logicalId, 'Endpoint.Address'] })
+    );
+    expect(json(defined(params().readerPort, 'the readerPort parameter').value)).toBe(
+      json({ 'Fn::GetAtt': [cache.logicalId, 'ReaderEndpoint.Port'] })
+    );
   });
 
   test('a node-based Valkey cache gets the latest version and a matching parameter group', async () => {

@@ -169,7 +169,10 @@ const assertExactCounts = ({
   return 1;
 };
 
-const validateSemantics = (corpusCase: RealProjectCorpusCase, result: CorpusResult): CorpusResult['semanticChecks'] => {
+const validateSemantics = (
+  corpusCase: RealProjectCorpusCase,
+  result: CorpusResult
+): NonNullable<CorpusResult['semanticChecks']> => {
   const failures: string[] = [];
   let assertions = 0;
   const expected = corpusCase.expect;

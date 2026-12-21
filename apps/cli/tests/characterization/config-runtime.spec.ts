@@ -435,7 +435,7 @@ describe('configuration runtime contract', () => {
   });
 
   // r2gg: both passed `validate` and failed only once CloudFormation reached them, 65 s and 202 s into a dev start.
-  test.each([
+  test.each<{ rule: string; resources: Record<string, unknown>; code: string; hint: string }>([
     {
       rule: 'a batch job with a fractional cpu',
       resources: {
@@ -708,7 +708,7 @@ describe('configuration runtime contract', () => {
         primaryRegions: ['eu-west-1'],
         defaultRegion: 'eu-west-1'
       };
-      globalStateManager.presetConfig = null;
+      globalStateManager.presetConfig = undefined;
       resetDomainServiceInitialization();
 
       await configManager.loadRawConfigOnly({ context: getConfigResolverContext() });
@@ -1038,14 +1038,8 @@ describe('configuration runtime contract', () => {
   test('shares an in-flight result between overlapping invocations in the same resolution mode', async () => {
     const resolver = newResolver();
     let calls = 0;
-    let markStarted: () => void;
-    const started = new Promise<void>((resolve) => {
-      markStarted = resolve;
-    });
-    let release: () => void;
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
+    const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
 
     resolver.registerDirective({
       name: 'SharedInFlight',

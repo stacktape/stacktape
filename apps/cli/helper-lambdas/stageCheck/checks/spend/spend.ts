@@ -30,7 +30,8 @@ import {
   type SpendAlert,
   type SpendDecision,
   type SubjectRates,
-  timeOfDay
+  timeOfDay,
+  type WindowRate
 } from './decide';
 import {
   hourlyRate,
@@ -270,7 +271,7 @@ const readRates = async ({
   return watched.flatMap(({ key, resourceName, meter, queries: subjectQueries, windowUsd }) => {
     const own = series.slice(offset, (offset += subjectQueries.length));
     if (own.some((values) => values === null)) return [];
-    const rates = [];
+    const rates: WindowRate[] = [];
     for (let windowStart = start; windowStart < end; windowStart += WINDOW_MS) {
       const usd = windowUsd(own.map((values) => values!.get(windowStart) ?? 0));
       if (usd === null) return [];
@@ -304,7 +305,7 @@ const readBaselines = async ({
     const own = series.slice(offset, (offset += subjectQueries.length));
     if (own.some((values) => values === null)) continue;
     const starts = [...new Set(own.flatMap((values) => [...values!.keys()]))].sort((a, b) => a - b);
-    const rates = [];
+    const rates: WindowRate[] = [];
     for (const windowStart of starts) {
       const usd = windowUsd(own.map((values) => values!.get(windowStart) ?? 0));
       if (usd !== null) rates.push({ start: windowStart, usdPerHour: hourlyRate(usd) });

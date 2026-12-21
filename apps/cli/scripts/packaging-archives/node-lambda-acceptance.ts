@@ -31,6 +31,7 @@
  */
 import { createHash } from 'node:crypto';
 import { SourceMap } from 'node:module';
+import type { Dirent } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -335,7 +336,7 @@ const packageProject = async ({
   // `<invocation>/build/lambdas/<job>-<digest>.zip`; the layers of the same build are beside them.
   const buildDirectory = dirname(dirname(functions.esm.artifactPath));
   const layersRoot = join(buildDirectory, 'layers');
-  const layerEntries = await readdir(layersRoot, { withFileTypes: true }).catch(() => []);
+  const layerEntries = await readdir(layersRoot, { withFileTypes: true }).catch((): Dirent[] => []);
   const layerNames = layerEntries
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => name)

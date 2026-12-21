@@ -11,7 +11,18 @@ const cliRoot = resolve(import.meta.dir, '..', '..');
 
 const run = (command: string[]) => {
   console.log(`$ ${command.join(' ')}`);
-  return Bun.spawnSync(command, { cwd: cliRoot, stdout: 'inherit', stderr: 'inherit', env: process.env }).exitCode;
+  const { exitCode, signalCode } = Bun.spawnSync(command, {
+    cwd: cliRoot,
+    stdout: 'inherit',
+    stderr: 'inherit',
+    env: process.env
+  });
+  // A process stopped by a signal has no exit code; it failed, and `process.exit(null)` would report success.
+  if (exitCode === null) {
+    console.error(`${command.join(' ')} was stopped by ${signalCode ?? 'a signal'}.`);
+    return 1;
+  }
+  return exitCode;
 };
 
 const prepared = run(['pnpm', 'exec', 'turbo', 'run', 'build:dev-artifacts', '--filter=@stacktape/cli']);

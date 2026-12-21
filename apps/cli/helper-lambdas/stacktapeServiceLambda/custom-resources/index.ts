@@ -34,7 +34,7 @@ import { acceptVpcPeeringConnections } from './resolvers/vpc-peering-connections
 import { webAppFirewall } from './resolvers/web-app-firewall';
 
 const resolversMap: {
-  [_customResourceType in keyof StpServiceCustomResourceProperties]: ServiceLambdaResolver<any>;
+  [_customResourceType in keyof StpServiceCustomResourceProperties]-?: ServiceLambdaResolver<any>;
 } = {
   s3Events,
   generatedSecret,
@@ -70,9 +70,9 @@ const resolversMap: {
 
 const handler: CloudFormationCustomResourceHandler = async (event, context) => {
   let error: any;
-  let data: { [dataKey: string]: string } = {};
-  let physicalResourceId: string;
-  let chainInvocation = false;
+  let data: { [dataKey: string]: string | undefined } = {};
+  let physicalResourceId: string | undefined;
+  let chainInvocation: boolean | undefined = false;
   let chainState: Record<string, unknown> | undefined;
   let noEcho: boolean | undefined;
   const { attempt = 1, chainState: previousChainState } = event as CloudFormationCustomResourceUpdateEvent & {
