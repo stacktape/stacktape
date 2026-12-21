@@ -2407,11 +2407,6 @@
       "count": 4
     }
   },
-  "apps/cli/src/aws/ecr.spec.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "apps/cli/src/aws/ecs.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 13
@@ -2445,9 +2440,6 @@
     }
   },
   "apps/cli/src/aws/iam.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
@@ -2600,7 +2592,7 @@
   },
   "apps/cli/src/commands/_utils/cw-deployment.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-explicit-any": {
       "count": 9
@@ -2745,11 +2737,6 @@
       "count": 1
     },
     "complexity": {
-      "count": 1
-    }
-  },
-  "apps/cli/src/commands/aws-call/stack-without-outputs.ts": {
-    "@typescript-eslint/no-base-to-string": {
       "count": 1
     }
   },
@@ -3178,9 +3165,6 @@
     }
   },
   "apps/cli/src/commands/dev/parallel-runner/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 3
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 14
     },
@@ -3259,9 +3243,6 @@
     }
   },
   "apps/cli/src/commands/dev/tunnel-manager/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 9
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     },
@@ -3443,9 +3424,6 @@
     }
   },
   "apps/cli/src/commands/mcp/cli-command-tools.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -3457,9 +3435,6 @@
     }
   },
   "apps/cli/src/commands/mcp/cli-jsonl-runner.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
@@ -3490,9 +3465,6 @@
     }
   },
   "apps/cli/src/commands/mcp/dev-tool.spec.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
@@ -3597,9 +3569,6 @@
     }
   },
   "apps/cli/src/commands/param-get/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     }
@@ -3824,25 +3793,16 @@
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/alarms/relational-database-alarms/connection-count/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/alarms/relational-database-alarms/cpu-utilization/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/alarms/relational-database-alarms/free-memory/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
     }
@@ -4161,20 +4121,12 @@
       "count": 1
     }
   },
-  "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/mongo-db-atlas-clusters/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/mongo-db-atlas-clusters/utils.ts": {
     "complexity": {
       "count": 1
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 10
     },
@@ -4223,9 +4175,6 @@
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/redis/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -4461,9 +4410,6 @@
     }
   },
   "apps/cli/src/domain/code-swap/service-runtime.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 45
     },
@@ -4777,7 +4723,7 @@
   },
   "apps/cli/src/domain/config-manager/utils/tracing.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/cli/src/domain/config-manager/utils/uptime-checks.ts": {
@@ -4789,9 +4735,6 @@
     }
   },
   "apps/cli/src/domain/config-manager/utils/validation.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 9
     },
@@ -4958,9 +4901,6 @@
     }
   },
   "apps/cli/src/domain/deployed-stack-overview-manager/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 17
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 3
     },
@@ -4975,9 +4915,6 @@
     }
   },
   "apps/cli/src/domain/deployed-stack-overview-manager/printing-utils.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 3
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
@@ -5453,11 +5390,8 @@
     }
   },
   "apps/cli/src/domain/template-manager/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/src/domain/template-manager/log-group-class.ts": {
@@ -6320,9 +6254,6 @@
     }
   },
   "apps/cli/src/utils/validator.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },

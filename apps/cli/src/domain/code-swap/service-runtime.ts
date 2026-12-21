@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { pythonHashLock, strictPythonPlan, pythonEnvironmentFingerprint } from './python';
 import { execDocker } from '../../utils/docker';
 import { codeSwapIntegration } from './integration';
@@ -221,7 +222,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
     releaseRecord ??= await readReleaseRecord(ddb, run.table, run.recordService);
     const bundle = data.Revision
       ? {
-          Revision: String(data.Revision),
+          Revision: valueText(data.Revision),
           Key: String(data.Key),
           Sha256: String(data.Sha256),
           Size: Number(data.Size)
@@ -1135,7 +1136,7 @@ export const createServiceRuntime = (run: import('./code-swap-run').CodeSwapRun)
       reasons[String(result.fallback)] ??
       result.fallback ??
       (run.optOut ? 'code swap disabled' : 'initial opt-in');
-    tuiManager.info(`Image deploy for ${run.service}: ${reason}.`);
+    tuiManager.info(`Image deploy for ${run.service}: ${valueText(reason)}.`);
   };
 
   const codeSwapImageExtension = async (workloadName: string) => {

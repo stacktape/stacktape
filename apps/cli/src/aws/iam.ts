@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
 import type { TuiManager as Printer } from '@application-services/tui-manager';
 import type { GetRoleCommandOutput, IAMClient } from '@aws-sdk/client-iam';
@@ -266,7 +267,7 @@ export class AwsIam {
       desiredPolicies.map((policyConfig) =>
         this.#createClient().send(
           new PutRolePolicyCommand({
-            PolicyName: `${policyConfig.PolicyName}`,
+            PolicyName: valueText(policyConfig.PolicyName),
             PolicyDocument: JSON.stringify(policyConfig.PolicyDocument),
             RoleName: roleName
           })

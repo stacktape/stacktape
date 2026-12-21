@@ -44,6 +44,7 @@ import {
 import { getResourceInfoLines, getResourceTypeSpecificInfoLines } from './printing-utils';
 import { sharedLayerNumberOf } from '@domain-services/deployment-artifact-manager/shared-layers';
 import { isDeployedRedisResourceType } from './redis-resource-type';
+import { valueText } from '@utils/misc';
 
 @memoizeGetters
 class DeployedStackOverviewManager {
@@ -405,17 +406,17 @@ class DeployedStackOverviewManager {
     ) {
       allPortForwardingTargets.push({
         bastionInstanceId,
-        remoteHost: String(paramValue('host')),
+        remoteHost: valueText(paramValue('host')),
         remotePort: Number(paramValue('port')),
         label: 'primary',
         targetStpName: targetInfo.targetStpName,
-        additionalStringToSubstitute: String(paramValue('connectionString')),
+        additionalStringToSubstitute: valueText(paramValue('connectionString')),
         affectedReferencableParams: ['host', 'port', 'connectionString', 'jdbcConnectionString']
       });
       if (targetResource.referencableParams.readerHost) {
         allPortForwardingTargets.push({
           bastionInstanceId,
-          remoteHost: String(targetResource.referencableParams.readerHost.value),
+          remoteHost: valueText(targetResource.referencableParams.readerHost.value),
           // Node-based caches serve readers on the primary port; serverless Redis serves them on its own port.
           remotePort: Number(
             targetResource.referencableParams.readerPort
@@ -424,7 +425,7 @@ class DeployedStackOverviewManager {
           ),
           label: 'reader',
           targetStpName: targetInfo.targetStpName,
-          additionalStringToSubstitute: String(paramValue('readerConnectionString')),
+          additionalStringToSubstitute: valueText(paramValue('readerConnectionString')),
           affectedReferencableParams: [
             'readerHost',
             'readerPort',
@@ -436,7 +437,7 @@ class DeployedStackOverviewManager {
     }
     if (targetResource?.resourceType === 'relational-database') {
       if (targetResource.referencableParams.readReplicaHosts) {
-        String(targetResource.referencableParams.readReplicaHosts.value)
+        valueText(targetResource.referencableParams.readReplicaHosts.value)
           .split(',')
           .forEach((replicaHost, index) => {
             allPortForwardingTargets.push({
@@ -456,14 +457,14 @@ class DeployedStackOverviewManager {
       }
     }
     if (targetResource?.resourceType === 'mongo-db-atlas-cluster') {
-      const [host, port] = String(paramValue('connectionString')).split('/')[2].split(':');
+      const [host, port] = valueText(paramValue('connectionString')).split('/')[2].split(':');
       allPortForwardingTargets.push({
         bastionInstanceId,
         remoteHost: host,
         remotePort: Number(port) || 27017,
         label: 'primary',
         targetStpName: targetInfo.targetStpName,
-        additionalStringToSubstitute: `${paramValue('connectionString')}:27017`,
+        additionalStringToSubstitute: `${valueText(paramValue('connectionString'))}:27017`,
         affectedReferencableParams: ['connectionString']
       });
     }
@@ -471,7 +472,7 @@ class DeployedStackOverviewManager {
       targetResource?.resourceType === 'private-service' ||
       targetResource?.resourceType === 'application-load-balancer'
     ) {
-      const host = String(paramValue('domain'));
+      const host = valueText(paramValue('domain'));
       const allExposedPorts = new Set(
         ((targetResource.outputs || {}) as StacktapeResourceOutput<'application-load-balancer'>).integrations.map(
           ({ listenerPort }) => listenerPort
@@ -655,12 +656,12 @@ class DeployedStackOverviewManager {
         const domain = domainParams.filter(Boolean)[0]?.value;
         if (url) {
           linesToPrint.push(
-            `  ${tuiManager.makeBold(resourceName)} URL: ${tuiManager.colorize('green', url.toString())}`
+            `  ${tuiManager.makeBold(resourceName)} URL: ${tuiManager.colorize('green', valueText(url))}`
           );
           linesToPrint.push(...getResourceTypeSpecificInfoLines(resource));
         } else if (domain) {
           linesToPrint.push(
-            `  ${tuiManager.makeBold(resourceName)} Domain: ${tuiManager.colorize('green', domain.toString())}`
+            `  ${tuiManager.makeBold(resourceName)} Domain: ${tuiManager.colorize('green', valueText(domain))}`
           );
         }
         const canonicalDomainParams = [
@@ -670,7 +671,7 @@ class DeployedStackOverviewManager {
         const canonicalDomain = canonicalDomainParams.filter((param) => param?.showDuringPrint)[0]?.value;
         if (canonicalDomain) {
           linesToPrint.push(
-            `  ${tuiManager.makeBold(resourceName)} Canonical Domain: ${tuiManager.colorize('green', canonicalDomain.toString())}`
+            `  ${tuiManager.makeBold(resourceName)} Canonical Domain: ${tuiManager.colorize('green', valueText(canonicalDomain))}`
           );
         }
       }
@@ -716,7 +717,7 @@ class DeployedStackOverviewManager {
         ];
         const url = urlParams.filter(Boolean)[0]?.value;
         if (url) {
-          links.push({ label: `${resourceName} URL`, url: url.toString() });
+          links.push({ label: `${resourceName} URL`, url: valueText(url) });
         }
       }
     }
@@ -733,15 +734,15 @@ class DeployedStackOverviewManager {
 
     const linesToPrint = [
       'Stack overview:',
-      `${tuiManager.colorize('yellow', 'Stack name')}: ${metaStackName.value}`,
-      `${tuiManager.colorize('yellow', 'Created time')}: ${metaCreated.value.toLocaleString()}`,
-      `${tuiManager.colorize('yellow', 'Last updated time')}: ${metaLastUpdated.value.toLocaleString()}.`
+      `${tuiManager.colorize('yellow', 'Stack name')}: ${valueText(metaStackName.value)}`,
+      `${tuiManager.colorize('yellow', 'Created time')}: ${metaCreated.value instanceof Date ? metaCreated.value.toLocaleString() : valueText(metaCreated.value)}`,
+      `${tuiManager.colorize('yellow', 'Last updated time')}: ${metaLastUpdated.value instanceof Date ? metaLastUpdated.value.toLocaleString() : valueText(metaLastUpdated.value)}.`
     ];
     let containsSensitiveValues = false;
     Object.entries(restMeta)
       .filter(([, { showDuringPrint }]) => showDuringPrint)
       .forEach(([metaName, { value }]) => {
-        linesToPrint.push(`${tuiManager.colorize('yellow', capitalCase(metaName))}: ${value}`);
+        linesToPrint.push(`${tuiManager.colorize('yellow', capitalCase(metaName))}: ${valueText(value)}`);
       });
 
     const filteredResourcesToPrint = Object.entries(resources)
@@ -780,7 +781,7 @@ class DeployedStackOverviewManager {
       linesToPrint.push(tuiManager.colorize('magenta', 'Custom outputs'));
       userDefinedOutputs.forEach(([descriptiveName, value], index, arr) =>
         linesToPrint.push(
-          `  ${arr.length - 1 === index ? '└' : '├'} ${tuiManager.colorize('green', `${descriptiveName}`)}: ${value}`
+          `  ${arr.length - 1 === index ? '└' : '├'} ${tuiManager.colorize('green', `${descriptiveName}`)}: ${valueText(value)}`
         )
       );
     }

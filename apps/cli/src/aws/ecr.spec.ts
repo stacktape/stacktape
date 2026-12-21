@@ -71,7 +71,7 @@ const serve = (corruptLayer = false, manifestBody = manifest) => {
   fetchSpy.mockImplementation(
     Object.assign(
       async (url: Parameters<typeof fetch>[0]) => {
-        const path = String(url);
+        const path = url instanceof Request ? url.url : String(url);
         if (path.includes('/token/')) return Response.json({ token: 'test-token' });
         if (path.includes('/manifests/')) return new Response(manifestBody);
         if (path.endsWith(digestOf(config))) return new Response(config);

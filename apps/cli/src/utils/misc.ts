@@ -47,6 +47,13 @@ export const stringMatchesGlob = (testedString: string, globPattern: string): bo
   return micromatch.isMatch(testedString, globPattern, { windows: true });
 };
 
+/**
+ * A value as text for people to read: an object or a list as JSON rather than "[object Object]", a date and anything
+ * else as `String()` gives it.
+ */
+export const valueText = (value: unknown) =>
+  typeof value === 'object' && value !== null && !(value instanceof Date) ? JSON.stringify(value) : String(value);
+
 /** Orders strings by their UTF-16 code units, as `sort()` without a compare function does. */
 export const compareCodeUnits = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
