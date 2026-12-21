@@ -33,9 +33,7 @@ export const savingsNotCheckedError = (error: unknown): CliError => {
 export const checkStageSavings = async (input: CostRulesInput): Promise<CostRulesAnswer> => {
   try {
     const answer = await stacktapeTrpcApiManager.apiClient.stageSavings(input);
-    // Without `strictNullChecks`, zod's types make every nullable field optional. The Console, which has it, proves that
-    // this schema and the type agree (`costs/finding-format.ts`).
-    return stageSavingsAnswerSchema.parse(answer) as CostRulesAnswer;
+    return stageSavingsAnswerSchema.parse(answer);
   } catch (error) {
     throw savingsNotCheckedError(error);
   }

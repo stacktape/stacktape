@@ -25,6 +25,7 @@ import get from 'lodash/get';
 import type { CloudFormationTemplate, ConfigRunParams } from '@stacktape/config-authoring/tooling';
 import { resolveNodeVersion } from '@stacktape/packaging/bundlers/node-version';
 import { getTypescriptExport } from '@utils/file-loaders';
+import { defined } from '../defined';
 
 const fixturePath = join(process.cwd(), '_test-stacks', 'config-loading-smoke', 'stacktape.ts');
 const executionFixturePath = join(import.meta.dir, 'fixtures', 'config-execution', 'stacktape.ts');
@@ -326,7 +327,7 @@ describe('configuration runtime contract', () => {
       resourceName: 'second-project-second-secondFunction',
       environment: [{ name: 'INVOCATION_STAGE', value: 'second' }]
     });
-    expect(manager.config.resources).not.toHaveProperty('firstFunction');
+    expect(defined(manager.config, 'the config').resources).not.toHaveProperty('firstFunction');
     expect(manager.transforms).toEqual({});
     expect(manager.finalTransform).toBeNull();
 
@@ -561,7 +562,7 @@ describe('configuration runtime contract', () => {
     expect(manager.functions.map(({ name, resourceName }) => ({ name, resourceName }))).toEqual([
       { name: 'stableFunction', resourceName: 'stable-project-stable-stableFunction' }
     ]);
-    expect(manager.rawConfig.resources).not.toHaveProperty('firstFunction');
+    expect(defined(manager.rawConfig, 'the raw config').resources).not.toHaveProperty('firstFunction');
 
     // The committed resolver still owns the built-in directives, including the runtime ones resolved during synthesis.
     const runtimeResolved = await manager.resolveDirectives<{ value: Record<string, unknown> }>({
@@ -593,7 +594,7 @@ describe('configuration runtime contract', () => {
     try {
       await writeFile(configPath, 'projectName: local-config-project\nresources: {}\n');
 
-      expect((await initOptional({ configPath })).config.projectName).toBe('local-config-project');
+      expect((await initOptional({ configPath })).config?.projectName).toBe('local-config-project');
       // A preset suppresses local-path discovery for optional commands.
       expect((await initOptional({ presetConfig })).config).toBeUndefined();
       expect((await initOptional({ presetConfig, configPath })).config).toBeUndefined();
@@ -624,7 +625,7 @@ describe('configuration runtime contract', () => {
     try {
       await writeFile(configPath, 'projectName: discovered-project\nresources: {}\n');
       await manager.loadRawConfigOnly({ context: discoveredContext.resolver });
-      expect(manager.configResolver.rawConfig.projectName).toBe('discovered-project');
+      expect(manager.configResolver.rawConfig?.projectName).toBe('discovered-project');
 
       await manager.init({
         configRequired: true,
@@ -637,7 +638,7 @@ describe('configuration runtime contract', () => {
         })
       });
 
-      expect(manager.config.projectName).toBe('preset-project');
+      expect(manager.config?.projectName).toBe('preset-project');
       expect(manager.functions).toEqual([]);
     } finally {
       await rm(workingDir, { recursive: true, force: true });
@@ -712,9 +713,9 @@ describe('configuration runtime contract', () => {
       resetDomainServiceInitialization();
 
       await configManager.loadRawConfigOnly({ context: getConfigResolverContext() });
-      expect(configManager.configResolver.rawConfig.projectName).toBe('execution-config-project');
+      expect(configManager.configResolver.rawConfig?.projectName).toBe('execution-config-project');
       await globalStateManager.loadLocalTargetStackInfo({
-        configProjectName: configManager.configResolver.rawConfig.projectName
+        configProjectName: defined(configManager.configResolver.rawConfig, 'the raw config').projectName
       });
       const stackContext = getStackContext();
       await configManager.init({
@@ -732,7 +733,7 @@ describe('configuration runtime contract', () => {
       expect(globalStateManager.targetStack.projectName).toBe('execution-config-project');
       expect(Object.keys(configManager.transforms)).toHaveLength(1);
       expect(configManager.finalTransform).toBeFunction();
-      expect(configManager.rawConfig.resources.uploads).not.toHaveProperty('transforms');
+      expect(defined(configManager.rawConfig, 'the raw config').resources.uploads).not.toHaveProperty('transforms');
       expect(configManager.transforms.UploadsBucket({})).toEqual({
         VersioningConfiguration: { Status: 'Enabled' }
       });

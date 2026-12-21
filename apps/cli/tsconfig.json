@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "strict": false,
+    "strictNullChecks": true,
     "target": "ES2017",
     "jsx": "preserve",
     "jsxImportSource": "@opentui/solid",

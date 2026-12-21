@@ -111,7 +111,7 @@ test('cached pending certificates become usable in both regions and the refreshe
       expect(cert.Status).toBe(CertificateStatus.ISSUED);
       expect(cert.DomainValidationOptions).toBeUndefined();
     }
-    expect(manager.getDomainStatus(domainName).regionalCert.DomainValidationOptions).toBeDefined();
+    expect(manager.getDomainStatus(domainName).regionalCert?.DomainValidationOptions).toBeDefined();
     const reloaded = await load();
     expect(reloaded.getCertificateForDomain(endpointDomain, 'cdn')).toBe(edgeArn);
     const afterReload = await ssm.send(new GetParameterCommand({ Name: parameterName }));
@@ -243,7 +243,7 @@ test('a deploy finds domains set up outside `stacktape domain add`, caches the u
 
     const manager = await load(Object.keys(delegatedNameServers));
     manager.validateDomainUsability('api.console-ready.com');
-    expect(manager.getDomainStatus('api.console-ready.com').hostedZoneInfo.HostedZone!.Id).toBe(ready.HostedZone!.Id);
+    expect(manager.getDomainStatus('api.console-ready.com').hostedZoneInfo?.HostedZone?.Id).toBe(ready.HostedZone!.Id);
     expect(manager.getCorrectCertForDomainAndResource('api.console-ready.com', 'http-api-gateway')).toMatchObject({
       CertificateArn: readyCerts.regionalArn
     });

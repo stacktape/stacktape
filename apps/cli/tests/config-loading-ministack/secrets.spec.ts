@@ -56,7 +56,7 @@ const loadConfig = async (
         deployedStackOverviewManager,
         stackManager: {
           getExistingResourceDetails: stackManager.getExistingResourceDetails,
-          existingStackDetails: { ...stackManager.existingStackDetails, stackOutput }
+          existingStackDetails: { ...defined(stackManager.existingStackDetails, 'the existing stack'), stackOutput }
         },
         templateManager: template
       },
@@ -77,7 +77,7 @@ const loadConfig = async (
   resolver.registerBuiltInDirectives();
   const resolve = (local: boolean) =>
     resolver.resolveDirectives<Record<string, string>>({
-      itemToResolve: resolver.rawConfig.variables,
+      itemToResolve: defined(resolver.rawConfig, 'the raw config').variables,
       resolveRuntime: true,
       useLocalResolve: local
     });

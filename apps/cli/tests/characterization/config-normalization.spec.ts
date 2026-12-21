@@ -22,6 +22,7 @@ import { fsPaths } from 'src/config/runtime-paths';
 import { validateMultiContainerWorkloadConfig } from '@domain-services/config-manager/utils/multi-container-workloads';
 import { validateAwsCdkConstructProps } from '@domain-services/config-manager/utils/validation';
 import type { StacktapeConfig } from '@stacktape/config';
+import { defined } from '../defined';
 
 /**
  * Normalization is the step between the configuration a user authors and the resources the CLI works with: authored
@@ -249,7 +250,7 @@ describe('authored-to-runtime normalization', () => {
         keepAvgMemoryUtilizationUnder: 80
       }
     });
-    expect(manager.config.resources.api.properties).toHaveProperty('scaling', authoredScaling);
+    expect(defined(manager.config, 'the config').resources.api.properties).toHaveProperty('scaling', authoredScaling);
     expect(authoredScaling).not.toHaveProperty('maxInstances');
     expect(authoredScaling.scalingPolicy).toBe(authoredScalingPolicy);
     expect(authoredScalingPolicy).not.toHaveProperty('keepAvgMemoryUtilizationUnder');
@@ -262,7 +263,7 @@ describe('authored-to-runtime normalization', () => {
 
     void manager.containerWorkloads;
 
-    expect(manager.config.resources.api.properties).not.toHaveProperty('scaling');
+    expect(defined(manager.config, 'the config').resources.api.properties).not.toHaveProperty('scaling');
   });
 
   test('fills batch-job resource defaults without mutating the authored resources bag', () => {
@@ -350,8 +351,8 @@ describe('authored-to-runtime normalization', () => {
     });
 
     expect(manager.functions[0].memory).toBe(1024);
-    expect(manager.config.resources.worker.properties).not.toHaveProperty('memory');
-    expect(manager.config.resources.worker.properties).not.toHaveProperty('timeout');
+    expect(defined(manager.config, 'the config').resources.worker.properties).not.toHaveProperty('memory');
+    expect(defined(manager.config, 'the config').resources.worker.properties).not.toHaveProperty('timeout');
   });
 
   test('selects only the requested resource type', () => {
