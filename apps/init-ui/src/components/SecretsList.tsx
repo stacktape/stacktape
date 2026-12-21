@@ -1,5 +1,6 @@
 import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { TextField } from '@stacktape/ui-react/text-field';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BiCheck, BiChevronRight, BiHide, BiShow } from 'react-icons/bi';
@@ -150,15 +151,15 @@ export function SecretsList({
           : `Your edited ${filename} doesn't include this.`}
       </p>
       {canLeaveOut && (
-        <button
+        <LinkButton
           aria-label={`Add ${secret.variable}`}
-          className="w-link w-small w-secret-action"
+          className="w-secret-action"
           disabled={isLocked || pendingName === secret.name}
           onClick={() => leaveOut(secret, false)}
-          type="button"
+          tone="muted"
         >
           Add
-        </button>
+        </LinkButton>
       )}
     </li>
   );
@@ -385,19 +386,19 @@ function SecretRow({
 
       <div className="w-secret-actions">
         {isInAws && (
-          <button
+          <LinkButton
             aria-label={isReplacing ? `Keep ${entry.variable} unchanged in AWS` : `Replace ${entry.variable}`}
-            className="w-link w-small w-secret-action"
+            className="w-secret-action"
             disabled={isLocked}
             onClick={() => {
               onReplace(!isReplacing);
               // The field it opens is what comes next.
               if (!isReplacing) setTimeout(() => document.getElementById(FIELD.secret(entry.name))?.focus(), 0);
             }}
-            type="button"
+            tone="muted"
           >
             {isReplacing ? 'Cancel' : 'Replace'}
-          </button>
+          </LinkButton>
         )}
         {canLeaveOut &&
           !isReplacing &&
@@ -406,16 +407,16 @@ function SecretRow({
               <Spinner />
             </span>
           ) : (
-            <button
+            <LinkButton
               aria-label={`Skip ${entry.variable}`}
-              className="w-link w-small w-secret-action"
+              className="w-secret-action"
               data-testid="secret-dismiss"
               disabled={isLocked}
               onClick={onLeaveOut}
-              type="button"
+              tone="muted"
             >
               Skip
-            </button>
+            </LinkButton>
           ))}
       </div>
     </li>

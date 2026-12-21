@@ -546,6 +546,43 @@
     text-decoration-color: var(--stp-link-underline-hover, currentcolor);
   }
 
+  /* A button that reads as a link in running text (`LinkButton`): the dotted line of `stp-ui-link--text`, in the
+   * sentence's own font. It sets no `display`, no `text-align` and no focus ring, so it sits in the line like the native
+   * button it replaced and shows the host's focus ring. `muted` is the quiet action beside a heading or under a list. */
+  .stp-ui-link-button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    font: inherit;
+    letter-spacing: inherit;
+    text-decoration: underline dotted var(--stp-link-underline, rgba(255, 255, 255, 0.5));
+    text-underline-offset: 3px;
+    cursor: pointer;
+    transition: text-decoration-color 140ms ease;
+  }
+
+  .stp-ui-link-button:hover {
+    text-decoration-style: solid;
+    text-decoration-color: var(--stp-link-underline-hover, currentcolor);
+  }
+
+  .stp-ui-link-button--muted {
+    color: var(--stp-link-muted-color, var(--stp-text-muted));
+    text-decoration-color: var(--stp-link-muted-underline, rgba(255, 255, 255, 0.3));
+  }
+
+  /* The line turns solid but keeps its quiet colour; the words take the text's colour. */
+  .stp-ui-link-button--muted:hover {
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    text-decoration-color: var(--stp-link-muted-underline, rgba(255, 255, 255, 0.3));
+  }
+
+  .stp-ui-link-button:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
   /* ── Responsive grid list ─────────────────────────────────────────────────────────────────── */
   .stp-ui-grid-list {
     box-sizing: border-box;

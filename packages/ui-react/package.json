@@ -87,6 +87,10 @@
       "types": "./dist/link/Link.d.ts",
       "default": "./dist/link/Link.js"
     },
+    "./link-button": {
+      "types": "./dist/link-button/LinkButton.d.ts",
+      "default": "./dist/link-button/LinkButton.js"
+    },
     "./monaco-editor": {
       "types": "./dist/monaco-editor/MonacoEditor.d.ts",
       "default": "./dist/monaco-editor/MonacoEditor.js"

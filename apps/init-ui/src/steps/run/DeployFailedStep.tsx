@@ -2,6 +2,7 @@ import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { CopyButton } from '@stacktape/ui-react/copy-button';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { useMemo, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { Expand } from '../../components/Expand';
@@ -307,18 +308,17 @@ export function DeployFailedStep({
           </Button>
         )}
         {isAboutCode && !isStopped && (
-          <button
-            className="w-link w-small"
+          <LinkButton
             onClick={() => onBackToFile(changedAt ?? excerpt?.find((line) => line.isMarked)?.number ?? 1)}
-            type="button"
+            tone="muted"
           >
             {agentFix === undefined ? 'Edit' : 'Open'} {configPath}
-          </button>
+          </LinkButton>
         )}
         {explained[0]?.id.startsWith('aws-') === true && !isStopped && (
-          <button className="w-link w-small" onClick={onBackToDeploy} type="button">
+          <LinkButton onClick={onBackToDeploy} tone="muted">
             Change AWS profile or region
-          </button>
+          </LinkButton>
         )}
       </div>
       {isStopped && hook === undefined && (
