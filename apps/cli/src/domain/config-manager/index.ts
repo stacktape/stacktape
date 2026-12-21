@@ -1412,7 +1412,7 @@ export class ConfigManager {
         ...restProps
       } = serviceDefinition;
       // props check constant ensures full destructuring of web service props
-      // eslint-disable-next-line
+      // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
       const propsCheck: Record<string, never> = restProps;
       const needTestListener = deployment?.beforeAllowTrafficFunction;
 
@@ -1628,7 +1628,7 @@ export class ConfigManager {
         ...restProps
       } = serviceDefinition;
       // props check constant ensures full destructuring of web service props
-      // eslint-disable-next-line
+      // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
       const propsCheck: Record<string, never> = restProps;
 
       return {
@@ -1758,7 +1758,7 @@ export class ConfigManager {
         ...restProps
       } = serviceDefinition;
       // props check constant ensures full destructuring of web service props
-      // eslint-disable-next-line
+      // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
       const propsCheck: Record<string, never> = restProps;
       return {
         ...serviceDefinition,

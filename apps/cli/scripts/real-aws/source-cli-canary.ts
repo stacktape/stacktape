@@ -6,12 +6,16 @@
  * The rules they enforce are in docs/testing/live-aws.md.
  */
 import {
-  CloudFormationClient,
+  type CloudFormationClient,
   DescribeStackResourcesCommand,
   DescribeStacksCommand,
   type Stack
 } from '@aws-sdk/client-cloudformation';
-import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
+import {
+  type CloudWatchLogsClient,
+  DeleteLogGroupCommand,
+  DescribeLogGroupsCommand
+} from '@aws-sdk/client-cloudwatch-logs';
 import { DeleteObjectsCommand, ListObjectVersionsCommand, type S3Client } from '@aws-sdk/client-s3';
 import { randomBytes } from 'node:crypto';
 import { Resolver, resolve4, resolveNs } from 'node:dns/promises';

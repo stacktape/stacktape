@@ -1,6 +1,6 @@
 import type { ResourceTracingConfig, TracingOptions } from '@stacktape/config/tracing';
 import { configErrors } from '../errors';
-import { OTEL_LAMBDA_LAYER_ARNS, OtelLayerRuntimeFamily } from './otel-lambda-layer-arns';
+import { OTEL_LAMBDA_LAYER_ARNS, type OtelLayerRuntimeFamily } from './otel-lambda-layer-arns';
 
 export type EffectiveTracing = {
   enabled: boolean;

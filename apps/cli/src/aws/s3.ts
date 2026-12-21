@@ -38,7 +38,7 @@ import { CliError } from '@utils/errors';
 import { pascalCase } from 'change-case';
 import fsExtra from 'fs-extra';
 import path from 'node:path';
-import { S3Sync } from './s3-sync';
+import { type S3Sync } from './s3-sync';
 import { automaticUploadFilterPresets, isS3NativeUploadHeader } from './s3-upload-options';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;

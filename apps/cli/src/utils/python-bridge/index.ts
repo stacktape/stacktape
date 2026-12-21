@@ -1,4 +1,3 @@
-/* eslint-disable */
 // @note from https://github.com/Submersible/node-python-bridge
 import { spawn } from 'node:child_process';
 import { fsPaths } from 'src/config/runtime-paths';
@@ -31,7 +30,7 @@ export const pythonBridge = (opts?: any) => {
       if (reply) {
         try {
           reply({ data: JSON.parse(line) });
-        } catch (error) {
+        } catch {
           reply({ error: new Error(`Python bridge sent an unreadable reply: ${line.slice(0, 200)}`) });
         }
       }
@@ -56,7 +55,7 @@ export const pythonBridge = (opts?: any) => {
       // @ts-expect-error todo
       const code = json.apply(this, arguments);
 
-      // @ts-expect-error
+      // @ts-expect-error -- `this` is whatever the caller bound the bridge function to.
       if (!((this && this.connected) || self.connected)) {
         return Promise.reject(new PythonBridgeNotConnected());
       }
@@ -72,6 +71,7 @@ export const pythonBridge = (opts?: any) => {
               if (error) {
                 reject(error);
               } else if (data && data.type === 'success') {
+                // eslint-disable-next-line no-eval -- the Python side replies with a JavaScript expression.
                 resolve(data.value === undefined ? undefined : eval(`(${data.value})`));
               } else if (data && data.type === 'exception') {
                 reject(new PythonException(data.value));

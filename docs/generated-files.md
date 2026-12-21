@@ -20,6 +20,10 @@ canonical source ──owner's generate task──> derived artifact ──ordin
 The distinction is behavioral. A generated file is not “committed” merely because it exists under a directory named
 `generated`, and build output does not become source generation merely because another task consumes it.
 
+`eslint-suppressions.json` is written by `bun lint`, but it is not generated output: it records lint problems that are
+waiting to be fixed. Only shrink it with `pnpm lint --prune-suppressions`; never rerecord it to make lint pass. See
+[Lint](development.md#lint).
+
 ## Commands and ownership
 
 - `pnpm generate` runs package-owned deterministic generators through Turbo.
