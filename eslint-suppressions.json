@@ -701,11 +701,6 @@
       "count": 2
     }
   },
-  "apps/cli/scripts/code-generation/strip-example-markers.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "apps/cli/scripts/code-generation/types.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -7168,7 +7163,7 @@
   },
   "apps/cli/tests/characterization/template-finalization-idempotence.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 1
     }
   },
   "apps/cli/tests/characterization/trpc-auth-surfaces.spec.ts": {
