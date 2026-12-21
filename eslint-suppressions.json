@@ -7823,11 +7823,6 @@
       "count": 3
     }
   },
-  "packages/ui-react/e2e/gallery/main.tsx": {
-    "react/forbid-elements": {
-      "count": 1
-    }
-  },
   "packages/ui-react/src/command-line/CommandLine.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
