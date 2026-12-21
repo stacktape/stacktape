@@ -1,4 +1,9 @@
-import { normalizeDefinition, type NormalizedDefinition, type NormalizedTypeInfo } from './api-reference-extractor';
+import {
+  normalizeDefinition,
+  type Definitions,
+  type NormalizedDefinition,
+  type NormalizedTypeInfo
+} from './api-reference-extractor';
 import { buildApiReferenceTypeDeclaration } from './api-reference-typescript';
 
 const compareOrdinal = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -25,8 +30,8 @@ const collectReferencedTypeNames = (typeInfo: NormalizedTypeInfo, result = new S
   return result;
 };
 
-export const buildApiReferenceData = (configSchema: { definitions: Record<string, unknown> }) => {
-  const definitions = configSchema.definitions as Record<string, any>;
+export const buildApiReferenceData = (configSchema: { definitions: Definitions }) => {
+  const { definitions } = configSchema;
   const generated: Record<string, ApiReferenceGeneratedDefinition> = {};
 
   for (const definitionName of Object.keys(definitions).sort(compareOrdinal)) {

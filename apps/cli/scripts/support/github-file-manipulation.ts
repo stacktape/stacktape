@@ -22,7 +22,7 @@ export const uploadReleaseAsset = async ({
     const response = await uploadAsset({
       releaseId,
       assetName,
-      data: fileData as any
+      data: fileData
     });
 
     return response.data;

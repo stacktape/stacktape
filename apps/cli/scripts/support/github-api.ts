@@ -157,13 +157,14 @@ export const uploadReleaseAsset = async ({
 }: {
   releaseId: number;
   assetName: string;
-  data: string | ArrayBuffer;
+  data: string | Uint8Array;
 }) => {
   try {
     return await octokit.repos.uploadReleaseAsset({
       ...defaultParams,
       release_id: releaseId,
       name: assetName,
+      // Octokit types the asset body as a string, but it sends bytes as they are.
       data: data as any
     });
   } catch (error) {

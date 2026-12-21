@@ -245,12 +245,18 @@ const transformChildResourceProperties = ({
           parentResourceType: resourceType
         })
       : resourceName;
+    // Each child's naming function takes its own arguments, so it is called with the owner and the child's `args`.
+    const nameWith = (args: unknown[]): string => {
+      const name: unknown = Reflect.apply(childResource.logicalName, undefined, args);
+      if (typeof name !== 'string') throw new TypeError(`${childResource.logicalName.name} returned no name.`);
+      return name;
+    };
     let logicalName: string;
     try {
-      logicalName = childResource.logicalName(ownerName, ...(childResource.args ?? []));
+      logicalName = nameWith([ownerName, ...(childResource.args ?? [])]);
     } catch {
       try {
-        logicalName = childResource.logicalName();
+        logicalName = nameWith([]);
       } catch {
         logicalName = propertyName;
       }
