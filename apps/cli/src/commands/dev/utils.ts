@@ -1,5 +1,4 @@
 import type { SupportedPackagingType } from '@domain-services/packaging-manager/types';
-import type { AnyFunction } from '@utils/type-helpers';
 import type { SsmPortForwardingTunnel } from '@utils/ssm-session';
 import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -264,7 +263,7 @@ export const resolveRunningContainersWithSamePort = async ({
   autoStopConflicting
 }: {
   ports: number[];
-  onContainerStopped?: AnyFunction;
+  onContainerStopped?: () => void;
   /** When true, auto-stop conflicting containers without prompting (used when DevTUI is active) */
   autoStopConflicting?: boolean;
 }) => {

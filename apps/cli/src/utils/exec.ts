@@ -28,6 +28,14 @@ const emitCollectorLine = ({ line, stream }: { line: string; stream: 'stdout' | 
   }
 };
 
+/** A value of a child's environment. The child gets it as a string, as Node passes every value. */
+export type EnvValue = string | number | boolean | undefined;
+
+const asEnvStrings = (env: Record<string, EnvValue> | undefined) =>
+  Object.fromEntries(
+    Object.entries(env ?? {}).map(([name, value]) => [name, value === undefined ? undefined : String(value)])
+  );
+
 type ExecProps = {
   logFailedCommand?: boolean;
   transformStderrLine?: StdTransformer | StdTransformer[];
@@ -36,7 +44,7 @@ type ExecProps = {
   transformStdoutPut?: StdTransformer | StdTransformer[];
   disableStderr?: boolean;
   disableStdout?: boolean;
-  env?: { [key: string]: string | undefined };
+  env?: Record<string, EnvValue>;
   cwd?: string;
   rawOptions?: Pick<Options, 'shell' | 'timeout'>;
   logDetails?: boolean;
@@ -100,7 +108,7 @@ const getChildProcess = (
 ) => {
   const inheritedEnv = serialize(process.env);
   inheritEnvVarsExcept.forEach((envName) => delete inheritedEnv[envName]);
-  const childEnv = { ...(!disableExtendEnv && inheritedEnv), FORCE_COLOR: '3', ...env };
+  const childEnv = { ...(!disableExtendEnv && inheritedEnv), FORCE_COLOR: '3', ...asEnvStrings(env) };
   for (const name of Object.keys(childEnv)) {
     if (name.startsWith('STACKTAPE_API_KEY') || name === 'STACKTAPE_GITHUB_ACTIONS_TOKEN') delete childEnv[name];
   }

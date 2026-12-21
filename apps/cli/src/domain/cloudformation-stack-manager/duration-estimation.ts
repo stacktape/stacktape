@@ -1,20 +1,21 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 
 import type { StackResourceSummary } from '@aws-sdk/client-cloudformation';
+import { valueAtPath } from '@utils/misc';
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-const getNumberOrUndefined = (value: any) => {
+const getNumberOrUndefined = (value: unknown) => {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
   return undefined;
 };
 
-const getArrayLength = (value: any) => (Array.isArray(value) ? value.length : undefined);
+const getArrayLength = (value: unknown) => (Array.isArray(value) ? value.length : undefined);
 
-const getStringValue = (value: any) => (typeof value === 'string' ? value : undefined);
+const getStringValue = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
-const getInstanceSizeBonusSeconds = (instanceClass?: string) => {
+const getInstanceSizeBonusSeconds = (instanceClass: unknown) => {
   if (!instanceClass || typeof instanceClass !== 'string') return 0;
   const size = instanceClass.split('.').pop() || '';
   if (size === 'micro' || size === 'nano' || size === 'small') return 0;
@@ -28,9 +29,12 @@ const getInstanceSizeBonusSeconds = (instanceClass?: string) => {
   return 60;
 };
 
-const getDeregistrationDelaySeconds = (attributes: any) => {
+const getDeregistrationDelaySeconds = (attributes: unknown) => {
   if (!Array.isArray(attributes)) return 0;
-  const value = attributes.find((attr) => attr?.Key === 'deregistration_delay.timeout_seconds')?.Value;
+  const value = valueAtPath(
+    attributes.find((attr: unknown) => valueAtPath(attr, 'Key') === 'deregistration_delay.timeout_seconds'),
+    'Value'
+  );
   return getNumberOrUndefined(value) || 0;
 };
 
@@ -54,7 +58,7 @@ const getOptimisticStabilizationRatio = (resourceType?: string) => {
 };
 
 type EstimatedAction = 'create' | 'update' | 'delete' | 'rollback';
-type Estimator = (input: { resourceProps?: any; oldResourceProps?: any; action: EstimatedAction }) => number;
+type Estimator = (input: { resourceProps?: unknown; oldResourceProps?: unknown; action: EstimatedAction }) => number;
 
 /**
  * The seconds a create, an update and a delete usually take. A rollback undoes a change, which takes about as long as
@@ -78,16 +82,16 @@ const takes =
 const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::RDS::DBInstance': ({ resourceProps, oldResourceProps, action }) => {
     // An instance of an Aurora cluster: 460 s to create, 610 s to delete.
-    if (resourceProps?.DBClusterIdentifier) return takes(460, 460, 610)({ action });
+    if (valueAtPath(resourceProps, 'DBClusterIdentifier')) return takes(460, 460, 610)({ action });
     // A db.t4g.micro with 20 GB: 580 s to create, 95 s to delete.
-    const allocatedStorage = getNumberOrUndefined(resourceProps?.AllocatedStorage) || 20;
+    const allocatedStorage = getNumberOrUndefined(valueAtPath(resourceProps, 'AllocatedStorage')) || 20;
     const baseSeconds =
       520 +
       clamp(allocatedStorage * 3, 0, 600) +
-      (resourceProps?.MultiAZ === true || resourceProps?.MultiAZ === 'true' ? 600 : 0) +
-      getInstanceSizeBonusSeconds(resourceProps?.DBInstanceClass);
-    const oldVersion = getStringValue(oldResourceProps?.EngineVersion);
-    const newVersion = getStringValue(resourceProps?.EngineVersion);
+      (valueAtPath(resourceProps, 'MultiAZ') === true || valueAtPath(resourceProps, 'MultiAZ') === 'true' ? 600 : 0) +
+      getInstanceSizeBonusSeconds(valueAtPath(resourceProps, 'DBInstanceClass'));
+    const oldVersion = getStringValue(valueAtPath(oldResourceProps, 'EngineVersion'));
+    const newVersion = getStringValue(valueAtPath(resourceProps, 'EngineVersion'));
     const versionChangePenalty = oldVersion && newVersion && oldVersion !== newVersion ? 1200 : 0;
     if (action === 'delete' || action === 'rollback') return 95;
     // Not measured: the updates seen changed nothing on the instance itself.
@@ -97,11 +101,13 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::RDS::DBCluster': takes(35, 35, 60),
   // Two domains measured: 735 s to create, 845 s to delete.
   'AWS::OpenSearchService::Domain': ({ resourceProps, action }) => {
-    const instanceCount = getNumberOrUndefined(resourceProps?.ClusterConfig?.InstanceCount) || 1;
-    const dedicatedMasterCount = getNumberOrUndefined(resourceProps?.ClusterConfig?.DedicatedMasterCount) || 0;
-    const warmCount = getNumberOrUndefined(resourceProps?.ClusterConfig?.WarmCount) || 0;
+    const instanceCount = getNumberOrUndefined(valueAtPath(resourceProps, 'ClusterConfig', 'InstanceCount')) || 1;
+    const dedicatedMasterCount =
+      getNumberOrUndefined(valueAtPath(resourceProps, 'ClusterConfig', 'DedicatedMasterCount')) || 0;
+    const warmCount = getNumberOrUndefined(valueAtPath(resourceProps, 'ClusterConfig', 'WarmCount')) || 0;
     const multiAz =
-      resourceProps?.ClusterConfig?.ZoneAwarenessEnabled || resourceProps?.ClusterConfig?.MultiAZWithStandbyEnabled;
+      valueAtPath(resourceProps, 'ClusterConfig', 'ZoneAwarenessEnabled') ||
+      valueAtPath(resourceProps, 'ClusterConfig', 'MultiAZWithStandbyEnabled');
     const baseSeconds =
       735 +
       clamp((instanceCount - 1) * 240, 0, 1800) +
@@ -113,9 +119,9 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   },
   // One cache.t4g.micro node: 365 s to create, 210 s to delete.
   'AWS::ElastiCache::ReplicationGroup': ({ resourceProps, action }) => {
-    const nodeGroups = getNumberOrUndefined(resourceProps?.NumNodeGroups);
-    const replicasPerNodeGroup = getNumberOrUndefined(resourceProps?.ReplicasPerNodeGroup);
-    const cacheClusters = getNumberOrUndefined(resourceProps?.NumCacheClusters);
+    const nodeGroups = getNumberOrUndefined(valueAtPath(resourceProps, 'NumNodeGroups'));
+    const replicasPerNodeGroup = getNumberOrUndefined(valueAtPath(resourceProps, 'ReplicasPerNodeGroup'));
+    const cacheClusters = getNumberOrUndefined(valueAtPath(resourceProps, 'NumCacheClusters'));
     const shardCount = nodeGroups || 1;
     const replicas = replicasPerNodeGroup ?? (cacheClusters ? Math.max(cacheClusters - 1, 0) : 0);
     const baseSeconds = 185 + clamp(shardCount * 180, 0, 1200) + clamp(replicas * 120, 0, 1200);
@@ -130,22 +136,25 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::CloudFront::Distribution': takes(190, 125, 175),
   'AWS::CloudFront::VpcOrigin': takes(550, 550, 425),
   'AWS::ECS::Service': ({ resourceProps, action }) => {
-    const extraTasks = Math.max(0, (getNumberOrUndefined(resourceProps?.DesiredCount) || 1) - 1);
-    const behindLoadBalancer = Array.isArray(resourceProps?.LoadBalancers) && resourceProps.LoadBalancers.length > 0;
+    const extraTasks = Math.max(0, (getNumberOrUndefined(valueAtPath(resourceProps, 'DesiredCount')) || 1) - 1);
+    const loadBalancers = valueAtPath(resourceProps, 'LoadBalancers');
+    const behindLoadBalancer = Array.isArray(loadBalancers) && loadBalancers.length > 0;
+    const capacityProviderStrategy = valueAtPath(resourceProps, 'CapacityProviderStrategy');
     const usesFargate =
-      resourceProps?.LaunchType === 'FARGATE' ||
-      (Array.isArray(resourceProps?.CapacityProviderStrategy) &&
-        resourceProps.CapacityProviderStrategy.some((provider) =>
-          String(provider?.CapacityProvider || '')
-            .toUpperCase()
-            .includes('FARGATE')
-        ));
+      valueAtPath(resourceProps, 'LaunchType') === 'FARGATE' ||
+      (Array.isArray(capacityProviderStrategy) &&
+        capacityProviderStrategy.some((provider: unknown) => {
+          const capacityProvider = valueAtPath(provider, 'CapacityProvider');
+          return typeof capacityProvider === 'string' && capacityProvider.toUpperCase().includes('FARGATE');
+        }));
     // A service behind a load balancer waits for its targets to drain.
     if (action === 'delete' || action === 'rollback') {
-      return behindLoadBalancer && resourceProps?.HealthCheckGracePeriodSeconds !== undefined ? 445 : 160;
+      return behindLoadBalancer && valueAtPath(resourceProps, 'HealthCheckGracePeriodSeconds') !== undefined
+        ? 445
+        : 160;
     }
     // Not measured: CodeDeploy shifts traffic on top of the deployment.
-    const blueGreenSeconds = resourceProps?.DeploymentController?.Type === 'CODE_DEPLOY' ? 300 : 0;
+    const blueGreenSeconds = valueAtPath(resourceProps, 'DeploymentController', 'Type') === 'CODE_DEPLOY' ? 300 : 0;
     const perExtraTaskSeconds = clamp(extraTasks * 30, 0, 600);
     // The new tasks start, become healthy, and the old ones stop.
     if (action === 'update') return (behindLoadBalancer ? 205 : 265) + perExtraTaskSeconds + blueGreenSeconds;
@@ -154,7 +163,7 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   },
   // Not measured.
   'Stacktape::ECSBlueGreenV1::Service': ({ resourceProps, action }) => {
-    const desired = getNumberOrUndefined(resourceProps?.DesiredCount) || 1;
+    const desired = getNumberOrUndefined(valueAtPath(resourceProps, 'DesiredCount')) || 1;
     const baseSeconds = 420 + clamp(desired * 120, 0, 2400);
     return action === 'delete' || action === 'rollback' ? Math.max(120, Math.round(baseSeconds * 0.4)) : baseSeconds;
   },
@@ -164,8 +173,8 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   // One instance: 135 s to create, 115 s to delete.
   'AWS::AutoScaling::AutoScalingGroup': ({ resourceProps, action }) => {
     const desired = Math.max(
-      getNumberOrUndefined(resourceProps?.DesiredCapacity) || 0,
-      getNumberOrUndefined(resourceProps?.MinSize) || 0,
+      getNumberOrUndefined(valueAtPath(resourceProps, 'DesiredCapacity')) || 0,
+      getNumberOrUndefined(valueAtPath(resourceProps, 'MinSize')) || 0,
       1
     );
     const baseSeconds = 45 + clamp(desired * 90, 0, 1800);
@@ -178,10 +187,10 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::IAM::ManagedPolicy': takes(15, 15, 0),
   // A function in a VPC waits for its network interfaces: 230 s against 10 s.
   'AWS::Lambda::Function': ({ resourceProps, action }) =>
-    resourceProps?.VpcConfig ? takes(230, 230, 130)({ action }) : takes(10, 10, 0)({ action }),
+    valueAtPath(resourceProps, 'VpcConfig') ? takes(230, 230, 130)({ action }) : takes(10, 10, 0)({ action }),
   'AWS::Lambda::Alias': ({ resourceProps, action }) => {
     const provisioned = getNumberOrUndefined(
-      resourceProps?.ProvisionedConcurrencyConfig?.ProvisionedConcurrentExecutions
+      valueAtPath(resourceProps, 'ProvisionedConcurrencyConfig', 'ProvisionedConcurrentExecutions')
     );
     if (!provisioned) return takes(0, 25, 0)({ action });
     // Not measured.
@@ -192,14 +201,14 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::ApiGatewayV2::VpcLink': takes(130, 130, 15),
   'AWS::ElasticLoadBalancingV2::LoadBalancer': ({ resourceProps, action }) => {
     if (action === 'delete' || action === 'rollback') {
-      return 60 + getDeregistrationDelaySeconds(resourceProps?.LoadBalancerAttributes);
+      return 60 + getDeregistrationDelaySeconds(valueAtPath(resourceProps, 'LoadBalancerAttributes'));
     }
     // Not measured: a network load balancer.
-    return 125 + (resourceProps?.Type === 'network' ? 60 : 0);
+    return 125 + (valueAtPath(resourceProps, 'Type') === 'network' ? 60 : 0);
   },
   'AWS::ElasticLoadBalancingV2::TargetGroup': ({ resourceProps, action }) =>
     action === 'delete' || action === 'rollback'
-      ? getDeregistrationDelaySeconds(resourceProps?.TargetGroupAttributes)
+      ? getDeregistrationDelaySeconds(valueAtPath(resourceProps, 'TargetGroupAttributes'))
       : 15,
   'AWS::ElasticLoadBalancingV2::Listener': takes(0, 0, 60),
   'AWS::EC2::NatGateway': takes(115, 115, 65),
@@ -212,7 +221,7 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::EC2::NetworkInterface': takes(10, 10, 0),
   // A gateway endpoint takes seconds. Not measured: an interface endpoint.
   'AWS::EC2::VPCEndpoint': ({ resourceProps, action }) =>
-    resourceProps?.VpcEndpointType === 'Interface' ? takes(120, 120, 50)({ action }) : 0,
+    valueAtPath(resourceProps, 'VpcEndpointType') === 'Interface' ? takes(120, 120, 50)({ action }) : 0,
   'AWS::EFS::MountTarget': takes(95, 95, 15),
   'AWS::ServiceDiscovery::PrivateDnsNamespace': takes(40, 40, 40),
   'AWS::SQS::Queue': takes(65, 65, 60),
@@ -223,13 +232,13 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::DynamoDB::Table': takes(15, 15, 10),
   'AWS::DynamoDB::GlobalTable': ({ resourceProps, action }) => {
     // Not measured: each further replica.
-    const replicaCount = getArrayLength(resourceProps?.Replicas) || 1;
+    const replicaCount = getArrayLength(valueAtPath(resourceProps, 'Replicas')) || 1;
     return action === 'delete' || action === 'rollback' ? 10 : 25 + clamp((replicaCount - 1) * 120, 0, 600);
   },
   // A Fargate environment takes seconds to create. Not measured: one on EC2.
   'AWS::Batch::ComputeEnvironment': ({ resourceProps, action }) => {
     if (action === 'delete' || action === 'rollback') return 75;
-    const type = resourceProps?.ComputeResources?.Type;
+    const type = valueAtPath(resourceProps, 'ComputeResources', 'Type');
     return type === 'FARGATE' || type === 'FARGATE_SPOT' ? 0 : 300;
   },
   'AWS::Batch::JobQueue': takes(0, 0, 80),
@@ -247,7 +256,7 @@ const resourceTypeEstimateSeconds: { [resourceType: string]: Estimator } = {
   'AWS::Kinesis::StreamConsumer': takes(60, 60, 20),
   'AWS::Cognito::UserPoolIdentityProvider': takes(120, 120, 40),
   'AWS::CloudFormation::WaitCondition': ({ resourceProps }) => {
-    const timeoutSeconds = getNumberOrUndefined(resourceProps?.Timeout) || 300;
+    const timeoutSeconds = getNumberOrUndefined(valueAtPath(resourceProps, 'Timeout')) || 300;
     return Math.max(30, timeoutSeconds);
   }
 };
@@ -262,8 +271,8 @@ const getResourceEstimateSeconds = ({
   action
 }: {
   resourceType?: string;
-  resourceProps?: any;
-  oldResourceProps?: any;
+  resourceProps?: unknown;
+  oldResourceProps?: unknown;
   action: EstimatedAction;
 }) => {
   if (!resourceType) return 0;
@@ -285,19 +294,20 @@ const getSubReferences = (value: string, resourceNames: Set<string>) => {
   return found;
 };
 
-const collectDependencies = (value: any, resourceNames: Set<string>, result: Set<string>) => {
+const collectDependencies = (value: unknown, resourceNames: Set<string>, result: Set<string>) => {
   if (!value) return;
   if (Array.isArray(value)) {
-    value.forEach((item) => collectDependencies(item, resourceNames, result));
+    value.forEach((item: unknown) => collectDependencies(item, resourceNames, result));
     return;
   }
   if (typeof value !== 'object') return;
-  if (typeof value.Ref === 'string') {
-    if (resourceNames.has(value.Ref)) result.add(value.Ref);
+  const ref = valueAtPath(value, 'Ref');
+  if (typeof ref === 'string') {
+    if (resourceNames.has(ref)) result.add(ref);
     return;
   }
-  if (value['Fn::GetAtt']) {
-    const getAtt = value['Fn::GetAtt'];
+  const getAtt = valueAtPath(value, 'Fn::GetAtt');
+  if (getAtt) {
     if (Array.isArray(getAtt) && typeof getAtt[0] === 'string') {
       if (resourceNames.has(getAtt[0])) result.add(getAtt[0]);
       return;
@@ -308,8 +318,8 @@ const collectDependencies = (value: any, resourceNames: Set<string>, result: Set
       return;
     }
   }
-  if (value['Fn::Sub']) {
-    const subValue = value['Fn::Sub'];
+  const subValue = valueAtPath(value, 'Fn::Sub');
+  if (subValue) {
     if (typeof subValue === 'string') {
       getSubReferences(subValue, resourceNames).forEach((name) => result.add(name));
     } else if (Array.isArray(subValue) && typeof subValue[0] === 'string') {
@@ -320,10 +330,16 @@ const collectDependencies = (value: any, resourceNames: Set<string>, result: Set
   Object.values(value).forEach((child) => collectDependencies(child, resourceNames, result));
 };
 
-const getResourceDependencies = ({ resourceDef, resourceNames }: { resourceDef: any; resourceNames: Set<string> }) => {
+const getResourceDependencies = ({
+  resourceDef,
+  resourceNames
+}: {
+  resourceDef: unknown;
+  resourceNames: Set<string>;
+}) => {
   if (!resourceDef) return [];
   const deps = new Set<string>();
-  const dependsOn = resourceDef.DependsOn;
+  const dependsOn = valueAtPath(resourceDef, 'DependsOn');
   if (Array.isArray(dependsOn)) {
     dependsOn.forEach((dep) => {
       if (typeof dep === 'string' && resourceNames.has(dep)) deps.add(dep);
@@ -331,7 +347,7 @@ const getResourceDependencies = ({ resourceDef, resourceNames }: { resourceDef: 
   } else if (typeof dependsOn === 'string' && resourceNames.has(dependsOn)) {
     deps.add(dependsOn);
   }
-  collectDependencies(resourceDef.Properties, resourceNames, deps);
+  collectDependencies(valueAtPath(resourceDef, 'Properties'), resourceNames, deps);
   return Array.from(deps);
 };
 
@@ -422,7 +438,7 @@ export const getStackDeploymentEstimate = ({
     resourceLogicalNames?.length || extraUpdateResources.length
       ? Array.from(new Set([...(resourceLogicalNames || []), ...extraUpdateResources]))
       : undefined;
-  const allResources: { [logicalName: string]: { Type?: string; Properties?: any } } =
+  const allResources: { [logicalName: string]: { Type?: string; Properties?: unknown } } =
     cfStackAction === 'delete' || cfStackAction === 'rollback'
       ? Object.fromEntries(
           (existingStackResources || []).map((resource) => [
@@ -432,7 +448,7 @@ export const getStackDeploymentEstimate = ({
         )
       : template?.Resources || {};
 
-  const resources: { [logicalName: string]: { Type?: string; Properties?: any } } =
+  const resources: { [logicalName: string]: { Type?: string; Properties?: unknown } } =
     resourceLogicalNamesForEstimate?.length
       ? Object.fromEntries(
           resourceLogicalNamesForEstimate.map((logicalName) => {

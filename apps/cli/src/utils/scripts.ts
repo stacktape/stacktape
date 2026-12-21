@@ -1,11 +1,11 @@
-import type { AnyFunction } from '@utils/type-helpers';
 import type { Activity } from '@application-services/operation-manager';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { stpErrors } from '@errors';
 import { checkExecutableInPath } from '@utils/bin-executable';
-import { exec, type ChildStdioMode } from '@utils/exec';
+import { exec, type ChildStdioMode, type EnvValue } from '@utils/exec';
+import type { StdTransformer } from '@utils/streams';
 import { getFileExtension } from '@utils/fs-utils';
 import { ExpectedError } from './errors';
 import { getPythonExecutable } from './file-loaders';
@@ -27,7 +27,7 @@ export const getScriptEnv = ({
    * an SDK in the script fell back to the shell's or the profile's default region. Values in `userDefinedEnv` win.
    */
   region?: string;
-  errorData?: Record<string, any>;
+  errorData?: Record<string, unknown>;
   userDefinedEnv?: EnvironmentVar[];
   connectToEnv?: EnvironmentVar[];
   assumedRoleAWSEnvVars?: EnvironmentVar[];
@@ -63,7 +63,7 @@ export const getScriptEnv = ({
 
 export type HookType = 'before' | 'after' | 'onError';
 export type ScriptFn = {
-  errorData?: Record<string, any>;
+  errorData?: Record<string, unknown>;
   hookType?: HookType;
   /** The script's activity, when the caller declared it ahead (a hook); the script begins and ends it. */
   activity?: Activity;
@@ -81,7 +81,7 @@ export const executeCommandHook = ({
   command: string;
   /** How errors name the command when its resolved text can hold a secret. */
   safeCommandDescription?: string;
-  env: Record<string, any>;
+  env: Record<string, EnvValue>;
   cwd: string;
   stdioMode: ChildStdioMode;
   onOutputLine?: (line: string, stream: 'stdout' | 'stderr') => void;
@@ -120,7 +120,7 @@ export const executeScriptHook = ({
 }: {
   filePath: string;
   cwd: string;
-  env: Record<string, any>;
+  env: Record<string, EnvValue>;
   stdioMode: ChildStdioMode;
   onOutputLine?: (line: string, stream: 'stdout' | 'stderr') => void;
   /** Stops the script after this long. */
@@ -168,12 +168,10 @@ const execScriptInNewProcess = async ({
 }: {
   absoluteScriptPath: string;
   scriptCwd: string;
-  env?: {
-    [key: string]: any;
-  };
+  env?: Record<string, EnvValue>;
   stdioMode: ChildStdioMode;
-  transformStderrLine?: AnyFunction;
-  transformStdoutLine?: AnyFunction;
+  transformStderrLine?: StdTransformer;
+  transformStdoutLine?: StdTransformer;
   onOutputLine?: (line: string, stream: 'stdout' | 'stderr') => void;
   timeoutMs?: number;
 }) => {

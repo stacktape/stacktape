@@ -17,6 +17,19 @@ const drainStream = async (stream: NodeJS.WriteStream) => {
   });
 };
 
+/** What one of Node's process introspection methods lists, some of them internal; an empty list where it has none. */
+const processList = (methodName: string): unknown[] => {
+  const method: unknown = Reflect.get(process, methodName);
+  const list: unknown = typeof method === 'function' ? method.call(process) : undefined;
+  return Array.isArray(list) ? list : [];
+};
+
+const constructorName = (value: unknown) => {
+  const constructor: unknown =
+    typeof value === 'object' && value !== null ? Reflect.get(value, 'constructor') : undefined;
+  return (typeof constructor === 'function' && constructor.name) || 'Unknown';
+};
+
 const finishProcess = async (startTiming: typeof import('@utils/timings').startTiming) => {
   const endDrain = startTiming('shutdown:drain-output');
   await Promise.all([drainStream(process.stdout), drainStream(process.stderr)]);
@@ -39,13 +52,9 @@ const runCli = async () => {
     .finally(async () => {
       markTiming('shutdown:start');
       if (process.env.STP_DEBUG_ACTIVE_HANDLES === '1') {
-        const activeResources = (process as any).getActiveResourcesInfo?.() || [];
-        const activeHandles = ((process as any)._getActiveHandles?.() || []).map(
-          (handle: any) => handle?.constructor?.name || 'Unknown'
-        );
-        const activeRequests = ((process as any)._getActiveRequests?.() || []).map(
-          (request: any) => request?.constructor?.name || 'Unknown'
-        );
+        const activeResources = processList('getActiveResourcesInfo');
+        const activeHandles = processList('_getActiveHandles').map(constructorName);
+        const activeRequests = processList('_getActiveRequests').map(constructorName);
         process.stderr.write(`[CLI EXIT DEBUG] active resources: ${JSON.stringify(activeResources)}\n`);
         process.stderr.write(`[CLI EXIT DEBUG] active handles: ${JSON.stringify(activeHandles)}\n`);
         process.stderr.write(`[CLI EXIT DEBUG] active requests: ${JSON.stringify(activeRequests)}\n`);
