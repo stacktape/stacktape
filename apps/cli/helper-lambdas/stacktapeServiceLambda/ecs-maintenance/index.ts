@@ -25,7 +25,9 @@ export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
   const [, clusterName, ecsServiceName] = ecsServiceArn.split('/');
   console.info(`[${ecsServiceName}] Updating ECS Service configuration...`);
 
-  ecsClient.send(
+  // Awaited: the redeploy below must place tasks under the new constraint, and a failed update must stop the job.
+  // A blue/green (CodeDeploy) service accepts placement constraint updates too.
+  await ecsClient.send(
     new UpdateServiceCommand({
       service: ecsServiceArn,
       cluster: clusterName,
