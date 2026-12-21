@@ -9,6 +9,7 @@ import { exec, type ChildStdioMode } from '@utils/exec';
 import { getFileExtension } from '@utils/fs-utils';
 import { ExpectedError } from './errors';
 import { getPythonExecutable } from './file-loaders';
+import { SCRIPT_FILE_RUNNER_ARGUMENT } from './script-file-runner';
 import type { EnvironmentVar } from '@stacktape/config/shared';
 
 export const getScriptEnv = ({
@@ -139,12 +140,20 @@ export const executeScriptHook = ({
   });
 };
 
-// Get the Bun executable path - use the bundled Bun runtime or system Bun
-const getBunExecutable = (): string => {
-  // When running from compiled binary, process.execPath is the Stacktape binary itself
-  // which is a Bun compiled binary and can run JS/TS files directly
-  // When running in dev mode, use system bun
-  return checkExecutableInPath('bun') || process.execPath;
+/**
+ * How a `.js` or `.ts` script starts: with the customer's own `bun` when it is on `PATH`, otherwise with the runtime this
+ * CLI runs on. Run from source that runtime is Bun. A released executable has no Bun command line, so it runs the script
+ * itself (`script-file-runner.ts`).
+ */
+const getJsScriptCommand = (absoluteScriptPath: string): { command: string; args: string[] } => {
+  const bun = checkExecutableInPath('bun');
+  if (bun) {
+    return { command: bun, args: ['run', absoluteScriptPath] };
+  }
+  if (/[\\/]bun(\.exe)?$/i.test(process.execPath)) {
+    return { command: process.execPath, args: ['run', absoluteScriptPath] };
+  }
+  return { command: process.execPath, args: [SCRIPT_FILE_RUNNER_ARGUMENT, absoluteScriptPath] };
 };
 
 const execScriptInNewProcess = async ({
@@ -184,9 +193,8 @@ const execScriptInNewProcess = async ({
   switch (ext) {
     case 'js':
     case 'ts': {
-      // Use Bun to run JS/TS files - Bun has native TypeScript support
-      const bunExec = getBunExecutable();
-      await exec(bunExec, ['run', absoluteScriptPath], {
+      const { command, args } = getJsScriptCommand(absoluteScriptPath);
+      await exec(command, args, {
         env,
         ...stdioOpts,
         ...outputCallback,

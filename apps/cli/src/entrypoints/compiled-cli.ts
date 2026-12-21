@@ -1,5 +1,4 @@
-import { markTiming, startTiming } from '@utils/timings';
-import { runUsingCli } from './cli';
+import { isScriptFileRunner, runScriptFile } from '@utils/script-file-runner';
 
 // Bun reports `writableLength` 0 for a pipe while writes are still queued, and `process.exit` discards them. An MCP
 // server or CI reading `--agent` output would then lose the final result record whenever it reads slower than the
@@ -18,36 +17,52 @@ const drainStream = async (stream: NodeJS.WriteStream) => {
   });
 };
 
-const finishProcess = async () => {
+const finishProcess = async (startTiming: typeof import('@utils/timings').startTiming) => {
   const endDrain = startTiming('shutdown:drain-output');
   await Promise.all([drainStream(process.stdout), drainStream(process.stderr)]);
   endDrain();
   process.exit(process.exitCode ?? 0);
 };
 
-runUsingCli()
-  .catch((err) => {
-    if (process.env.STP_PRINT_UNHANDLED_ERROR === '1') {
-      process.stderr.write(
-        `[CLI UNHANDLED ERROR] ${err instanceof Error ? err.stack || err.message : JSON.stringify(err)}\n`
-      );
-    }
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    markTiming('shutdown:start');
-    if (process.env.STP_DEBUG_ACTIVE_HANDLES === '1') {
-      const activeResources = (process as any).getActiveResourcesInfo?.() || [];
-      const activeHandles = ((process as any)._getActiveHandles?.() || []).map(
-        (handle: any) => handle?.constructor?.name || 'Unknown'
-      );
-      const activeRequests = ((process as any)._getActiveRequests?.() || []).map(
-        (request: any) => request?.constructor?.name || 'Unknown'
-      );
-      process.stderr.write(`[CLI EXIT DEBUG] active resources: ${JSON.stringify(activeResources)}\n`);
-      process.stderr.write(`[CLI EXIT DEBUG] active handles: ${JSON.stringify(activeHandles)}\n`);
-      process.stderr.write(`[CLI EXIT DEBUG] active requests: ${JSON.stringify(activeRequests)}\n`);
-    }
+/** Runs the CLI and exits when its command ends, whatever work is still pending. */
+const runCli = async () => {
+  const [{ markTiming, startTiming }, { runUsingCli }] = await Promise.all([import('@utils/timings'), import('./cli')]);
+  await runUsingCli()
+    .catch((err) => {
+      if (process.env.STP_PRINT_UNHANDLED_ERROR === '1') {
+        process.stderr.write(
+          `[CLI UNHANDLED ERROR] ${err instanceof Error ? err.stack || err.message : JSON.stringify(err)}\n`
+        );
+      }
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      markTiming('shutdown:start');
+      if (process.env.STP_DEBUG_ACTIVE_HANDLES === '1') {
+        const activeResources = (process as any).getActiveResourcesInfo?.() || [];
+        const activeHandles = ((process as any)._getActiveHandles?.() || []).map(
+          (handle: any) => handle?.constructor?.name || 'Unknown'
+        );
+        const activeRequests = ((process as any)._getActiveRequests?.() || []).map(
+          (request: any) => request?.constructor?.name || 'Unknown'
+        );
+        process.stderr.write(`[CLI EXIT DEBUG] active resources: ${JSON.stringify(activeResources)}\n`);
+        process.stderr.write(`[CLI EXIT DEBUG] active handles: ${JSON.stringify(activeHandles)}\n`);
+        process.stderr.write(`[CLI EXIT DEBUG] active requests: ${JSON.stringify(activeRequests)}\n`);
+      }
 
-    await finishProcess();
+      await finishProcess(startTiming);
+    });
+};
+
+// A process started only to run a customer's script loads nothing of the CLI: its modules change the environment and
+// the exit handling when they load (`script-file-runner.ts`).
+if (isScriptFileRunner()) {
+  await runScriptFile();
+} else {
+  runCli().catch((error: unknown) => {
+    // Only loading the CLI's modules can fail here; `runCli` handles everything after that.
+    console.error(error);
+    process.exit(1);
   });
+}
