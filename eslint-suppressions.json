@@ -319,11 +319,6 @@
       "count": 2
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/durable-workflow-runs/index.test.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/durable-workflow-runs/index.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
@@ -4175,9 +4170,6 @@
   "apps/cli/src/commands/upgrade/upgrade.spec.ts": {
     "@typescript-eslint/no-floating-promises": {
       "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
     }
   },
   "apps/cli/src/commands/upgrade/utils.ts": {
@@ -5648,9 +5640,6 @@
   "apps/cli/src/domain/release-command/logs.spec.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
     }
   },
   "apps/cli/src/domain/security-inventory/cyclonedx.ts": {
@@ -5971,7 +5960,7 @@
   },
   "apps/cli/src/domain/tunnel/relay-transport.spec.ts": {
     "stacktape/no-chained-type-assertions": {
-      "count": 9
+      "count": 2
     }
   },
   "apps/cli/src/domain/tunnel/relay-transport.ts": {

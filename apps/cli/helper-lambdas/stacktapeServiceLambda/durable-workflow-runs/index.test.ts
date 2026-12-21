@@ -81,9 +81,10 @@ beforeAll(async () => {
     }
   }));
   // A check never sends a notification or reports to the Console itself; the alarm does that.
-  globalThis.fetch = (() => {
+  const refuse = (): never => {
     throw new Error('A run check must not make a request of its own.');
-  }) as unknown as typeof fetch;
+  };
+  globalThis.fetch = Object.assign(refuse, { preconnect: refuse });
 });
 
 beforeEach(() => {
