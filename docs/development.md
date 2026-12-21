@@ -65,6 +65,11 @@ fails. Later work fixes the recorded ones, so the record only shrinks.
   comments that switch a check off (`eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
   and a rule configured in a block comment that starts with `eslint`, whatever level it sets).
 
+- A change to the compiler settings, such as turning on a strictness option, lets type-aware rules find problems in
+  existing code that they could not see before. That is the one case where the record may grow: record again with
+  `pnpm lint --suppress-all` and `pnpm lint --prune-suppressions`, and list the new totals in `rebaselinedTotals` in
+  `scripts/workspace/check-lint-record.ts`. Remove the entries after the change is merged.
+
 `bun lint` reads the record nearest to its working directory, so lint a Console file from `apps/console`, or use
 `pnpm lint`.
 
