@@ -2,6 +2,10 @@
 // whitespace, comments, types and the names of its own variables. It is compared with the other files of its
 // workspace package and with the functions that the workspace packages it depends on export.
 //
+// A second message covers a function that is not a copy but takes the name of a shared one: a module of the same
+// package exports a function of that name, and at least three other files of the package import it from there. A
+// reader who knows the shared function takes this one for it.
+//
 // The rule runs in every `bun lint` process, also when the Stop hook lints only the files an agent changed, so it reads
 // the other files itself. It first lists each package's top-level names with a regular expression, and parses only the
 // files that declare a name the linted file declares too. Both are done once per process, and kept between runs in a
@@ -1111,12 +1115,122 @@ export const sameNamedFunctions = (file, fn) => {
 export const findOriginals = (file, fn) =>
   sameNamedFunctions(file, fn).filter((candidate) => candidate.fingerprint === fn.fingerprint);
 
+// ----- Names of shared functions ----------------------------------------------------------------------------------
+
+/** The text of a JSON file that may have comments and trailing commas, as tsconfig.json may, made plain JSON. */
+const plainJson = (text) => {
+  let plain = '';
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (character === '"') {
+      const start = index;
+      for (index++; index < text.length && text[index] !== '"'; index++) if (text[index] === '\\') index++;
+      plain += text.slice(start, index + 1);
+    } else if (character === '/' && text[index + 1] === '/') {
+      while (index < text.length && text[index] !== '\n') index++;
+      plain += '\n';
+    } else if (character === '/' && text[index + 1] === '*') {
+      const end = text.indexOf('*/', index + 2);
+      index = end === -1 ? text.length : end + 1;
+    } else plain += character;
+  }
+  return plain.replace(/,(\s*[}\]])/g, '$1');
+};
+
+/**
+ * The import aliases of a package, from `compilerOptions.paths` in its own tsconfig.json: `@utils/*` for
+ * `./src/utils/*`. A tsconfig.json the package extends is not read.
+ */
+const aliasLists = new Map();
+const pathAliases = (root) => {
+  if (!aliasLists.has(root)) {
+    let options = {};
+    try {
+      options = JSON.parse(plainJson(readText(path.join(root, 'tsconfig.json')) ?? '{}')).compilerOptions ?? {};
+    } catch {
+      // A tsconfig.json that cannot be read has no aliases to follow.
+    }
+    const base = path.join(root, typeof options.baseUrl === 'string' ? options.baseUrl : '.');
+    const aliases = Object.entries(options.paths ?? {}).flatMap(([pattern, targets]) =>
+      Array.isArray(targets) && typeof targets[0] === 'string' ? [{ pattern, target: path.join(base, targets[0]) }] : []
+    );
+    aliasLists.set(root, aliases);
+  }
+  return aliasLists.get(root);
+};
+
+/** The module an import names, with the package's aliases followed: `@utils/misc` is the module key of the file. */
+const aliasedTarget = (root, target) => {
+  if (target.startsWith('/') || /^[A-Za-z]:\//.test(target)) return target;
+  for (const { pattern, target: aliased } of pathAliases(root)) {
+    const prefix = pattern.endsWith('/*') ? pattern.slice(0, -1) : undefined;
+    if (prefix ? target.startsWith(prefix) : target === pattern)
+      return moduleKey(prefix ? aliased.replace('*', target.slice(prefix.length)) : aliased);
+  }
+  return target;
+};
+
+/** For each module of a package and name it exports, the files of the package that import that name from it. */
+const importerIndexes = new Map();
+const importerIndex = (root) => {
+  if (!importerIndexes.has(root)) {
+    const importers = new Map();
+    for (const file of packageFiles(root))
+      for (const { from, name } of Object.values(factsOfFile(file).importedNames ?? {})) {
+        if (!from) continue;
+        const key = `${aliasedTarget(root, from)}\0${name}`;
+        if (!importers.has(key)) importers.set(key, new Set());
+        importers.get(key).add(file);
+      }
+    importerIndexes.set(root, importers);
+  }
+  return importerIndexes.get(root);
+};
+
+/** How many files must import a function from its module before its name counts as taken. */
+const sharedImporters = 3;
+
+/**
+ * The exported functions of the package's other files that have the name of the given function and that at least
+ * `sharedImporters` other files import from their module, the most imported first.
+ */
+export const sharedNamesakes = (file, fn) => {
+  const root = packageRootOf(file);
+  const importers = importerIndex(root);
+  return (packageIndex(root).get(fn.name) ?? [])
+    .filter((other) => other !== file)
+    .flatMap((other) =>
+      factsOfFile(other, undefined, fn.name)
+        .functions.filter((candidate) => candidate.name === fn.name && candidate.exported)
+        .map((candidate) => ({
+          ...candidate,
+          file: other,
+          importers: [...(importers.get(`${moduleKey(other)}\0${fn.name}`) ?? [])].filter(
+            (importer) => importer !== other && importer !== file
+          ).length
+        }))
+    )
+    .filter((candidate) => candidate.importers >= sharedImporters)
+    .toSorted((a, b) => b.importers - a.importers || display(a.file).localeCompare(display(b.file)));
+};
+
+/** What the message about a taken name tells the author to do. */
+export const namesakeAdviceFor = (file, namesake) =>
+  obstacleTo(file, namesake)
+    ? 'Give this one another name, so that it is not taken for that one.'
+    : 'If this one does the same job, import that one instead; if not, give this one another name.';
+
 export const noReimplementedHelperRule = {
   meta: {
     type: 'problem',
-    docs: { description: 'Disallow a top-level function that repeats one the package or its dependencies have.' },
+    docs: {
+      description:
+        'Disallow a top-level function that repeats one the package or its dependencies have, or takes the name of one its package shares.'
+    },
     messages: {
-      copy: '{{name}} repeats {{name}} in {{original}}:{{line}}. {{advice}}'
+      copy: '{{name}} repeats {{name}} in {{original}}:{{line}}. {{advice}}',
+      takenName:
+        '{{name}} has the name of {{name}} in {{original}}:{{line}}, which {{importers}} other files import. {{advice}}'
     },
     schema: []
   },
@@ -1126,6 +1240,24 @@ export const noReimplementedHelperRule = {
     // Code that is not a file on disk, such as a script block of an .astro page, is nothing another file imports.
     if (!isCheckedFile(file) || !existsSync(file)) return {};
     const root = packageRootOf(file);
+    const reportTakenName = (fn) => {
+      const [namesake] = sharedNamesakes(file, fn);
+      if (!namesake) return;
+      context.report({
+        loc: {
+          start: context.sourceCode.getLocFromIndex(fn.start),
+          end: context.sourceCode.getLocFromIndex(fn.end)
+        },
+        messageId: 'takenName',
+        data: {
+          name: fn.name,
+          original: display(namesake.file),
+          line: namesake.line,
+          importers: namesake.importers,
+          advice: namesakeAdviceFor(file, namesake)
+        }
+      });
+    };
     return {
       Program() {
         const text = context.sourceCode.text;
@@ -1143,7 +1275,10 @@ export const noReimplementedHelperRule = {
         );
         for (const fn of functions) {
           const originals = findOriginals(file, fn);
-          if (!originals.length) continue;
+          if (!originals.length) {
+            if (!fn.exported) reportTakenName(fn);
+            continue;
+          }
           const original = preferred(file, originals);
           context.report({
             loc: {

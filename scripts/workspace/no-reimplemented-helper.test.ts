@@ -398,6 +398,55 @@ test('follows a re-export to the function behind it', (context) => {
   assert.match(findings[1]!.message, /Import it from @t\/lib\/more instead of keeping a copy\./);
 });
 
+test('reports a function that takes the name of one that three other files import', (context) => {
+  const formatSize = 'export const formatSize = (bytes: number) => `${bytes} B`;\n';
+  const root = project(context, {
+    'package.json': pkg('app'),
+    // An alias, a comment and a trailing comma, as tsconfig.json allows.
+    'tsconfig.json': '{\n  // Aliases.\n  "compilerOptions": { "paths": { "@shared/*": ["./src/shared/*"] }, },\n}\n',
+    'src/shared/format.ts': formatSize,
+    'src/shared/pad.ts': "export const pad = (text: string) => text.padStart(8, ' ');\n",
+    'src/a.ts':
+      "import { formatSize } from './shared/format';\nimport { pad } from './shared/pad';\nexport const a = () => pad(formatSize(1));\n",
+    'src/b.ts':
+      "import { formatSize } from '@shared/format';\nimport { pad } from '@shared/pad';\nexport const b = () => pad(formatSize(2));\n",
+    'src/c.ts': "import { formatSize } from './shared/format.ts';\nexport const c = () => formatSize(3);\n",
+    // Takes the taken name with another job.
+    'src/d.ts':
+      'const formatSize = (bytes: number) => `${Math.round(bytes / 1024)} KB`;\nexport const d = () => formatSize(4);\n',
+    // Exported, so it is a name of its own module's interface; two importers do not make `pad` taken.
+    'src/e.ts': 'export const formatSize = (kilobytes: number) => `${kilobytes} KB`;\n',
+    'src/f.ts': "const pad = (text: string) => text.padEnd(8, ' ');\nexport const f = () => pad('x');\n",
+    // A copy gets the copy message only.
+    'src/g.ts': `${formatSize.replace('export ', '')}export const g = () => formatSize(5);\n`,
+    // Code cannot import the scripts that share a name, so it is told to rename.
+    'scripts/support.ts': 'export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\n',
+    'scripts/x.ts': "import { wait } from './support';\nawait wait(1);\n",
+    'scripts/y.ts': "import { wait } from './support';\nawait wait(2);\n",
+    'scripts/z.ts': "import { wait } from './support';\nawait wait(3);\n",
+    'src/h.ts': "const wait = (step: string) => ({ type: 'wait', step });\nexport const h = () => wait('check');\n"
+  });
+  const findings = lint(root);
+  assert.deepEqual(
+    findings.map(({ file, line }) => [file, line]),
+    [
+      ['src/d.ts', 1],
+      ['src/g.ts', 1],
+      ['src/h.ts', 1],
+      ['src/shared/format.ts', 1]
+    ]
+  );
+  assert.match(
+    findings[0]!.message,
+    /^formatSize has the name of formatSize in .*src\/shared\/format\.ts:1, which 3 other files import\. If this one does the same job, import that one instead; if not, give this one another name\.$/
+  );
+  assert.match(findings[1]!.message, /^formatSize repeats formatSize in .*src\/shared\/format\.ts:1\./);
+  assert.match(
+    findings[2]!.message,
+    /^wait has the name of wait in .*scripts\/support\.ts:1, which 3 other files import\. Give this one another name/
+  );
+});
+
 test('finds the functions a module declares at the top level, also with a type annotation', () => {
   const source = [
     'export const a = (x: number) => x;',
