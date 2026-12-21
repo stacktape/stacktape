@@ -12,9 +12,9 @@ describe('diagram svg structure', () => {
       expect(scene).not.toBeNull();
 
       const originalError = console.error;
-      console.error = (...args: any[]) => {
-        const firstArg = String(args[0] || '');
-        if (firstArg.includes('useLayoutEffect')) return;
+      console.error = (...args: unknown[]) => {
+        const [firstArg] = args;
+        if (typeof firstArg === 'string' && firstArg.includes('useLayoutEffect')) return;
         originalError(...args);
       };
 

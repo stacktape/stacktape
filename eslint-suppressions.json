@@ -9807,9 +9807,6 @@
   "packages/ui-react/src/isometric-diagram/IsometricDiagram.test.tsx": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
-    },
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "packages/ui-react/src/isometric-diagram/IsometricDiagram.tsx": {
@@ -9827,11 +9824,6 @@
       "count": 1
     },
     "complexity": {
-      "count": 1
-    }
-  },
-  "packages/ui-react/src/isometric-diagram/layout/diagram-layout.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },
@@ -9864,11 +9856,6 @@
       "count": 1
     }
   },
-  "packages/ui-react/src/isometric-diagram/scene-model.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 13
-    }
-  },
   "packages/ui-react/src/isometric-diagram/security-groups.ts": {
     "complexity": {
       "count": 1
@@ -9898,11 +9885,6 @@
   "packages/ui-react/src/isometric-diagram/status.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
-    }
-  },
-  "packages/ui-react/src/isometric-diagram/svg-structure.test.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "packages/ui-react/src/isometric-diagram/topology.ts": {
