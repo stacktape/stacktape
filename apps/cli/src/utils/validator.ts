@@ -297,7 +297,7 @@ const validateRegion = (region: string) => {
 export const validateFormatDirectiveParams = (
   interpolatedString: string,
   directiveName: 'CfFormat' | 'Format',
-  values: any[]
+  values: unknown[]
 ) => {
   const interpolatedStringsCount = interpolatedString.match(/\{\}/g)?.length || 0;
   if (values.length !== interpolatedStringsCount) {

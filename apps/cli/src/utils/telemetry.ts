@@ -229,9 +229,10 @@ export const reportTelemetryEvent = async ({
    * thrown, which names the AWS error code, and `phase` the deployment phase it ended.
    */
   error?: { category: string; message: string; thrown?: unknown; phase?: string };
-  args: StacktapeArgs;
-  command: StacktapeCommand;
-  invocationId: string;
+  /** Null when reading it failed, for example when the CLI failed before it read its arguments. */
+  args: StacktapeArgs | null;
+  command: StacktapeCommand | null;
+  invocationId: string | null;
   waitForDelivery?: boolean;
 }) => {
   if (!posthogClient) return;

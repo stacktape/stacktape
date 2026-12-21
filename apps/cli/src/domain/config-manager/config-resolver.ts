@@ -1,4 +1,4 @@
-import type { CustomDirective, Directive } from '@domain-services/config-manager/directive-types';
+import type { RegisteredDirective } from '@domain-services/config-manager/directive-types';
 import {
   getConfigSettings,
   isCompiledStacktapeConfig,
@@ -201,7 +201,7 @@ const getFilteredRawStack = (error: Error): string | undefined => {
   return kept.length ? kept.map((l) => `  ${l.trim()}`).join('\n') : undefined;
 };
 
-type DirectiveToProcess = Directive & {
+type DirectiveToProcess = RegisteredDirective & {
   pathToProp: string;
   rawDefinition: string;
   params: DirectiveParam[];
@@ -280,7 +280,7 @@ export type ConfigResolverContext = Readonly<{
 }>;
 
 export class ConfigResolver {
-  registeredDirectives: { [name: string]: Directive } = {};
+  registeredDirectives: { [name: string]: RegisteredDirective } = {};
   rawConfig: StacktapeConfig | null = null;
   resolvedConfig: StacktapeConfig | null = null;
   transforms: Record<string, ResourceTransform> = {};
@@ -538,7 +538,7 @@ export class ConfigResolver {
     directives.forEach(this.registerDirective);
   };
 
-  registerDirective = (directive: Directive | CustomDirective) => {
+  registerDirective = (directive: RegisteredDirective) => {
     if (this.registeredDirectives[directive.name]) {
       throw new CliError({
         category: 'DIRECTIVE',
@@ -548,12 +548,12 @@ export class ConfigResolver {
         }.`
       });
     }
-    this.registeredDirectives[directive.name] = directive as any;
+    this.registeredDirectives[directive.name] = directive;
   };
 
-  #enqueueUnresolvedUsedDirectives = async (resolution: DirectiveResolution, obj: any) => {
+  #enqueueUnresolvedUsedDirectives = async (resolution: DirectiveResolution, obj: unknown) => {
     return processAllNodes(obj, async (node) => {
-      if (getIsDirective(node)) {
+      if (typeof node === 'string' && getIsDirective(node)) {
         this.#enqueueDirective(resolution, node);
       }
     });
@@ -592,7 +592,7 @@ export class ConfigResolver {
       rawDefinition,
       pathToProp: getDirectivePathToProp(rawDefinition).join('.'),
       definitionWithoutPath: getDirectiveWithoutPath(rawDefinition),
-      params: getDirectiveParams(name, rawDefinition).map((param: any) =>
+      params: getDirectiveParams(name, rawDefinition).map((param) =>
         param.isDirective ? { ...param, isRuntime: this.registeredDirectives[param.name]?.isRuntime || false } : param
       )
     };
@@ -618,9 +618,14 @@ export class ConfigResolver {
     return value;
   };
 
-  #getValueFromDirectiveResult = async (directiveResult: any, pathToProp: string, rawDefinition: string) => {
+  #getValueFromDirectiveResult = async (directiveResult: unknown, pathToProp: string, rawDefinition: string) => {
     // @note this is for lazy-loading specific properties
-    if (directiveResult.__getValueFn) {
+    if (
+      typeof directiveResult === 'object' &&
+      directiveResult !== null &&
+      '__getValueFn' in directiveResult &&
+      typeof directiveResult.__getValueFn === 'function'
+    ) {
       return directiveResult.__getValueFn(pathToProp);
     }
     if (pathToProp.length) {
@@ -789,12 +794,14 @@ export class ConfigResolver {
    * argument is never resolved and a deployment-time directive such as `$Secret` works as an argument. Synchronous,
    * because `processAllNodes` reorders keys, and their order reaches the template.
    */
-  #resolveIfProdNodes = (obj: any) =>
-    processAllNodesSync(obj, (node) => (getIsDirective(node) ? resolveIfProd(node, this.isProduction) : node));
+  #resolveIfProdNodes = (obj: unknown) =>
+    processAllNodesSync(obj, (node) =>
+      typeof node === 'string' && getIsDirective(node) ? resolveIfProd(node, this.isProduction) : node
+    );
 
-  #replaceDirectiveNodesWithResults = async (resolution: DirectiveResolution, obj: any) => {
+  #replaceDirectiveNodesWithResults = async (resolution: DirectiveResolution, obj: unknown) => {
     return processAllNodes(obj, async (node) => {
-      if (!getIsDirective(node)) {
+      if (typeof node !== 'string' || !getIsDirective(node)) {
         return node;
       }
       if (!resolution.resolveRuntime && this.getDirectiveInfo(node).isRuntime) {
@@ -818,11 +825,11 @@ export class ConfigResolver {
     });
   };
 
-  collectRemainingDirectives = async ({ obj, resolveRuntime }: { obj: any; resolveRuntime: boolean }) => {
+  collectRemainingDirectives = async ({ obj, resolveRuntime }: { obj: unknown; resolveRuntime: boolean }) => {
     const foundDirectives = new Set<string>();
 
     await processAllNodes(obj, async (node) => {
-      if (getIsDirective(node)) {
+      if (typeof node === 'string' && getIsDirective(node)) {
         const directiveInfo = this.getDirectiveInfo(node);
         if (!directiveInfo.isRuntime || resolveRuntime) {
           foundDirectives.add(node);
@@ -840,7 +847,7 @@ export class ConfigResolver {
     resolveRuntime,
     useLocalResolve
   }: {
-    itemToResolve: any;
+    itemToResolve: unknown;
     resolveRuntime: boolean;
     useLocalResolve?: boolean;
   }): Promise<T> => {

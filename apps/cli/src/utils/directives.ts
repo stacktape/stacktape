@@ -35,8 +35,8 @@ export const getDirectiveName = (str: string) => {
 
 /** A literal argument, or a directive used as an argument, which carries its definition. */
 export type DirectiveParam =
-  | { name?: string; isDirective: true; definition: string; value: any }
-  | { name?: string; isDirective?: undefined; definition?: undefined; value: any };
+  | { name: string; isDirective: true; definition: string; value: null }
+  | { name?: string; isDirective?: undefined; definition?: undefined; value: unknown };
 
 const parseParam = (param: string): DirectiveParam => {
   if (!startsLikeDirective(param)) return { value: parseDirectiveLiteral(param) };
