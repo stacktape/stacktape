@@ -1,4 +1,4 @@
-import { valueText } from '@utils/misc';
+import { valueText, compareCodeUnits } from '@utils/misc';
 import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
 import type { TuiManager as Printer } from '@application-services/tui-manager';
 import type { GetRoleCommandOutput, IAMClient } from '@aws-sdk/client-iam';
@@ -349,7 +349,9 @@ const isSameDeveloperTrustStatement = (existing: unknown, statement: DeveloperTr
       effect: value?.Effect,
       principal: [value?.Principal?.AWS].flat(),
       action: [value?.Action].flat(),
-      principalArns: [value?.Condition?.ArnLike?.['aws:PrincipalArn']].flat().sort()
+      principalArns: [value?.Condition?.ArnLike?.['aws:PrincipalArn']]
+        .flat()
+        .sort((left, right) => compareCodeUnits(left, right))
     });
   return canonical(existing) === canonical(statement);
 };

@@ -16,10 +16,7 @@ import type {
  * packaging on a service; the resource decides which, so code branching on the literal alone must also know the
  * target.
  */
-export type SupportedPackagingType =
-  | ContainerWorkloadContainerPackaging['type']
-  | BatchJobContainerPackaging['type']
-  | LambdaPackaging['type'];
+export type SupportedPackagingType = ContainerWorkloadContainerPackaging['type'] | LambdaPackaging['type'];
 
 /** What a packaging builds: a Lambda archive or a container image. Decided by the resource, not by the config. */
 export type PackagingTarget = 'lambda' | 'container';

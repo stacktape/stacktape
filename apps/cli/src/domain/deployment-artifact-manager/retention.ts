@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 /**
  * Which stored artifacts this deployment may delete.
  *
@@ -75,7 +76,7 @@ export const selectObsoleteArtifacts = <Artifact extends StoredArtifact>({
     const versionsUnderThisName = artifacts
       .filter((other) => other.version && other.name === artifact.name)
       .map((other) => other.version)
-      .sort();
+      .sort((left, right) => compareCodeUnits(left ?? '', right ?? ''));
     const keptVersions = versionsUnderThisName.slice(
       Math.max(
         versionsUnderThisName.length - usage.versionsToKeepPerName + (gainedAVersionThisDeployment(artifact) ? 1 : 0),

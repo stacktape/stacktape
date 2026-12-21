@@ -518,12 +518,13 @@ export const startWizardSession = async ({
     if (tweaks.size === 0) return next;
     const resources = { ...next.config.resources };
     for (const [name, settings] of tweaks) {
-      let resource = resources[name];
-      if (resource === undefined) continue;
+      const composedResource = resources[name];
+      if (composedResource === undefined) continue;
+      // A copy, so the settings never change the composition they were applied to.
+      const resource = { ...composedResource };
       for (const [setting, value] of settings) {
         const outcome = settingWrites(resource, { setting, value }, SETTINGS_CONTEXT);
-        if ('writes' in outcome)
-          resource = { ...resource, properties: applyWrites(resource.properties, outcome.writes) };
+        if ('writes' in outcome) resource.properties = applyWrites(resource.properties, outcome.writes);
       }
       resources[name] = resource;
     }

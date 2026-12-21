@@ -1,4 +1,4 @@
-import Downloader from 'nodejs-file-downloader';
+import { Downloader } from 'nodejs-file-downloader';
 
 type DownloaderReport = {
   downloadStatus: 'COMPLETE' | 'ABORTED';

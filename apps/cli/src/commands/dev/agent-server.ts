@@ -2152,7 +2152,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       const bodyStr = await new Promise<string>((resolve) => {
         let data = '';
         req.on('data', (chunk: Buffer) => {
-          data += chunk;
+          data += chunk.toString();
         });
         req.on('end', () => resolve(data));
       });

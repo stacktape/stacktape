@@ -57,7 +57,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
-import { wait } from '@utils/misc';
+import { wait, compareCodeUnits } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { EarlyDelete } from './early-deletes';
 import {
@@ -1072,7 +1072,9 @@ class StackManager {
     if (desired.RoleARN && desired.RoleARN !== current.RoleARN) return 'the CloudFormation role changed';
     const rollbackSettings = ({ MonitoringTimeInMinutes = 0, RollbackTriggers = [] }: RollbackConfiguration = {}) => ({
       MonitoringTimeInMinutes,
-      triggers: RollbackTriggers.map(({ Arn }) => Arn).toSorted()
+      triggers: RollbackTriggers.map(({ Arn }) => Arn).toSorted((left, right) =>
+        compareCodeUnits(left ?? '', right ?? '')
+      )
     });
     if (!isEqual(rollbackSettings(desired.RollbackConfiguration), rollbackSettings(current.RollbackConfiguration))) {
       return 'the rollback triggers changed';

@@ -316,12 +316,11 @@ export const getCriticalResourcesPotentiallyEndangeredByOperation = ({
       possiblyImpactedResources.push({
         stpResourceName,
         resourceType,
-        impactedCfResources: criticalCfResourcesWithDangerousImpact.reduce(
-          (obj, [cfLogicalName, { cloudformationResourceType, status }]) => ({
-            ...obj,
-            [cfLogicalName]: { cfResourceType: cloudformationResourceType, impact: status }
-          }),
-          {}
+        impactedCfResources: Object.fromEntries(
+          criticalCfResourcesWithDangerousImpact.map(([cfLogicalName, { cloudformationResourceType, status }]) => [
+            cfLogicalName,
+            { cfResourceType: cloudformationResourceType, impact: status }
+          ])
         )
       });
     }

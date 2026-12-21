@@ -160,9 +160,7 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
     sourceMapsInPackage: jobDetails.sourceMapsInPackage ?? true
   });
 
-  const envVars = augmentedEnv.reduce((acc, item) => {
-    return { ...acc, [item.name]: item.value };
-  }, {} as any);
+  const envVars = Object.fromEntries(augmentedEnv.map((item) => [item.name, item.value]));
 
   // Pre-substitute $ResourceParam directives for local workloads before directive resolution
   const localWorkloadAddresses = Object.fromEntries(
@@ -217,15 +215,12 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
 
   // Without a Docker host alias the container is on this machine's network (rootless Docker), where loopback works.
   const tunnelHost = dockerHost ?? LOCAL_WORKLOAD_HOST;
-  const substitutedInjectedEnvVars = substituteTunneledEndpointsInEnvironmentVars({
-    tunnels: jobDetails.tunnels || [],
-    env: Object.entries(resolvedInjectedVars).map(([key, value]) => ({ name: key, value })),
-    host: tunnelHost
-  }).reduce(
-    (acc, item) => {
-      return { ...acc, [item.name]: item.value };
-    },
-    {} as Record<string, any>
+  const substitutedInjectedEnvVars = Object.fromEntries(
+    substituteTunneledEndpointsInEnvironmentVars({
+      tunnels: jobDetails.tunnels || [],
+      env: Object.entries(resolvedInjectedVars).map(([key, value]) => ({ name: key, value })),
+      host: tunnelHost
+    }).map((item) => [item.name, item.value])
   );
 
   // Adjust local resource env vars for Docker networking; the workload's own address stays as it is.
