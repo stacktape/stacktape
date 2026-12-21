@@ -440,7 +440,26 @@ describe('what the internet can reach', () => {
 });
 
 /** The database-accessibility template after `change`, drawn with these layers. */
-const changedDatabases = (change: (resources: Record<string, any>) => void, layers: DiagramLayers = ALL_LAYERS) => {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+/** The value at `path` in a parsed template; a step into something that is not an object fails the test. */
+const valueAt = (value: unknown, path: string[]): unknown =>
+  path.reduce<unknown>((current, key) => {
+    if (!isRecord(current)) throw new Error(`No object on the way to ${path.join('.')}.`);
+    return current[key];
+  }, value);
+const objectAt = (value: unknown, ...path: string[]): Record<string, unknown> => {
+  const found = valueAt(value, path);
+  if (!isRecord(found)) throw new Error(`No object at ${path.join('.')}.`);
+  return found;
+};
+const listAt = (value: unknown, ...path: string[]): unknown[] => {
+  const found = valueAt(value, path);
+  if (!Array.isArray(found)) throw new Error(`No list at ${path.join('.')}.`);
+  return found;
+};
+
+const changedDatabases = (change: (resources: Record<string, unknown>) => void, layers: DiagramLayers = ALL_LAYERS) => {
   const fixture = structuredClone(load('database-accessibility'));
   change(fixture.resources);
   const model = buildDiagramModel({ parsedConfig: parse(fixture.config) })!;
@@ -455,8 +474,10 @@ const fixes = (type: string, properties: Record<string, unknown> = {}) =>
 
 describe('tags never claim more than the template says', () => {
   test('a service drawn with its public gateway is public, whatever else its own group admits', () => {
-    const admitOffice = (resources: Record<string, any>) =>
-      resources.WebSecurityGroup.Properties.SecurityGroupIngress.push(tcp(3000, { CidrIp: '203.0.113.10/32' }));
+    const admitOffice = (resources: Record<string, unknown>) =>
+      listAt(resources, 'WebSecurityGroup', 'Properties', 'SecurityGroupIngress').push(
+        tcp(3000, { CidrIp: '203.0.113.10/32' })
+      );
     // An "Only web GW + 203.0.113.10" here would hide that the gateway lets the whole internet in.
     expect(tagsOf(changedDatabases(admitOffice)).web).toBe('public: Public via web GW');
     // Without the Infrastructure layer the gateway is part of the node, and the internet reaches the gateway.
@@ -486,13 +507,13 @@ describe('tags never claim more than the template says', () => {
 
   test('a group defined outside the stack beside a known one rules out "only"', () => {
     const scene = changedDatabases((resources) =>
-      resources.ScopedDbDbInstance.Properties.VPCSecurityGroups.push('sg-0outside')
+      listAt(resources, 'ScopedDbDbInstance', 'Properties', 'VPCSecurityGroups').push('sg-0outside')
     );
     expect(tagsOf(scene).scopedDb).toBe('unknown: Access unknown');
     expect(groupNamesOf(scene, 'scopedDb')).toEqual(['scopedDb SG', 'external sg-0outside']);
     // What the template does show still counts: a database it opens to the internet is open.
     const open = changedDatabases((resources) =>
-      resources.PublicDbDbInstance.Properties.VPCSecurityGroups.push('sg-0outside')
+      listAt(resources, 'PublicDbDbInstance', 'Properties', 'VPCSecurityGroups').push('sg-0outside')
     );
     expect(tagsOf(open).publicDb).toBe('exposed: Open to the internet');
   });
@@ -500,7 +521,7 @@ describe('tags never claim more than the template says', () => {
   test('a gateway is a way in only to what the picture draws it forwarding to', () => {
     // The database's group lets the gateway's VPC Link in, but no route of the gateway targets the database.
     const scene = changedDatabases((resources) => {
-      resources.ScopedDbSecurityGroup.Properties.SecurityGroupIngress = [
+      objectAt(resources, 'ScopedDbSecurityGroup', 'Properties').SecurityGroupIngress = [
         tcp(5432, { SourceSecurityGroupId: { Ref: 'WebVpcLinkSecurityGroup' } })
       ];
     });
@@ -550,8 +571,10 @@ describe('tags never claim more than the template says', () => {
 
   test('an address range set at deploy time may be the internet, so access is unknown', () => {
     const scene = changedDatabases((resources) => {
-      resources.ScopedDbSecurityGroup.Properties.SecurityGroupIngress = [tcp(5432, { CidrIp: { Ref: 'AllowedCidr' } })];
-      resources.PublicDbSecurityGroup.Properties.SecurityGroupIngress = [];
+      objectAt(resources, 'ScopedDbSecurityGroup', 'Properties').SecurityGroupIngress = [
+        tcp(5432, { CidrIp: { Ref: 'AllowedCidr' } })
+      ];
+      objectAt(resources, 'PublicDbSecurityGroup', 'Properties').SecurityGroupIngress = [];
     });
     expect(tagsOf(scene).scopedDb).toBe('unknown: Access unknown');
     expect(nodeOf(scene, 'scopedDb').access?.detail).toContain('a value set at deploy time');
@@ -594,11 +617,11 @@ describe('tags never claim more than the template says', () => {
           { id: 'Open', members: () => false, ingress: [] }
         ]
       });
-      const resources = input.resources as Record<string, any>;
-      resources.Open.Properties.SecurityGroupIngress = {
+      const resources: Record<string, unknown> = input.resources;
+      objectAt(resources, 'Open', 'Properties').SecurityGroupIngress = {
         'Fn::If': ['UseOpen', ruleBranch === 'same' ? [open] : [], ruleBranch === 'same' ? [] : [open]]
       };
-      resources.Fn0Function.Properties.VpcConfig.SecurityGroupIds = {
+      objectAt(resources, 'Fn0Function', 'Properties', 'VpcConfig').SecurityGroupIds = {
         'Fn::If': ['UseOpen', [{ Ref: 'Open' }], [{ Ref: 'Closed' }]]
       };
       const model = buildDiagramModel({ parsedConfig: config as never })!;
