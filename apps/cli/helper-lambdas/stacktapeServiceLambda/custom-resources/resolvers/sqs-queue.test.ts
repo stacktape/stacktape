@@ -7,9 +7,10 @@ type Command = { constructor: { name: string }; input: Record<string, any> };
 
 const awsError = (name: string) => Object.assign(new Error(name), { name });
 const url = 'https://sqs.eu-west-1.amazonaws.com/123456789012/app-prod-jobs';
+type QueueProps = Parameters<typeof getQueueAttributes>[0];
 
 describe('queue attributes', () => {
-  test.each([
+  test.each<{ name: string; props: QueueProps; expected: Record<string, string> }>([
     {
       name: 'CloudFormation strings and objects become SQS attribute strings',
       props: {
@@ -33,7 +34,12 @@ describe('queue attributes', () => {
     expect(getQueueAttributes(props)).toEqual(expected);
   });
 
-  test.each([
+  test.each<{
+    name: string;
+    previous: Partial<QueueProps>;
+    current: Partial<QueueProps>;
+    expected: Record<string, string>;
+  }>([
     {
       name: 'from SSE-SQS off to SSE-KMS',
       previous: { SqsManagedSseEnabled: 'false' },

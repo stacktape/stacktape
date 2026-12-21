@@ -5,6 +5,7 @@ import type {
 import { CloudFormationClient, DescribeStacksCommand, StackStatus } from '@aws-sdk/client-cloudformation';
 import { DescribeTaskDefinitionCommand, ECSClient } from '@aws-sdk/client-ecs';
 import { consoleLinks } from '@stacktape/naming/console-links';
+import { requireEnv } from '../../utils';
 import {
   findReleaseTaskOfAnotherOperation,
   releaseTaskStartedBy,
@@ -34,7 +35,7 @@ const physicalIdOf = (props: StpServiceCustomResourceReleaseCommandProps) =>
 
 const failure = (message: string, physicalResourceId: string, props: StpServiceCustomResourceReleaseCommandProps) =>
   Object.assign(
-    new Error(`${message}\n\nCommand logs:\n${consoleLinks.logGroup(process.env.AWS_REGION, props.logGroupName)}`),
+    new Error(`${message}\n\nCommand logs:\n${consoleLinks.logGroup(requireEnv('AWS_REGION'), props.logGroupName)}`),
     { physicalResourceId }
   );
 

@@ -24,8 +24,8 @@ export const s3Events: ServiceLambdaResolver<StpServiceCustomResourceProperties[
   const lambdaApi = new Lambda({ region: process.env.AWS_REGION });
   const s3Api = new S3({ region: process.env.AWS_REGION });
 
-  let oldS3Events = [];
-  let newS3Events = [];
+  let oldS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[] = [];
+  let newS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[] = [];
   if (operation === 'Delete') {
     oldS3Events = currentProps;
   } else {
@@ -129,8 +129,8 @@ export const s3Events: ServiceLambdaResolver<StpServiceCustomResourceProperties[
 };
 
 const getDesiredPermissionOperations = (
-  currS3Events: StpServiceCustomResourceProperties['s3Events'],
-  oldS3Events: StpServiceCustomResourceProperties['s3Events']
+  currS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[],
+  oldS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[]
 ) => {
   const currentlyNeededPermissions = getUniqueLambdaBucketCombinations(currS3Events);
   const previouslyNeededPermissions = getUniqueLambdaBucketCombinations(oldS3Events);
@@ -149,8 +149,8 @@ const getDesiredPermissionOperations = (
 };
 
 const getDesiredNotificationOperations = (
-  currS3Events: StpServiceCustomResourceProperties['s3Events'],
-  oldS3Events: StpServiceCustomResourceProperties['s3Events']
+  currS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[],
+  oldS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[]
 ) => {
   const newNotificationObjectsPerBucket: { [bucketArn: string]: LambdaFunctionConfiguration[] } = {};
   currS3Events.forEach((s3Event) => {
@@ -268,7 +268,7 @@ const removePermissionsForBucket = async (uniqueComb: { lambdaArn: string; bucke
   return statementId;
 };
 
-const getUniqueLambdaBucketCombinations = (currS3Events: StpServiceCustomResourceProperties['s3Events']) => {
+const getUniqueLambdaBucketCombinations = (currS3Events: StpServiceCustomResourceEventProps<S3IntegrationProps>[]) => {
   const uniqueSet: { lambdaArn: string; bucketArn: string }[] = [];
   currS3Events.forEach((event) => {
     if (

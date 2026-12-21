@@ -195,7 +195,7 @@ describe('the spend check', () => {
       stage: 'staging',
       channels: [{ name: 'ops', type: 'console-channel', properties: {} }]
     });
-    expect(alerts[0]!.details.description).toContain(
+    expect(alerts[0]!.details?.description).toContain(
       'Spend protection will disable its only trigger, a queue of this stack'
     );
     expect(data.events[0]!.alertedAt).toBe(new Date(NOW).toISOString());
@@ -285,7 +285,7 @@ describe('the spend check while the stage is paused', () => {
     expect(paused.data.events[0]!.noStopReason).toBe(
       'nothing acts in this stage until someone runs `stacktape deploy --stage staging --region eu-west-1`'
     );
-    expect(paused.alerts[0]!.details.description).toContain(
+    expect(paused.alerts[0]!.details?.description).toContain(
       'Spend protection does not stop it: nothing acts in this stage until someone runs `stacktape deploy --stage staging --region eu-west-1`.'
     );
     expect(paused.warning).toBeUndefined();
@@ -373,7 +373,7 @@ describe('the spend check while the stage is paused', () => {
     expect(reported.map(({ alarmName }) => alarmName)).toContain('Spend protection: worker');
     // The pause itself is reported too, and says that spend alerts still go out.
     const pauseReport = reported.find(({ alarmName }) => alarmName !== 'Spend protection: worker');
-    expect(pauseReport?.details.description).toContain('Spend alerts still go out meanwhile.');
+    expect(pauseReport?.details?.description).toContain('Spend alerts still go out meanwhile.');
     const data = state.json<StageStateRecord>().features['spend-stop']!.data as unknown as SpendData;
     expect(data.stops).toEqual([]);
     expect(data.events[0]!.alertedAt).toBe(new Date(NOW).toISOString());

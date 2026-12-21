@@ -18,3 +18,17 @@ export const getAwsSdkManager = async (input?: {
   });
   return awsSdkManager;
 };
+
+/**
+ * Returns a value that the function's environment or an AWS response always carries. A missing one fails with a clear
+ * error instead of a `TypeError` or the text "undefined" further on.
+ */
+export const requireValue = <T>(value: T | undefined, description: string): T => {
+  if (value === undefined) {
+    throw new Error(`The Stacktape service function is missing ${description}.`);
+  }
+  return value;
+};
+
+/** Returns an environment variable that the CLI always sets on the Stacktape service function. */
+export const requireEnv = (name: string) => requireValue(process.env[name], `the ${name} environment variable`);

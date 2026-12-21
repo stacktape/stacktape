@@ -5,6 +5,7 @@ import { ChangeTagsForResourceCommand, Route53Client } from '@aws-sdk/client-rou
 import { GetNamespaceCommand, ServiceDiscoveryClient } from '@aws-sdk/client-servicediscovery';
 import { tagNames } from '@stacktape/naming/tag-names';
 import { chunkArray } from '@utils/misc';
+import { requireValue } from '../utils';
 
 const route53Client = new Route53Client({});
 const serviceDiscoveryClient = new ServiceDiscoveryClient({});
@@ -20,7 +21,10 @@ export default async ({
         const { Namespace } = await serviceDiscoveryClient.send(new GetNamespaceCommand({ Id: namespaceId as string }));
         return route53Client.send(
           new ChangeTagsForResourceCommand({
-            ResourceId: Namespace?.Properties.DnsProperties.HostedZoneId,
+            ResourceId: requireValue(
+              Namespace?.Properties?.DnsProperties?.HostedZoneId,
+              `the hosted zone of Cloud Map namespace ${namespaceId}`
+            ),
             ResourceType: 'hostedzone',
             AddTags: [
               { Key: tagNames.cfAttributionLogicalName(), Value: attributionCfResourceLogicalName },
@@ -44,7 +48,7 @@ export default async ({
     tagNetworkInterfaceWithSecurityGroup.map(
       async ({ attributionCfResourceLogicalName, securityGroupId, extraTags }) => {
         const networkInterfaces: NetworkInterface[] = [];
-        let nextToken: string;
+        let nextToken: string | undefined;
 
         do {
           const { NetworkInterfaces, NextToken } = await ec2Client.send(
@@ -54,13 +58,17 @@ export default async ({
             })
           );
           nextToken = NextToken;
-          networkInterfaces.push(...NetworkInterfaces);
+          networkInterfaces.push(
+            ...requireValue(NetworkInterfaces, `the network interfaces of security group ${securityGroupId}`)
+          );
         } while (nextToken);
         return Promise.allSettled(
           chunkArray(networkInterfaces, 500).map((chunk) => {
             return ec2Client.send(
               new CreateTagsCommand({
-                Resources: chunk.map(({ NetworkInterfaceId }) => NetworkInterfaceId),
+                Resources: chunk.map(({ NetworkInterfaceId }) =>
+                  requireValue(NetworkInterfaceId, 'the ID of a network interface EC2 described')
+                ),
                 Tags: [
                   { Key: tagNames.cfAttributionLogicalName(), Value: attributionCfResourceLogicalName },
                   { Key: tagNames.stackName(), Value: process.env.STACK_NAME },

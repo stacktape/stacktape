@@ -13,6 +13,7 @@ import {
 import { DescribeServicesCommand, ECSClient, PlacementConstraintType, UpdateServiceCommand } from '@aws-sdk/client-ecs';
 
 import dayjs from 'dayjs';
+import { requireValue } from '../utils';
 
 const ecsClient = new ECSClient({});
 const codeDeployClient = new CodeDeployClient({});
@@ -37,9 +38,10 @@ export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
     })
   );
   console.info(`[${ecsServiceName}] Getting ECS Service info...`);
-  const {
-    services: [serviceInfo]
-  } = await ecsClient.send(new DescribeServicesCommand({ services: [ecsServiceArn], cluster: clusterName }));
+  const { services } = await ecsClient.send(
+    new DescribeServicesCommand({ services: [ecsServiceArn], cluster: clusterName })
+  );
+  const [serviceInfo] = requireValue(services, `the description of ECS service ${ecsServiceName}`);
 
   if (event.codeDeployApplicationName) {
     console.info(`[${ecsServiceName}] Getting blue-green deployment info...`);
@@ -63,6 +65,10 @@ export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
       return;
     }
     console.info(`[${ecsServiceName}] Starting blue/green ECS Service deployment...`);
+    const [loadBalancer] = requireValue(
+      serviceInfo.loadBalancers,
+      `the load balancers of blue/green ECS service ${ecsServiceName}`
+    );
     await codeDeployClient.send(
       new CreateDeploymentCommand({
         applicationName: event.codeDeployApplicationName,
@@ -83,8 +89,8 @@ export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
                     Properties: {
                       TaskDefinition: serviceInfo.taskDefinition,
                       LoadBalancerInfo: {
-                        ContainerName: serviceInfo.loadBalancers[0].containerName,
-                        ContainerPort: serviceInfo.loadBalancers[0].containerPort
+                        ContainerName: loadBalancer.containerName,
+                        ContainerPort: loadBalancer.containerPort
                       },
                       PlatformVersion: serviceInfo.platformVersion, // should be null in this case anyways
                       NetworkConfiguration: serviceInfo.networkConfiguration,
@@ -107,15 +113,17 @@ export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
 
   // after starting deployment we will manually update the capacity of ASG (double the momentary desired capacity) to initiate and speed up deployment.
   // after deployment is done, ECS Managed Scaling should scale down the capacity again automatically to meet the 100% utilization.
-  const {
-    AutoScalingGroups: [asgInfo]
-  } = await autoscalingClient.send(
+  const { AutoScalingGroups } = await autoscalingClient.send(
     new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [event.asgName as string] })
   );
+  const [asgInfo] = requireValue(AutoScalingGroups, `the description of Auto Scaling group ${event.asgName}`);
   await autoscalingClient.send(
     new SetDesiredCapacityCommand({
       AutoScalingGroupName: asgInfo.AutoScalingGroupName,
-      DesiredCapacity: Math.min(asgInfo.DesiredCapacity * 2, asgInfo.MaxSize)
+      DesiredCapacity: Math.min(
+        requireValue(asgInfo.DesiredCapacity, `the desired capacity of Auto Scaling group ${event.asgName}`) * 2,
+        requireValue(asgInfo.MaxSize, `the maximum size of Auto Scaling group ${event.asgName}`)
+      )
     })
   );
 };

@@ -1,6 +1,7 @@
 import type { ServiceLambdaResolver } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import { requireValue } from '../../utils';
 
 export const ssmParameterRetrieve: ServiceLambdaResolver<
   StpServiceCustomResourceProperties['ssmParameterRetrieve']
@@ -9,8 +10,9 @@ export const ssmParameterRetrieve: ServiceLambdaResolver<
   const param = await ssmClient.send(
     new GetParameterCommand({ Name: currentProps.parameterName, WithDecryption: true })
   );
+  const value = requireValue(param.Parameter?.Value, `the value of SSM parameter ${currentProps.parameterName}`);
   if (currentProps.parseAsJson) {
-    return { data: { ...JSON.parse(param.Parameter.Value) } };
+    return { data: { ...JSON.parse(value) } };
   }
-  return { data: { value: param.Parameter.Value } };
+  return { data: { value } };
 };
