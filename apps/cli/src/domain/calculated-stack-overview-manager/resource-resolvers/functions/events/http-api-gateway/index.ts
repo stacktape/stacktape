@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import { configManager } from '@domain-services/config-manager';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -132,7 +133,8 @@ export const resolveHttpApiEvents = ({
       nameChain,
       resource: getHttpApiLambdaIntegration({
         lambdaEndpointArn,
-        functionTimeout: timeout,
+        // Config loading fills in the default timeout (20 seconds).
+        functionTimeout: requirePresent(timeout, `timeout of ${name}`),
         httpApiGatewayInfo,
         payloadFormat: integrationPayloadFormat
       })

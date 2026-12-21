@@ -38,7 +38,7 @@ export const resolveAwsCdkConstructs = async () => {
         constructsLib: { Construct }
       } = getCdkLibs({ constructFilePath: entryfilePath });
       // make dynamic require for user's cdk construct
-      let UserConstructClass: CDKConstruct;
+      let UserConstructClass: CDKConstruct | undefined;
       try {
         if (extension === 'js') {
           UserConstructClass = await loadFromJavascript({ filePath, exportName: resource.exportName });
@@ -52,6 +52,14 @@ export const resolveAwsCdkConstructs = async () => {
           exportName: resource.exportName || 'default',
           filePath: entryfilePath,
           cause: err
+        });
+      }
+      // the file has neither a .js nor a .ts extension, or it does not export the requested name
+      if (!UserConstructClass) {
+        throw awsCdkConstructErrors.invalidExport({
+          constructName: resource.name,
+          exportName: resource.exportName || 'default',
+          filePath: entryfilePath
         });
       }
 

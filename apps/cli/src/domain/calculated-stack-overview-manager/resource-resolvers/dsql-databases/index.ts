@@ -38,7 +38,7 @@ export const getDsqlCluster = ({
   tags
 }: {
   resource: StpDsqlDatabase;
-  tags: ReturnType<typeof stackManager.getTags>;
+  tags: ReturnType<typeof stackManager.getTags<string>>;
 }) =>
   cfnResource('AWS::DSQL::Cluster', {
     DeletionProtectionEnabled: resource.deletionProtection ?? false,

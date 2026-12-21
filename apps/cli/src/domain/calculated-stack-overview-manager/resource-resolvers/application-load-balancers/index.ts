@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
 import type { StacktapeResourceOutput } from '@domain-services/stack-info/types';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
@@ -139,7 +140,10 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
           cfLogicalName: cfLogicalNames.dnsRecord(domainName),
           resource: getLoadBalancerDnsRecord(name, {
             fullyQualifiedDomainName: domainName,
-            hostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+            hostedZoneId: requirePresent(
+              domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
+              `hosted zone ID of ${domainName}`
+            )
           }),
           nameChain
         });
@@ -221,6 +225,7 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
     // cache policies START
     // first we are dealing with cache policy which will be used for default cache behaviour
     if (
+      finalDefinition.cdn.cachingOptions &&
       isCustomCachePolicyNeeded({
         cachingOptions: finalDefinition.cdn.cachingOptions,
         originType: 'application-load-balancer',
@@ -258,6 +263,7 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
       finalDefinition.cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || 'application-load-balancer';
         if (
+          routeRewriteRule.cachingOptions &&
           isCustomCachePolicyNeeded({
             cachingOptions: routeRewriteRule.cachingOptions,
             originType: routeRewriteType,
@@ -307,6 +313,7 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
     // request policies START
     // first we are dealing with origin request policy which will be used for default cache behaviour
     if (
+      finalDefinition.cdn.forwardingOptions &&
       isCustomOriginRequestPolicyNeeded({
         forwardingOptions: finalDefinition.cdn.forwardingOptions,
         originType: 'application-load-balancer',
@@ -344,6 +351,7 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
       finalDefinition.cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || 'application-load-balancer';
         if (
+          routeRewriteRule.forwardingOptions &&
           isCustomOriginRequestPolicyNeeded({
             forwardingOptions: routeRewriteRule.forwardingOptions,
             originType: routeRewriteType,

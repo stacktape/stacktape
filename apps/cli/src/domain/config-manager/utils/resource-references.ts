@@ -29,9 +29,9 @@ export const getConnectToReferencesForResource = ({
   activeConfig: ConfigManager;
   nameChain: string | string[];
   admittingCfLogicalName: string;
-}): { scopingResource: StpResource; scopingCfLogicalNameOfSecurityGroup?: string }[] => {
+}): { scopingResource: StpResource; scopingCfLogicalNameOfSecurityGroup: string }[] => {
   const resourceReferenceableName = typeof nameChain === 'string' ? nameChain : nameChain.join('.');
-  const result: { scopingResource: StpResource; scopingCfLogicalNameOfSecurityGroup?: string }[] = [];
+  const result: { scopingResource: StpResource; scopingCfLogicalNameOfSecurityGroup: string }[] = [];
   [
     ...activeConfig.allLambdasToUpload,
     ...activeConfig.allContainerWorkloads,

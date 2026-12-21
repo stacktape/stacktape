@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { AlarmNotificationEventRuleInput } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StpSyntheticTest } from '@domain-services/config-manager/resolved-types/synthetic-tests';
 import { existsSync } from 'node:fs';
@@ -126,7 +127,10 @@ const getCanaryExecutionRole = ({ test, canaryName }: { test: StpSyntheticTest; 
 
 const getSuccessPercentAlarm = ({ test, canaryName }: { test: StpSyntheticTest; canaryName: string }) => {
   const { stackName } = calculatedStackOverviewManager.context;
-  const intervalSeconds = getScheduleIntervalSeconds(test.scheduleRate);
+  // config loading fills the default schedule rate
+  const intervalSeconds = getScheduleIntervalSeconds(
+    requirePresent(test.scheduleRate, `schedule rate of ${test.name}`)
+  );
   return cfnResource('AWS::CloudWatch::Alarm', {
     AlarmName: awsResourceNames.cloudwatchAlarm(stackName, syntheticTestAlarmName(test)),
     AlarmDescription: `Synthetic test \`${test.name}\` is failing.`,

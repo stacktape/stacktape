@@ -829,14 +829,14 @@ export const awsResourceNames = {
     return buildResourceName({ proposedResourceName: `${stackName}-${cfLogicalName}`, lengthLimit: 64 });
   },
   // limit 80 https://docs.aws.amazon.com/cli/latest/reference/sqs/create-queue.html
-  sqsQueue(stpResourceName: string, stackName: string, isFifo: boolean) {
+  sqsQueue(stpResourceName: string, stackName: string, isFifo: boolean | undefined) {
     return buildResourceName({
       proposedResourceName: `${stackName}-${stpResourceName}${isFifo ? '.fifo' : ''}`,
       lengthLimit: 80
     });
   },
   // limit 256 https://docs.aws.amazon.com/cli/latest/reference/sns/create-topic.html
-  snsTopic(stpResourceName: string, stackName: string, isFifo: boolean) {
+  snsTopic(stpResourceName: string, stackName: string, isFifo: boolean | undefined) {
     return buildResourceName({
       proposedResourceName: `${stackName}-${stpResourceName}${isFifo ? '.fifo' : ''}`,
       lengthLimit: 256

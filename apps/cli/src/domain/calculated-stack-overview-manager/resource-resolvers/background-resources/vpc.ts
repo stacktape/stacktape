@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, getAzs, importValue, join, ref, select } from '@stacktape/cloudformation/intrinsics';
 
@@ -141,7 +142,8 @@ const getStageNetworkSecurityGroup = ({ usesNat }: { usesNat: boolean }) =>
   });
 
 const resolveSharedNetworkPlacement = () => {
-  const { usesNat, natPublicIp } = vpcManager.sharedNetwork;
+  // Called only when the stage uses a shared network.
+  const { usesNat, natPublicIp } = requirePresent(vpcManager.sharedNetwork, 'shared network of the stage');
   calculatedStackOverviewManager.addCfChildResource({
     cfLogicalName: cfLogicalNames.stageNetworkSecurityGroup(),
     resource: getStageNetworkSecurityGroup({ usesNat }),

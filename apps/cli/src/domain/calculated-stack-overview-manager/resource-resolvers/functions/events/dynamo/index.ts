@@ -16,17 +16,17 @@ export const resolveDynamoEvents = ({
   lambdaFunction: StpLambdaFunction | StpHelperLambdaFunction;
 }): StpIamRoleStatement[] => {
   const { name, cfLogicalName, aliasLogicalName, events, nameChain } = lambdaFunction;
-  const eventInducedDynamoStatement = {
+  const eventInducedDynamoStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['dynamodb:GetRecords', 'dynamodb:GetShardIterator', 'dynamodb:DescribeStream', 'dynamodb:ListStreams'],
     Resource: []
   };
-  const onFailureSnsStatement = {
+  const onFailureSnsStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['sns:Publish'],
     Resource: []
   };
-  const onFailureSqsStatement = {
+  const onFailureSqsStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['sqs:ListQueues', 'sqs:SendMessage'],
     Resource: []

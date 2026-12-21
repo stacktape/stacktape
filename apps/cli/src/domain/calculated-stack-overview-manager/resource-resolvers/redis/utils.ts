@@ -15,6 +15,7 @@ import { getCloudFormationLogRetentionDays } from '@utils/cloudformation';
 import { ExpectedError } from '@utils/errors';
 import type { CloudWatchLogGroupOptions } from '@stacktape/config/log-forwarding';
 import { getCloudFormationLogGroupClassProperties } from '../_utils/log-groups';
+import { requirePresent } from '../_utils/require-present';
 import { LATEST_VALKEY_SERVERLESS_VERSION, LATEST_VALKEY_VERSION } from './versions';
 
 export type NodeBasedRedisEngine = ValkeyEngine | RedisOssEngine;
@@ -148,8 +149,11 @@ export const resolveRedisEngineVersion = ({
   }
   const deployedVersion =
     deployed?.kind === 'node-based' && deployed.engine === engine.type ? deployed.engineVersion : undefined;
-  const version =
-    engine.properties.version || deployedVersion || (engine.type === 'valkey' ? LATEST_VALKEY_VERSION : undefined);
+  // the config schema requires a version for Redis OSS
+  const version = requirePresent(
+    engine.properties.version || deployedVersion || (engine.type === 'valkey' ? LATEST_VALKEY_VERSION : undefined),
+    `engine version of ${resource.name}`
+  );
   if (deployedVersion && compareVersions(version, deployedVersion) < 0) {
     throw configError(
       resource,

@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
@@ -20,27 +21,27 @@ export const resolveKinesisEvents = ({
 }): StpIamRoleStatement[] => {
   const { name, cfLogicalName, aliasLogicalName, events, configParentResourceType, nameChain } = lambdaFunction;
 
-  const eventInducedKinesisStreamStatement = {
+  const eventInducedKinesisStreamStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['kinesis:GetRecords', 'kinesis:GetShardIterator', 'kinesis:DescribeStream', 'kinesis:ListStreams'],
     Resource: []
   };
-  const eventInducedKinesisStreamWithConsumerStatement = {
+  const eventInducedKinesisStreamWithConsumerStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['kinesis:GetRecords', 'kinesis:GetShardIterator', 'kinesis:DescribeStreamSummary', 'kinesis:ListShards'],
     Resource: []
   };
-  const eventInducedKinesisConsumerStatement = {
+  const eventInducedKinesisConsumerStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['kinesis:SubscribeToShard'],
     Resource: []
   };
-  const onFailureSnsStatement = {
+  const onFailureSnsStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['sns:Publish'],
     Resource: []
   };
-  const onFailureSqsStatement = {
+  const onFailureSqsStatement: StpIamRoleStatement = {
     Effect: 'Allow',
     Action: ['sqs:ListQueues', 'sqs:SendMessage'],
     Resource: []
@@ -78,18 +79,20 @@ export const resolveKinesisEvents = ({
       }
 
       // Resolve streamArn from kinesisStreamName if provided
-      let streamArn: string | Intrinsic = event.properties.streamArn;
+      let referencedStreamArn: string | undefined = event.properties.streamArn;
       if (event.properties.kinesisStreamName) {
         resolveReferenceToKinesisStream({
           referencedFrom: name,
           referencedFromType: configParentResourceType,
           stpResourceReference: event.properties.kinesisStreamName
         });
-        streamArn = getAtt(
+        referencedStreamArn = getAtt(
           cfLogicalNames.kinesisStream(event.properties.kinesisStreamName),
           'Arn'
         ) as unknown as string;
       }
+      // The check above requires exactly one of `kinesisStreamName` or `streamArn`.
+      const streamArn = requirePresent(referencedStreamArn, `Kinesis stream of ${name}`);
 
       let consumerArn = event.properties.consumerArn;
       if (event.properties.autoCreateConsumer) {

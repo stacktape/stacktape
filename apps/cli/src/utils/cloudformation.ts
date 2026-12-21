@@ -16,7 +16,9 @@ export const getCloudFormationLogRetentionDays = (retentionDays: number) => {
   return retentionDays as (typeof ALLOWED_LOG_RETENTION_DAYS)[number];
 };
 
-export const getCfEnvironment = (envVars: EnvironmentVar[]): { Name: string; Value: CloudFormationValue<string> }[] => {
+export const getCfEnvironment = (
+  envVars: EnvironmentVar[] | undefined
+): { Name: string; Value: CloudFormationValue<string> }[] => {
   return (envVars || []).map(({ name: envName, value: envValue }) => {
     // validateEnvVariableValue(envName, envValue);
     return {

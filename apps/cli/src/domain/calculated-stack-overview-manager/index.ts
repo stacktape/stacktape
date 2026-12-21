@@ -81,7 +81,7 @@ class CalculatedStackOverviewManager {
   #getEmptyMapResource = ({ topLevelParent }: { topLevelParent: string }) => {
     const getMapResource = (resource: {
       type: StpResourceType | 'SHARED_GLOBAL' | 'CUSTOM_CLOUDFORMATION';
-      _nestedResources?: StpResource['_nestedResources'];
+      _nestedResources?: StpResource['_nestedResources'] | Partial<Record<string, StpResource>>;
     }): StackInfoMapResource => {
       return {
         resourceType: resource.type,
@@ -240,13 +240,11 @@ class CalculatedStackOverviewManager {
             _nestedResources: _nestedResources && substituteSensitiveValues(_nestedResources)
           } as StackInfoMapResource;
           // replacing sensitive values with placeholder
-          Object.entries(resultResourceMap[stpResourceName].referencableParams).forEach(
-            ([paramName, { ssmParameterName }]) => {
-              if (ssmParameterName) {
-                resultResourceMap[stpResourceName].referencableParams[paramName].value = '<<OMITTED>>';
-              }
+          Object.entries(resultResourceMap[stpResourceName].referencableParams).forEach(([, param]) => {
+            if (param?.ssmParameterName) {
+              param.value = '<<OMITTED>>';
             }
-          );
+          });
         }
       );
       return resultResourceMap;

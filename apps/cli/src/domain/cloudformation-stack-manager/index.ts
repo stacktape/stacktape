@@ -96,7 +96,6 @@ import {
   getHintsAfterStackFailureOperation,
   isPreDeploymentValidationFailure
 } from './utils';
-import type { CloudformationTag } from '@stacktape/config/shared';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 
 const EVENT_POLLING_INTERVAL_MS = 1000;
@@ -1081,13 +1080,16 @@ class StackManager {
     return undefined;
   };
 
-  getTags = (
-    customTags?: CloudformationTag[]
+  /** A custom tag value is `null` only for a function synthesized without packaging, whose code digest is not known. */
+  getTags = <TagValue extends string | null = string>(
+    customTags?: { name: string; value: TagValue }[]
   ): {
     Key: string;
-    Value: string;
+    Value: string | NoInfer<TagValue>;
   }[] => {
-    const configTags = configManager.config ? configManager.stackConfig.tags || [] : [];
+    const configTags: { name: string; value: string | TagValue }[] = configManager.config
+      ? configManager.stackConfig.tags || []
+      : [];
     return uniqBy(
       configTags
         .concat(customTags || [])

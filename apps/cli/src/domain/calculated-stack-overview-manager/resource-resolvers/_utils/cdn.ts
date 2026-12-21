@@ -24,11 +24,7 @@ import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, join, ref, select, split } from '@stacktape/cloudformation/intrinsics';
 import type { Entries } from '@utils/type-helpers';
-import type {
-  StpApplicationLoadBalancer,
-  StpResolvedLoadBalancerReference
-} from '@domain-services/config-manager/resolved-types/application-load-balancers';
-import type { StpBucket } from '@domain-services/config-manager/resolved-types/buckets';
+import type { StpResolvedLoadBalancerReference } from '@domain-services/config-manager/resolved-types/application-load-balancers';
 import type {
   StpCdnAttachableResourceType,
   StpCdnCompatibleResource,
@@ -51,9 +47,10 @@ import { stacktapeCloudfrontHeaders } from '@helper-lambdas/cloudfront/cloudfron
 import { shortHash } from '@stacktape/naming/short-hash';
 import { isCompositeWebResourceType } from '@utils/composite-web-resources';
 import { getApexDomain } from '@utils/domains';
-import { ExpectedError } from '@utils/errors';
+import { ExpectedError, UnexpectedError } from '@utils/errors';
 import objectHash from 'object-hash';
 import { getStpServiceCustomResource } from './custom-resource';
+import { requirePresent } from './require-present';
 import type {
   CdnBucketRoute,
   CdnCachingOptions,
@@ -343,9 +340,9 @@ const getCloudfrontDefaultStaticOriginRequestPolicyConfig = (stackName: string) 
 
 const getConfigBehaviour = (
   config:
-    | CdnCachingOptions['cacheKeyParameters']['cookies']
-    | CdnCachingOptions['cacheKeyParameters']['headers']
-    | CdnCachingOptions['cacheKeyParameters']['queryString']
+    | NonNullable<CdnCachingOptions['cacheKeyParameters']>['cookies']
+    | NonNullable<CdnCachingOptions['cacheKeyParameters']>['headers']
+    | NonNullable<CdnCachingOptions['cacheKeyParameters']>['queryString']
     | CdnForwardingOptions['cookies']
     | CdnForwardingOptions['headers']
     | CdnForwardingOptions['queryString']
@@ -366,8 +363,8 @@ const getOriginsForDistribution = (
         stpResourceNameOfReferencer: cdnCompatibleResource.name,
         stpBucketReference: cdnCompatibleResource.nameChain.join('.'),
         routePrefix: cdnCompatibleResource.cdn.defaultRoutePrefix,
-        rewriteRoutesForSinglePageApp: (cdnCompatibleResource as StpBucket).cdn.rewriteRoutesForSinglePageApp,
-        disableUrlOptimization: (cdnCompatibleResource as StpBucket).cdn.disableUrlNormalization,
+        rewriteRoutesForSinglePageApp: cdnCompatibleResource.cdn.rewriteRoutesForSinglePageApp,
+        disableUrlOptimization: cdnCompatibleResource.cdn.disableUrlNormalization,
         cacheBehaviourIndex: 0,
         forwardingOptions: cdnCompatibleResource.cdn.forwardingOptions
       })
@@ -400,10 +397,10 @@ const getOriginsForDistribution = (
         stpResourceNameOfReferencer: cdnCompatibleResource.name,
         targetLoadBalancerReference: {
           loadBalancerName: cdnCompatibleResource.nameChain.join('.'),
-          listenerPort: (cdnCompatibleResource as StpApplicationLoadBalancer).cdn.listenerPort
+          listenerPort: cdnCompatibleResource.cdn.listenerPort
         } as ApplicationLoadBalancerIntegrationProps,
 
-        explicitOriginDomainName: (cdnCompatibleResource as StpApplicationLoadBalancer).cdn.originDomainName,
+        explicitOriginDomainName: cdnCompatibleResource.cdn.originDomainName,
         routePrefix: cdnCompatibleResource.cdn.defaultRoutePrefix,
         cacheBehaviourIndex: 0,
         cachingOptions: cdnCompatibleResource.cdn.cachingOptions,
@@ -467,19 +464,21 @@ const getOriginsForDistribution = (
       finalOrigins.push(
         buildLoadBalancerOrigin({
           stpResourceNameOfReferencer: cdnCompatibleResource.name,
-          targetLoadBalancerReference: (!routeRewrite.routeTo
+          targetLoadBalancerReference: (!routeRewrite.routeTo &&
+          cdnCompatibleResource.type === 'application-load-balancer'
             ? {
                 loadBalancerName: cdnCompatibleResource.nameChain.join('.'),
-                listenerPort: (cdnCompatibleResource as StpApplicationLoadBalancer).cdn.listenerPort
+                listenerPort: cdnCompatibleResource.cdn.listenerPort
               }
             : {
                 loadBalancerName: (routeRewrite.routeTo as CdnLoadBalancerRoute).properties.loadBalancerName,
                 listenerPort: (routeRewrite.routeTo as CdnLoadBalancerRoute).properties.listenerPort
               }) as ApplicationLoadBalancerIntegrationProps,
 
-          explicitOriginDomainName: routeRewrite.routeTo
-            ? (routeRewrite.routeTo as CdnLoadBalancerRoute).properties.originDomainName
-            : (cdnCompatibleResource as StpApplicationLoadBalancer).cdn.originDomainName,
+          explicitOriginDomainName:
+            !routeRewrite.routeTo && cdnCompatibleResource.type === 'application-load-balancer'
+              ? cdnCompatibleResource.cdn.originDomainName
+              : (routeRewrite.routeTo as CdnLoadBalancerRoute).properties.originDomainName,
           routePrefix: !routeRewrite.routeTo
             ? routeRewrite.routePrefix || cdnCompatibleResource.cdn.defaultRoutePrefix
             : routeRewrite.routePrefix,
@@ -544,8 +543,8 @@ const buildBucketOrigin = ({
   stpBucketReference: string;
   routePrefix: string | undefined;
   cacheBehaviourIndex: number;
-  rewriteRoutesForSinglePageApp: boolean;
-  disableUrlOptimization: boolean;
+  rewriteRoutesForSinglePageApp: boolean | undefined;
+  disableUrlOptimization: boolean | undefined;
   forwardingOptions: CdnForwardingOptions | undefined;
 }): Origin => {
   const { name: bucketStpName } = resolveReferenceToBucket({
@@ -691,7 +690,7 @@ const buildLoadBalancerOrigin = ({
   forwardingOptions,
   cachingOptions: _
 }: {
-  stpResourceNameOfReferencer: string | undefined;
+  stpResourceNameOfReferencer: string;
   targetLoadBalancerReference: ApplicationLoadBalancerIntegrationProps;
   routePrefix: string | undefined;
   explicitOriginDomainName: string | undefined;
@@ -753,7 +752,7 @@ const resolveCdnSelector = (
 };
 
 const formatCacheCookiesConfig = (
-  cookiesConfig: CdnCachingOptions['cacheKeyParameters']['cookies'],
+  cookiesConfig: NonNullable<NonNullable<CdnCachingOptions['cacheKeyParameters']>['cookies']>,
   stpResourceName: string
 ): CacheCookiesConfig => {
   const { behaviour, names } = resolveCdnSelector(cookiesConfig, 'cacheKeyParameters', 'cookies', stpResourceName);
@@ -761,7 +760,7 @@ const formatCacheCookiesConfig = (
 };
 
 const formatCacheHeadersConfig = (
-  headersConfig: CdnCachingOptions['cacheKeyParameters']['headers'],
+  headersConfig: NonNullable<NonNullable<CdnCachingOptions['cacheKeyParameters']>['headers']>,
   stpResourceName: string
 ): CacheHeadersConfig => {
   const { behaviour, names } = resolveCdnSelector(headersConfig, 'cacheKeyParameters', 'headers', stpResourceName);
@@ -769,7 +768,7 @@ const formatCacheHeadersConfig = (
 };
 
 const formatCacheQueryStringConfig = (
-  queryStringsConfig: CdnCachingOptions['cacheKeyParameters']['queryString'],
+  queryStringsConfig: NonNullable<NonNullable<CdnCachingOptions['cacheKeyParameters']>['queryString']>,
   stpResourceName: string
 ): CacheQueryStringsConfig => {
   const { behaviour, names } = resolveCdnSelector(
@@ -782,7 +781,7 @@ const formatCacheQueryStringConfig = (
 };
 
 const formatOriginRequestCookiesConfig = (
-  cookiesConfig: CdnForwardingOptions['cookies'],
+  cookiesConfig: NonNullable<CdnForwardingOptions['cookies']>,
   stpResourceName: string
 ): OriginRequestCookiesConfig => {
   const { behaviour, names } = resolveCdnSelector(cookiesConfig, 'forwardingOptions', 'cookies', stpResourceName);
@@ -790,7 +789,7 @@ const formatOriginRequestCookiesConfig = (
 };
 
 const formatOriginRequestHeadersConfig = (
-  headersConfig: CdnForwardingOptions['headers'],
+  headersConfig: NonNullable<CdnForwardingOptions['headers']>,
   stpResourceName: string
 ): OriginRequestHeadersConfig => {
   const { behaviour, names } = resolveCdnSelector(headersConfig, 'forwardingOptions', 'headers', stpResourceName);
@@ -798,7 +797,7 @@ const formatOriginRequestHeadersConfig = (
 };
 
 const formatOriginRequestQueryStringConfig = (
-  queryStringsConfig: CdnForwardingOptions['queryString'],
+  queryStringsConfig: NonNullable<CdnForwardingOptions['queryString']>,
   stpResourceName: string
 ): OriginRequestQueryStringsConfig => {
   const { behaviour, names } = resolveCdnSelector(
@@ -822,9 +821,17 @@ export const getCloudfrontOriginAccessIdentityResource = (stpResourceNameName: s
  */
 export const getCloudfrontDistributionConfigs = (cdnCompatibleResource: ResourceWithPresentCdn) => {
   const cloudfrontDistributions: {
-    [distributionKey: string]: { domains: Set<string>; certificateArn: string; disableDns: boolean };
+    [distributionKey: string]: {
+      domains: Set<string>;
+      certificateArn: string | undefined;
+      disableDns: boolean | undefined;
+    };
   } = {};
-  cdnCompatibleResource.cdn.customDomains.forEach((domainConfig) => {
+  // Callers reach this only when the CDN has custom domains; without them they build one default-domain distribution.
+  requirePresent(
+    cdnCompatibleResource.cdn.customDomains,
+    `CDN custom domains of ${cdnCompatibleResource.name}`
+  ).forEach((domainConfig) => {
     const certificateArn =
       domainConfig.customCertificateArn || domainManager.getCertificateForDomain(domainConfig.domainName, 'cdn');
     const distributionKey = [
@@ -866,8 +873,10 @@ export const getCloudfrontDistributionResource = ({
         forwardingOptions: cdnCompatibleResource.cdn.forwardingOptions,
         stpResourceName,
         stpTargetBucketReference: cdnCompatibleResource.nameChain.join('.'),
-        disableUrlNormalization: (cdnCompatibleResource as StpBucket).cdn.disableUrlNormalization,
-        rewriteRoutesForSinglePageApp: (cdnCompatibleResource as StpBucket).cdn.rewriteRoutesForSinglePageApp,
+        disableUrlNormalization:
+          cdnCompatibleResource.type === 'bucket' ? cdnCompatibleResource.cdn.disableUrlNormalization : undefined,
+        rewriteRoutesForSinglePageApp:
+          cdnCompatibleResource.type === 'bucket' ? cdnCompatibleResource.cdn.rewriteRoutesForSinglePageApp : undefined,
         edgeFunctions: cdnCompatibleResource.cdn.edgeFunctions,
         cacheBehaviourIndex: 0
       });
@@ -902,7 +911,10 @@ export const getCloudfrontDistributionResource = ({
         stpResourceName,
         targetLoadBalancerReference: {
           loadBalancerName: cdnCompatibleResource.nameChain.join('.'),
-          listenerPort: (cdnCompatibleResource as StpApplicationLoadBalancer).cdn.listenerPort
+          listenerPort:
+            cdnCompatibleResource.type === 'application-load-balancer'
+              ? cdnCompatibleResource.cdn.listenerPort
+              : undefined
         } as ApplicationLoadBalancerIntegrationProps,
 
         edgeFunctions: cdnCompatibleResource.cdn.edgeFunctions,
@@ -977,7 +989,7 @@ const getCustomErrorResponses = (cdnCompatibleResource: ResourceWithPresentCdn) 
           ResponseCode: 404,
           ResponsePagePath: normalizePathForCloudfrontDistribution(
             'errorDocument',
-            (cdnCompatibleResource as StpBucket).cdn.rewriteRoutesForSinglePageApp
+            cdnCompatibleResource.type === 'bucket' && cdnCompatibleResource.cdn.rewriteRoutesForSinglePageApp
               ? 'index.html'
               : cdnCompatibleResource.cdn.errorDocument || '404.html'
           )
@@ -1037,7 +1049,7 @@ const getCustomEdgeFunctionsAssociations = ({
   const edgeLambdaFunctions: LambdaFunctionAssociation[] = [];
   const cloudfrontFunctions: FunctionAssociation[] = [];
   (Object.entries(edgeFunctions || {}) as Entries<EdgeFunctionsConfig>)
-    .filter(([, stpFunctionNameOrArn]) => stpFunctionNameOrArn)
+    .filter((entry): entry is [keyof EdgeFunctionsConfig, string] => Boolean(entry[1]))
     .forEach(([triggerType, stpFunctionNameOrArn]) => {
       // resolving reference only to check the existence of the function
       const resolvedReference = resolveCdnAttachableFunction({
@@ -1065,6 +1077,9 @@ const getCustomEdgeFunctionsAssociations = ({
         }
         default: {
           const _exhaustiveCheck: never = triggerType;
+          throw new UnexpectedError({
+            customMessage: `Error in ${stpResourceName}: unknown CDN edge function trigger "${String(triggerType)}".`
+          });
         }
       }
       if ((resolvedReference as CloudfrontFunctionReferencedUsingArn).cloudfrontFunctionArn) {
@@ -1092,8 +1107,8 @@ const determineEdgeFunctionAssociationsForBucketCacheBehaviour = ({
   edgeFunctions,
   stpResourceName
 }: {
-  disableUrlNormalization: boolean;
-  rewriteRoutesForSinglePageApp: boolean;
+  disableUrlNormalization: boolean | undefined;
+  rewriteRoutesForSinglePageApp: boolean | undefined;
   needsOriginResponseLambda: boolean;
   edgeFunctions: CdnConfiguration['edgeFunctions'];
   stpResourceName: string;
@@ -1105,7 +1120,7 @@ const determineEdgeFunctionAssociationsForBucketCacheBehaviour = ({
     stpResourceName,
     edgeFunctions
   });
-  const filteredPredefinedAssociations: LambdaFunctionAssociation[] = []
+  const filteredPredefinedAssociations: LambdaFunctionAssociation[] = Array.of<LambdaFunctionAssociation>()
     .concat(
       bucketNeedsOriginRequestLambda({ disableUrlNormalization, rewriteRoutesForSinglePageApp, edgeFunctions })
         ? {
@@ -1196,8 +1211,8 @@ const buildBucketCacheBehaviour = ({
   edgeFunctions: CdnConfiguration['edgeFunctions'] | undefined;
   stpResourceName: string;
   stpTargetBucketReference: string;
-  disableUrlNormalization: boolean;
-  rewriteRoutesForSinglePageApp: boolean;
+  disableUrlNormalization: boolean | undefined;
+  rewriteRoutesForSinglePageApp: boolean | undefined;
   cacheBehaviourIndex: number;
 }) => {
   const { name: stpBucketName } = resolveReferenceToBucket({
@@ -1417,7 +1432,7 @@ const getCacheBehaviour = ({
     CachePolicyId:
       cachingOptions?.cachePolicyId ||
       ref(
-        isCustomCachePolicyNeeded({ cachingOptions, originType: targetOriginType, stackName })
+        cachingOptions && isCustomCachePolicyNeeded({ cachingOptions, originType: targetOriginType, stackName })
           ? cfLogicalNames.cloudfrontCustomCachePolicy(stpResourceName, getCachePolicyHash({ cachingOptions }))
           : cfLogicalNames.cloudfrontDefaultCachePolicy(targetOriginType === 'bucket' ? 'DefStatic' : 'DefDynamic')
       ),
@@ -1425,11 +1440,12 @@ const getCacheBehaviour = ({
     OriginRequestPolicyId:
       forwardingOptions?.originRequestPolicyId ||
       ref(
-        isCustomOriginRequestPolicyNeeded({
-          forwardingOptions,
-          originType: targetOriginType,
-          stackName
-        })
+        forwardingOptions &&
+          isCustomOriginRequestPolicyNeeded({
+            forwardingOptions,
+            originType: targetOriginType,
+            stackName
+          })
           ? cfLogicalNames.cloudfrontCustomOriginRequestPolicy(
               stpResourceName,
               getOriginRequestPolicyHash({ forwardingOptions })
@@ -1449,7 +1465,7 @@ const getCacheBehavioursForRouteRewrites = ({
   cdnCompatibleResource
 }: {
   cdnCompatibleResource: ResourceWithPresentCdn;
-}): CacheBehavior[] => {
+}): CacheBehavior[] | undefined => {
   return cdnCompatibleResource.cdn.routeRewrites?.map((routeRewrite, index) => {
     // const routeRewriteType = determineTypeOfRouteRewrite(routeRewrite, stpResourceName);
     const cacheBehaviourIndex = index + 1;
@@ -1479,10 +1495,11 @@ const getCacheBehavioursForRouteRewrites = ({
           cachingOptions: routeRewrite.cachingOptions,
           forwardingOptions: routeRewrite.forwardingOptions,
           stpResourceName: cdnCompatibleResource.name,
-          targetLoadBalancerReference: (!routeRewrite.routeTo
+          targetLoadBalancerReference: (!routeRewrite.routeTo &&
+          cdnCompatibleResource.type === 'application-load-balancer'
             ? {
                 loadBalancerName: cdnCompatibleResource.nameChain.join('.'),
-                listenerPort: (cdnCompatibleResource as StpApplicationLoadBalancer).cdn.listenerPort
+                listenerPort: cdnCompatibleResource.cdn.listenerPort
               }
             : {
                 loadBalancerName: (routeRewrite.routeTo as CdnLoadBalancerRoute).properties.loadBalancerName,
@@ -1590,7 +1607,10 @@ export const getCloudfrontDnsRecord = (
       EvaluateTargetHealth: false,
       HostedZoneId: 'Z2FDTNDATAQYW2'
     },
-    HostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+    HostedZoneId: requirePresent(
+      domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
+      `hosted zone ID of ${domainName}`
+    )
   });
 
 // const getSimplifiedDomainName = (fullDomainName: string) => {

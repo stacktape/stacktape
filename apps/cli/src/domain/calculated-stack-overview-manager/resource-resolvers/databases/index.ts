@@ -331,7 +331,8 @@ export const resolveDatabases = async () => {
         nameChain,
         resource: getDbInstanceParameterGroup({ stpResourceName: name, resource: definition, instanceSize })
       });
-      if ((definition.engine as RdsEngine).properties?.readReplicas?.length) {
+      const readReplicas = (definition.engine as RdsEngine).properties?.readReplicas;
+      if (readReplicas?.length) {
         const readReplicaHosts: Intrinsic[] = [];
         if (!replicaEnabledEngineTypes.includes(definition.engine.type)) {
           throw new ExpectedError(
@@ -339,61 +340,59 @@ export const resolveDatabases = async () => {
             `Replicas are only allowed for following engine types: ${replicaEnabledEngineTypes.toString()}`
           );
         }
-        (definition.engine as RdsEngine).properties.readReplicas.forEach(
-          ({ multiAz, instanceSize: replicaInstanceSize }, index) => {
-            // calculatedStackOverviewManager.addCfChildResource({
-            //   cfLogicalName: cfLogicalNames.dbReplicaParameterGroup(name, index),
-            //   nameChain,
-            //   resource: getDbInstanceParameterGroup({ stpResourceName: name, resource: definition })
-            // });
+        readReplicas.forEach(({ multiAz, instanceSize: replicaInstanceSize }, index) => {
+          // calculatedStackOverviewManager.addCfChildResource({
+          //   cfLogicalName: cfLogicalNames.dbReplicaParameterGroup(name, index),
+          //   nameChain,
+          //   resource: getDbInstanceParameterGroup({ stpResourceName: name, resource: definition })
+          // });
+          calculatedStackOverviewManager.addCfChildResource({
+            cfLogicalName: cfLogicalNames.dbReplica(name, index),
+            resource: getBasicRdsInstance({
+              stpResourceName: name,
+              resource: definition,
+              replicaNum: index,
+              multiAz,
+              instanceSize: replicaInstanceSize
+            }),
+            nameChain
+          });
+          logExports.forEach((logGroupType) => {
             calculatedStackOverviewManager.addCfChildResource({
-              cfLogicalName: cfLogicalNames.dbReplica(name, index),
-              resource: getBasicRdsInstance({
-                stpResourceName: name,
-                resource: definition,
-                replicaNum: index,
-                multiAz,
-                instanceSize: replicaInstanceSize
-              }),
+              cfLogicalName: cfLogicalNames.dbReplicaLogGroup(name, logGroupType, index),
+              nameChain,
+              resource: getDbLogGroup({ resource: definition, logGroupType, readReplicaNum: index })
+            });
+            calculatedStackOverviewManager.addStacktapeResourceLink({
+              linkName: `logs-replica-${index}-${logGroupType}`,
+              linkValue: cfEvaluatedLinks.logGroup(
+                awsResourceNames.dbLogGroup(
+                  awsResourceNames.dbReplicaInstance(name, calculatedStackOverviewManager.context.stackName, index),
+                  false,
+                  logGroupType
+                )
+              ),
               nameChain
             });
-            logExports.forEach((logGroupType) => {
-              calculatedStackOverviewManager.addCfChildResource({
-                cfLogicalName: cfLogicalNames.dbReplicaLogGroup(name, logGroupType, index),
-                nameChain,
-                resource: getDbLogGroup({ resource: definition, logGroupType, readReplicaNum: index })
-              });
-              calculatedStackOverviewManager.addStacktapeResourceLink({
-                linkName: `logs-replica-${index}-${logGroupType}`,
-                linkValue: cfEvaluatedLinks.logGroup(
-                  awsResourceNames.dbLogGroup(
-                    awsResourceNames.dbReplicaInstance(name, calculatedStackOverviewManager.context.stackName, index),
-                    false,
-                    logGroupType
-                  )
-                ),
-                nameChain
-              });
-            });
-            readReplicaHosts.push(getAtt(cfLogicalNames.dbReplica(name, index), 'Endpoint.Address'));
-            // adding monitoring and log links for replica
-            calculatedStackOverviewManager.addStacktapeResourceLink({
-              linkName: `metrics-replica-${index}`,
-              nameChain,
-              linkValue: cfEvaluatedLinks.relationalDatabase(
-                ref(cfLogicalNames.dbReplica(name, index)),
-                false,
-                'monitoring'
-              )
-            });
-            calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
-              paramName: `readReplica${index}Port`,
-              paramValue: resolveDatabasePort({ definition }),
-              nameChain,
-              showDuringPrint: false
-            });
-          }
-        );
+          });
+          readReplicaHosts.push(getAtt(cfLogicalNames.dbReplica(name, index), 'Endpoint.Address'));
+          // adding monitoring and log links for replica
+          calculatedStackOverviewManager.addStacktapeResourceLink({
+            linkName: `metrics-replica-${index}`,
+            nameChain,
+            linkValue: cfEvaluatedLinks.relationalDatabase(
+              ref(cfLogicalNames.dbReplica(name, index)),
+              false,
+              'monitoring'
+            )
+          });
+          calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
+            paramName: `readReplica${index}Port`,
+            paramValue: resolveDatabasePort({ definition }),
+            nameChain,
+            showDuringPrint: false
+          });
+        });
         if (readReplicaHosts.length) {
           calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
             paramName: 'readReplicaHosts',

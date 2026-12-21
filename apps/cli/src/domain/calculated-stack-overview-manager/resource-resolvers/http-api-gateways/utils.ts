@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, join, ref, sub } from '@stacktape/cloudformation/intrinsics';
@@ -73,7 +74,7 @@ export const getHttpApiLogGroup = ({
   });
 };
 
-export const getHttpApiDomainNameResource = (domainName: string, certificateArn: string | Intrinsic) => {
+export const getHttpApiDomainNameResource = (domainName: string, certificateArn: string | Intrinsic | undefined) => {
   return cfnResource('AWS::ApiGatewayV2::DomainName', {
     DomainName: domainName,
     DomainNameConfigurations: [{ CertificateArn: certificateArn, EndpointType: 'REGIONAL' }]
@@ -137,7 +138,7 @@ const getHttpApiLogSettings = ({
   };
 };
 
-const getLogFormat = (accessLogsFormat: 'CLF' | 'JSON' | 'XML' | 'CSV' = 'JSON'): string => {
+const getLogFormat = (accessLogsFormat: 'CLF' | 'JSON' | 'XML' | 'CSV' = 'JSON'): string | undefined => {
   if (accessLogsFormat === 'CLF') {
     return '$context.identity.sourceIp - - [$context.requestTime] "$context.httpMethod $context.routeKey $context.protocol" $context.status $context.responseLength $context.requestId';
   }
@@ -163,13 +164,15 @@ const getLogFormat = (accessLogsFormat: 'CLF' | 'JSON' | 'XML' | 'CSV' = 'JSON')
 
 const getCorsConfiguration = ({ resource }: { resource: StpHttpApiGateway }) => {
   const defaultCors = getDefaultCorsConfiguration({ resource });
+  // Called only when `cors.enabled` is set.
+  const cors = requirePresent(resource.cors, `CORS settings of ${resource.name}`);
   return {
-    AllowOrigins: resource.cors.allowedOrigins || defaultCors.AllowOrigins,
-    AllowHeaders: resource.cors.allowedHeaders || defaultCors.AllowHeaders,
-    AllowCredentials: resource.cors.allowCredentials,
-    AllowMethods: resource.cors.allowedMethods || defaultCors.AllowMethods,
-    MaxAge: resource.cors.maxAge,
-    ExposeHeaders: resource.cors.exposedResponseHeaders
+    AllowOrigins: cors.allowedOrigins || defaultCors.AllowOrigins,
+    AllowHeaders: cors.allowedHeaders || defaultCors.AllowHeaders,
+    AllowCredentials: cors.allowCredentials,
+    AllowMethods: cors.allowedMethods || defaultCors.AllowMethods,
+    MaxAge: cors.maxAge,
+    ExposeHeaders: cors.exposedResponseHeaders
   };
 };
 

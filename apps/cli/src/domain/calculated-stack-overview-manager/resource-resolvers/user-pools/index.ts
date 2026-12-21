@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
 import { getIsDirective } from '@utils/directives';
 
@@ -89,7 +90,10 @@ export const resolveUserPools = async () => {
           cfLogicalName: cfLogicalNames.dnsRecord(customDomainName),
           resource: getUserPoolCustomDomainDnsRecord(name, {
             fullyQualifiedDomainName: customDomainName,
-            hostedZoneId: domainManager.getDomainStatus(customDomainName).hostedZoneInfo.HostedZone.Id
+            hostedZoneId: requirePresent(
+              domainManager.getDomainStatus(customDomainName).hostedZoneInfo?.HostedZone?.Id,
+              `hosted zone ID of ${customDomainName}`
+            )
           }),
           nameChain
         });

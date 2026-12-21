@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -23,6 +24,7 @@ export const resolveSensitiveDataCustomResource = () => {
     const sensitiveDataWithDirectivesToResolve = Object.values(calculatedStackOverviewManager.stackInfoMap.resources)
       .map(({ referencableParams }) =>
         Object.values(referencableParams || {})
+          .map((param) => requirePresent(param, 'referenceable parameter'))
           .filter(({ ssmParameterName }) => ssmParameterName)
           .map(({ value, ssmParameterName }) => ({
             value,
@@ -32,7 +34,7 @@ export const resolveSensitiveDataCustomResource = () => {
       .flat();
 
     const sensitiveDataWithResolvedDirectives = await configManager.resolveDirectives<
-      StpServiceCustomResourceProperties['sensitiveData']
+      NonNullable<StpServiceCustomResourceProperties['sensitiveData']>
     >({ itemToResolve: sensitiveDataWithDirectivesToResolve, resolveRuntime: true });
 
     const sensitiveDataWithEscapedReferences = await Promise.all(

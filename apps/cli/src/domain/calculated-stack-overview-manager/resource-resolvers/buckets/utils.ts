@@ -133,7 +133,7 @@ export const getBucketResource = (stpBucketName: string, bucketConfig: StpBucket
     lifecycleRules.push({
       type: 'non-current-version-expiration',
       properties: { daysAfterVersioned: 30 }
-    } as StpBucket['lifecycleRules'][number]);
+    } as NonNullable<StpBucket['lifecycleRules']>[number]);
   }
 
   return cfnResource('AWS::S3::Bucket', {
@@ -169,7 +169,7 @@ export const getBucketResource = (stpBucketName: string, bucketConfig: StpBucket
   });
 };
 
-const getLifecycleRule = (lifecycleRule: StpBucket['lifecycleRules'][number]) => {
+const getLifecycleRule = (lifecycleRule: NonNullable<StpBucket['lifecycleRules']>[number]) => {
   const ruleProps: Rule = {
     Status: 'Enabled',
     Prefix: lifecycleRule.properties.prefix,
@@ -211,7 +211,7 @@ const getLifecycleRule = (lifecycleRule: StpBucket['lifecycleRules'][number]) =>
   return ruleProps;
 };
 
-const getCorsConfiguration = (corsConfig: BucketCorsConfig): CorsConfiguration => {
+const getCorsConfiguration = (corsConfig: BucketCorsConfig): CorsConfiguration | undefined => {
   const defaultCorsRule = getBucketsDefaultCorsRule();
   if (!corsConfig?.enabled) {
     return;

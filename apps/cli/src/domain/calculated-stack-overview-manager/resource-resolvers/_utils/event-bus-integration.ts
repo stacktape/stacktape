@@ -1,3 +1,4 @@
+import { requirePresent } from './require-present';
 import { getAtt } from '@stacktape/cloudformation/intrinsics';
 import type { InputTransformer, RuleProperties, Target } from '@stacktape/cloudformation/resources/aws-events-rule';
 
@@ -93,7 +94,8 @@ const registerResolvedInput = ({
       const inputTransformer = target.InputTransformer as InputTransformer;
       inputTransformer.InputTemplate = transformIntoCloudformationSubstitutedString(
         await configManager.resolveDirectives({
-          itemToResolve: eventDetails.inputTransformer.inputTemplate,
+          itemToResolve: requirePresent(eventDetails.inputTransformer, `input transformer of ${ruleLogicalName}`)
+            .inputTemplate,
           resolveRuntime: true
         })
       );
@@ -158,7 +160,14 @@ export const prepareEventBusIntegration = ({
     },
     deadLetterConfig: eventDetails.onDeliveryFailure
       ? {
-          Arn: eventDetails.onDeliveryFailure.sqsQueueArn || getAtt(cfLogicalNames.sqsQueue(failureQueue.name), 'Arn')
+          Arn:
+            eventDetails.onDeliveryFailure.sqsQueueArn ||
+            getAtt(
+              cfLogicalNames.sqsQueue(
+                requirePresent(failureQueue, `onDeliveryFailure.sqsQueueName or sqsQueueArn of ${referencerName}`).name
+              ),
+              'Arn'
+            )
         }
       : undefined
   };

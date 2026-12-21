@@ -1,4 +1,4 @@
-import type { Dimension } from '@stacktape/cloudformation/resources/aws-cloudwatch-alarm';
+import type { Dimension, MetricDataQuery } from '@stacktape/cloudformation/resources/aws-cloudwatch-alarm';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt } from '@stacktape/cloudformation/intrinsics';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
@@ -61,7 +61,7 @@ export const getApplicationLoadBalancerUnhealthyTargetsAlarm = ({
   const albDimensions: Dimension[] = getDimensionsForAlb({ resource });
 
   // Create metrics for each target group
-  const metrics = [];
+  const metrics: MetricDataQuery[] = [];
 
   relevantTargets.forEach((target, index) => {
     const targetGroupDimensions: Dimension[] = [

@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { getAtt, join } from '@stacktape/cloudformation/intrinsics';
 import type { StacktapeResourceOutput } from '@domain-services/stack-info/types';
 import type { StpHttpApiGateway } from '@domain-services/config-manager/resolved-types/http-api-gateways';
@@ -149,7 +150,10 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
           cfLogicalName: cfLogicalNames.dnsRecord(domainName),
           resource: getHttpApiDnsRecord({
             fullyQualifiedDomainName: domainName,
-            hostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+            hostedZoneId: requirePresent(
+              domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
+              `hosted zone ID of ${domainName}`
+            )
           }),
           nameChain
         });
@@ -252,6 +256,7 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
     // cache policies START
     // first we are dealing with cache policy which will be used for default cache behaviour
     if (
+      definition.cdn?.cachingOptions &&
       isCustomCachePolicyNeeded({
         cachingOptions: definition.cdn?.cachingOptions,
         originType: definition.type,
@@ -289,6 +294,7 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
       definition.cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || definition.type;
         if (
+          routeRewriteRule.cachingOptions &&
           isCustomCachePolicyNeeded({
             cachingOptions: routeRewriteRule.cachingOptions,
             originType: routeRewriteType,
@@ -338,6 +344,7 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
     // request policies START
     // first we are dealing with origin request policy which will be used for default cache behaviour
     if (
+      definition.cdn?.forwardingOptions &&
       isCustomOriginRequestPolicyNeeded({
         forwardingOptions: definition.cdn?.forwardingOptions,
         originType: definition.type,
@@ -375,6 +382,7 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
       definition.cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || definition.type;
         if (
+          routeRewriteRule.forwardingOptions &&
           isCustomOriginRequestPolicyNeeded({
             forwardingOptions: routeRewriteRule.forwardingOptions,
             originType: routeRewriteType,

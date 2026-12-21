@@ -1,3 +1,4 @@
+import { UnexpectedError } from '@utils/errors';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import type { InputTransformer, RuleProperties, Target } from '@stacktape/cloudformation/resources/aws-events-rule';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
@@ -150,6 +151,7 @@ const getCloudwatchAlarmResource = ({ alarm, resource }: { alarm: AlarmDefinitio
     default:
       // @note this is to ensure that we handle all possible types, even when new types are added
       const _alarmTriggerCheck: never = alarm.trigger;
+      throw new UnexpectedError({ customMessage: `Unknown alarm trigger type in alarm ${alarm.name}.` });
   }
 };
 
