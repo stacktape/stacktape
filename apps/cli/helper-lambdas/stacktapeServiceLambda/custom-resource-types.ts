@@ -249,6 +249,11 @@ export type StpServiceCustomResourceGeneratedSecretProps = {
   purpose: string;
 };
 
+/** The properties of a Stacktape service custom resource as its Lambda receives them, with every intrinsic resolved. */
+export type ResolvedServiceCustomResourceProperties = {
+  [Name in keyof StpServiceCustomResourceProperties]?: Resolved<StpServiceCustomResourceProperties[Name]>;
+};
+
 export type StpServiceCustomResourceProperties = {
   generatedSecret?: StpServiceCustomResourceGeneratedSecretProps;
   releaseCommand?: StpServiceCustomResourceReleaseCommandProps;
