@@ -7,32 +7,28 @@ import { globalArgs, publicCommandName, publicFlag, shortFlags, commandPositiona
 type ArgSchema = z.ZodType;
 type ArgsShape = Record<string, ArgSchema>;
 
-const getZodTypeInfo = (schema: z.ZodType): { allowedTypes: string[]; allowedValues?: string[] } => {
-  const schemaAny = schema as any;
-  const typeName = schemaAny.type;
-  const zodDef = schemaAny._zod?.def;
-
-  if (typeName === 'optional' && zodDef?.innerType) {
-    return getZodTypeInfo(zodDef.innerType);
+const getZodTypeInfo = (schema: z.core.$ZodType): { allowedTypes: string[]; allowedValues?: string[] } => {
+  if (schema instanceof z.ZodOptional) {
+    return getZodTypeInfo(schema.unwrap());
   }
 
-  if (typeName === 'enum') {
-    const values = schemaAny.options || (schemaAny._zod?.values ? [...schemaAny._zod.values] : undefined);
+  if (schema instanceof z.ZodEnum) {
     return {
       allowedTypes: ['string'],
-      allowedValues: values
+      allowedValues: schema.options.filter((value): value is string => typeof value === 'string')
     };
   }
 
-  if (typeName === 'union' && zodDef?.options) {
+  if (schema instanceof z.ZodUnion) {
     const types = new Set<string>();
-    for (const option of zodDef.options) {
+    for (const option of schema.options) {
       const info = getZodTypeInfo(option);
       info.allowedTypes.forEach((t: string) => types.add(t));
     }
     return { allowedTypes: Array.from(types) };
   }
 
+  const typeName = schema._zod.def.type;
   if (typeName === 'array') {
     return { allowedTypes: ['array'] };
   }
@@ -51,12 +47,13 @@ const presentDescription = (text: string): string =>
   );
 
 const getSchemaDescription = (schema: z.ZodType): string | undefined => {
-  const schemaAny = schema as any;
-  if (schemaAny.description) {
-    return presentDescription(schemaAny.description);
+  if (schema.description) {
+    return presentDescription(schema.description);
   }
-  if (schemaAny.type === 'optional' && schemaAny._zod?.def?.innerType) {
-    return presentDescription(schemaAny._zod.def.innerType.description);
+  if (schema instanceof z.ZodOptional) {
+    const inner = schema.unwrap();
+    const innerDescription = inner instanceof z.ZodType ? inner.description : undefined;
+    return innerDescription === undefined ? undefined : presentDescription(innerDescription);
   }
   return undefined;
 };

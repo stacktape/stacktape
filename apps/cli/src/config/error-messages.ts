@@ -524,7 +524,7 @@ If you want to disable local emulation, use the ${prettyOption('disableEmulation
             : []
         )
         .concat(
-          STACK_IS_READY_FOR_ROLLBACK_OPERATION_STATUS.includes(stackStatus as any)
+          STACK_IS_READY_FOR_ROLLBACK_OPERATION_STATUS.some((status) => status === stackStatus)
             ? [`To rollback your stack to previously working state, try using ${prettyCommand('cf:rollback')} command.`]
             : []
         )

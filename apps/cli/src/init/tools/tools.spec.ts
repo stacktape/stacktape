@@ -6,13 +6,14 @@ import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema } from '@stacktape/con
 import type { AgentSubmission } from '@stacktape/config-inference/facts/agent-submission';
 import { createInitTools, type InitTool, type InitToolContext } from './index';
 import { Workspace } from './workspace';
+import { valueAt } from '../../../tests/value-at';
 
 let root: string;
 let context: InitToolContext;
 let submitted: AgentSubmission[];
 
 const tools = new Map<string, InitTool>(createInitTools().map((tool) => [tool.name, tool]));
-const run = async (name: string, args: unknown): Promise<any> => tools.get(name)!.execute(args, context);
+const run = async (name: string, args: unknown): Promise<unknown> => tools.get(name)!.execute(args, context);
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'stp-tools-'));
@@ -59,19 +60,19 @@ describe('read_file', () => {
   it('returns numbered lines so citations line up with what the agent saw', async () => {
     const result = await run('read_file', { path: 'src/index.ts' });
 
-    expect(result.content).toContain('3\tapp.listen(4000);');
-    expect(result.totalLines).toBe(3);
+    expect(valueAt(result, 'content')).toContain('3\tapp.listen(4000);');
+    expect(result).toHaveProperty('totalLines', 3);
   });
 
   it('pages a long file and says how to continue', async () => {
     const first = await run('read_file', { path: 'src/big.ts', lineCount: 10 });
 
-    expect(first.startLine).toBe(1);
-    expect(first.endLine).toBe(10);
-    expect(first.more).toContain('startLine: 11');
+    expect(first).toHaveProperty('startLine', 1);
+    expect(first).toHaveProperty('endLine', 10);
+    expect(valueAt(first, 'more')).toContain('startLine: 11');
 
     const second = await run('read_file', { path: 'src/big.ts', startLine: 11, lineCount: 5 });
-    expect(second.content).toContain('11\tline 11');
+    expect(valueAt(second, 'content')).toContain('11\tline 11');
   });
 });
 
@@ -80,7 +81,7 @@ describe('grep', () => {
     const result = await run('grep', { pattern: 'app\\.listen' });
 
     // file + line + quote is exactly the Citation shape, so citing costs the agent nothing extra.
-    expect(result.matches[0]).toEqual({ file: 'src/index.ts', line: 3, quote: 'app.listen(4000);' });
+    expect(valueAt(result, 'matches.0')).toEqual({ file: 'src/index.ts', line: 3, quote: 'app.listen(4000);' });
   });
 
   it('keeps the matched expression in a citation even on a long line', async () => {
@@ -96,17 +97,17 @@ describe('grep', () => {
     // A regex is a perfectly good way to ask for a secret; this is the door it would come through.
     const result = await run('grep', { pattern: 'DATABASE_PASSWORD' });
 
-    expect(result.matches).toEqual([]);
+    expect(result).toHaveProperty('matches', []);
   });
 
   it('reports an invalid expression instead of throwing', async () => {
-    expect((await run('grep', { pattern: '([' })).error).toContain('Invalid regular expression');
+    expect(valueAt(await run('grep', { pattern: '([' }), 'error')).toContain('Invalid regular expression');
   });
 });
 
 describe('glob', () => {
   it('matches recursive patterns in the root and in nested packages', async () => {
-    expect((await run('glob', { pattern: '**/package.json' })).matches).toEqual([
+    expect(valueAt(await run('glob', { pattern: '**/package.json' }), 'matches')).toEqual([
       'apps/web/package.json',
       'package.json'
     ]);
@@ -117,8 +118,8 @@ describe('list_dir', () => {
   it('separates directories from files at one level', async () => {
     const result = await run('list_dir', { path: '.' });
 
-    expect(result.directories).toEqual(['apps', 'src']);
-    expect(result.files).toEqual(['.env', 'package.json']);
+    expect(result).toHaveProperty('directories', ['apps', 'src']);
+    expect(result).toHaveProperty('files', ['.env', 'package.json']);
   });
 });
 
@@ -266,8 +267,8 @@ describe('submit_facts', () => {
       ]
     });
 
-    expect(result.accepted).toBe(false);
-    expect(JSON.stringify(result.problems)).toContain('path');
+    expect(result).toHaveProperty('accepted', false);
+    expect(JSON.stringify(valueAt(result, 'problems'))).toContain('path');
   });
 
   it('gives the agent no way to claim probe provenance', async () => {

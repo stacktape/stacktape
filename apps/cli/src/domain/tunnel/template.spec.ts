@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { valueAt } from '../../../tests/value-at';
 import { buildTunnelEndpointResources, buildTunnelStackTemplate, TUNNEL_CONTRACT_VERSION } from './template';
 
 describe('the tunnel endpoint template', () => {
   const template = buildTunnelStackTemplate({ tunnelName: 'game' });
-  const resources = template.Resources as Record<string, { Type: string; Properties: Record<string, any> }>;
+  const resources = template.Resources;
 
   // A replaced function or URL resource gets a new address, which the tunnel promises never to change. These logical
   // ids and the function name are part of that promise.
@@ -20,8 +21,8 @@ describe('the tunnel endpoint template', () => {
         'TunnelUrlPermission'
       ].sort()
     );
-    expect(resources.TunnelFunction.Properties.FunctionName).toBe('stacktape-tunnel-game');
-    expect(resources.TunnelQueue.Properties.QueueName).toBe('stacktape-tunnel-game');
+    expect(resources).toHaveProperty('TunnelFunction.Properties.FunctionName', 'stacktape-tunnel-game');
+    expect(resources).toHaveProperty('TunnelQueue.Properties.QueueName', 'stacktape-tunnel-game');
     expect(resources.TunnelUrl.Properties).toEqual({
       TargetFunctionArn: { 'Fn::GetAtt': ['TunnelFunction', 'Arn'] },
       AuthType: 'NONE',
@@ -46,18 +47,21 @@ describe('the tunnel endpoint template', () => {
     const dependsOnQueue = (value: unknown) => JSON.stringify(value).includes('"TunnelQueue"');
     expect(dependsOnQueue(resources.TunnelFunction)).toBe(false);
     expect(dependsOnQueue(resources.TunnelRole)).toBe(false);
-    expect(resources.TunnelFunction.Properties.Environment.Variables.TUNNEL_QUEUE_URL).toEqual({
+    expect(valueAt(resources, 'TunnelFunction.Properties.Environment.Variables.TUNNEL_QUEUE_URL')).toEqual({
       'Fn::Sub': 'https://sqs.${AWS::Region}.${AWS::URLSuffix}/${AWS::AccountId}/stacktape-tunnel-game'
     });
   });
 
   test('unclaimed requests expire within a minute; the function reaches only its queue and table', () => {
-    expect(resources.TunnelQueue.Properties.MessageRetentionPeriod).toBe(60);
-    expect(resources.TunnelQueue.Properties.VisibilityTimeout).toBe(3);
-    expect(resources.TunnelTable.Properties.BillingMode).toBe('PAY_PER_REQUEST');
-    expect(resources.TunnelTable.Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'ttl', Enabled: true });
-    const statements = resources.TunnelRole.Properties.Policies[0].PolicyDocument.Statement;
-    expect(statements.map((statement: { Resource: unknown }) => statement.Resource)).toEqual([
+    expect(resources).toHaveProperty('TunnelQueue.Properties.MessageRetentionPeriod', 60);
+    expect(resources).toHaveProperty('TunnelQueue.Properties.VisibilityTimeout', 3);
+    expect(resources).toHaveProperty('TunnelTable.Properties.BillingMode', 'PAY_PER_REQUEST');
+    expect(valueAt(resources, 'TunnelTable.Properties.TimeToLiveSpecification')).toEqual({
+      AttributeName: 'ttl',
+      Enabled: true
+    });
+    const statements = valueAt(resources, 'TunnelRole.Properties.Policies.0.PolicyDocument.Statement');
+    expect(Array.isArray(statements) && statements.map((statement) => valueAt(statement, 'Resource'))).toEqual([
       { 'Fn::Sub': 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:stacktape-tunnel-game' },
       { 'Fn::GetAtt': ['TunnelTable', 'Arn'] },
       { 'Fn::GetAtt': ['TunnelLogGroup', 'Arn'] }

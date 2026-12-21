@@ -1311,7 +1311,7 @@ class DeploymentArtifactManager {
       onSharedLayerUploaded?: (layerNumber: number, uploads: Activity) => void;
     }
   ) => {
-    const jobs: (() => Promise<any>)[] = [];
+    const jobs: (() => Promise<unknown>)[] = [];
 
     if (configManager.allContainerWorkloads.some(needsCloudMapDrain)) {
       jobs.push(async () => {
@@ -1434,7 +1434,7 @@ class DeploymentArtifactManager {
     runDeclared(activity, (begun) => this.#syncBuckets(begun, uploads));
 
   #syncBuckets = async (syncBucketActivity: Activity, uploads: Map<string, Activity>) => {
-    const jobs: (() => Promise<any>)[] = [];
+    const jobs: (() => Promise<unknown>)[] = [];
     configManager.allBucketsToSync.forEach(
       ({ bucketName, uploadConfiguration, stpConfigBucketName, deleteRemoved }) => {
         jobs.push(() =>
@@ -2366,11 +2366,11 @@ class DeploymentArtifactManager {
         // Delete objects that exist now but were not in the manifest (files added after the target version)
         const currentObjects = await awsSdkManager.s3.listObjects(bucketName);
         const manifestKeys = new Set(objects.map((o) => o.key));
-        const toDelete = currentObjects.filter((obj: any) => !manifestKeys.has(obj.Key));
+        const toDelete = currentObjects.filter((obj) => !(obj.Key !== undefined && manifestKeys.has(obj.Key)));
         if (toDelete.length) {
           await awsSdkManager.s3.deleteObjects(
             bucketName,
-            toDelete.map((obj: any) => ({ Key: obj.Key }))
+            toDelete.map((obj) => ({ Key: obj.Key }))
           );
         }
 

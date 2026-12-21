@@ -588,7 +588,7 @@ export class ConfigManager {
   };
 
   resolveDirectives = async <T>(params: {
-    itemToResolve: any;
+    itemToResolve: unknown;
     resolveRuntime: boolean;
     useLocalResolve?: boolean;
   }): Promise<T> => {

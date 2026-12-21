@@ -7,6 +7,7 @@ import type { HttpRequest } from '@smithy/protocol-http';
 import { HttpResponse } from '@smithy/protocol-http';
 import { startTunnelClient } from './client';
 import { createLeaseStore, trackAwsClock } from './lease';
+import { valueAt } from '../../../tests/value-at';
 
 /**
  * The client's lease handling against stand-ins for SQS and DynamoDB; the whole trip runs in
@@ -19,7 +20,7 @@ const dynamoWithServerClock = ({
   requests
 }: {
   serverTime: () => number;
-  requests: Array<{ operation: string; body: Record<string, any> }>;
+  requests: Array<{ operation: string; body: unknown }>;
 }) =>
   new DynamoDBClient({
     region: 'eu-west-1',
@@ -54,7 +55,7 @@ afterEach(() => {
 
 describe('the tunnel lease', () => {
   test('the first acquire compares with AWS time, not the laptop clock', async () => {
-    const requests: Array<{ operation: string; body: Record<string, any> }> = [];
+    const requests: Array<{ operation: string; body: unknown }> = [];
     // A laptop clock two minutes behind AWS: a lease written in its time would look expired to the ingress.
     const dynamo = dynamoWithServerClock({ serverTime: () => Date.now() + 120_000, requests });
     const clock = trackAwsClock(dynamo);
@@ -63,9 +64,9 @@ describe('the tunnel lease', () => {
       true
     );
     const put = requests.find(({ operation }) => operation === 'PutItem')!;
-    const comparedWith = Number(put.body.ExpressionAttributeValues[':now'].N);
+    const comparedWith = Number(valueAt(put.body, 'ExpressionAttributeValues.:now.N'));
     expect(comparedWith - Date.now()).toBeGreaterThan(115_000);
-    expect(Number(put.body.Item.exp.N) - Date.now()).toBeGreaterThan(115_000 + 40_000);
+    expect(Number(valueAt(put.body, 'Item.exp.N')) - Date.now()).toBeGreaterThan(115_000 + 40_000);
   });
 
   test('the first clock measurement counts, even when it is under a second', async () => {

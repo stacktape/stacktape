@@ -440,7 +440,9 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       if (success) return;
       // Not after Ctrl+C, which leaves the creation running, or when monitoring failed and the outcome is unknown.
       const endCreation =
-        !interrupted && stack.rollsBackOnFailure && (err as ExpectedError | undefined)?.type !== 'STACK_MONITORING';
+        !interrupted &&
+        stack.rollsBackOnFailure &&
+        !(typeof err === 'object' && err !== null && 'type' in err && err.type === 'STACK_MONITORING');
       // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
       await releaseHeldStackLock();
       await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, { endCreation });

@@ -220,8 +220,10 @@ export const applyPreviewDefaults = ({
   } catch (error) {
     // Spot was written before sleep failed; a configuration that does not validate leaves nothing behind.
     for (const name of spot.applied) {
-      const resources = (configManager.loadedConfig.resources as Record<string, any>)[name].properties.resources;
-      delete resources.useSpotInstances;
+      const resource = (configManager.loadedConfig.resources as Record<string, unknown>)[name];
+      const properties =
+        isPlainObject(resource) && isPlainObject(resource.properties) ? resource.properties : undefined;
+      if (isPlainObject(properties?.resources)) delete properties.resources.useSpotInstances;
       removeAuthored(rawConfig, ['resources', name, 'properties', 'resources', 'useSpotInstances'], true);
     }
     throw error;

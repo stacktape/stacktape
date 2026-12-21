@@ -4,6 +4,7 @@ import {
   GetItemCommand,
   PutItemCommand,
   UpdateItemCommand,
+  type AttributeValue,
   type DynamoDBClient
 } from '@aws-sdk/client-dynamodb';
 import { isLeaseLive, LEASE_DURATION_MS, LEASE_KEY, type TunnelLease } from './protocol';
@@ -27,7 +28,7 @@ const isConditionFailure = (error: unknown) =>
   error instanceof ConditionalCheckFailedException ||
   (error as { name?: string }).name === 'ConditionalCheckFailedException';
 
-const toLease = (item: Record<string, any> | undefined): TunnelLease | undefined =>
+const toLease = (item: Record<string, AttributeValue> | undefined): TunnelLease | undefined =>
   item?.session?.S && item.exp?.N
     ? {
         session: item.session.S,

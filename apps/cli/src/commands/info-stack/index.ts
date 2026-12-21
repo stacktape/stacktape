@@ -79,8 +79,7 @@ const printStackDetails = ({
     for (const [resourceName, resourceInfo] of Object.entries(infoMap)) {
       if (typeof resourceInfo === 'object' && resourceInfo !== null) {
         lines.push(`  ${tuiManager.colorize('cyan', resourceName)}:`);
-        const info = resourceInfo as Record<string, any>;
-        for (const [propName, propValue] of Object.entries(info)) {
+        for (const [propName, propValue] of Object.entries(resourceInfo)) {
           if (typeof propValue === 'string' || typeof propValue === 'number') {
             lines.push(`    ${propName}: ${propValue}`);
           }

@@ -23,7 +23,7 @@ type ReportedEvent = {
 
 type ProgressMessage = {
   text: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
   type: NotificationMessageType;
 };
 

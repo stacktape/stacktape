@@ -1,6 +1,4 @@
 import type { SupportedPackagingType } from '@domain-services/packaging-manager/types';
-import type { AnyFunction } from '@utils/type-helpers';
-import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import type { SsmPortForwardingTunnel } from '@utils/ssm-session';
 import { operationProgress } from '@application-services/operation-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -57,7 +55,7 @@ const clearCredentialExpiryTimers = () => {
   credentialExpiryTimers.clear();
 };
 
-export const resolveEnvironmentDirectives = async (environment: Record<string, any>): Promise<Record<string, any>> => {
+export const resolveEnvironmentDirectives = async <Environment>(environment: Environment): Promise<Environment> => {
   return configManager.resolveDirectives({ itemToResolve: environment, useLocalResolve: true, resolveRuntime: true });
 };
 
@@ -66,10 +64,10 @@ export const resolveEnvironmentDirectives = async (environment: Record<string, a
  * This allows env vars like $ResourceParam('privateService', 'address') to resolve locally.
  */
 const substituteLocalWorkloadDirectives = (
-  envVars: Record<string, any>,
+  envVars: Record<string, unknown>,
   localWorkloadAddresses: Record<string, string>
-): Record<string, any> => {
-  const result: Record<string, any> = {};
+): Record<string, unknown> => {
+  const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(envVars)) {
     if (typeof value === 'string' && getIsDirective(value) && startsLikeGetParamDirective(value)) {
       try {
@@ -103,14 +101,14 @@ export const getDeployedBastionStpName = () => {
 };
 
 export const getBastionTunnelsForResource = async ({
-  resource,
+  connectTo,
   bastionStpName
 }: {
-  resource: StpContainerWorkload;
+  connectTo: string[];
   bastionStpName: string;
 }) => {
   const allTunnelTargets =
-    (resource.connectTo || [])
+    connectTo
       .map((target) => {
         return deployedStackOverviewManager.resolveBastionTunnelsForTarget({
           targetStpName: target,
@@ -147,7 +145,7 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
    * too. Values the configuration states literally, and the workload's own address, stay as they are.
    */
   dockerHost?: string;
-}): Promise<Record<string, any>> => {
+}): Promise<Record<string, unknown>> => {
   const { dockerHost, workloadName } = jobDetails;
   const toContainerHost = (value: string) => (dockerHost ? pointLoopbackAtHost(value, dockerHost) : value);
   // Augment environment with source maps and experimental flags for JS/TS workloads
@@ -235,7 +233,7 @@ export const getWorkloadEnvironmentVars = async (jobDetails: {
   }
 
   // ECS sets both region variables; boto3 and the AWS CLI v1 read only AWS_DEFAULT_REGION.
-  const environment: Record<string, any> = {
+  const environment: Record<string, unknown> = {
     AWS_REGION: globalStateManager.region,
     AWS_DEFAULT_REGION: globalStateManager.region,
     ...awsCredentialsEnvVars,
@@ -265,7 +263,7 @@ export const resolveRunningContainersWithSamePort = async ({
   autoStopConflicting
 }: {
   ports: number[];
-  onContainerStopped?: AnyFunction;
+  onContainerStopped?: () => void;
   /** When true, auto-stop conflicting containers without prompting (used when DevTUI is active) */
   autoStopConflicting?: boolean;
 }) => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
+import { valueAt } from '../../../tests/value-at';
 import {
   createNewQueuesAndRulesThroughServiceLambda,
   keepServiceLambdaCodeForRollback,
@@ -100,10 +101,10 @@ const run = ({
     serviceLambdaRoleLogicalName: 'StacktapeServiceLambdaRole',
     tags: [{ Key: 'stp:stack-name', Value: stackName }]
   });
-  return { template, converted, resources: template.Resources as Record<string, any> };
+  return { template, converted, resources: template.Resources };
 };
 
-const createdResourcesPolicy = (resources: Record<string, any>) =>
+const createdResourcesPolicy = (resources: CloudFormationTemplate['Resources']) =>
   resources.StpServiceLambdaCreatedResourcesPolicy?.Properties;
 
 describe('createNewQueuesAndRulesThroughServiceLambda', () => {
@@ -126,7 +127,7 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
       },
       DependsOn: ['StpServiceLambdaCreatedResourcesPolicy']
     });
-    expect(resources.WorkerEvent0Rule.Properties.eventsRule).toEqual({
+    expect(valueAt(resources, 'WorkerEvent0Rule.Properties.eventsRule')).toEqual({
       State: 'ENABLED',
       ScheduleExpression: 'rate(1 hour)',
       Targets: [{ Arn: 'arn:fn', Id: 't' }],
@@ -138,26 +139,26 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
   test('event patterns and queue policies travel as JSON text, so numbers and booleans keep their type', () => {
     const { resources } = run();
     // No reference in the pattern: plain JSON text.
-    expect(JSON.parse(resources.JobsEvent0Rule.Properties.eventsRule.EventPattern)).toEqual({
+    expect(JSON.parse(String(valueAt(resources, 'JobsEvent0Rule.Properties.eventsRule.EventPattern')))).toEqual({
       source: ['app'],
       detail: { count: [{ numeric: ['>', 5] }], ok: [true] }
     });
     // References become Fn::Sub placeholders in the text.
-    const policy = resources.JobsQueuePolicy.Properties.sqsQueuePolicy.PolicyDocument['Fn::Sub'];
-    expect(JSON.parse(policy[0]).Statement[0].Resource).toEqual(['${sub0}']);
-    expect(policy[1]).toEqual({
+    const policy = valueAt(resources, 'JobsQueuePolicy.Properties.sqsQueuePolicy.PolicyDocument.Fn::Sub');
+    expect(valueAt(JSON.parse(String(valueAt(policy, '0'))), 'Statement.0.Resource')).toEqual(['${sub0}']);
+    expect(valueAt(policy, '1')).toEqual({
       sub0: { 'Fn::GetAtt': ['JobsQueue', 'Arn'] },
       sub1: { 'Fn::GetAtt': ['JobsEvent0Rule', 'Arn'] }
     });
-    expect(resources.JobsQueuePolicy.Properties.sqsQueuePolicy.Queues).toEqual([{ Ref: 'JobsQueue' }]);
+    expect(valueAt(resources, 'JobsQueuePolicy.Properties.sqsQueuePolicy.Queues')).toEqual([{ Ref: 'JobsQueue' }]);
   });
 
   test('roles name new queues by ARN so they do not wait for the queue; event source mappings still reference it', () => {
     const { resources } = run();
-    expect(resources.WorkerRole.Properties.Policies[0].PolicyDocument.Statement[0].Resource).toEqual([
+    expect(valueAt(resources, 'WorkerRole.Properties.Policies.0.PolicyDocument.Statement.0.Resource')).toEqual([
       { 'Fn::Sub': 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:app-prod-jobs' }
     ]);
-    expect(resources.WorkerEvent0EventSourceMapping.Properties.EventSourceArn).toEqual({
+    expect(valueAt(resources, 'WorkerEvent0EventSourceMapping.Properties.EventSourceArn')).toEqual({
       'Fn::GetAtt': ['JobsQueue', 'Arn']
     });
   });
@@ -165,9 +166,10 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
   test('the service Lambda may manage only queues and rules named after the stack, through a separate policy', () => {
     const { resources } = run();
     const policy = createdResourcesPolicy(resources);
-    expect(policy.PolicyName).toBe(SERVICE_LAMBDA_CREATED_RESOURCES_POLICY_NAME);
-    expect(policy.Roles).toEqual([{ Ref: 'StacktapeServiceLambdaRole' }]);
-    expect(policy.PolicyDocument.Statement.map(({ Resource }: { Resource: unknown }) => Resource)).toEqual([
+    expect(policy).toHaveProperty('PolicyName', SERVICE_LAMBDA_CREATED_RESOURCES_POLICY_NAME);
+    expect(policy).toHaveProperty('Roles', [{ Ref: 'StacktapeServiceLambdaRole' }]);
+    const statements = valueAt(policy, 'PolicyDocument.Statement');
+    expect(Array.isArray(statements) && statements.map((statement) => valueAt(statement, 'Resource'))).toEqual([
       [{ 'Fn::Sub': 'arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:app-prod-*' }],
       [
         { 'Fn::Sub': 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/app-prod-*' },
@@ -176,7 +178,7 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
     ]);
     expect(JSON.stringify(policy)).not.toContain('iam:PassRole');
     // The role itself does not change.
-    expect(resources.StacktapeServiceLambdaRole).toEqual(buildTemplate().Resources.StacktapeServiceLambdaRole as any);
+    expect(resources.StacktapeServiceLambdaRole).toEqual(buildTemplate().Resources.StacktapeServiceLambdaRole);
   });
 
   test('user CloudFormation resources and rules whose targets need a role keep their CloudFormation type', () => {
@@ -190,7 +192,7 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
     const deployedTypes = new Map(Object.entries(before.Resources).map(([id, { Type }]) => [id, Type as string]));
     const { converted, resources } = run({ deployedTypes });
     expect(converted).toEqual({ queues: [], queuePolicies: [], rules: [] });
-    expect(resources).toEqual(buildTemplate().Resources as Record<string, any>);
+    expect(resources).toEqual(buildTemplate().Resources);
     expect(createdResourcesPolicy(resources)).toBeUndefined();
   });
 
@@ -232,10 +234,12 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
     const template = buildTemplate();
     (template.Resources.DlqQueue.Properties as Record<string, unknown>).SomethingNew = 'x';
     (template.Resources.WorkerEvent0Rule.Properties as Record<string, unknown>).RoleArn = 'arn:role';
-    (template.Resources.JobsQueuePolicy.Properties as Record<string, any>).PolicyDocument.Statement[0].Condition = {
-      StringEquals: { 'aws:PrincipalTag/team': '${aws:PrincipalTag/team}' },
-      ArnEquals: { 'aws:SourceArn': { 'Fn::GetAtt': ['JobsEvent0Rule', 'Arn'] } }
-    };
+    Object.assign(Object(valueAt(template.Resources, 'JobsQueuePolicy.Properties.PolicyDocument.Statement.0')), {
+      Condition: {
+        StringEquals: { 'aws:PrincipalTag/team': '${aws:PrincipalTag/team}' },
+        ArnEquals: { 'aws:SourceArn': { 'Fn::GetAtt': ['JobsEvent0Rule', 'Arn'] } }
+      }
+    });
     const { resources } = run({ template });
     expect(resources.DlqQueue.Type).toBe('AWS::SQS::Queue');
     expect(resources.WorkerEvent0Rule.Type).toBe('AWS::Events::Rule');
@@ -259,12 +263,12 @@ describe('createNewQueuesAndRulesThroughServiceLambda', () => {
 
   test('references that may not resolve to an identifier keep the CloudFormation form', () => {
     const template = buildTemplate();
-    const rule = template.Resources.JobsEvent0Rule.Properties as Record<string, any>;
-    rule.EventPattern.detail.count = [{ numeric: ['>', { 'Fn::If': ['IsProd', 5, 10] }] }];
-    const policy = template.Resources.JobsQueuePolicy.Properties as Record<string, any>;
-    policy.PolicyDocument.Statement[0].Condition = {
-      StringEquals: { 'aws:SourceAccount': { Ref: 'TenantParameter' } }
-    };
+    Object.assign(Object(valueAt(template.Resources, 'JobsEvent0Rule.Properties.EventPattern.detail')), {
+      count: [{ numeric: ['>', { 'Fn::If': ['IsProd', 5, 10] }] }]
+    });
+    Object.assign(Object(valueAt(template.Resources, 'JobsQueuePolicy.Properties.PolicyDocument.Statement.0')), {
+      Condition: { StringEquals: { 'aws:SourceAccount': { Ref: 'TenantParameter' } } }
+    });
     const { resources } = run({ template });
     expect(resources.JobsEvent0Rule.Type).toBe('AWS::Events::Rule');
     expect(resources.JobsQueuePolicy.Type).toBe('AWS::SQS::QueuePolicy');

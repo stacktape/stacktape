@@ -29,7 +29,9 @@ type Output = {
   ok: boolean;
   code: string;
   message: string;
-  data?: { signIn?: Record<string, any> } & Record<string, any>;
+  data?: {
+    signIn?: { link?: string; code?: string; expiresInSeconds?: number; organizations?: unknown };
+  } & Record<string, unknown>;
   nextActions?: string[];
 };
 

@@ -1,5 +1,4 @@
 import type { DirectoryUpload } from '@stacktape/config/buckets';
-import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type {
   _Object,
@@ -494,7 +493,7 @@ export class AwsS3 {
   }: {
     bucketName: string;
     deleteRemoved?: boolean;
-    onProgress: (params: S3SyncInfo) => any;
+    onProgress: (params: S3SyncInfo) => unknown;
     uploadConfiguration: DirectoryUpload;
   }): Promise<S3SyncInfo> => {
     if (!fsExtra.existsSync(directoryPath)) {
@@ -515,7 +514,7 @@ export class AwsS3 {
       s3Params: {
         Bucket: bucketName
       },
-      getS3Params: (localFilePath: string, _localFileStats: Stats, callback: (error: any, s3Params: any) => void) => {
+      getS3Params: (localFilePath, _localFileStats, callback) => {
         const localFileRelativePath = path.relative(directoryPath, localFilePath);
         const cumulatedMetadataHeaders: Record<string, string> = {};
         const cumulatedTags: string[] = [];
@@ -556,7 +555,7 @@ export class AwsS3 {
         filesFound,
         deleteAmount,
         deleteTotal
-      } = uploader as any;
+      } = uploader;
       const total = Number(progressTotal);
       const amount = Number(progressAmount);
       if (total > 0 && Number.isFinite(amount)) {
@@ -586,7 +585,7 @@ export class AwsS3 {
         .catch(() => {});
     }, 50);
     return new Promise((resolve, reject) => {
-      uploader.on('error', (error: any) => {
+      uploader.on('error', (error) => {
         reject(
           new CliError({
             category: 'SYNC_BUCKET',

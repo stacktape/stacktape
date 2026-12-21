@@ -9,7 +9,7 @@ describe('rollback capacity check', () => {
     const refusal = Object.assign(new Error('refused'), { code: 'ROLLBACK_SPOT_ON_PRODUCTION_STAGE' });
     const record =
       (name: string) =>
-      async (..._args: unknown[]): Promise<any> => {
+      async (..._args: unknown[]): Promise<unknown> => {
         calls.push(name);
         return {};
       };
@@ -61,14 +61,16 @@ describe('rollback capacity check', () => {
     const stop = new Error('stop after the boundary step');
     const record =
       (name: string, result: unknown = {}) =>
-      async (..._args: unknown[]): Promise<any> => {
+      async (..._args: unknown[]): Promise<unknown> => {
         calls.push(name);
         return result;
       };
     await expect(
       executeRollbackOperation({
         holdLock: async () => ({ confirm: record('confirmLock'), release: async () => {} }) as never,
-        checkSpotCapacity: record('checkSpotCapacity'),
+        checkSpotCapacity: async () => {
+          calls.push('checkSpotCapacity');
+        },
         confirmWorkflowRuns: async () => ({ abort: false }),
         addBoundaryToDeployedRoles: async () => {
           calls.push('addBoundary');

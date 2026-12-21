@@ -33,7 +33,7 @@ const validateLogOptions = ({ resource }: { resource: StpRelationalDatabase }) =
   const validOptions = validEngineSpecificLogOptions[normalizeEngineType(resource.engine.type)];
   if (resource.logging?.engineSpecificOptions) {
     const invalidOption = Object.keys(resource.logging.engineSpecificOptions).find(
-      (option) => !validOptions.includes(option as any)
+      (option) => !validOptions.some((validOption) => validOption === option)
     );
     if (invalidOption) {
       throw new CliError({

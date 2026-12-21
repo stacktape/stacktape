@@ -54,7 +54,7 @@ const getBackendEcsTarget = async (convex: StpConvex) => {
   const backendNameChain = [...convex.nameChain, 'backendContainerWorkload'];
   const backendResource = deployedStackOverviewManager.getStpResource({ nameChain: backendNameChain });
   const serviceEntry = Object.entries(backendResource?.cloudformationChildResources || {}).find(
-    ([, { cloudformationResourceType }]: any) =>
+    ([, { cloudformationResourceType }]) =>
       cloudformationResourceType === 'AWS::ECS::Service' ||
       cloudformationResourceType === 'Stacktape::ECSBlueGreenV1::Service'
   );
@@ -67,7 +67,7 @@ const getBackendEcsTarget = async (convex: StpConvex) => {
   }
 
   const ecsServiceCfLogicalName = serviceEntry[0];
-  const ecsServiceResource: any = stackManager.existingStackResources.find(
+  const ecsServiceResource = stackManager.existingStackResources.find(
     ({ LogicalResourceId }) => LogicalResourceId === ecsServiceCfLogicalName
   );
   const clusterArn = ecsServiceResource?.ecsService?.clusterArn;

@@ -297,7 +297,7 @@ const validateRegion = (region: string) => {
 export const validateFormatDirectiveParams = (
   interpolatedString: string,
   directiveName: 'CfFormat' | 'Format',
-  values: any[]
+  values: unknown[]
 ) => {
   const interpolatedStringsCount = interpolatedString.match(/\{\}/g)?.length || 0;
   if (values.length !== interpolatedStringsCount) {
@@ -309,7 +309,7 @@ export const validateFormatDirectiveParams = (
   }
 };
 
-export const validateStackOutput = (propertyName: string, cfTemplate: CloudFormationTemplate, value: any) => {
+export const validateStackOutput = (propertyName: string, cfTemplate: CloudFormationTemplate, value: unknown) => {
   validateStackOutputName(propertyName);
   // A template without outputs has no output that the new one could conflict with.
   const existingValue = cfTemplate.Outputs?.[propertyName];

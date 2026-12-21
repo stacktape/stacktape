@@ -128,7 +128,7 @@ export class TemplateManager {
     }
   };
 
-  addTemplateHook = ({ hookLogicalName, hook }: { hookLogicalName: string; hook: any }) => {
+  addTemplateHook = ({ hookLogicalName, hook }: { hookLogicalName: string; hook: unknown }) => {
     (this.template.Hooks ??= {})[hookLogicalName] = hook;
   };
 

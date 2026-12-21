@@ -410,7 +410,7 @@ export const runSsmShellScript = async ({
   instanceId: string;
   commands: string[];
   cwd?: string;
-  env: Record<string, any>;
+  env: Record<string, unknown>;
 }) => {
   // Single quotes keep values literal: `$`, backquotes and double quotes in a password must reach the script unchanged.
   const setEnvVarsCommands = Object.entries(env).map(
@@ -447,7 +447,7 @@ export const runSsmShellScript = async ({
   });
 
   while (executionInfo.Status !== CommandInvocationStatus.SUCCESS) {
-    if (commandFailureStatus.includes(executionInfo.Status as any)) {
+    if (commandFailureStatus.some((status) => status === executionInfo.Status)) {
       await wait(1000);
       await logPrinter.printLogs();
       throw new Error('Command exited with non-zero status.');

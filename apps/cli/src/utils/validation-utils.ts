@@ -2,7 +2,7 @@ import type { RequiredDirectivePrimitiveParams } from '@domain-services/config-m
 import { CliError } from './errors';
 
 export const validatePrimitiveFunctionParams = (
-  actualParams: any[],
+  actualParams: unknown[],
   requiredParams: RequiredDirectivePrimitiveParams,
   errorOwner: string
 ) => {

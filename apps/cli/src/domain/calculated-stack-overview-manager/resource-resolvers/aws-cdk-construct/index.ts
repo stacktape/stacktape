@@ -14,7 +14,7 @@ import { loadFromJavascript, loadFromTypescript, parseUserCodeFilepath } from '@
 import { readJsonSync } from 'fs-extra';
 import { awsCdkConstructErrors } from './errors';
 
-type CDKConstruct = new (scope: ImportedCdkStack, id: string, props?: any) => ImportedCdkStack;
+type CDKConstruct = new (scope: ImportedCdkStack, id: string, props?: unknown) => ImportedCdkStack;
 
 export const resolveAwsCdkConstructs = async () => {
   await Promise.all(

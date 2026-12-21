@@ -254,7 +254,10 @@ describe.serial('AWS SDK client construction', () => {
         objectsFound: 1,
         filesFound: 1,
         deleteAmount: 0,
-        deleteTotal: 0
+        deleteTotal: 0,
+        doneFindingFiles: true,
+        doneFindingObjects: true,
+        doneMd5: true
       });
       queueMicrotask(() => uploader.emit('end'));
       return uploader;

@@ -1,13 +1,14 @@
 type FetchOptions = {
-  headers?: Record<string, any>;
+  headers?: Record<string, string>;
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  body?: Record<string, any> | any[];
+  body?: Record<string, unknown> | unknown[];
   timeoutMs?: number;
   /** Ends the request early, in addition to the timeout. */
   signal?: AbortSignal;
 };
 
-export const jsonFetch = (url: string, options?: FetchOptions): Promise<any> => {
+/** The parsed JSON body; callers check its shape. */
+export const jsonFetch = (url: string, options?: FetchOptions): Promise<unknown> => {
   const { method = 'GET', headers = {}, body, timeoutMs = 10000, signal } = options || {};
   const abortController = new AbortController();
   const timeoutId = setTimeout(() => abortController.abort(), timeoutMs);

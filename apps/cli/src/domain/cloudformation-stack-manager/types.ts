@@ -16,8 +16,8 @@ export interface CloudformationIamRoleStatement {
   Resource: string | Intrinsic | (string | Intrinsic)[];
   Effect: string;
   Action: string | string[];
-  Principal?: Record<string, any>; // principal parameter is only applicable for policies that are directly attached to resources (i.e bucketPolicy)
-  Condition?: Record<string, any>;
+  Principal?: Record<string, unknown>; // principal parameter is only applicable for policies that are directly attached to resources (i.e bucketPolicy)
+  Condition?: Record<string, unknown>;
 }
 
 // type EnvironmentVars = { [varName: string]: string | number | boolean };
@@ -27,8 +27,8 @@ export type IamRoleStatement = {
   Action: string | string[];
   Effect: string;
   Principal: string;
-  Resource: any[];
-  Condition?: Record<string, any>;
+  Resource: (string | Intrinsic)[];
+  Condition?: Record<string, unknown>;
 };
 
 export type StackDetails = import('@aws-sdk/client-cloudformation').Stack & {

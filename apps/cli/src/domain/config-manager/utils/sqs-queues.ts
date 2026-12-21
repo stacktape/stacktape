@@ -1,4 +1,4 @@
-import { getAtt } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, type GetAttIntrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { StpResourceType } from '@domain-services/config-manager/resolved-types/resources';
 import type { StpSqsQueue } from '@domain-services/config-manager/resolved-types/sqs-queues';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
@@ -106,7 +106,7 @@ export const getAllQueuePolicyStatements = ({
   activeConfig: ConfigManager;
   resource: StpSqsQueue;
 }) => {
-  const result: (SqsQueuePolicyStatement & { Resource: any })[] = [
+  const result: (SqsQueuePolicyStatement & { Resource: GetAttIntrinsic[] })[] = [
     ...(resource.policyStatements || []).map((statement) => ({
       ...statement,
       Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')]

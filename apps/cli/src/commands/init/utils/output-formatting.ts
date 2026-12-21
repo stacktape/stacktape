@@ -12,7 +12,10 @@ export const getResourceCostLabel = (summary: PriceSummary | undefined, resource
 
 export const getStackCostLabel = (summary: PriceSummary): string => `~${monthlyCostLabel(summary)}`;
 
-export const formatResourceType = (type: string, resource?: any): string => {
+/** The parts of a resource definition that name its kind more precisely. */
+type DescribedResource = { type?: string; properties?: { engine?: { type?: string }; hostingContentType?: string } };
+
+export const formatResourceType = (type: string, resource?: DescribedResource): string => {
   if (type === 'relational-database') {
     const engineType = resource?.properties?.engine?.type;
     if (engineType?.includes('postgres')) return 'Postgres database';

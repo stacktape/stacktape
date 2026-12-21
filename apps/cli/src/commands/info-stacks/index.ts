@@ -7,7 +7,18 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { loadUserCredentials } from '../_utils/initialization';
 import { isAgentMode } from '../_utils/agent-mode';
 
-const printStackList = (listStacksResult: any[]) => {
+/** What the table shows of a stack. */
+type ListedStack = {
+  stackName: string;
+  stage?: string;
+  stackStatus: StackStatusEnum;
+  lastUpdateTime?: number;
+  creationTime?: number;
+  actualSpend?: string;
+  isStacktapeStack: boolean;
+};
+
+const printStackList = (listStacksResult: ListedStack[]) => {
   const header = ['Stack name', 'Stage', 'Status', 'Last updated', 'Created', 'Monthly spend', 'Deployed by Stacktape'];
 
   const unspecifiedValue = tuiManager.colorize('gray', 'N/A');

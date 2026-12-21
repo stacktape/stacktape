@@ -148,7 +148,7 @@ export const getCallablePythonFunc = (filePath: string, functionName = 'main') =
   if (!userFileCache[filePath]) {
     userFileCache[filePath] = readFileSync(filePath, { encoding: 'utf8' });
   }
-  return async function (...params: any[]): Promise<any> {
+  return async function (...params: unknown[]): Promise<unknown> {
     try {
       await python.ex`exec(${userFileCache[filePath]});`;
       // Every argument becomes a Python literal: strings are quoted and escaped, booleans and null become

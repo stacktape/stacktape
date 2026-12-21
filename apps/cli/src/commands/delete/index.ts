@@ -109,14 +109,18 @@ const EDGE_FUNCTION_REGION = 'us-east-1';
  * of their custom resource.
  */
 export const findDeployedEdgeFunctions = (template: Pick<CloudFormationTemplate, 'Resources'> | undefined) =>
-  Object.entries((template?.Resources ?? {}) as Record<string, { Type?: string; Properties?: Record<string, any> }>)
+  Object.entries(template?.Resources ?? {})
     .filter(([, { Type }]) => Type === 'AWS::CloudFormation::CustomResource' || Type?.startsWith('Custom::'))
-    .flatMap(([logicalId, { Properties = {} }]) =>
-      [Properties.edgeLambda, ...(Array.isArray(Properties.edgeFunctions) ? Properties.edgeFunctions : [])]
-        .map((props) => props?.resourceName)
+    .flatMap(([logicalId, { Properties = {} }]) => {
+      const edgeLambda: unknown = Reflect.get(Properties, 'edgeLambda');
+      const edgeFunctions: unknown = Reflect.get(Properties, 'edgeFunctions');
+      return [edgeLambda, ...(Array.isArray(edgeFunctions) ? edgeFunctions : [])]
+        .map((props: unknown) =>
+          typeof props === 'object' && props !== null && 'resourceName' in props ? props.resourceName : undefined
+        )
         .filter((functionName): functionName is string => typeof functionName === 'string')
-        .map((functionName) => ({ logicalId, functionName }))
-    );
+        .map((functionName) => ({ logicalId, functionName }));
+    });
 
 export type RetainedEdgeFunction = {
   functionArn: string;

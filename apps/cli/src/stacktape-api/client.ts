@@ -1,4 +1,5 @@
 import { createTRPCClient, httpBatchLink } from '@trpc/client';
+import type { AnyTRPCRouter } from '@trpc/server';
 
 const TRPC_REQUEST_TIMEOUT_MS = 30000;
 
@@ -24,7 +25,8 @@ export const createTypedTrpcClient = <TClient>({
   headers?: Record<string, string> | (() => Promise<Record<string, string>>);
   timeoutMs?: number;
 }) => {
-  return createTRPCClient<any>({
+  // The Console's routers are private; the public client types describe their procedures instead.
+  return createTRPCClient<AnyTRPCRouter>({
     links: [
       httpBatchLink({
         url,

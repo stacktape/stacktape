@@ -316,7 +316,8 @@ const buildLocalResourceConfig = (resourceName: string): LocalResourceConfig | n
     const localType = mapEngineToLocalType(db.engine.type);
     if (!localType) return null;
 
-    const engineProps = db.engine.properties as any;
+    const engineProps: { version?: string; port?: number; dbName?: string; primaryDbName?: string } | undefined =
+      db.engine.properties;
     const version = engineProps?.version || 'latest';
     const port = engineProps?.port || (localType === 'mysql' || localType === 'mariadb' ? 3306 : 5432);
     const isMysqlType = localType === 'mysql' || localType === 'mariadb';

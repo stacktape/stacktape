@@ -93,7 +93,7 @@ console.log(JSON.stringify({ port, tokenFile: getAgentTokenFile() }));
   return { agent, ...(await started) };
 };
 
-type RawResponse = { status: number; body: { ok?: boolean; code?: string; message?: string; data?: any } };
+type RawResponse = { status: number; body: { ok?: boolean; code?: string; message?: string; data?: unknown } };
 
 /** A raw HTTP request, so the test controls the Host, Origin and content-type headers a browser or attacker sends. */
 const send = (
@@ -223,13 +223,15 @@ test('the dev agent refuses web pages, foreign hosts and callers without its tok
     expect(environment.status).toBe(200);
     const serialized = JSON.stringify(environment.body);
     for (const secret of SECRETS) expect(serialized).not.toContain(secret);
-    expect(environment.body.data.envVars).toMatchObject({
-      STP_DB_CONNECTION_STRING: 'postgresql://[redacted:credentials]@localhost:5432/app',
-      STRIPE_KEY: '[redacted]',
-      PAYMENT_WEBHOOK: '[redacted]',
-      AWS_SESSION_TOKEN: '[redacted]',
-      STP_DB_HOST: 'localhost',
-      PORT: '3000'
+    expect(environment.body.data).toMatchObject({
+      envVars: {
+        STP_DB_CONNECTION_STRING: 'postgresql://[redacted:credentials]@localhost:5432/app',
+        STRIPE_KEY: '[redacted]',
+        PAYMENT_WEBHOOK: '[redacted]',
+        AWS_SESSION_TOKEN: '[redacted]',
+        STP_DB_HOST: 'localhost',
+        PORT: '3000'
+      }
     });
 
     // r2ll: a workload that failed before dev mode prepared its environment answered INTERNAL_ERROR, with a hint that

@@ -7,14 +7,15 @@ import {
   GetCommand,
   PutCommand,
   DeleteCommand,
-  BatchWriteCommand
+  BatchWriteCommand,
+  type BatchWriteCommandInput
 } from '@aws-sdk/lib-dynamodb';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { SignatureV4 } from '@smithy/signature-v4';
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { Client as PgClient } from 'pg';
-import { createConnection, type Connection as MysqlConnection } from 'mysql2/promise';
+import { createConnection, type Connection as MysqlConnection, type RowDataPacket } from 'mysql2/promise';
 import Redis from 'ioredis';
 import { getSqlConfirmationReason } from './sql-statements';
 
@@ -834,7 +835,7 @@ export const mysqlSchema = async (
 
     // Get columns
     const columnFilter = escapedTables ? `AND c.TABLE_NAME IN (${escapedTables})` : '';
-    const [columnsRows] = await connection.query(`
+    const [columnsRows] = await connection.query<RowDataPacket[]>(`
       SELECT c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT, c.COLUMN_KEY
       FROM information_schema.COLUMNS c
       WHERE c.TABLE_SCHEMA = DATABASE() ${columnFilter}
@@ -843,7 +844,7 @@ export const mysqlSchema = async (
 
     // Get indexes
     const indexFilter = escapedTables ? `AND TABLE_NAME IN (${escapedTables})` : '';
-    const [indexRows] = await connection.query(`
+    const [indexRows] = await connection.query<RowDataPacket[]>(`
       SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME, NON_UNIQUE
       FROM information_schema.STATISTICS
       WHERE TABLE_SCHEMA = DATABASE() ${indexFilter}
@@ -852,7 +853,7 @@ export const mysqlSchema = async (
 
     // Get foreign keys
     const fkFilter = escapedTables ? `AND TABLE_NAME IN (${escapedTables})` : '';
-    const [fkRows] = await connection.query(`
+    const [fkRows] = await connection.query<RowDataPacket[]>(`
       SELECT
         TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
       FROM information_schema.KEY_COLUMN_USAGE
@@ -861,7 +862,7 @@ export const mysqlSchema = async (
 
     const tables: Record<string, TableSchema> = {};
 
-    for (const row of columnsRows as any[]) {
+    for (const row of columnsRows) {
       const tableName = row.TABLE_NAME;
       if (!tables[tableName]) {
         tables[tableName] = { columns: [], primaryKey: [], foreignKeys: [], indexes: [] };
@@ -879,7 +880,7 @@ export const mysqlSchema = async (
 
     // Group indexes
     const idxMap = new Map<string, { table: string; columns: string[]; unique: boolean }>();
-    for (const row of indexRows as any[]) {
+    for (const row of indexRows) {
       const key = `${row.TABLE_NAME}:${row.INDEX_NAME}`;
       if (row.INDEX_NAME === 'PRIMARY') continue;
       if (!idxMap.has(key)) {
@@ -896,7 +897,7 @@ export const mysqlSchema = async (
 
     // Group foreign keys
     const fkMap = new Map<string, { columns: string[]; refTable: string; refColumns: string[] }>();
-    for (const row of fkRows as any[]) {
+    for (const row of fkRows) {
       const key = `${row.TABLE_NAME}:${row.REFERENCED_TABLE_NAME}`;
       if (!fkMap.has(key)) {
         fkMap.set(key, { columns: [], refTable: row.REFERENCED_TABLE_NAME, refColumns: [] });
@@ -935,8 +936,8 @@ export const mysqlTables = async (conn: MysqlConnectionOpts): Promise<SqlTablesR
       connectTimeout: 5000
     });
 
-    const [rows] = await connection.query(`SHOW TABLES`);
-    const tables = (rows as any[]).map((r) => Object.values(r)[0] as string);
+    const [rows] = await connection.query<RowDataPacket[]>(`SHOW TABLES`);
+    const tables = rows.map((r) => Object.values(r)[0] as string);
 
     return { ok: true, tables };
   } catch (err: unknown) {
@@ -963,12 +964,10 @@ export const mysqlExplain = async (
     });
 
     const format = opts.format ? ` FORMAT=${opts.format.toUpperCase()}` : '';
-    const [rows] = await connection.query(`EXPLAIN${format} ${opts.sql}`);
+    const [rows] = await connection.query<RowDataPacket[]>(`EXPLAIN${format} ${opts.sql}`);
 
     const plan =
-      opts.format === 'json'
-        ? JSON.stringify(rows, null, 2)
-        : (rows as any[]).map((r) => Object.values(r).join('\t')).join('\n');
+      opts.format === 'json' ? JSON.stringify(rows, null, 2) : rows.map((r) => Object.values(r).join('\t')).join('\n');
 
     return { ok: true, plan };
   } catch (err: unknown) {
@@ -996,7 +995,7 @@ export const mysqlIndexes = async (
 
     const tableFilter = opts?.table ? `AND TABLE_NAME = ${connection.escape(opts.table)}` : '';
 
-    const [rows] = await connection.query(`
+    const [rows] = await connection.query<RowDataPacket[]>(`
       SELECT TABLE_NAME, INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS columns, NON_UNIQUE
       FROM information_schema.STATISTICS
       WHERE TABLE_SCHEMA = DATABASE() ${tableFilter}
@@ -1006,7 +1005,7 @@ export const mysqlIndexes = async (
 
     return {
       ok: true,
-      indexes: (rows as any[]).map((r) => ({
+      indexes: rows.map((r) => ({
         name: r.INDEX_NAME,
         table: r.TABLE_NAME,
         columns: r.columns.split(','),
@@ -1035,7 +1034,7 @@ export const mysqlStats = async (conn: MysqlConnectionOpts, opts?: { table?: str
 
     const tableFilter = opts?.table ? `AND TABLE_NAME = ${connection.escape(opts.table)}` : '';
 
-    const [rows] = await connection.query(`
+    const [rows] = await connection.query<RowDataPacket[]>(`
       SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH + INDEX_LENGTH AS size_bytes
       FROM information_schema.TABLES
       WHERE TABLE_SCHEMA = DATABASE() ${tableFilter}
@@ -1043,7 +1042,7 @@ export const mysqlStats = async (conn: MysqlConnectionOpts, opts?: { table?: str
     `);
 
     const stats: Record<string, { rowCount: number; sizeBytes?: number }> = {};
-    for (const row of rows as any[]) {
+    for (const row of rows) {
       stats[row.TABLE_NAME] = {
         rowCount: Number(row.TABLE_ROWS),
         sizeBytes: Number(row.size_bytes)
@@ -1726,7 +1725,7 @@ export const dynamoDbReset = async (
       );
       const keys = page.Items ?? [];
       for (let index = 0; index < keys.length; index += 25) {
-        let requests: Record<string, any>[] | undefined = keys
+        let requests: NonNullable<BatchWriteCommandInput['RequestItems']>[string] | undefined = keys
           .slice(index, index + 25)
           .map((key) => ({ DeleteRequest: { Key: key } }));
         for (let attempt = 0; requests?.length && attempt < 5; attempt++) {

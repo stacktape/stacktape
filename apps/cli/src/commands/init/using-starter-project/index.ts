@@ -169,7 +169,7 @@ const downloadArchive = async ({ archiveUrl, archivePath }: { archiveUrl: string
   if (!response.ok || !response.body) {
     throw new Error(`Couldn't download starter from ${archiveUrl}. Check the URL and your internet connection.`);
   }
-  await pipeline((Readable as any).fromWeb(response.body), createWriteStream(archivePath));
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(archivePath));
 };
 
 const parseGithubRepo = (githubLink: string) => {

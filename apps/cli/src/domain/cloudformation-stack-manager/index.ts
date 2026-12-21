@@ -989,7 +989,7 @@ class StackManager {
     if (commandModifiesStack) {
       // wait for stack to be stable
       const announced = new Set<string>();
-      while (STACK_OPERATION_IN_PROGRESS_STATUS.includes(stackDetails?.StackStatus as any)) {
+      while (STACK_OPERATION_IN_PROGRESS_STATUS.some((status) => status === stackDetails?.StackStatus)) {
         const humanStatus = getHumanReadableStackStatus(stackDetails?.StackStatus);
         // `delete` can return while AWS still removes resources that cost nothing.
         const description =
@@ -1007,12 +1007,13 @@ class StackManager {
       }
       // A failed first deploy deletes its stack. Once that finishes, the stack no longer exists.
       if (!stackDetails) return { stackDetails };
+      const settledStatus = stackDetails.StackStatus;
       // check state after stack was stabilized
       const stackIsNotReadyForOperation =
         ((command === 'deploy' || command === 'dev' || command === 'deployment-script:run' || command === 'rollback') &&
-          !STACK_IS_READY_FOR_MODIFYING_OPERATION_STATUS.includes(stackDetails.StackStatus as any)) ||
+          !STACK_IS_READY_FOR_MODIFYING_OPERATION_STATUS.some((status) => status === settledStatus)) ||
         (command === 'cf:rollback' &&
-          !STACK_IS_READY_FOR_ROLLBACK_OPERATION_STATUS.includes(stackDetails.StackStatus as any));
+          !STACK_IS_READY_FOR_ROLLBACK_OPERATION_STATUS.some((status) => status === settledStatus));
       if (stackIsNotReadyForOperation) {
         throw stpErrors.e100({
           command: command as 'deploy' | 'delete' | 'dev' | 'rollback' | 'cf:rollback' | 'deployment-script:run',

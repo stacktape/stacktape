@@ -40,7 +40,7 @@ export const getIniFileContent = async (filePath: string) => {
 
 export const adjustIniFileContent = async (
   filePath: string,
-  adjustFn: (parsedContent: Record<string, any>) => Record<string, any>
+  adjustFn: (parsedContent: Record<string, unknown>) => Record<string, unknown>
 ) => {
   const originalContent = await getIniFileContent(filePath);
   return outputFile(filePath, encode(adjustFn(originalContent || {})));

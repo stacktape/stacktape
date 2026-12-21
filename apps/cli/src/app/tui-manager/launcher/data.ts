@@ -95,7 +95,13 @@ export const toRecentCommandSuggestions = (actions: RecentAction[]): RecentComma
     .filter((suggestion): suggestion is RecentCommandSuggestion => Boolean(suggestion));
 };
 
-export const normalizeArgValue = ({ value, allowedTypes }: { value: string; allowedTypes: string[] }): any => {
+export const normalizeArgValue = ({
+  value,
+  allowedTypes
+}: {
+  value: string;
+  allowedTypes: string[];
+}): boolean | number | string[] | string => {
   const trimmed = value.trim();
   if (allowedTypes.includes('boolean')) {
     if (['true', 't', 'yes', 'y', '1'].includes(trimmed.toLowerCase())) return true;

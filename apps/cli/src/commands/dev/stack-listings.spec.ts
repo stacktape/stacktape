@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { AwsSdkResult } from '@stacktape/aws-read-only/executor';
+import { valueAt } from '../../../tests/value-at';
 import { listStackResources } from './stack-listings';
 
 // r2an: when a stream's first event vanished, the dev agent's ListEventSourceMappings and ListRules on the stack's
@@ -91,6 +92,12 @@ const list = async (service: string, command: string, input: Record<string, unkn
   return { result, sent };
 };
 
+/** The UUIDs of the event source mappings in a listing's result, in order, or none when it lists no mappings. */
+const mappingUuids = (result: unknown): unknown[] => {
+  const listed = valueAt(result, 'data.EventSourceMappings');
+  return Array.isArray(listed) ? listed.map((mapping) => valueAt(mapping, 'UUID')) : [];
+};
+
 test("ListEventSourceMappings returns the stack's own mappings with their state, read one by one", async () => {
   const { result, sent } = await list('lambda', 'ListEventSourceMappings');
   expect(sent).toEqual([
@@ -116,9 +123,7 @@ test("ListEventSourceMappings returns the stack's own mappings with their state,
 // the whole function ARN and pages by MaxItems and Marker (checked against Lambda in ap-southeast-1 on 31 Oct 2026).
 test('ListEventSourceMappings filters by function and qualifier in every form, and by event source', async () => {
   const uuids = async (input: Record<string, unknown>) =>
-    ((await list('lambda', 'ListEventSourceMappingsCommand', input)).result as any).data.EventSourceMappings.map(
-      ({ UUID }: { UUID: string }) => UUID
-    );
+    mappingUuids((await list('lambda', 'ListEventSourceMappingsCommand', input)).result);
   expect(await uuids({ FunctionName: 'shop-dev-consumer' })).toEqual(['uuid-stream']);
   expect(await uuids({ FunctionName: functionArn('shop-dev-consumer') })).toEqual(['uuid-stream']);
   expect(await uuids({ FunctionName: `${account}:function:shop-dev-consumer` })).toEqual(['uuid-stream']);
@@ -144,30 +149,29 @@ test('ListEventSourceMappings filters by function and qualifier in every form, a
 
 test('ListEventSourceMappings pages by MaxItems and Marker', async () => {
   const page = async (input: Record<string, unknown>) =>
-    (await list('lambda', 'ListEventSourceMappings', input)).result as any;
-  const seen: string[] = [];
+    (await list('lambda', 'ListEventSourceMappings', input)).result;
+  const seen: unknown[] = [];
   let input: Record<string, unknown> = { MaxItems: 1 };
   for (let pages = 0; pages < 5; pages++) {
-    const { data } = await page(input);
-    expect(data.EventSourceMappings).toHaveLength(1);
-    seen.push(data.EventSourceMappings[0].UUID);
-    if (!data.NextMarker) break;
-    input = { MaxItems: 1, Marker: data.NextMarker };
+    const result = await page(input);
+    const uuidsOnPage = mappingUuids(result);
+    expect(uuidsOnPage).toHaveLength(1);
+    seen.push(...uuidsOnPage);
+    const nextMarker = valueAt(result, 'data.NextMarker');
+    if (!nextMarker) break;
+    input = { MaxItems: 1, Marker: nextMarker };
   }
   expect(seen).toEqual(['uuid-stream', 'uuid-queue-live', 'uuid-queue-version']);
 
   const filtered = await page({ FunctionName: 'shop-dev-worker:missing', MaxItems: 1 });
-  expect(filtered.data.EventSourceMappings).toEqual([]);
-  expect(filtered.data).not.toHaveProperty('NextMarker');
+  expect(valueAt(filtered, 'data.EventSourceMappings')).toEqual([]);
+  expect(valueAt(filtered, 'data')).not.toHaveProperty('NextMarker');
   const twoOfThree = await page({ MaxItems: 2 });
-  expect(twoOfThree.data.EventSourceMappings.map(({ UUID }: { UUID: string }) => UUID)).toEqual([
-    'uuid-stream',
-    'uuid-queue-live'
-  ]);
-  expect((await page({ Marker: twoOfThree.data.NextMarker })).data.EventSourceMappings).toHaveLength(1);
-  expect((await page({})).data).not.toHaveProperty('NextMarker');
+  expect(mappingUuids(twoOfThree)).toEqual(['uuid-stream', 'uuid-queue-live']);
+  expect(mappingUuids(await page({ Marker: valueAt(twoOfThree, 'data.NextMarker') }))).toHaveLength(1);
+  expect(valueAt(await page({}), 'data')).not.toHaveProperty('NextMarker');
   // AWS answers a marker it does not know with an empty page.
-  expect((await page({ Marker: 'garbage' })).data.EventSourceMappings).toEqual([]);
+  expect(valueAt(await page({ Marker: 'garbage' }), 'data.EventSourceMappings')).toEqual([]);
   for (const MaxItems of [0, 10_001, 1.5, '1']) {
     expect(await page({ MaxItems })).toMatchObject({ ok: false, code: 'VALIDATION_ERROR' });
   }
@@ -188,7 +192,7 @@ test("ListRules is sent to AWS for the stack's own custom bus, and answered from
     data: { Rules: [rules['default|shop-dev-NightlyRule-1'], rules['default|shop-dev-AuditRule-2']] }
   });
   expect(JSON.stringify(onDefault.result)).not.toContain('shop-dev-production');
-  expect((onDefault.result as any).data.Note).toContain('shop-dev-events');
+  expect(valueAt(onDefault.result, 'data.Note')).toContain('shop-dev-events');
 
   const prefixed = await list('eventbridge', 'ListRules', { EventBusName: 'default', NamePrefix: 'shop-dev-Audit' });
   expect(prefixed.sent).toEqual(['DescribeRule {"Name":"shop-dev-AuditRule-2"}']);
@@ -211,8 +215,8 @@ test('ListEventSourceMappings returns at most 100 mappings a page, also for a la
     PhysicalResourceId: `uuid-${index}`
   }));
   const page = async (input: Record<string, unknown>) =>
-    (
-      (await listStackResources({
+    valueAt(
+      await listStackResources({
         service: 'lambda',
         command: 'ListEventSourceMappings',
         input,
@@ -221,14 +225,15 @@ test('ListEventSourceMappings returns at most 100 mappings a page, also for a la
           ok: true,
           data: { UUID: readInput.UUID, FunctionArn: functionArn('shop-dev-consumer') }
         })
-      })) as any
-    ).data;
+      }),
+      'data'
+    );
   for (const input of [{}, { MaxItems: 10_000 }]) {
     const first = await page(input);
-    expect(first.EventSourceMappings).toHaveLength(100);
-    expect(first.NextMarker).toBe('uuid-100');
-    const rest = await page({ ...input, Marker: first.NextMarker });
-    expect(rest.EventSourceMappings).toHaveLength(50);
+    expect(first).toHaveProperty('EventSourceMappings.length', 100);
+    expect(first).toHaveProperty('NextMarker', 'uuid-100');
+    const rest = await page({ ...input, Marker: valueAt(first, 'NextMarker') });
+    expect(rest).toHaveProperty('EventSourceMappings.length', 50);
     expect(rest).not.toHaveProperty('NextMarker');
   }
 });

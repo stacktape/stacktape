@@ -409,7 +409,16 @@ const parseResult = (output: string) =>
   output
     .split('\n')
     .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line) as { type?: string; ok?: boolean; code?: string; message?: string; data?: any })
+    .map(
+      (line) =>
+        JSON.parse(line) as {
+          type?: string;
+          ok?: boolean;
+          code?: string;
+          message?: string;
+          data?: { result?: unknown };
+        }
+    )
     .find((event) => event.type === 'result');
 
 // `dev stop` used to fall back to port 7331 when the directory had no lock file and stopped another worktree's agent.

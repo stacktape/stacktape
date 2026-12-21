@@ -7,13 +7,13 @@ describe('TemplateManager stack outputs', () => {
 
     manager.addStackOutput({
       cfOutputName: 'MyOutput',
-      value: { first: true } as any
+      value: 'first value'
     });
 
     expect(() => {
       manager.addStackOutput({
         cfOutputName: 'MyOutput',
-        value: { second: true } as any
+        value: 'second value'
       });
     }).toThrow(/already exists with a different value/);
   });

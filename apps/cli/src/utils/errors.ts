@@ -125,10 +125,19 @@ const isBundledStacktapeInternalFrame = (fileName: string) => {
 };
 
 /** @deprecated Prefer CliError with a descriptive machine-readable code. */
-export class ExpectedError extends CliError {
-  metadata?: Record<string, any>;
+type ExpectedErrorMetadata = {
+  /** The stack operation goes on in CloudFormation after the CLI stopped waiting for it. */
+  stackOperationStillRunning?: boolean;
+  /** A script that ran past its deadline, and whether its process tree was stopped. */
+  timedOut?: boolean;
+  processTreeStopped?: boolean;
+  survivingPids?: number[];
+};
 
-  constructor(type: ErrorType, message: string, hint?: string | string[], metadata?: Record<string, any>) {
+export class ExpectedError extends CliError {
+  metadata?: ExpectedErrorMetadata;
+
+  constructor(type: ErrorType, message: string, hint?: string | string[], metadata?: ExpectedErrorMetadata) {
     super({ category: type, code: `${type}_ERROR`, message, hints: hint });
     this.name = type;
     this.metadata = metadata;
@@ -211,7 +220,7 @@ export const getErrorHints = (error: unknown): string[] | undefined =>
 export const withHintLines = (message: string, hints: string[] | undefined) =>
   hints?.length ? `${message}\n${hints.map((hint) => `Hint: ${hint}`).join('\n')}` : message;
 
-export const getReturnableError = (error: HandledError): Error => {
+export const getReturnableError = (error: HandledError) => {
   const details = error.details || getErrorDetails(error);
   const res = new Error();
   delete res.stack;
@@ -220,14 +229,15 @@ export const getReturnableError = (error: HandledError): Error => {
     res.stack = stripAnsi(`[${details.errorType}] ${error.message}\n${details.prettyStackTrace}`);
   }
   const hints = error instanceof CliError ? error.hints : [];
-  (res as any).details = {
-    errorId: details.errorTrackingId,
-    errorType: details.errorType,
-    code: details.code,
-    hints: hints.length ? hints : null,
-    ...(error instanceof CliError && error.data ? { data: error.data } : {})
-  };
-  return res;
+  return Object.assign(res, {
+    details: {
+      errorId: details.errorTrackingId,
+      errorType: details.errorType,
+      code: details.code,
+      hints: hints.length ? hints : null,
+      ...(error instanceof CliError && error.data ? { data: error.data } : {})
+    }
+  });
 };
 
 /**

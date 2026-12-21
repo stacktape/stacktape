@@ -3,7 +3,7 @@ import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { CliError } from '@utils/errors';
-import { wait } from '@utils/misc';
+import { valueAtPath, wait } from '@utils/misc';
 
 // One role per account: IAM is global, and every region's API Gateway account settings can point at it.
 export const API_GATEWAY_CLOUDWATCH_ROLE_NAME = 'stacktape-api-gateway-cloudwatch-logs';
@@ -13,17 +13,25 @@ const REGISTRATION_TIMEOUT_MS = 150_000;
 const REGISTRATION_RETRY_MS = 20_000;
 const RETRYABLE_REGISTRATION_ERRORS = new Set(['BadRequestException', 'TooManyRequestsException']);
 
-type TemplateResource = { Type: string; Properties?: Record<string, any> };
-
-const isLoggingOn = (settings: { LoggingLevel?: string; DataTraceEnabled?: boolean } | undefined) =>
-  !!settings && ((!!settings.LoggingLevel && settings.LoggingLevel !== 'OFF') || !!settings.DataTraceEnabled);
+const isLoggingOn = (settings: unknown) => {
+  const loggingLevel = valueAtPath(settings, 'LoggingLevel');
+  return (
+    typeof settings === 'object' &&
+    settings !== null &&
+    ((!!loggingLevel && loggingLevel !== 'OFF') || !!valueAtPath(settings, 'DataTraceEnabled'))
+  );
+};
 
 /** REST stage settings that make API Gateway write logs with the account's role: access logs or execution logs. */
-const restStageLogs = (settings: Record<string, any> | undefined) =>
-  !!settings &&
-  (!!settings.AccessLogSetting ||
-    isLoggingOn(settings as { LoggingLevel?: string; DataTraceEnabled?: boolean }) ||
-    (Array.isArray(settings.MethodSettings) ? settings.MethodSettings : []).some(isLoggingOn));
+const restStageLogs = (settings: unknown) => {
+  const methodSettings = valueAtPath(settings, 'MethodSettings');
+  return (
+    !!settings &&
+    (!!valueAtPath(settings, 'AccessLogSetting') ||
+      isLoggingOn(settings) ||
+      (Array.isArray(methodSettings) ? methodSettings : []).some(isLoggingOn))
+  );
+};
 
 /**
  * Whether a stage in the template writes access or execution logs that API Gateway delivers with the account's
@@ -32,17 +40,22 @@ const restStageLogs = (settings: Record<string, any> | undefined) =>
  * `AWS::Serverless::Api`. HTTP API stages deliver access logs without that role.
  */
 export const templateNeedsApiGatewayCloudWatchRole = (template: CloudFormationTemplate) => {
-  const resources = (template.Resources ?? {}) as Record<string, TemplateResource>;
+  const resources = template.Resources ?? {};
   return Object.values(resources).some(({ Type, Properties = {} }) => {
     if (Type === 'AWS::ApiGateway::Stage' || Type === 'AWS::Serverless::Api') return restStageLogs(Properties);
-    if (Type === 'AWS::ApiGateway::Deployment') return restStageLogs(Properties.StageDescription);
+    if (Type === 'AWS::ApiGateway::Deployment') return restStageLogs(valueAtPath(Properties, 'StageDescription'));
     if (Type !== 'AWS::ApiGatewayV2::Stage') return false;
+    const routeSettings = valueAtPath(Properties, 'RouteSettings');
     const logs =
-      !!Properties.AccessLogSettings ||
-      isLoggingOn(Properties.DefaultRouteSettings) ||
-      Object.values(Properties.RouteSettings ?? {}).some(isLoggingOn);
-    const apiLogicalName = Properties.ApiId?.Ref;
-    return logs && resources[apiLogicalName]?.Properties?.ProtocolType === 'WEBSOCKET';
+      !!valueAtPath(Properties, 'AccessLogSettings') ||
+      isLoggingOn(valueAtPath(Properties, 'DefaultRouteSettings')) ||
+      Object.values(typeof routeSettings === 'object' && routeSettings !== null ? routeSettings : {}).some(isLoggingOn);
+    const apiLogicalName = valueAtPath(Properties, 'ApiId', 'Ref');
+    return (
+      logs &&
+      typeof apiLogicalName === 'string' &&
+      valueAtPath(resources, apiLogicalName, 'Properties', 'ProtocolType') === 'WEBSOCKET'
+    );
   });
 };
 

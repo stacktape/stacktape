@@ -90,8 +90,8 @@ const stack: ScannedStack = {
 };
 
 /** Answers each command by its name, like the real clients do; anything unexpected fails the test. */
-const fakeClient = (answers: Record<string, (input: any) => unknown>) => ({
-  send: async (command: { constructor: { name: string }; input: unknown }) => {
+const fakeClient = (answers: Record<string, (input: Record<string, unknown>) => unknown>) => ({
+  send: async (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
     const answer = answers[command.constructor.name];
     if (!answer) throw Object.assign(new Error(`unexpected ${command.constructor.name}`), { name: 'Unexpected' });
     return answer(command.input);
@@ -503,7 +503,7 @@ describe('listStacktapeStacks', () => {
         ]
       })
     });
-    const stacks = await listStacktapeStacks({ cloudFormation: cloudFormation as any }, { stage: 'dev' });
+    const stacks = await listStacktapeStacks(clients({ cloudFormation }), { stage: 'dev' });
     expect(stacks.map((candidate) => candidate.stackName)).toEqual(['shop-dev']);
     expect(stacks[0]?.deploymentVersion).toBe('v000012');
   });
@@ -543,7 +543,7 @@ describe('readMetrics', () => {
       }
     });
     const result = await readMetrics({
-      cloudWatch: cloudWatch as any,
+      cloudWatch: clients({ cloudWatch }).cloudWatch,
       requests: [
         { key: 'service:api|cpuMaxPercent', subject: 'service:api', metric: 'cpuMaxPercent', query: query('m0') },
         { key: 'service:api|memoryMaxPercent', subject: 'service:api', metric: 'memoryMaxPercent', query: query('m1') }

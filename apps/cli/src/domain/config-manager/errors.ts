@@ -687,7 +687,7 @@ export const configErrors = {
       message: `The default export from ${inlineCode(configPath)} must be created with ${inlineCode('defineConfig')}.`
     });
   },
-  configObjectInvalid({ configPath, config }: { configPath: string; config: any }): CliError {
+  configObjectInvalid({ configPath, config }: { configPath: string; config: unknown }): CliError {
     return new CliError({
       category: 'CONFIG_VALIDATION',
       code: 'CONFIG_OBJECT_INVALID',

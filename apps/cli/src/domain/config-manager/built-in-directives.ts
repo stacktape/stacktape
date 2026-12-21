@@ -207,7 +207,7 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       name: 'CliArgs',
       isRuntime: false,
       requiredParams: { argName: 'string' },
-      resolveFunction: () => (argName, defaultValue) => {
+      resolveFunction: () => (argName: string, defaultValue: unknown) => {
         return { ...context.cliArgs, ...context.additionalArgs }[argName] ?? defaultValue;
       }
     },
@@ -656,7 +656,7 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       isRuntime: true,
       resolveFunction:
         () =>
-        (interpolatedString: string, ...values: any[]) => {
+        (interpolatedString: string, ...values: unknown[]) => {
           validateFormatDirectiveParams(interpolatedString, 'CfFormat', values);
           const substitutions = {};
           let finalString = interpolatedString;

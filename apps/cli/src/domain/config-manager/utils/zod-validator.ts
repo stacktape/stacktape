@@ -1,11 +1,11 @@
 import type { z } from 'zod';
-import { capitalizeFirstLetter } from '@utils/misc';
+import { capitalizeFirstLetter, valueAtPath } from '@utils/misc';
 import { getIsDirective } from '@utils/directives';
 import { readFileSync } from 'fs-extra';
 import get from 'lodash/get';
 import yaml from 'yaml';
 // yaml v2 exports these from the package root; the /types subpath was a v1 layout.
-import { Scalar, YAMLMap, YAMLSeq } from 'yaml';
+import { isNode, Scalar, YAMLMap, YAMLSeq } from 'yaml';
 import { stacktapeConfigSchema } from '../../../../@generated/schemas/validate-config-zod';
 import { STACKTAPE_RESOURCE_TYPES } from '@stacktape/config/resource-types';
 import { uptimeCheckCredentialChannelHint } from './uptime-checks';
@@ -78,10 +78,10 @@ const buildSourceMap = (configPath: string | undefined): SourceMap | null => {
     const doc = yaml.parseDocument(content);
     const sourceMap: SourceMap = new Map();
 
-    const processNode = (node: any, path: string[] = []) => {
+    const processNode = (node: unknown, path: string[] = []) => {
       if (!node) return;
 
-      if (node.range) {
+      if (isNode(node) && node.range) {
         const [start] = node.range;
         // Count newlines to get line number
         let line = 1;
@@ -97,7 +97,7 @@ const buildSourceMap = (configPath: string | undefined): SourceMap | null => {
           processNode(item.value, [...path, key]);
         }
       } else if (node instanceof YAMLSeq) {
-        node.items.forEach((item: any, index: number) => {
+        node.items.forEach((item: unknown, index: number) => {
           processNode(item, [...path, String(index)]);
         });
       }
@@ -180,7 +180,7 @@ type UnionMemberIssue = {
   keys?: string[];
   path: PropertyKey[];
   received?: string;
-  values?: string[];
+  values?: z.core.util.Primitive[];
 };
 
 const findMatchingUnionMemberErrors = (unionErrors: UnionMemberIssue[][]) =>
@@ -223,7 +223,7 @@ const formatUnionMemberIssue = ({
       });
     }
 
-    const unionType = typeof errorValue === 'object' && errorValue !== null ? (errorValue as any).type : undefined;
+    const unionType = valueAtPath(errorValue, 'type');
     if (typeof unionType === 'string') {
       const validTypes = issue.errors.flatMap(
         (memberErrors) =>
@@ -323,8 +323,8 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
   // Enhance messages for common error types
   if (issue.code === 'invalid_type') {
-    const expected = (issue as any).expected;
-    let received = (issue as any).received ?? 'unknown';
+    const { expected } = issue;
+    let received = valueAtPath(issue, 'received') ?? 'unknown';
 
     // If Zod reports "unknown", derive the actual JS type from the value
     if (received === 'unknown' && actualValue !== undefined) {
@@ -368,19 +368,18 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
       } else {
         message = `Invalid type ${inlineCode(formatActualValue(actualValue))}`;
       }
-    } else if ('errors' in issue && Array.isArray((issue as any).errors)) {
+    } else if ('errors' in issue && Array.isArray(issue.errors)) {
       // Regular union error - try to find the best matching union member
       // The matching member is the one that does NOT have a top-level type mismatch error
-      const unionErrors = (issue as any).errors as UnionMemberIssue[][];
-      const configType =
-        typeof actualValue === 'object' && actualValue !== null ? (actualValue as any).type : undefined;
+      const unionErrors: UnionMemberIssue[][] = issue.errors;
+      const configType = valueAtPath(actualValue, 'type');
 
       // Find the union member that doesn't have a type mismatch at root level
       const matchingMemberErrors = findMatchingUnionMemberErrors(unionErrors);
 
       if (matchingMemberErrors && matchingMemberErrors.length > 0) {
         // Found the matching member - show its specific errors
-        const firstError = matchingMemberErrors[0] as any;
+        const firstError = matchingMemberErrors[0];
         const formattedIssue = formatUnionMemberIssue({ basePath: issue.path, config, issue: firstError });
         message = formattedIssue.message;
         hint = formattedIssue.hint;
@@ -407,13 +406,13 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
       }
     }
   } else if (issue.code === 'invalid_value') {
-    const values = 'values' in issue ? (issue as any).values : [];
+    const values = 'values' in issue ? issue.values : [];
     if (values?.length) {
       // Handle missing required property (undefined value)
       if (actualValue === undefined) {
         message = `Required property is missing. Expected one of: ${values
           .slice(0, 5)
-          .map((value: string) => inlineCode(`"${value}"`))
+          .map((value) => inlineCode(`"${String(value)}"`))
           .join(', ')}${values.length > 5 ? ', ...' : ''}`;
       } else {
         const actualStr = formatActualValue(actualValue);
@@ -435,8 +434,8 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
     hint = joinV3PropertyHints(unknownKeys, config, issue.path);
     // For single unknown property, try to suggest
-    if (!hint && unknownKeys.length === 1 && 'allowedKeys' in (issue as any)) {
-      const allowed = (issue as any).allowedKeys as string[];
+    const allowed = valueAtPath(issue, 'allowedKeys');
+    if (!hint && unknownKeys.length === 1 && Array.isArray(allowed)) {
       const suggestion = findClosestMatch(unknownKeys[0], allowed);
       if (suggestion) {
         hint = `Did you mean ${inlineCode(suggestion)}?`;

@@ -521,7 +521,7 @@ const Logo = () => (
   </box>
 );
 
-const Panel = (props: { children: any }) => (
+const Panel = (props: { children: unknown }) => (
   <box flexDirection="column" backgroundColor={PANEL_BG} paddingX={0} paddingY={1}>
     {props.children}
   </box>

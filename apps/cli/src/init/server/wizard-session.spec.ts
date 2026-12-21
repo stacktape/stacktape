@@ -20,6 +20,7 @@ import {
   type LoopbackConsole
 } from '../../../scripts/operations/loopback-console';
 import { createWizardSignInDependencies } from '../../commands/init/wizard-sign-in';
+import { valueAt } from '../../../tests/value-at';
 
 let session: WizardSession | undefined;
 
@@ -1894,22 +1895,20 @@ describe('what the page sets besides choices', () => {
     };
     session = await startWizardSession({ projectName: 'demo', result: factsFor({ dependencies: [database] }) });
     const { post } = await connect();
-    type Resources = Record<string, { properties: Record<string, any> }>;
-    const resourcesOf = (state: PageState) => (state.composition as unknown as { resources: Resources }).resources;
+    const primaryInstanceOf = (state: PageState) =>
+      valueAt(state.composition, 'resources.mainDatabase.properties.engine.properties.primaryInstance');
 
     const sized = await post('/api/setting', {
       resource: 'mainDatabase',
       setting: 'instanceSize',
       value: 'db.m7g.large'
     });
-    expect(resourcesOf(sized.state).mainDatabase!.properties.engine.properties.primaryInstance.instanceSize).toBe(
-      'db.m7g.large'
-    );
+    expect(primaryInstanceOf(sized.state)).toHaveProperty('instanceSize', 'db.m7g.large');
     // The preview the page shows and saves is the file with the setting in it, not a hand edit.
     expect(sized.state.composition!.configText!.yaml).toContain('instanceSize: db.m7g.large');
     expect(sized.state.configEdit).toBeUndefined();
     const standby = await post('/api/setting', { resource: 'mainDatabase', setting: 'multiAz', value: true });
-    expect(resourcesOf(standby.state).mainDatabase!.properties.engine.properties.primaryInstance.multiAz).toBe(true);
+    expect(primaryInstanceOf(standby.state)).toHaveProperty('multiAz', true);
 
     // Going private recomposes (it adds the access server); the size and the standby picked before stay.
     const privateNetwork = await post('/api/setting', {
@@ -1917,9 +1916,10 @@ describe('what the page sets besides choices', () => {
       setting: 'access',
       value: 'private'
     });
-    const resources = resourcesOf(privateNetwork.state);
-    expect(Object.values(resources).some((resource) => (resource as { type?: string }).type === 'bastion')).toBe(true);
-    expect(resources.mainDatabase!.properties.engine.properties.primaryInstance).toEqual({
+    const resources = valueAt(privateNetwork.state.composition, 'resources');
+    const resourceList = typeof resources === 'object' && resources !== null ? Object.values(resources) : [];
+    expect(resourceList.some((resource) => valueAt(resource, 'type') === 'bastion')).toBe(true);
+    expect(primaryInstanceOf(privateNetwork.state)).toEqual({
       instanceSize: 'db.m7g.large',
       multiAz: true
     });

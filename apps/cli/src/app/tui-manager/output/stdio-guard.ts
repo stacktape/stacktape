@@ -85,7 +85,11 @@ export class JsonlStdioGuard {
     this.originalStdoutWrite = process.stdout.write.bind(process.stdout) as typeof process.stdout.write;
     this.stdoutBuffer = '';
 
-    process.stdout.write = ((chunk: any, encoding?: BufferEncoding | ((error?: Error | null) => void), cb?: any) => {
+    process.stdout.write = ((
+      chunk: string | Uint8Array,
+      encoding?: BufferEncoding | ((error?: Error | null) => void),
+      cb?: (error?: Error | null) => void
+    ) => {
       const callback = typeof encoding === 'function' ? encoding : typeof cb === 'function' ? cb : undefined;
       const resolvedEncoding = typeof encoding === 'string' ? encoding : undefined;
       const textChunk = Buffer.isBuffer(chunk) ? chunk.toString(resolvedEncoding || 'utf8') : String(chunk ?? '');
@@ -129,7 +133,11 @@ export class JsonlStdioGuard {
     this.originalStderrWrite = process.stderr.write.bind(process.stderr) as typeof process.stderr.write;
     this.stderrBuffer = '';
 
-    process.stderr.write = ((chunk: any, encoding?: BufferEncoding | ((error?: Error | null) => void), cb?: any) => {
+    process.stderr.write = ((
+      chunk: string | Uint8Array,
+      encoding?: BufferEncoding | ((error?: Error | null) => void),
+      cb?: (error?: Error | null) => void
+    ) => {
       const callback = typeof encoding === 'function' ? encoding : typeof cb === 'function' ? cb : undefined;
       const resolvedEncoding = typeof encoding === 'string' ? encoding : undefined;
       const textChunk = Buffer.isBuffer(chunk) ? chunk.toString(resolvedEncoding || 'utf8') : String(chunk ?? '');
