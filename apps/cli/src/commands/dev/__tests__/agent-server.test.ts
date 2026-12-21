@@ -772,7 +772,7 @@ const functionConfig = (environment: { name: string; value: string }[]) => ({
     report: {
       type: 'function',
       properties: {
-        packaging: { type: 'stacktape-lambda-buildpack', properties: { entryfilePath: 'report.ts' } },
+        packaging: { type: 'js-bundle', properties: { entryfilePath: 'report.ts' } },
         environment
       }
     }

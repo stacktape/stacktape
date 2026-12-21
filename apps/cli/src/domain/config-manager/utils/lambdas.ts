@@ -1025,11 +1025,13 @@ export const getLambdaHandler = ({
     }
     return [entry, handlerToUse].filter(Boolean).join('.');
   }
-  // What is left is a custom artifact.
-  if (!packaging.properties.handler) {
-    throw configErrors.customArtifactHandlerRequired({ functionName: name });
+  if (packaging.type === 'custom-artifact') {
+    if (!packaging.properties.handler) {
+      throw configErrors.customArtifactHandlerRequired({ functionName: name });
+    }
+    return getCustomArtifactLambdaHandler({ handler: packaging.properties.handler, functionName: name, runtime });
   }
-  return getCustomArtifactLambdaHandler({ handler: packaging.properties.handler, functionName: name, runtime });
+  throw new Error(`Lambda function \`${name}\` has a packaging type that has no handler.`);
 };
 
 /**
