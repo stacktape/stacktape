@@ -57,6 +57,24 @@ describe('task definitions', () => {
     ).toBe(false);
   });
 
+  test('a container list chosen by a CloudFormation condition goes through CloudFormation', () => {
+    const chosen = (stopTimeout: number) => ({
+      Cpu: '256',
+      Memory: '512',
+      ContainerDefinitions: {
+        'Fn::If': [
+          'IsProduction',
+          [container('repo:v1', { StopTimeout: stopTimeout })],
+          [container('repo:v1', { StopTimeout: 2 })]
+        ]
+      }
+    });
+    expect(isImageOnlyTaskDefinitionChange(change(chosen(30), chosen(90)), isBuiltImage)).toBe(false);
+    expect(isImageOnlyTaskDefinitionChange(change(definition([container('repo:v1')]), chosen(90)), isBuiltImage)).toBe(
+      false
+    );
+  });
+
   test('a new memory size or dependency', () => {
     const before = definition([container('repo:v1')]);
     const after = definition([container('repo:v2')]);

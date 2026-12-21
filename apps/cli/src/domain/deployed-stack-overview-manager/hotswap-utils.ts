@@ -32,11 +32,21 @@ export const isImageOnlyTaskDefinitionChange = (
   change: ResourceDifference,
   isBuiltImage: (image: string) => boolean
 ) => {
+  const { before: propertiesBefore, after: propertiesAfter } = propertiesOf(change);
+  // A list given as a CloudFormation function, such as `Fn::If`, cannot be compared container by container, so
+  // CloudFormation applies the change.
+  const isListOrMissing = (containers: unknown) => containers === undefined || Array.isArray(containers);
+  if (
+    !isListOrMissing(propertiesBefore.ContainerDefinitions) ||
+    !isListOrMissing(propertiesAfter.ContainerDefinitions)
+  ) {
+    return false;
+  }
   const containersOf = (properties: Properties): { Image?: unknown }[] =>
     Array.isArray(properties.ContainerDefinitions) ? properties.ContainerDefinitions : [];
   const imagesOf = (properties: Properties): unknown[] => containersOf(properties).map(({ Image }) => Image);
-  const before = imagesOf(propertiesOf(change).before);
-  const changedImagesAreBuilt = imagesOf(propertiesOf(change).after).every(
+  const before = imagesOf(propertiesBefore);
+  const changedImagesAreBuilt = imagesOf(propertiesAfter).every(
     (image, index) =>
       isEqual(image, before[index]) ||
       // An image given as a CloudFormation function cannot be classified here.
