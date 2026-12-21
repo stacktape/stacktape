@@ -71,7 +71,7 @@ export const resolveSmokeOptions = ({
   const profile = env[profileVariable]?.trim();
   assert(profile, `${profileVariable} must name the exact local AWS profile to use.`);
   assert(
-    ![...profile].some((character) => {
+    !Array.from(profile).some((character) => {
       const codePoint = character.codePointAt(0) ?? 0;
       return codePoint < 32 || codePoint === 127;
     }),

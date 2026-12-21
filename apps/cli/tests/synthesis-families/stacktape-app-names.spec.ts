@@ -194,7 +194,10 @@ describe('stacktape-app.com addresses', () => {
       ].sort()
     );
     expect(httpApiDomainNames(chosen)).toEqual(['api-myshop.stacktape-app.com']);
-    expect(cloudFrontAliases(chosen).sort()).toEqual(['assets-myshop.stacktape-app.com', 'shop-cdn.stacktape-app.com']);
+    expect(cloudFrontAliases(chosen).sort(compareCodeUnits)).toEqual([
+      'assets-myshop.stacktape-app.com',
+      'shop-cdn.stacktape-app.com'
+    ]);
     // The resource's `url` is the chosen name; the CDN's origin is the load balancer's chosen name.
     expect(JSON.stringify(chosen)).toContain('https://myshop.stacktape-app.com');
     expect(ownDomainResources(chosen)).toEqual([]);

@@ -132,7 +132,7 @@ describe('archiveItem', () => {
 
     const years = await new Promise<Record<string, number>>((resolve, reject) => {
       yauzl.open(archivePath, (error, zipFile) => {
-        if (error || !zipFile) return reject(error ?? new Error('yauzl opened no archive.'));
+        if (error || !zipFile) return reject(error instanceof Error ? error : new Error('yauzl opened no archive.'));
         const found: Record<string, number> = {};
         zipFile.on('entry', (entry: yauzl.Entry) => (found[entry.fileName] = entry.getLastModDate().getFullYear()));
         zipFile.on('end', () => resolve(found));

@@ -2092,9 +2092,6 @@
     }
   },
   "apps/cli/scripts/verify-source-cli-aws-readonly.ts": {
-    "@typescript-eslint/no-misused-spread": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -6187,11 +6184,6 @@
       "count": 2
     }
   },
-  "apps/cli/src/utils/zip.test.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "apps/cli/src/utils/zip.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 4
@@ -6499,9 +6491,6 @@
   },
   "apps/cli/tests/synthesis-families/stacktape-app-names.spec.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/require-array-sort-compare": {
       "count": 1
     },
     "stacktape/no-chained-type-assertions": {
