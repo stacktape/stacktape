@@ -4596,7 +4596,7 @@
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/cdn.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 29
+      "count": 22
     },
     "complexity": {
       "count": 4
@@ -4620,7 +4620,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/event-bus-integration.ts": {
@@ -4769,12 +4769,12 @@
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/databases/index.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/databases/utils.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 19
+      "count": 15
     },
     "complexity": {
       "count": 2
@@ -4896,6 +4896,9 @@
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/index.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 1
+    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 8
     },
@@ -4994,9 +4997,6 @@
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/user-pools/utils.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
-    },
-    "@typescript-eslint/switch-exhaustiveness-check": {
-      "count": 1
     },
     "complexity": {
       "count": 1
