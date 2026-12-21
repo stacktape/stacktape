@@ -157,7 +157,9 @@ export const commandDomainAdd = async () => {
       requireAwsField(CertificateArn, 'CertificateArn').includes(':us-east-1:')
     );
     if (region === 'us-east-1') {
+      // Here one certificate serves both, and the search above finds it under either name.
       usEast1Cert ||= regionalCert;
+      regionalCert ||= usEast1Cert;
     }
   }
   // A missing certificate was requested above; in us-east-1 one certificate serves both.
