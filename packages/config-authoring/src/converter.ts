@@ -83,7 +83,7 @@ const validateSerializable = (config: object): void => {
  * Converts a TypeScript config (with classes) to a plain serialized config object.
  * Handles both defineConfig style (function) and plain object configs.
  */
-type ConfigExport = AuthoringStacktapeConfig | CompiledStacktapeConfig | DefinedStacktapeConfig;
+type ConfigExport = Record<string, unknown> | DefinedStacktapeConfig;
 
 const typescriptConfigToObject = (configOrFn: ConfigExport, params: Partial<ConfigRunParams> = {}): StacktapeConfig => {
   // A config that declares its settings runs with them, the way the CLI runs it without overriding flags.
@@ -93,12 +93,12 @@ const typescriptConfigToObject = (configOrFn: ConfigExport, params: Partial<Conf
   const mergedParams: ConfigRunParams = { ...DEFAULT_CONFIG_PARAMS, ...settings, ...params };
 
   // If it's a function (from defineConfig), call it
-  const configOrCompiled: AuthoringStacktapeConfig | CompiledStacktapeConfig =
+  const configOrCompiled: Record<string, unknown> | CompiledStacktapeConfig =
     typeof configOrFn === 'function' ? configOrFn(mergedParams) : configOrFn;
 
   const compiledConfig = isCompiledStacktapeConfig(configOrCompiled)
     ? configOrCompiled
-    : compileAuthoringConfig(configOrCompiled);
+    : compileAuthoringConfig(configOrCompiled as unknown as AuthoringStacktapeConfig);
   const transformedResources = Object.keys(compiledConfig.transforms);
   if (transformedResources.length) {
     throw new Error(

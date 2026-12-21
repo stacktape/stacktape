@@ -1,3 +1,4 @@
+import type { StacktapeConfig } from '@stacktape/config';
 import * as authoring from '@stacktape/config-authoring';
 import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import { convertAuthoringConfigToYaml } from '@stacktape/config-authoring/converter';
@@ -115,22 +116,22 @@ export const isConfigExample = (code: string) =>
 /** @throws with the reason when YAML cannot say what the example does. */
 export const configExampleToYaml = (code: string): string => {
   const config = loadExample(code) as ReturnType<typeof authoring.defineConfig>;
-  const run = (params: Params): Config => {
+  const run = (params: Params): StacktapeConfig => {
     const compiled = config({
       ...params,
       projectName: 'my-app',
       command: 'deploy',
       awsProfile: 'default',
       cliArgs
-    } as unknown as Parameters<typeof config>[0]);
+    });
     if (Object.keys(compiled.transforms).length || compiled.finalTransform) {
       throw new Error('it changes the generated CloudFormation with a function');
     }
-    return compiled.config as unknown as Config;
+    return compiled.config;
   };
   const production = JSON.parse(
     JSON.stringify(run({ stage: PRODUCTION_STAGE, region: REGION })).replaceAll(PRODUCTION_STAGE, STAGE)
-  ) as Config;
+  ) as StacktapeConfig;
   const otherwise = run({ stage: STAGE, region: REGION });
 
   // A config that decides by the stage or the region (`stage === 'main'`) does something the placeholders did not show.
