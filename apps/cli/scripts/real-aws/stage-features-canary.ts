@@ -311,7 +311,11 @@ const drainRuns = async (clients: Clients, functionName: string) => {
   return runs.length;
 };
 
-const until = async <T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined | false>): Promise<T> => {
+const waitForValue = async <T>(
+  what: string,
+  timeoutMs: number,
+  probe: () => Promise<T | undefined | false>
+): Promise<T> => {
   const startedAt = Date.now();
   for (;;) {
     const value = await probe();
@@ -350,7 +354,7 @@ const invokeCheck = async (clients: Clients, deployed: Deployed) => {
 const tick = async (clients: Clients, deployed: Deployed) => {
   // The example check starts no run while an operation is in flight. The stack's own scheduled tick may have started
   // one a moment ago, so wait for it: the callers expect this tick to start a run.
-  await until('the example operation in flight to end', 5 * 60_000, async () => {
+  await waitForValue('the example operation in flight to end', 5 * 60_000, async () => {
     const operation = (await readStageState(clients, deployed.stack.deploymentBucket))?.features.example?.operation;
     return !operation || Date.parse(operation.dueBy) <= Date.now();
   });
@@ -401,7 +405,7 @@ const startRunDirectly = async (clients: Clients, deployed: Deployed, runId: str
 };
 
 const findRun = (clients: Clients, deployed: Deployed, runId: string) =>
-  until(`run ${runId} to be listed`, 60_000, async () =>
+  waitForValue(`run ${runId} to be listed`, 60_000, async () =>
     (await listRuns(clients, deployed.workflowFunction)).find(
       ({ DurableExecutionName }) => DurableExecutionName === runId
     )
@@ -1038,7 +1042,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       if (!b) throw new Error(STAGE_B_SKIPPED);
       const { runId } = await tick(clients, b);
       const listed = await findRun(clients, b, runId);
-      const ended = await until("stage b's run to end", 2 * 60_000, async () => {
+      const ended = await waitForValue("stage b's run to end", 2 * 60_000, async () => {
         const current = await runResult(clients, listed.DurableExecutionArn!);
         return current.status === 'SUCCEEDED' ? current : undefined;
       });
@@ -1074,7 +1078,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       // there itself; it has no permission to invoke the stack's service function (step 1).
       assert(alerted.reason === 'failed', `Unexpected alert ${JSON.stringify(alerted)}.`);
       const second = await findRun(clients, b, reporting.runId);
-      await until(
+      await waitForValue(
         "stage b's second run to end",
         2 * 60_000,
         async () => (await runResult(clients, second.DurableExecutionArn!)).status === 'SUCCEEDED'
@@ -1162,10 +1166,10 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
 
     // 2. The rule runs the check, which starts a run, which tags the function.
     await step('2 the scheduled check starts a run', async () => {
-      const first = await until('a run started by the scheduled rule', 8 * 60_000, async () =>
+      const first = await waitForValue('a run started by the scheduled rule', 8 * 60_000, async () =>
         (await listRuns(clients, a.workflowFunction)).at(-1)
       );
-      const stateRecord = await until('the run to record its change', 2 * 60_000, async () => {
+      const stateRecord = await waitForValue('the run to record its change', 2 * 60_000, async () => {
         const [failed] = await listRuns(clients, a.workflowFunction, ['FAILED']);
         if (failed) {
           const { Error: runError } = await clients.lambda.send(
@@ -1214,7 +1218,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const store = leaseStore(clients, a.stack.deploymentBucket);
       const bucket = a.stack.deploymentBucket;
       const before = (await readStageState(clients, bucket))!.features.example!;
-      await until('no example operation in flight', 5 * 60_000, async () => {
+      await waitForValue('no example operation in flight', 5 * 60_000, async () => {
         const operation = (await readStageState(clients, bucket))?.features.example?.operation;
         return !operation || Date.parse(operation.dueBy) <= Date.now();
       });
@@ -1231,7 +1235,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       await droppedTick(clients, a, 'operation-in-progress');
       // A run that is started anyway backs off, and changes nothing.
       const backedOff = await startRunDirectly(clients, a, `canary-${run}-backs-off`);
-      const ended = await until('the run to give up', 3 * 60_000, async () => {
+      const ended = await waitForValue('the run to give up', 3 * 60_000, async () => {
         const current = await runResult(clients, backedOff.DurableExecutionArn!);
         return current.status === 'SUCCEEDED' ? current : undefined;
       });
@@ -1245,7 +1249,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       // The lease of the killed deploy ends. Nothing in the stack takes it over, and the next tick says once that the
       // stage is paused. It runs the checks that work while paused, and starts nothing. Without the Console the alert
       // stays in the state record.
-      await until("the killed deploy's lease to end", 4 * 60_000, async () => Date.now() - killedAt > 125_000);
+      await waitForValue("the killed deploy's lease to end", 4 * 60_000, async () => Date.now() - killedAt > 125_000);
       const abandoned = await pausedTick(clients, a, 'operation-abandoned');
       const paused = (await readStageState(clients, bucket))!.paused;
       assert(
@@ -1266,17 +1270,17 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const heldBriefly = await acquireStackLock({ store, invocationId: `canary-${run}-brief`, operation: 'deploy' });
       const waiting = await startRunDirectly(clients, a, `canary-${run}-waits`);
       // Until the run found the lease taken once. Its next attempt is 20 seconds later.
-      await until('the run to find the lease taken', 60_000, async () =>
+      await waitForValue('the run to find the lease taken', 60_000, async () =>
         (await stepNames(clients, waiting.DurableExecutionArn!)).includes('lease-busy-1')
       );
       await heldBriefly.release();
       // Another run may make its change first (the scheduled tick starts runs too), so this run's own steps are read.
-      const names = await until('the waiting run to make its change', 3 * 60_000, async () => {
+      const names = await waitForValue('the waiting run to make its change', 3 * 60_000, async () => {
         const seenSteps = await stepNames(clients, waiting.DurableExecutionArn!);
         return seenSteps.includes('touch') ? seenSteps : undefined;
       });
       assert(names.includes('begin-2'), `The run did not take the lease on a later attempt: ${names.join(', ')}`);
-      const waited = await until('the change to be recorded', 60_000, async () => {
+      const waited = await waitForValue('the change to be recorded', 60_000, async () => {
         const record = await readStageState(clients, bucket);
         return (record?.features.example?.data?.touches as number) > (before.data?.touches as number) ? record : false;
       });
@@ -1323,7 +1327,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     await step('7 a fast deploy after a run was stopped half-way', async () => {
       const { runId } = await tick(clients, a);
       const listed = await findRun(clients, a, runId);
-      await until('the run to record its operation', 60_000, async () =>
+      await waitForValue('the run to record its operation', 60_000, async () =>
         Boolean((await readStageState(clients, a.stack.deploymentBucket))?.features.example?.operation)
       );
       await clients.lambda.send(new StopDurableExecutionCommand({ DurableExecutionArn: listed.DurableExecutionArn }));
@@ -1356,7 +1360,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const { runId } = await tick(clients, a);
       await findRun(clients, a, runId);
       // The run holds the lease for a minute, makes its change, and then stays in progress.
-      await until('a new run to make its change', 3 * 60_000, async () => {
+      await waitForValue('a new run to make its change', 3 * 60_000, async () => {
         const record = await readStageState(clients, a.stack.deploymentBucket);
         return ((record?.features.example?.data?.touches ?? 0) as number) > touchesBefore;
       });
@@ -1482,7 +1486,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
           );
           const { runId } = await tick(clients, deployed);
           await findRun(clients, deployed, runId);
-          await until('the run of the installed artifact to make its change', 2 * 60_000, async () =>
+          await waitForValue('the run of the installed artifact to make its change', 2 * 60_000, async () =>
             Boolean((await readStageState(clients, deployed.stack.deploymentBucket))?.features.example?.data?.touches)
           );
           await runInstalledCli({ binary: installedCli, home, options, args: deployArgs });
@@ -1507,7 +1511,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const again = await describeDeployed('aa');
       const { runId } = await tick(clients, again);
       await findRun(clients, again, runId);
-      await until('the run to make its change', 2 * 60_000, async () =>
+      await waitForValue('the run to make its change', 2 * 60_000, async () =>
         Boolean((await readStageState(clients, again.stack.deploymentBucket))?.features.example?.data?.touches)
       );
       const lingering = await openRuns(clients, again.workflowFunction);

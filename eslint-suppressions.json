@@ -78,7 +78,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/alarm-notifications/delivery-claims.ts": {
@@ -451,7 +451,7 @@
       "count": 4
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 4
     }
   },
   "apps/cli/helper-lambdas/stagePower/workflow.test.ts": {
@@ -1364,7 +1364,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 5
     }
   },
   "apps/cli/scripts/real-aws/appsync-endpoint-canary.ts": {
@@ -1408,7 +1408,7 @@
       "count": 3
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 4
     }
   },
   "apps/cli/scripts/real-aws/cost-command-canary.ts": {
@@ -1422,7 +1422,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 4
     }
   },
   "apps/cli/scripts/real-aws/database-resize-canary.ts": {
@@ -1436,7 +1436,7 @@
       "count": 3
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/cli/scripts/real-aws/database-write-probe.ts": {
@@ -1455,7 +1455,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/cli/scripts/real-aws/dev-public-canary.ts": {
@@ -1497,7 +1497,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 7
+      "count": 8
     }
   },
   "apps/cli/scripts/real-aws/fargate-spot-canary.ts": {
@@ -1527,7 +1527,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 1
+      "count": 7
     }
   },
   "apps/cli/scripts/real-aws/lambda-dev-canary.ts": {
@@ -1555,7 +1555,7 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 3
+      "count": 5
     }
   },
   "apps/cli/scripts/real-aws/packaging-canary.ts": {
@@ -1569,7 +1569,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/cli/scripts/real-aws/preview-defaults-canary.ts": {
@@ -1649,7 +1649,7 @@
       "count": 1
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 4
+      "count": 5
     }
   },
   "apps/cli/scripts/real-aws/stage-sleep-canary.ts": {
@@ -1660,7 +1660,7 @@
       "count": 11
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 7
+      "count": 8
     }
   },
   "apps/cli/scripts/real-aws/stage-sleep-idle-canary.ts": {
@@ -1734,12 +1734,15 @@
       "count": 2
     },
     "stacktape/no-reimplemented-helper": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/cli/scripts/release-demo.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 9
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/scripts/release-workflow.spec.ts": {
@@ -1839,6 +1842,9 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/scripts/validate-ts-config.ts": {
@@ -1862,6 +1868,11 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
+      "count": 1
+    }
+  },
+  "apps/cli/scripts/verify-mcp-agent-setup.ts": {
+    "stacktape/no-reimplemented-helper": {
       "count": 1
     }
   },
@@ -2136,6 +2147,9 @@
     },
     "complexity": {
       "count": 3
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/src/aws/edge-functions.ts": {
@@ -2354,6 +2368,9 @@
   "apps/cli/src/commands/ai-connect/claude-setup-token.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/src/commands/ai-connect/index.ts": {
@@ -2492,6 +2509,9 @@
   "apps/cli/src/commands/dev/agent-logger.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/src/commands/dev/agent-server.ts": {
@@ -2555,6 +2575,9 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 6
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/src/commands/dev/dev-box/connection.spec.ts": {
@@ -2683,6 +2706,9 @@
       "count": 2
     },
     "complexity": {
+      "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
       "count": 1
     }
   },
@@ -4372,6 +4398,9 @@
     },
     "complexity": {
       "count": 2
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/cli/src/domain/stacktape-features/spend-protection/reconciler.spec.ts": {
@@ -5444,6 +5473,9 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/docs/src/components/infographics/kit/charts/numbers.ts": {
@@ -5932,6 +5964,9 @@
     },
     "stacktape/no-duplicate-ui-component": {
       "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/init-ui/src/steps/deploy/MigrationSection.tsx": {
@@ -6068,6 +6103,9 @@
     },
     "react-hooks/exhaustive-effect-dependencies": {
       "count": 1
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "apps/init-ui/src/workspace/Workspace.tsx": {
@@ -6103,6 +6141,11 @@
       "count": 3
     },
     "complexity": {
+      "count": 1
+    }
+  },
+  "apps/init-ui/src/workspace/scan-activity.ts": {
+    "stacktape/no-reimplemented-helper": {
       "count": 1
     }
   },
@@ -6151,6 +6194,16 @@
   },
   "apps/website/src/home/benchmarks.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
+      "count": 1
+    }
+  },
+  "apps/website/src/home/sections/costs/section2.ts": {
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
+    }
+  },
+  "apps/website/src/home/sections/ownership/ownership.ts": {
+    "stacktape/no-reimplemented-helper": {
       "count": 1
     }
   },
@@ -7066,6 +7119,9 @@
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
+    },
+    "stacktape/no-reimplemented-helper": {
+      "count": 1
     }
   },
   "packages/packaging/src/split-bundler/chunk-rewriter.ts": {

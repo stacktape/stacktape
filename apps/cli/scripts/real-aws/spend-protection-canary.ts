@@ -269,7 +269,7 @@ const updateSpendData = async (clients: Clients, bucket: string, change: (data: 
   throw new Error('The state record kept changing.');
 };
 
-const until = async <T>(
+const waitForValue = async <T>(
   what: string,
   timeoutMs: number,
   probe: () => Promise<T | undefined | false>,
@@ -436,7 +436,7 @@ const invokeWorkflow = async (clients: Clients, workflow: string, name: string, 
       Payload: Buffer.from(JSON.stringify(payload))
     })
   );
-  return until(`the run ${runName} to end`, 3 * MINUTE, async () => {
+  return waitForValue(`the run ${runName} to end`, 3 * MINUTE, async () => {
     const { DurableExecutions = [] } = await clients.lambda.send(
       new ListDurableExecutionsByFunctionCommand({ FunctionName: workflow, DurableExecutionName: runName, MaxItems: 5 })
     );
@@ -902,7 +902,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           const seconds = (at: string | null | undefined) =>
             at ? Math.round((Date.parse(at) - startedAt) / 1000) : null;
           let stopActiveAt: number | undefined;
-          const foundInTime = await until(
+          const foundInTime = await waitForValue(
             'a stop of aa in effect and both proposals of bb waiting',
             BURST_LIMIT_MS,
             async () => {
@@ -1049,7 +1049,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
         await clients.lambda.send(
           new StopDurableExecutionCommand({ DurableExecutionArn: stop.runArn!, Error: { ErrorType: 'CanaryStopped' } })
         );
-        const enabledAt = await until(
+        const enabledAt = await waitForValue(
           "aa's trigger to be enabled by its end schedule",
           Date.parse(stop.expiresAt!) - Date.now() + 5 * MINUTE,
           async () => {
@@ -1058,7 +1058,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           },
           10_000
         );
-        const scheduleGone = await until('the end schedule to delete itself', 3 * MINUTE, () =>
+        const scheduleGone = await waitForValue('the end schedule to delete itself', 3 * MINUTE, () =>
           gone(
             () =>
               clients.scheduler.send(new GetScheduleCommand({ GroupName: aa.scheduleGroup, Name: stop.scheduleName! })),
@@ -1067,7 +1067,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
         );
         await clients.eventBridge.send(new EnableRuleCommand({ Name: aa.rule }));
         checkRulesDisabled.delete(aa.rule);
-        const recorded = await until(
+        const recorded = await waitForValue(
           'the check to record the end',
           12 * MINUTE,
           async () => {
@@ -1203,7 +1203,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           note: null
         });
       });
-      await until(
+      await waitForValue(
         'the check to start the proposal’s run',
         8 * MINUTE,
         async () => {
