@@ -19,6 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { fromUtf8 } from '@smithy/util-utf8';
 import { samePayload } from '@stacktape/workflows/payload';
 import { CliError } from '@utils/errors';
+import { requireAwsField } from './response';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -244,7 +245,12 @@ export class AwsDurableExecutions {
     payload: string;
   }) => {
     if (!samePayload(execution.InputPayload, payload)) throw this.#runIdTaken(runName);
-    return { runArn: execution.DurableExecutionArn, started: false, outcome: 'existing' as const, execution };
+    return {
+      runArn: requireAwsField(execution.DurableExecutionArn, 'DurableExecutionArn'),
+      started: false,
+      outcome: 'existing' as const,
+      execution
+    };
   };
 
   #runIdTaken = (runName: string) =>

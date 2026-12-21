@@ -35,6 +35,7 @@ import { CliError } from '@utils/errors';
 import { applyPermissionsBoundary } from './permissions-boundary';
 import { wait } from '@utils/misc';
 import { parseYaml } from '@utils/yaml';
+import { requireAwsField } from './response';
 
 type CloudFormationClientFactory = (region?: string) => CloudFormationClient;
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
@@ -329,13 +330,13 @@ export class AwsCloudFormationStacks {
       return null;
     }
 
-    const stackData = stackDescription.Stacks[0] as Stack;
+    const stackData = requireAwsField(stackDescription.Stacks, 'Stacks')[0] as Stack;
     return {
       ...stackData,
       Outputs: stackData?.Outputs || [],
       stackOutput: (stackData.Outputs || []).reduce(
         (outputs, { OutputKey, OutputValue }) => {
-          outputs[OutputKey] = OutputValue;
+          outputs[requireAwsField(OutputKey, 'OutputKey')] = requireAwsField(OutputValue, 'OutputValue');
           return outputs;
         },
         {} as Record<string, string>
@@ -399,6 +400,6 @@ export class AwsCloudFormationStacks {
     const result = await this.#createClient()
       .send(new GetTemplateCommand({ StackName: stackName }))
       .catch(handleError);
-    return parseYaml(result.TemplateBody);
+    return parseYaml(requireAwsField(result.TemplateBody, 'TemplateBody'));
   };
 }
