@@ -7308,11 +7308,6 @@
       "count": 2
     }
   },
-  "apps/docs/src/components/infographics/StageTabPicture.astro": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/docs/src/components/infographics/WebServiceScalingPicture.astro": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -7423,18 +7418,8 @@
       "count": 1
     }
   },
-  "apps/docs/src/components/mdx-islands/StackPicture.astro": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 1
-    }
-  },
   "apps/docs/src/components/v3/v3-mdx-components.tsx": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
-  "apps/docs/src/pages/dev/[...gallery].astro": {
-    "stacktape/no-chained-type-assertions": {
       "count": 1
     }
   },
