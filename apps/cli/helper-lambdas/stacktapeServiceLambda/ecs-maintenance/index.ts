@@ -1,4 +1,5 @@
 import type { EcsServiceScheduledMaintenanceRuleInput } from '@domain-services/config-manager/resolved-types/resources';
+import type { Resolved } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import {
   AutoScalingClient,
   DescribeAutoScalingGroupsCommand,
@@ -19,9 +20,10 @@ const ecsClient = new ECSClient({});
 const codeDeployClient = new CodeDeployClient({});
 const autoscalingClient = new AutoScalingClient({});
 
-export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
+// The rule's input is the template's, with each intrinsic function resolved by CloudFormation.
+export default async (event: Resolved<EcsServiceScheduledMaintenanceRuleInput>) => {
   // we always need to update placement constraints to ensure only new instances will be used
-  const ecsServiceArn: string = event.ecsServiceArn as string;
+  const ecsServiceArn = event.ecsServiceArn;
   const [, clusterName, ecsServiceName] = ecsServiceArn.split('/');
   console.info(`[${ecsServiceName}] Updating ECS Service configuration...`);
 
@@ -116,7 +118,7 @@ export default async (event: EcsServiceScheduledMaintenanceRuleInput) => {
   // after starting deployment we will manually update the capacity of ASG (double the momentary desired capacity) to initiate and speed up deployment.
   // after deployment is done, ECS Managed Scaling should scale down the capacity again automatically to meet the 100% utilization.
   const { AutoScalingGroups } = await autoscalingClient.send(
-    new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [event.asgName as string] })
+    new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [event.asgName] })
   );
   const [asgInfo] = requireValue(AutoScalingGroups, `the description of Auto Scaling group ${event.asgName}`);
   await autoscalingClient.send(

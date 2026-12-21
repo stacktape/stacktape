@@ -449,7 +449,11 @@ const modifyPoliciesForRole = async (
   await Promise.all(
     lambdaProps.preprocessedRolePolicies.map(async (policyConfig) => {
       return iamApi.putRolePolicy({
-        PolicyName: `${policyConfig.PolicyName}`,
+        // The type allows an intrinsic function; CloudFormation has resolved it to a string before the resolver runs.
+        PolicyName:
+          typeof policyConfig.PolicyName === 'string'
+            ? policyConfig.PolicyName
+            : JSON.stringify(policyConfig.PolicyName),
         PolicyDocument: JSON.stringify(policyConfig.PolicyDocument),
         RoleName: roleFriendlyName
       });

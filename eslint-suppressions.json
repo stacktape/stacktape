@@ -157,7 +157,7 @@
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/asset-replacer.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/default-domain-cert.ts": {
@@ -176,25 +176,12 @@
       "count": 2
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/deregister-targets.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/disable-ecs-managed-termination-protection.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.spec.ts": {
     "stacktape/no-chained-type-assertions": {
       "count": 2
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/edge-functions.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
     },
@@ -208,16 +195,13 @@
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/events-rule.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 6
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 11
+      "count": 10
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/force-delete-asg.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/instance-profile.ts": {
@@ -225,41 +209,12 @@
       "count": 7
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/kafka-bootstrap-brokers.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/nat-routes.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/publish-lambda-version.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/release-command.spec.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/release-command.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 4
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1
@@ -272,11 +227,6 @@
   },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/script-function.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/sensitive-data.ts": {
-    "@typescript-eslint/no-base-to-string": {
       "count": 1
     }
   },
@@ -306,22 +256,6 @@
       "count": 4
     }
   },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-resources/resolvers/user-pool-details.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/custom-tagger/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    }
-  },
   "apps/cli/helper-lambdas/stacktapeServiceLambda/durable-workflow-runs/index.test.ts": {
     "stacktape/no-chained-type-assertions": {
       "count": 1
@@ -330,14 +264,6 @@
   "apps/cli/helper-lambdas/stacktapeServiceLambda/durable-workflow-runs/index.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    }
-  },
-  "apps/cli/helper-lambdas/stacktapeServiceLambda/ecs-maintenance/index.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 3
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
@@ -385,11 +311,6 @@
       "count": 8
     }
   },
-  "apps/cli/helper-lambdas/stage-runtime/runtime-writer.test.ts": {
-    "@typescript-eslint/only-throw-error": {
-      "count": 1
-    }
-  },
   "apps/cli/helper-lambdas/stage-runtime/runtime-writer.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
@@ -402,9 +323,6 @@
   },
   "apps/cli/helper-lambdas/stage-runtime/stage-state.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/only-throw-error": {
       "count": 2
     }
   },
@@ -462,9 +380,6 @@
     }
   },
   "apps/cli/helper-lambdas/stageCheck/checks/spend/spend.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
@@ -489,9 +404,6 @@
   "apps/cli/helper-lambdas/stageCheck/dispatch.test.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 2
     }
   },
   "apps/cli/helper-lambdas/stageCheck/dispatch.ts": {
@@ -501,15 +413,7 @@
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    },
     "complexity": {
-      "count": 1
-    }
-  },
-  "apps/cli/helper-lambdas/stageCheck/failure-alerts.ts": {
-    "@typescript-eslint/no-base-to-string": {
       "count": 1
     }
   },
@@ -565,9 +469,6 @@
     }
   },
   "apps/cli/helper-lambdas/stagePower/transition.test.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    },
     "stacktape/no-chained-type-assertions": {
       "count": 1
     }

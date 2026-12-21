@@ -1,4 +1,8 @@
-import type { StpServiceCustomResourceEdgeFunctionProps } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
+import type {
+  Resolved,
+  StpServiceCustomResourceEdgeFunctionProps
+} from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
+
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { CloudWatchLogs } from '@aws-sdk/client-cloudwatch-logs';
 import { IAM, NoSuchEntityException } from '@aws-sdk/client-iam';
@@ -12,13 +16,16 @@ import { REGIONS_WITH_REGIONAL_CDN_EDGE_LOCATION } from 'src/config/constants';
 import { edgeFunctions, getDesiredOperations } from './edge-functions';
 import { ensureEdgeDeploymentBucket } from './edge-lambda-bucket';
 
+/** The properties as the resolver receives them, after CloudFormation resolved them. */
+type EdgeFunctionProps = Resolved<StpServiceCustomResourceEdgeFunctionProps>;
+
 const edgeFunction = {
   name: 'cdnOriginRequestLambda',
   resourceName: 'shop-production-stpOReq-eu-west-1',
   lambdaRoleResourceName: 'shop-production-cdnOriginRequestLambda-eu-west-1',
   lambdaLogGroupName: '/aws/lambda/us-east-1.shop-production-stpOReq-eu-west-1',
   globallyUniqueStackHash: 'abc123'
-} as StpServiceCustomResourceEdgeFunctionProps;
+} as EdgeFunctionProps;
 
 // The CLI always sets these on the Stacktape service function, which tags what it creates with them.
 const serviceFunctionEnvironment = {
@@ -130,7 +137,7 @@ const newEdgeFunction = {
   runtime: 'nodejs22.x',
   logging: { retentionDays: 3 },
   preprocessedRolePolicies: [{ PolicyName: 'access', PolicyDocument: { Statement: [] } }]
-} as unknown as StpServiceCustomResourceEdgeFunctionProps;
+} as unknown as EdgeFunctionProps;
 
 /**
  * Answers every request of a new edge function's creation. `createFunction` and `createBucket` can be given extra
@@ -328,7 +335,7 @@ describe('edge functions custom resource update', () => {
         ...newEdgeFunction,
         artifactPath,
         packaging: { type: 'helper-lambda', properties: { digest: 'd1', handler: 'index.default', artifactPath } }
-      }) as unknown as StpServiceCustomResourceEdgeFunctionProps;
+      }) as unknown as EdgeFunctionProps;
     const { writes, restore } = stubDeployed({});
     try {
       const { data } = await edgeFunctions(

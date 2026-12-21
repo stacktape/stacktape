@@ -639,7 +639,8 @@ describe('a change made with mutate', () => {
   });
 
   test('an error that does not say whether AWS applied the call leaves the outcome unknown', async () => {
-    for (const error of [
+    // A call can throw anything, not only an Error.
+    const errors: unknown[] = [
       awsError('ServiceException', 500),
       awsError('ServiceUnavailableException', 503),
       awsError('RequestTimeoutException', 408),
@@ -649,7 +650,8 @@ describe('a change made with mutate', () => {
       Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' }),
       new TypeError('fetch failed'),
       'not even an error'
-    ]) {
+    ];
+    for (const error of errors) {
       const { lease, stores } = stack();
       const writer = await open(stores, 'run-1', { at: 1000 });
       const result = await writer.mutate('set the size of the service to 0', async () => {

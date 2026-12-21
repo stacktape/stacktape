@@ -1,4 +1,5 @@
 import type {
+  Resolved,
   ServiceLambdaResolver,
   StpServiceCustomResourceReleaseCommandProps
 } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
@@ -30,8 +31,8 @@ type ChainState = { taskArn: string; deadlineMs: number };
 const cfClient = new CloudFormationClient({});
 const ecsClient = new ECSClient({});
 
-const physicalIdOf = (props: StpServiceCustomResourceReleaseCommandProps) =>
-  `stp-release-command-${String(props.taskDefinition).split('/').pop()?.split(':')[0]}`;
+const physicalIdOf = (props: Resolved<StpServiceCustomResourceReleaseCommandProps>) =>
+  `stp-release-command-${props.taskDefinition.split('/').pop()?.split(':')[0]}`;
 
 const failure = (message: string, physicalResourceId: string, props: StpServiceCustomResourceReleaseCommandProps) =>
   Object.assign(
