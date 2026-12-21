@@ -52,7 +52,8 @@ function codeExamples(source: string): CodeExample[] {
         examples.push({ code, meta, line: codeLine });
       }
     };
-    const meta = String(attribute('meta') ?? '');
+    const metaValue = attribute('meta');
+    const meta = typeof metaValue === 'string' ? metaValue : '';
     add(attribute('code'));
     for (const tab of expression(attribute('tabs'))?.elements ?? []) {
       add(tab.properties?.find(({ key }) => (key?.name ?? key?.value) === 'code')?.value);

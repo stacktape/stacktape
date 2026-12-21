@@ -145,7 +145,7 @@ test('the release publishes auth.md, which sends agents to the CLI sign-in', () 
   assert.match(authMd, /^# auth\.md\n/);
   assert.match(authMd, /stacktape login --no-browser/);
   // Agents fetch it as plain text; a character outside ASCII would depend on the charset the CDN declares.
-  assert.ok([...authMd].every((character) => character === '\n' || (character >= ' ' && character <= '~')));
+  assert.match(authMd, /^[\n -~]*$/);
 });
 
 const blogPage = (slug: string) => readFileSync(join(directory, 'blog', slug, 'index.html'), 'utf8');

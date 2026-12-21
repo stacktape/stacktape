@@ -1,8 +1,5 @@
 {
   ".agents/skills/load/scripts/load-context.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     },
@@ -3961,11 +3958,6 @@
       "count": 1
     }
   },
-  "apps/cli/src/commands/init/using-starter-project/utils.spec.ts": {
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
-    }
-  },
   "apps/cli/src/commands/init/utils/output-formatting.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -4509,11 +4501,6 @@
     },
     "stacktape/no-chained-type-assertions": {
       "count": 26
-    }
-  },
-  "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/ssr-web-shared.test.ts": {
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
     }
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/_utils/ssr-web-shared.ts": {
@@ -6598,9 +6585,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 2
     },
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     }
@@ -7475,9 +7459,6 @@
     }
   },
   "apps/docs/src/build/config-yaml.ts": {
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 6
     },
@@ -7486,9 +7467,6 @@
     }
   },
   "apps/docs/src/build/yaml-hover.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 10
     },
@@ -7625,11 +7603,6 @@
       "count": 1
     }
   },
-  "apps/docs/src/components/infographics/kit/architecture/measure.ts": {
-    "@typescript-eslint/no-misused-spread": {
-      "count": 1
-    }
-  },
   "apps/docs/src/components/infographics/kit/architecture/rail.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
@@ -7719,11 +7692,6 @@
       "count": 1
     }
   },
-  "apps/docs/src/components/v3/v3-mdx-components.tsx": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "apps/docs/src/pages/dev/[...gallery].astro": {
     "stacktape/no-chained-type-assertions": {
       "count": 1
@@ -7755,34 +7723,18 @@
       "count": 6
     }
   },
-  "apps/docs/src/utils/remark-code-to-component.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 3
-    }
-  },
   "apps/docs/src/utils/remark-docs-transforms.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
   },
   "apps/docs/src/utils/remark-fix-jsx-template-indent.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
     }
   },
   "apps/docs/tests/cli-command-examples.test.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "complexity": {
-      "count": 1
-    }
-  },
-  "apps/docs/tests/config-examples.test.ts": {
-    "@typescript-eslint/no-implied-eval": {
       "count": 1
     }
   },
@@ -7874,9 +7826,6 @@
     }
   },
   "apps/init-ui/src/components/DeploySummary.tsx": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -8122,9 +8071,6 @@
     }
   },
   "apps/init-ui/src/steps/DeployStep.tsx": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
@@ -8401,9 +8347,6 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -8451,11 +8394,6 @@
       "count": 1
     }
   },
-  "apps/website/src/build/publish.mjs": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    }
-  },
   "apps/website/src/content.config.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -8484,11 +8422,6 @@
   "apps/website/src/pricing/scale.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
-    }
-  },
-  "apps/website/tests/site-release.test.ts": {
-    "@typescript-eslint/no-misused-spread": {
-      "count": 1
     }
   },
   "packages/analytics/src/marketing.ts": {
@@ -8547,9 +8480,6 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     },
-    "@typescript-eslint/no-generated-empty-object-type": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 7
     },
@@ -8558,11 +8488,6 @@
     },
     "stacktape/no-chained-type-assertions": {
       "count": 2
-    }
-  },
-  "packages/config-authoring/src/converter.spec.ts": {
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
     }
   },
   "packages/config-authoring/src/converter.ts": {
@@ -8801,9 +8726,6 @@
     }
   },
   "packages/config-inference/src/scan/probes/aws-sam.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
     },
@@ -8823,9 +8745,6 @@
     }
   },
   "packages/config-inference/src/scan/probes/cloudformation-resources.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
@@ -8847,13 +8766,7 @@
     }
   },
   "packages/config-inference/src/scan/probes/declared-function.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },
@@ -8910,11 +8823,6 @@
       "count": 1
     }
   },
-  "packages/config-inference/src/scan/probes/lambda-source.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
-    }
-  },
   "packages/config-inference/src/scan/probes/lambda-source.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 34
@@ -8956,19 +8864,9 @@
       "count": 1
     }
   },
-  "packages/config-inference/src/scan/probes/paas-manifests.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
-    }
-  },
   "packages/config-inference/src/scan/probes/paas-manifests.ts": {
     "complexity": {
       "count": 3
-    }
-  },
-  "packages/config-inference/src/scan/probes/procfile.spec.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
     }
   },
   "packages/config-inference/src/scan/probes/procfile.ts": {
@@ -8994,9 +8892,6 @@
     }
   },
   "packages/config-inference/src/scan/probes/serverless-framework.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
     },
@@ -9180,11 +9075,6 @@
       "count": 1
     }
   },
-  "packages/console-api/src/sensitive-text.test.ts": {
-    "@typescript-eslint/no-misused-spread": {
-      "count": 2
-    }
-  },
   "packages/cost/src/cost-lines.test.ts": {
     "stacktape/no-chained-type-assertions": {
       "count": 5
@@ -9294,9 +9184,6 @@
     }
   },
   "packages/packaging/scripts/synthetic-docker-smoke.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
     },
@@ -9466,9 +9353,6 @@
   "packages/packaging/src/es/native-dependencies.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
-    },
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 1
     }
   },
   "packages/packaging/src/es/packaged-source-map.ts": {
@@ -9541,9 +9425,6 @@
     }
   },
   "packages/packaging/src/split-bundler/error-format.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -9557,11 +9438,6 @@
     },
     "max-depth": {
       "count": 1
-    }
-  },
-  "packages/packaging/src/split-bundler/layered-runtime.test.ts": {
-    "@typescript-eslint/require-array-sort-compare": {
-      "count": 2
     }
   },
   "packages/packaging/src/split-bundler/own-code-anchor.ts": {
@@ -9651,11 +9527,6 @@
       "count": 3
     }
   },
-  "packages/ui-react/e2e/fixtures.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    }
-  },
   "packages/ui-react/e2e/gallery/main.tsx": {
     "react/forbid-elements": {
       "count": 1
@@ -9719,11 +9590,6 @@
     },
     "react/no-array-index-key": {
       "count": 2
-    }
-  },
-  "packages/ui-react/src/isometric-diagram/IsometricDiagram.test.tsx": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
     }
   },
   "packages/ui-react/src/isometric-diagram/IsometricDiagram.tsx": {
@@ -9792,11 +9658,6 @@
     },
     "max-depth": {
       "count": 3
-    }
-  },
-  "packages/ui-react/src/isometric-diagram/status.test.tsx": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
     }
   },
   "packages/ui-react/src/isometric-diagram/status.ts": {

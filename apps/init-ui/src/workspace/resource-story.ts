@@ -106,7 +106,9 @@ export const citationOf = (story: ResourceStory, file: FileView | undefined): Ci
     .filter((entry) => entry.file === evidence.file && entry !== evidence)
     .map((entry) => locate(lines, entry, story.hint))
     .filter((other) => Math.abs(other - line) <= NEARBY_LINES);
-  const lit = [...new Set([line, ...nearby])].filter((entry) => entry >= 1 && entry <= lines.length).toSorted();
+  const lit = [...new Set([line, ...nearby])]
+    .filter((entry) => entry >= 1 && entry <= lines.length)
+    .toSorted((left, right) => left - right);
   return {
     file: evidence.file,
     line,

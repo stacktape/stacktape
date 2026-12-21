@@ -44,7 +44,7 @@ export function createV3MdxComponents(page: V3PageContext) {
     // v3 explained jargon terms in a tooltip on emphasised words.
     em: ({ children }: { children?: ReactNode }) => {
       const entry = typeof children === 'string' ? jargonEntries[children] : undefined;
-      if (!entry) return <em>{children}</em>;
+      if (typeof children !== 'string' || !entry) return <em>{children}</em>;
       const title = `${children}${entry.longName ? ` (${entry.longName})` : ''}: ${stripTags(entry.description)}`;
       return (
         <em title={title} className="cursor-help underline decoration-dotted underline-offset-[3px]">

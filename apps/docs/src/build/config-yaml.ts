@@ -2,6 +2,7 @@ import * as authoring from '@stacktape/config-authoring';
 import { isDirectiveExpression } from '@stacktape/config-authoring/directive-expressions';
 import { convertAuthoringConfigToYaml } from '@stacktape/config-authoring/converter';
 import { isProductionStageName } from '@stacktape/console-api/stages';
+import { compileFunction } from 'node:vm';
 import ts from 'typescript';
 
 /**
@@ -30,7 +31,7 @@ const loadExample = (code: string): unknown => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ESNext }
   });
   const module = { exports: {} as Config };
-  new Function('require', 'module', 'exports', outputText)(requireStacktape, module, module.exports);
+  compileFunction(outputText, ['require', 'module', 'exports'])(requireStacktape, module, module.exports);
   return module.exports.default;
 };
 

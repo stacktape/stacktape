@@ -234,7 +234,7 @@ export function DeploySummary({
 const releaseCommandOf = (properties: Record<string, unknown>): string | undefined => {
   const { releaseCommand } = properties;
   if (typeof releaseCommand === 'string') return releaseCommand;
-  return typeof releaseCommand === 'object' && releaseCommand !== null
-    ? String((releaseCommand as { command?: unknown }).command ?? 'Command from config')
-    : undefined;
+  if (typeof releaseCommand !== 'object' || releaseCommand === null) return undefined;
+  const { command } = releaseCommand as { command?: unknown };
+  return typeof command === 'string' ? command : 'Command from config';
 };

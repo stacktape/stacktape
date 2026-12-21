@@ -143,7 +143,8 @@ export const DEPENDENCY_PROPERTIES: Readonly<Record<string, KeyRules>> = {
 export const conditionReview = (resource: RecordValue, scope: TemplateScope, review: KeyReview): void => {
   if (resource.Condition === undefined) return;
   const holds = typeof resource.Condition === 'string' ? conditionHolds(resource.Condition, scope) : undefined;
-  if (holds !== true) omitFor(review, `Condition: ${String(resource.Condition)}`.replace(/\s+/g, ''), 'condition');
+  const condition = typeof resource.Condition === 'string' ? resource.Condition : JSON.stringify(resource.Condition);
+  if (holds !== true) omitFor(review, `Condition: ${condition}`.replace(/\s+/g, ''), 'condition');
 };
 
 const ATTRIBUTE_TYPES = { S: 'string', N: 'number', B: 'binary' } as const;

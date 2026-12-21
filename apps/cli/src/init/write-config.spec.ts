@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { compileFunction } from 'node:vm';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { parse } from 'yaml';
 import { composeConfig } from '@stacktape/config-inference/compose';
@@ -110,13 +111,11 @@ describe('renderYaml', () => {
  * compilation they perform — is the real implementation the user's own file would use.
  */
 const evaluateEmitted = (source: string): Record<string, unknown> => {
-  const factory = new Function(
-    'exports',
-    'defineConfig',
-    ...Object.keys(authoring).filter((name) => name !== 'defineConfig'),
+  const factory = compileFunction(
     source
       .replace(/^import\s*\{[\s\S]*?\}\s*from\s*['"]stacktape['"];?\s*/m, '')
-      .replace('export default', 'exports.default =')
+      .replace('export default', 'exports.default ='),
+    ['exports', 'defineConfig', ...Object.keys(authoring).filter((name) => name !== 'defineConfig')]
   ) as (exports: { default?: unknown }, ...injected: unknown[]) => void;
 
   const module: { default?: (params: Record<string, unknown>) => { config: Record<string, unknown> } } = {};
