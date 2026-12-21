@@ -39,9 +39,9 @@ function Gallery() {
         Open dialog with a picker
       </Button>
       <Tooltip content="Explains the example">
-        <button ref={tooltipTrigger} type="button">
+        <Button ref={tooltipTrigger} variant="secondary">
           Example with a tooltip
-        </button>
+        </Button>
       </Tooltip>
       {/* What a menu row or a closing dialog does after a click: it gives focus back to its trigger by script. */}
       <Button variant="secondary" onClick={() => tooltipTrigger.current?.focus()}>
