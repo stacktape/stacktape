@@ -91,7 +91,7 @@ export const resolveUserPools = async () => {
           resource: getUserPoolCustomDomainDnsRecord(name, {
             fullyQualifiedDomainName: customDomainName,
             hostedZoneId: requirePresent(
-              domainManager.getDomainStatus(customDomainName).hostedZoneInfo.HostedZone?.Id,
+              domainManager.getDomainStatus(customDomainName).hostedZoneInfo?.HostedZone?.Id,
               `hosted zone ID of ${customDomainName}`
             )
           }),

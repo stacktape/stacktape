@@ -151,7 +151,7 @@ export const resolveHttpApiGateway = (definition: StpHttpApiGateway) => {
           resource: getHttpApiDnsRecord({
             fullyQualifiedDomainName: domainName,
             hostedZoneId: requirePresent(
-              domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+              domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
               `hosted zone ID of ${domainName}`
             )
           }),

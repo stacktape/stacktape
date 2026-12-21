@@ -141,7 +141,7 @@ export const resolveApplicationLoadBalancer = ({ definition }: { definition: Stp
           resource: getLoadBalancerDnsRecord(name, {
             fullyQualifiedDomainName: domainName,
             hostedZoneId: requirePresent(
-              domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+              domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
               `hosted zone ID of ${domainName}`
             )
           }),

@@ -37,6 +37,7 @@ import { CliError } from '@utils/errors';
 import { getLambdaIssueFilterPattern, isIssueDetectionSupportedLanguage } from '../_utils/issue-detection';
 import { resolveAlarmsForResource } from '../_utils/alarms';
 import { logClassSupportsSubscriptionFilters } from '../_utils/log-groups';
+import { requirePresent } from '../_utils/require-present';
 import {
   getCachePolicyHash,
   getCdnDefaultDomainCustomResource,
@@ -101,11 +102,20 @@ import {
 } from '@domain-services/deployment-artifact-manager/shared-layers';
 
 /**
+ * The code and tags the final template gives a function. A function synthesized without packaging, as in a preview or a
+ * test, has no code yet: its S3 key and digest tags stay `null`.
+ */
+type FunctionPropertiesWithCode = Omit<FunctionProperties, 'Code' | 'Tags'> & {
+  Code: { S3Key: string | null; S3Bucket: string };
+  Tags: { Key: string; Value: string | null }[];
+};
+
+/**
  * The shared layers tag of a function that uses shared chunk layers: which content each layer had when the function was
  * deployed. A fast deployment reads it to tell whether the function needs a new layer version, and writes it after a
  * direct update, as it does with the code digest tag.
  */
-const getFunctionIdentityTags = (lambdaName: string, digest: string, includeArtifactTag: boolean) => {
+const getFunctionIdentityTags = (lambdaName: string, digest: string | null, includeArtifactTag: boolean) => {
   // A function a dev stack update leaves on its deployed code keeps the tags that say what that code is.
   const kept = deploymentArtifactManager.getKeptFunctionCode(lambdaName);
   if (kept) return kept.identityTags;
@@ -114,7 +124,13 @@ const getFunctionIdentityTags = (lambdaName: string, digest: string, includeArti
     return layer ? [{ layerNumber, identity: sharedLayerIdentity(layer.s3Key) }] : [];
   });
   return [
-    { name: tagNames.codeDigest(), value: getFunctionCodeDigest(digest, layers) },
+    {
+      name: tagNames.codeDigest(),
+      value:
+        digest === null && !layers.length
+          ? null
+          : getFunctionCodeDigest(requirePresent(digest, `code digest of ${lambdaName}`), layers)
+    },
     ...(includeArtifactTag ? [{ name: tagNames.artifactDigest(), value: digest }] : []),
     ...(layers.length ? [{ name: tagNames.sharedLayers(), value: formatSharedLayersTag(layers) }] : [])
   ];
@@ -534,7 +550,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     templateManager.addFinalTemplateOverrideFn(async (template) => {
       const { digest } = deploymentArtifactManager.getLambdaS3UploadInfo({ artifactName, packaging });
       const versionPublisherProperties = template.Resources[versionPublisherLogicalName].Properties as {
-        codeDigest?: string;
+        codeDigest?: string | null;
       };
       versionPublisherProperties.codeDigest = digest;
     });
@@ -675,7 +691,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
   templateManager.addFinalTemplateOverrideFn(async (template) => {
     const { digest, s3Key } = deploymentArtifactManager.getLambdaS3UploadInfo({ artifactName, packaging });
 
-    const functionProperties = template.Resources[cfLogicalName].Properties as FunctionProperties;
+    const functionProperties = template.Resources[cfLogicalName].Properties as FunctionPropertiesWithCode;
     functionProperties.Code = {
       S3Key: s3Key,
       S3Bucket: deploymentArtifactManager.deploymentBucketName
@@ -715,7 +731,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     // resolving s3 package
     const { digest, s3Key } = deploymentArtifactManager.getLambdaS3UploadInfo({ artifactName, packaging });
 
-    const functionProperties = template.Resources[cfLogicalName].Properties as FunctionProperties;
+    const functionProperties = template.Resources[cfLogicalName].Properties as FunctionPropertiesWithCode;
     functionProperties.Code = {
       S3Key: s3Key,
       S3Bucket: deploymentArtifactManager.deploymentBucketName
@@ -789,7 +805,7 @@ export const resolveFunction = ({ lambdaProps }: { lambdaProps: StpLambdaFunctio
     templateManager.addFinalTemplateOverrideFn(async (template) => {
       const { digest } = deploymentArtifactManager.getLambdaS3UploadInfo({ artifactName, packaging });
       const versionPublisherProperties = template.Resources[deployVersionPublisherLogicalName].Properties as {
-        codeDigest?: string;
+        codeDigest?: string | null;
       };
       versionPublisherProperties.codeDigest = digest;
     });

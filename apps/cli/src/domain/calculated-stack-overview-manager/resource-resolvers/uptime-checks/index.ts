@@ -93,7 +93,8 @@ export const resolveUptimeChecks = async () => {
       ...uptimeMonitoring,
       proberArtifact: {
         bucketName: uptimeMonitoring.proberArtifact.bucketName,
-        s3Key,
+        // a helper Lambda always has an S3 key
+        s3Key: requirePresent(s3Key, `S3 key of ${artifact.artifactName}`),
         digest: artifact.packaging.properties.digest
       }
     };

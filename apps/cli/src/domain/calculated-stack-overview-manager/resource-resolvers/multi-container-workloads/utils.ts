@@ -452,11 +452,11 @@ const getContainerWorkloadContainerDefinitions = (workload: StpContainerWorkload
       ...codeSwapContainerPolicy(
         workload,
         container,
-        ('overrides' in (configManager.config.resources[workload.name] ?? {})
-          ? (configManager.config.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
+        ('overrides' in (configManager.loadedConfig.resources[workload.name] ?? {})
+          ? (configManager.loadedConfig.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
           : undefined)?.[cfLogicalNames.ecsService(workload.name, false)],
-        ('overrides' in (configManager.config.resources[workload.name] ?? {})
-          ? (configManager.config.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
+        ('overrides' in (configManager.loadedConfig.resources[workload.name] ?? {})
+          ? (configManager.loadedConfig.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
           : undefined)?.[cfLogicalNames.autoScalingTarget(workload.name)],
         configManager.allContainerWorkloads.length
       ),

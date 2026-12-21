@@ -74,7 +74,7 @@ export const resolveNetworkLoadBalancer = ({ definition }: { definition: StpNetw
           resource: getNetworkLoadBalancerDnsRecord(name, {
             fullyQualifiedDomainName: domainName,
             hostedZoneId: requirePresent(
-              domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone?.Id,
+              domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
               `hosted zone ID of ${domainName}`
             )
           }),

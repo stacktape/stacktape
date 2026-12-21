@@ -183,6 +183,16 @@ export const getDistributionRootObjectTemplateOverride =
     }
   };
 
+/**
+ * The asset replacer properties in the final template. A website synthesized without packaging, as in a preview or a
+ * test, has no server code yet: its S3 key stays `null`.
+ */
+type AssetReplacerCustomResourceProperties = {
+  assetReplacer?: Omit<NonNullable<StpServiceCustomResourceProperties['assetReplacer']>, 'zipFileS3Key'> & {
+    zipFileS3Key: string | null;
+  };
+};
+
 export const getAssetReplacerTemplateOverride =
   (nextjsWeb: StpNextjsWeb) => async (template: CloudFormationTemplate) => {
     // A Next.js website has either a server function or a server edge function.
@@ -197,7 +207,7 @@ export const getAssetReplacerTemplateOverride =
 
     const assetReplacerCfResourceProperties = template.Resources[
       cfLogicalNames.openNextAssetReplacerCustomResource(nextjsWeb.name)
-    ].Properties as StpServiceCustomResourceProperties;
+    ].Properties as AssetReplacerCustomResourceProperties;
 
     const assetReplacer = requirePresent(
       assetReplacerCfResourceProperties.assetReplacer,
