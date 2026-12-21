@@ -10,6 +10,7 @@ import { stacktapeConfigSchema } from '../../../../@generated/schemas/validate-c
 import { STACKTAPE_RESOURCE_TYPES } from '@stacktape/config/resource-types';
 import { uptimeCheckCredentialChannelHint } from './uptime-checks';
 import { v3PackagingTypeHint, v3PropertyHint } from './v3-config-names';
+import { inlineCode } from '../errors';
 
 type FormattedError = {
   path: string;
@@ -25,8 +26,6 @@ type FormattedError = {
 type ZodIssue = z.core.$ZodIssue;
 
 type SourceMap = Map<string, { line: number; col: number }>;
-
-const inlineCode = (value: unknown) => `\`${String(value)}\``;
 
 // Levenshtein distance for "did you mean?" suggestions
 const levenshteinDistance = (a: string, b: string): number => {

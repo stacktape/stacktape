@@ -11,6 +11,7 @@ import type { DependencyFact } from '../../facts/dependency';
 import type { ImportConcern, ImportGap } from '../../facts/project-facts';
 import type { ServiceFactInput } from '../../facts/service';
 import type { ProbeOutput } from '../probe';
+import { isRecord } from '../probe';
 
 /**
  * - `carried`: the importer maps it (or deliberately reads it elsewhere).
@@ -29,11 +30,6 @@ export type KeyReview = {
 };
 
 export const emptyReview = (): KeyReview => ({ omitted: [], notCarried: [] });
-
-type RecordValue = Record<string, unknown>;
-
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Declaration names and keys come from repository bytes; only a plain identifier shape reaches the user. */
 export const safeDeclaredName = (value: string): string => {

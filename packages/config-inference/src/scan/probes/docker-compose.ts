@@ -30,7 +30,7 @@ import type { EnvironmentVariableUse, ServiceFactInput } from '../../facts/servi
 import { languageOf } from '../language';
 import { isPlatformEnvironmentVariable } from '../platform-environment';
 import { safeDeclaredLiteral } from './declared-environment';
-import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput, isRecord } from '../probe';
 import { extractEnvironmentVariableNames } from '../../policy/file-access';
 import {
   emptyReview,
@@ -394,9 +394,6 @@ const persistentVolumesOf = (service: ComposeService, declaredVolumes: ReadonlyS
 };
 
 const DATABASE_KINDS: ReadonlySet<DependencyKind> = new Set(['postgres', 'mysql', 'mssql', 'mongodb', 'sqlite']);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const factName = (value: string): string => {
   const safe = value

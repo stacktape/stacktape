@@ -30,6 +30,7 @@ import {
 import type { ApplicationLoadBalancerIntegration } from '@stacktape/config/events';
 import type { CloudWatchLogGroupOptions } from '@stacktape/config/log-forwarding';
 import { getCloudFormationLogGroupClassProperties } from '../_utils/log-groups';
+import { getTargetGroupIdentifier } from '../multi-container-workloads/utils';
 
 export const getLambdaFunctionSecurityGroup = ({
   stackName,
@@ -309,9 +310,6 @@ export const getTargetsForLambdaWorkloadEvents = ({
     });
   return Object.values(targets);
 };
-
-const getTargetGroupIdentifier = (loadBalancerName: string, workloadName: string, targetContainerPort?: number) =>
-  `${loadBalancerName}${workloadName}${targetContainerPort || ''}`;
 
 export const getLambdaUrl = ({ lambdaProps }: { lambdaProps: StpLambdaFunction | StpHelperLambdaFunction }) => {
   const defaultCors = getDefaultCorsConfiguration();

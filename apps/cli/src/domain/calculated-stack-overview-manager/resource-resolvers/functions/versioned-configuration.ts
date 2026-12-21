@@ -1,7 +1,7 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isIntrinsic } from '@stacktape/cloudformation/intrinsics';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 /**
  * Function properties a published version does not snapshot, or that the publisher follows another way: `Code` changes
@@ -11,8 +11,6 @@ const UNVERSIONED_PROPERTIES = new Set(['Code', 'FunctionName', 'Tags', 'Reserve
 
 /** A dynamic reference, such as the version-pinned `{{resolve:secretsmanager:…}}` that `$Secret()` produces. */
 const DYNAMIC_REFERENCE = /\{\{resolve:[^}]*\}\}/g;
-
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 const withoutDynamicReferences = (value: unknown): unknown => {
   if (typeof value === 'string') {

@@ -14,7 +14,8 @@
 
 import { environmentDeclarations } from '@stacktape/config-inference/policy';
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { join } from 'node:path';
+import { isInside } from './file-view';
 
 /** A `.env` larger than this is not read. */
 const MAX_BYTES = 200 * 1024;
@@ -25,11 +26,6 @@ export type EnvironmentValues = { file: string; values: Array<{ name: string; va
 
 export const parseEnvironmentText = (text: string): Map<string, string> =>
   new Map([...environmentDeclarations(text)].map(([name, { value }]) => [name, value]));
-
-const isInside = (root: string, candidate: string): boolean => {
-  const fromRoot = relative(root, candidate);
-  return fromRoot !== '' && !fromRoot.startsWith(`..${sep}`) && fromRoot !== '..' && !isAbsolute(fromRoot);
-};
 
 /**
  * The values `.env` sets for `names`, in the order asked, including empty ones (an empty value is worth saying: the

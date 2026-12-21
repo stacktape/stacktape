@@ -1,6 +1,7 @@
 import type { LambdaPackaging } from '@stacktape/config/deployment-artifacts';
 import type { LambdaRuntime } from '@stacktape/config/primitives';
 import { resolveNodeVersion } from '@stacktape/packaging/bundlers/node-version';
+import { compareCodeUnits } from '@utils/misc';
 
 export type SplitBundlingCandidate = {
   packaging: LambdaPackaging;
@@ -18,12 +19,6 @@ export type SplitBundlingCandidate = {
 
 /** Lambda Node runtimes the split path's ESM output runs on. */
 const SUPPORTED_NODE_VERSIONS = [18, 20, 22, 24, 26];
-
-/**
- * Code-unit order. `localeCompare` follows the machine's collation, so two machines with different locales could
- * choose different groups — and therefore produce different layers and digests — from the same configuration.
- */
-const compareCodeUnits = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 
 /**
  * The build consults these dependency lists as sets, so their authored order and repetition must not decide which

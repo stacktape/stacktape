@@ -15,7 +15,7 @@ import type { Citation } from '../../facts/citation';
 import { defaultDependencyName, type DependencyFact, type DependencyKind } from '../../facts/dependency';
 import type { MigrationFact, PackageManager } from '../../facts/project-facts';
 import type { ServiceFactInput } from '../../facts/service';
-import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput, escapeRegExp } from '../probe';
 import { withoutSampleDirectories } from '../service-root';
 import { maskFile } from '../lexical';
 
@@ -380,8 +380,6 @@ const oneShotScript = async (
         : undefined;
   return evidence === undefined && perMessage === undefined ? undefined : { evidence, perMessage };
 };
-
-const escapeRegExp = (value: string): string => value.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&');
 
 /** The plain server libraries whose dependency alone says a package serves HTTP; full-stack frameworks start themselves. */
 const SERVER_LIBRARY_FRAMEWORKS: ReadonlySet<string> = new Set(['express', 'fastify', 'hono', 'koa', 'nestjs']);

@@ -13,6 +13,7 @@ import { formatAsleepHours, type PriceSummary } from '@stacktape/pricing/summary
 import { formatDeployPrice } from '../price-estimate/format';
 import type { DeployPriceV1 } from '../price-estimate/deploy-price';
 import { feeWhatIf, toCents, type FeeEstimateFromPlan, type FeeWhatIf, type PlanFeeOutcome } from './fee';
+import { plural } from '@utils/formatting';
 
 export const COST_AGENT_SCHEMA_VERSION = 'stacktape.cost.v1' as const;
 
@@ -392,8 +393,6 @@ export const notCheckedLines = (skips: HistorySkip[]) => {
   }
   return lines;
 };
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** What the stage costs now, in a few words, from the same estimate the detail below it shows. */
 const costNowText = (estimate: CostStageResult['estimate']) => {

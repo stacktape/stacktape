@@ -9,7 +9,12 @@ import type {
   ResolvedPackageDependency,
   SupportedEsPackageManager
 } from '../../runtime-contracts';
-import { getPrismaClientEngine, isBareImportSpecifier, PRISMA_LAMBDA_CLIENT_DIRECTORY } from '../../es/bun-plugins';
+import {
+  getPrismaClientEngine,
+  isBareImportSpecifier,
+  PRISMA_LAMBDA_CLIENT_DIRECTORY,
+  isRecord
+} from '../../es/bun-plugins';
 import { getModuleName, isNodeBuiltinImport } from '../../es/import-classification';
 import { findInstalledPackage, readPackageManifest } from '../../es/installed-packages';
 import { getMatchingFilesByGlob } from '../../fs/files';
@@ -167,9 +172,6 @@ const getInstalledPrismaClientMajorVersion = async (workingDir: string): Promise
     return null;
   }
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const resolvePrisma = async ({
   distFolderPath,

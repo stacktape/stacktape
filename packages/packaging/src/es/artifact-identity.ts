@@ -18,10 +18,10 @@
  *   stack frame reads `/var/task/src/lib/shared.ts` for function code and `/opt/nodejs/chunks/src/lib/shared.ts` for
  *   a layered chunk: the original file is always named, and never the build host.
  */
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
+import { sha256 } from '../artifact/code-swap';
 
 const DEBUG_ID_COMMENT = /\/\/# debugId=[0-9A-Fa-f]+/;
 const SOURCE_MAPPING_URL_COMMENT = /\/\/# sourceMappingURL=\S+/;
@@ -45,7 +45,6 @@ export const resolveBunOutputPath = (resolveFrom: string, path: string): string 
   if (unix.startsWith('/')) return posix.normalize(unix);
   return pathsFor(resolveFrom).resolve(resolveFrom, path);
 };
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /**
  * `source`, an absolute path, as a map ships it: relative to the project root with `/` separators. A source outside

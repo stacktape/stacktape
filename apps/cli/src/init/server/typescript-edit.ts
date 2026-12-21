@@ -1,4 +1,5 @@
 import type { SettingWrite } from '@stacktape/config-inference/compose/resource-settings';
+import { unwrap } from '@domain-services/config-manager/project-settings';
 
 type Ts = typeof import('typescript');
 type Node = import('typescript').Node;
@@ -16,20 +17,6 @@ export type TypescriptConfigSource = {
   settings?: ObjectLiteral;
   /** The object the configuration function returns. */
   root?: ObjectLiteral;
-};
-
-const unwrap = (ts: Ts, expression: Expression): Expression => {
-  let current = expression;
-  while (
-    ts.isParenthesizedExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isSatisfiesExpression(current) ||
-    ts.isTypeAssertionExpression(current) ||
-    ts.isNonNullExpression(current)
-  ) {
-    current = current.expression;
-  }
-  return current;
 };
 
 /** The object a function gives back: its expression body, or its last own `return`. */

@@ -28,6 +28,7 @@ import { createDataClients, describeHolder, getSessionLabel, TUNNEL_PASSWORD_ENV
 import { agentLog } from './agent-logger';
 import { createCleanupHook } from './cleanup-utils';
 import { endDevSession } from './dev-network-session';
+import { formatSeconds } from '@utils/formatting';
 
 /**
  * Public URLs of `stacktape dev --public`: each public web service or frontend gets the address of its endpoint in the
@@ -360,8 +361,6 @@ export type PublicUrlRelay = {
   /** Called after a failed reconnection: starts the dev box when someone stopped it. */
   onReconnectFailed: () => Promise<void>;
 };
-
-const formatSeconds = (milliseconds: number) => `${Math.round(milliseconds / 1000)} s`;
 
 /**
  * What the `relay` endpoints of a start need before the dev stack deploys: the dev network, its CloudFront VPC origin

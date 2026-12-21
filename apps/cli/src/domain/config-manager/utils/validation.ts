@@ -22,7 +22,7 @@ import {
   supportedWorkloadExtensions
 } from '@config';
 import { isDirAccessible, isFileAccessible } from '@utils/fs-utils';
-import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric, valueText } from '@utils/misc';
+import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric, valueText, isRecord } from '@utils/misc';
 import { GUARDRAIL_TITLES, guardrailScope } from '@stacktape/console-api/guardrails';
 import { CliError } from '@utils/errors';
 import { isGravitonInstanceSize } from './nat';
@@ -381,9 +381,6 @@ const validateCdnSelectors = ({ config }: { config: StacktapeConfig | null }) =>
     }
   }
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** The `properties` of a config entry that the schema has not checked yet; `{}` when it has none. */
 const propertiesOf = (entry: unknown): Record<string, unknown> =>

@@ -1,3 +1,4 @@
+import { isRecord } from '@utils/misc';
 export type StacktapeOperationInvocationContext = {
   initiator: 'ai-agent';
   interface: 'mcp';
@@ -21,10 +22,6 @@ const sanitizeContextValue = (value?: string): string | undefined => {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   return trimmed.replace(/[^\w .:/@+-]/g, '').slice(0, MAX_CONTEXT_VALUE_LENGTH) || undefined;
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 };
 
 export const getStacktapeOperationInvocationContext = (

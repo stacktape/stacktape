@@ -4,7 +4,7 @@ import { resourceTitle, technologyOf } from './steps/review-model';
 
 type Service = { name: string; framework?: string; language?: string };
 
-const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+export const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The scanned service a resource came from: the same name, ignoring case and dashes, or the only one there is. */
 const serviceOf = (services: readonly Service[], resourceName: string): Service | undefined =>

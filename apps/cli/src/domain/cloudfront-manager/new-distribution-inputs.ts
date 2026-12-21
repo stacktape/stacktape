@@ -14,6 +14,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { tagNames } from '@stacktape/naming/tag-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { isRecord as isObject } from '@utils/misc';
 
 /**
  * A new CloudFront distribution used to wait about 35-50 s before CloudFormation started it, for two values that come
@@ -62,9 +63,6 @@ type EdgeLambdaProperties = Partial<Omit<EdgeHelperFunction, 'digest'>> & {
 };
 
 const HELPER_EDGE_FUNCTION_NAMES = new Set(['cdnOriginRequestLambda', 'cdnOriginResponseLambda']);
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 
 const getServiceProperties = (resource: unknown, key: string) => {
   const value = isObject(resource) && isObject(resource.Properties) ? resource.Properties[key] : undefined;

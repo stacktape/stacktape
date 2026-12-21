@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { compareCodeUnits as compareText } from '@utils/misc';
 
 type EmailSenderBinding = {
   configurationSetName?: string;
@@ -14,7 +15,6 @@ type ResourceBinding = {
 };
 
 const FINGERPRINT_VERSION = 1;
-const compareText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
 export const getEmailSenderBindingsFingerprint = ({
   resources,

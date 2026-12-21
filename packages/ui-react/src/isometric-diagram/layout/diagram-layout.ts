@@ -178,7 +178,7 @@ type Group = {
   x: number;
 };
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
+export const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
  * What a node occupies on screen, relative to its center: the extruded body (its hexagonal

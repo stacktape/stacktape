@@ -136,7 +136,7 @@ export type RunHistory = {
   invocations: RunInvocation[];
 };
 
-const toIso = (value: Timestamp | undefined): string | undefined => {
+export const toIso = (value: Timestamp | undefined): string | undefined => {
   if (value === undefined) return undefined;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();

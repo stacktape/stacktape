@@ -40,6 +40,7 @@ import {
 } from './role-statements';
 import { REGIONS_WITHOUT_DURABLE_FUNCTIONS } from './names';
 import { resolveWhenIdle, sleepConfigOf } from './stage-power-idle';
+import { configError } from '@domain-services/config-manager/errors';
 
 /**
  * Stage sleep (`stackConfig.sleep`): what a deploy writes for the `stage-power` workflow and the `power` check, and
@@ -62,9 +63,6 @@ const MAX_NAT_ZONES = 3;
 const MIN_WINDOW_MINUTES = 15;
 /** SQS keeps a message for four days unless the queue says otherwise. */
 const DEFAULT_RETENTION_SECONDS = 4 * 24 * 3600;
-
-const configError = (code: string, message: string, hints: string | string[]) =>
-  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
 
 const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
   const awakeHours = sleepConfigOf(config)?.awakeHours;

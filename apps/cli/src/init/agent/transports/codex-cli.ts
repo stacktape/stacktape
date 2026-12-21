@@ -18,6 +18,7 @@
 import { INIT_MCP_SERVER_NAME } from '../../mcp/session-server';
 import type { AgentEvent, TokenUsage } from '../transport';
 import { summariseArgs } from './claude-cli';
+import { isRecord } from '@utils/misc';
 
 const SYSTEM_PROMPT_DELIMITER = '=== TASK ===';
 
@@ -69,9 +70,6 @@ export const buildCodexArgs = (input: CodexArgsInput): string[] => [
     `mcp_servers.${INIT_MCP_SERVER_NAME}.env.${key}=${tomlString(value)}`
   ])
 ];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const canonicalToolName = (name: string): string =>
   /^(?:mcp__)?.*?__?(read_file|list_dir|glob|grep|get_project_brief|submit_facts)$/.exec(name)?.[1] ?? name;

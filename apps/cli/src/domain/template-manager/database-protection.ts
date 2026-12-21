@@ -7,7 +7,7 @@ import { ExpectedError } from '@utils/errors';
 
 type TemplateResource = { Type?: string; Properties?: Record<string, unknown> };
 
-const refTarget = (value: unknown) =>
+export const refTarget = (value: unknown) =>
   value && typeof value === 'object' && 'Ref' in value && typeof value.Ref === 'string' ? value.Ref : undefined;
 
 /** The logical IDs a resource refers to through `Ref` or `Fn::GetAtt`, anywhere in it. */

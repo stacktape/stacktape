@@ -13,14 +13,12 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { CliError } from '@utils/errors';
 import { transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
+import { isRecord as isObject } from '@utils/misc';
 
 type TemplateResource = CloudFormationTemplate['Resources'][string];
 
 /** The service Lambda role's policy for the queues, queue policies and rules it creates. */
 export const SERVICE_LAMBDA_CREATED_RESOURCES_POLICY_NAME = 'stacktape-created-queues-and-rules';
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 
 const containsText = (value: unknown, text: string): boolean => {
   if (typeof value === 'string') return value.includes(text);

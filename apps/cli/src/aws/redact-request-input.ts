@@ -1,3 +1,4 @@
+import { isRecord } from '@utils/misc';
 const REDACTED_CONTENT = '...hidden sensitive content...';
 const REDACTED_BODY = '...hidden body content...';
 const REDACTED_LOGS = '...hidden logs content...';
@@ -24,9 +25,6 @@ const DURABLE_EXECUTION_REQUEST_FIELDS = new Set([
 
 const isDurableExecutionRequest = (commandName: string, input: object) =>
   commandName.includes('DurableExecution') || (commandName === 'InvokeCommand' && 'DurableExecutionName' in input);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isEnvironmentVariableValue = (path: string[], key: string) =>
   key === 'value' &&

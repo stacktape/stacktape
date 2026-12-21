@@ -5,10 +5,11 @@
  */
 import type { LocalResourceInstance, LocalResourceType } from './index';
 import { tuiManager } from '@application-services/tui-manager';
-import { execDocker, inspectDockerContainer } from '@utils/docker';
+import { execDocker } from '@utils/docker';
 import { devTuiManager } from 'src/app/tui-manager/dev/manager';
 import { createCleanupHook } from '../cleanup-utils';
 import { DEV_CONFIG } from '../dev-config';
+import { isContainerRunning } from './container-helpers';
 
 const { healthCheck: HEALTH_CONFIG } = DEV_CONFIG.localResources;
 
@@ -90,14 +91,6 @@ const healthChecks: Record<LocalResourceType, (instance: LocalResourceInstance) 
       return false;
     }
   }
-};
-
-/**
- * Check if a container is running via Docker inspect.
- */
-const isContainerRunning = async (containerName: string): Promise<boolean> => {
-  const info = await inspectDockerContainer(containerName);
-  return info?.State?.Running === true;
 };
 
 /**

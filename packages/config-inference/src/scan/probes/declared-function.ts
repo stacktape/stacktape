@@ -1,6 +1,7 @@
 /** Function settings that the Serverless and SAM importers read the same way. */
 
 import type { ServiceFactInput } from '../../facts/service';
+import { isRecord } from '../probe';
 
 type RecordValue = Record<string, unknown>;
 
@@ -76,9 +77,6 @@ const parameterValue = (scope: TemplateScope, name: string): unknown => {
   const value = isRecord(parameter) ? parameter.Default : undefined;
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : UNRESOLVED;
 };
-
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isScalar = (value: unknown): value is string | number | boolean =>
   typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';

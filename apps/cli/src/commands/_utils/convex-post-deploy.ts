@@ -12,8 +12,7 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { ExpectedError } from '@utils/errors';
 import { runEcsExecCommand } from '@utils/ssm-session';
 import { execa } from 'execa';
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+import { wait } from '@utils/misc';
 
 const parseConvexAdminKey = (output: string) => {
   const candidate = output

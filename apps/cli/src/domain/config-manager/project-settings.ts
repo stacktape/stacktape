@@ -181,7 +181,7 @@ type Node = import('typescript').Node;
 type Expression = import('typescript').Expression;
 type SourceFile = import('typescript').SourceFile;
 
-const unwrap = (ts: Ts, expression: Expression): Expression => {
+export const unwrap = (ts: Ts, expression: Expression): Expression => {
   let current = expression;
   while (
     ts.isParenthesizedExpression(current) ||

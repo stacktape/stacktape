@@ -3,6 +3,7 @@ import type { fromIni } from '@aws-sdk/credential-providers';
 import type { AwsCredentialIdentity } from '@aws-sdk/types';
 import { CliError } from '@utils/errors';
 import { createFetchHandler } from 'src/aws/fetch-handler';
+import { isString } from '@utils/misc';
 
 /**
  * Stack commands deploy into a connected AWS account. When the user has selected local AWS credentials (`--profile`,
@@ -128,7 +129,6 @@ export const createProfileCredentialsProvider = async ({
 export const loadProfileCredentials = async (options: ProfileCredentialsOptions): Promise<AwsCredentialIdentity> =>
   (await createProfileCredentialsProvider(options))();
 
-const isString = (value: unknown): value is string => typeof value === 'string';
 const isOptionalString = (value: unknown) => value === undefined || isString(value);
 const accountOf = (value: unknown) => {
   const accountId = isString(value) ? value : '';

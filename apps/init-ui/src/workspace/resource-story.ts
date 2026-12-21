@@ -7,7 +7,7 @@
  */
 
 import type { FileView, WizardState } from '../session';
-import { resourceOrder } from '../part-names';
+import { resourceOrder, squash } from '../part-names';
 import { billOrder } from '../steps/review-costs';
 import { resourceTitle, technologyOf } from '../steps/review-model';
 
@@ -116,8 +116,6 @@ export const citationOf = (story: ResourceStory, file: FileView | undefined): Ci
     text: lit.map((entry) => lines[entry - 1]!.trim())
   };
 };
-
-const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The scanned service a resource runs, matched loosely: `go-clean-template` became `goCleanTemplate`. */
 export const serviceFor = (state: WizardState, resourceName: string): Service | undefined =>

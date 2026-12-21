@@ -455,3 +455,5 @@ export const getErrorFromString = (
 //     }
 //   }
 // };
+
+export const messageOf = (error: unknown): string | undefined => (error instanceof Error ? error.message : undefined);

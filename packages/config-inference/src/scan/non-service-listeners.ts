@@ -10,7 +10,7 @@
  */
 
 import { posix } from 'node:path';
-import { readText, type ProbeContext } from './probe';
+import { readText, type ProbeContext, escapeRegExp } from './probe';
 import { maskFile } from './lexical';
 
 /** Files that declare a deployed process by their name alone. */
@@ -45,8 +45,6 @@ const parseObject = (raw: string | undefined): Record<string, unknown> | undefin
 
 const keysOf = (value: unknown): string[] =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.keys(value) : [];
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Decides, per listener file, whether it is a loopback-only listener of a package nothing runs. Deployment files are

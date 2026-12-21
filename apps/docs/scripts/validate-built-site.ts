@@ -18,6 +18,7 @@ import {
   LLM_DISCOVERY_FILES
 } from '../src/build/cli-generated-inputs.ts';
 import { entryToUrlSlug } from '../src/utils/route-slugs.ts';
+import { normalize } from '../src/utils/git-dates.ts';
 
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const cliArgs = process.argv.slice(2);
@@ -42,7 +43,6 @@ const ERROR_PAGE = '404.html';
 const errors: string[] = [];
 const fail = (message: string) => errors.push(message);
 
-const normalize = (value: string) => value.replace(/\\/g, '/');
 const walk = (directory: string): string[] =>
   readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);

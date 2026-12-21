@@ -15,6 +15,7 @@ import { extname } from 'node:path';
 import { INIT_MCP_SERVER_NAME } from '../../mcp/session-server';
 import { terminateChild } from '../../terminate-child';
 import { looksRateLimited, TransportError, type AgentEvent, type TokenUsage } from '../transport';
+import { isRecord } from '@utils/misc';
 
 export type ClaudeArgsInput = {
   systemPrompt: string;
@@ -69,9 +70,6 @@ export const buildMcpConfig = (server: {
 
 /** Tools reach the model as `mcp__<server>__<tool>`; transcripts keep our own names. */
 const canonicalToolName = (name: string): string => /^mcp__.+?__(.+)$/.exec(name)?.[1] ?? name;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export type ClaudeStreamResult = {
   events: AgentEvent[];

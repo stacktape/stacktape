@@ -1,5 +1,5 @@
 import type { RunError, RunHistory, RunPayload, RunStep } from './run-history';
-import { flattenRunSteps, pendingCallbacks } from './run-history';
+import { flattenRunSteps, pendingCallbacks, toIso } from './run-history';
 
 /**
  * Stable shapes for agent-mode JSON and the plain text people read. Field names here are a public contract for coding
@@ -75,12 +75,6 @@ export type RunDetailJson = RunSummaryJson & {
   }[];
   /** Lambda request ids of the run's invocations, oldest first. Each one finds that invocation's log lines. */
   invocations: RunHistory['invocations'];
-};
-
-const toIso = (value: Timestamp) => {
-  if (value === undefined) return undefined;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 };
 
 /** The version in a qualified function ARN (`...:function:name:7` → `7`). */

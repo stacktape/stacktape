@@ -1,4 +1,5 @@
 import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
+import { isRecord } from '@utils/misc';
 
 /**
  * Signing in to Stacktape with the OAuth device authorization flow (RFC 8628), served by Better Auth in the Stacktape
@@ -46,9 +47,6 @@ export type DeviceSignIn = {
   /** Stops polling. Safe to call at any time, repeatedly. */
   cancel: () => void;
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const CONNECTION_FAILURE =
   /fetch failed|unable to connect|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ConnectionRefused|ConnectionClosed|socket|network/i;

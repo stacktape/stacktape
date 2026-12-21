@@ -22,7 +22,7 @@ import {
 import { isMcpInvocation } from '@application-services/operation-invocation-context';
 import type { StackContext } from '@domain-services/stack-context';
 import { CliError } from '@utils/errors';
-import { reserveFreeLocalPort } from '@utils/ports';
+import { reserveFreeLocalPort, isProcessAlive } from '@utils/ports';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { createSpinner } from '@application-services/tui-manager/spinner';
 import { recordDevBoxSession } from './agent-daemon';
@@ -152,15 +152,6 @@ const getMachineId = () =>
 const parseSession = (sessionId: string) => {
   const match = /^(\d+)\.([0-9a-f]{16})\./.exec(sessionId);
   return match ? { pid: Number(match[1]), machine: match[2] } : undefined;
-};
-
-const isProcessAlive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
 };
 
 /**

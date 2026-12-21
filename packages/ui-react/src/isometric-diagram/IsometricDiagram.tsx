@@ -12,6 +12,7 @@ import { AccessIcon } from './node-shapes.js';
 import { buildDiagramModel, diagramFrame, selectDiagramView } from './scene-builder.js';
 import { buildSecurityGroupModel } from './security-groups.js';
 import { DIAGRAM_LAYERS, hasInfrastructure, isDiagramLayer, NO_LAYERS } from './views.js';
+import { isRecord } from './topology.js';
 
 export type { DiagramLayer, DiagramLayers } from './views.js';
 
@@ -108,9 +109,6 @@ const BASE_NAME_PX = 12;
 const MAX_TEXT_SCALE = 1.7;
 
 const DEFAULT_EMPTY_MESSAGE = 'No resources to display. Add resources to your config to see the diagram.';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The deployment as the security-group model reads it, or null when it has no readable template. */
 export const readDiagramDeployment = (deployment: unknown): SecurityModelInput | null => {

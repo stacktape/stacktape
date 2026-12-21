@@ -1,7 +1,6 @@
 import type { DocKind, LexicalIndex } from './lexical-index';
 import { clampInteger, type ToolOutput } from './tool-output';
-
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import { escapeRegExp } from '@stacktape/config-inference/scan/probe';
 
 const extractPropertySections = (content: string, propertyName: string): string[] => {
   const escapedPropertyName = escapeRegExp(propertyName);

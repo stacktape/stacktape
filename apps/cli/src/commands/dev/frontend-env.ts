@@ -9,6 +9,7 @@ import { configManager } from '@domain-services/config-manager';
 import { pathExists, readFile, remove, writeFile } from 'fs-extra';
 import { findOtherDevSessions } from './agent-daemon';
 import { assertEnvironmentResolved } from './unresolved-environment';
+import { isProcessAlive as isProcessRunning } from '@utils/ports';
 
 export const ENV_FILE_NAME = '.env.local';
 const BLOCK_START = '# >>> stacktape dev: managed block, rewritten on every dev start >>>';
@@ -63,16 +64,6 @@ export const mergeManagedEnvBlock = (existing: string, envVars: Record<string, s
 const ENV_FILE_LOCK_WAIT_MS = 10_000;
 /** A lock without a readable owner is stale once this old; writing takes milliseconds. */
 const ENV_FILE_LOCK_STALE_MS = 30_000;
-
-const isProcessRunning = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // Another user's process exists too; only "no such process" means it ended.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
 
 /** The lock's content when its owner ended: a process that died while it wrote. `undefined` while it can still write. */
 const readStaleLock = async (lockPath: string): Promise<string | undefined> => {
