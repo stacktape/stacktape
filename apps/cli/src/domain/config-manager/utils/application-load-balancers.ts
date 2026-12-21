@@ -91,8 +91,8 @@ export const getAllIntegrationsForApplicationLoadBalancerListener = ({
   activeConfig: ConfigManager;
   stpLoadBalancerName: string;
   listenerPort: number;
-}): (ApplicationLoadBalancerIntegrationProps & { workloadName: string })[] => {
-  const result: (ApplicationLoadBalancerIntegrationProps & { workloadName: string })[] = [];
+}): (ApplicationLoadBalancerIntegrationProps & { workloadName: string; listenerPort: number })[] => {
+  const result: (ApplicationLoadBalancerIntegrationProps & { workloadName: string; listenerPort: number })[] = [];
   activeConfig.allLambdasTriggerableUsingEvents.forEach(({ events, name }) => {
     if (events) {
       events.forEach((event) => {

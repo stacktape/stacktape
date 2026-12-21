@@ -90,6 +90,7 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
     // cache policies START
     // first we are dealing with cache policy which will be used for default cache behaviour
     if (
+      definition.cdn?.cachingOptions &&
       isCustomCachePolicyNeeded({
         cachingOptions: definition.cdn?.cachingOptions,
         originType: 'bucket',
@@ -127,6 +128,7 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
       definition.cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || 'bucket';
         if (
+          routeRewriteRule.cachingOptions &&
           isCustomCachePolicyNeeded({
             cachingOptions: routeRewriteRule.cachingOptions,
             originType: routeRewriteType || 'bucket',
@@ -176,6 +178,7 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
     // request policies START
     // first we are dealing with origin request policy which will be used for default cache behaviour
     if (
+      definition.cdn?.forwardingOptions &&
       isCustomOriginRequestPolicyNeeded({
         forwardingOptions: definition.cdn?.forwardingOptions,
         originType: 'bucket',
@@ -213,6 +216,7 @@ export const resolveBucket = ({ definition }: { definition: StpBucket }) => {
       definition.cdn.routeRewrites.forEach((routeRewriteRule) => {
         const routeRewriteType = routeRewriteRule.routeTo?.type || 'bucket';
         if (
+          routeRewriteRule.forwardingOptions &&
           isCustomOriginRequestPolicyNeeded({
             forwardingOptions: routeRewriteRule.forwardingOptions,
             originType: routeRewriteType,

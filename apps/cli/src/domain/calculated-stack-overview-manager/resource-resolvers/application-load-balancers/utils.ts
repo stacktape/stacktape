@@ -2,6 +2,7 @@ import type { AnyCloudFormationResource } from '@stacktape/cloudformation/resour
 import type { Action } from '@stacktape/cloudformation/resources/aws-elasticloadbalancingv2-listener';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
+import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { StacktapeResourceOutput } from '@domain-services/stack-info/types';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -13,6 +14,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { transformToCidr } from '@utils/misc';
 import { normalizePathForLink } from '@utils/formatting';
 import { getStpServiceCustomResource } from '../_utils/custom-resource';
+import { requirePresent } from '../_utils/require-present';
 import type { ApplicationLoadBalancerWithListeners } from '@domain-services/config-manager/utils/application-load-balancers';
 import type { ApplicationLoadBalancerListener } from '@stacktape/config/application-load-balancers';
 import type { ApplicationLoadBalancerIntegrationProps } from '@stacktape/config/events';
@@ -131,7 +133,7 @@ export const getLoadBalancersListeners = (
 ) => {
   const resources: { cfLogicalName: string; resource: AnyCloudFormationResource }[] = [];
   loadBalancerConfig.listeners.forEach((listenerConfig) => {
-    let certificatesForListener = [];
+    let certificatesForListener: (string | Intrinsic)[] = [];
     // if https listener check certificates
     if (listenerConfig.protocol === 'HTTPS') {
       if (listenerConfig.customCertificateArns) {
@@ -149,7 +151,7 @@ export const getLoadBalancersListeners = (
             }
             return domainManager.getCertificateForDomain(domainName, 'application-load-balancer');
           })
-          .filter(Boolean)
+          .filter((certArn): certArn is string => Boolean(certArn))
           .sort()
           .filter((certArn, index, certArr) => certArn !== certArr[index + 1]);
       }
@@ -200,12 +202,16 @@ export const transformIntegrationsForResourceOutput = ({
 }: {
   albIntegrations: (ApplicationLoadBalancerIntegrationProps & {
     workloadName: string;
+    listenerPort: number;
   })[];
   resource: ApplicationLoadBalancerWithListeners;
 }): StacktapeResourceOutput<'application-load-balancer'>['integrations'] => {
   return albIntegrations.map(
     ({ workloadName, methods, paths, priority, hosts, listenerPort, queryParams, headers, sourceIps }) => {
-      const listener = resource.listeners.find(({ port }) => port === listenerPort);
+      const listener = requirePresent(
+        resource.listeners.find(({ port }) => port === listenerPort),
+        `listener on port ${listenerPort} of load balancer ${resource.name}`
+      );
       const urlWithPort = join('', [
         listener.protocol === 'HTTP' ? 'http' : 'https',
         '://',

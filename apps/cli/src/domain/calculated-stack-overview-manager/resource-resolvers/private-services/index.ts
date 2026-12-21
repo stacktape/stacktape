@@ -8,6 +8,7 @@ import { getSimpleServiceDefaultContainerName } from '@stacktape/naming/workload
 import { resolveApplicationLoadBalancer } from '../application-load-balancers';
 import { resolveContainerWorkload } from '../multi-container-workloads';
 import type { ContainerWorkloadServiceConnectIntegration } from '@stacktape/config/events';
+import { requirePresent } from '../_utils/require-present';
 
 export const resolvePrivateServices = async () => {
   const privateServices = filterResourcesForDevMode(configManager.privateServices, configManager.deploymentContext);
@@ -15,9 +16,10 @@ export const resolvePrivateServices = async () => {
     // resolve web service container workloads
     privateServices.forEach(({ nameChain, _nestedResources: { containerWorkload, loadBalancer } }) => {
       resolveContainerWorkload({ definition: containerWorkload });
-      const serviceConnectEvent = containerWorkload.containers
-        .find(({ name }) => name === getSimpleServiceDefaultContainerName())
-        .events?.find(({ type }) => type === 'service-connect') as ContainerWorkloadServiceConnectIntegration;
+      const serviceConnectEvent = requirePresent(
+        containerWorkload.containers.find(({ name }) => name === getSimpleServiceDefaultContainerName()),
+        `default container of ${containerWorkload.name}`
+      ).events?.find(({ type }) => type === 'service-connect') as ContainerWorkloadServiceConnectIntegration;
       if (serviceConnectEvent) {
         calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
           nameChain: containerWorkload.nameChain,
@@ -33,7 +35,7 @@ export const resolvePrivateServices = async () => {
           paramName: 'address',
           paramValue: join(':', [
             getAtt(cfLogicalNames.loadBalancer(loadBalancer.name), 'DNSName'),
-            `${loadBalancer.listeners[0].port}`
+            `${requirePresent(loadBalancer.listeners, `listeners of ${loadBalancer.name}`)[0].port}`
           ]),
           showDuringPrint: true
         });

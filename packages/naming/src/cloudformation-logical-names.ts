@@ -1069,7 +1069,7 @@ export const cfLogicalNames = {
       suffix: { cloudformationResourceType: 'AWS::ECS::TaskDefinition' }
     });
   },
-  ecsService(stpResourceName: string, blueGreen: boolean) {
+  ecsService(stpResourceName: string, blueGreen: boolean | undefined) {
     return buildCfLogicalName({
       stpResourceName,
       ...(blueGreen ? { specifier: { type: 'BlueGreen' } } : {}),

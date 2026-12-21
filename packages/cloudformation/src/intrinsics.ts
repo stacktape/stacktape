@@ -41,7 +41,7 @@ export type SplitIntrinsic = {
 export type SubIntrinsic = {
   'Fn::Sub':
     | CloudFormationValue<string>
-    | [CloudFormationValue<string>, Record<string, CloudFormationValue<string | number | boolean>>];
+    | [CloudFormationValue<string>, Record<string, CloudFormationValue<string | number | boolean> | undefined>];
 };
 export type AndIntrinsic = { 'Fn::And': ConditionExpression[] };
 export type EqualsIntrinsic = {
@@ -152,11 +152,11 @@ export function split(delimiter: CloudFormationValue<string>, source: CloudForma
 export function sub(template: CloudFormationValue<string>): SubIntrinsic;
 export function sub(
   template: CloudFormationValue<string>,
-  variables: Record<string, CloudFormationValue<string | number | boolean>>
+  variables: Record<string, CloudFormationValue<string | number | boolean> | undefined>
 ): SubIntrinsic;
 export function sub(
   template: CloudFormationValue<string>,
-  variables?: Record<string, CloudFormationValue<string | number | boolean>>
+  variables?: Record<string, CloudFormationValue<string | number | boolean> | undefined>
 ): SubIntrinsic {
   return variables === undefined ? { 'Fn::Sub': template } : { 'Fn::Sub': [template, variables] };
 }

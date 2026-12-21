@@ -42,9 +42,9 @@ export interface ECSBlueGreenService {
     StackName: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
     CodeDeployApplicationName: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
     CodeDeployDeploymentGroupName: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
-    LifecycleEventHooks: {
-      AfterAllowTraffic: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
-      BeforeAllowTraffic: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
+    LifecycleEventHooks?: {
+      AfterAllowTraffic?: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
+      BeforeAllowTraffic?: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
     };
   };
   DependsOn: string[];

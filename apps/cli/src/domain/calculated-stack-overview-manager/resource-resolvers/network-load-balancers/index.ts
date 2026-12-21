@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
 import type { StpNetworkLoadBalancer } from '@domain-services/config-manager/resolved-types/network-load-balancer';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -72,7 +73,10 @@ export const resolveNetworkLoadBalancer = ({ definition }: { definition: StpNetw
           cfLogicalName: cfLogicalNames.dnsRecord(domainName),
           resource: getNetworkLoadBalancerDnsRecord(name, {
             fullyQualifiedDomainName: domainName,
-            hostedZoneId: domainManager.getDomainStatus(domainName).hostedZoneInfo.HostedZone.Id
+            hostedZoneId: requirePresent(
+              domainManager.getDomainStatus(domainName).hostedZoneInfo?.HostedZone?.Id,
+              `hosted zone ID of ${domainName}`
+            )
           }),
           nameChain
         });

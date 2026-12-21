@@ -1,3 +1,4 @@
+import { requirePresent } from './require-present';
 import type { StpBatchJob } from '@domain-services/config-manager/resolved-types/batch-jobs';
 import type { StpContainerWorkload } from '@domain-services/config-manager/resolved-types/multi-container-workloads';
 import { NOT_YET_KNOWN_IDENTIFIER } from 'src/config/constants';
@@ -20,6 +21,9 @@ export const getImageUrlForSingleTask = (workloadDefinition: StpBatchJob) => {
 };
 
 export const getImageUrlForMultiTask = (workloadDefinition: StpContainerWorkload, containerName: string) => {
-  const workloadContainer = workloadDefinition.containers.find((container) => container.name === containerName);
+  const workloadContainer = requirePresent(
+    workloadDefinition.containers.find((container) => container.name === containerName),
+    `container ${containerName} of ${workloadDefinition.name}`
+  );
   return getImageFromContainerDefinition(workloadContainer.packaging);
 };

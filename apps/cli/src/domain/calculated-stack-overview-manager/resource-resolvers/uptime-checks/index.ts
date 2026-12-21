@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type { UptimeCheckManifestEntry, UptimeRegionAssignment } from '@helper-lambdas/uptimeProber/manifest';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -87,11 +88,13 @@ export const resolveUptimeChecks = async () => {
       artifactName: artifact.artifactName,
       packaging: artifact.packaging
     });
+    const uptimeMonitoring = requirePresent(customResourceProperties.uptimeMonitoring, 'uptime monitoring properties');
     customResourceProperties.uptimeMonitoring = {
-      ...customResourceProperties.uptimeMonitoring,
+      ...uptimeMonitoring,
       proberArtifact: {
-        bucketName: customResourceProperties.uptimeMonitoring.proberArtifact.bucketName,
-        s3Key,
+        bucketName: uptimeMonitoring.proberArtifact.bucketName,
+        // a helper Lambda always has an S3 key
+        s3Key: requirePresent(s3Key, `S3 key of ${artifact.artifactName}`),
         digest: artifact.packaging.properties.digest
       }
     };

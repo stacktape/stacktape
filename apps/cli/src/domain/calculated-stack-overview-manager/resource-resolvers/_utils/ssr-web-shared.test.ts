@@ -38,7 +38,7 @@ const runRoutingFunction = (
   const cf = { createRequestOriginGroup: (group: unknown) => originGroups.push(group) };
   const handler = new Function('cf', `${code.replace("import cf from 'cloudfront';", '')}\nreturn handler;`)(cf) as (
     event: unknown
-  ) => { uri: string; headers: Record<string, { value: string }> };
+  ) => { uri: string; headers: Partial<Record<string, { value: string }>> };
   const headers = Object.fromEntries(
     Object.entries({ host: 'example.com', ...request.headers }).map(([name, value]) => [name, { value }])
   );

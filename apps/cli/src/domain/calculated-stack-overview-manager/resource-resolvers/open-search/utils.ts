@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { configManager } from '@domain-services/config-manager';
 import type { ClusterConfig, DomainProperties } from '@stacktape/cloudformation/resources/aws-opensearchservice-domain';
 import type { Ingress } from '@stacktape/cloudformation/resources/aws-ec2-securitygroup';
@@ -16,7 +17,14 @@ import { getCloudFormationLogRetentionDays } from '@utils/cloudformation';
 import type { CloudWatchLogGroupOptions } from '@stacktape/config/log-forwarding';
 import { getCloudFormationLogGroupClassProperties } from '../_utils/log-groups';
 
-export const getOpenSearchDomainResource = ({ resource }: { resource: StpOpenSearchDomain }) => {
+export const getOpenSearchDomainResource = ({
+  resource
+}: {
+  // The caller passes `logging` with defaults filled in for every log type.
+  resource: StpOpenSearchDomain & {
+    logging: { [LogType in 'indexSlowLogs' | 'searchSlowLogs' | 'errorLogs']: { disabled: boolean } };
+  };
+}) => {
   const clusterConfig: ClusterConfig = {
     InstanceType: resource.clusterConfig?.instanceType,
     InstanceCount: resource.clusterConfig?.instanceCount
@@ -25,17 +33,21 @@ export const getOpenSearchDomainResource = ({ resource }: { resource: StpOpenSea
     DomainName: awsResourceNames.openSearchDomainName(resource.name, calculatedStackOverviewManager.context.stackName),
     ClusterConfig: clusterConfig
   };
-  if (resource.clusterConfig?.dedicatedMasterCount > 0) {
+  if (resource.clusterConfig?.dedicatedMasterCount !== undefined && resource.clusterConfig.dedicatedMasterCount > 0) {
     clusterConfig.DedicatedMasterEnabled = true;
     clusterConfig.DedicatedMasterCount = resource.clusterConfig.dedicatedMasterCount;
     clusterConfig.DedicatedMasterType = resource.clusterConfig.dedicatedMasterType;
   }
-  if (resource.clusterConfig?.warmCount > 0) {
+  if (resource.clusterConfig?.warmCount !== undefined && resource.clusterConfig.warmCount > 0) {
     clusterConfig.WarmEnabled = true;
     clusterConfig.WarmCount = resource.clusterConfig.warmCount;
     clusterConfig.WarmType = resource.clusterConfig.warmType;
   }
-  if (!resource.clusterConfig?.multiAzDisabled && resource.clusterConfig?.instanceCount > 1) {
+  if (
+    !resource.clusterConfig?.multiAzDisabled &&
+    resource.clusterConfig?.instanceCount !== undefined &&
+    resource.clusterConfig.instanceCount > 1
+  ) {
     clusterConfig.ZoneAwarenessEnabled = true;
     clusterConfig.ZoneAwarenessConfig = {
       AvailabilityZoneCount: resource.clusterConfig?.instanceCount === 2 ? 2 : 3
@@ -49,7 +61,7 @@ export const getOpenSearchDomainResource = ({ resource }: { resource: StpOpenSea
     resource.clusterConfig?.instanceType,
     // resource.clusterConfig?.dedicatedMasterType,
     resource.clusterConfig?.warmType
-  ].filter(Boolean);
+  ].filter((instanceType): instanceType is string => Boolean(instanceType));
 
   if (
     resource.accessibility?.accessibilityMode === 'vpc' ||
@@ -157,10 +169,12 @@ export const getOpenSearchDomainLogGroup = ({
 };
 
 export const getOpenSearchDomainSecurityGroup = ({ resource }: { resource: StpOpenSearchDomain }) => {
+  // The security group exists only for domains whose accessibility mode places them in the VPC.
+  const accessibility = requirePresent(resource.accessibility, `accessibility of ${resource.name}`);
   const basicIngressRules: Ingress[] =
-    resource.accessibility.accessibilityMode === 'vpc'
+    accessibility.accessibilityMode === 'vpc'
       ? [vpcManager.vpcWideIngress({ FromPort: 443, ToPort: 443, IpProtocol: 'tcp' })]
-      : resource.accessibility.accessibilityMode === 'scoping-workloads-in-vpc'
+      : accessibility.accessibilityMode === 'scoping-workloads-in-vpc'
         ? getConnectToReferencesForResource({
             activeConfig: configManager,
             nameChain: resource.nameChain,

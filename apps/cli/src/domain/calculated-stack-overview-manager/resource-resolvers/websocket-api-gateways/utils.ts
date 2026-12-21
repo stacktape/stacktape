@@ -96,7 +96,7 @@ export const getWebsocketApiCanonicalDomain = (stpResourceName: string) =>
     ApiId: ref(cfLogicalNames.websocketApi(stpResourceName))
   });
 
-export const getWebsocketApiDomainNameResource = (domainName: string, certificateArn: string | Intrinsic) =>
+export const getWebsocketApiDomainNameResource = (domainName: string, certificateArn: string | Intrinsic | undefined) =>
   cfnResource('AWS::ApiGatewayV2::DomainName', {
     DomainName: domainName,
     DomainNameConfigurations: [{ CertificateArn: certificateArn, EndpointType: 'REGIONAL', SecurityPolicy: 'TLS_1_2' }]

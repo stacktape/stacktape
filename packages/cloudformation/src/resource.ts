@@ -30,9 +30,9 @@ export type CloudFormationUpdatePolicy = {
     IgnoreUnmodifiedGroupSizeProperties?: CloudFormationValue<boolean>;
   };
   CodeDeployLambdaAliasUpdate?: {
-    AfterAllowTrafficHook: CloudFormationValue<string>;
+    AfterAllowTrafficHook?: CloudFormationValue<string>;
     ApplicationName: CloudFormationValue<string>;
-    BeforeAllowTrafficHook: CloudFormationValue<string>;
+    BeforeAllowTrafficHook?: CloudFormationValue<string>;
     DeploymentGroupName: CloudFormationValue<string>;
   };
   EnableVersionUpgrade?: CloudFormationValue<boolean>;

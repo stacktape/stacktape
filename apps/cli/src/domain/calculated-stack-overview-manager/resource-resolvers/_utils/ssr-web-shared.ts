@@ -707,7 +707,7 @@ export const getWebsiteUrlParams = ({
   cdnUrl
 }: {
   customDomains: { domainName: string }[] | undefined;
-  cdnUrl: WebsiteReferenceableParam;
+  cdnUrl: WebsiteReferenceableParam | undefined;
 }): StackInfoMapResource['referencableParams'] => {
   const domainNames = [...new Set((customDomains || []).map(({ domainName }) => domainName))];
   if (!domainNames.length) {

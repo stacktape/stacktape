@@ -1,3 +1,5 @@
+import { UnexpectedError } from '@utils/errors';
+import { requirePresent } from './require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
@@ -51,8 +53,9 @@ export const getHttpApiAuthorizerResource = (
   }
 
   if (authorizerConfig.type === 'lambda') {
-    const authorizerLambdaProps = configManager.functions.find(
-      ({ name }) => name === authorizerConfig.properties.functionName
+    const authorizerLambdaProps = requirePresent(
+      configManager.functions.find(({ name }) => name === authorizerConfig.properties.functionName),
+      `authorizer function ${authorizerConfig.properties.functionName}`
     );
     const authorizerLambdaEndpointArn = authorizerLambdaProps.aliasLogicalName
       ? ref(authorizerLambdaProps.aliasLogicalName)
@@ -76,6 +79,8 @@ export const getHttpApiAuthorizerResource = (
       AuthorizerPayloadFormatVersion: '2.0'
     });
   }
+  const _exhaustiveCheck: never = authorizerConfig;
+  throw new UnexpectedError({ customMessage: `Unknown HTTP API authorizer type in ${stpResourceName}.` });
 };
 
 export const getHttpApiRoute = ({

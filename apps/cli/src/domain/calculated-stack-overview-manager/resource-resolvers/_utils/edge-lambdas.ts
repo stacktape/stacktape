@@ -14,8 +14,19 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { NOT_YET_KNOWN_IDENTIFIER } from 'src/config/constants';
 import { getStpServiceCustomResource } from './custom-resource';
+import { requirePresent } from './require-present';
 import { getPoliciesForRoles } from './role-helpers';
 import type { LambdaRuntime } from '@stacktape/config/primitives';
+
+type EdgeLambdaProperties = NonNullable<StpServiceCustomResourceProperties['edgeLambda']>;
+
+/**
+ * The edge Lambda properties in the final template. An edge function synthesized without packaging, as in a preview or
+ * a test, has no code yet: its S3 key stays `null`.
+ */
+type EdgeLambdaCustomResourceProperties = Omit<StpServiceCustomResourceProperties, 'edgeLambda'> & {
+  edgeLambda?: Omit<EdgeLambdaProperties, 'artifactS3Key'> & { artifactS3Key: string | null };
+};
 
 export const getEdgeLambdaBucketCustomResource = () => {
   return getStpServiceCustomResource<'edgeLambdaBucket'>({
@@ -33,17 +44,21 @@ export const getEdgeLambdaCustomResource = (lambdaProps: StpEdgeLambdaFunction |
   // No DependsOn on the edge deployment bucket resource: the edge Lambda creates the bucket itself when it is missing,
   // so it does not wait for another custom-resource round trip. Removing a DependsOn updates no resource.
   templateManager.addFinalTemplateOverrideFn(async (template) => {
-    const customResourceProperties = template.Resources[cfLogicalName].Properties as StpServiceCustomResourceProperties;
+    const customResourceProperties = template.Resources[cfLogicalName].Properties as EdgeLambdaCustomResourceProperties;
+    const edgeLambda = requirePresent(
+      customResourceProperties.edgeLambda,
+      `edge Lambda properties of ${cfLogicalName}`
+    );
     customResourceProperties.edgeLambda = {
-      ...withoutLocalArtifactPaths(customResourceProperties.edgeLambda),
+      ...withoutLocalArtifactPaths(edgeLambda),
       artifactS3Key: deploymentArtifactManager.getLambdaS3UploadInfo({
-        artifactName: customResourceProperties.edgeLambda.artifactName,
-        packaging: customResourceProperties.edgeLambda.packaging
+        artifactName: edgeLambda.artifactName,
+        packaging: edgeLambda.packaging
       }).s3Key,
       runtime: getLambdaRuntime({
-        name: customResourceProperties.edgeLambda.name,
-        packaging: customResourceProperties.edgeLambda.packaging,
-        runtime: customResourceProperties.edgeLambda.runtime as LambdaRuntime,
+        name: edgeLambda.name,
+        packaging: edgeLambda.packaging,
+        runtime: edgeLambda.runtime as LambdaRuntime,
         isEdgeFunction: true
       }) as any
     };
@@ -57,18 +72,18 @@ export const getEdgeLambdaCustomResource = (lambdaProps: StpEdgeLambdaFunction |
  * (minutes), so the paths stay out of the template.
  */
 const withoutLocalArtifactPaths = (
-  props: StpServiceCustomResourceProperties['edgeLambda']
-): StpServiceCustomResourceProperties['edgeLambda'] => {
+  props: Omit<EdgeLambdaProperties, 'artifactS3Key'>
+): Omit<EdgeLambdaProperties, 'artifactS3Key'> => {
   const { artifactPath: _artifactPath, ...stableProps } = props as typeof props & { artifactPath?: string };
   const packagingProperties = props.packaging?.properties as Record<string, unknown> | undefined;
   if (!packagingProperties) {
-    return stableProps as StpServiceCustomResourceProperties['edgeLambda'];
+    return stableProps;
   }
   const { artifactPath: _packagedArtifactPath, ...stablePackagingProperties } = packagingProperties;
   return {
     ...stableProps,
     packaging: { ...props.packaging, properties: stablePackagingProperties }
-  } as StpServiceCustomResourceProperties['edgeLambda'];
+  } as Omit<EdgeLambdaProperties, 'artifactS3Key'>;
 };
 
 const getEdgeLambdaCustomResourceProperties = (lambdaProps: StpEdgeLambdaFunction | StpHelperEdgeLambdaFunction) => {

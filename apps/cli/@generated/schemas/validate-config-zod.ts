@@ -1268,9 +1268,9 @@ const __stacktapeSharedZod390 = z.object({
     "IgnoreUnmodifiedGroupSizeProperties": __stacktapeSharedZod389 }).strict()
   .optional().describe("").optional(),
   "CodeDeployLambdaAliasUpdate": z.object({
-    "AfterAllowTrafficHook": __stacktapeSharedZod376,
+    "AfterAllowTrafficHook": __stacktapeSharedZod385,
     "ApplicationName": __stacktapeSharedZod376,
-    "BeforeAllowTrafficHook": __stacktapeSharedZod376,
+    "BeforeAllowTrafficHook": __stacktapeSharedZod385,
     "DeploymentGroupName": __stacktapeSharedZod376 }).strict()
   .optional().describe("").optional(),
   "EnableVersionUpgrade": __stacktapeSharedZod389,

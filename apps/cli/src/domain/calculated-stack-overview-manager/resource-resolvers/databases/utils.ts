@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { resolveCloudwatchLogExports } from '@domain-services/config-manager/database-engine';
 import { configManager } from '@domain-services/config-manager';
 import { resolveDatabasePort } from '@domain-services/config-manager/database-engine';
@@ -320,7 +321,7 @@ const getEngineVersionForDb = ({
 }: {
   engineVersion?: string;
   engineType: StpRelationalDatabase['engine']['type'];
-  instanceType: string;
+  instanceType: string | null | undefined;
 }) => {
   if (engineVersion) {
     return engineVersion;
@@ -358,6 +359,7 @@ const getLoggingParameters = ({
   // normalizing engine type means that serverless is removed from aurora serverless engines
   const normalizedEngineType = normalizeEngineType(resource.engine.type);
   if (normalizedEngineType === 'aurora-postgresql' || normalizedEngineType === 'postgres') {
+    const postgresLoggingOptions = resource.logging?.engineSpecificOptions as PostgresLoggingOptions | undefined;
     return {
       ...getLogConnectionsParameter({ resource }),
       log_disconnections: (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_disconnections
@@ -365,13 +367,10 @@ const getLoggingParameters = ({
         : '0',
       log_lock_waits: (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_lock_waits ? '1' : '0',
       log_min_duration_statement:
-        (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_min_duration_statement === undefined
+        postgresLoggingOptions?.log_min_duration_statement === undefined
           ? '10000'
-          : `${(resource.logging.engineSpecificOptions as PostgresLoggingOptions).log_min_duration_statement}`,
-      log_statement:
-        (resource.logging?.engineSpecificOptions as PostgresLoggingOptions)?.log_statement === undefined
-          ? 'ddl'
-          : (resource.logging.engineSpecificOptions as PostgresLoggingOptions).log_statement,
+          : `${postgresLoggingOptions.log_min_duration_statement}`,
+      log_statement: postgresLoggingOptions?.log_statement === undefined ? 'ddl' : postgresLoggingOptions.log_statement,
       ...(normalizedEngineType === 'aurora-postgresql' && addAuroraClusterParams
         ? { 'rds.force_autovacuum_logging_level': 'warning', log_autovacuum_min_duration: '3000' }
         : {})
@@ -382,6 +381,7 @@ const getLoggingParameters = ({
     normalizedEngineType === 'mysql' ||
     normalizedEngineType === 'mariadb'
   ) {
+    const mysqlLoggingOptions = resource.logging?.engineSpecificOptions as MysqlLoggingOptions | undefined;
     return {
       log_output: 'FILE',
       general_log: logExports.includes('general') ? '1' : '0',
@@ -391,9 +391,7 @@ const getLoggingParameters = ({
           ? '0'
           : '1',
       long_query_time:
-        (resource.logging?.engineSpecificOptions as MysqlLoggingOptions)?.long_query_time === undefined
-          ? '10'
-          : `${(resource.logging.engineSpecificOptions as MysqlLoggingOptions).long_query_time}`,
+        mysqlLoggingOptions?.long_query_time === undefined ? '10' : `${mysqlLoggingOptions.long_query_time}`,
       ...(normalizedEngineType === 'aurora-mysql' && addAuroraClusterParams
         ? {
             server_audit_logging: logExports.includes('audit') ? '1' : '0',
@@ -416,7 +414,7 @@ export const getEngineVersionConfigurationData = ({
 }: {
   engineVersion?: string;
   engineType: StpRelationalDatabase['engine']['type'];
-  instanceType: string;
+  instanceType: string | null | undefined;
 }) => {
   const data = engineVersionConfigurationData.find(
     ({ family, majorVersion }) =>
@@ -822,13 +820,15 @@ export const validateEngineVersion = ({ resource }: { resource: StpRelationalDat
   const logicalNameOfExistingResource = resource.engine.type.startsWith('aurora')
     ? cfLogicalNames.auroraDbCluster(resource.name)
     : cfLogicalNames.dbInstance(resource.name);
-  let currentDatabaseVersion: string;
+  let currentDatabaseVersion: string | undefined;
 
   stackManager.existingStackResources?.some(({ LogicalResourceId, auroraClusterDetail, rdsInstanceDetail }) => {
     const foundResource = LogicalResourceId === logicalNameOfExistingResource;
     if (foundResource) {
-      currentDatabaseVersion = (resource.engine.type.startsWith('aurora') ? auroraClusterDetail : rdsInstanceDetail)
-        .EngineVersion;
+      currentDatabaseVersion = requirePresent(
+        resource.engine.type.startsWith('aurora') ? auroraClusterDetail : rdsInstanceDetail,
+        `deployed details of ${resource.name}`
+      ).EngineVersion;
     }
     return foundResource;
   });

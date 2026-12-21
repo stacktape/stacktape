@@ -23,7 +23,7 @@ export const getResourcesNeededForLogForwarding = ({
 }: {
   resource: ResourcePropsFromConfig<StpResourceType>;
   logGroupCfLogicalName: string;
-  logForwardingConfig: LogForwardingBase['logForwarding'];
+  logForwardingConfig: NonNullable<LogForwardingBase['logForwarding']>;
   logClass?: LogForwardingBase['logClass'];
 }) => {
   assertLogClassSupportsForwarding({ logClass, logForwarding: logForwardingConfig });

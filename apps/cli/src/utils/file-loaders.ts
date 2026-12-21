@@ -97,7 +97,7 @@ export const getTypescriptExport = ({
 }: {
   filePath: string;
   cache: boolean;
-  exportName: string | 'default';
+  exportName: string | undefined;
 }) => {
   // Bun's require() handles TypeScript natively
   ensureStacktapeImportResolution(filePath);
@@ -105,7 +105,7 @@ export const getTypescriptExport = ({
   return importedValue[exportName || 'default'];
 };
 
-export const loadFromTypescript = ({ filePath, exportName }: { filePath: string; exportName: string }) => {
+export const loadFromTypescript = ({ filePath, exportName }: { filePath: string; exportName: string | undefined }) => {
   // @note return promise for consistency with other loaders
   return Promise.resolve(getTypescriptExport({ filePath, cache: true, exportName }));
 };
@@ -192,7 +192,7 @@ export const getJavascriptExport = ({
   return exportName ? importedValue[exportName] : importedValue;
 };
 
-export const loadFromJavascript = ({ filePath, exportName }: { filePath: string; exportName: string }) => {
+export const loadFromJavascript = ({ filePath, exportName }: { filePath: string; exportName: string | undefined }) => {
   // @note return promise for consistency with other loaders
   return Promise.resolve(getJavascriptExport({ filePath, cache: true, exportName }));
 };

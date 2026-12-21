@@ -28,6 +28,7 @@ import { getSharedEmailConfigurationSetName } from '@stacktape/naming/shared-sta
 import type { StpEmailSender } from '@domain-services/config-manager/resolved-types/email-senders';
 import type { StpAppSyncApi } from '@domain-services/config-manager/resolved-types/appsync-apis';
 import type { StpKafkaCluster } from '@domain-services/config-manager/resolved-types/kafka-clusters';
+import { requirePresent } from './require-present';
 
 export const getAtlasMongoRoleAssociatedUserResource = ({
   roleCfLogicalName,
@@ -60,7 +61,7 @@ export const getAtlasMongoRoleAssociatedUserResource = ({
 };
 
 export const getFormattedRuleStatements = (
-  statements: (StpIamRoleStatement | BucketPolicyIamRoleStatement)[]
+  statements: (ResolvedIamRoleStatement | BucketPolicyIamRoleStatement)[]
 ): CloudformationIamRoleStatement[] =>
   statements.map(({ Resource, Effect, Action, Sid, Condition, ...PrincipalProps }) => ({
     Sid,
@@ -70,6 +71,14 @@ export const getFormattedRuleStatements = (
     Condition,
     Principal: (PrincipalProps as BucketPolicyIamRoleStatement).Principal
   }));
+
+/**
+ * A statement Stacktape builds itself. Unlike a statement written in the config, its `Resource` can be a single ARN or
+ * a CloudFormation intrinsic.
+ */
+export type ResolvedIamRoleStatement = Omit<StpIamRoleStatement, 'Resource'> & {
+  Resource: string | Intrinsic | (string | Intrinsic)[];
+};
 
 type StatementProps = {
   stacktapeResourceName: string;
@@ -581,7 +590,7 @@ export const getStatementsForAccessingEmailSender = (
   ];
 };
 
-const getPolicyForCustomIamRoleStatements = (statements: StpIamRoleStatement[]) => {
+const getPolicyForCustomIamRoleStatements = (statements: ResolvedIamRoleStatement[]) => {
   return {
     PolicyName: 'custom-iam-role-statements',
     PolicyDocument: {
@@ -598,7 +607,7 @@ export const getPoliciesForRoles = ({
   mountedEfsFilesystems,
   mountedS3FilesAccessPointArns
 }: {
-  iamRoleStatements: StpIamRoleStatement[];
+  iamRoleStatements: ResolvedIamRoleStatement[] | undefined;
   accessToResourcesRequiringRoleChanges: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices: never[];
   mountedEfsFilesystems?: StpEfsFilesystem[];
@@ -615,7 +624,7 @@ export const getPoliciesForRoles = ({
     policies.push(getPolicyForMountedS3FilesAccessPoints(mountedS3FilesAccessPointArns));
   }
   if (accessToResourcesRequiringRoleChanges?.length || accessToAwsServices?.length) {
-    const connectToStatements = [];
+    const connectToStatements: ResolvedIamRoleStatement[] = [];
     accessToResourcesRequiringRoleChanges.forEach((resource) => {
       const statementProps: StatementProps = {
         stacktapeResourceName: resource.name,
@@ -644,7 +653,10 @@ export const getPoliciesForRoles = ({
           connectToStatements.push(
             ...getStatementsForAccessingBatchJobs(
               statementProps,
-              !!configManager.batchJobs.find((bj) => bj.name === resource.name).resources.gpu
+              !!requirePresent(
+                configManager.batchJobs.find((bj) => bj.name === resource.name),
+                `batch job ${resource.name}`
+              ).resources.gpu
             )
           );
           break;
