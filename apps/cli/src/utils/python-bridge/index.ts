@@ -188,7 +188,7 @@ function singleQueue() {
 function dedent(code) {
   // dedent text
   const lines = code.split('\n');
-  let offset = null;
+  let offset: number | null = null;
 
   // remove extra blank starting line
   if (!lines[0].trim()) {

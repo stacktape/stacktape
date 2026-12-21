@@ -114,7 +114,8 @@ export class GlobalStateManager {
   additionalArgs: Record<string, string | boolean>;
   systemId: string;
   operationStart: Date;
-  configPath: string | null = null;
+  /** Undefined when no config file was found. */
+  configPath: string | null | undefined = null;
   invocationId = process.env.STP_INVOCATION_ID || `${dayjs().format('YYYY-MM-DDTHH-mm-ss-SSS')}_${generateShortUuid()}`;
   // populated with initial dummy variables so that resource resolving can work without loaded credentials
   credentials: ValidatedAwsCredentials = {
@@ -998,7 +999,7 @@ export class GlobalStateManager {
     return savePersistedState(this.persistedState);
   };
 
-  setConfigPath = (configPath: string) => {
+  setConfigPath = (configPath: string | undefined) => {
     this.configPath = configPath;
   };
 

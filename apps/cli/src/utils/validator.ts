@@ -16,6 +16,7 @@ import { CliError } from '@utils/errors';
 import { cliCommands, type StacktapeCommand } from '../config/cli/commands';
 import { publicCommandName, publicFlag } from '../config/cli/public-names';
 import { getAllowedArgs, getArgInfo, getRequiredArgs } from '../config/cli/utils';
+import { requireAwsField } from 'src/aws/response';
 
 export const validateDomain = (domain: string) => {
   if (!domain.match(/^((?:(?:\w[.\-+]?)*\w)+)((?:(?:\w[.\-+]?){0,62}\w)+)\.(\w{2,6})$/)?.length) {
@@ -310,7 +311,8 @@ export const validateFormatDirectiveParams = (
 
 export const validateStackOutput = (propertyName: string, cfTemplate: CloudFormationTemplate, value: any) => {
   validateStackOutputName(propertyName);
-  const existingValue = cfTemplate.Outputs[propertyName];
+  // A template without outputs has no output that the new one could conflict with.
+  const existingValue = cfTemplate.Outputs?.[propertyName];
   if (existingValue && JSON.stringify(existingValue.Value) !== JSON.stringify(value)) {
     throw new CliError({
       category: 'CONFIG',
@@ -426,5 +428,8 @@ export const validateCredentialsWithRespectToAccount = async ({
       }\` belong to account \`${identity.Account}\` (${identity.Arn}), not target account \`${targetAccount.name}\` (${targetAccount.awsAccountId}).`
     });
   }
-  return { ...credentials, identity: { account: identity.Account, arn: identity.Arn } };
+  return {
+    ...credentials,
+    identity: { account: requireAwsField(identity.Account, 'Account'), arn: requireAwsField(identity.Arn, 'Arn') }
+  };
 };

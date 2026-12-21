@@ -363,7 +363,7 @@ export const getUserCodeStackTrace = (error: Error, colorize?: (msg: string) => 
 
 export const getErrorDetails = (error: HandledError): ErrorDetails => {
   const isExpected = error instanceof CliError;
-  const prettyStackTrace: string = IS_DEV ? getPrettyStacktrace(error) : null;
+  const prettyStackTrace = IS_DEV ? getPrettyStacktrace(error) : null;
   const originalErrorType = isExpected ? '' : error.name || 'Error';
   const errorType = isExpected ? error.category : 'UNEXPECTED';
   const code = isExpected ? error.code : 'UNEXPECTED_ERROR';
@@ -372,7 +372,7 @@ export const getErrorDetails = (error: HandledError): ErrorDetails => {
     originalErrorType,
     code,
     errorType,
-    errorTrackingId: null as string
+    errorTrackingId: null
   };
 };
 

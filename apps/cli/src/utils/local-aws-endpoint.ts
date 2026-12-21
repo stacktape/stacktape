@@ -1,5 +1,5 @@
 /** True for an http(s) URL on localhost, 127.0.0.0/8 or [::1]: an AWS emulator on this machine, never real AWS. */
-export const isLoopbackEndpoint = (value: string | undefined): boolean => {
+export const isLoopbackEndpoint = (value: string | undefined): value is string => {
   if (!value) return false;
   try {
     const endpoint = new URL(value);

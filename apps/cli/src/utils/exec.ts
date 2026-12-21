@@ -318,6 +318,15 @@ export const exec = async (command: string, args: string[], params: ExecProps) =
     });
 };
 
+/**
+ * Output that `exec` captured. It captures stdout and stderr unless `stdioMode` is `inherit` or `ignore`, but its result
+ * types them as optional either way.
+ */
+export const capturedOutput = (output: string | undefined): string => {
+  if (output === undefined) throw new Error('The output of the command was not captured.');
+  return output;
+};
+
 export const executeGit = (command: string, opts: Pick<Options, 'cwd' | 'env'> = {}) => {
   return execa(`git ${command}`, { shell: true, ...opts }).catch((err) => {
     throw err;

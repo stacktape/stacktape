@@ -88,7 +88,7 @@ export const locateConfigFile = ({
   configPath?: string;
   currentWorkingDirectory?: string;
   cwd?: string;
-}): { path?: string; explicit: boolean } => {
+}): { path: string; explicit: true } | { path: string | undefined; explicit: false } => {
   const directory = resolve(cwd, currentWorkingDirectory || '.');
   if (configPath) {
     return { path: isAbsolute(configPath) ? configPath : join(directory, configPath), explicit: true };

@@ -33,7 +33,8 @@ export const getUserCodeAsFn = ({
       });
     }
     if (extension === 'py') {
-      functionToExecute = getCallablePythonFunc(filePath, handler);
+      // A Python file always gets a handler; `main` is its default.
+      functionToExecute = getCallablePythonFunc(filePath, handler ?? 'main');
     }
   } catch (err) {
     if (err instanceof CliError) throw err;

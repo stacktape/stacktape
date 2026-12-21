@@ -67,7 +67,7 @@ export class GitInfoManager {
       username,
       branch,
       commit,
-      gitUrl: sanitizeGitRemoteUrl(gitUrl)
+      gitUrl: gitUrl === null ? null : sanitizeGitRemoteUrl(gitUrl)
     };
   };
 }

@@ -78,10 +78,9 @@ export const replaceCloudformationRefFunctionsWithCfPhysicalIds = (
   }
   if (typeof node === 'object') {
     if (isIntrinsic(node) && 'Ref' in node) {
-      const { PhysicalResourceId } = availableStackResources.find(
-        ({ LogicalResourceId }) => LogicalResourceId === node.Ref
-      );
-      return PhysicalResourceId;
+      const resource = availableStackResources.find(({ LogicalResourceId }) => LogicalResourceId === node.Ref);
+      if (!resource) throw new Error(`The stack has no resource \`${node.Ref}\` for a Ref to point to.`);
+      return resource.PhysicalResourceId;
     }
     return mapPropertiesLeavingOutFailures(node, (nodeValue) =>
       replaceCloudformationRefFunctionsWithCfPhysicalIds(nodeValue, availableStackResources)

@@ -87,11 +87,12 @@ export type StacktapeResourceOutput<T extends StpResourceType> = T extends 'dura
         ? Intrinsic
         : never;
 
+/** `name`, `createdTime` and `lastUpdatedTime` are null unless the deployed stack's metadata sets them. */
 export type StackMetadata = {
-  name: string;
-  createdTime: Date;
-  lastUpdatedTime: Date;
-  [metaName: string]: OutputValue | Date;
+  name: string | null;
+  createdTime: Date | null;
+  lastUpdatedTime: Date | null;
+  [metaName: string]: OutputValue | Date | null;
 };
 
 export type DetailedStackResourceInfo = import('@stacktape/stack-info/contracts').DetailedStackResourceInfo<

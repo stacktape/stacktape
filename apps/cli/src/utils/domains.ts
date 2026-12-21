@@ -1,7 +1,8 @@
 import type { CertificateDetail } from '@domain-services/domain-manager/types';
 import { parse } from 'tldts';
 
-export const getApexDomain = (fullDomainName: string): string => parse(fullDomainName).domain;
+/** Null for a name without a registrable domain, such as `localhost` or an IP address. */
+export const getApexDomain = (fullDomainName: string): string | null => parse(fullDomainName).domain;
 
 export const normalizeDomainName = (domainName: string): string => domainName.replace(/\.$/, '').toLowerCase();
 
@@ -22,7 +23,7 @@ export const certificateSubjectNameCoversDomain = (subjectName: string, domainNa
 export const certificateCoversDomain = (certificate: CertificateDetail, domainName: string): boolean => {
   const subjectNames = certificate.SubjectAlternativeNames?.length
     ? certificate.SubjectAlternativeNames
-    : [certificate.DomainName].filter(Boolean);
+    : [certificate.DomainName].filter((name): name is string => Boolean(name));
   return subjectNames.some((subjectName) => certificateSubjectNameCoversDomain(subjectName, domainName));
 };
 

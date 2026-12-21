@@ -172,8 +172,8 @@ const execScriptInNewProcess = async ({
     [key: string]: any;
   };
   stdioMode: ChildStdioMode;
-  transformStderrLine: AnyFunction;
-  transformStdoutLine: AnyFunction;
+  transformStderrLine?: AnyFunction;
+  transformStdoutLine?: AnyFunction;
   onOutputLine?: (line: string, stream: 'stdout' | 'stderr') => void;
   timeoutMs?: number;
 }) => {
