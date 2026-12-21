@@ -1,8 +1,10 @@
-// The Console's copy button icons, on a 24 px grid.
+import { COPY_ICON_PATH } from '@stacktape/ui-react/copy-button/feedback';
+
+// The Console's copy button icons, on a 24 px grid. The website copies at once, so it never shows `loading`.
 export const COPY_ICON = {
-  idle: 'M4 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM9 9V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-5',
-  copied: 'M5.5 12.5l4.5 4.5 9-9',
-  failed: 'M7 7l10 10M17 7 7 17'
+  idle: COPY_ICON_PATH.idle,
+  copied: COPY_ICON_PATH.copied,
+  failed: COPY_ICON_PATH.failed
 };
 
 export async function copyCommand(command: string, text: Element | null | undefined) {

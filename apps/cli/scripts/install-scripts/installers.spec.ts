@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import * as tar from 'tar';
-import { prepareInstallAssets } from '../publish-install-scripts';
+import { INSTALLER_SCRIPT_NAMES } from 'src/commands/upgrade/utils';
+import { PUBLISHED_INSTALL_ASSETS, prepareInstallAssets } from '../publish-install-scripts';
 import { generateReleaseChecksums } from '../release/checksums';
 
 const archives = ['linux', 'linux-arm', 'alpine', 'macos', 'macos-arm'];
@@ -191,6 +192,12 @@ done
     throw error;
   }
 };
+
+test('publishes the installer that `stacktape upgrade` runs on every platform, and only those', () => {
+  expect(Object.keys(PUBLISHED_INSTALL_ASSETS).toSorted()).toEqual(
+    ['_data.json', ...Object.values(INSTALLER_SCRIPT_NAMES)].toSorted()
+  );
+});
 
 test.skipIf(process.platform === 'win32').each(archives)(
   'the installer on a %s machine rejects tampering, then upgrades and runs offline',

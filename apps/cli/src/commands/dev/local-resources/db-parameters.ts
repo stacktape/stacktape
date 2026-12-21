@@ -5,42 +5,11 @@ import { tuiManager } from '@application-services/tui-manager';
 import { DescribeEngineDefaultParametersCommand, RDSClient } from '@aws-sdk/client-rds';
 import { createFetchHandler } from 'src/aws/fetch-handler';
 import { configManager } from '@domain-services/config-manager';
+import { engineVersionConfigurationData } from '@domain-services/calculated-stack-overview-manager/resource-resolvers/databases/utils';
 
 type DbEngine = 'postgres' | 'mysql' | 'mariadb';
 
 type DbParameterSet = Record<string, string>;
-
-const engineVersionConfigurationData = [
-  { family: 'aurora-mysql5.7', majorVersion: '5.7' },
-  { family: 'aurora-mysql8.0', majorVersion: '8.0' },
-  { family: 'aurora-postgresql10', majorVersion: '10' },
-  { family: 'aurora-postgresql11', majorVersion: '11' },
-  { family: 'aurora-postgresql12', majorVersion: '12' },
-  { family: 'aurora-postgresql13', majorVersion: '13' },
-  { family: 'aurora-postgresql14', majorVersion: '14' },
-  { family: 'aurora-postgresql15', majorVersion: '15' },
-  { family: 'aurora-postgresql16', majorVersion: '16' },
-  { family: 'mariadb10.2', majorVersion: '10.2' },
-  { family: 'mariadb10.3', majorVersion: '10.3' },
-  { family: 'mariadb10.4', majorVersion: '10.4' },
-  { family: 'mariadb10.5', majorVersion: '10.5' },
-  { family: 'mariadb10.6', majorVersion: '10.6' },
-  { family: 'mariadb10.11', majorVersion: '10.11' },
-  { family: 'mariadb11.4', majorVersion: '11.4' },
-  { family: 'mysql5.6', majorVersion: '5.6' },
-  { family: 'mysql5.7', majorVersion: '5.7' },
-  { family: 'mysql8.0', majorVersion: '8.0' },
-  { family: 'mysql8.4', majorVersion: '8.4' },
-  { family: 'postgres10', majorVersion: '10' },
-  { family: 'postgres11', majorVersion: '11' },
-  { family: 'postgres12', majorVersion: '12' },
-  { family: 'postgres13', majorVersion: '13' },
-  { family: 'postgres14', majorVersion: '14' },
-  { family: 'postgres15', majorVersion: '15' },
-  { family: 'postgres16', majorVersion: '16' },
-  { family: 'postgres17', majorVersion: '17' },
-  { family: 'postgres18', majorVersion: '18' }
-];
 
 const normalizeEngineType = (engineType: string): string => {
   return engineType.replace('-serverless-v2', '').replace('-serverless', '');

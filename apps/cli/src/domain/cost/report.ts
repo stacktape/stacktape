@@ -141,22 +141,22 @@ export type CostAgentResultV1 = {
 };
 
 /** Plain words for what decided the stage type, as a phrase that follows the type. */
-export const stageTypeDecidedBy = (snapshot: Pick<StageSnapshot, 'stage' | 'stageType'>) => {
-  switch (snapshot.stageType.source) {
-    case 'explicit':
-      return 'set by `stackConfig.stageType` in the deployed config';
-    case 'console':
-      return 'set in the Stacktape Console';
-    case 'name':
-      return `from the stage name \`${snapshot.stage}\``;
-    case 'unreadable':
-      return `${snapshot.stageType.detail ?? 'its stage type could not be read'}, so it counts as production`;
-    case 'marked':
-      return 'recorded by the stage itself: a deploy or rollback said production, and only a deploy that says otherwise ends that';
-    default:
-      return `the stage name \`${snapshot.stage}\` says nothing either way, so it counts as production`;
-  }
+const STAGE_TYPE_DECIDED_BY: Record<
+  StageSnapshot['stageType']['source'],
+  (snapshot: Pick<StageSnapshot, 'stage' | 'stageType'>) => string
+> = {
+  explicit: () => 'set by `stackConfig.stageType` in the deployed config',
+  console: () => 'set in the Stacktape Console',
+  name: ({ stage }) => `from the stage name \`${stage}\``,
+  unreadable: ({ stageType }) =>
+    `${stageType.detail ?? 'its stage type could not be read'}, so it counts as production`,
+  marked: () =>
+    'recorded by the stage itself: a deploy or rollback said production, and only a deploy that says otherwise ends that',
+  'unknown-name': ({ stage }) => `the stage name \`${stage}\` says nothing either way, so it counts as production`
 };
+
+export const stageTypeDecidedBy = (snapshot: Pick<StageSnapshot, 'stage' | 'stageType'>) =>
+  STAGE_TYPE_DECIDED_BY[snapshot.stageType.source](snapshot);
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the amounts assume about sleep
