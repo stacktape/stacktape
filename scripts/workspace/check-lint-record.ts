@@ -62,11 +62,15 @@ export const recordGrowth = (current: LintRecord, base: LintRecord) => {
     .map(([rule, count]) => ({ rule, base: baseTotals.get(rule) ?? 0, current: count }));
 };
 
-// A change to the compiler settings changes what type-aware rules can see, without any new code: with strict null
-// checks on in the CLI they find problems in existing code that they could not find before. Such a change lists here
-// the totals its record may reach. An entry applies only while origin/main still has the `from` total, so it stops
-// applying once the change is merged. Remove the entries then.
-const rebaselinedTotals: Record<string, { from: number; to: number }> = {};
+// Two changes find problems in existing code without adding any: a new rule, and a change to the compiler settings,
+// which changes what type-aware rules can see (with strict null checks on in the CLI they found problems they could
+// not find before). Such a change lists here, for each repository, the totals its record may reach. An entry applies
+// only while that repository's origin/main still has the `from` total, so it stops applying once the change is merged.
+// Remove the entries then.
+const rebaselinedTotals: Record<string, Record<string, { from: number; to: number }>> = {
+  'public repository': { 'stacktape/no-reimplemented-helper': { from: 0, to: 367 } },
+  'apps/console': { 'stacktape/no-reimplemented-helper': { from: 0, to: 77 } }
+};
 
 /** The growth that no entry of `rebaselined` explains. */
 export const unexplainedGrowth = (
@@ -93,7 +97,7 @@ const checkRepository = (name: string, cwd: string) => {
   // Before the record existed on main there is nothing to compare with.
   if (baseText.status === 0) {
     const growth = recordGrowth(readRecord(path.join(cwd, recordFileName)), parseRecord(baseText.stdout.toString()));
-    for (const { rule, base, current } of unexplainedGrowth(growth, cwd === root ? rebaselinedTotals : {}))
+    for (const { rule, base, current } of unexplainedGrowth(growth, rebaselinedTotals[name] ?? {}))
       problems.push(`${recordFileName} records ${current} problems of ${rule}, ${baseRef} ${base}.`);
   }
   const comments = countSuppressionComments(cwd);

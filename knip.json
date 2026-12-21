@@ -129,10 +129,11 @@
     ".": {
       "entry": [
         "scripts/workspace/*.ts",
+        "scripts/lint/plugin.js",
         ".agents/skills/load/scripts/load-context.ts",
         "dependency-cruiser.config.cjs"
       ],
-      "project": ["scripts/workspace/*.ts"]
+      "project": ["scripts/workspace/*.ts", "scripts/lint/*.js"]
     }
   },
   "ignoreBinaries": ["forge", "openssl", "packer", "taskkill.exe", "update-ca-certificates", "where.exe", "wsl"]

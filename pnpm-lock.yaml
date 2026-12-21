@@ -24,6 +24,9 @@ catalogs:
     knip:
       specifier: 6.29.0
       version: 6.29.0
+    oxc-parser:
+      specifier: 0.140.0
+      version: 0.140.0
     publint:
       specifier: 0.3.22
       version: 0.3.22
@@ -85,6 +88,9 @@ importers:
       knip:
         specifier: 'catalog:'
         version: 6.29.0
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.140.0
       publint:
         specifier: 'catalog:'
         version: 0.3.22
