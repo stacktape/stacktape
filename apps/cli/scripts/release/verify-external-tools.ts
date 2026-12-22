@@ -11,7 +11,7 @@
  *   `--no-run` then skips running them.
  * - `--offline` fails instead of downloading: every tool must already be at the resolver's path (a preseeded image).
  *
- * The release workflow's Alpine smoke runs a bundle of this file with the candidate's own Bun (`BUN_BE_BUN=1`).
+ * The release workflow's Alpine smoke compiles this file into a musl program and runs it in an Alpine container.
  */
 import type { ExternalTool } from 'src/utils/external-tools';
 import type { SupportedPlatform } from '@utils/platform';

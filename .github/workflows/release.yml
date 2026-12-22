@@ -222,10 +222,11 @@ jobs:
       - name: Smoke-test Alpine runtime
         if: matrix.platform == 'alpine'
         run: |
-          # Railpack and the Session Manager plugin are downloaded on first use. The candidate's own Bun
-          # (BUN_BE_BUN) runs the release check that resolves each through the CLI's resolver and runs it on musl.
-          (cd apps/cli && bun build scripts/release/verify-external-tools.ts --target bun \
-            --outfile "$RUNNER_TEMP/external-tools-check/verify-external-tools.js")
+          # Railpack and the Session Manager plugin are downloaded on first use. The release check resolves each
+          # through the CLI's resolver and runs it on musl. It is compiled into its own musl program because the
+          # candidate leaves Bun's command line out (`compile.trim`) and cannot run a script with BUN_BE_BUN.
+          (cd apps/cli && bun build scripts/release/verify-external-tools.ts --compile --target=bun-linux-x64-musl \
+            --outfile "$RUNNER_TEMP/external-tools-check/verify-external-tools")
           docker run --rm --tty \
             --mount "type=bind,source=$PWD/apps/cli/__dist,target=/candidate,readonly" \
             --mount "type=bind,source=$RUNNER_TEMP/external-tools-check,target=/check,readonly" \
@@ -234,7 +235,7 @@ jobs:
               mkdir /tmp/stacktape-candidate
               tar -xzf /candidate/alpine.tar.gz -C /tmp/stacktape-candidate
               /tmp/stacktape-candidate/stacktape --version
-              BUN_BE_BUN=1 /tmp/stacktape-candidate/stacktape /check/verify-external-tools.js
+              /check/verify-external-tools
 
               tui_status=0
               tui_output=$(
