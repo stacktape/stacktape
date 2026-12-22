@@ -126,6 +126,7 @@ export const executeAwsSdkCommand = async (
     // Get client class
     const ClientClass = module[clientClass] as new (cfg: AwsSdkContext) => {
       send: (cmd: unknown) => Promise<unknown>;
+      destroy: () => void;
     };
 
     if (!ClientClass) {
@@ -146,6 +147,9 @@ export const executeAwsSdkCommand = async (
         hint: `Accepted commands for ${canonicalService}: ${AWS_READ_ONLY_OPERATIONS[canonicalService].join(', ')}`
       };
     }
+
+    const objectRefusal = canonicalService === 's3' ? refuseDeploymentBucketObject(commandName, input) : undefined;
+    if (objectRefusal) return objectRefusal;
 
     // `GetTemplate` takes Stacktape's own selector of resources (see `boundTemplateStructure`), which AWS never sees.
     let templateSelection: string[] | undefined;
@@ -184,6 +188,7 @@ export const executeAwsSdkCommand = async (
       result && typeof result === 'object' && '$metadata' in result
         ? (({ $metadata: _, ...rest }) => rest)(result as Record<string, unknown>)
         : result;
+    if (canonicalService === 's3') return { ok: true, data: await readObjectBody(data, client) };
     return redactResponse(canonicalService, data, templateSelection);
   } catch (err: unknown) {
     return handleAwsError(err);
@@ -194,6 +199,87 @@ const REDACTED_VALUE = '[redacted]';
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+
+/** The name every deployment bucket starts with (`awsResourceNames.deploymentBucket`), which never changes. */
+const DEPLOYMENT_BUCKET_PREFIX = 'stp-deployment-bucket-';
+
+const refuseDeploymentBucketObject = (commandName: string, input: Record<string, unknown>): AwsSdkResult | undefined =>
+  commandName === 'GetObjectCommand' && String(input.Bucket).startsWith(DEPLOYMENT_BUCKET_PREFIX)
+    ? {
+        ok: false,
+        code: 'OPERATION_NOT_ALLOWED',
+        error:
+          "Objects of a stack's deployment bucket are not returned: its templates hold literal configuration values.",
+        hint: "Read the template's structure with the CloudFormation operation GetTemplate."
+      }
+    : undefined;
+
+/**
+ * The most of an S3 object one `GetObject` returns, in characters of JSON. Like `TEMPLATE_STRUCTURE_LIMIT`, it leaves
+ * room for the rest of a 30 000-character MCP tool result, here the object's metadata.
+ */
+const OBJECT_BODY_LIMIT = 24_000;
+
+const isByteStream = (value: unknown): value is AsyncIterable<Uint8Array> =>
+  typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+
+/** `bytes` as text, or `undefined` when they are not UTF-8 text. A character cut off at the end of a part is left out. */
+const decodeText = (bytes: Uint8Array, isPart: boolean) => {
+  if (bytes.includes(0)) return undefined;
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, { stream: isPart });
+  } catch {
+    return undefined;
+  }
+};
+
+/** The first bytes of `stream`, enough to tell whether it holds more than `OBJECT_BODY_LIMIT`. */
+const readStart = async (stream: AsyncIterable<Uint8Array>) => {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    length += chunk.length;
+    if (length > OBJECT_BODY_LIMIT) break;
+  }
+  return Buffer.concat(chunks);
+};
+
+/**
+ * What an S3 read returns. `GetObject` answers with the SDK's open stream, which is not data and cannot be printed: the
+ * object's text takes its place as `Body`, up to `OBJECT_BODY_LIMIT`, with a `Note` on how to read on when there is
+ * more. The rest is not downloaded. An object that is not text comes back as its metadata only.
+ */
+const readObjectBody = async (data: unknown, client: { destroy: () => void }) => {
+  if (!isPlainObject(data)) return data;
+  const { Body: stream, ...metadata } = data;
+  if (!isByteStream(stream)) return data;
+  // Destroying the client closes the connection of an object that was not read to its end.
+  const read = await readStart(stream).finally(() => client.destroy());
+  let bytes: Uint8Array = read.subarray(0, OBJECT_BODY_LIMIT);
+  // A range the call asked for can end inside a character too.
+  let text = decodeText(bytes, read.length > bytes.length || metadata.ContentRange !== undefined);
+  // Quotes and line breaks take two characters in JSON, so a part that fits in bytes can still be too long.
+  while (text !== undefined && JSON.stringify(text).length > OBJECT_BODY_LIMIT) {
+    bytes = bytes.subarray(0, Math.floor((bytes.length * OBJECT_BODY_LIMIT) / JSON.stringify(text).length));
+    text = decodeText(bytes, true);
+  }
+  if (text === undefined) {
+    return { ...metadata, Note: 'The object is not UTF-8 text, so its content is not returned.' };
+  }
+  const returned = Buffer.byteLength(text);
+  if (returned === read.length) return { ...metadata, Body: text };
+
+  // `bytes 100-199/5000` when the call asked for a range.
+  const [, rangeStart, rangeTotal] = /^bytes (\d+)-\d+\/(\d+)$/.exec(String(metadata.ContentRange)) ?? [];
+  const start = Number(rangeStart ?? 0);
+  const next = start + returned;
+  return {
+    ...metadata,
+    Body: text,
+    Note: `Body holds bytes ${start}-${next - 1} of ${rangeTotal ?? metadata.ContentLength}. To read on, repeat GetObject with "Range": "bytes=${next}-" in its input.`
+  };
+};
 
 /**
  * Environment variable values where AWS returns them as structured data: Lambda function configurations
