@@ -161,52 +161,40 @@ const withDetail = (detail: string | undefined, format: (detail: string) => stri
   return trimmed === '' ? otherwise : format(trimmed.replace(/[.\s]+$/, ''));
 };
 
+const reasonAfter = (detail: string | undefined) => withDetail(detail, (reason) => `: ${reason}`);
+
 /** Every sentence the sign-in panel shows for a failure: what happened, then what to do next. */
-export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCode; detail?: string }): string => {
-  switch (code) {
-    case 'expired':
-      return 'The sign-in code expired. Sign in again to get a new one.';
-    case 'denied':
-      return 'Sign-in was denied in the Console. Sign in again if you still want to use your account.';
-    case 'window-expired':
-      return 'The sign-in window was open too long. Try again.';
-    case 'window-denied':
-      return 'Sign-in was cancelled. Try again, or use your email.';
-    case 'email-unverified':
-      return "That account's email address isn't confirmed yet. Confirm it with Google or GitHub, or sign up with your email here.";
-    case 'network':
-      return "Couldn't reach Stacktape. Check your internet connection and try again.";
-    case 'failed':
-      return `Couldn't finish sign-in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
-    case 'exchange-failed':
-      return `You're signed in, but Stacktape couldn't create an API key for this computer${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
-    case 'save-failed':
-      return `You're signed in, but the wizard couldn't save the API key on this computer${withDetail(detail, (reason) => `: ${reason}`)}. Check that your home folder is writable, then try again.`;
-    case 'not-confirmed':
-      return `You're signed in, but the wizard couldn't verify your account${withDetail(detail, (reason) => `: ${reason}`)}. Click "Check again", or sign in again.`;
-    case 'password-refused':
-      return detail ?? "Stacktape didn't accept that password. Choose a different one.";
-    case 'email-refused':
-      return 'Enter an email address like name@example.com.';
-    case 'wrong-credentials':
-      return 'Incorrect email or password. Try Google or GitHub if you signed up that way.';
-    case 'needs-browser':
-      return 'This account needs more than a password to sign in. Continue in the Console.';
-    case 'wrong-code':
-      return "That code isn't correct. Use the code from the most recent email.";
-    case 'code-expired':
-      return 'This code has expired. Send a new code.';
-    case 'too-many-codes':
-      return 'Too many attempts with this code. Send a new code.';
-    case 'newer-sign-up':
-      return 'A newer sign-up changed the password for this email, so this code no longer works. Sign up again for a new code.';
-    case 'rate-limited':
-      return 'Too many attempts. Wait a few minutes and try again.';
-    case 'unsupported':
-    case 'unknown':
-      return `Couldn't sign in${withDetail(detail, (reason) => `: ${reason}`)}. Try again.`;
-  }
+const SIGN_IN_ERROR_MESSAGES: Record<WizardSignInErrorCode, (detail: string | undefined) => string> = {
+  expired: () => 'The sign-in code expired. Sign in again to get a new one.',
+  denied: () => 'Sign-in was denied in the Console. Sign in again if you still want to use your account.',
+  'window-expired': () => 'The sign-in window was open too long. Try again.',
+  'window-denied': () => 'Sign-in was cancelled. Try again, or use your email.',
+  'email-unverified': () =>
+    "That account's email address isn't confirmed yet. Confirm it with Google or GitHub, or sign up with your email here.",
+  network: () => "Couldn't reach Stacktape. Check your internet connection and try again.",
+  failed: (detail) => `Couldn't finish sign-in${reasonAfter(detail)}. Try again.`,
+  'exchange-failed': (detail) =>
+    `You're signed in, but Stacktape couldn't create an API key for this computer${reasonAfter(detail)}. Try again.`,
+  'save-failed': (detail) =>
+    `You're signed in, but the wizard couldn't save the API key on this computer${reasonAfter(detail)}. Check that your home folder is writable, then try again.`,
+  'not-confirmed': (detail) =>
+    `You're signed in, but the wizard couldn't verify your account${reasonAfter(detail)}. Click "Check again", or sign in again.`,
+  'password-refused': (detail) => detail ?? "Stacktape didn't accept that password. Choose a different one.",
+  'email-refused': () => 'Enter an email address like name@example.com.',
+  'wrong-credentials': () => 'Incorrect email or password. Try Google or GitHub if you signed up that way.',
+  'needs-browser': () => 'This account needs more than a password to sign in. Continue in the Console.',
+  'wrong-code': () => "That code isn't correct. Use the code from the most recent email.",
+  'code-expired': () => 'This code has expired. Send a new code.',
+  'too-many-codes': () => 'Too many attempts with this code. Send a new code.',
+  'newer-sign-up': () =>
+    'A newer sign-up changed the password for this email, so this code no longer works. Sign up again for a new code.',
+  'rate-limited': () => 'Too many attempts. Wait a few minutes and try again.',
+  unsupported: (detail) => `Couldn't sign in${reasonAfter(detail)}. Try again.`,
+  unknown: (detail) => `Couldn't sign in${reasonAfter(detail)}. Try again.`
 };
+
+export const signInErrorMessage = ({ code, detail }: { code: WizardSignInErrorCode; detail?: string }): string =>
+  SIGN_IN_ERROR_MESSAGES[code](detail);
 
 const MAX_ORGANIZATION_ID_LENGTH = 200;
 const MAX_EMAIL_LENGTH = 254;
@@ -217,39 +205,51 @@ const MAX_PASSWORD_LENGTH = 1000;
  * Reads one sign-in request at the HTTP boundary: the route names the action, the body carries its fields. Returns
  * undefined for anything that is not exactly one of the supported shapes.
  */
+const parseStart = (fields: Record<string, unknown>): WizardSignInAction | undefined => {
+  const { provider } = fields;
+  if (provider === undefined) return { kind: 'start' };
+  return provider === 'google' || provider === 'github' || provider === 'console'
+    ? { kind: 'start', window: { provider } }
+    : undefined;
+};
+
+const parseCredentials = (
+  kind: 'sign-up' | 'sign-in',
+  fields: Record<string, unknown>
+): WizardSignInAction | undefined => {
+  const { email, password } = fields;
+  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(email) || email.length > MAX_EMAIL_LENGTH)
+    return undefined;
+  if (typeof password !== 'string' || password === '' || password.length > MAX_PASSWORD_LENGTH) return undefined;
+  return { kind, email, password };
+};
+
+const parseOrganization = (fields: Record<string, unknown>): WizardSignInAction | undefined => {
+  const { organizationId } = fields;
+  if (typeof organizationId !== 'string') return undefined;
+  if (organizationId.length === 0 || organizationId.length > MAX_ORGANIZATION_ID_LENGTH) return undefined;
+  return { kind: 'organization', organizationId };
+};
+
 export const parseSignInAction = (route: string, body: unknown): WizardSignInAction | undefined => {
   const fields = isRecord(body) ? body : {};
 
   switch (route) {
-    case 'start': {
-      const { provider } = fields;
-      if (provider === undefined) return { kind: 'start' };
-      return provider === 'google' || provider === 'github' || provider === 'console'
-        ? { kind: 'start', window: { provider } }
-        : undefined;
-    }
+    case 'start':
+      return parseStart(fields);
     case 'cancel':
       return { kind: 'cancel' };
     case 'sign-up':
-    case 'sign-in': {
-      const { email, password } = fields;
-      if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(email) || email.length > MAX_EMAIL_LENGTH)
-        return undefined;
-      if (typeof password !== 'string' || password === '' || password.length > MAX_PASSWORD_LENGTH) return undefined;
-      return { kind: route, email, password };
-    }
+    case 'sign-in':
+      return parseCredentials(route, fields);
     case 'code': {
       const { code } = fields;
       return typeof code === 'string' && /^\d{6}$/.test(code) ? { kind: 'code', code } : undefined;
     }
     case 'resend':
       return { kind: 'resend' };
-    case 'organization': {
-      const { organizationId } = fields;
-      if (typeof organizationId !== 'string') return undefined;
-      if (organizationId.length === 0 || organizationId.length > MAX_ORGANIZATION_ID_LENGTH) return undefined;
-      return { kind: 'organization', organizationId };
-    }
+    case 'organization':
+      return parseOrganization(fields);
     default:
       return undefined;
   }
@@ -397,8 +397,9 @@ export const createWizardSignIn = ({
     { provider, returnAddress }: { provider: WindowProvider; returnAddress?: string },
     isCurrent: () => boolean
   ): Promise<boolean> => {
-    if (dependencies.startWindow === undefined || returnAddress === undefined) return false;
-    const started = await attempt(() => dependencies.startWindow!({ provider, returnAddress }));
+    const { startWindow } = dependencies;
+    if (startWindow === undefined || returnAddress === undefined) return false;
+    const started = await attempt(() => startWindow({ provider, returnAddress }));
     if (!isCurrent()) {
       if (started.ok !== false) started.cancel();
       return true;
@@ -415,59 +416,69 @@ export const createWizardSignIn = ({
     return true;
   };
 
+  /** Email sign-in. A flow without it fails like any dependency that throws. */
+  const emailDependency = () => {
+    if (dependencies.email === undefined) throw new TypeError("Email sign-in isn't available here.");
+    return dependencies.email;
+  };
+
+  const signUpOrIn = async (
+    { kind, email, password }: Extract<WizardSignInAction, { kind: 'sign-up' | 'sign-in' }>,
+    isCurrent: () => boolean
+  ): Promise<void> => {
+    how = { method: 'email', isNewAccount: false };
+    dropPending();
+    const outcome = await attempt(() =>
+      kind === 'sign-up' ? emailDependency().signUp({ email, password }) : emailDependency().signIn({ email, password })
+    );
+    if (!isCurrent()) return;
+    if (outcome.ok === false) {
+      signedOutWith(outcome);
+      return;
+    }
+    if ('codeSent' in outcome) {
+      pending = { kind: 'code', email, password };
+      current = { step: 'confirm-code', email, codesSent: 1 };
+      return;
+    }
+    await finish(outcome.sessionToken, isCurrent);
+  };
+
+  const confirmEmail = async (
+    action: Extract<WizardSignInAction, { kind: 'code' | 'resend' }>,
+    isCurrent: () => boolean
+  ): Promise<void> => {
+    if (pending?.kind !== 'code' || current.step !== 'confirm-code') return;
+    const { email, password } = pending;
+    const { codesSent } = current;
+    if (action.kind === 'resend') {
+      const sent = await attempt(() => emailDependency().sendCode(email));
+      if (!isCurrent()) return;
+      current =
+        sent.ok === false
+          ? { step: 'confirm-code', email, codesSent, error: describe(sent) }
+          : { step: 'confirm-code', email, codesSent: codesSent + 1 };
+      return;
+    }
+    const { code } = action;
+    const confirmed = await attempt(() => emailDependency().confirm({ email, password, code }));
+    if (!isCurrent()) return;
+    if (confirmed.ok === false) {
+      // The code belongs to another sign-up, so no code will ever match this one.
+      if (confirmed.code === 'newer-sign-up') signedOutWith(confirmed);
+      else current = { step: 'confirm-code', email, codesSent, error: describe(confirmed) };
+      return;
+    }
+    how = { method: 'email', isNewAccount: true };
+    await finish(confirmed.sessionToken, isCurrent);
+  };
+
   const perform = async (
     action: Exclude<WizardSignInAction, { kind: 'cancel' }>,
     isCurrent: () => boolean
   ): Promise<void> => {
-    if (action.kind === 'sign-up' || action.kind === 'sign-in') {
-      const { kind, email, password } = action;
-      how = { method: 'email', isNewAccount: false };
-      dropPending();
-      const outcome = await attempt(() =>
-        kind === 'sign-up'
-          ? dependencies.email!.signUp({ email, password })
-          : dependencies.email!.signIn({ email, password })
-      );
-      if (!isCurrent()) return;
-      if (outcome.ok === false) {
-        signedOutWith(outcome);
-        return;
-      }
-      if ('codeSent' in outcome) {
-        pending = { kind: 'code', email, password };
-        current = { step: 'confirm-code', email, codesSent: 1 };
-        return;
-      }
-      await finish(outcome.sessionToken, isCurrent);
-      return;
-    }
-
-    if (action.kind === 'code' || action.kind === 'resend') {
-      if (pending?.kind !== 'code' || current.step !== 'confirm-code') return;
-      const { email, password } = pending;
-      const { codesSent } = current;
-      if (action.kind === 'resend') {
-        const sent = await attempt(() => dependencies.email!.sendCode(email));
-        if (!isCurrent()) return;
-        current =
-          sent.ok === false
-            ? { step: 'confirm-code', email, codesSent, error: describe(sent) }
-            : { step: 'confirm-code', email, codesSent: codesSent + 1 };
-        return;
-      }
-      const { code } = action;
-      const confirmed = await attempt(() => dependencies.email!.confirm({ email, password, code }));
-      if (!isCurrent()) return;
-      if (confirmed.ok === false) {
-        // The code belongs to another sign-up, so no code will ever match this one.
-        if (confirmed.code === 'newer-sign-up') signedOutWith(confirmed);
-        else current = { step: 'confirm-code', email, codesSent, error: describe(confirmed) };
-        return;
-      }
-      how = { method: 'email', isNewAccount: true };
-      await finish(confirmed.sessionToken, isCurrent);
-      return;
-    }
+    if (action.kind === 'sign-up' || action.kind === 'sign-in') return signUpOrIn(action, isCurrent);
+    if (action.kind === 'code' || action.kind === 'resend') return confirmEmail(action, isCurrent);
 
     if (action.kind === 'start') {
       dropPending();

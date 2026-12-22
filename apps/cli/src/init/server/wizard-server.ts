@@ -14,7 +14,8 @@ import type { InitAccountScreen } from '@stacktape/analytics/events';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { type AddressInfo, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
+import { isRecord } from '@utils/misc';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { PriceEstimate } from '../pricing';
@@ -653,21 +654,44 @@ const readBody = async (request: IncomingMessage, limitBytes = 64 * 1024): Promi
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of request) {
-    total += (chunk as Buffer).length;
+    // A request without an encoding set streams buffers.
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    total += bytes.length;
     // A bounded read: this server is on the user's machine, but an unbounded one is a trivial way
     // for a stray page to exhaust its memory.
     if (total > limitBytes) throw new Error("Couldn't save that value because it's too large. Paste a shorter value.");
-    chunks.push(chunk as Buffer);
+    chunks.push(bytes);
   }
   return Buffer.concat(chunks).toString('utf8');
 };
 
+/**
+ * The fields of the JSON object a request sent. Another JSON value has none of the fields the routes read, so it reads
+ * as an object without fields; `null` fails, as reading a field of it does.
+ */
+const readJsonFields = async (request: IncomingMessage, limitBytes?: number): Promise<Record<string, unknown>> => {
+  const value: unknown = JSON.parse(await readBody(request, limitBytes));
+  if (value === null) throw new TypeError('The request sent null instead of an object.');
+  return isRecord(value) ? value : {};
+};
+
 /** Content types for the handful of things a built Vite bundle actually contains. */
+/** The port a listening server is bound to. */
+const portOf = (server: Server) => {
+  const address = server.address();
+  return typeof address === 'object' && address !== null ? address.port : undefined;
+};
+
+/** What `/api/aws-sign-in/<action>` can ask for. */
+const AWS_SIGN_IN_ACTIONS = ['start', 'cancel', 'browser', 'code'] as const;
+
+const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8',
-  '.html': 'text/html; charset=utf-8',
+  '.html': HTML_CONTENT_TYPE,
   '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
+  '.json': JSON_CONTENT_TYPE,
   '.svg': 'image/svg+xml',
   // The `stacktape` type declarations the TypeScript editor checks against (`stacktape-types/*.d.ts`).
   '.ts': 'text/plain; charset=utf-8',
@@ -862,7 +886,7 @@ export const startWizardServer = async ({
         response.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Security-Policy': SIGN_IN_RETURN_PAGE_POLICY,
-          'Content-Type': CONTENT_TYPES['.html']!
+          'Content-Type': HTML_CONTENT_TYPE
         });
         response.end(signInReturnPage({ isExpected }));
         return;
@@ -920,7 +944,7 @@ export const startWizardServer = async ({
       if (configSchemaPath !== undefined && request.method === 'GET' && url.pathname === '/config-schema.json') {
         try {
           const body = await readFile(configSchemaPath);
-          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES['.json']! });
+          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': JSON_CONTENT_TYPE });
           response.end(body);
         } catch {
           json(response, 404, { error: 'The configuration schema is not available.' });
@@ -947,7 +971,7 @@ export const startWizardServer = async ({
         }
         try {
           const shell = await readFile(join(staticRoot, 'index.html'));
-          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES['.html']! });
+          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': HTML_CONTENT_TYPE });
           response.end(shell);
           return;
         } catch {
@@ -1062,12 +1086,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as {
-            agentId?: unknown;
-            modelId?: unknown;
-            mode?: unknown;
-            again?: unknown;
-          };
+          const body = await readJsonFields(request);
           if (typeof body.agentId !== 'string' || typeof body.modelId !== 'string') {
             json(response, 400, { error: 'Expected an agentId and a modelId.' });
             return;
@@ -1107,7 +1126,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { mode?: unknown };
+          const body = await readJsonFields(request);
           // The same closed vocabulary as /api/start: a mode names a sizing profile, so an unknown
           // one is a rejected request rather than a new kind of infrastructure.
           if (body.mode !== 'low-cost' && body.mode !== 'standard' && body.mode !== 'production') {
@@ -1187,7 +1206,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { folder?: unknown };
+          const body = await readJsonFields(request);
           // Only a folder this server offered itself, so no request can point the CLI at another place on the disk.
           if (
             hooks.onOpenFolder === undefined ||
@@ -1233,7 +1252,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { region?: unknown };
+          const body = await readJsonFields(request);
           if (typeof body.region !== 'string' || !/^[a-z]{2}(?:-[a-z]+)+-\d$/.test(body.region)) {
             json(response, 400, { error: 'That is not an AWS region.' });
             return;
@@ -1277,7 +1296,10 @@ export const startWizardServer = async ({
           }
           await hooks.onSignIn(
             signInAction.kind === 'start' && signInAction.window !== undefined
-              ? { ...signInAction, window: { ...signInAction.window, returnAddress: signInReturnAddress(request, port) } }
+              ? {
+                  ...signInAction,
+                  window: { ...signInAction.window, returnAddress: signInReturnAddress(request, port) }
+                }
               : signInAction
           );
           json(response, 200, state);
@@ -1299,7 +1321,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { format?: unknown };
+          const body = await readJsonFields(request);
           if (body.format !== 'yaml' && body.format !== 'typescript') {
             json(response, 400, { error: 'Expected a format of yaml or typescript.' });
             return;
@@ -1324,12 +1346,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as {
-            stage?: unknown;
-            region?: unknown;
-            expected?: { kind?: unknown; stackId?: unknown };
-            connectAwsAccount?: unknown;
-          };
+          const body = await readJsonFields(request);
           // Both end up on a command line, so both are checked against the shapes AWS and Stacktape
           // accept rather than passed through as free text.
           if (
@@ -1344,7 +1361,7 @@ export const startWizardServer = async ({
             });
             return;
           }
-          const expected = body.expected;
+          const expected = isRecord(body.expected) ? body.expected : undefined;
           if (
             expected === undefined ||
             (expected.kind !== 'check' && expected.kind !== 'create' && expected.kind !== 'update')
@@ -1397,7 +1414,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { stage?: unknown; region?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.stage !== 'string' ||
             !/^[a-z0-9-]{1,12}$/.test(body.stage) ||
@@ -1486,11 +1503,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request, 512 * 1024)) as {
-            yaml?: unknown;
-            typescript?: unknown;
-            format?: unknown;
-          };
+          const body = await readJsonFields(request, 512 * 1024);
           const edit: { typescript: string } | { yaml: string } | { format: 'yaml' | 'typescript' } | null | undefined =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
@@ -1535,7 +1548,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown; replace?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.name !== 'string' ||
             !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
@@ -1569,7 +1582,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { confirmed?: unknown };
+          const body = await readJsonFields(request);
           json(response, 200, await hooks.onSecretsConfirmed(body.confirmed !== false));
         } catch {
           json(response, 400, { error: "Couldn't complete that action. Reload the page." });
@@ -1588,7 +1601,7 @@ export const startWizardServer = async ({
         return;
       }
 
-      const awsSignInAction = /^\/api\/aws-sign-in\/(start|cancel|browser|code)$/.exec(url.pathname)?.[1];
+      const awsSignInAction = AWS_SIGN_IN_ACTIONS.find((step) => url.pathname === `/api/aws-sign-in/${step}`);
       if (awsSignInAction !== undefined && request.method === 'POST' && hooks.onAwsSignIn !== undefined) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
@@ -1598,7 +1611,7 @@ export const startWizardServer = async ({
         }
         if (awsSignInAction === 'code') {
           try {
-            const body = JSON.parse(await readBody(request)) as { code?: unknown };
+            const body = await readJsonFields(request);
             const code = typeof body.code === 'string' ? body.code.trim() : '';
             if (!/^[A-Za-z0-9+/=_-]{8,4096}$/.test(code)) {
               json(response, 400, { error: "That isn't the code AWS showed. Copy all of it." });
@@ -1611,7 +1624,7 @@ export const startWizardServer = async ({
           return;
         }
         // Which profile signs in, and where, is the session's to say; nothing from the browser reaches an argument list.
-        json(response, 200, await hooks.onAwsSignIn(awsSignInAction as 'start' | 'cancel' | 'browser'));
+        json(response, 200, await hooks.onAwsSignIn(awsSignInAction));
         return;
       }
 
@@ -1627,7 +1640,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { newKey?: unknown };
+          const body = await readJsonFields(request);
           // What is created, and where, is the session's to say: the page only asks for it.
           json(response, 200, await hooks.onPipelineAccess({ newKey: body.newKey === true }));
         } catch {
@@ -1644,7 +1657,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as Record<string, unknown>;
+          const body = await readJsonFields(request);
           const text = (key: string, pattern: RegExp) =>
             typeof body[key] === 'string' && pattern.test(body[key]) ? body[key] : undefined;
           const startUrl = text('startUrl', /^[\x21-\x7e]{1,512}$/);
@@ -1680,7 +1693,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { accessKeyId?: unknown; secretAccessKey?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.accessKeyId !== 'string' ||
             !/^[A-Z0-9]{16,128}$/.test(body.accessKeyId) ||
@@ -1712,7 +1725,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { profile?: unknown };
+          const body = await readJsonFields(request);
           // Only a name the session listed is used; the shape check keeps anything else out of an argument list.
           if (typeof body.profile !== 'string' || !/^[A-Za-z0-9_.+=@-]{1,128}$/.test(body.profile)) {
             json(response, 400, { error: "Couldn't use that AWS profile. Pick another AWS profile from the list." });
@@ -1737,7 +1750,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown };
+          const body = await readJsonFields(request);
           // The session uses it only when it is a name it listed.
           if (typeof body.name !== 'string' || body.name === '') {
             json(response, 400, { error: "Couldn't use that AWS account. Pick another one from the list." });
@@ -1758,7 +1771,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown; dismissed?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.name !== 'string' ||
             !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
@@ -1784,7 +1797,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { id?: unknown; value?: unknown };
+          const body = await readJsonFields(request);
           if (typeof body.id !== 'string' || typeof body.value !== 'string') {
             json(response, 400, { error: 'Expected an id and a value.' });
             return;
@@ -1806,9 +1819,7 @@ export const startWizardServer = async ({
     });
   };
 
-  server = createServer((request, response) =>
-    handle(request, response, (server.address() as AddressInfo | null)?.port ?? 0)
-  );
+  server = createServer((request, response) => handle(request, response, portOf(server) ?? 0));
 
   server.on('connection', (socket) => {
     sockets.add(socket);
@@ -1822,7 +1833,7 @@ export const startWizardServer = async ({
   });
   resetIdleTimer();
 
-  const port = (server.address() as AddressInfo).port;
+  const port = portOf(server) ?? 0;
   return {
     port,
     publishReload,

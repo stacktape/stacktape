@@ -420,7 +420,8 @@ export const replayDeploy = async (
       {
         phase: 'POST_DEPLOY',
         eventType: 'UPLOAD_BUCKET_CONTENT',
-        parentId: syncing!.id,
+        // There is a sync step whenever there is a bucket.
+        parentId: syncing?.id ?? '',
         instanceId: name,
         subject: { resource: name }
       },
@@ -441,7 +442,9 @@ export const replayDeploy = async (
   begin(packaging, 'Packaging workloads');
   // The CLI packages every workload at once, each at its own pace.
   const packageWorkload = async ([name, type]: [string, string]) => {
-    const group = builds.get(name)!;
+    const group = builds.get(name);
+    // Every workload was planned above.
+    if (group === undefined) throw new Error(`No package step was planned for ${name}.`);
     const instanceId = instanceOf(name, type);
     const step = (
       eventType: string,

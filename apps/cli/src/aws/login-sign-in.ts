@@ -20,7 +20,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign, type Ke
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { dirname, join } from 'node:path';
-import { getHomeDir } from '@utils/misc';
+import { errorMessage, escapeHtml, getHomeDir, isRecord } from '@utils/misc';
 import { getStacktapeVersion } from '@utils/versioning';
 import { z } from 'zod';
 
@@ -175,7 +175,7 @@ export const createPkce = () => {
 
 /** A DPoP proof (RFC 9449) for one request: ES256, the public key in the header. */
 export const dpopProof = ({ privateKey, method, url }: { privateKey: KeyObject; method: string; url: string }) => {
-  const { x, y } = privateKey.export({ format: 'jwk' }) as { x: string; y: string };
+  const { x, y } = privateKey.export({ format: 'jwk' });
   const header = { typ: 'dpop+jwt', alg: 'ES256', jwk: { kty: 'EC', crv: 'P-256', x, y } };
   const payload = { htm: method, htu: url, iat: Math.floor(Date.now() / 1000), jti: randomUUID() };
   const signingInput = `${base64url(Buffer.from(JSON.stringify(header)))}.${base64url(Buffer.from(JSON.stringify(payload)))}`;
@@ -213,7 +213,8 @@ export const loginAuthorizeUrl = ({
 const idTokenClaims = (idToken: string): Record<string, unknown> => {
   const payload = idToken.split('.')[1];
   if (payload === undefined) throw new Error('AWS sent an ID token that is not a JWT.');
-  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
+  const claims: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  return isRecord(claims) ? claims : {};
 };
 
 /** The account of a principal ARN (`arn:aws:iam::111122223333:user/alice`, `arn:aws:iam::111122223333:root`). */
@@ -282,10 +283,12 @@ const exchangeCode = async ({
     body = undefined;
   }
   if (!response.ok) {
-    const fields = (body ?? {}) as Record<string, unknown>;
+    const fields: Record<string, unknown> = isRecord(body) ? body : {};
     const errorType =
       response.headers.get('x-amzn-errortype')?.split(':')[0] ??
-      (typeof fields.__type === 'string' ? fields.__type.split('#').at(-1)! : `HTTP ${response.status}`);
+      (typeof fields.__type === 'string'
+        ? (fields.__type.split('#').at(-1) ?? fields.__type)
+        : `HTTP ${response.status}`);
     throw new SignInRefusal(
       errorType,
       typeof fields.error === 'string' ? fields.error : '',
@@ -343,8 +346,6 @@ const FAILURE_TEXT: Record<LoginSignInFailure, string> = {
 /** The page the browser shows after it was sent back here. */
 const callbackPage = (title: string, text: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title><meta name="viewport" content="width=device-width"></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem;line-height:1.5;color:#1d1d1f"><h1 style="font-size:1.25rem">${title}</h1><p>${text}</p></body></html>`;
-
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
 /**
  * A server on 127.0.0.1 for the browser's answer to one sign-in. Resolves the query of the first request to the
@@ -476,64 +477,50 @@ export const startLoginSignIn = ({
   return { ...entry.handle, joined: false };
 };
 
-const runLoginSignIn = async ({
-  region,
-  crossDevice,
-  endpoints,
-  callbackPort,
-  timeoutMs,
-  environment,
-  signal,
-  onPrompt,
+type LoginFailed = Extract<LoginSignInOutcome, { ok: false }>;
+
+const loginFailure = (reason: LoginSignInFailure, detail?: string): LoginFailed => ({
+  ok: false,
+  reason,
+  detail: detail ?? FAILURE_TEXT[reason]
+});
+
+type CallbackServer = Awaited<ReturnType<typeof startCallbackServer>>;
+
+/** An answer from the browser, or the end of waiting for one. */
+type LoginAnswer = { code: string; state: string } | { error: string; description?: string } | LoginFailed;
+
+/** Starts the server for a same-device sign-in's answer, or says why it could not. */
+const listenForBrowserAnswer = async (
+  callbackPort: number
+): Promise<{ callback: CallbackServer } | { failed: LoginFailed }> => {
+  try {
+    return { callback: await startCallbackServer(callbackPort) };
+  } catch (error) {
+    // The server fails with the error of its `error` event, a Node system error.
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    return {
+      failed:
+        code === 'EADDRINUSE' || code === 'EACCES'
+          ? loginFailure(
+              'port',
+              `Couldn't listen on 127.0.0.1:${callbackPort} for the browser's answer: the port is in use.`
+            )
+          : loginFailure('failed', `Couldn't wait for the browser's answer: ${errorMessage(error)}`)
+    };
+  }
+};
+
+/** Passes the browser's answer on: from the callback server, or from the code a person types. */
+const receiveBrowserAnswer = ({
+  callback,
+  answer,
   onCodeReceiver
 }: {
-  region: string;
-  crossDevice: boolean;
-  endpoints: LoginEndpoints | undefined;
-  callbackPort: number;
-  timeoutMs: number;
-  environment: Environment;
-  signal: AbortSignal;
-  onPrompt: (prompt: LoginSignInPrompt) => void;
+  callback: CallbackServer | undefined;
+  answer: (value: LoginAnswer) => void;
   onCodeReceiver: (receiver: (code: string) => Promise<{ ok: true } | { ok: false; detail: string }>) => void;
-}): Promise<LoginSignInOutcome> => {
-  type Failed = Extract<LoginSignInOutcome, { ok: false }>;
-  const failure = (reason: LoginSignInFailure, detail?: string): Failed => ({
-    ok: false,
-    reason,
-    detail: detail ?? FAILURE_TEXT[reason]
-  });
-  const base = signInBaseUrl(region, endpoints, environment);
-  const state = randomUUID();
-  const { verifier, challenge } = createPkce();
-  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const clientId = crossDevice ? LOGIN_CLIENT_ID.crossDevice : LOGIN_CLIENT_ID.sameDevice;
-
-  let callback: Awaited<ReturnType<typeof startCallbackServer>> | undefined;
-  if (!crossDevice) {
-    try {
-      callback = await startCallbackServer(callbackPort);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      return code === 'EADDRINUSE' || code === 'EACCES'
-        ? failure('port', `Couldn't listen on 127.0.0.1:${callbackPort} for the browser's answer: the port is in use.`)
-        : failure('failed', `Couldn't wait for the browser's answer: ${(error as Error).message}`);
-    }
-  }
-  const redirectUri = callback?.redirectUri ?? `${base}/v1/sessions/confirmation`;
-
-  /** An answer from the browser, or the end of waiting for one. */
-  type Answer = { code: string; state: string } | { error: string; description?: string } | Failed;
-  let answer: (value: Answer) => void = () => {};
-  const answered = new Promise<Answer>((resolve) => {
-    answer = resolve;
-  });
-  const timer = setTimeout(() => answer(failure('timeout')), timeoutMs);
-  const onAbort = () => answer(failure('cancelled'));
-  signal.addEventListener('abort', onAbort, { once: true });
-  // Cancelled while the callback server was starting.
-  if (signal.aborted) onAbort();
-
+}) => {
   if (callback !== undefined) {
     void callback.answered.then((query) => {
       const code = query.get('code');
@@ -563,6 +550,132 @@ const runLoginSignIn = async ({
       return { ok: true };
     });
   }
+};
+
+/** The code to exchange from the browser's answer, or what an answer without a usable one comes to. */
+const codeOfAnswer = (received: LoginAnswer, state: string): { code: string } | LoginFailed => {
+  if ('ok' in received) return received;
+  if ('error' in received) {
+    return received.error === 'access_denied'
+      ? loginFailure('denied')
+      : loginFailure('failed', `AWS didn't finish the sign-in: ${received.description ?? received.error}`);
+  }
+  if (received.state !== state) return loginFailure('mismatch');
+  return { code: received.code };
+};
+
+/** What a refusal from AWS Sign-In comes to. */
+const refusalOutcome = (error: SignInRefusal): LoginFailed =>
+  error.errorCode === 'INSUFFICIENT_PERMISSIONS'
+    ? loginFailure('permission')
+    : error.errorCode === 'AUTHCODE_EXPIRED'
+      ? loginFailure('timeout')
+      : loginFailure(
+          'failed',
+          `AWS refused the sign-in (${error.errorType}${error.errorCode ? ` ${error.errorCode}` : ''}): ${error.message}`
+        );
+
+/** Saves the session AWS issued in the SDK's cache and says who signed in. */
+const saveLoginSession = async ({
+  token,
+  region,
+  clientId,
+  privateKey,
+  environment,
+  signal,
+  showPage
+}: {
+  token: Awaited<ReturnType<typeof exchangeCode>>;
+  region: string;
+  clientId: string;
+  privateKey: KeyObject;
+  environment: Environment;
+  signal: AbortSignal;
+  showPage: (title: string, text: string) => void;
+}): Promise<LoginSignInOutcome> => {
+  const claims = idTokenClaims(token.idToken);
+  const loginSession = typeof claims.sub === 'string' ? claims.sub : undefined;
+  const accountId = loginSession === undefined ? undefined : accountIdOfArn(loginSession);
+  if (loginSession === undefined || accountId === undefined) {
+    showPage("Couldn't sign in to AWS", "AWS didn't say who signed in.");
+    return loginFailure('failed', "AWS didn't say who signed in.");
+  }
+  if (signal.aborted) return loginFailure('cancelled');
+  await writeCachedLoginToken(
+    loginSession,
+    {
+      accessToken: {
+        ...token.accessToken,
+        accountId,
+        expiresAt: new Date(Date.now() + token.expiresIn * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+      },
+      ...(token.tokenType === undefined ? {} : { tokenType: token.tokenType }),
+      clientId,
+      refreshToken: token.refreshToken,
+      idToken: token.idToken,
+      dpopKey: privateKey.export({ type: 'sec1', format: 'pem' }).toString(),
+      // Refresh tokens are regional: the SDK renews where this sign-in happened.
+      signInRegion: region
+    },
+    environment
+  );
+  showPage('Signed in to AWS', 'You can close this tab and go back to Stacktape.');
+  const homeRegion = typeof claims.aws_home_region === 'string' ? claims.aws_home_region : undefined;
+  return {
+    ok: true,
+    loginSession,
+    accountId,
+    signInRegion: region,
+    ...(homeRegion === undefined ? {} : { homeRegion })
+  };
+};
+
+const runLoginSignIn = async ({
+  region,
+  crossDevice,
+  endpoints,
+  callbackPort,
+  timeoutMs,
+  environment,
+  signal,
+  onPrompt,
+  onCodeReceiver
+}: {
+  region: string;
+  crossDevice: boolean;
+  endpoints: LoginEndpoints | undefined;
+  callbackPort: number;
+  timeoutMs: number;
+  environment: Environment;
+  signal: AbortSignal;
+  onPrompt: (prompt: LoginSignInPrompt) => void;
+  onCodeReceiver: (receiver: (code: string) => Promise<{ ok: true } | { ok: false; detail: string }>) => void;
+}): Promise<LoginSignInOutcome> => {
+  const base = signInBaseUrl(region, endpoints, environment);
+  const state = randomUUID();
+  const { verifier, challenge } = createPkce();
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const clientId = crossDevice ? LOGIN_CLIENT_ID.crossDevice : LOGIN_CLIENT_ID.sameDevice;
+
+  let callback: CallbackServer | undefined;
+  if (!crossDevice) {
+    const listening = await listenForBrowserAnswer(callbackPort);
+    if ('failed' in listening) return listening.failed;
+    callback = listening.callback;
+  }
+  const redirectUri = callback?.redirectUri ?? `${base}/v1/sessions/confirmation`;
+
+  let answer: (value: LoginAnswer) => void = () => {};
+  const answered = new Promise<LoginAnswer>((resolve) => {
+    answer = resolve;
+  });
+  const timer = setTimeout(() => answer(loginFailure('timeout')), timeoutMs);
+  const onAbort = () => answer(loginFailure('cancelled'));
+  signal.addEventListener('abort', onAbort, { once: true });
+  // Cancelled while the callback server was starting.
+  if (signal.aborted) onAbort();
+
+  receiveBrowserAnswer({ callback, answer, onCodeReceiver });
 
   const showPage = (title: string, text: string) => callback?.respond({ title, text });
   try {
@@ -571,84 +684,31 @@ const runLoginSignIn = async ({
       needsCode: crossDevice
     });
     const received = await answered;
-    if ('ok' in received) {
-      showPage("Couldn't sign in to AWS", received.detail);
-      return received;
-    }
-    if ('error' in received) {
-      const outcome =
-        received.error === 'access_denied'
-          ? failure('denied')
-          : failure('failed', `AWS didn't finish the sign-in: ${received.description ?? received.error}`);
-      showPage("Couldn't sign in to AWS", outcome.detail);
-      return outcome;
-    }
-    if (received.state !== state) {
-      showPage("Couldn't sign in to AWS", FAILURE_TEXT.mismatch);
-      return failure('mismatch');
+    const usable = codeOfAnswer(received, state);
+    if ('ok' in usable) {
+      showPage("Couldn't sign in to AWS", usable.detail);
+      return usable;
     }
     const token = await exchangeCode({
       base,
       clientId,
-      code: received.code,
+      code: usable.code,
       verifier,
       redirectUri,
       privateKey,
       signal
     });
-    const claims = idTokenClaims(token.idToken);
-    const loginSession = typeof claims.sub === 'string' ? claims.sub : undefined;
-    const accountId = loginSession === undefined ? undefined : accountIdOfArn(loginSession);
-    if (loginSession === undefined || accountId === undefined) {
-      showPage("Couldn't sign in to AWS", "AWS didn't say who signed in.");
-      return failure('failed', "AWS didn't say who signed in.");
-    }
-    if (signal.aborted) return failure('cancelled');
-    await writeCachedLoginToken(
-      loginSession,
-      {
-        accessToken: {
-          ...token.accessToken,
-          accountId,
-          expiresAt: new Date(Date.now() + token.expiresIn * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
-        },
-        ...(token.tokenType === undefined ? {} : { tokenType: token.tokenType }),
-        clientId,
-        refreshToken: token.refreshToken,
-        idToken: token.idToken,
-        dpopKey: privateKey.export({ type: 'sec1', format: 'pem' }).toString(),
-        // Refresh tokens are regional: the SDK renews where this sign-in happened.
-        signInRegion: region
-      },
-      environment
-    );
-    showPage('Signed in to AWS', 'You can close this tab and go back to Stacktape.');
-    const homeRegion = typeof claims.aws_home_region === 'string' ? claims.aws_home_region : undefined;
-    return {
-      ok: true,
-      loginSession,
-      accountId,
-      signInRegion: region,
-      ...(homeRegion === undefined ? {} : { homeRegion })
-    };
+    return await saveLoginSession({ token, region, clientId, privateKey, environment, signal, showPage });
   } catch (error) {
-    if (signal.aborted) return failure('cancelled');
+    if (signal.aborted) return loginFailure('cancelled');
     if (error instanceof SignInRefusal) {
-      const outcome =
-        error.errorCode === 'INSUFFICIENT_PERMISSIONS'
-          ? failure('permission')
-          : error.errorCode === 'AUTHCODE_EXPIRED'
-            ? failure('timeout')
-            : failure(
-                'failed',
-                `AWS refused the sign-in (${error.errorType}${error.errorCode ? ` ${error.errorCode}` : ''}): ${error.message}`
-              );
+      const outcome = refusalOutcome(error);
       showPage("Couldn't sign in to AWS", outcome.detail);
       return outcome;
     }
-    const detail = `Couldn't reach AWS Sign-In in ${region}: ${error instanceof Error ? error.message : String(error)}`;
+    const detail = `Couldn't reach AWS Sign-In in ${region}: ${errorMessage(error)}`;
     showPage("Couldn't sign in to AWS", detail);
-    return failure('failed', detail);
+    return loginFailure('failed', detail);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);

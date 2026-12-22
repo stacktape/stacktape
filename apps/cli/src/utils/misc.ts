@@ -479,3 +479,22 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export const isString = (value: unknown): value is string => typeof value === 'string';
+
+/** The message of a thrown value: an error's message, or anything else as text. */
+export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Text with the characters that HTML reads as markup written as character references. */
+export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+
+/** Waits `milliseconds`, or less when `signal` aborts first. Never rejects. */
+export const waitUnlessAborted = (milliseconds: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, milliseconds);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });

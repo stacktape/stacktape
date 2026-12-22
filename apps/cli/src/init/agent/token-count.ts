@@ -1,3 +1,5 @@
+import { isRecord } from '@utils/misc';
+
 /**
  * How many tokens a coding agent has used, read from its output while it runs.
  *
@@ -10,9 +12,6 @@
  * usage of that message so far, so a message is counted by its id at its highest. Its output is complete only in the
  * result at the end, which then replaces the sum. Codex reports only when a turn ends.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const parseLine = (line: string): Record<string, unknown> | undefined => {
   try {

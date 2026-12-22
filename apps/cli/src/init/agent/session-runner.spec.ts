@@ -128,8 +128,8 @@ describe('runAgentSessionWithRetry', () => {
 describe('streaming the token count', () => {
   it('reports the tokens while the agent runs, and keeps those of an attempt that failed', async () => {
     const { events, hooks } = collectEvents();
-    const message = (id: string, input: number) =>
-      JSON.stringify({ type: 'assistant', message: { id, content: [], usage: { input_tokens: input } } });
+    const message = (id: string, inputTokens: number) =>
+      JSON.stringify({ type: 'assistant', message: { id, content: [], usage: { input_tokens: inputTokens } } });
     let attempts = 0;
 
     await runAgentSessionWithRetry(input(), hooks, {

@@ -5,14 +5,14 @@ import { CliError } from '@utils/errors';
 import {
   pipelineIamClient,
   setUpPipelineAccess,
-  type PipelineAccessOutcome,
-  type PipelineAccessRequest
+  pipelineAccessRequestSchema,
+  type PipelineAccessOutcome
 } from '../../init/cicd/pipeline-access';
 import { loadUserCredentials } from '../_utils/initialization';
 
 /** Creates what the wizard showed and the person agreed to, with the credentials a deploy to this account gets. */
 export const setUpPipelineAccessWithDeployCredentials = async (request: string): Promise<PipelineAccessOutcome> => {
-  const { plan, newKey } = JSON.parse(request) as PipelineAccessRequest;
+  const { plan, newKey } = pipelineAccessRequestSchema.parse(JSON.parse(request));
   await loadUserCredentials();
   const { name, awsAccountId } = globalStateManager.targetAwsAccount;
   if (awsAccountId !== plan.accountId) {

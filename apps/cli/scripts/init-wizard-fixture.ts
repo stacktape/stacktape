@@ -17,7 +17,6 @@
  */
 
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 
 import { composeConfig } from '@stacktape/config-inference/compose';
 import { PROJECT_FACTS_SCHEMA_VERSION, projectFactsSchema } from '@stacktape/config-inference/facts';
@@ -64,15 +63,16 @@ const fixtureSignIn = () => {
       const server = createServer((request, response) => {
         void (async () => {
           const chunks: Buffer[] = [];
-          for await (const chunk of request) chunks.push(chunk as Buffer);
+          for await (const chunk of request) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
           if (!answerWindow(request, response, Buffer.concat(chunks).toString('utf8'))) response.writeHead(404).end();
         })();
       });
       await new Promise<void>((listening) => server.listen(0, '127.0.0.1', () => listening()));
       // It serves one attempt, and must not keep the fixture running.
       server.unref();
-      const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      return createWizardSignInDependencies({ endpoint }).startWindow!(input);
+      const address = server.address();
+      const endpoint = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+      return createWizardSignInDependencies({ endpoint }).startWindow(input);
     },
     start: async () => failure('failed', 'This fixture has no code sign-in. Open it on 127.0.0.1'),
     exchange: async (sessionToken) => {

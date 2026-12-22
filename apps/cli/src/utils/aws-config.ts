@@ -42,6 +42,10 @@ export const getAvailableAwsProfiles = async () => {
   ]);
 };
 
+/** The value under a key of a parsed INI file or section, or `undefined` when it is not an object. */
+const iniValue = (content: unknown, key: string): unknown =>
+  content !== null && typeof content === 'object' ? Reflect.get(content, key) : undefined;
+
 export const loadAwsConfigFileContent = () => {
   return getIniFileContent(fsPaths.awsConfigFilePath());
 };
@@ -52,10 +56,9 @@ export const loadAwsConfigFileContent = () => {
  */
 export const profileRegionFromConfig = (content: unknown, profile: string): string | undefined => {
   if (!content || typeof content !== 'object') return undefined;
-  const sections = content as Record<string, unknown>;
   for (const sectionName of profile === 'default' ? ['default'] : [`profile ${profile}`, profile]) {
-    const section = sections[sectionName];
-    const region = section && typeof section === 'object' ? (section as Record<string, unknown>).region : undefined;
+    const section = iniValue(content, sectionName);
+    const region = section && typeof section === 'object' ? iniValue(section, 'region') : undefined;
     if (typeof region === 'string' && region) return region;
   }
   return undefined;
@@ -104,21 +107,18 @@ export const describeAwsProfiles = ({
   credentials: unknown;
   config: unknown;
 }): AwsProfileDescription[] => {
-  const sections = (content: unknown) =>
-    content !== null && typeof content === 'object' ? (content as Record<string, unknown>) : {};
-  const field = (section: unknown, key: string) =>
-    section !== null && typeof section === 'object' ? (section as Record<string, unknown>)[key] : undefined;
-  const configSections = sections(config);
-  const credentialSections = sections(credentials);
+  const sectionNames = (content: unknown) =>
+    content !== null && typeof content === 'object' ? Object.keys(content) : [];
+  const field = iniValue;
   const names = uniq([
-    ...Object.keys(configSections)
+    ...sectionNames(config)
       .filter((name) => name === 'default' || name.startsWith('profile '))
       .map((name) => name.replace(/^profile /, '')),
-    ...Object.keys(credentialSections).filter((name) => typeof credentialSections[name] === 'object')
+    ...sectionNames(credentials).filter((name) => typeof iniValue(credentials, name) === 'object')
   ]);
   return names.map((name) => {
-    const settings = configSections[name === 'default' ? 'default' : `profile ${name}`] ?? configSections[name];
-    const keys = credentialSections[name];
+    const settings = iniValue(config, name === 'default' ? 'default' : `profile ${name}`) ?? iniValue(config, name);
+    const keys = iniValue(credentials, name);
     const kind =
       field(settings, 'sso_session') !== undefined || field(settings, 'sso_start_url') !== undefined
         ? 'sso'
@@ -158,7 +158,7 @@ export const upsertIniSections = (text: string, sections: IniSection[]): string 
   for (const { header, values } of sections) {
     const start = lines.findIndex((line) => headerOf(line) === header);
     if (start === -1) {
-      while (lines.length > 0 && lines.at(-1)!.trim() === '') lines = lines.slice(0, -1);
+      while (lines.length > 0 && (lines.at(-1) ?? '').trim() === '') lines = lines.slice(0, -1);
       lines = [
         ...lines,
         ...(lines.length === 0 ? [] : ['']),
@@ -168,19 +168,19 @@ export const upsertIniSections = (text: string, sections: IniSection[]): string 
       continue;
     }
     let end = start + 1;
-    while (end < lines.length && headerOf(lines[end]!) === undefined) end += 1;
+    while (end < lines.length && headerOf(lines[end] ?? '') === undefined) end += 1;
     const body = lines.slice(start + 1, end);
     const missing = new Map(Object.entries(values));
     const updated = body.map((line) => {
       const key = keyOf(line);
-      if (key === undefined || !missing.has(key)) return line;
-      const value = missing.get(key)!;
+      const value = key === undefined ? undefined : missing.get(key);
+      if (key === undefined || value === undefined) return line;
       missing.delete(key);
       return `${key} = ${value}`;
     });
     // New keys go after the section's last key, before the blank lines and comments that lead to the next section.
     let insertAt = updated.length;
-    while (insertAt > 0 && keyOf(updated[insertAt - 1]!) === undefined) insertAt -= 1;
+    while (insertAt > 0 && keyOf(updated[insertAt - 1] ?? '') === undefined) insertAt -= 1;
     const added = [...missing].map(([key, value]) => `${key} = ${value}`);
     lines = [
       ...lines.slice(0, start + 1),
@@ -248,10 +248,7 @@ export const loginProfileConflict = async (profile: string): Promise<string | un
     getIniFileContent(fsPaths.awsConfigFilePath())
   ]);
   const field = (content: unknown, section: string, key: string) => {
-    const value =
-      content !== null && typeof content === 'object'
-        ? (content as Record<string, Record<string, unknown> | undefined>)[section]?.[key]
-        : undefined;
+    const value = iniValue(iniValue(content, section), key);
     return typeof value === 'string' && value !== '' ? value : undefined;
   };
   const configSection = profile === 'default' ? 'default' : `profile ${profile}`;
@@ -307,11 +304,12 @@ export const writeLoginProfile = async ({
  * machine without profiles, or one named after the user (`alice`, `root`) beside the others.
  */
 export const loginProfileName = async ({ loginSession, label }: { loginSession: string; label: string }) => {
-  const config = (await getIniFileContent(fsPaths.awsConfigFilePath())) as
-    | Record<string, Record<string, unknown>>
-    | undefined;
+  const config = await getIniFileContent(fsPaths.awsConfigFilePath());
   for (const [section, values] of Object.entries(config ?? {})) {
-    if (values?.login_session === loginSession && (section === 'default' || section.startsWith('profile '))) {
+    if (
+      iniValue(values, 'login_session') === loginSession &&
+      (section === 'default' || section.startsWith('profile '))
+    ) {
       return section.replace(/^profile /, '');
     }
   }

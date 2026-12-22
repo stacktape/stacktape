@@ -31,6 +31,8 @@ import { clockShimSource, installVirtualClock, type VirtualClock } from './clock
 import { replayDeploy, type DeployHoldPoint } from './deploy-replay';
 import { addressesIn, replayRecording } from './recording-replay';
 import { createTestSignIn } from './test-sign-in';
+import { isRecord } from '@utils/misc';
+import { valueAt } from '../../tests/value-at';
 
 export type WizardFixtureScenario = {
   /** A recorded scan in `projects/`, e.g. `saas-starter`. Needed unless `factsFile` is given. */
@@ -235,6 +237,21 @@ const bundleOnClock = async (bundle: string): Promise<string> => {
   return directory;
 };
 
+/** How a scripted deploy ends this time: a repaired deploy works the second time. */
+const deployOutcomeOf = (scenario: WizardFixtureScenario, attempt: number) =>
+  scenario.deploy === 'fail' && (scenario.repair === 'fixed' || scenario.repair === 'costs-more') && attempt > 1
+    ? 'succeed'
+    : (scenario.deploy ?? 'succeed');
+
+/** The scenario's variations of a scripted deploy. Holds apply to the first attempt only. */
+const deployVariationsOf = (scenario: WizardFixtureScenario, attempt: number) => ({
+  ...(attempt === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
+  ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
+  ...(scenario.failsAfterDeploy === true ? { failsAfterDeploy: true } : {}),
+  ...(scenario.target === 'updateable' ? { updates: true } : {}),
+  ...(scenario.deployWarnings === true ? { warnings: true } : {})
+});
+
 const connectedAccountsOf = ({ connectedAccounts = [] }: WizardFixtureScenario): ConnectedAwsAccount[] =>
   connectedAccounts.map((name, index) => ({
     name,
@@ -267,14 +284,15 @@ const withDatabaseUrl = (composition: CompositionResult): CompositionResult => {
  * one-time token, so the browser gets the session's cookie from the returned answer of `OPEN_WIZARD_PATH` instead: the
  * first request there starts the deploy, every request is led to the wizard, which opens on the deploy's progress.
  */
-const prepareDeploy = async (wizard: WizardServer) => {
+/** Spends the session's one-time token: its cookie, and `post` to its API as the page posts. */
+const openSession = async (wizard: WizardServer) => {
   const address = new URL(wizard.url);
   const { origin } = address;
   const token = /token=([^&]+)/.exec(address.hash)?.[1] ?? '';
   const handshake = await fetch(`${origin}/api/handshake?token=${token}`, { method: 'POST', headers: { origin } });
   if (!handshake.ok) throw new Error(`startAt: the handshake answered ${handshake.status}.`);
   const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
-  const { csrfToken } = (await handshake.json()) as { csrfToken: string };
+  const csrfToken = String(valueAt(await handshake.json(), 'csrfToken'));
   const post = async (path: string, body: unknown) => {
     const response = await fetch(`${origin}${path}`, {
       method: 'POST',
@@ -283,6 +301,25 @@ const prepareDeploy = async (wizard: WizardServer) => {
     });
     if (!response.ok) throw new Error(`startAt: ${path} answered ${response.status}: ${await response.text()}`);
   };
+  return { origin, cookie, post };
+};
+
+/**
+ * The secrets the configuration reads that the page asks for. Database passwords (`$Secret('name.password')`) are made
+ * by the deploy. The state's composition is the page's to read; only its text matters here.
+ */
+const secretsAskedFor = (composition: unknown) => {
+  const yaml = valueAt(composition, 'configText.yaml');
+  const names = new Set(
+    [...(typeof yaml === 'string' ? yaml : '').matchAll(/\$Secret\(\s*['"]([^'"]+)['"]\s*\)/g)].map(
+      (match) => match[1] ?? ''
+    )
+  );
+  return [...names].filter((name) => !name.endsWith('.password'));
+};
+
+const prepareDeploy = async (wizard: WizardServer) => {
+  const { origin, cookie, post } = await openSession(wizard);
   type State = ReturnType<WizardServer['current']>;
   const reach = async (what: string, isThere: (state: State) => boolean) => {
     const giveUpAt = performance.now() + 20_000;
@@ -300,13 +337,8 @@ const prepareDeploy = async (wizard: WizardServer) => {
   await reach('Review', (state) => state.phase === 'reviewing' && state.composition !== undefined);
   await post('/api/write', { format: 'yaml' });
   await reach('a written configuration', (state) => state.configFile !== undefined);
-  // Database passwords (`$Secret('name.password')`) are made by the deploy; the others are asked for on the page.
-  // The state's composition is the page's to read; only its text matters here.
-  const composition = wizard.current().composition as { configText?: { yaml?: string } } | undefined;
-  const yaml = composition?.configText?.yaml ?? '';
-  const secretNames = new Set([...yaml.matchAll(/\$Secret\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1]!));
-  for (const name of secretNames) {
-    if (!name.endsWith('.password')) await post('/api/secret', { name, value: 'replayed-placeholder', replace: true });
+  for (const name of secretsAskedFor(wizard.current().composition)) {
+    await post('/api/secret', { name, value: 'replayed-placeholder', replace: true });
   }
   const stage = 'dev';
   const region = wizard.current().configFile?.region ?? wizard.current().region ?? 'eu-west-1';
@@ -450,10 +482,11 @@ const main = async (
       // Better Auth's email routes, then the approval of the device code by the session they sign in.
       if (path.startsWith('/auth/') && path !== '/auth/device/code' && path !== '/auth/device/token') {
         const text = Buffer.concat(chunks).toString('utf8');
-        const fields = (text === '' ? {} : JSON.parse(text)) as Record<string, string>;
+        const parsed: unknown = text === '' ? {} : JSON.parse(text);
+        const fields = isRecord(parsed) ? parsed : {};
         const refuse = (status: number, code: string, message = code) => json(status, { code, message });
         const signIn = () => {
-          person.email = fields.email!;
+          person.email = String(fields.email);
           // A new account has only the organization made for it.
           person.organization = fields.email === 'dev@acme.io' ? 'Acme' : "Ada's organization";
           response.setHeader('set-cookie', 'stacktape.session_token=fixture; Path=/; HttpOnly');
@@ -597,7 +630,8 @@ const main = async (
     ...recordedFacts,
     uncertainties: [...(recordedFacts.uncertainties ?? []), ...(scenario.uncertainties ?? [])]
   });
-  const projectName = scenario.projectName ?? scenario.project ?? basename(scenario.factsFile!, '.json');
+  // Without a project, the scenario names a facts file (checked above).
+  const projectName = scenario.projectName ?? scenario.project ?? basename(scenario.factsFile ?? '', '.json');
   const repositoryRoot = await mkdtemp(join(tmpdir(), `stacktape-wizard-${projectName}-`));
   const repositoryPath = `/home/dev/code/${projectName}`;
   if (scenario.existingConfig === true) {
@@ -686,8 +720,8 @@ const main = async (
     PROFILES.find((entry) => entry.name === name) ??
     // A browser sign-in saved from the page signs in as the IAM user who signed in.
     (name !== undefined && name === savedProfile && savedProfileKind === 'login'
-      ? { ...PROFILES[0]!, name, arn: `arn:aws:iam::${ACCOUNT_ID}:user/alice` }
-      : PROFILES[0]!);
+      ? { ...PROFILES[0], name, arn: `arn:aws:iam::${ACCOUNT_ID}:user/alice` }
+      : PROFILES[0]);
   /** The profile that keys pasted on the page were saved as. */
   let savedProfile: string | undefined;
   /** How the profile saved from the page signs in. */
@@ -1248,24 +1282,14 @@ const main = async (
         resources.find(([, resource]) => /^(web-service|worker-service|[a-z-]+-web)$/.test(resource.type))?.[0] ??
         resourceNames[0]!;
       deployAttempts += 1;
-      // A repaired deploy works the second time.
-      const outcome =
-        scenario.deploy === 'fail' &&
-        (scenario.repair === 'fixed' || scenario.repair === 'costs-more') &&
-        deployAttempts > 1
-          ? 'succeed'
-          : (scenario.deploy ?? 'succeed');
+      const outcome = deployOutcomeOf(scenario, deployAttempts);
       const result = await replayDeploy({
         resources: resources.map(([name, resource]) => [name, resource.type]),
         accountId: ACCOUNT_ID,
         accountFree,
         pace: scenario.deployPace ?? 'paced',
         outcome,
-        ...(deployAttempts === 1 && scenario.deployHolds !== undefined ? { holds: scenario.deployHolds } : {}),
-        ...(scenario.failsWhileBuilding === true ? { failsWhileBuilding: true } : {}),
-        ...(scenario.failsAfterDeploy === true ? { failsAfterDeploy: true } : {}),
-        ...(scenario.target === 'updateable' ? { updates: true } : {}),
-        ...(scenario.deployWarnings === true ? { warnings: true } : {}),
+        ...deployVariationsOf(scenario, deployAttempts),
         failedResource,
         failureMessage: {
           log: `Service ${failedResource} failed to start\n\nEssential container in task exited (exit code 1). Last lines it printed:\n  Error: connect ECONNREFUSED 127.0.0.1:5432\n      at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n  Server exited with code 1`,

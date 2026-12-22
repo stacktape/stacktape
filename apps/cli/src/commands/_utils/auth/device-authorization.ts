@@ -1,5 +1,6 @@
 import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
-import { authUrl, describeAnswer, isNetworkFailure, isRecord, requestAuth } from './auth-request';
+import { isRecord, waitUnlessAborted } from '@utils/misc';
+import { authUrl, describeAnswer, isNetworkFailure, requestAuth } from './auth-request';
 
 /**
  * Signing in to Stacktape with the OAuth device authorization flow (RFC 8628), served by Better Auth in the Stacktape
@@ -65,18 +66,6 @@ export const readAddress = (value: unknown): string | undefined => {
 const positiveSeconds = (value: unknown, otherwise: number): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : otherwise;
 
-const sleep = (milliseconds: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(done, milliseconds);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done, { once: true });
-  });
-
 const poll = async ({
   endpoint,
   deviceCode,
@@ -95,7 +84,7 @@ const poll = async ({
   let delay = interval * 1000;
 
   for (;;) {
-    await sleep(Math.min(delay, Math.max(0, expiresAt - Date.now())), signal);
+    await waitUnlessAborted(Math.min(delay, Math.max(0, expiresAt - Date.now())), signal);
     if (signal.aborted) return undefined;
     if (Date.now() >= expiresAt) return { ok: false, reason: 'expired' };
 

@@ -7,6 +7,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { isRecord } from '@utils/misc';
 
 export type RecordedOutcome = {
   ok: boolean;
@@ -33,16 +34,16 @@ export const readRecording = (path: string): { entries: Entry[]; firstTs: number
       entries.push({ at, line });
       continue;
     }
-    if (typeof record !== 'object' || record === null || Array.isArray(record)) {
+    if (!isRecord(record)) {
       entries.push({ at, line });
       continue;
     }
-    const ts = Date.parse(String((record as { ts?: unknown }).ts));
+    const ts = Date.parse(String(record.ts));
     if (!Number.isNaN(ts)) {
       firstTs ??= ts;
       at = Math.max(at, ts - firstTs);
     }
-    entries.push({ at, record: record as Record<string, unknown> });
+    entries.push({ at, record });
   }
   return { entries, firstTs: firstTs ?? 0 };
 };
@@ -60,7 +61,8 @@ const moved = (record: Record<string, unknown>, shift: number): Record<string, u
     }
     return value;
   };
-  return move(record) as Record<string, unknown>;
+  const shifted = move(record);
+  return isRecord(shifted) ? shifted : {};
 };
 
 /**
@@ -69,42 +71,43 @@ const moved = (record: Record<string, unknown>, shift: number): Record<string, u
  * without saying so).
  */
 export const outcomeOf = (results: ReadonlyArray<Record<string, unknown>>): RecordedOutcome => {
-  if (results.length === 0) {
+  const [result, ...others] = results;
+  if (result === undefined) {
     return {
       ok: false,
       code: 'DEPLOY_FAILED',
       message: 'The deploy stopped without an error message. Check the deploy log below.'
     };
   }
-  if (results.length > 1) {
+  if (others.length > 0) {
     return {
       ok: false,
       code: 'DEPLOY_PROTOCOL_INVALID',
       message: "Couldn't tell if the deploy succeeded because of an internal error. Check the deploy log below."
     };
   }
-  const [result] = results;
   return {
-    ok: result!.ok === true,
-    code: String(result!.code),
-    message: String(result!.message),
-    ...(result!.data === undefined ? {} : { data: result!.data })
+    ok: result.ok === true,
+    code: String(result.code),
+    message: String(result.message),
+    ...(result.data === undefined ? {} : { data: result.data })
   };
 };
 
 /** The public address of each of `names` that a deploy result carries, the way `readResourceUrl` picks it. */
 export const addressesIn = (data: unknown, names: readonly string[]): Array<{ resourceName: string; url: string }> => {
-  const resources = (data as { result?: { stackInfo?: { resources?: Record<string, unknown> } } } | undefined)?.result
-    ?.stackInfo?.resources;
+  const at = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
+  const resources = at(at(at(data, 'result'), 'stackInfo'), 'resources');
   const addresses: Array<{ resourceName: string; url: string }> = [];
   for (const resourceName of names) {
-    const params = (resources?.[resourceName] as { referenceableParams?: Record<string, { value?: unknown }> })
-      ?.referenceableParams;
-    const first = (value: unknown) => (Array.isArray(value) ? value[0] : value);
-    const candidate = [params?.url?.value, first(params?.cdnCustomDomainUrls?.value), params?.cdnUrl?.value].find(
-      (value): value is string => typeof value === 'string' && value.startsWith('https://')
-    );
-    if (candidate !== undefined) addresses.push({ resourceName, url: candidate.split(', ')[0]! });
+    const params = at(at(resources, resourceName), 'referenceableParams');
+    const first = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
+    const candidate = [
+      at(at(params, 'url'), 'value'),
+      first(at(at(params, 'cdnCustomDomainUrls'), 'value')),
+      at(at(params, 'cdnUrl'), 'value')
+    ].find((value): value is string => typeof value === 'string' && value.startsWith('https://'));
+    if (candidate !== undefined) addresses.push({ resourceName, url: candidate.split(', ')[0] ?? candidate });
   }
   return addresses;
 };

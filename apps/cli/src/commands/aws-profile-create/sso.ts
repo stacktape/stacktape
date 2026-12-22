@@ -11,8 +11,8 @@ import {
   normalizeSsoStartUrl,
   refreshSsoSession,
   ssoSessionForStartUrl,
-  type SsoEndpoints,
-  type SsoSession
+  type SsoAccount,
+  type SsoEndpoints
 } from 'src/aws/sso-sign-in';
 import { signInWithBrowser, type AwsSignInTerminal } from '@application-services/global-state-manager/aws-sign-in';
 import { CliError } from '@utils/errors';
@@ -45,19 +45,8 @@ const missingFlag = (flag: string, what: string) =>
     hints: ['Without a terminal to ask in, every answer has to come from a flag.']
   });
 
-export const setUpSsoProfile = async ({
-  profile,
-  answers,
-  prompts,
-  terminal,
-  endpoints
-}: {
-  profile: string;
-  answers: SsoProfileAnswers;
-  prompts: SsoProfilePrompts | undefined;
-  terminal: AwsSignInTerminal;
-  endpoints?: SsoEndpoints;
-}) => {
+/** The start URL from its flag or the terminal, checked. */
+const readStartUrl = async (answers: SsoProfileAnswers, prompts: SsoProfilePrompts | undefined) => {
   const rawStartUrl =
     answers.startUrl ??
     (await prompts?.text({
@@ -73,6 +62,11 @@ export const setUpSsoProfile = async ({
       message: `"${rawStartUrl}" isn't an AWS access portal URL. It looks like https://acme.awsapps.com/start.`
     });
   }
+  return startUrl;
+};
+
+/** The region of IAM Identity Center from its flag or the terminal, checked. */
+const readSsoRegion = async (answers: SsoProfileAnswers, prompts: SsoProfilePrompts | undefined) => {
   const ssoRegion =
     answers.ssoRegion ??
     (await prompts?.select({
@@ -88,22 +82,15 @@ export const setUpSsoProfile = async ({
       message: `"${ssoRegion}" isn't an AWS region. It looks like eu-west-1.`
     });
   }
+  return ssoRegion;
+};
 
-  const session = await ssoSessionForStartUrl({ startUrl, region: ssoRegion });
-  const { sessionName } = session as SsoSession & { sessionName: string };
-  // Someone signed in to the same portal already, from here or with the AWS CLI, does not sign in again.
-  if (!(await refreshSsoSession(session, endpoints === undefined ? {} : { endpoints }))) {
-    await signInWithBrowser({
-      session,
-      terminal,
-      endpoints,
-      intro: `Sign in to ${startUrl} in your browser.`,
-      retry: 'stacktape aws-profile create'
-    });
-  }
-  const options = endpoints === undefined ? {} : { endpoints };
-
-  const accounts = await listSsoAccounts(session, options);
+/** The account from its flag, the only one, or the terminal; one the sign-in can use. */
+const chooseAccount = async (
+  answers: SsoProfileAnswers,
+  prompts: SsoProfilePrompts | undefined,
+  accounts: SsoAccount[]
+) => {
   if (accounts.length === 0) {
     throw new CliError({
       category: 'CREDENTIALS',
@@ -115,7 +102,7 @@ export const setUpSsoProfile = async ({
   const accountId =
     answers.accountId ??
     (accounts.length === 1
-      ? accounts[0]!.accountId
+      ? accounts[0]?.accountId
       : await prompts?.select({
           message: 'Which AWS account?',
           options: accounts.map((account) => ({
@@ -134,8 +121,16 @@ export const setUpSsoProfile = async ({
       hints: [`It can use: ${accounts.map((candidate) => candidate.accountId).join(', ')}.`]
     });
   }
+  return account;
+};
 
-  const roles = await listSsoAccountRoles(session, accountId, options);
+/** The role from its flag, the only one, or the terminal; one the person has in the account. */
+const chooseRole = async (
+  answers: SsoProfileAnswers,
+  prompts: SsoProfilePrompts | undefined,
+  roles: string[],
+  accountId: string
+) => {
   if (roles.length === 0) {
     throw new CliError({
       category: 'CREDENTIALS',
@@ -147,7 +142,7 @@ export const setUpSsoProfile = async ({
   const roleName =
     answers.roleName ??
     (roles.length === 1
-      ? roles[0]!
+      ? roles[0]
       : await prompts?.select({
           message: 'Which role?',
           options: roles.map((role) => ({ label: role, value: role })),
@@ -162,6 +157,47 @@ export const setUpSsoProfile = async ({
       hints: [`Your roles there: ${roles.join(', ')}.`]
     });
   }
+  return roleName;
+};
+
+export const setUpSsoProfile = async ({
+  profile,
+  answers,
+  prompts,
+  terminal,
+  endpoints
+}: {
+  profile: string;
+  answers: SsoProfileAnswers;
+  prompts: SsoProfilePrompts | undefined;
+  terminal: AwsSignInTerminal;
+  endpoints?: SsoEndpoints;
+}) => {
+  const startUrl = await readStartUrl(answers, prompts);
+  const ssoRegion = await readSsoRegion(answers, prompts);
+
+  const session = await ssoSessionForStartUrl({ startUrl, region: ssoRegion });
+  const { sessionName } = session;
+  // Someone signed in to the same portal already, from here or with the AWS CLI, does not sign in again.
+  if (!(await refreshSsoSession(session, endpoints === undefined ? {} : { endpoints }))) {
+    await signInWithBrowser({
+      session,
+      terminal,
+      endpoints,
+      intro: `Sign in to ${startUrl} in your browser.`,
+      retry: 'stacktape aws-profile create'
+    });
+  }
+  const options = endpoints === undefined ? {} : { endpoints };
+
+  const account = await chooseAccount(answers, prompts, await listSsoAccounts(session, options));
+  const { accountId } = account;
+  const roleName = await chooseRole(
+    answers,
+    prompts,
+    await listSsoAccountRoles(session, accountId, options),
+    accountId
+  );
 
   await writeSsoProfile({
     profile,

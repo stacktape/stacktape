@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { CurrentUserAndOrgDataResponse } from '@stacktape/console-api/api-key';
+import { isRecord } from '@utils/misc';
 
 /**
  * The Stacktape API procedures a day-2 CLI command reaches, answered on loopback the way the Console's tRPC batch
@@ -297,20 +298,19 @@ export const scriptEmailAccounts = (
     body: { user: {} },
     headers: { 'set-cookie': `${LOOPBACK_BROWSER_COOKIE}; Path=/; HttpOnly` }
   };
-  type Fields = { email: string; password: string; otp: string };
   let codeAttempts = 0;
   /** Device codes a signed-in person approved. */
   let approvals = 0;
 
   api.onAuth('/sign-up/email', (body) => {
-    const { email, password } = body as Fields;
+    const { email = '', password = '' } = textFields(body);
     if (passwordProblem) return refuse(400, passwordProblem.code, passwordProblem.message);
     if (accounts.get(email)?.isConfirmed !== true) accounts.set(email, { password, isConfirmed: false });
     codeAttempts = 0;
     return { status: 200, body: { token: null } };
   });
   api.onAuth('/sign-in/email', (body) => {
-    const { email, password } = body as Fields;
+    const { email = '', password = '' } = textFields(body);
     const account = accounts.get(email);
     if (account?.password !== password) return refuse(401, 'INVALID_EMAIL_OR_PASSWORD', 'Invalid email or password');
     if (!account.isConfirmed) return refuse(403, 'EMAIL_NOT_VERIFIED', 'Email not verified');
@@ -322,7 +322,7 @@ export const scriptEmailAccounts = (
     return { status: 200, body: { success: true } };
   });
   api.onAuth('/email-otp/verify-email', (body) => {
-    const { email, password, otp } = body as Fields;
+    const { email = '', password = '', otp = '' } = textFields(body);
     const account = accounts.get(email);
     codeAttempts += 1;
     if (codeAttempts > 3) return refuse(403, 'TOO_MANY_ATTEMPTS', 'Too many attempts');
@@ -357,6 +357,14 @@ export const scriptEmailAccounts = (
   return { accounts, approvals: () => approvals };
 };
 
+/** The text fields of a request body. A field of another type, or a body that is not an object, reads as absent. */
+const textFields = (body: unknown): Partial<Record<string, string>> =>
+  isRecord(body)
+    ? Object.fromEntries(
+        Object.entries(body).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      )
+    : {};
+
 export const LOOPBACK_WINDOW_CODE = 'window-code-loopback-secret';
 export const LOOPBACK_WINDOW_ADDRESS = 'https://console.stacktape.test/auth/cli/start';
 
@@ -369,12 +377,12 @@ export const scriptWindowSignIn = (
   api: LoopbackConsole,
   { providers = ['google', 'github'], expiresIn = 600 }: { providers?: string[]; expiresIn?: number } = {}
 ) => {
-  let asked: Record<string, string> | undefined;
+  let asked: Partial<Record<string, string>> | undefined;
   let isCodeValid = false;
   const refuse = (error: string) => ({ status: 400, body: { error, error_description: `Loopback answer: ${error}` } });
 
   api.onAuth('/cli/authorize', (body) => {
-    const request = body as Record<string, string>;
+    const request = textFields(body);
     if (
       request.client_id !== 'stacktape-cli' ||
       request.code_challenge_method !== 'S256' ||
@@ -390,12 +398,7 @@ export const scriptWindowSignIn = (
     };
   });
   api.onAuth('/cli/token', (body) => {
-    const {
-      code,
-      code_verifier: verifier = '',
-      redirect_uri: redirectUri,
-      grant_type: grantType
-    } = body as Record<string, string | undefined>;
+    const { code, code_verifier: verifier = '', redirect_uri: redirectUri, grant_type: grantType } = textFields(body);
     const isRight =
       isCodeValid &&
       code === LOOPBACK_WINDOW_CODE &&
@@ -414,7 +417,7 @@ export const scriptWindowSignIn = (
     returnAddress: ({ error, state = asked?.state }: { error?: string; state?: string } = {}) => {
       isCodeValid = error === undefined;
       const result: Record<string, string> = error === undefined ? { code: LOOPBACK_WINDOW_CODE } : { error };
-      return `${asked?.redirect_uri}?${new URLSearchParams({ ...result, state: state ?? '' })}`;
+      return `${String(asked?.redirect_uri)}?${new URLSearchParams({ ...result, state: state ?? '' })}`;
     }
   };
 };

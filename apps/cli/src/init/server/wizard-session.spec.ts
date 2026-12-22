@@ -3740,24 +3740,19 @@ describe('what the page sets besides choices', () => {
         status: 'offered'
       });
 
-      const made = (await post('/api/pipeline-access')).state as unknown as {
-        state: PageState;
-        accessKey?: { accessKeyId: string; secretAccessKey: string };
-      };
-      expect(made.accessKey).toEqual({ accessKeyId: 'AKIAFAKE1', secretAccessKey: 'fake-secret-1' });
-      expect(made.state.pipeline?.access).toMatchObject({ status: 'done', accessKeyId: 'AKIAFAKE1' });
-      seen.push(JSON.stringify(made.state));
+      // This route answers with the state and the new key, not the state alone.
+      const made: unknown = (await post('/api/pipeline-access')).state;
+      expect(valueAt(made, 'accessKey')).toEqual({ accessKeyId: 'AKIAFAKE1', secretAccessKey: 'fake-secret-1' });
+      expect(valueAt(made, 'state.pipeline.access')).toMatchObject({ status: 'done', accessKeyId: 'AKIAFAKE1' });
+      seen.push(JSON.stringify(valueAt(made, 'state')));
 
       // Pressed again: no second key unless asked for one.
-      const again = (await post('/api/pipeline-access')).state as unknown as { state: PageState; accessKey?: unknown };
-      expect(again.accessKey).toBeUndefined();
-      expect(again.state.pipeline?.access).toMatchObject({ status: 'failed', keyExists: true });
-      const another = (await post('/api/pipeline-access', { newKey: true })).state as unknown as {
-        state: PageState;
-        accessKey?: { secretAccessKey: string };
-      };
-      expect(another.accessKey?.secretAccessKey).toBe('fake-secret-2');
-      seen.push(JSON.stringify(another.state), JSON.stringify(await state()));
+      const again: unknown = (await post('/api/pipeline-access')).state;
+      expect(valueAt(again, 'accessKey')).toBeUndefined();
+      expect(valueAt(again, 'state.pipeline.access')).toMatchObject({ status: 'failed', keyExists: true });
+      const another: unknown = (await post('/api/pipeline-access', { newKey: true })).state;
+      expect(valueAt(another, 'accessKey.secretAccessKey')).toBe('fake-secret-2');
+      seen.push(JSON.stringify(valueAt(another, 'state')), JSON.stringify(await state()));
       expect(asked.map((entry) => entry.newKey)).toEqual([false, false, true]);
       expect(iam.users.get('demo-dev-deploy')?.keys).toEqual(['AKIAFAKE1', 'AKIAFAKE2']);
 

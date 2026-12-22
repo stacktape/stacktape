@@ -1,5 +1,6 @@
 import { closeSync, readSync } from 'node:fs';
 import { CliError } from '@utils/errors';
+import { isRecord } from '@utils/misc';
 
 let environmentApiKey: string | undefined;
 
@@ -37,7 +38,8 @@ export const readAccountFreeRun = (environment: NodeJS.ProcessEnv = process.env)
   const value = environment[ACCOUNT_FREE_RUN_ENV];
   if (!value) return undefined;
   try {
-    const { userId, organizationId } = JSON.parse(value) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(value);
+    const { userId, organizationId } = isRecord(parsed) ? parsed : {};
     return {
       ...(typeof userId === 'string' && userId !== '' ? { userId } : {}),
       ...(typeof organizationId === 'string' && organizationId !== '' ? { organizationId } : {})

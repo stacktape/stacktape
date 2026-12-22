@@ -144,6 +144,33 @@ const DATA_RESOURCE_TYPES: ReadonlySet<string> = new Set([
 const REPAIR_TARGET_WAIT_MS = 20 * 60_000;
 
 /**
+ * What a look at the stack says about AWS undoing a failed attempt: still `working`, `done`, `failed`, or undefined
+ * when it can't be told.
+ */
+const rollbackSeen = (
+  observed: DeployTargetObservation | undefined,
+  approved: DeployTargetExpectation
+): 'working' | 'done' | 'failed' | undefined => {
+  // Nothing could look, or something else is there now: what AWS did stays unknown.
+  if (
+    observed === undefined ||
+    observed.accountId !== approved.accountId ||
+    observed.stackName !== approved.stackName
+  ) {
+    return undefined;
+  }
+  if (observed.status === 'blocked' && observed.stackStatus?.endsWith('IN_PROGRESS') === true) return 'working';
+  // A first deploy is gone. An update is back on the version from before.
+  if (approved.expected === 'create') return observed.status === 'absent' ? 'done' : 'failed';
+  if (observed.status === 'blocked') return 'failed';
+  const isBack =
+    observed.status === 'updateable' &&
+    observed.stackId === approved.stackId &&
+    observed.stackStatus === 'UPDATE_ROLLBACK_COMPLETE';
+  return isBack ? 'done' : undefined;
+};
+
+/**
  * How long the deploy waits for the AWS account's connection before it goes on without one. Connecting usually takes a
  * minute or two; the deploy itself waits behind it.
  */
@@ -2226,8 +2253,8 @@ export const startWizardSession = async ({
         publish(buildState());
 
         /** Connects the AWS account the way `stacktape connect` does, with this machine's AWS credentials. */
-        const connectFirst = async (accountId: string) => {
-          const outcome = await connectConsole!({ ...profileInput(), timeoutMs: CONNECT_BEFORE_DEPLOY_MS }).catch(
+        const connectFirst = async (accountId: string, connect: NonNullable<typeof connectConsole>) => {
+          const outcome = await connect({ ...profileInput(), timeoutMs: CONNECT_BEFORE_DEPLOY_MS }).catch(
             (error: unknown) => ({ ok: false, detail: error instanceof Error ? error.message : String(error) })
           );
           if (outcome.ok) {
@@ -2406,33 +2433,21 @@ export const startWizardSession = async ({
           const giveUpAt = Date.now() + REPAIR_TARGET_WAIT_MS;
           for (;;) {
             const run = runOfThisDeploy();
-            const observed = await inspectDeployTarget({
-              configFile: configFile!,
-              stage,
-              region,
-              ...targetInput(),
-              ...(run === undefined ? {} : { accountFreeRun: run })
-            }).catch(() => undefined);
+            // Without a file nothing can be looked at, as when the look fails.
+            const file = configFile;
+            const observed =
+              file === undefined
+                ? undefined
+                : await inspectDeployTarget({
+                    configFile: file,
+                    stage,
+                    region,
+                    ...targetInput(),
+                    ...(run === undefined ? {} : { accountFreeRun: run })
+                  }).catch(() => undefined);
             if (watch !== rollbackWatch) return;
-            // Nothing could look, or something else is there now: what AWS did stays unknown.
-            if (
-              observed === undefined ||
-              observed.accountId !== approved.accountId ||
-              observed.stackName !== approved.stackName
-            ) {
-              return say(undefined);
-            }
-            const isWorking = observed.status === 'blocked' && observed.stackStatus?.endsWith('IN_PROGRESS') === true;
-            if (!isWorking) {
-              // A first deploy is gone. An update is back on the version from before.
-              if (approved.expected === 'create') return say(observed.status === 'absent' ? 'done' : 'failed');
-              if (observed.status === 'blocked') return say('failed');
-              const isBack =
-                observed.status === 'updateable' &&
-                observed.stackId === approved.stackId &&
-                observed.stackStatus === 'UPDATE_ROLLBACK_COMPLETE';
-              return say(isBack ? 'done' : undefined);
-            }
+            const seen = rollbackSeen(observed, approved);
+            if (seen !== 'working') return say(seen);
             if (Date.now() > giveUpAt) return say(undefined);
             await new Promise((resolve) => setTimeout(resolve, deployTargetPollMs));
             if (watch !== rollbackWatch) return;
@@ -2607,11 +2622,12 @@ export const startWizardSession = async ({
           }
         };
 
-        if (connectingAccount === undefined) {
+        // An account to connect is offered only where connecting is possible.
+        if (connectingAccount === undefined || connectConsole === undefined) {
           decideHowItRuns();
           void runWithRepairs();
         } else {
-          void connectFirst(connectingAccount).then(() => {
+          void connectFirst(connectingAccount, connectConsole).then(() => {
             decideHowItRuns();
             return runWithRepairs();
           });
@@ -2668,7 +2684,14 @@ export const startWizardSession = async ({
       },
       onPipelineAccess: async ({ newKey }) => {
         const plan = currentAccessPlan();
-        if (setUpPipelineAccess === undefined || plan === undefined || accessRun?.status === 'working') {
+        // A plan is there only for a written pipeline, which has its stage.
+        const stage = pipelineStage;
+        if (
+          setUpPipelineAccess === undefined ||
+          plan === undefined ||
+          stage === undefined ||
+          accessRun?.status === 'working'
+        ) {
           return { state: buildState() };
         }
         const planKey = planKeyOf(plan);
@@ -2680,7 +2703,7 @@ export const startWizardSession = async ({
         const outcome = await setUpPipelineAccess({
           plan,
           newKey,
-          stage: pipelineStage!,
+          stage,
           region: declaredRegion(),
           ...(through !== undefined ? { awsAccount: through } : profile === undefined ? {} : { profile })
         }).catch((error: unknown): PipelineAccessOutcome => ({
@@ -2966,7 +2989,7 @@ export const startWizardSession = async ({
           awsSso = undefined;
           awsSignIn = { status: 'running', way: 'browser' };
           const attempt = awsSignInAttempt;
-          const signIn = awsBrowserSignIn({
+          const browserSignIn = awsBrowserSignIn({
             region: declaredRegion(),
             onPrompt: ({ url, needsCode }) => {
               if (attempt !== awsSignInAttempt) return;
@@ -2974,10 +2997,10 @@ export const startWizardSession = async ({
               publish(buildState());
             }
           });
-          cancelAwsSignIn = signIn.cancel;
-          submitAwsSignInCode = signIn.submitCode;
+          cancelAwsSignIn = browserSignIn.cancel;
+          submitAwsSignInCode = browserSignIn.submitCode;
           // Not awaited: the person signs in in another tab, and the page hears the rest over the event stream.
-          void signIn.finished.then(async (outcome) => {
+          void browserSignIn.finished.then(async (outcome) => {
             if (attempt !== awsSignInAttempt) return;
             stopAwsSignIn();
             if (outcome.ok === false) {
@@ -3043,7 +3066,7 @@ export const startWizardSession = async ({
           const attempt = awsSsoAttempt;
           const { startUrl, region } = request;
           awsSso = { step: 'signing-in', startUrl, region };
-          const signIn = awsSsoSetup.signIn({
+          const ssoSignIn = awsSsoSetup.signIn({
             startUrl,
             region,
             onPrompt: (prompt) => {
@@ -3052,9 +3075,9 @@ export const startWizardSession = async ({
               publish(buildState());
             }
           });
-          cancelAwsSso = signIn.cancel;
+          cancelAwsSso = ssoSignIn.cancel;
           // Not awaited: the person approves in another tab, and the page hears the rest over the event stream.
-          void signIn.finished.then(async (outcome) => {
+          void ssoSignIn.finished.then(async (outcome) => {
             if (attempt !== awsSsoAttempt) return;
             cancelAwsSso = undefined;
             if (outcome.ok === false) {
@@ -3067,7 +3090,7 @@ export const startWizardSession = async ({
               publish(buildState());
               return;
             }
-            const only = outcome.accounts.length === 1 ? outcome.accounts[0]!.id : undefined;
+            const only = outcome.accounts.length === 1 ? outcome.accounts[0]?.id : undefined;
             awsSso = {
               step: 'choosing',
               startUrl,
@@ -3081,11 +3104,11 @@ export const startWizardSession = async ({
           return publishNow();
         }
         if (awsSso?.step !== 'choosing' || awsSso.accounts === undefined) return buildState();
-        const account = awsSso.accounts.find((entry) => entry.id === request.accountId);
-        if (account === undefined) return buildState();
+        const ssoAccount = awsSso.accounts.find((entry) => entry.id === request.accountId);
+        if (ssoAccount === undefined) return buildState();
         if (request.action === 'account') {
-          awsSso = { ...awsSso, accountId: account.id, roles: undefined, problem: undefined };
-          await loadSsoRoles(awsSsoAttempt, account.id);
+          awsSso = { ...awsSso, accountId: ssoAccount.id, roles: undefined, problem: undefined };
+          await loadSsoRoles(awsSsoAttempt, ssoAccount.id);
           return publishNow();
         }
         if (awsSso.roles?.includes(request.roleName) !== true) return buildState();
@@ -3097,7 +3120,7 @@ export const startWizardSession = async ({
           profile = await awsSsoSetup.save({
             startUrl: choosing.startUrl,
             region: choosing.region,
-            account,
+            account: ssoAccount,
             roleName: request.roleName
           });
         } catch (error) {

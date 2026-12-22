@@ -4,6 +4,8 @@
  * real AWS SDK clients, so the tests exercise the same requests and errors AWS sends.
  */
 
+import { valueAt } from '../../tests/value-at';
+
 type Approval = 'pending' | 'approved' | 'denied' | 'expired';
 
 export type FakeIdentityCenter = {
@@ -72,9 +74,10 @@ export const startFakeIdentityCenter = (): FakeIdentityCenter => {
         });
       }
       if (url.pathname === '/token') {
-        const body = (await request.json()) as { grantType: string; refreshToken?: string };
-        if (body.grantType === 'refresh_token') {
-          if (body.refreshToken === undefined || !fake.validRefreshTokens.has(body.refreshToken)) {
+        const body: unknown = await request.json();
+        const presented = valueAt(body, 'refreshToken');
+        if (valueAt(body, 'grantType') === 'refresh_token') {
+          if (typeof presented !== 'string' || !fake.validRefreshTokens.has(presented)) {
             return error('InvalidGrantException');
           }
         } else if (approval === 'pending') return error('AuthorizationPendingException');

@@ -6,6 +6,8 @@
  * use the same `origin`, so a time one of them writes means the same to the other.
  */
 
+import { runInThisContext } from 'node:vm';
+
 export type VirtualClock = {
   /** Milliseconds since the epoch, real time: when the fixture process started. */
   origin: number;
@@ -46,5 +48,5 @@ export const clockShimSource = ({ origin, speed }: VirtualClock, { timers }: { t
 /** Puts this process on the virtual clock. Timers stay real. */
 export const installVirtualClock = (clock: VirtualClock): void => {
   // The same source the page runs, so both sides keep the same time.
-  new Function(clockShimSource(clock, { timers: false }))();
+  runInThisContext(clockShimSource(clock, { timers: false }));
 };

@@ -61,7 +61,7 @@ export const createWizardSignInDependencies = ({
   /** The Stacktape API to sign in with. Defaults to the one every other command uses. */
   endpoint?: string;
   saveApiKey?: (apiKey: string) => Promise<void>;
-} = {}): WizardSignInDependencies => ({
+} = {}): WizardSignInDependencies & Required<Pick<WizardSignInDependencies, 'startWindow' | 'email'>> => ({
   start: async () => {
     const started = await startDeviceSignIn(endpoint === undefined ? {} : { endpoint });
     if (started.ok === false) return failureFrom(started);

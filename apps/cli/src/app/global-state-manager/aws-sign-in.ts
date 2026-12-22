@@ -17,7 +17,8 @@ import {
   refreshLoginSession,
   startLoginSignIn,
   type LoginEndpoints,
-  type LoginSignIn
+  type LoginSignIn,
+  type LoginSignInOutcome
 } from 'src/aws/login-sign-in';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
@@ -224,7 +225,7 @@ const loginIfNeeded = async ({
  * Waits for a sign-in in the browser as a terminal shows it: one line on why, then what `onPrompt` prints, a spinner
  * while it waits, and Ctrl+C to stop. Fails with what went wrong and the command that tries again.
  */
-const waitForBrowser = async <Outcome extends { ok: boolean }>({
+const waitForBrowser = async <Success extends { ok: true }>({
   terminal,
   intro,
   retry,
@@ -235,8 +236,11 @@ const waitForBrowser = async <Outcome extends { ok: boolean }>({
   intro: string;
   retry: string;
   code: string;
-  start: (wait: (text: string) => void) => { completed: Promise<Outcome>; cancel: () => void };
-}): Promise<Outcome> => {
+  start: (wait: (text: string) => void) => {
+    completed: Promise<Success | { ok: false; detail: string }>;
+    cancel: () => void;
+  };
+}): Promise<Success> => {
   terminal.print(intro);
   let waiting: { done: (ok: boolean) => void } | undefined;
   const running = start((text) => {
@@ -252,7 +256,7 @@ const waitForBrowser = async <Outcome extends { ok: boolean }>({
       throw new CliError({
         category: 'CREDENTIALS',
         code,
-        message: (outcome as unknown as { detail: string }).detail,
+        message: outcome.detail,
         hints: [`Run "${retry}" to try again.`]
       });
     }
@@ -309,7 +313,7 @@ export const signInWithAwsLogin = async ({
       hints: [`Run "${retry}" in a terminal, or without --no-browser on a computer with a browser.`]
     });
   }
-  const outcome = await waitForBrowser({
+  const outcome = await waitForBrowser<Extract<LoginSignInOutcome, { ok: true }>>({
     terminal,
     intro,
     retry,
@@ -332,7 +336,7 @@ export const signInWithAwsLogin = async ({
           terminal.print(`Open ${url} in a browser, sign in, then paste the code the page shows.`);
           void (async () => {
             while (true) {
-              const typed = await askCode!().catch(() => undefined);
+              const typed = askCode === undefined ? undefined : await askCode().catch(() => undefined);
               if (typed === undefined) return running?.cancel();
               const accepted = await handle.submitCode(typed);
               if (accepted.ok === true) return wait('Finishing the sign-in');
@@ -355,7 +359,7 @@ export const signInWithAwsLogin = async ({
       ]
     });
   }
-  return outcome as Extract<typeof outcome, { ok: true }>;
+  return outcome;
 };
 
 /**

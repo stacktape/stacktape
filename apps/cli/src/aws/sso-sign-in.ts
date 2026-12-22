@@ -15,7 +15,7 @@ import type { SSOOIDCClientConfig } from '@aws-sdk/client-sso-oidc';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { getHomeDir } from '@utils/misc';
+import { errorMessage, getHomeDir, waitUnlessAborted } from '@utils/misc';
 import { z } from 'zod';
 import { createFetchHandler } from './fetch-handler';
 
@@ -81,9 +81,10 @@ export const readAwsProfileSignIn = async (
   let data = profiles[name];
   if (data === undefined) return { kind: 'missing', profile };
   // A role profile whose credentials come from another profile signs in with that one.
-  while (stringField(data, 'role_arn') !== undefined && stringField(data, 'source_profile') !== undefined) {
+  while (stringField(data, 'role_arn') !== undefined) {
+    const source = stringField(data, 'source_profile');
+    if (source === undefined) break;
     seen.add(name);
-    const source = stringField(data, 'source_profile')!;
     if (seen.has(source) || profiles[source] === undefined) return { kind: 'role', profile };
     name = source;
     data = profiles[name];
@@ -145,8 +146,11 @@ export const readAwsProfileSignIn = async (
   return { kind: 'other', profile };
 };
 
-const optional = <Key extends string>(key: Key, value: string | undefined) =>
-  (value === undefined ? {} : { [key]: value }) as Partial<Record<Key, string>>;
+const optional = <Key extends string>(key: Key, value: string | undefined): Partial<Record<Key, string>> => {
+  const field: Partial<Record<Key, string>> = {};
+  if (value !== undefined) field[key] = value;
+  return field;
+};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The token cache
@@ -227,10 +231,8 @@ const portalClient = async (region: string, endpoints: SsoEndpoints | undefined)
   return new SSOClient(config);
 };
 
-const errorName = (error: unknown) =>
+const nameOfError = (error: unknown) =>
   error !== null && typeof error === 'object' && 'name' in error && typeof error.name === 'string' ? error.name : '';
-
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Silent refresh
@@ -316,18 +318,6 @@ const FAILURE_TEXT: Record<Exclude<SsoSignInOutcome, { ok: true }>['reason'], st
   failed: "Couldn't sign in to AWS."
 };
 
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done, { once: true });
-  });
-
 /**
  * Signs in to an IAM Identity Center session through the browser: registers this machine as a client (or reuses the
  * registration the cache holds), starts the device authorization, hands the address and code to `onPrompt` and opens
@@ -376,6 +366,136 @@ export const startSsoSignIn = ({
   return { completed: entry.completed, cancel: entry.cancel, joined: false };
 };
 
+type SsoFailureReason = Exclude<SsoSignInOutcome, { ok: true }>['reason'];
+
+const ssoFailure = (reason: SsoFailureReason, detail?: string): SsoSignInOutcome => ({
+  ok: false,
+  reason,
+  detail: detail ?? FAILURE_TEXT[reason]
+});
+
+type OidcClient = Awaited<ReturnType<typeof oidcClient>>;
+type OidcModule = typeof import('@aws-sdk/client-sso-oidc');
+type ClientRegistration = { clientId: string; clientSecret: string; expiresAt: string };
+
+/** A registration in the cache while it is valid for 15 more minutes. The AWS CLI reuses it too, so this machine is one client. */
+const reusableRegistration = (
+  session: SsoSession,
+  cached: CachedSsoToken | undefined
+): ClientRegistration | undefined => {
+  if (session.sessionName === undefined || cached?.clientId === undefined || cached.clientSecret === undefined) {
+    return undefined;
+  }
+  const expiresAt = cached.registrationExpiresAt;
+  if (expiresAt === undefined || (timeOf(expiresAt) ?? 0) - Date.now() <= 15 * 60_000) return undefined;
+  return { clientId: cached.clientId, clientSecret: cached.clientSecret, expiresAt };
+};
+
+/** Registers this machine as a client of IAM Identity Center, or says why AWS did not. */
+const registerClient = async ({
+  client,
+  oidc,
+  session,
+  signal
+}: {
+  client: OidcClient;
+  oidc: OidcModule;
+  session: SsoSession;
+  signal: AbortSignal;
+}): Promise<ClientRegistration | SsoSignInOutcome> => {
+  const registered = await client.send(
+    new oidc.RegisterClientCommand({
+      clientName: 'stacktape',
+      clientType: 'public',
+      ...(session.scopes.length === 0 ? {} : { scopes: session.scopes })
+    }),
+    { abortSignal: signal }
+  );
+  if (registered.clientId === undefined || registered.clientSecret === undefined) {
+    return ssoFailure('failed', "AWS didn't register this machine for sign-in.");
+  }
+  return {
+    clientId: registered.clientId,
+    clientSecret: registered.clientSecret,
+    expiresAt: new Date((registered.clientSecretExpiresAt ?? 0) * 1000).toISOString()
+  };
+};
+
+/** Asks for the token until the person approves the sign-in, refuses it, or the time runs out; then saves it. */
+const pollForToken = async ({
+  client,
+  oidc,
+  session,
+  registration,
+  deviceCode,
+  deadline,
+  codeDeadline,
+  intervalMs: firstIntervalMs,
+  signal
+}: {
+  client: OidcClient;
+  oidc: OidcModule;
+  session: SsoSession;
+  registration: ClientRegistration;
+  deviceCode: string;
+  deadline: number;
+  codeDeadline: number;
+  intervalMs: number;
+  signal: AbortSignal;
+}): Promise<SsoSignInOutcome> => {
+  let intervalMs = firstIntervalMs;
+  while (true) {
+    await waitUnlessAborted(intervalMs, signal);
+    if (signal.aborted) return ssoFailure('cancelled');
+    if (Date.now() > deadline) return ssoFailure('timeout');
+    if (Date.now() > codeDeadline) return ssoFailure('expired');
+    try {
+      const token = await client.send(
+        new oidc.CreateTokenCommand({
+          clientId: registration.clientId,
+          clientSecret: registration.clientSecret,
+          deviceCode,
+          grantType: 'urn:ietf:params:oauth:grant-type:device_code'
+        }),
+        { abortSignal: signal }
+      );
+      if (token.accessToken === undefined || token.expiresIn === undefined) {
+        return ssoFailure('failed', 'AWS approved the sign-in but sent no token.');
+      }
+      if (signal.aborted) return ssoFailure('cancelled');
+      const expiresAt = new Date(Date.now() + token.expiresIn * 1000).toISOString();
+      await writeCachedSsoToken(
+        session,
+        session.sessionName === undefined
+          ? // What the AWS CLI writes for a profile without an sso-session: no registration, no refresh.
+            { startUrl: session.startUrl, region: session.region, accessToken: token.accessToken, expiresAt }
+          : {
+              startUrl: session.startUrl,
+              region: session.region,
+              accessToken: token.accessToken,
+              expiresAt,
+              clientId: registration.clientId,
+              clientSecret: registration.clientSecret,
+              registrationExpiresAt: registration.expiresAt,
+              ...(token.refreshToken === undefined ? {} : { refreshToken: token.refreshToken })
+            }
+      );
+      return { ok: true };
+    } catch (error) {
+      if (signal.aborted) return ssoFailure('cancelled');
+      const name = nameOfError(error);
+      if (name === 'AuthorizationPendingException') continue;
+      if (name === 'SlowDownException') {
+        intervalMs += 5_000;
+        continue;
+      }
+      if (name === 'AccessDeniedException') return ssoFailure('denied');
+      if (name === 'ExpiredTokenException') return ssoFailure('expired');
+      return ssoFailure('failed', `Couldn't sign in to AWS: ${errorMessage(error)}`);
+    }
+  }
+};
+
 const runSignIn = async ({
   session,
   signal,
@@ -389,51 +509,18 @@ const runSignIn = async ({
   timeoutMs: number;
   onPrompt: (prompt: SsoSignInPrompt) => void;
 }): Promise<SsoSignInOutcome> => {
-  const failure = (reason: Exclude<SsoSignInOutcome, { ok: true }>['reason'], detail?: string): SsoSignInOutcome => ({
-    ok: false,
-    reason,
-    detail: detail ?? FAILURE_TEXT[reason]
-  });
   const deadline = Date.now() + timeoutMs;
   const client = await oidcClient(session.region, endpoints);
   try {
-    const { RegisterClientCommand, StartDeviceAuthorizationCommand, CreateTokenCommand } =
-      await import('@aws-sdk/client-sso-oidc');
+    const oidc = await import('@aws-sdk/client-sso-oidc');
     // A registration in the cache is reused while it is valid, as the AWS CLI does, so this machine is one client.
     const cached = await readCachedSsoToken(session);
-    const reusable =
-      session.sessionName !== undefined &&
-      cached?.clientId !== undefined &&
-      cached.clientSecret !== undefined &&
-      (timeOf(cached.registrationExpiresAt) ?? 0) - Date.now() > 15 * 60_000;
-    let registration: { clientId: string; clientSecret: string; expiresAt: string };
-    if (reusable) {
-      registration = {
-        clientId: cached.clientId!,
-        clientSecret: cached.clientSecret!,
-        expiresAt: cached.registrationExpiresAt!
-      };
-    } else {
-      const registered = await client.send(
-        new RegisterClientCommand({
-          clientName: 'stacktape',
-          clientType: 'public',
-          ...(session.scopes.length === 0 ? {} : { scopes: session.scopes })
-        }),
-        { abortSignal: signal }
-      );
-      if (registered.clientId === undefined || registered.clientSecret === undefined) {
-        return failure('failed', "AWS didn't register this machine for sign-in.");
-      }
-      registration = {
-        clientId: registered.clientId,
-        clientSecret: registered.clientSecret,
-        expiresAt: new Date((registered.clientSecretExpiresAt ?? 0) * 1000).toISOString()
-      };
-    }
-    if (signal.aborted) return failure('cancelled');
+    const registration =
+      reusableRegistration(session, cached) ?? (await registerClient({ client, oidc, session, signal }));
+    if ('ok' in registration) return registration;
+    if (signal.aborted) return ssoFailure('cancelled');
     const authorization = await client.send(
-      new StartDeviceAuthorizationCommand({
+      new oidc.StartDeviceAuthorizationCommand({
         clientId: registration.clientId,
         clientSecret: registration.clientSecret,
         startUrl: session.startUrl
@@ -441,76 +528,32 @@ const runSignIn = async ({
       { abortSignal: signal }
     );
     const { deviceCode, userCode, verificationUriComplete, verificationUri } = authorization;
-    if (
-      deviceCode === undefined ||
-      userCode === undefined ||
-      (verificationUriComplete ?? verificationUri) === undefined
-    ) {
-      return failure('failed', "AWS didn't start the sign-in.");
+    const url = verificationUriComplete ?? verificationUri;
+    if (deviceCode === undefined || userCode === undefined || url === undefined) {
+      return ssoFailure('failed', "AWS didn't start the sign-in.");
     }
-    onPrompt({ url: (verificationUriComplete ?? verificationUri)!, code: userCode });
-    const codeDeadline = Date.now() + (authorization.expiresIn ?? 600) * 1000;
-    let intervalMs = Math.max(1, authorization.interval ?? 5) * 1000;
-    while (true) {
-      await sleep(intervalMs, signal);
-      if (signal.aborted) return failure('cancelled');
-      if (Date.now() > deadline) return failure('timeout');
-      if (Date.now() > codeDeadline) return failure('expired');
-      try {
-        const token = await client.send(
-          new CreateTokenCommand({
-            clientId: registration.clientId,
-            clientSecret: registration.clientSecret,
-            deviceCode,
-            grantType: 'urn:ietf:params:oauth:grant-type:device_code'
-          }),
-          { abortSignal: signal }
-        );
-        if (token.accessToken === undefined || token.expiresIn === undefined) {
-          return failure('failed', 'AWS approved the sign-in but sent no token.');
-        }
-        if (signal.aborted) return failure('cancelled');
-        const expiresAt = new Date(Date.now() + token.expiresIn * 1000).toISOString();
-        await writeCachedSsoToken(
-          session,
-          session.sessionName === undefined
-            ? // What the AWS CLI writes for a profile without an sso-session: no registration, no refresh.
-              { startUrl: session.startUrl, region: session.region, accessToken: token.accessToken, expiresAt }
-            : {
-                startUrl: session.startUrl,
-                region: session.region,
-                accessToken: token.accessToken,
-                expiresAt,
-                clientId: registration.clientId,
-                clientSecret: registration.clientSecret,
-                registrationExpiresAt: registration.expiresAt,
-                ...(token.refreshToken === undefined ? {} : { refreshToken: token.refreshToken })
-              }
-        );
-        return { ok: true };
-      } catch (error) {
-        if (signal.aborted) return failure('cancelled');
-        const name = errorName(error);
-        if (name === 'AuthorizationPendingException') continue;
-        if (name === 'SlowDownException') {
-          intervalMs += 5_000;
-          continue;
-        }
-        if (name === 'AccessDeniedException') return failure('denied');
-        if (name === 'ExpiredTokenException') return failure('expired');
-        return failure('failed', `Couldn't sign in to AWS: ${errorMessage(error)}`);
-      }
-    }
+    onPrompt({ url, code: userCode });
+    return await pollForToken({
+      client,
+      oidc,
+      session,
+      registration,
+      deviceCode,
+      deadline,
+      codeDeadline: Date.now() + (authorization.expiresIn ?? 600) * 1000,
+      intervalMs: Math.max(1, authorization.interval ?? 5) * 1000,
+      signal
+    });
   } catch (error) {
-    if (signal.aborted) return failure('cancelled');
-    const name = errorName(error);
+    if (signal.aborted) return ssoFailure('cancelled');
+    const name = nameOfError(error);
     if (name === 'InvalidRequestException' || name === 'InvalidClientException') {
-      return failure(
+      return ssoFailure(
         'failed',
         `AWS refused the sign-in. Check the start URL ${session.startUrl} and region ${session.region}.`
       );
     }
-    return failure('failed', `Couldn't reach AWS IAM Identity Center in ${session.region}: ${errorMessage(error)}`);
+    return ssoFailure('failed', `Couldn't reach AWS IAM Identity Center in ${session.region}: ${errorMessage(error)}`);
   } finally {
     client.destroy();
   }
@@ -609,7 +652,7 @@ export const ssoSessionForStartUrl = async ({
   startUrl: string;
   region: string;
   environment?: Environment;
-}): Promise<SsoSession> => {
+}): Promise<SsoSession & { sessionName: string }> => {
   const { loadSsoSessionData } = await import('@smithy/core/config');
   const existing = (await loadSsoSessionData({ configFilepath: environment.AWS_CONFIG_FILE })) as Record<
     string,

@@ -1,5 +1,6 @@
 import { stacktapeConsoleUrl, STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
-import { authUrl, describeAnswer, isNetworkFailure, isRecord, requestAuth } from './auth-request';
+import { isRecord } from '@utils/misc';
+import { authUrl, describeAnswer, isNetworkFailure, requestAuth } from './auth-request';
 import { DEVICE_CODE_GRANT_TYPE, STACKTAPE_CLI_CLIENT_ID } from './device-authorization';
 
 /**
@@ -60,7 +61,7 @@ const failureFrom = (answer: Answer): EmailSignInFailure => {
   const code = errorCodeOf(answer);
   const reason = code === undefined ? undefined : FAILURE_REASONS[code];
   if (reason === 'password-refused') {
-    const { message } = answer.json as { message?: unknown };
+    const message = isRecord(answer.json) ? answer.json.message : undefined;
     return { ok: false, reason, ...(typeof message === 'string' ? { detail: message.slice(0, 200) } : {}) };
   }
   if (reason !== undefined) return { ok: false, reason };
@@ -71,7 +72,7 @@ const failureFrom = (answer: Answer): EmailSignInFailure => {
 const cookiesOf = ({ headers }: Answer): string =>
   headers
     .getSetCookie()
-    .map((cookie) => cookie.split(';')[0]!.trim())
+    .map((cookie) => (cookie.split(';')[0] ?? '').trim())
     .filter((pair) => !pair.endsWith('='))
     .join('; ');
 
@@ -100,7 +101,8 @@ export const createEmailSignIn = ({ endpoint = STACKTAPE_TRPC_API_ENDPOINT }: { 
     // Without a scope the approval is for every organization of the account; the exchange then asks which one.
     const issued = await post('/device/code', { client_id: STACKTAPE_CLI_CLIENT_ID });
     if (!isSuccess(issued)) return failureFrom(issued);
-    const { user_code: userCode, device_code: deviceCode } = issued.json as Record<string, unknown>;
+    const userCode = isRecord(issued.json) ? issued.json.user_code : undefined;
+    const deviceCode = isRecord(issued.json) ? issued.json.device_code : undefined;
     if (typeof userCode !== 'string' || typeof deviceCode !== 'string') return failureFrom(issued);
     const looked = await requestAuth(authUrl(endpoint, `/device?user_code=${encodeURIComponent(userCode)}`), {
       headers: { Origin: origin, Cookie: cookie }

@@ -18,17 +18,19 @@ const homeWith = async ({
 }) => {
   const root = await mkdtemp(join(tmpdir(), 'stp-recent-use-'));
   homes.push(root);
-  const env = { CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex') };
+  const claudeDir = join(root, 'claude');
+  const codexHome = join(root, 'codex');
+  const env: NodeJS.ProcessEnv = { CLAUDE_CONFIG_DIR: claudeDir, CODEX_HOME: codexHome };
   const files = [
-    ...Object.entries(claude).map(([path, days]) => [join(env.CLAUDE_CONFIG_DIR, 'projects', path), days] as const),
-    ...Object.entries(codex).map(([path, days]) => [join(env.CODEX_HOME, 'sessions', path), days] as const)
+    ...Object.entries(claude).map(([path, days]) => [join(claudeDir, 'projects', path), days] as const),
+    ...Object.entries(codex).map(([path, days]) => [join(codexHome, 'sessions', path), days] as const)
   ];
   for (const [path, days] of files) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, '');
     await utimes(path, daysAgo(days), daysAgo(days));
   }
-  return env as unknown as NodeJS.ProcessEnv;
+  return env;
 };
 
 afterEach(async () => {

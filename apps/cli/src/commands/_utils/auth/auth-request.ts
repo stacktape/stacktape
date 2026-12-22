@@ -1,9 +1,7 @@
 /** Requests to Better Auth, which the Stacktape API serves under `<api>/auth`, and reading what they answer. */
+import { isRecord } from '@utils/misc';
 
 const REQUEST_TIMEOUT_MS = 30_000;
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const CONNECTION_FAILURE =
   /fetch failed|unable to connect|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ConnectionRefused|ConnectionClosed|socket|network/i;
@@ -12,7 +10,7 @@ const CONNECTION_FAILURE =
 export const isNetworkFailure = (error: unknown): boolean => {
   for (let current = error, depth = 0; current !== undefined && current !== null && depth < 5; depth += 1) {
     if (!(current instanceof Error)) return false;
-    const code = (current as { code?: unknown }).code;
+    const code = 'code' in current ? current.code : undefined;
     if (current.name === 'AbortError' || current.name === 'TimeoutError') return true;
     if (CONNECTION_FAILURE.test(current.message) || (typeof code === 'string' && CONNECTION_FAILURE.test(code))) {
       return true;

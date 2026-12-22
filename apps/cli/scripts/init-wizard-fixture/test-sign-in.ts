@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
+import { isRecord } from '@utils/misc';
 
 /**
  * What the sign-in window shows in a scripted wizard: the Console's window routes (`/auth/cli/*`), and one small page in
@@ -8,7 +9,8 @@ import { createHash } from 'node:crypto';
  */
 
 /** How the person's sign-in ends. `organizations` is an account with three of them. */
-export type TestSignInOutcome = 'one' | 'organizations' | 'denied' | 'network';
+const TEST_SIGN_IN_OUTCOMES = ['one', 'organizations', 'denied', 'network'] as const;
+export type TestSignInOutcome = (typeof TEST_SIGN_IN_OUTCOMES)[number];
 
 const PLACE = { google: 'Google', github: 'GitHub' } as Record<string, string>;
 
@@ -38,7 +40,7 @@ export const createTestSignIn = ({
   sessionToken: (outcome: TestSignInOutcome) => string;
   onOutcome?: (outcome: TestSignInOutcome) => void;
 }) => {
-  let asked: Record<string, string> | undefined;
+  let asked: Record<string, unknown> | undefined;
   let grant: { code: string; outcome: TestSignInOutcome } | undefined;
   let count = 0;
 
@@ -47,7 +49,20 @@ export const createTestSignIn = ({
       outcome === 'denied' ? { error: 'access_denied' } : { code: `fixture-code-${(count += 1)}` };
     if (result.code !== undefined) grant = { code: result.code, outcome };
     onOutcome?.(outcome);
-    return `${asked?.redirect_uri}?${new URLSearchParams({ ...result, state: asked?.state ?? '' })}`;
+    const state = asked?.state;
+    return `${String(asked?.redirect_uri)}?${new URLSearchParams({ ...result, state: typeof state === 'string' ? state : '' })}`;
+  };
+
+  /** Whether a token request carries the code `given` was granted with, and the verifier of the challenge asked with. */
+  const isGrantedCode = (body: string, given: { code: string }) => {
+    const parsed: unknown = JSON.parse(body);
+    const code = isRecord(parsed) ? parsed.code : undefined;
+    const verifier = isRecord(parsed) ? parsed.code_verifier : undefined;
+    return (
+      given.code === code &&
+      typeof verifier === 'string' &&
+      createHash('sha256').update(verifier).digest('base64url') === asked?.code_challenge
+    );
   };
 
   /** Answers the request when it is one of the window's. `body` is the request's text. */
@@ -67,41 +82,42 @@ export const createTestSignIn = ({
     };
 
     if (url.pathname === '/auth/cli/authorize') {
-      asked = JSON.parse(body) as Record<string, string>;
+      const parsed: unknown = JSON.parse(body);
+      asked = isRecord(parsed) ? parsed : {};
       json(200, { url: `${origin}/test-sign-in`, expires_in: 600 });
       return true;
     }
     if (url.pathname === '/auth/cli/token') {
-      const { code, code_verifier: verifier } = JSON.parse(body) as Record<string, string>;
       const given = grant;
       grant = undefined;
       if (given?.outcome === 'network') {
         request.socket.destroy();
         return true;
       }
-      const isRight =
-        given?.code === code && createHash('sha256').update(verifier!).digest('base64url') === asked?.code_challenge;
+      const isRight = given !== undefined && isGrantedCode(body, given);
       json(
         isRight ? 200 : 400,
         isRight
-          ? { access_token: sessionToken(given!.outcome), token_type: 'Bearer', expires_in: 600 }
+          ? { access_token: sessionToken(given.outcome), token_type: 'Bearer', expires_in: 600 }
           : { error: 'invalid_grant', error_description: 'This sign-in is no longer available.' }
       );
       return true;
     }
     if (url.pathname !== '/test-sign-in') return false;
 
-    const chosen = url.searchParams.get('outcome') as TestSignInOutcome | 'close' | null;
+    const requested = url.searchParams.get('outcome');
+    const chosen = requested === 'close' ? 'close' : TEST_SIGN_IN_OUTCOMES.find((outcome) => outcome === requested);
     if (chosen === 'close') {
       html(page({ body: '<h1>Test sign-in</h1><p>You can close this window.</p>', close: true }));
       return true;
     }
-    if (chosen !== null) {
+    if (chosen !== undefined) {
       response.writeHead(302, { location: returnAddress(chosen) });
       response.end();
       return true;
     }
-    const place = PLACE[asked?.provider ?? ''];
+    const provider = asked?.provider;
+    const place = typeof provider === 'string' ? PLACE[provider] : undefined;
     const button = (outcome: string, label: string) => `<button name="outcome" value="${outcome}">${label}</button>`;
     html(
       page({

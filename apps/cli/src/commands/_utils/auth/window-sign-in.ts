@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { STACKTAPE_TRPC_API_ENDPOINT } from 'src/config/params';
-import { authUrl, describeAnswer, isNetworkFailure, isRecord, requestAuth } from './auth-request';
+import { isRecord } from '@utils/misc';
+import { authUrl, describeAnswer, isNetworkFailure, requestAuth } from './auth-request';
 import { readAddress, STACKTAPE_CLI_CLIENT_ID } from './device-authorization';
 
 /**
@@ -150,8 +151,8 @@ export const startWindowSignIn = async ({
           ok: false,
           reason: error === 'access_denied' ? 'denied' : error === 'email_not_verified' ? 'email-unverified' : 'failed'
         });
-      } else {
-        void redeem(endpoint, { code: code!, code_verifier: verifier, redirect_uri: returnAddress }).then(settle);
+      } else if (code) {
+        void redeem(endpoint, { code, code_verifier: verifier, redirect_uri: returnAddress }).then(settle);
       }
       return true;
     },
