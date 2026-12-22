@@ -20,6 +20,8 @@ import { findInstalledPackage, readPackageManifest } from '../../es/installed-pa
 import { getMatchingFilesByGlob } from '../../fs/files';
 
 const PACKAGE_LOCKS = {
+  // npm reads a shrinkwrap instead of `package-lock.json` when a project has both.
+  'npm-shrinkwrap.json': 'npm',
   'package-lock.json': 'npm',
   'yarn.lock': 'yarn',
   'pnpm-lock.yaml': 'pnpm',

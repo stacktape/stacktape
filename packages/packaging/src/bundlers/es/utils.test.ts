@@ -22,6 +22,7 @@ afterEach(async () => {
  */
 describe('getLockFileData', () => {
   test.each([
+    ['npm-shrinkwrap.json', 'npm'],
     ['package-lock.json', 'npm'],
     ['yarn.lock', 'yarn'],
     ['pnpm-lock.yaml', 'pnpm'],
@@ -32,6 +33,14 @@ describe('getLockFileData', () => {
   ] as const)('%s names %s, which then installs native dependencies in Docker', async (lockfile, packageManager) => {
     const root = await project({ 'package.json': '{}', [lockfile]: '' });
     expect(await getLockFileData(root)).toEqual({ lockfilePath: join(root, lockfile), packageManager });
+  });
+
+  test('a shrinkwrap is the lockfile of a project that also has package-lock.json, as it is for npm', async () => {
+    const root = await project({ 'package.json': '{}', 'package-lock.json': '', 'npm-shrinkwrap.json': '' });
+    expect(await getLockFileData(root)).toEqual({
+      lockfilePath: join(root, 'npm-shrinkwrap.json'),
+      packageManager: 'npm'
+    });
   });
 
   test('a pnpm workspace without a lockfile is a pnpm project', async () => {
