@@ -20,7 +20,7 @@
     "@stacktape/console-api": "workspace:*",
     "@stacktape/design-tokens": "workspace:*",
     "@stacktape/ui-react": "workspace:*",
-    "country-flag-icons": "1.6.20",
+    "country-flag-icons": "^1.6.20",
     "monaco-editor": "0.56.0",
     "monaco-yaml": "5.5.1",
     "react": "catalog:",

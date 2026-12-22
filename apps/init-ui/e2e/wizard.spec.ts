@@ -780,7 +780,10 @@ test('a failed deploy names the fix in this project, keeps the retry, and a stop
   await expect(failure).toContainText("couldn't reach a database at localhost:5432");
   await expect(failure).toContainText('mainDatabase');
   await expect(failure).not.toContainText('myDatabase');
-  await expect(page.getByText(/AWS is deleting the resources it created\..* Secrets .* may still exist/)).toBeVisible();
+  // This fixture's AWS undoes the attempt at once, so the sentence may already have reached its end.
+  await expect(
+    page.getByText(/AWS (is deleting|deleted) the resources it created\..* Secrets .* may still exist/)
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: /Update your code to read POSTGRES_URL/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Deploy again' })).toBeEnabled();
   await page.getByRole('button', { name: 'Full error' }).click();

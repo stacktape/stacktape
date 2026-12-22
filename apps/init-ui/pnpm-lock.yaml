@@ -59,7 +59,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-react
       country-flag-icons:
-        specifier: 1.6.20
+        specifier: ^1.6.20
         version: 1.6.20
       monaco-editor:
         specifier: 0.56.0
