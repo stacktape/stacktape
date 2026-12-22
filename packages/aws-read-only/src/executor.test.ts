@@ -1,9 +1,20 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
+import { crc32 } from 'node:zlib';
 import { executeAwsSdkCommand } from './executor';
 
 // SQS answers an IAM denial with HTTP 400 and its JSON-protocol error type, as it did for the dev agent's `ListQueues`.
+const crc32Base64 = (bytes: Uint8Array) => {
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(bytes));
+  return checksum.toString('base64');
+};
+const chunksOf = function* (bytes: Uint8Array) {
+  for (let offset = 0; offset < bytes.length; offset += 16_384) yield bytes.subarray(offset, offset + 16_384);
+};
+
 let server: Server;
 let endpoint: string;
 const requests: string[] = [];
@@ -112,8 +123,40 @@ Resources:
           URL: !Sub 'https://${TOKEN}.example.com/\${Api}'
 `;
 
+/** S3 objects by key. */
+const OBJECTS = {
+  'order.json': Buffer.from('{"id":"42","note":"žltý kôň"}'),
+  empty: Buffer.from(''),
+  'photo.jpg': Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]),
+  // Every character is escaped in JSON or takes several bytes, so neither bytes nor characters give the answer's length.
+  'large.txt': Buffer.from('"ž€😀\n'.repeat(600_000))
+};
+/** The bytes the server sent of the first read of `large.txt` before its connection closed. */
+const largeObjectSent = Promise.withResolvers<number>();
+
 beforeAll(async () => {
   server = createServer((request, response) => {
+    if (request.url?.startsWith('/shop-files/')) {
+      const key = new URL(request.url, 'http://s3').pathname.slice('/shop-files/'.length);
+      const object: Uint8Array = OBJECTS[key as keyof typeof OBJECTS];
+      const range = /^bytes=(\d+)-(\d*)$/.exec(String(request.headers.range ?? ''));
+      const start = Number(range?.[1] ?? 0);
+      const body = object.subarray(start, range?.[2] ? Number(range[2]) + 1 : undefined);
+      response.writeHead(range ? 206 : 200, {
+        'content-type': 'application/octet-stream',
+        'content-length': body.length,
+        // S3 returns the checksum an SDK stored with the object, and the SDK then wraps the stream to verify it.
+        ...(range
+          ? { 'content-range': `bytes ${start}-${start + body.length - 1}/${object.length}` }
+          : { 'x-amz-checksum-crc32': crc32Base64(object), 'x-amz-checksum-type': 'FULL_OBJECT' })
+      });
+      if (key !== 'large.txt') return void response.end(body);
+      const { socket } = response;
+      const before = socket?.bytesWritten ?? 0;
+      response.on('close', () => largeObjectSent.resolve((socket?.bytesWritten ?? 0) - before));
+      Readable.from(chunksOf(body)).pipe(response);
+      return;
+    }
     let body = '';
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
@@ -394,4 +437,58 @@ test('a template comes back as its structure, references kept and every literal 
     }
   });
   expect(await getTemplate('garbage')).toMatchObject({ ok: false, code: 'OPERATION_NOT_ALLOWED' });
+});
+
+type ObjectRead = { Body?: string; Note?: string; ContentLength?: number };
+const getObject = async (key: string, input: Record<string, unknown> = {}) => {
+  const result = await executeAwsSdkCommand('s3', 'GetObject', { Bucket: 'shop-files', Key: key, ...input }, context());
+  if (!result.ok) throw new Error(result.error);
+  // What every caller does with it. The SDK's open stream made this throw on a cyclic structure.
+  return JSON.parse(JSON.stringify(result.data)) as ObjectRead;
+};
+
+test('an S3 object comes back as its text, and a binary one as its metadata', async () => {
+  expect(await getObject('order.json')).toMatchObject({
+    Body: '{"id":"42","note":"žltý kôň"}',
+    ContentLength: OBJECTS['order.json'].length
+  });
+  expect(await getObject('order.json')).not.toHaveProperty('Note');
+  expect(await getObject('empty')).toMatchObject({ Body: '' });
+
+  const photo = await getObject('photo.jpg');
+  expect(photo).not.toHaveProperty('Body');
+  expect(photo).toMatchObject({ ContentLength: 6, Note: expect.stringContaining('not UTF-8 text') });
+});
+
+test('a large S3 object is read in parts that join without a gap, and only as far as it is returned', async () => {
+  const whole = Buffer.from(OBJECTS['large.txt']).toString('utf8');
+  const first = await getObject('large.txt');
+  expect(JSON.stringify(first).length).toBeLessThanOrEqual(28_000);
+  expect(first.Body!.length).toBeGreaterThan(5_000);
+  expect(first.Note).toContain(`of ${OBJECTS['large.txt'].length}`);
+  // The rest of the object is not downloaded.
+  expect(await largeObjectSent.promise).toBeLessThan(OBJECTS['large.txt'].length / 2);
+
+  const nextStart = /"Range": "bytes=(\d+)-"/.exec(first.Note!)?.[1];
+  const second = await getObject('large.txt', { Range: `bytes=${nextStart}-` });
+  expect(whole.startsWith(first.Body! + second.Body!)).toBeTrue();
+  expect(second.Body!.length).toBeGreaterThan(5_000);
+  expect(second.Note).toContain(`Body holds bytes ${nextStart}-`);
+
+  // A range that ends inside "ž" returns the characters before it.
+  expect(await getObject('large.txt', { Range: 'bytes=0-1' })).toMatchObject({ Body: '"' });
+});
+
+// The deployment bucket holds the deployed templates, whose literal values GetTemplate leaves out.
+test("objects of a stack's deployment bucket are refused before a request is sent", async () => {
+  const before = requests.length;
+  expect(
+    await executeAwsSdkCommand(
+      's3',
+      'GetObjectCommand',
+      { Bucket: 'stp-deployment-bucket-1a2b3c4d', Key: 'cf-template/v000001.yml' },
+      context()
+    )
+  ).toMatchObject({ ok: false, code: 'OPERATION_NOT_ALLOWED', hint: expect.stringContaining('GetTemplate') });
+  expect(requests.length).toBe(before);
 });

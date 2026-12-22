@@ -20,6 +20,7 @@ Responses also redact sensitive fields automatically:
 - **Cognito `DescribeUserPoolClient`:** redacts the client secret.
 - **CloudFormation `GetTemplate`:** returns template structure as JSON (logical IDs, resource types, conditions, dependencies, property names, and intrinsic references `Ref`, `Fn::GetAtt`, `Fn::Sub`, `Fn::If`) with every literal value replaced by `[value]` and only parameter/mapping/output names kept.
 - **Application data:** log events, S3 objects, and DynamoDB items return whatever your application wrote.
+- **S3 `GetObject`:** returns text objects as `Body`, about 24,000 characters at a time, with a `Note` giving the `Range` that reads the next part. Binary objects return only their metadata. Objects in the stack's deployment bucket are refused because its templates contain literal values.
 
 ### Stack-scoped IAM debug role
 
