@@ -26,8 +26,8 @@ Ctrl+C prints where you left off (saved file, deploy command, or app URL) and ne
 ## What happens, in order
 
 1. **Analyze.** Check the directory and detected tools, then click **Analyze my project**. Stacktape scans Docker Compose, Dockerfiles, Procfiles, Render/Fly.io/Heroku manifests, and supported Serverless Framework, SAM, SST, CDK, and Terraform declarations. If static analysis answers everything, the coding agent is skipped.
-2. **Review.** Inspect the architecture diagram, editable config, and monthly cost estimate. Adjusting settings such as region or database size updates the proposal immediately. Choose YAML or TypeScript and click **Save and continue** (you can stop here).
-3. **Deploy.** The wizard verifies your connected AWS account, region, and target stack and blocks unsafe targets. Pass `stacktape init --aws-account <account-name>` to pick a specific connected account (if running without a Stacktape account, it uses local AWS credentials; see [Using Stacktape without an account](/without-an-account/overview)). Review the target and any secret or migration prompts before clicking **Deploy to dev** or **Update dev**. On certain deploy failures, the wizard can ask the agent to repair the config and retry up to twice.
+2. **Review.** Inspect the architecture diagram, editable config, and monthly cost estimate. You can enter any required secrets here (they are saved to AWS Secrets Manager only when you deploy). Adjusting settings such as region or database size updates the proposal immediately. Choose YAML or TypeScript and click **Save and continue** (you can stop here).
+3. **Deploy.** If you are signed in to Stacktape with a connected AWS account, the wizard can deploy through it without local AWS credentials (pass `stacktape init --aws-account <account-name>` to pick a specific connected account). Otherwise, sign in to AWS directly in the wizard without the AWS CLI — using **Sign in with your browser** (root or IAM user), **Through my company** (IAM Identity Center), or **With an access key** — or select an existing local profile. Your local credentials stay on your computer and are never sent to Stacktape. The wizard checks the AWS account, region, and target stack and blocks unsafe targets. Review the target and any secret or migration prompts, then click **Deploy to dev** or **Update dev**. If you are not signed in to Stacktape, clicking Deploy lets you either sign up or sign in to a free Stacktape account (which can also connect your AWS account and returns to the wizard to deploy) or choose **Deploy without an account** to deploy with your local AWS credentials (see [Using Stacktape without an account](/without-an-account/overview)). On certain deploy failures, the wizard can ask the agent to repair the config and retry up to twice.
 4. **Live.** Open your deployed URLs and see the cost estimate, deploy duration, and commands to redeploy or [delete the test stage](/getting-started/quickstart#delete-the-test-stage).
 
 ## Who reads your code
@@ -167,7 +167,7 @@ Stacktape never receives your source code or generated configuration; prices are
 
 ### What about my .env files?
 
-Analysis reads environment variable names (and locally inspects connection-string schemes and hosts to detect databases), stopping citations at `=`. On the **Deploy** step, the secrets form can prefill matching values from `.env` for you to review before saving to AWS Secrets Manager.
+Analysis reads environment variable names (and locally inspects connection-string schemes and hosts to detect databases), stopping citations at `=`. On the **Review** or **Deploy** step, the secrets form can prefill matching values from `.env` for you to review; values are saved to AWS Secrets Manager only when you deploy.
 
 ### How do I run init non-interactively, in CI or from an AI coding agent?
 

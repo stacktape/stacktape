@@ -9,6 +9,7 @@
 /cli/ai-disconnect
 /cli/alarms
 /cli/aws-call
+/cli/aws-login
 /cli/aws-profile-create
 /cli/aws-profile-delete
 /cli/aws-profile-list

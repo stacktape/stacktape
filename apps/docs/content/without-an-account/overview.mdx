@@ -13,10 +13,10 @@ When the CLI has no login session (no [`stacktape login`](/cli/login) and no `ST
 
 ## Deploy without an account
 
-Configure [local AWS credentials](/without-an-account/aws-credentials) (SSO, `~/.aws` profile, or environment variables) and deploy with `--profile`:
+Configure [local AWS credentials](/without-an-account/aws-credentials) (browser sign-in, IAM Identity Center SSO, an access-key profile, or environment variables — no AWS CLI required) and deploy with `--profile`:
 
 ```bash
-aws sso login --profile my-dev-account
+npx stacktape aws login --profile my-dev-account
 npx stacktape deploy --project my-app --stage dev --region eu-west-1 --profile my-dev-account
 ```
 

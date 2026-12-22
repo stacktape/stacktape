@@ -28,6 +28,7 @@ Use the concise index below to locate the canonical documentation page for a tas
 - [ai disconnect](/cli/ai-disconnect) - source: apps/docs/content/cli/ai-disconnect.mdx
 - [alarm list](/cli/alarms) - source: apps/docs/content/cli/alarms.mdx
 - [aws call](/cli/aws-call) - source: apps/docs/content/cli/aws-call.mdx
+- [aws login](/cli/aws-login) - source: apps/docs/content/cli/aws-login.mdx
 - [aws-profile create](/cli/aws-profile-create) - source: apps/docs/content/cli/aws-profile-create.mdx
 - [aws-profile delete](/cli/aws-profile-delete) - source: apps/docs/content/cli/aws-profile-delete.mdx
 - [aws-profile list](/cli/aws-profile-list) - source: apps/docs/content/cli/aws-profile-list.mdx

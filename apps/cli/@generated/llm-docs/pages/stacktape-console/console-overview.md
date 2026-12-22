@@ -18,7 +18,7 @@ From the Console you can:
 - Review [security findings and vulnerable packages](/stacktape-console/security-scanning) from each deployment and set [guardrails](/guardrails/overview) that are enforced on every deployment
 - Create [alert channels](/observability/alert-channels), [notification rules](/observability/notifications) and [budgets](/managing-costs/budgets), and check delivery in [Sent alerts](/observability/alert-history)
 - Manage sensitive values in AWS Secrets Manager and configuration values in AWS Systems Manager Parameter Store
-- Connect [AWS accounts](/stacktape-console/connecting-your-aws-account) and [custom domains](/resources/networking/custom-domains)
+- Connect [AWS accounts](/stacktape-console/connecting-your-aws-account), and add or [buy custom domains](/resources/networking/custom-domains#buy-a-domain)
 - Manage [members](/stacktape-console/team-and-access-control) with role-based access control, connect your identity provider for [single sign-on](/stacktape-console/single-sign-on), and review the [audit log](/stacktape-console/audit-log)
 
 The Console complements the [Stacktape CLI](/cli/deploy), which is open source and also works without the Console; see [Use the CLI without an account](/without-an-account/overview) for what needs the Console and why. If you already deployed without an account, `stacktape connect` adds your existing stacks to the Console without a redeploy. The Console is free while your organization's managed AWS spend is up to $200 a month; see [Billing and subscription](/stacktape-console/billing-and-subscription). You deploy with [`stacktape deploy`](/cli/deploy), and [Git provider connections](/ci-cd-and-gitops/gitops-with-console) can deploy automatically from your repositories. Alarms, uptime checks and synthetic tests are defined in the Stacktape configuration and go live when the stack is deployed. The Activity page lists recorded CLI operations: deploys, deletes, scripts, bucket syncs and other commands.
@@ -34,7 +34,7 @@ The sidebar starts with Projects, Incidents and Activity, followed by six groups
 | **Costs** | AWS spend, Savings, Budgets, Billing | [Cost tracking](/managing-costs/dashboards), savings, [budgets](/managing-costs/budgets) and Stacktape billing |
 | **Alerting** | Alarms, Channels, Sent alerts | [Alarm state](/observability/alarms), [alert channels](/observability/alert-channels) and their [notification rules](/observability/notifications), and [sent alerts](/observability/alert-history) |
 | **Security** | Overview, Exposure, Guardrails, Settings | Security score per stack, configuration findings, vulnerable packages, what the internet can reach and [guardrails](/guardrails/overview) |
-| **Configuration** | AWS accounts, Git connections, Runners, Domains, Secrets, Parameters, Third-party providers | [AWS account connections](/stacktape-console/connecting-your-aws-account), Git deploys, the EC2 runners that build them, [custom domains](/resources/networking/custom-domains), [secrets](/configuration/secrets) and SSM parameters |
+| **Configuration** | AWS accounts, Git connections, Runners, Domains, Secrets, Parameters, Third-party providers | [AWS account connections](/stacktape-console/connecting-your-aws-account), Git deploys, the EC2 runners that build them, [custom domains](/resources/networking/custom-domains) (add existing domains or [buy new ones](/resources/networking/custom-domains#buy-a-domain) through Route 53), [secrets](/configuration/secrets) and SSM parameters |
 | **Organization** | Members, API keys, Audit log | [Members and roles](/stacktape-console/team-and-access-control), API keys and the [audit log](/stacktape-console/audit-log) |
 
 The organization menu opens **Organization settings**. Owners can also open its [Single sign-on](/stacktape-console/single-sign-on) section from Members or Find. It does not have a separate sidebar item.
@@ -131,7 +131,7 @@ The Console uses role-based access control. Sidebar items are hidden when your r
 | Budgets | `org:manage-budgets` |
 | Secrets | `secrets:view` |
 | Parameters | `ssm-params:view` |
-| Domains | `domains:manage` |
+| Domains | `domains:manage` (Owners and Admins with deploy access can also [buy domains](/resources/networking/custom-domains#buy-a-domain)) |
 
 Projects, Runners, Activity, Logs, Metrics, Traces, Uptime, Synthetics, Channels, Sent alerts and AWS accounts are not filtered by permission in the sidebar. Every role that sees the Security group can read Guardrails; only owners and admins (`org:manage-guardrails`) can change them.
 
