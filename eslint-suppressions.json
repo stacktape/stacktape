@@ -810,9 +810,6 @@
   "apps/cli/scripts/init-wizard-fixture.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
     }
   },
   "apps/cli/scripts/init-wizard-fixture/deploy-replay.ts": {
@@ -2243,9 +2240,6 @@
     }
   },
   "apps/cli/src/commands/_utils/auth/device-authorization.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }
@@ -4615,11 +4609,6 @@
       "count": 1
     }
   },
-  "apps/cli/src/init/deploy/aws-sso-login.spec.ts": {
-    "stacktape/no-chained-type-assertions": {
-      "count": 2
-    }
-  },
   "apps/cli/src/init/deploy/run-deploy.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
@@ -4709,7 +4698,7 @@
   },
   "apps/cli/src/init/server/deploy-resources.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 1
@@ -4765,12 +4754,6 @@
     }
   },
   "apps/cli/src/init/server/wizard-server.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 19
-    },
     "complexity": {
       "count": 1
     }
@@ -4780,7 +4763,7 @@
       "count": 23
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 14
+      "count": 13
     },
     "complexity": {
       "count": 4
@@ -4867,11 +4850,6 @@
   "apps/cli/src/stacktape-api/public.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "apps/cli/src/utils/aws-config.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
     }
   },
   "apps/cli/src/utils/base-images.ts": {
@@ -5643,9 +5621,6 @@
   "apps/init-ui/src/components/ConsoleOfferCard.tsx": {
     "complexity": {
       "count": 1
-    },
-    "react/forbid-elements": {
-      "count": 1
     }
   },
   "apps/init-ui/src/components/DeploySummary.tsx": {
@@ -5677,10 +5652,7 @@
   },
   "apps/init-ui/src/components/PipelineCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "react/forbid-elements": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/init-ui/src/components/RegionPicker.tsx": {
@@ -5726,11 +5698,8 @@
     }
   },
   "apps/init-ui/src/deploy-model.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "complexity": {
       "count": 1
@@ -5787,10 +5756,7 @@
       "count": 2
     },
     "react/forbid-elements": {
-      "count": 6
-    },
-    "stacktape/no-duplicate-ui-component": {
-      "count": 1
+      "count": 5
     }
   },
   "apps/init-ui/src/editor/config-blocks.ts": {
@@ -5866,7 +5832,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 35
+      "count": 34
     }
   },
   "apps/init-ui/src/stage-sleep.ts": {
@@ -5892,9 +5858,6 @@
     "complexity": {
       "count": 1
     },
-    "react-hooks/exhaustive-effect-dependencies": {
-      "count": 1
-    },
     "react-hooks/set-state-in-effect": {
       "count": 2
     },
@@ -5912,7 +5875,7 @@
   },
   "apps/init-ui/src/steps/ReviewSettings.tsx": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 4
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -6020,7 +5983,7 @@
       "count": 1
     },
     "react/forbid-elements": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/init-ui/src/steps/run/DeployPanel.tsx": {
@@ -6050,7 +6013,7 @@
       "count": 1
     },
     "react/forbid-elements": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/init-ui/src/steps/run/RunParts.tsx": {
@@ -6077,11 +6040,6 @@
       "count": 1
     }
   },
-  "apps/init-ui/src/steps/run/run-state.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    }
-  },
   "apps/init-ui/src/steps/run/target.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -6098,9 +6056,6 @@
     }
   },
   "apps/init-ui/src/workspace/TreeWindow.tsx": {
-    "complexity": {
-      "count": 1
-    },
     "react-hooks/exhaustive-effect-dependencies": {
       "count": 1
     },
@@ -6110,19 +6065,16 @@
   },
   "apps/init-ui/src/workspace/Workspace.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
+      "count": 1
     },
     "complexity": {
       "count": 1
     },
-    "react-hooks/exhaustive-effect-dependencies": {
+    "react-hooks/memo-dependencies": {
       "count": 1
     },
-    "react-hooks/memo-dependencies": {
-      "count": 2
-    },
     "react-hooks/refs": {
-      "count": 63
+      "count": 26
     },
     "react-hooks/set-state-in-effect": {
       "count": 2
@@ -6138,22 +6090,6 @@
   },
   "apps/init-ui/src/workspace/resource-story.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
-  "apps/init-ui/src/workspace/scan-activity.ts": {
-    "stacktape/no-reimplemented-helper": {
-      "count": 1
-    }
-  },
-  "apps/init-ui/src/workspace/syntax.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    },
-    "complexity": {
       "count": 1
     }
   },
@@ -7259,9 +7195,6 @@
     }
   },
   "packages/ui-react/src/isometric-diagram/IsoRenderer.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     },

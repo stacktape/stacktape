@@ -1,12 +1,12 @@
 import type { StacktapeConfig } from '@stacktape/config';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Suspense, useMemo, type ReactNode } from 'react';
 import { Diagram } from '../../components/lazy-diagram';
 import type { ConfigResources } from '../../config-resources';
 import { partName } from '../../part-names';
 import { useMediaQuery } from '../../workspace/use-media-query';
-import type { RunContext } from './DeploySteps';
+import { StatusMark, type RunContext } from './DeploySteps';
 import { isDone, isWorking, PART_WORDS, type PartStatus } from './run-state';
 import { capitalize } from './target';
 
@@ -56,12 +56,12 @@ export function RunParts({
         <ul>
           {Object.entries(resources).map(([name, resource]) => (
             <li className={`is-${statuses[name]}`} key={name}>
-              <ResourceIcon resourceType={resource.type} size={18} />
+              <ResourceShape resourceType={resource.type} size={18} />
               <span className="r-part-name">
                 {titles[name]} <span className="r-part-id">{name}</span>
               </span>
               <span className={`r-part-status${isDone(statuses[name]!) ? ' is-done' : ''}`}>
-                {isWorking(statuses[name]!) && <Spinner />}
+                {isWorking(statuses[name]!) && <StatusMark size="small" status="running" />}
                 {PART_WORDS[statuses[name]!]}
               </span>
             </li>
@@ -82,7 +82,8 @@ export function RunParts({
         }
       >
         <Diagram
-          animateConnectors={isLive}
+          // Only what AWS is creating now moves by itself, so the picture is calm once the app is live.
+          connectorFlow="pointed-at"
           ariaLabel={isLive ? 'Diagram of deployed resources' : 'Diagram of resources being deployed'}
           config={{ resources } as unknown as StacktapeConfig}
           hint=""

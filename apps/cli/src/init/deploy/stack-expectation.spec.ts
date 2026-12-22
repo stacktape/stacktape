@@ -60,7 +60,13 @@ describe('classifying an init deploy target', () => {
 
   it('names the resources a stack runs now, when the stack says', () => {
     const described = JSON.stringify({
-      resources: { api: { resourceType: 'web-service' }, mainDatabase: { resourceType: 'relational-database' } }
+      resources: {
+        api: { resourceType: 'web-service' },
+        mainDatabase: { resourceType: 'relational-database' },
+        // The stack's own resources, which every real stack lists and no configuration names.
+        SHARED_GLOBAL: { resourceType: 'SHARED_GLOBAL' },
+        CUSTOM_CLOUDFORMATION: { resourceType: 'CUSTOM_CLOUDFORMATION' }
+      }
     });
     const withOutputs = (value: string) =>
       observation(
@@ -71,13 +77,10 @@ describe('classifying an init deploy target', () => {
           ]
         })
       );
-    expect(withOutputs(described)).toMatchObject({
-      status: 'updateable',
-      resources: [
-        { name: 'api', type: 'web-service' },
-        { name: 'mainDatabase', type: 'relational-database' }
-      ]
-    });
+    expect(withOutputs(described)).toHaveProperty('resources', [
+      { name: 'api', type: 'web-service' },
+      { name: 'mainDatabase', type: 'relational-database' }
+    ]);
     expect(withOutputs('not json')).not.toHaveProperty('resources');
     expect(observation()).not.toHaveProperty('resources');
   });

@@ -246,6 +246,9 @@ test.skipIf(process.platform === 'win32')(
       const run = fixture.start(['aws-profile:create'], { tty: true });
       await run.waitFor('Choose an arbitrary profile name:');
       await run.write('j9-profile\r');
+      await run.waitFor('With an access key');
+      // The last of the three ways to sign in.
+      await run.write('\x1b[B\x1b[B\r');
       await run.waitFor('AWS_ACCESS_KEY_ID:');
       await run.write('j9-synthetic-access-id\r');
       await run.waitFor('AWS_SECRET_ACCESS_KEY:');

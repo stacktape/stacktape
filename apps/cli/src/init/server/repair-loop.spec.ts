@@ -52,6 +52,7 @@ type Attempt = { outcome: Outcome; action?: 'create' | 'update' };
 
 type Deployment = {
   status: string;
+  rollback?: 'running' | 'done' | 'failed';
   repairs?: Array<{
     attempt: number;
     applied: boolean;
@@ -135,7 +136,7 @@ const runDeploy = async ({
       attempts.push(keepPartialProgress === true);
       if (step?.action !== undefined) {
         // The one part of the stream the retry decision reads: which action the stack was under.
-        onEvent({ type: 'event', detail: { kind: 'cloudformation-progress', stackAction: step.action } });
+        onEvent({ type: 'stack', id: 'stack-operation', action: step.action, status: 'started', resources: [] });
       }
       return step?.outcome ?? { ok: false, code: 'DEPLOY_FAILED', message: 'Deployment failed' };
     },
@@ -455,5 +456,123 @@ describe('deploying with repairs', () => {
     expect(deployment.repairs).toEqual([
       { attempt: 1, applied: true, needsApproval: true, changedResources: ['api'], changes: CHANGES }
     ]);
+  });
+});
+
+describe('what AWS does with a failed attempt', () => {
+  const STACK_FAILED: Outcome = { ok: false, code: 'STACK_ERROR', message: 'Stack action create failed.' };
+  const STACK_ID = 'arn:aws:cloudformation:eu-west-1:123456789012:stack/demo-dev/1';
+  const target = {
+    schemaVersion: 'stacktape.init-target.v2' as const,
+    accountId: '123456789012',
+    stackName: 'demo-dev',
+    projectName: 'demo',
+    stage: 'dev',
+    region: 'eu-west-1',
+    configSha256: 'a'.repeat(64)
+  };
+  const absent = { ...target, status: 'absent' as const };
+  const deployed = (stackStatus: string) => ({
+    ...target,
+    status: 'updateable' as const,
+    stackId: STACK_ID,
+    stackStatus
+  });
+  const busy = (stackStatus: string) => ({
+    ...target,
+    status: 'blocked' as const,
+    reason: 'unsafe-status' as const,
+    stackId: STACK_ID,
+    stackStatus
+  });
+  type Look = typeof absent | ReturnType<typeof deployed> | ReturnType<typeof busy>;
+
+  /** Deploys once, fails, and returns what the page is told about the rollback, look by look. */
+  const failAndWatch = async ({
+    before,
+    after,
+    outcome = STACK_FAILED
+  }: {
+    /** What is there before the deploy. */
+    before: Look;
+    /** What AWS says about the target after the failed attempt, look by look; the last one stays. */
+    after: Look[];
+    outcome?: Outcome;
+  }) => {
+    let failed = false;
+    let looksAfter = 0;
+    session = await startWizardSession({
+      projectName: 'demo',
+      result: resultFor(factsFor('npm start')),
+      deployTargetPollMs: 20,
+      write: async () => ({ path: '/tmp/stacktape.yml', filename: 'stacktape.yml' }),
+      inspectDeployTarget: async () => {
+        if (!failed) return before;
+        looksAfter += 1;
+        return after.length > 1 ? after.shift()! : after[0]!;
+      },
+      deploy: async () => {
+        failed = true;
+        return outcome;
+      }
+    });
+    const client = await connectClient(session.server);
+    const post = (path: string, body: unknown) =>
+      fetch(`${client.origin}${path}`, { method: 'POST', headers: client.headers, body: JSON.stringify(body) });
+    const expected = before.status === 'absent' ? { kind: 'create' } : { kind: 'update', stackId: STACK_ID };
+    await post('/api/write', { format: 'yaml' });
+    await post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } });
+    await post('/api/deploy', { stage: 'dev', region: 'eu-west-1', expected });
+    const said: Array<Deployment['rollback']> = [];
+    const started = Date.now();
+    for (;;) {
+      const { deployment } = await stateOf(client);
+      if (deployment?.status === 'failed' && said.at(-1) !== deployment.rollback) said.push(deployment.rollback);
+      const isOver = deployment?.status === 'failed' && deployment.rollback !== 'running' && looksAfter >= after.length;
+      if (isOver || Date.now() - started > 3000) return { said, looksAfter };
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+
+  it('says when AWS has deleted what a failed first deploy created', async () => {
+    const { said } = await failAndWatch({
+      before: absent,
+      after: [busy('DELETE_IN_PROGRESS'), busy('DELETE_IN_PROGRESS'), absent]
+    });
+    expect(said).toEqual(['running', 'done']);
+  });
+
+  it('says when AWS has put a failed update back', async () => {
+    const { said } = await failAndWatch({
+      before: deployed('UPDATE_COMPLETE'),
+      after: [busy('UPDATE_ROLLBACK_IN_PROGRESS'), deployed('UPDATE_ROLLBACK_COMPLETE')]
+    });
+    expect(said).toEqual(['running', 'done']);
+  });
+
+  it('says when AWS could not undo the attempt', async () => {
+    expect(
+      (await failAndWatch({ before: absent, after: [busy('DELETE_IN_PROGRESS'), busy('DELETE_FAILED')] })).said
+    ).toEqual(['running', 'failed']);
+    await session?.close();
+    expect(
+      (
+        await failAndWatch({
+          before: deployed('UPDATE_COMPLETE'),
+          after: [busy('UPDATE_ROLLBACK_IN_PROGRESS'), busy('UPDATE_ROLLBACK_FAILED')]
+        })
+      ).said
+    ).toEqual(['running', 'failed']);
+  });
+
+  it('says nothing when the stack is left in a state no rollback ends in', async () => {
+    const { said } = await failAndWatch({ before: deployed('UPDATE_COMPLETE'), after: [deployed('UPDATE_COMPLETE')] });
+    expect(said.at(-1)).toBeUndefined();
+  });
+
+  it('does not look at AWS after a failure that never reached the stack', async () => {
+    const { said, looksAfter } = await failAndWatch({ before: absent, after: [absent], outcome: FAILED });
+    expect(said).toEqual([undefined]);
+    expect(looksAfter).toBe(0);
   });
 });

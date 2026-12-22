@@ -25,16 +25,19 @@ export type ConnectedAwsAccount = {
   isManaged: boolean;
 };
 
-export type StacktapeAccount =
-  | {
-      signedIn: true;
-      detail: string;
-      /** Who `info:whoami` said this machine is, so the wizard can name the account it will deploy as. */
-      email?: string;
-      organization?: string;
-      connectedAwsAccounts?: ConnectedAwsAccount[];
-    }
-  | { signedIn: false; detail: string };
+export type StacktapeAccount = {
+  signedIn: boolean;
+  detail: string;
+  /** Who `info:whoami` said this machine is, so the wizard can name the account it will deploy as. */
+  email?: string;
+  organization?: string;
+  userId?: string;
+  organizationId?: string;
+  /** The AWS accounts with an active connection to the organization. Absent when that is not known. */
+  connectedAwsAccounts?: ConnectedAwsAccount[];
+  /** The user sees only some of the organization's AWS accounts, so one missing above may be connected all the same. */
+  isAwsAccountScoped?: true;
+};
 
 const readString = (container: unknown, key: string): string | undefined => {
   if (typeof container !== 'object' || container === null) return undefined;
@@ -47,15 +50,15 @@ const readString = (container: unknown, key: string): string | undefined => {
  *
  * A command's return value arrives under `result` in the event's data, not at its top level.
  */
-export const identityFrom = (
-  data: unknown
-): { email?: string; organization?: string; connectedAwsAccounts?: ConnectedAwsAccount[] } => {
+export const identityFrom = (data: unknown): Omit<StacktapeAccount, 'signedIn' | 'detail'> => {
   if (typeof data !== 'object' || data === null) return {};
   const { result } = data as { result?: unknown };
   if (typeof result !== 'object' || result === null) return {};
-  const { user, organization, connectedAwsAccounts } = result as Record<string, unknown>;
+  const { user, organization, connectedAwsAccounts, isAwsAccountScoped } = result as Record<string, unknown>;
   const email = readString(user, 'email');
   const organizationName = readString(organization, 'name');
+  const userId = readString(user, 'id');
+  const organizationId = readString(organization, 'id');
   const accounts = (Array.isArray(connectedAwsAccounts) ? connectedAwsAccounts : []).flatMap((account: unknown) => {
     const name = readString(account, 'name');
     const awsAccountId = readString(account, 'awsAccountId');
@@ -65,7 +68,10 @@ export const identityFrom = (
   return {
     ...(email === undefined ? {} : { email }),
     ...(organizationName === undefined ? {} : { organization: organizationName }),
-    ...(accounts.length === 0 ? {} : { connectedAwsAccounts: accounts })
+    ...(userId === undefined ? {} : { userId }),
+    ...(organizationId === undefined ? {} : { organizationId }),
+    ...(Array.isArray(connectedAwsAccounts) ? { connectedAwsAccounts: accounts } : {}),
+    ...(isAwsAccountScoped === true ? { isAwsAccountScoped } : {})
   };
 };
 
@@ -81,10 +87,12 @@ type ChildResult = { ok: true; message: string; data: unknown } | { ok: false; m
  */
 export const runCliForResult = ({
   args,
+  environment = {},
   timeoutMs,
   timeoutMessage
 }: {
   args: string[];
+  environment?: Record<string, string>;
   timeoutMs: number;
   timeoutMessage: string;
 }): Promise<ChildResult> => {
@@ -93,7 +101,7 @@ export const runCliForResult = ({
   return new Promise((resolvePromise) => {
     const child = spawn(self.command, [...self.args, ...args, '--agent'], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, ...childCliCredentialEnvironment(), FORCE_COLOR: '0' },
+      env: { ...process.env, ...childCliCredentialEnvironment(), ...environment, FORCE_COLOR: '0' },
       ...(process.platform === 'win32' && !self.command.includes('\\') ? { shell: true } : {})
     });
     // A background check must never be the thing keeping the CLI alive.
@@ -152,19 +160,27 @@ export const resolveStacktapeAccount = async ({
 
 /**
  * Connects the AWS account of this machine's credentials to the signed-in organization, the way `stacktape connect`
- * does in a terminal, so stacks deployed without an account appear in the Console. Nothing deployed changes.
+ * does in a terminal: before a deploy from the wizard, or after one that ran without the connection, whose stacks then
+ * appear in the Console. Nothing deployed changes.
  *
  * It creates the connection's CloudFormation stack and waits for the Console to activate it, which takes a minute or
  * two, hence the long timeout.
  */
-export const connectConsole = async ({ timeoutMs = 10 * 60_000 }: { timeoutMs?: number } = {}): Promise<{
+export const connectConsole = async ({
+  profile,
+  timeoutMs = 10 * 60_000
+}: {
+  /** The AWS profile the deploy used; absent for the one the CLI picks by itself. */
+  profile?: string;
+  timeoutMs?: number;
+} = {}): Promise<{
   ok: boolean;
   detail: string;
 }> => {
   const result = await runCliForResult({
-    args: ['connect'],
+    args: ['connect', ...(profile === undefined ? [] : ['--profile', profile])],
     timeoutMs,
-    timeoutMessage: "Couldn't confirm the connection in 10 minutes. Run stacktape connect in your terminal to finish."
+    timeoutMessage: `Couldn't confirm the connection in ${Math.round(timeoutMs / 60_000)} minutes. Run stacktape connect in your terminal to finish.`
   });
   return { ok: result.ok, detail: result.message };
 };

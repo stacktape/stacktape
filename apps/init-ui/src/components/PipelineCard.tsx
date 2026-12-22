@@ -1,12 +1,10 @@
 import { Alert } from '@stacktape/ui-react/alert';
 import { Button } from '@stacktape/ui-react/button';
-import { CommandLine } from '@stacktape/ui-react/command-line';
-import { CopyButton, CopyIconButton } from '@stacktape/ui-react/copy-button';
+import { CopyIconButton } from '@stacktape/ui-react/copy-button';
+import { Spinner } from '@stacktape/ui-react/spinner';
 import { Fragment, useState } from 'react';
-import { BiChevronRight, BiGitBranch } from 'react-icons/bi';
-import { pipelineAccess, pipelineBranches } from '../pipeline-access';
-import type { WizardState } from '../session';
-import { Expand } from './Expand';
+import { BiGitBranch } from 'react-icons/bi';
+import type { AccessKey, PipelineAccess, WizardState } from '../session';
 import { Row } from './RowList';
 import { groupedAccount } from './TargetFacts';
 
@@ -22,6 +20,13 @@ const HOST_LABELS: Record<string, string> = {
   bitbucket: 'Bitbucket Pipelines'
 };
 
+/**
+ * The branches a written pipeline deploys from, as `init/cicd/templates.ts` of the CLI writes them. GitLab's file
+ * names none: it deploys from whichever branch is the project's default.
+ */
+const pipelineBranches = (host: string): readonly string[] | undefined =>
+  host === 'gitlab' ? undefined : ['main', 'master'];
+
 /** The optional secret says so first in its description. */
 const isOptional = (secret: { description: string }) => secret.description.startsWith('Optional');
 
@@ -29,9 +34,8 @@ const isOptional = (secret: { description: string }) => secret.description.start
  * Deploying on every push, instead of from here.
  *
  * A row of the next steps after the first deploy. Offered only when the repository's remote says which host would run
- * it — a GitHub Actions workflow in a GitLab project is litter. The file is written; what AWS has to allow is left to
- * the user, as commands to read and run, because a tool that quietly creates deployment credentials is one nobody can
- * audit.
+ * it — a GitHub Actions workflow in a GitLab project is litter. The file is written; the AWS access it needs is created
+ * only when the user presses for it, after the card says what it creates and in which account.
  */
 export function PipelineCard({
   state,
@@ -39,10 +43,13 @@ export function PipelineCard({
   isBusy,
   isLocked,
   stage,
-  region
+  region,
+  onAccess
 }: {
   state: WizardState;
   onWrite: (stage: string, region: string) => void;
+  /** Creates the AWS access, and hands back an access key made for it, once. */
+  onAccess: (newKey: boolean) => Promise<AccessKey | undefined>;
   isBusy: boolean;
   /** `stacktape init` has ended, so nothing can write the file. */
   isLocked: boolean;
@@ -66,7 +73,7 @@ export function PipelineCard({
         icon={<BiGitBranch size={17} />}
         title="Deploy on every push"
       >
-        <StepsLeft stage={stage} state={state} written={written} />
+        <StepsLeft isLocked={isLocked} onAccess={onAccess} state={state} written={written} />
       </Row>
     );
   }
@@ -80,13 +87,13 @@ export function PipelineCard({
           onClick={() => onWrite(stage, region)}
           variant="secondary"
         >
-          Create {HOST_LABELS[host!] ?? host} file
+          Create file
         </Button>
       }
       description={
         <>
-          Create a local {HOST_NAMES[host!] ?? host} pipeline file to deploy{' '}
-          <span className="wizard-code">{stage}</span> whenever <Branches host={host!} /> changes.
+          {HOST_LABELS[host!] ?? host} deploys <span className="wizard-code">{stage}</span> when{' '}
+          <Branches host={host!} /> changes.
         </>
       }
       icon={<BiGitBranch size={17} />}
@@ -111,28 +118,24 @@ function Branches({ host }: { host: string }) {
 function StepsLeft({
   state,
   written,
-  stage
+  isLocked,
+  onAccess
 }: {
   state: WizardState;
   written: NonNullable<WizardState['pipeline']>;
-  stage: string;
+  isLocked: boolean;
+  onAccess: (newKey: boolean) => Promise<AccessKey | undefined>;
 }) {
-  const [showCommands, setShowCommands] = useState(false);
+  // Held only while this card shows it, and dropped as soon as the person says they have it.
+  const [accessKey, setAccessKey] = useState<AccessKey>();
   const hostName = HOST_NAMES[written.host] ?? written.host;
   const label = HOST_LABELS[written.host] ?? written.host;
   const isGitHub = written.host === 'github';
-  const accountId = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;
   const repository = state.gitRepository;
-  const access = pipelineAccess({
-    host: written.host,
-    projectName: state.projectName,
-    stage,
-    accountId,
-    repository,
-    profile: state.awsProfiles?.selected
-  });
+  const access = written.access;
   const secrets = written.requiredSecrets.filter((secret) => !isOptional(secret));
   const optional = written.requiredSecrets.filter(isOptional);
+  const press = async (newKey: boolean) => setAccessKey(await onAccess(newKey));
   const place =
     isGitHub && repository !== undefined ? (
       <a
@@ -152,41 +155,22 @@ function StepsLeft({
         {access !== undefined && (
           <li>
             <span>
-              Let {hostName} deploy to your AWS account {accountId === undefined ? '' : groupedAccount(accountId)}
+              Let {hostName} deploy to AWS account {groupedAccount(access.accountId)}
             </span>
-            <span className="w-quiet">
-              {isGitHub ? (
-                <>
-                  These commands create an AWS role with administrator access. Only pushes to{' '}
-                  <Branches host={written.host} /> in {repository} can use it. If AWS says the provider already exists,
-                  skip the first command.
-                </>
-              ) : (
-                'These commands create an AWS user with administrator access and an access key.'
-              )}
-            </span>
-            <span className="w-step-do">
-              <CopyButton
-                ariaLabel="Copy AWS access commands"
-                copiedLabel="Copied"
-                label={`Copy ${access.commands.split('\n').length} AWS commands`}
-                value={access.commands}
-                variant="secondary"
-              />
-              <button
-                aria-controls="pipeline-access"
-                aria-expanded={showCommands}
-                className="w-disclosure"
-                onClick={() => setShowCommands(!showCommands)}
-                type="button"
-              >
-                <BiChevronRight aria-hidden className="w-chevron" size={16} />
-                Show commands
-              </button>
-            </span>
-            <Expand id="pipeline-access" isOpen={showCommands}>
-              <CommandLine command={access.commands} fill label="Copy AWS commands" />
-            </Expand>
+            <AccessStep
+              access={access}
+              shownKey={accessKey}
+              hostName={hostName}
+              isLocked={isLocked}
+              onForget={() => setAccessKey(undefined)}
+              onPress={(newKey) => void press(newKey)}
+              profile={
+                state.awsProfiles?.selected ??
+                (state.awsIdentity?.available === true ? state.awsIdentity.profile : undefined)
+              }
+              repository={repository}
+              written={written}
+            />
           </li>
         )}
         <li>
@@ -205,8 +189,8 @@ function StepsLeft({
               <span className="wizard-code">{access.roleArn}</span>
               <CopyIconButton label="Copy role ARN" value={access.roleArn} />
             </span>
-          ) : access !== undefined ? (
-            <span className="w-quiet">The last command prints both values. Keep them masked.</span>
+          ) : access !== undefined && access.status !== 'manual' ? (
+            <span className="w-quiet">The first step shows both values, once. Keep them masked.</span>
           ) : (
             secrets.map(({ name, description }) => (
               <span className="w-quiet" key={name}>
@@ -235,6 +219,129 @@ function StepsLeft({
             : `${hostName} only runs that file, so copy the new steps into it.`}
         </Alert>
       )}
+    </>
+  );
+}
+
+/** What creating the access makes, said before it is made; then how it went, and a new access key once. */
+function AccessStep({
+  access,
+  shownKey,
+  hostName,
+  isLocked,
+  onPress,
+  onForget,
+  profile,
+  repository,
+  written
+}: {
+  access: PipelineAccess;
+  shownKey: AccessKey | undefined;
+  hostName: string;
+  isLocked: boolean;
+  onPress: (newKey: boolean) => void;
+  onForget: () => void;
+  profile: string | undefined;
+  repository: string | undefined;
+  written: NonNullable<WizardState['pipeline']>;
+}) {
+  const what =
+    access.kind === 'role' ? (
+      <>
+        IAM role <span className="wizard-code">{access.name}</span> with administrator access. Only pushes to{' '}
+        <Branches host={written.host} /> in {repository} can use it.
+      </>
+    ) : (
+      <>
+        IAM user <span className="wizard-code">{access.name}</span> with administrator access, and an access key for{' '}
+        {hostName}.
+      </>
+    );
+  if (access.status === 'manual') {
+    return (
+      <span className="w-quiet">
+        In the IAM console of this account, create the {what}
+        {access.kind === 'role' &&
+          ` Its trust policy allows GitHub's OIDC provider, token.actions.githubusercontent.com.`}
+      </span>
+    );
+  }
+  if (access.status === 'working') {
+    return (
+      <span className="w-step-do">
+        <Spinner />
+        <output>Setting up AWS access…</output>
+      </span>
+    );
+  }
+  if (access.status === 'done') {
+    return (
+      <>
+        <span className="w-quiet">{access.detail}</span>
+        {access.kind === 'user' &&
+          (shownKey !== undefined ? (
+            <span className="w-access-key">
+              <span className="w-access-key-label">Access key ID</span>
+              <span className="w-value">
+                <span className="wizard-code">{shownKey.accessKeyId}</span>
+                <CopyIconButton label="Copy access key ID" value={shownKey.accessKeyId} />
+              </span>
+              <span className="w-access-key-label">Secret access key</span>
+              <span className="w-value">
+                <span className="wizard-code">{shownKey.secretAccessKey}</span>
+                <CopyIconButton label="Copy secret access key" value={shownKey.secretAccessKey} />
+              </span>
+              <span className="w-quiet">AWS shows this secret only now. Add it to {hostName} before you hide it.</span>
+              <span className="w-step-do">
+                <Button onClick={onForget} variant="secondary">
+                  I added it, hide the secret
+                </Button>
+              </span>
+            </span>
+          ) : (
+            <span className="w-step-do">
+              <span className="w-quiet">
+                Access key <span className="wizard-code">{access.accessKeyId}</span>. Its secret was shown once.
+              </span>
+              <Button disabled={isLocked} onClick={() => onPress(true)} variant="secondary">
+                Make a new key
+              </Button>
+            </span>
+          ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="w-quiet">
+        Stacktape creates the {what}
+        {access.kind === 'role' && " If the account doesn't trust GitHub's sign-in yet, it adds that too."} It uses
+        {profile === undefined ? (
+          ' your AWS credentials'
+        ) : (
+          <>
+            {' '}
+            AWS profile <span className="wizard-code">{profile}</span>
+          </>
+        )}
+        .
+      </span>
+      {access.status === 'failed' && access.detail !== undefined && (
+        <p className="w-error-text" role="alert">
+          {access.detail}
+        </p>
+      )}
+      <span className="w-step-do">
+        {access.keyExists === true ? (
+          <Button disabled={isLocked} onClick={() => onPress(true)} variant="secondary">
+            Make a new key
+          </Button>
+        ) : (
+          <Button disabled={isLocked} onClick={() => onPress(false)} variant="secondary">
+            {access.status === 'failed' ? 'Try again' : 'Set up AWS access'}
+          </Button>
+        )}
+      </span>
     </>
   );
 }

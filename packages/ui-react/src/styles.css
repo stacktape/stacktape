@@ -583,6 +583,35 @@
     opacity: 0.5;
   }
 
+  /* With a mark before the words: the button is a row of the two, 6 px apart, and only the words carry the line. The
+   * mark keeps the tone's colour under the pointer; the words take the text's colour and a solid line of it. */
+  .stp-ui-link-button--with-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+  }
+
+  .stp-ui-link-button--with-icon.stp-ui-link-button--muted:hover {
+    color: var(--stp-link-muted-color, var(--stp-text-muted));
+  }
+
+  .stp-ui-link-button__label {
+    text-decoration: underline dotted var(--stp-link-underline, rgba(255, 255, 255, 0.5));
+    text-underline-offset: 3px;
+    transition: text-decoration-color 140ms ease;
+  }
+
+  .stp-ui-link-button--muted .stp-ui-link-button__label {
+    text-decoration-color: var(--stp-link-muted-underline, rgba(255, 255, 255, 0.3));
+  }
+
+  .stp-ui-link-button--with-icon:hover .stp-ui-link-button__label {
+    color: var(--stp-link-text-color, var(--stp-text-primary));
+    text-decoration-style: solid;
+    text-decoration-color: currentcolor;
+  }
+
   /* ── Responsive grid list ─────────────────────────────────────────────────────────────────── */
   .stp-ui-grid-list {
     box-sizing: border-box;

@@ -1,3 +1,5 @@
+import workingIcon from './assets/logo-icon.svg';
+import liveIcon from './assets/logo-icon-live.svg';
 import { clock } from './deploy-model';
 import type { Screen } from './navigation';
 import type { WizardState } from './session';
@@ -35,3 +37,6 @@ export const documentTitle = ({
   const isOver = screen === 'live' || screen === 'failed';
   return `${isStopped && !isOver ? 'Stopped' : words[screen]} · ${state.projectName}`;
 };
+
+/** The tab's icon: the logo while the wizard works, a check once the app is live, so the tab says so from afar. */
+export const tabIcon = (screen: Screen | undefined): string => (screen === 'live' ? liveIcon : workingIcon);

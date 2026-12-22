@@ -1,17 +1,21 @@
-import type { ReactNode } from 'react';
-import { BiInfoCircle } from 'react-icons/bi';
+import type { CSSProperties, ReactNode } from 'react';
+import { BiErrorCircle, BiInfoCircle } from 'react-icons/bi';
+import { UnfinishedSignUp, type AccountActions } from '../../components/AccountBox';
 import { WithCode } from '../../components/FailureExplanation';
 import { InfoTip } from '../../components/InfoTip';
+import { groupedAccount } from '../../components/TargetFacts';
 import { resourcesOf } from '../../config-resources';
 import { cli, stackCommand } from '../../deploy-commands';
 import { clock, type DeployModel } from '../../deploy-model';
 import type { WizardState } from '../../session';
 import { scanActivity } from '../../workspace/scan-activity';
-import { aftermathOf, cloudFormationUrl, preparedText, reachedAws, type Aftermath } from './aftermath';
+import { aftermathOf, cloudFormationUrl, preparedText, type Aftermath } from './aftermath';
 import { DeployActivity } from './DeployActivity';
 import { StatusMark, type RunContext } from './DeploySteps';
-import { failedPartOf, failureReason } from './failure';
-import { activeOperation, deployPercent, isRollingBack, usualTime, type PartStatus } from './run-state';
+import { failureReason } from './failure';
+import { currentStep, stepNote, stepShare, type StepView } from './deploy-view';
+import { isRollingBack } from './run-state';
+import { waitNoun } from './aws-types';
 import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackNameOf, stackTarget, StackLink } from './target';
 
 /**
@@ -22,35 +26,36 @@ export function DeployPanel({
   state,
   model,
   context,
-  statuses,
+  steps,
   update,
   now,
-  isStopped
-}: {
+  isStopped,
+  isRechecking,
+  onRecheck,
+  onSignIn
+}: Pick<AccountActions, 'onRecheck' | 'onSignIn'> & {
   state: WizardState;
   model: DeployModel;
   context: RunContext;
-  statuses: Readonly<Record<string, PartStatus>>;
+  steps: readonly StepView[];
   update: boolean;
   now: number;
   /** `stacktape init` has ended: nothing here moves any more. */
   isStopped: boolean;
+  isRechecking: boolean;
 }) {
   const deployment = state.deployment!;
-  const { resources, services } = context;
-  const startedAt = deployment.startedAt ?? (deployment.events[0] as { ts?: string } | undefined)?.ts;
+  const firstEvent = deployment.events[0];
+  const startedAt =
+    deployment.startedAt ??
+    (typeof firstEvent === 'object' && firstEvent !== null && 'ts' in firstEvent && typeof firstEvent.ts === 'string'
+      ? firstEvent.ts
+      : undefined);
   const elapsed = startedAt === undefined ? undefined : Math.max(0, now - Date.parse(startedAt));
   const repairing = deployment.status === 'repairing';
   const rollingBack = isRollingBack(model);
-  const usual = usualTime(
-    resources,
-    update,
-    Object.values(resources).some((resource) => resource.properties.releaseCommand !== undefined)
-  );
-  const isLate = elapsed !== undefined && elapsed > usual.overMinutes * 60_000;
   const fix = deployment.repairs?.findLast((repair) => repair.applied);
   const aftermath = aftermathOf(deployment, model, update);
-  const operation = activeOperation({ model, resources, statuses, services, update });
 
   return (
     <aside aria-label="Deploy progress" className="w-card w-run-side r-side">
@@ -85,49 +90,33 @@ export function DeployPanel({
                 )}
               </p>
             )}
-            {/* Room for two lines of title: it changes every few seconds, and what is under it stays put. */}
-            <div className="w-run-what">
-              <p aria-live="polite" className="w-run-op" title={operation.title}>
-                {operation.title}
-              </p>
-              <p className="w-run-op-detail" title={isLate ? undefined : operation.detail}>
-                {isLate && reachedAws(model) ? (
-                  <a
-                    className="wizard-link"
-                    href={cloudFormationUrl(stackNameOf(state), deployment.region)}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    Check progress in AWS CloudFormation
-                  </a>
-                ) : (
-                  operation.detail
-                )}
-              </p>
-            </div>
-            <p className={`w-run-time${isLate && !rollingBack ? ' is-late' : ''}`}>
-              <strong>{elapsed === undefined ? '—' : clock(elapsed)}</strong>
-              {rollingBack
-                ? ''
-                : isLate
-                  ? `This usually takes ${usual.words}. AWS is still working.`
-                  : `Usually ${usual.words}`}
-            </p>
-            {!rollingBack && (
-              <progress
-                aria-label="Deploy progress"
-                className="w-run-meter"
-                max={100}
-                value={Math.max(2, deployPercent(model, resources, now, update))}
-              />
+            <DeployMeter
+              elapsed={elapsed}
+              model={model}
+              now={now}
+              region={deployment.region}
+              rollingBack={rollingBack}
+              stackName={stackNameOf(state)}
+              steps={steps}
+            />
+            {deployment.connection?.status === 'failed' && (
+              <output className="w-run-notice">
+                <BiErrorCircle aria-hidden size={15} />
+                <span>
+                  Couldn't connect AWS account {groupedAccount(deployment.connection.accountId)} to Stacktape. Your
+                  deploy is still running without a Console connection, and you can connect later.
+                </span>
+              </output>
             )}
           </>
+        )}
+        {!isStopped && (
+          <UnfinishedSignUp isRechecking={isRechecking} onRecheck={onRecheck} onSignIn={onSignIn} state={state} />
         )}
       </div>
       <DeployActivity
         context={context}
         failed={repairing}
-        failedPart={failedPartOf(deployment.outcome?.message ?? '', resources)}
         initialView={repairing ? 'log' : 'steps'}
         key={repairing ? 'repairing' : 'deploying'}
         live={!isStopped && !repairing}
@@ -138,15 +127,100 @@ export function DeployPanel({
           <BiInfoCircle aria-hidden size={14} />
           <span>
             You can close this tab. Keep <span className="w-code">{cli('init')}</span> running in your terminal until
-            the deploy finishes.
+            the deploy {/* After the line's last word, where every help mark is, and never on a line of its own. */}
+            <span className="w-keep">
+              finishes.
+              <InfoTip about="stopping the deploy" size="small">
+                Ctrl+C only stops the deploy before AWS starts creating resources. After that, AWS finishes or undoes
+                the deploy on its own.
+              </InfoTip>
+            </span>
           </span>
-          <InfoTip about="stopping the deploy">
-            Ctrl+C only stops the deploy before AWS starts creating resources. After that, AWS finishes or undoes the
-            deploy on its own.
-          </InfoTip>
         </p>
       )}
     </aside>
+  );
+}
+
+/**
+ * How far the deploy is and how long it takes, the first thing in the panel: the step it is on, the time since it
+ * started, a bar with one segment per step filled by what the step really counted, and what the step waits for.
+ */
+function DeployMeter({
+  steps,
+  model,
+  elapsed,
+  now,
+  rollingBack,
+  stackName,
+  region
+}: {
+  steps: readonly StepView[];
+  model: DeployModel;
+  elapsed: number | undefined;
+  now: number;
+  rollingBack: boolean;
+  stackName: string;
+  region: string;
+}) {
+  const step = currentStep(steps);
+  const position = step === undefined ? 1 : steps.indexOf(step) + 1;
+  const label = step?.phase.label ?? steps[0]?.phase.label ?? 'Getting ready';
+  const note = stepNote(step, model, now, rollingBack);
+  const shares = steps.map((each) => stepShare(each, each === step ? note.wait : undefined, now));
+  const value = shares.reduce((sum, share) => sum + share, 0);
+  // One bar, a segment per step: the segments are drawn, the progress element says the same to a screen reader.
+  const meter = (
+    <div className="r-meter">
+      <progress
+        aria-label="Deploy progress"
+        aria-valuetext={`Step ${position} of ${steps.length}`}
+        className="stp-ui-visually-hidden"
+        max={steps.length}
+        value={Math.round(value * 10) / 10}
+      />
+      {steps.map((each, index) => (
+        <span
+          aria-hidden
+          className={`r-meter-step is-${each.phase.status}`}
+          key={each.phase.id}
+          style={{ '--share': `${Math.round((shares[index] ?? 0) * 1000) / 10}%` } as CSSProperties}
+        />
+      ))}
+    </div>
+  );
+  const late =
+    note.late !== undefined ? (
+      <>
+        The {waitNoun(note.late.type).toLowerCase()} is taking longer than usual.{' '}
+        <a className="wizard-link" href={cloudFormationUrl(stackName, region)} rel="noreferrer" target="_blank">
+          Check progress in AWS CloudFormation
+        </a>
+      </>
+    ) : undefined;
+  return (
+    <div className="r-head">
+      <div className="r-head-top">
+        <p aria-live="polite" className="r-head-label">
+          {label}
+        </p>
+        <p className="r-head-clock">{elapsed === undefined ? '0:00' : clock(elapsed)}</p>
+      </div>
+      {!rollingBack && meter}
+      <div className="r-head-foot">
+        <p className="r-head-detail">
+          {late ?? (
+            <>
+              {note.count !== undefined && <span className="r-head-count">{note.count}</span>}
+              {note.detail !== undefined && <span>{note.detail}</span>}
+            </>
+          )}
+        </p>
+        <p className="r-head-step">
+          Step {position} of {steps.length}
+        </p>
+      </div>
+    </div>
   );
 }
 

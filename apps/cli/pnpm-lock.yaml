@@ -142,6 +142,12 @@ importers:
       '@aws-sdk/client-ssm':
         specifier: 3.1171.0
         version: 3.1171.0
+      '@aws-sdk/client-sso':
+        specifier: 3.1171.0
+        version: 3.1171.0
+      '@aws-sdk/client-sso-oidc':
+        specifier: 3.1171.0
+        version: 3.1171.0
       '@aws-sdk/client-sts':
         specifier: 3.1171.0
         version: 3.1171.0
@@ -759,6 +765,14 @@ packages:
 
   '@aws-sdk/client-ssm@3.1171.0':
     resolution: {integrity: sha512-LfnOfMSzvp6XKq7RpMB+/36SbNgbOElrx7Z5VNLeve2Y2+nnsxPQahjUYuKp+SZwYydZenqgtrWE/IV2c4KsuQ==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-sso-oidc@3.1171.0':
+    resolution: {integrity: sha512-PI7LVCO5CfVVAVKdk68cqCi8Wkg4EP4Gq8EojwCmS7EfayJoc/CwFApJUS210YP4o6t+z2YFnx9HDB3swQ0FPw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-sso@3.1171.0':
+    resolution: {integrity: sha512-mbJCBxNYHMniL86g2mo3hxxT1LSgSnETXFLowUwOJImKIVXc2K31W6ksoi+4M/OI8oqdQmVY0zeFgq1YgSoqXA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-sts@3.1171.0':
@@ -3676,6 +3690,27 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.8.1
 
+  '@aws-sdk/client-sso-oidc@3.1171.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/credential-provider-node': 3.972.97
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.0
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.8.1
+
+  '@aws-sdk/client-sso@3.1171.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.2
+      '@aws-sdk/types': 3.975.1
+      '@smithy/core': 3.41.0
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.20.0
+      tslib: 2.8.1
+
   '@aws-sdk/client-sts@3.1171.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
@@ -4729,7 +4764,7 @@ snapshots:
 
   '@smithy/credential-provider-imds@4.5.2':
     dependencies:
-      '@smithy/core': 3.41.1
+      '@smithy/core': 3.41.0
       '@smithy/types': 4.20.0
       tslib: 2.8.1
 
@@ -4745,7 +4780,7 @@ snapshots:
 
   '@smithy/middleware-compression@4.6.2':
     dependencies:
-      '@smithy/core': 3.41.1
+      '@smithy/core': 3.41.0
       '@smithy/types': 4.20.0
       fflate: 0.8.3
       tslib: 2.8.1

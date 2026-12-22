@@ -62,7 +62,7 @@ export const failureStory = (
   const database = Object.entries(resources).find(([, resource]) => resource.type === 'relational-database')?.[0];
   if (local === null || database === undefined) return undefined;
   const failed =
-    /^\s*\d+\.\s+(\S+)/m.exec(message)?.[1] ??
+    /^[ \t]*\d+\.[ \t]+(\S+)/m.exec(message)?.[1] ??
     Object.keys(resources).find((name) => message.includes(name) && name !== database) ??
     'the app';
   const wired = environmentOf(resources[failed]).find(
@@ -102,7 +102,7 @@ export const errorLines = (message: string): string[] => {
 
 /** The part of the app the error names: "1. app", or "Resource AppService (part of app): …". */
 export const failedPartOf = (message: string, resources: ConfigResources): string | undefined =>
-  [/^\s*\d+\.\s+(\S+)/m, /\((?:part of|in) ([^)\s]+)\)/]
+  [/^[ \t]*\d+\.[ \t]+(\S+)/m, /\((?:part of|in) ([^)\s]+)\)/]
     .map((pattern) => pattern.exec(message)?.[1])
     .find((name) => name !== undefined && Object.hasOwn(resources, name));
 
@@ -112,7 +112,7 @@ export const explainDeployFailure = (message: string): FailureExplanation[] =>
     ? [
         {
           id: 'docker-not-running',
-          cause: "Docker isn't running on this machine. Stacktape needs it to build your app's container image.",
+          cause: "Docker isn't running on this computer. Stacktape needs it to build your app's container image.",
           action: 'Start Docker and press Deploy again.'
         }
       ]

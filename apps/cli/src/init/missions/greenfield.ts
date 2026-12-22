@@ -225,6 +225,8 @@ export type RunGreenfieldOptions = {
    */
   planner?: CommandPlanner;
   onEvent?: (event: AgentEvent) => void;
+  /** The files the scan opened, once it is done and before an agent starts. */
+  onScanned?: (filesRead: readonly string[]) => void;
   /** What the scan established by itself, when an agent goes on from it. */
   onDraft?: (draft: ProjectFacts) => void;
   budget?: { maxTurns: number; wallClockMs: number };
@@ -235,11 +237,16 @@ export type RunGreenfieldOptions = {
 const DEFAULT_BUDGET = { maxTurns: 30, wallClockMs: 10 * 60_000 };
 
 export const runGreenfieldMission = async (options: RunGreenfieldOptions): Promise<GreenfieldResult> => {
-  const { facts: draft, files } = await assembleCandidateFacts({
+  const {
+    facts: draft,
+    files,
+    filesRead
+  } = await assembleCandidateFacts({
     root: options.repositoryRoot,
     probes: PROBES,
     ...(options.planner === undefined ? {} : { planner: options.planner })
   });
+  options.onScanned?.(filesRead);
 
   let facts = draft;
   let agent: GreenfieldResult['agent'];

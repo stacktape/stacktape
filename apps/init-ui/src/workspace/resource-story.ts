@@ -1,181 +1,38 @@
 /**
  * What the workspace says about each resource.
  *
- * One story per resource: its plain name, why it is there (the line of code that called for it), its price. The reveal
- * plays the stories one at a time, the bill and the editor's code lenses read them afterwards. Pure
- * functions over the session state, so the words and the order can be tested without a browser.
+ * One story per resource: its plain name and its price. The bill, the picture, the editor's code lenses and the
+ * template read them, and the reveal adds them to the bill in its order. Pure functions over the session state, so the
+ * words and the order can be tested without a browser.
  */
 
-import type { FileView, WizardState } from '../session';
+import type { WizardState } from '../session';
 import { resourceOrder, squash } from '../part-names';
 import { billOrder } from '../steps/review-costs';
 import { resourceTitle, technologyOf } from '../steps/review-model';
 
 type Resources = Record<string, { type: string; properties: Record<string, unknown> }>;
 type Service = NonNullable<WizardState['facts']>['services'][number];
-export type Evidence = { file: string; line: number; quote: string };
+type Evidence = { file: string; line: number; quote: string };
 
 export type ResourceStory = {
   name: string;
   type: string;
   /** "Postgres database", "Next.js site", "FastAPI service": the diagram's name for it too (`resourceTitle`). */
   plainName: string;
-  /** Why it is there, in our words (never the agent's). Absent for a resource added by hand. */
-  reason?: string;
-  /** The one line of code that best shows why: the framework or the dependency, when one is cited. */
-  evidence?: Evidence;
-  /** Every citation behind the resource, so lines next to the best one can be shown with it. */
-  citations?: Evidence[];
-  /** A word the right line contains (`sqlite`, `postgres`), for finding it when a citation's line number is off. */
-  hint?: string;
-  /** What it is built from, in a person's words: the app's framework ("Next.js") or the data's engine ("Postgres"). */
-  technology?: string;
-  /**
-   * Stacktape adds it for another resource rather than because the code asks for it, and why, said after "Added by
-   * Stacktape": "to reach your private database". Its citations are the other resource's, so it shows none.
-   */
-  designChoice?: string;
   /** `$15/mo`, `Pay per use`, or absent until the price arrives. */
   priceLabel?: string;
 };
 
-/**
- * A citation checked against the file it names: the lines that really say it, and their text.
- *
- * Citations come from the scan and from the agent, and their line numbers are not always right: a probe that matched
- * `pgx` inside `otelpgx`, or the first `provider =` of a Prisma schema rather than the datasource's. The page shows
- * what the file really says, so it looks for the quote on the cited line, then as a whole word elsewhere in the file
- * (nearest first, preferring a line that also has the hint), and keeps the cited line when the quote is nowhere.
- */
-export type Citation = {
-  file: string;
-  /** The line the finding points at, 1-based. */
-  line: number;
-  /** Every line to light up, ascending: the line and cited lines right next to it in the same file. */
-  lines: number[];
-  /** Each lit line's text, trimmed. */
-  text: string[];
-};
-
-const squashSpaces = (text: string) => text.trim().replace(/\s+/g, ' ');
-const isWordCharacter = (character: string | undefined) => character !== undefined && /[A-Za-z0-9_]/.test(character);
-
-/** Whether `line` contains `quote` as written, not as part of a longer word: `pgx` is in `jackc/pgx/v5`, not `otelpgx`. */
-export const quotedOn = (line: string, quote: string): boolean => {
-  const needle = squashSpaces(quote).toLowerCase();
-  if (needle === '') return false;
-  const haystack = squashSpaces(line).toLowerCase();
-  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
-    const startsClean = !isWordCharacter(needle[0]) || !isWordCharacter(haystack[at - 1]);
-    const endsClean = !isWordCharacter(needle.at(-1)) || !isWordCharacter(haystack[at + needle.length]);
-    if (startsClean && endsClean) return true;
-  }
-  return false;
-};
-
-/** The line (1-based) that really holds `evidence`, in a file split into lines. */
-export const locate = (lines: readonly string[], evidence: Evidence, hint?: string): number => {
-  const found = lines.flatMap((text, index) => (quotedOn(text, evidence.quote) ? [index + 1] : []));
-  if (found.length === 0) return evidence.line;
-  const hinted = hint === undefined ? [] : found.filter((line) => lines[line - 1]!.toLowerCase().includes(hint));
-  const candidates = hinted.length > 0 ? hinted : found;
-  if (candidates.includes(evidence.line)) return evidence.line;
-  return candidates.reduce((best, line) =>
-    Math.abs(line - evidence.line) < Math.abs(best - evidence.line) ? line : best
-  );
-};
-
-/** "29", or "10–11" for a citation lit with the line next to it. */
-export const lineRange = (citation: Citation | undefined, evidence: { line: number }): string =>
-  citation === undefined || citation.lines.length < 2
-    ? String(citation?.line ?? evidence.line)
-    : `${citation.lines[0]}–${citation.lines.at(-1)}`;
-
-/** How close another citation in the same file has to be to be lit with the main one. */
-const NEARBY_LINES = 3;
-
-/** The story's citation as its file shows it. Undefined until the file's text is there. */
-export const citationOf = (story: ResourceStory, file: FileView | undefined): Citation | undefined => {
-  const evidence = story.evidence;
-  if (evidence === undefined || file === undefined || file.status !== 'shown' || file.path !== evidence.file) {
-    return undefined;
-  }
-  const lines = file.text.split('\n');
-  const line = locate(lines, evidence, story.hint);
-  const nearby = (story.citations ?? [])
-    .filter((entry) => entry.file === evidence.file && entry !== evidence)
-    .map((entry) => locate(lines, entry, story.hint))
-    .filter((other) => Math.abs(other - line) <= NEARBY_LINES);
-  const lit = [...new Set([line, ...nearby])]
-    .filter((entry) => entry >= 1 && entry <= lines.length)
-    .toSorted((left, right) => left - right);
-  return {
-    file: evidence.file,
-    line,
-    lines: lit.length > 0 ? lit : [line],
-    text: lit.map((entry) => lines[entry - 1]!.trim())
-  };
-};
-
 /** The scanned service a resource runs, matched loosely: `go-clean-template` became `goCleanTemplate`. */
-export const serviceFor = (state: WizardState, resourceName: string): Service | undefined =>
+const serviceFor = (state: WizardState, resourceName: string): Service | undefined =>
   state.facts?.services.find((service) => squash(service.name) === squash(resourceName));
-
-const words = (text: string) =>
-  new Set(
-    text
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter(Boolean)
-  );
-
-/**
- * The citation that shows best why a resource exists. For an app: the line naming its framework (`"next"`, `FastAPI(`),
- * else a marker line that is not a build detail. For anything else: the first citation the composition gave.
- */
-export const bestEvidence = (state: WizardState, resourceName: string): Evidence | undefined => {
-  const service = serviceFor(state, resourceName);
-  const provenance = state.composition?.provenance[resourceName]?.evidence ?? [];
-  if (service === undefined) return provenance[0];
-  const candidates: Array<Evidence & { field?: string }> = [...service.evidence, ...provenance];
-  const framework = service.framework?.toLowerCase().replace(/js$/, '');
-  return (
-    (framework === undefined ? undefined : candidates.find((entry) => words(entry.quote).has(framework))) ??
-    candidates.find((entry) => entry.field === undefined) ??
-    provenance[0] ??
-    candidates[0]
-  );
-};
-
-/** `"postgres"` reads as `postgres`; anything longer is shown as written. */
-export const quoteLabel = (quote: string): string => {
-  const trimmed = quote.trim();
-  return /^"[^"]+":?$/.test(trimmed) ? trimmed.replace(/^"|":?$|"$/g, '') : trimmed;
-};
 
 /**
  * "$31/mo (up to $54/mo)" as "$31/mo": a label beside a name has room for the fixed amount only. The scaling maximum
  * is in the resource's price breakdown on Review.
  */
-export const fixedPriceLabel = (label: string): string => label.replace(/ \(up to [^)]*\)$/, '');
-
-/** Resources Stacktape adds for another one, and why, in a developer's words, after "Added by Stacktape". */
-const DESIGN_CHOICES: Readonly<Record<string, string>> = {
-  bastion: 'to reach your private database'
-};
-
-/** The data a dependency stands for, by its kind, as people name it. */
-const DATA_ENGINES: Readonly<Record<string, string>> = {
-  postgres: 'Postgres',
-  mysql: 'MySQL',
-  mariadb: 'MariaDB',
-  sqlite: 'SQLite',
-  redis: 'Redis',
-  mongodb: 'MongoDB',
-  dynamodb: 'DynamoDB',
-  opensearch: 'OpenSearch',
-  elasticsearch: 'Elasticsearch'
-};
+const fixedPriceLabel = (label: string): string => label.replace(/ \(up to [^)]*\)$/, '');
 
 const sameCitation = (left: Evidence | undefined, right: Evidence | undefined) =>
   left !== undefined &&
@@ -196,73 +53,13 @@ export const storyOf = (state: WizardState, name: string, resource: Resources[st
   const services = state.facts?.services ?? [];
   const technology = technologyOf(service ?? (services.length === 1 ? services[0] : undefined));
   const provenance = state.composition?.provenance[name];
-  const plainName = resourceTitle(resource, technology);
-  // A runtime's own reason is about Stacktape ("first-class support for Next.js"); say what it runs instead.
-  const reason =
-    provenance === undefined
-      ? undefined
-      : technology !== undefined && provenance.reason.startsWith('Stacktape has first-class support')
-        ? `Detected ${technology} app`
-        : provenance.reason;
-  const evidence = bestEvidence(state, name);
-  const citations = [...(service?.evidence ?? []), ...(provenance?.evidence ?? [])];
   const hint = hintFor(state, service, provenance?.evidence ?? []);
   // A disk added for a SQLite file is named for what it keeps.
-  const named = resource.type === 'efs-filesystem' && hint === 'sqlite' ? 'SQLite data disk' : plainName;
-  const designChoice = provenance === undefined ? undefined : DESIGN_CHOICES[resource.type];
-  const engine =
-    resource.type === 'relational-database' ? plainName.replace(/ database$/, '') : DATA_ENGINES[hint ?? ''];
-  const builtFrom = service === undefined ? engine : technology;
+  const plainName =
+    resource.type === 'efs-filesystem' && hint === 'sqlite' ? 'SQLite data disk' : resourceTitle(resource, technology);
   const raw = state.composition?.price?.byResource[name];
   const priceLabel = raw === undefined ? undefined : raw === 'pay-per-use' ? 'Pay per use' : fixedPriceLabel(raw);
-  return {
-    name,
-    type: resource.type,
-    plainName: named,
-    ...(reason === undefined ? {} : { reason }),
-    ...(evidence === undefined ? {} : { evidence }),
-    ...(citations.length === 0 ? {} : { citations }),
-    ...(hint === undefined ? {} : { hint }),
-    ...(builtFrom === undefined ? {} : { technology: builtFrom }),
-    ...(designChoice === undefined ? {} : { designChoice }),
-    ...(priceLabel === undefined ? {} : { priceLabel })
-  };
-};
-
-const MANIFEST =
-  /^(package\.json|requirements[\w.-]*\.txt|pyproject\.toml|pipfile|setup\.py|go\.mod|gemfile|composer\.json|cargo\.toml|pom\.xml|build\.gradle(\.kts)?|mix\.exs)$/i;
-const COMPOSE = /^(docker-)?compose([.-][\w-]+)?\.ya?ml$/i;
-const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rb|php|rs|java|kt|cs|ex|exs)$/i;
-const DATA_TYPES =
-  /^(relational-database|redis-cluster|upstash-redis|dynamo-db-table|mongo-db-atlas-cluster|efs-filesystem|open-search-domain|bucket)$/;
-const SQL_ENGINES: ReadonlySet<string> = new Set(['Postgres', 'MySQL', 'MariaDB', 'SQL', 'SQLite']);
-
-/**
- * What a resource's evidence shows, in plain words with any name from the code in backticks: "Postgres driver",
- * "Postgres container", "FastAPI app", "Next.js dependency", "`BUCKET_NAME` env var". Undefined when the line says
- * nothing a person would name (a Dockerfile's `FROM`): the page quotes the line instead.
- */
-export const evidenceSays = (story: Pick<ResourceStory, 'type' | 'technology' | 'hint'>, evidence: Evidence) => {
-  const file = evidence.file.split('/').at(-1) ?? evidence.file;
-  const quote = quoteLabel(evidence.quote);
-  const named = story.hint !== undefined && words(quote).has(story.hint);
-  const isApp = !DATA_TYPES.test(story.type);
-  const technology = story.technology;
-  const setting = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(quote)?.[1];
-  if (setting !== undefined && /^\.env/i.test(file)) return `\`${setting}\` env var`;
-  if (technology === undefined) return undefined;
-  if (!isApp) {
-    if (MANIFEST.test(file)) return `${technology} ${SQL_ENGINES.has(technology) ? 'driver' : 'client'}`;
-    if (COMPOSE.test(file)) return `${technology} container`;
-    if (/\.prisma$/i.test(file)) return `${technology} datasource`;
-    return undefined;
-  }
-  if (MANIFEST.test(file)) {
-    const name = /^[@\w./-]+$/.exec(quote)?.[0];
-    return named ? `${technology} dependency` : name === undefined ? undefined : `\`${name}\` dependency`;
-  }
-  if (SOURCE.test(file) && named) return `${technology} app`;
-  return undefined;
+  return { name, type: resource.type, plainName, ...(priceLabel === undefined ? {} : { priceLabel }) };
 };
 
 export const storiesOf = (state: WizardState, resources: Resources): Record<string, ResourceStory> =>
@@ -270,16 +67,7 @@ export const storiesOf = (state: WizardState, resources: Resources): Record<stri
 
 export type RevealPlan = {
   steps: ResourceStory[];
-  /** How long each resource is told for. */
-  stepMs: number;
 };
-
-/**
- * How long a resource is told for: a second each, quicker past four so the whole reveal stays near 4 s. Long enough to
- * read the finding, short enough not to wait for it.
- */
-export const stepDuration = (count: number): number =>
-  Math.round(Math.max(600, Math.min(1000, 4000 / Math.max(1, count))));
 
 /**
  * The whole reveal, from the state the analysis finished with: each resource in the order the bill lists them, so a
@@ -291,8 +79,5 @@ export const revealPlan = (state: WizardState): RevealPlan | undefined => {
   if (names.length === 0) return undefined;
   const flat = state.composition?.price?.resourceFlat;
   const { order } = billOrder(names, (name) => flat?.[name], []);
-  return {
-    steps: order.map((name) => storyOf(state, name, resources[name]!)),
-    stepMs: stepDuration(order.length)
-  };
+  return { steps: order.map((name) => storyOf(state, name, resources[name]!)) };
 };

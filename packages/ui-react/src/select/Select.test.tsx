@@ -23,3 +23,15 @@ test('filters as you type only a list longer than eight options, unless told oth
     false
   );
 });
+
+test('tells password managers the filter field is not a login field', () => {
+  const markup = renderToStaticMarkup(<Select name="pick" options={optionsOf(20)} />);
+  for (const attribute of [
+    'data-1p-ignore="true"',
+    'data-lpignore="true"',
+    'data-bwignore="true"',
+    'data-form-type="other"'
+  ]) {
+    expect(markup).toContain(attribute);
+  }
+});

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronUp } from 'react-icons/bi';
 import type { WizardState } from '../session';
-import { estimateOf } from '../steps/review-costs';
+import { estimateOf, roughly } from '../steps/review-costs';
 import { splitMonthly } from '../steps/review-model';
 import { AnimatedPrice } from './AnimatedPrice';
 import { InfoTip } from './InfoTip';
@@ -86,7 +86,7 @@ export function BarPrice({
       <span className="w-bar-amount">
         <small>{pending ? 'Estimating AWS cost…' : 'Estimate unavailable'}</small>
         {!pending && help !== undefined && (
-          <InfoTip about="the cost estimate" isInBar>
+          <InfoTip about="the cost estimate" isInBar size="small">
             {help}
           </InfoTip>
         )}
@@ -156,13 +156,14 @@ const perMonth = (usage: boolean) => `/month${usage ? ' + usage' : ''}`;
 
 /**
  * The bar's price for this session's file: the fixed monthly amount, and what the estimate covers. `suffix` words what
- * follows the amount ("/month estimated AWS cost + usage" on Review).
+ * follows the amount ("/month on AWS + usage" on Review).
  */
 export function MonthlyPrice({
   state,
   more,
   missing,
   details,
+  isRough = false,
   suffix = perMonth
 }: {
   state: WizardState;
@@ -172,6 +173,8 @@ export function MonthlyPrice({
   missing?: string;
   /** What the price opens to; the help mark's text otherwise. */
   details?: ReactNode;
+  /** Review's: "About $32". */
+  isRough?: boolean;
   suffix?: (usage: boolean) => string;
 }) {
   const price = state.composition?.price;
@@ -183,11 +186,16 @@ export function MonthlyPrice({
   const estimate = estimateOf(state);
   if (estimate === undefined) {
     const { amount, usage } = splitMonthly(price.monthly);
-    return <BarPrice amount={amount ?? price.monthly} suffix={amount === undefined ? undefined : suffix(usage)} />;
+    return (
+      <BarPrice
+        amount={amount === undefined ? price.monthly : isRough ? roughly(amount) : amount}
+        suffix={amount === undefined ? undefined : suffix(usage)}
+      />
+    );
   }
   return (
     <BarPrice
-      amount={estimate.totalText}
+      amount={isRough ? roughly(estimate.totalText) : estimate.totalText}
       details={details}
       help={
         <>

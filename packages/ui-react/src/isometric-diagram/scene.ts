@@ -29,42 +29,56 @@ export type IsoNodeShape =
   | 'database'
   | 'key-value'
   | 'cache'
+  | 'memory'
   | 'search'
   | 'queue'
   | 'topic'
+  | 'bus'
   | 'stream'
+  | 'brokers'
   | 'workflow'
   | 'schedule'
   | 'email'
   | 'bucket'
+  | 'hosting'
   | 'filesystem'
   | 'api'
+  | 'graph-api'
   | 'load-balancer'
   | 'cdn'
+  | 'site'
   | 'nat'
   | 'firewall'
   | 'user-pool'
   | 'user';
 
 /**
- * A flat, single-colour mark on a shape's top face, for shapes several resource types share (an API can be HTTP,
- * WebSocket, GraphQL or MCP). Omitted when the silhouette already says enough.
+ * A flat, single-colour mark on a shape's face, for shapes several resource types share (an API can be HTTP,
+ * WebSocket or MCP; a function can be a deploy-time script) and for a server-rendered site's framework. Omitted when
+ * the silhouette already says enough.
  */
 export type IsoNodeGlyph =
   | 'lambda'
+  | 'script'
+  | 'braces'
   | 'websocket'
   | 'graphql'
   | 'mcp'
   | 'leaf'
   | 'bolt'
-  | 'table'
-  | 'search'
   | 'browser'
   | 'code'
   | 'spark'
-  | 'memory'
-  | 'person'
-  | 'flow';
+  | 'flow'
+  | 'globe'
+  | 'fan'
+  | 'nextjs'
+  | 'astro'
+  | 'nuxt'
+  | 'sveltekit'
+  | 'solidstart'
+  | 'tanstack'
+  | 'remix';
 
 /** The body colour family: AWS's service category, or neutral for things that are not AWS services. */
 export type IsoNodeCategory = ResourceVisualCategory | 'neutral';

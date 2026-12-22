@@ -1,5 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { childCliCredentialEnvironment } from '@application-services/global-state-manager/runner-credentials';
+import {
+  childCliAccountEnvironment,
+  type AccountFreeRun
+} from '@application-services/global-state-manager/runner-credentials';
 import { terminateChild } from '../terminate-child';
 import { resolveSelfCommand } from './run-deploy';
 
@@ -18,6 +21,7 @@ export const setSecretWithCli = async ({
   replace = false,
   profile,
   awsAccount,
+  accountFreeRun,
   spawnChild = spawn,
   timeoutMs = 60_000,
   terminate = terminateChild
@@ -29,6 +33,8 @@ export const setSecretWithCli = async ({
   replace?: boolean;
   profile?: string;
   awsAccount?: string;
+  /** Run as without a Stacktape account, although this machine may have an API key. */
+  accountFreeRun?: AccountFreeRun;
   spawnChild?: typeof spawn;
   timeoutMs?: number;
   terminate?: (child: ChildProcess) => void;
@@ -50,7 +56,12 @@ export const setSecretWithCli = async ({
     ],
     {
       stdio: ['pipe', 'pipe', 'ignore'],
-      env: { ...process.env, ...childCliCredentialEnvironment(), STACKTAPE_INIT_MCP: '', FORCE_COLOR: '0' },
+      env: {
+        ...process.env,
+        ...childCliAccountEnvironment(accountFreeRun),
+        STACKTAPE_INIT_MCP: '',
+        FORCE_COLOR: '0'
+      },
       ...(process.platform === 'win32' && !self.command.includes('\\') ? { shell: true } : {})
     }
   );

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { request } from 'node:http';
-import { startWizardServer, type WizardServer, type WizardState } from './wizard-server';
+import { startWizardServer, type WizardServer, type WizardServerHooks, type WizardState } from './wizard-server';
 import type { WizardSignInAction } from './wizard-sign-in';
 
 let server: WizardServer | undefined;
@@ -18,15 +18,19 @@ let deployed: Array<{
   stage: string;
   region: string;
   expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
+  connectAwsAccount?: boolean;
 }> = [];
 let signInActions: WizardSignInAction[] = [];
-let consoleActions: Array<'connect' | 'dismiss'> = [];
+let consoleConnects = 0;
 
-const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]> = {}) => {
+const start = async ({
+  onAccountBoxShown,
+  ...overrides
+}: Partial<Parameters<typeof startWizardServer>[0]> & Pick<WizardServerHooks, 'onAccountBoxShown'> = {}) => {
   startedAnalyses = [];
   deployed = [];
   signInActions = [];
-  consoleActions = [];
+  consoleConnects = 0;
   server = await startWizardServer({
     initialState: baseState,
     hooks: {
@@ -55,9 +59,10 @@ const start = async (overrides: Partial<Parameters<typeof startWizardServer>[0]>
       onSignIn: (action) => {
         signInActions.push(action);
       },
-      onConsoleConnection: (action) => {
-        consoleActions.push(action);
-      }
+      onConnectConsole: () => {
+        consoleConnects += 1;
+      },
+      onAccountBoxShown
     },
     ...overrides
   });
@@ -182,7 +187,7 @@ describe('showing a repository file', () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => baseState,
         onSignIn: () => {},
-        onConsoleConnection: () => {},
+        onConnectConsole: () => {},
         onFile: async (path) => {
           requested.push(path);
           return { path, status: 'not-shown', reason: 'not-seen' };
@@ -226,7 +231,7 @@ describe('listing the repository tree', () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => baseState,
         onSignIn: () => {},
-        onConsoleConnection: () => {},
+        onConnectConsole: () => {},
         onTree: async () => {
           calls += 1;
           return { files: ['package.json', 'src/index.ts'], truncated: false };
@@ -306,7 +311,7 @@ describe("reading the project's .env values", () => {
         onCodingAgentSetup: () => {},
         onRecheck: () => baseState,
         onSignIn: () => {},
-        onConsoleConnection: () => {},
+        onConnectConsole: () => {},
         onEnvironmentValues: async () => {
           calls += 1;
           return { file: '.env', values: [{ name: 'DOMAIN', value: 'example.org' }] };
@@ -408,6 +413,16 @@ describe('problems for the session summary', () => {
     await (await post('/api/write', body.csrfToken ?? '')).text();
     running.publish({ ...baseState, phase: 'failed' });
     expect(running.problems().failedActions).toEqual(['analysis', 'write']);
+  });
+
+  it('names a sign-in or a connection that failed after its request was answered, and nothing of why', async () => {
+    const { server: running } = await start();
+    const why = 'jane@acme.io may not do that';
+    running.publish({ ...baseState, awsSignIn: { status: 'failed', detail: why } });
+    running.publish({ ...baseState, awsKeys: { status: 'failed', detail: why } });
+    running.publish({ ...baseState, consoleConnection: { status: 'failed', detail: why } });
+    running.publish({ ...baseState, signIn: { step: 'signed-out', error: { code: 'failed', message: why } } });
+    expect(running.problems().failedActions).toEqual(['aws-keys', 'aws-sign-in', 'console-connection', 'sign-in']);
   });
 });
 
@@ -595,7 +610,16 @@ describe('deploying', () => {
   it('passes a valid stage and region through', async () => {
     const { post } = await opened();
     expect((await post({ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } })).status).toBe(200);
-    expect(deployed).toEqual([{ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' } }]);
+    expect(deployed).toEqual([
+      { stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' }, connectAwsAccount: false }
+    ]);
+  });
+
+  it('connects the AWS account first only when the page asks with an explicit true', async () => {
+    const { post } = await opened();
+    await post({ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' }, connectAwsAccount: true });
+    await post({ stage: 'dev', region: 'eu-west-1', expected: { kind: 'check' }, connectAwsAccount: 'yes' });
+    expect(deployed.map(({ connectAwsAccount }) => connectAwsAccount)).toEqual([true, false]);
   });
 
   it('refuses anything that is not a stage and a region', async () => {
@@ -634,7 +658,7 @@ describe('deploying', () => {
 });
 
 describe('signing in from the page', () => {
-  const ROUTES = ['start', 'organization', 'cancel'];
+  const ROUTES = ['start', 'organization', 'cancel', 'sign-up', 'sign-in', 'code', 'resend'];
 
   const opened = async () => {
     const { origin, token } = await start();
@@ -670,23 +694,41 @@ describe('signing in from the page', () => {
     const { post } = await opened();
 
     expect((await post('start', {})).status).toBe(200);
+    expect((await post('start', { provider: 'google' })).status).toBe(200);
     expect((await post('organization', { organizationId: 'org_1' })).status).toBe(200);
     expect((await post('cancel', {})).status).toBe(200);
+    expect((await post('sign-up', { email: 'dev@example.com', password: 'correct horse' })).status).toBe(200);
+    expect((await post('sign-in', { email: 'dev@example.com', password: 'correct horse' })).status).toBe(200);
+    expect((await post('code', { code: '123456' })).status).toBe(200);
+    expect((await post('resend', {})).status).toBe(200);
 
     expect(signInActions).toEqual([
       { kind: 'start' },
+      {
+        kind: 'start',
+        window: { provider: 'google', returnAddress: `http://127.0.0.1:${server!.port}/sign-in/return` }
+      },
       { kind: 'organization', organizationId: 'org_1' },
-      { kind: 'cancel' }
+      { kind: 'cancel' },
+      { kind: 'sign-up', email: 'dev@example.com', password: 'correct horse' },
+      { kind: 'sign-in', email: 'dev@example.com', password: 'correct horse' },
+      { kind: 'code', code: '123456' },
+      { kind: 'resend' }
     ]);
   });
 
   it('refuses anything that is not exactly one of those shapes', async () => {
     const { post } = await opened();
     const rejected: Array<[string, unknown]> = [
-      // The steps of the removed email sign-in no longer exist.
-      ['email', { intent: 'sign-in', email: 'dev@example.com', password: 'correct horse' }],
-      ['code', { code: '123456' }],
+      ['sign-up', { email: 'dev@example.com' }],
+      ['sign-up', { email: 'not an address', password: 'correct horse' }],
+      ['sign-in', { email: 'dev@example.com', password: '' }],
+      ['sign-in', { email: 'dev@example.com', password: ['correct horse'] }],
+      ['code', { code: '12345' }],
+      ['code', { code: 123456 }],
       ['google', {}],
+      ['start', { provider: 'gitlab' }],
+      ['start', { provider: ['google'] }],
       ['organization', { organizationId: '' }],
       ['organization', { organizationId: ['org_1'] }],
       ['organization', { organizationId: 'x'.repeat(201) }],
@@ -700,8 +742,81 @@ describe('signing in from the page', () => {
   });
 });
 
+describe('a sign-in window coming back', () => {
+  const arrive = (port: number, host: string, path = '/sign-in/return?code=the-code&state=the-state') =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      request(
+        {
+          host: '127.0.0.1',
+          port,
+          path,
+          headers: { Host: host, Accept: 'text/html', 'Sec-Fetch-Site': 'cross-site' }
+        },
+        (response) => {
+          let body = '';
+          response.on('data', (chunk) => (body += chunk));
+          response.on('end', () => resolve({ status: response.statusCode ?? 0, body }));
+        }
+      )
+        .on('error', reject)
+        .end();
+    });
+
+  it('is taken from another site at one path, for this server only, and never repeats what it carried', async () => {
+    const returned: string[] = [];
+    const { port } = (
+      await start({
+        hooks: {
+          ...({} as WizardServerHooks),
+          onSignInReturn: (parameters) => {
+            returned.push(parameters.toString());
+            return parameters.get('state') === 'the-state';
+          }
+        }
+      })
+    ).server;
+    const own = await arrive(port, `127.0.0.1:${port}`);
+    expect(own.status).toBe(200);
+    expect(own.body).toContain('You can close this window.');
+    expect(own.body).not.toContain('the-code');
+    expect((await arrive(port, `localhost:${port}`)).status).toBe(200);
+    const unknown = await arrive(port, `127.0.0.1:${port}`, '/sign-in/return?code=x&state=%3Cscript%3E');
+    expect(unknown.body).toContain('This sign-in is over.');
+    expect(unknown.body).not.toContain('<script>x');
+
+    // A name that was pointed at this machine, another port, and every other path stay closed to other sites.
+    for (const host of [`attacker.example:${port}`, `127.0.0.1:${port + 1}`, '127.0.0.1']) {
+      expect((await arrive(port, host)).status).toBe(403);
+    }
+    expect((await arrive(port, `127.0.0.1:${port}`, '/sign-in/return/more?code=x')).status).toBe(403);
+    expect((await arrive(port, `127.0.0.1:${port}`, '/api/state')).status).toBe(403);
+    expect(returned).toHaveLength(3);
+  });
+});
+
+describe('the sign-up box', () => {
+  it('says which screen showed it, and nothing without the CSRF token', async () => {
+    const shown: string[] = [];
+    const { origin, token } = await start({ onAccountBoxShown: (screen) => shown.push(screen) });
+    const { cookie, body } = await handshake(origin, token);
+    const post = (screen: string, withCsrf = true) =>
+      fetch(`${origin}/api/account-box/${screen}`, {
+        method: 'POST',
+        headers: { Origin: origin, Cookie: cookie, ...(withCsrf ? { 'x-csrf-token': body.csrfToken ?? '' } : {}) }
+      });
+
+    expect((await post('deploy', false)).status).toBe(403);
+    expect((await post('elsewhere')).status).toBe(404);
+    expect(shown).toEqual([]);
+
+    expect((await post('deploy')).status).toBe(200);
+    expect((await post('deploy_failed')).status).toBe(200);
+    expect(shown).toEqual(['deploy', 'deploy_failed']);
+  });
+});
+
 describe('the Console offer after a deploy', () => {
-  it('passes connect and dismiss through, and nothing without the CSRF token', async () => {
+  it('passes connect through, and nothing without the CSRF token', async () => {
     const { origin, token } = await start();
     const { cookie, body } = await handshake(origin, token);
     const post = (action: string, withCsrf = true) =>
@@ -712,11 +827,10 @@ describe('the Console offer after a deploy', () => {
 
     expect((await post('connect', false)).status).toBe(403);
     expect((await post('disconnect')).status).toBe(404);
-    expect(consoleActions).toEqual([]);
+    expect(consoleConnects).toBe(0);
 
     expect((await post('connect')).status).toBe(200);
-    expect((await post('dismiss')).status).toBe(200);
-    expect(consoleActions).toEqual(['connect', 'dismiss']);
+    expect(consoleConnects).toBe(1);
   });
 });
 

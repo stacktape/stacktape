@@ -1,19 +1,25 @@
 import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { Button } from '@stacktape/ui-react/button';
-import { CommandLine } from '@stacktape/ui-react/command-line';
 import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
 import { ChoiceCard } from '../../components/ChoiceCard';
 import { Expand } from '../../components/Expand';
+import { Field } from '../../components/Field';
 import { FailureExplanationText } from '../../components/FailureExplanation';
-import type { WizardState } from '../../session';
+import type { AwsSignInAction, AwsSsoRequest, WizardState } from '../../session';
 import { awsProblemOf, keyProblems, keyRefusal, keysProfile, profileKind, type AwsProblem } from './aws-login';
+import { CompanySignIn, SigningIn } from './CompanySignIn';
 import { FIELD } from './deploy-readiness';
 
-type AwsPath = 'sso' | 'keys';
+type AwsPath = 'browser' | 'sso' | 'keys';
+
+type OnSignIn = (action: AwsSignInAction) => void;
+
+/** The card that opens with the page, when a sign-in from it is already under way. */
+const pathUnderWay = (state: WizardState): AwsPath | undefined =>
+  state.awsSso !== undefined ? 'sso' : state.awsSignIn?.way === 'browser' ? 'browser' : undefined;
 
 /** "Checked at 14:32: …" beside a check button, so a check that finds nothing new still answers. */
 export type LastCheck = { at: Date };
@@ -21,7 +27,7 @@ export type LastCheck = { at: Date };
 const clock = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 const STILL: Record<AwsProblem, string> = {
-  missing: 'still no AWS profile on this machine.',
+  missing: 'still not signed in to AWS on this computer.',
   expired: 'AWS still says the session is expired.',
   invalid: "AWS still doesn't recognize this access key.",
   denied: 'AWS still denies access for this profile.',
@@ -40,6 +46,7 @@ export function AwsConnect({
   failure,
   lastCheck,
   onAwsKeys,
+  onAwsSso,
   onProfile,
   onRecheck,
   onSignIn
@@ -52,18 +59,19 @@ export function AwsConnect({
   failure: string | undefined;
   lastCheck: LastCheck | undefined;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
+  onAwsSso: (request: AwsSsoRequest) => void;
   onProfile: (profile: string) => void;
   onRecheck: () => void;
-  onSignIn: (action: 'start' | 'cancel') => void;
+  onSignIn: OnSignIn;
 }) {
   const problem = awsProblemOf(identity);
   const kind = profileKind(state, identity);
-  const [path, setPath] = useState<AwsPath | undefined>();
+  const [path, setPath] = useState<AwsPath | undefined>(pathUnderWay(state));
   const [otherLogin, setOtherLogin] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   // Kept here: the form moves when the key was saved and AWS refused it, and what was typed must not be lost then.
   const [typedKey, setTypedKey] = useState<TypedKey>({ id: '', secret: '' });
-  const signInFirst = problem === 'expired' && kind === 'sso';
+  const signInFirst = problem === 'expired' && (kind === 'sso' || kind === 'login');
   // Keys that expire are temporary: whatever wrote them to ~/.aws (a company's sign-in tool) writes the next ones too.
   const refreshFirst = problem === 'expired' && kind === 'keys';
   const keysFirst = problem === 'invalid' && kind === 'keys';
@@ -96,63 +104,36 @@ export function AwsConnect({
       typed={typedKey}
     />
   );
-  const companySteps = (
-    <ol className="w-steps-list">
-      {state.awsCli?.installed === false && (
-        <Step>
-          The AWS CLI isn't on this machine.{' '}
-          <a
-            className="w-link inline-flex items-center gap-1"
-            href="https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
-            rel="noreferrer"
-            target="_blank"
-          >
-            Install the AWS CLI <BiLinkExternal aria-hidden size={12} />
-          </a>{' '}
-          first.
-        </Step>
-      )}
-      <Step
-        extra={<CommandLine command={`aws configure sso --profile ${profileName}`} fill label="Copy sign-in command" />}
-      >
-        Run this in your terminal. It asks for your company's SSO start URL and opens your browser to sign in.
-      </Step>
-      <Step extra={check(keysFirst ? 'secondary' : 'primary')}>Come back here once you've signed in.</Step>
-    </ol>
+  const companySignIn = (
+    <CompanySignIn busy={busy} failure={failure} isLocked={isLocked} onAwsSso={onAwsSso} state={state} />
+  );
+  const browserSignIn = <BrowserSignIn isLocked={isLocked} onSignIn={onSignIn} state={state} />;
+  const otherWays = (
+    <AwsLoginChoices
+      browserSignIn={browserSignIn}
+      companySignIn={companySignIn}
+      isLocked={isLocked}
+      onPath={setPath}
+      path={path}
+    />
   );
   const choices = (
-    <fieldset className="w-choice-cards" id={problem === 'missing' ? FIELD.aws : undefined}>
-      <legend>How do you sign in to AWS?</legend>
-      <ChoiceCard
-        description="Sign in through your browser with AWS SSO (IAM Identity Center)."
-        isChecked={path === 'sso'}
-        isDisabled={isLocked}
-        label="Through my company"
-        name="aws-path"
-        onSelect={() => setPath('sso')}
-        value="sso"
-      >
-        {companySteps}
-      </ChoiceCard>
-      <ChoiceCard
-        description="Paste an access key ID and secret from your AWS account."
-        isChecked={path === 'keys'}
-        isDisabled={isLocked}
-        label="With an access key"
-        name="aws-path"
-        onSelect={() => setPath('keys')}
-        value="keys"
-      >
-        {keys}
-      </ChoiceCard>
-    </fieldset>
+    <AwsLoginChoices
+      browserSignIn={browserSignIn}
+      companySignIn={companySignIn}
+      id={problem === 'missing' ? FIELD.aws : undefined}
+      isLocked={isLocked}
+      keys={keys}
+      onPath={setPath}
+      path={path}
+    />
   );
 
   return (
     <>
       <p className="w-check-meta">
         {problem === 'missing' ? (
-          'This machine has no AWS profile yet. Connect one that can create resources (AdministratorAccess on a personal account).'
+          "Use an account with permission to create resources (AdministratorAccess on a personal account). Your credentials stay on this computer and aren't sent to Stacktape."
         ) : problem === 'expired' ? (
           <>
             Your AWS session for profile {profile} expired.
@@ -164,8 +145,8 @@ export function AwsConnect({
           <>AWS rejected the access key for profile {profile}. It may be wrong, disabled, or deleted.</>
         ) : problem === 'denied' ? (
           <>
-            AWS denied access for profile {profile}. Ask whoever manages this AWS account to grant access, or use
-            another profile.
+            AWS denied access for profile {profile}. Ask whoever manages this AWS account for permission to create
+            resources, or sign in with another account.
           </>
         ) : explained.length > 0 ? (
           <FailureExplanationText explanations={explained} />
@@ -175,7 +156,7 @@ export function AwsConnect({
       </p>
 
       {signInFirst ? (
-        <SignIn isLocked={isLocked} onSignIn={onSignIn} profileName={profileName} state={state}>
+        <SignIn isLocked={isLocked} kind={kind === 'login' ? 'login' : 'sso'} onSignIn={onSignIn} state={state}>
           {check('secondary')}
         </SignIn>
       ) : keysFirst ? (
@@ -205,13 +186,11 @@ export function AwsConnect({
           <Disclosure
             id="aws-other-login"
             isOpen={otherLogin}
-            label={keysFirst ? 'Sign in through your company instead' : 'Use another AWS profile'}
+            label={keysFirst ? 'Sign in another way' : 'Use another AWS account'}
             onToggle={() => setOtherLogin(!otherLogin)}
           >
-            <div className="w-aws-other">
-              {/* The access key form is already on the page: what is left is signing in through a company. */}
-              {keysFirst ? companySteps : choices}
-            </div>
+            {/* With the access key form already on the page, the other two ways are what is left. */}
+            <div className="w-aws-other">{keysFirst ? otherWays : choices}</div>
           </Disclosure>
           <Disclosure
             id="aws-detail"
@@ -226,8 +205,8 @@ export function AwsConnect({
 
       {problem === 'missing' && (
         <NoAccount
-          onUseKeys={() => {
-            setPath('keys');
+          onUseBrowser={() => {
+            setPath('browser');
             requestAnimationFrame(() =>
               document.getElementById(FIELD.aws)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
             );
@@ -238,83 +217,302 @@ export function AwsConnect({
   );
 }
 
-/** Signing in again with the profile's own SSO login, from here: the browser opens, and this page waits for it. */
-function SignIn({
+/**
+ * The three ways to sign in from this page, none chosen: AWS's own sign-in page for a root or IAM user, a company's IAM
+ * Identity Center, or an access key.
+ */
+function AwsLoginChoices({
+  id,
+  legend = 'How do you sign in to AWS?',
+  path,
+  onPath,
+  isLocked,
+  browserSignIn,
+  companySignIn,
+  keys,
+  name = 'aws-path'
+}: {
+  id?: string | undefined;
+  legend?: string;
+  path: AwsPath | undefined;
+  onPath: (path: AwsPath) => void;
+  isLocked: boolean;
+  browserSignIn: ReactNode;
+  companySignIn: ReactNode;
+  /** Left out when the access key form is already on the page. */
+  keys?: ReactNode;
+  name?: string;
+}) {
+  return (
+    <fieldset className="w-choice-cards" id={id}>
+      <legend>{legend}</legend>
+      <ChoiceCard
+        description="Open AWS's sign-in page (root or IAM user) to get temporary credentials on this computer."
+        isChecked={path === 'browser'}
+        isDisabled={isLocked}
+        label="Sign in with your browser"
+        name={name}
+        onSelect={() => onPath('browser')}
+        value="browser"
+      >
+        {browserSignIn}
+      </ChoiceCard>
+      <ChoiceCard
+        description="Sign in with AWS IAM Identity Center (SSO) using your company's start URL."
+        isChecked={path === 'sso'}
+        isDisabled={isLocked}
+        label="Through my company"
+        name={name}
+        onSelect={() => onPath('sso')}
+        value="sso"
+      >
+        {companySignIn}
+      </ChoiceCard>
+      {keys !== undefined && (
+        <ChoiceCard
+          description="Paste an access key ID and secret from your AWS account."
+          isChecked={path === 'keys'}
+          isDisabled={isLocked}
+          label="With an access key"
+          name={name}
+          onSelect={() => onPath('keys')}
+          value="keys"
+        >
+          {keys}
+        </ChoiceCard>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * Adding another AWS login while one works: the same three ways, saved as a profile beside the others. The page then
+ * deploys with the new one.
+ */
+export function AnotherAwsLogin({
   state,
-  profileName,
+  busy,
+  isLocked,
+  failure,
+  onAwsKeys,
+  onAwsSso,
+  onSignIn
+}: {
+  state: WizardState;
+  busy: string | undefined;
+  isLocked: boolean;
+  failure: string | undefined;
+  onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
+  onAwsSso: (request: AwsSsoRequest) => void;
+  onSignIn: OnSignIn;
+}) {
+  const [path, setPath] = useState<AwsPath | undefined>(pathUnderWay(state));
+  const [typedKey, setTypedKey] = useState<TypedKey>({ id: '', secret: '' });
+  return (
+    <>
+      <AwsLoginChoices
+        browserSignIn={<BrowserSignIn isLocked={isLocked} onSignIn={onSignIn} state={state} />}
+        companySignIn={
+          <CompanySignIn busy={busy} failure={failure} isLocked={isLocked} onAwsSso={onAwsSso} state={state} />
+        }
+        isLocked={isLocked}
+        keys={
+          <KeysForm
+            busy={busy}
+            failure={failure}
+            isLocked={isLocked}
+            onAwsKeys={onAwsKeys}
+            onType={setTypedKey}
+            refused={undefined}
+            state={state}
+            typed={typedKey}
+          />
+        }
+        legend="Sign in to another AWS account"
+        name="aws-another-path"
+        onPath={setPath}
+        path={path}
+      />
+      <p className="w-check-meta">Credentials stay on this computer and aren't sent to Stacktape.</p>
+    </>
+  );
+}
+
+/**
+ * Signing in again with the profile's own login, from here: its company's sign-in page or AWS's, in the browser, and
+ * this page waits for it.
+ */
+export function SignIn({
+  state,
+  kind,
   isLocked,
   onSignIn,
   children
 }: {
   state: WizardState;
-  profileName: string;
+  /** How the profile signs in: through a company's IAM Identity Center, or on AWS's own sign-in page. */
+  kind: 'sso' | 'login';
   isLocked: boolean;
-  onSignIn: (action: 'start' | 'cancel') => void;
-  /** The check, for someone who signs in from a terminal instead. */
-  children: ReactNode;
+  onSignIn: OnSignIn;
+  /** The check, after a sign-in that failed. */
+  children?: ReactNode;
 }) {
-  const signIn = state.awsSignIn;
-  const command = <CommandLine command={`aws sso login --profile ${profileName}`} fill label="Copy sign-in command" />;
-  if (state.awsCli?.installed === false) {
-    return (
-      <div className="w-relogin" id={FIELD.aws}>
-        <p className="w-check-meta">The AWS CLI isn't on this machine. Run this in a terminal where it's installed.</p>
-        {command}
-        {children}
-      </div>
-    );
-  }
+  const signIn = state.awsSignIn?.way === 'browser' ? undefined : state.awsSignIn;
+  const running = signIn?.status === 'running' ? signIn : undefined;
   return (
     <div className="w-relogin" id={FIELD.aws}>
-      {signIn?.status === 'running' ? (
-        <div className="w-check-again">
-          <Spinner />
-          <span>
-            {signIn.url === undefined ? (
-              'Opening the sign-in page…'
-            ) : (
-              <>
-                Finish signing in on the{' '}
-                <a className="w-link inline-flex items-center gap-1" href={signIn.url} rel="noreferrer" target="_blank">
-                  sign-in page <BiLinkExternal aria-hidden size={12} />
-                </a>
-                {signIn.code !== undefined && (
-                  <>
-                    {' '}
-                    and confirm code <span className="w-code">{signIn.code}</span>
-                  </>
-                )}
-                .
-              </>
-            )}
-          </span>
-          <button className="w-link w-small" onClick={() => onSignIn('cancel')} type="button">
-            Cancel
-          </button>
+      {signIn?.status === 'failed' && (
+        <p className="w-error-text" role="alert">
+          {signIn.detail}
+        </p>
+      )}
+      <div className="w-same-place">
+        <div className={`w-check-again${running === undefined ? '' : ' is-hidden'}`} inert={running !== undefined}>
+          <Button disabled={isLocked} onClick={() => onSignIn('start')} variant="primary">
+            Sign in to AWS
+          </Button>
+          <span className="w-quiet">{kind === 'login' ? BROWSER_HELPER : "Opens your company's sign-in page."}</span>
         </div>
-      ) : (
-        <>
-          {signIn?.status === 'failed' && (
-            <p className="w-error-text" role="alert">
-              {signIn.detail}
-            </p>
-          )}
-          <div className="w-check-again">
-            <Button disabled={isLocked} onClick={() => onSignIn('start')} variant="primary">
-              Sign in to AWS
-            </Button>
-            <span className="w-quiet">This opens your company's sign-in page.</span>
-          </div>
-          {signIn?.status === 'failed' && (
-            <>
-              <p className="w-check-meta">Or sign in from your terminal:</p>
-              {command}
-              {children}
-            </>
-          )}
-        </>
+        {running !== undefined &&
+          (kind === 'login' ? (
+            <BrowserWaitingLine onSignIn={onSignIn} signIn={running} />
+          ) : (
+            <SigningIn onCancel={() => onSignIn('cancel')} sso={running} />
+          ))}
+      </div>
+      {running !== undefined && kind === 'login' && running.url !== undefined && running.needsCode === true && (
+        <CodeForm isLocked={isLocked} onSignIn={onSignIn} problem={running.codeProblem} />
+      )}
+      {signIn?.status === 'failed' && children}
+    </div>
+  );
+}
+
+const BROWSER_HELPER = "Opens AWS's sign-in page. Temporary credentials renew for up to 12 hours.";
+
+type BrowserSignInState = Extract<NonNullable<WizardState['awsSignIn']>, { status: 'failed' }>;
+
+const browserFailure = (failed: BrowserSignInState): string =>
+  failed.reason === 'denied'
+    ? 'AWS sign-in was denied or canceled. Sign in again to continue.'
+    : failed.reason === 'timeout'
+      ? 'AWS sign-in timed out before you finished. Sign in again to get a new link.'
+      : failed.reason === 'permission'
+        ? "This IAM user doesn't have permission for browser sign-in (AdministratorAccess includes it). Ask your AWS admin to grant it, or choose another sign-in method below."
+        : failed.detail;
+
+/**
+ * Signing in as a root or IAM user on AWS's own sign-in page. The CLI opens it and hears the answer; with the browser
+ * on another computer, AWS shows a code to paste here instead. The credentials are saved as a profile on this machine.
+ */
+function BrowserSignIn({ state, isLocked, onSignIn }: { state: WizardState; isLocked: boolean; onSignIn: OnSignIn }) {
+  const signIn = state.awsSignIn?.way === 'browser' ? state.awsSignIn : undefined;
+  const running = signIn?.status === 'running' ? signIn : undefined;
+  return (
+    <div className="w-path-body">
+      {signIn?.status === 'failed' && (
+        <p className="w-error-text" role="alert">
+          {browserFailure(signIn)}
+        </p>
+      )}
+      <div className="w-same-place">
+        <div className={`w-check-again${running === undefined ? '' : ' is-hidden'}`} inert={running !== undefined}>
+          <Button className="w-steady" disabled={isLocked} onClick={() => onSignIn('browser')} variant="primary">
+            Sign in to AWS
+          </Button>
+          <span className="w-quiet">{BROWSER_HELPER}</span>
+        </div>
+        {running !== undefined && <BrowserWaitingLine onSignIn={onSignIn} signIn={running} />}
+      </div>
+      {running?.url !== undefined && running.needsCode === true && (
+        <CodeForm isLocked={isLocked} onSignIn={onSignIn} problem={running.codeProblem} />
       )}
     </div>
+  );
+}
+
+type RunningSignIn = Extract<NonNullable<WizardState['awsSignIn']>, { status: 'running' }>;
+
+/** The line while AWS's sign-in page waits: where it is, and a way to stop. */
+function BrowserWaitingLine({ signIn, onSignIn }: { signIn: RunningSignIn; onSignIn: OnSignIn }) {
+  const link = (text: string) => (
+    <a className="w-link inline-flex items-center gap-1" href={signIn.url} rel="noreferrer" target="_blank">
+      {text} <BiLinkExternal aria-hidden size={12} />
+    </a>
+  );
+  return (
+    <div className="w-check-again">
+      <Spinner />
+      <output>
+        {signIn.url === undefined ? (
+          "Opening AWS's sign-in page…"
+        ) : signIn.needsCode === true ? (
+          <>Finish signing in on the {link('sign-in page')}.</>
+        ) : (
+          <>Finish signing in on AWS. {link('Open sign-in page again')}</>
+        )}
+      </output>
+      <button className="w-link w-small" onClick={() => onSignIn('cancel')} type="button">
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+/** The code AWS shows when the browser is on another computer than this CLI. It finishes the sign-in. */
+function CodeForm({
+  problem,
+  isLocked,
+  onSignIn
+}: {
+  problem: string | undefined;
+  isLocked: boolean;
+  onSignIn: OnSignIn;
+}) {
+  const [code, setCode] = useState('');
+  const [isEdited, setEdited] = useState(false);
+  /** What the page found wrong before sending; what the CLI said stands until something is typed. */
+  const [typedProblem, setTypedProblem] = useState<string | undefined>();
+  const shown = typedProblem ?? (isEdited ? undefined : problem);
+  return (
+    <form
+      className="w-keys"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (code.trim() === '') return;
+        // The same rule the CLI applies, so a half-copied code is caught before it is sent.
+        if (!/^[A-Za-z0-9+/=_-]{8,4096}$/.test(code.trim())) {
+          setTypedProblem("That isn't the code AWS showed. Copy all of it.");
+          return;
+        }
+        setEdited(false);
+        onSignIn({ code: code.trim() });
+      }}
+    >
+      <Field
+        disabled={isLocked}
+        label="Paste the code the AWS page shows"
+        onChange={(event) => {
+          setCode(event.target.value);
+          setTypedProblem(undefined);
+          setEdited(true);
+        }}
+        reserveMessageSpace={false}
+        rootClassName={shown === undefined ? '' : 'is-wrong'}
+        value={code}
+        {...(shown === undefined ? {} : { message: shown, messageTone: 'error' as const })}
+      />
+      <div className="w-check-again">
+        <Button
+          className="w-steady"
+          disabled={isLocked || code.trim() === ''}
+          type="submit"
+          variant={code.trim() === '' ? 'secondary' : 'primary'}
+        >
+          Use this code
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -373,8 +571,7 @@ function KeysForm({
       }}
     >
       <div className="w-keys">
-        <TextField
-          autoComplete="off"
+        <Field
           disabled={isLocked || isSaving}
           label="Access key ID"
           onChange={(event) => {
@@ -385,12 +582,10 @@ function KeysForm({
           placeholder="AKIA…"
           reserveMessageSpace={false}
           rootClassName={keyIdProblem === undefined ? '' : 'is-wrong'}
-          spellCheck={false}
           value={keyId}
           {...(keyIdProblem === undefined ? {} : { message: keyIdProblem, messageTone: 'error' as const })}
         />
-        <TextField
-          autoComplete="off"
+        <Field
           disabled={isLocked || isSaving}
           label="Secret access key"
           onChange={(event) => {
@@ -400,15 +595,14 @@ function KeysForm({
           }}
           reserveMessageSpace={false}
           rootClassName={secretProblem === undefined ? '' : 'is-wrong'}
-          spellCheck={false}
-          type="password"
+          isConcealed
           value={secret}
           {...(secretProblem === undefined ? {} : { message: secretProblem, messageTone: 'error' as const })}
         />
       </div>
       <p className="w-check-meta">
-        Your key will be saved in <span className="w-code">~/.aws</span> as profile{' '}
-        <span className="w-code">{keysProfile(state)}</span>. It's never sent to Stacktape.{' '}
+        Saved in <span className="w-code">~/.aws</span> as profile <span className="w-code">{keysProfile(state)}</span>.
+        Your key stays on this computer and isn't sent to Stacktape.{' '}
         <a
           className="w-link inline-flex items-center gap-1"
           href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
@@ -434,7 +628,7 @@ function KeysForm({
 }
 
 /** Someone without an account leaves this page for a while: the way there, and the way back to here. */
-function NoAccount({ onUseKeys }: { onUseKeys: () => void }) {
+function NoAccount({ onUseBrowser }: { onUseBrowser: () => void }) {
   const [isOpen, setOpen] = useState(false);
   return (
     <Disclosure id="aws-new" isOpen={isOpen} label="No AWS account yet?" onToggle={() => setOpen(!isOpen)}>
@@ -451,18 +645,7 @@ function NoAccount({ onUseKeys }: { onUseKeys: () => void }) {
           . AWS asks for a card, but nothing is billed until you deploy.
         </Step>
         <Step>
-          <a
-            className="w-link inline-flex items-center gap-1"
-            href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
-            rel="noreferrer"
-            target="_blank"
-          >
-            Create an access key <BiLinkExternal aria-hidden size={12} />
-          </a>{' '}
-          for a user with the AdministratorAccess policy.
-        </Step>
-        <Step>
-          Come back and paste the key under <LinkButton onClick={onUseKeys}>With an access key</LinkButton>.
+          Come back here and choose <LinkButton onClick={onUseBrowser}>Sign in with your browser</LinkButton>.
         </Step>
       </ol>
     </Disclosure>

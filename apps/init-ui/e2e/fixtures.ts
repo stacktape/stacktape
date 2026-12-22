@@ -9,18 +9,36 @@ import { test as base } from '@playwright/test';
  * `apps/cli/scripts/init-wizard-fixture/server.ts`, which documents each field.
  */
 export type WizardScenario = {
-  project: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'compose-app' | 'empty';
+  /** Needed unless `factsFile` is given. */
+  project?: 'saas-starter' | 'epic-stack' | 'go-clean-template' | 'full-stack-fastapi' | 'compose-app' | 'empty';
+  /** Absolute paths of a recorded scan and its files, for a project not in `projects/`. */
+  factsFile?: string;
+  filesFile?: string;
+  /** Absolute path of a recorded `stacktape deploy --agent` stream that every deploy replays. */
+  deployRecording?: string;
+  /** How many times faster than real time the session's clocks, and a recording, run. */
+  speed?: number;
+  /** `deploying`: the URL opens on a deploy that starts as the page opens, with nothing clicked. */
+  startAt?: 'deploying';
+  /** How long a `timed` rollback takes, in the session's seconds. */
+  rollbackSeconds?: number;
   agents?: Array<'claude-code' | 'codex'>;
+  /** The agent this computer used most lately. */
+  mostUsedAgent?: 'claude-code' | 'codex';
+  /** The scan finds everything by itself, so the chosen agent never runs. */
+  agentSkipped?: boolean;
   /** Tests read instantly unless they ask for `paced`, the twelve-second scan a person sees. */
   scan?: 'paced' | 'instant' | 'held' | 'fail';
   existingConfig?: boolean;
   aws?: 'available' | 'no-credentials' | 'rejected' | 'invalid' | 'denied' | 'held';
-  account?: 'signed-in' | 'signed-out' | 'no-page-sign-in';
+  account?: 'signed-in' | 'signed-in-connected' | 'signed-in-unconnected' | 'signed-out' | 'no-page-sign-in';
   /** `false`: the configuration cannot be priced. */
   price?: boolean;
-  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears';
+  target?: 'absent' | 'updateable' | 'blocked' | 'unverified' | 'held' | 'appears' | 'fails-later';
   targetReason?: 'foreign-stack' | 'identity-mismatch' | 'unsafe-status' | 'incomplete-stack-data';
   targetStatus?: string;
+  /** What AWS does with a failed deploy: undone at once without it, or after `rollback` is released, or never. */
+  rollback?: 'timed' | 'held' | 'fails';
   deploy?: 'succeed' | 'fail' | 'held';
   deployHolds?: Array<'starting' | 'preparing' | 'building' | 'uploading' | 'stack' | 'creating' | 'finishing'>;
   failsWhileBuilding?: boolean;
@@ -33,9 +51,11 @@ export type WizardScenario = {
   deployPace?: 'paced' | 'instant';
   gitHost?: 'github' | 'gitlab' | 'bitbucket';
   existingPipeline?: boolean;
+  pipelineAccess?: 'succeed' | 'held' | 'denied';
   agentSetup?: 'succeed' | 'fail' | 'held';
   connect?: 'succeed' | 'fail' | 'held';
   consoleSignIn?: 'denied' | 'expired' | 'network' | 'exchange-failed' | 'organizations';
+  signInWindow?: 'test-page' | 'cut-off' | 'unknown';
   connectedAccounts?: string[];
   projectName?: string;
   secrets?: 'succeed' | 'fail';
@@ -46,21 +66,36 @@ export type WizardScenario = {
   nearbyApps?: Record<string, string>;
   uncertainties?: unknown[];
   cliCommand?: string;
-  profileKind?: 'keys' | 'sso';
+  profileKind?: 'keys' | 'sso' | 'login';
   awsSignIn?: 'succeed' | 'fail' | 'held';
-  awsCli?: boolean;
+  awsSso?: 'succeed' | 'held' | 'bad-start-url' | 'one-account';
+  awsBrowser?: 'succeed' | 'held' | 'denied' | 'timeout' | 'permission' | 'cross-device';
   existingSecrets?: string[] | 'denied';
   deployed?: Array<{ name: string; type: string }>;
 };
 
 export type ScriptedWizard = {
-  /** The URL the CLI would open, with the one-time token in its fragment. */
+  /** The URL the CLI would open, with the one-time token in its fragment; with `startAt`, the address that opens it. */
   url: string;
   origin: string;
-  /** The stand-in for the Console's device page, which signing in opens in a new tab. */
+  /** Where the pages of the sign-in window come from. */
   consoleOrigin: string;
   /** Lets a held step continue. */
-  release: (step: 'scan' | 'deploy' | 'aws' | 'aws-sign-in' | 'target' | 'repair' | 'connect' | 'agent') => void;
+  release: (
+    step:
+      | 'scan'
+      | 'deploy'
+      | 'aws'
+      | 'aws-sign-in'
+      | 'aws-browser'
+      | 'aws-sso'
+      | 'pipeline-access'
+      | 'target'
+      | 'rollback'
+      | 'repair'
+      | 'connect'
+      | 'agent'
+  ) => void;
   /** Stops the CLI side, as Ctrl+C in the terminal would. */
   stop: () => Promise<void>;
 };
@@ -89,12 +124,12 @@ const startScriptedWizard = async (
   child.stderr.on('data', (chunk: Buffer) => {
     stderr += chunk.toString('utf8');
   });
-  const started = await new Promise<{ url: string; consoleOrigin: string }>((resolve, reject) => {
+  const started = await new Promise<{ url: string; origin?: string; consoleOrigin: string }>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`The wizard fixture did not start.\n${stderr}`)), 20_000);
     createInterface({ input: child.stdout }).once('line', (line) => {
       clearTimeout(timer);
       try {
-        resolve(JSON.parse(line) as { url: string; consoleOrigin: string });
+        resolve(JSON.parse(line) as { url: string; origin?: string; consoleOrigin: string });
       } catch {
         reject(new Error(`Unexpected fixture output: ${line}\n${stderr}`));
       }
@@ -106,7 +141,8 @@ const startScriptedWizard = async (
     child,
     wizard: {
       url: started.url,
-      origin: new URL(started.url).origin,
+      // `startAt` hands out an address of its own, which leads to the wizard's.
+      origin: started.origin ?? new URL(started.url).origin,
       consoleOrigin: new URL(started.consoleOrigin).origin,
       release: (step) => child.stdin.write(`${step}\n`),
       stop: async () => {
@@ -119,8 +155,18 @@ const startScriptedWizard = async (
   };
 };
 
-export const test = base.extend<{ startWizard: (scenario: WizardScenario) => Promise<ScriptedWizard> }>({
-  startWizard: async ({ context }, use) => {
+export const test = base.extend<{
+  /** The scan stays on the page long enough to be read. Off in tests, where nobody reads along. */
+  hasReadingTime: boolean;
+  startWizard: (scenario: WizardScenario) => Promise<ScriptedWizard>;
+}>({
+  hasReadingTime: [false, { option: true }],
+  startWizard: async ({ context, hasReadingTime }, use) => {
+    if (!hasReadingTime) {
+      await context.addInitScript(() => {
+        Object.assign(window, { stacktapeSkipsReadingTime: true });
+      });
+    }
     const children: ChildProcessWithoutNullStreams[] = [];
     const allowedOrigins = new Set<string>();
     const unexpectedOrigins = new Set<string>();

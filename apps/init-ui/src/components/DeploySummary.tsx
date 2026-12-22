@@ -1,13 +1,15 @@
 import { settingsForResource } from '@stacktape/config-inference/compose/resource-settings';
 import { isProductionStageName } from '@stacktape/console-api/stages';
 import { Badge } from '@stacktape/ui-react/badge';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
+import { LinkButton } from '@stacktape/ui-react/link-button';
+import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import type { ReactNode } from 'react';
 import { BiNetworkChart, BiKey } from 'react-icons/bi';
 import type { ConfigResources } from '../config-resources';
 import { deletionProtectedResources } from '../deploy-commands';
 import { resourceOrder } from '../part-names';
 import type { WizardState } from '../session';
+import { organizationLabel } from '../sign-in';
 import { fileSleepOf, sleepOffReason } from '../stage-sleep';
 import { billOrder, estimateOf, resourcePrice, secretsDetail } from '../steps/review-costs';
 import { resourceFacts, resourceTitle } from '../steps/review-model';
@@ -33,6 +35,7 @@ export function DeploySummary({
   isUpdate,
   duration,
   notice,
+  connection,
   action,
   footnote
 }: {
@@ -46,6 +49,11 @@ export function DeploySummary({
   duration: string;
   /** Right above the action: what an update changes. */
   notice?: ReactNode;
+  /**
+   * Signed in, with the AWS account not connected to the organization: whether the deploy connects it first, and the
+   * switch for this deploy.
+   */
+  connection?: { isOn: boolean; isLocked: boolean; onToggle: () => void };
   action?: ReactNode;
   /** Under the action: what is still missing, or what the click does. */
   footnote?: ReactNode;
@@ -73,7 +81,11 @@ export function DeploySummary({
   const sleep = fileSleepOf(state);
   // An empty field is a stage still to be named, not one that counts as production.
   const sleepOff = sleep === undefined || stage === '' ? undefined : sleepOffReason(sleep, stage);
-  const organization = state.stacktapeAccount?.signedIn === true ? state.stacktapeAccount.organization : undefined;
+  // A deploy to an AWS account that is not connected is not in the Console.
+  const organization =
+    state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.deploysThroughConsole !== false
+      ? state.stacktapeAccount.organization
+      : undefined;
 
   return (
     <section aria-label="Deploy summary" className="w-summary">
@@ -105,7 +117,7 @@ export function DeploySummary({
           const cost = resourcePrice(price, name);
           return (
             <li key={name}>
-              <ResourceIcon resourceType={resource.type} size={20} />
+              <ResourceShape resourceType={resource.type} size={24} />
               <span className="w-summary-part">
                 <span className="w-summary-part-name">{stories[name]?.plainName ?? resourceTitle(resource)}</span>
                 <span className="w-summary-part-kind">
@@ -115,23 +127,6 @@ export function DeploySummary({
               <span className={`w-summary-part-price${cost?.amount === undefined ? ' is-usage' : ''}`}>
                 {cost?.text ?? ''}
               </span>
-            </li>
-          );
-        })}
-        {/* A release command runs in a task of its own, which the deploy creates and AWS bills too. */}
-        {parts.map(([name, resource]) => {
-          const release = releaseCommandOf(resource.properties);
-          return release === undefined ? undefined : (
-            <li key={`${name}-release`}>
-              <ResourceIcon resourceType="multi-container-workload" size={20} />
-              <span className="w-summary-part">
-                <span className="w-summary-part-name">Release command</span>
-                <span className="w-summary-part-kind">Runs during each deploy</span>
-                <span className="w-summary-part-command" title={release}>
-                  {release}
-                </span>
-              </span>
-              <span className="w-summary-part-price is-usage">Per run</span>
             </li>
           );
         })}
@@ -169,7 +164,9 @@ export function DeploySummary({
                 {state.composition?.priceUnavailable === true ? (
                   <>
                     Unavailable
-                    <InfoTip about="the cost estimate">{NO_PRICE_HELP}</InfoTip>
+                    <InfoTip about="the cost estimate" size="small">
+                      {NO_PRICE_HELP}
+                    </InfoTip>
                   </>
                 ) : (
                   'Calculating…'
@@ -190,7 +187,7 @@ export function DeploySummary({
             ) : (
               <dd>
                 Off for this stage
-                <InfoTip about="sleep" placement="bottom-end">
+                <InfoTip about="sleep" placement="bottom-end" size="small">
                   Stage <code className="w-code">{stage}</code> counts as production because {sleepOff.because}.
                   Stacktape never puts production stages to sleep.
                   {sleepOff.canBeOverridden && (
@@ -221,6 +218,28 @@ export function DeploySummary({
             <dd>{organization}</dd>
           </div>
         )}
+        {connection !== undefined && identity !== undefined && (
+          <div className="w-summary-connect">
+            <dt>
+              Stacktape Console{' '}
+              <InfoTip about="connecting the AWS account" placement="bottom-end" size="small">
+                Adds one IAM role to AWS account {groupedAccount(identity.accountId)} through a small CloudFormation
+                stack in eu-west-1, connecting every Stacktape stack in this account to the Stacktape Console
+                {state.stacktapeAccount?.organization === undefined
+                  ? ''
+                  : ` (${organizationLabel(state.stacktapeAccount.organization)})`}{' '}
+                for logs, metrics, costs, deploy history, and Git-push deploys. Delete that stack in AWS to remove
+                Stacktape's access.
+              </InfoTip>
+            </dt>
+            <dd>
+              {connection.isOn ? `Connects ${account}` : "Won't connect"}
+              <LinkButton disabled={connection.isLocked} onClick={connection.onToggle} tone="muted">
+                {connection.isOn ? "Don't connect" : 'Connect'}
+              </LinkButton>
+            </dd>
+          </div>
+        )}
       </dl>
 
       {notice !== undefined && <div className="w-summary-notice">{notice}</div>}
@@ -229,12 +248,3 @@ export function DeploySummary({
     </section>
   );
 }
-
-/** The command a service runs before its new version takes traffic, when the file gives it one. */
-const releaseCommandOf = (properties: Record<string, unknown>): string | undefined => {
-  const { releaseCommand } = properties;
-  if (typeof releaseCommand === 'string') return releaseCommand;
-  if (typeof releaseCommand !== 'object' || releaseCommand === null) return undefined;
-  const { command } = releaseCommand as { command?: unknown };
-  return typeof command === 'string' ? command : 'Command from config';
-};

@@ -22,3 +22,15 @@ test('the muted tone and a placing class add to the shared look', () => {
 test('a caller may still ask for a submit button', () => {
   expect(renderToStaticMarkup(<LinkButton type="submit">Send</LinkButton>)).toContain('type="submit"');
 });
+
+test('a mark before the words stands outside the line, which only the words carry', () => {
+  const markup = renderToStaticMarkup(
+    <LinkButton icon={<svg aria-hidden />} tone="muted">
+      GitHub
+    </LinkButton>
+  );
+
+  expect(markup).toBe(
+    '<button type="button" class="stp-ui-link-button stp-ui-link-button--muted stp-ui-link-button--with-icon"><svg aria-hidden="true"></svg><span class="stp-ui-link-button__label">GitHub</span></button>'
+  );
+});

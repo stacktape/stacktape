@@ -3,7 +3,10 @@ import { EventEmitter, once } from 'node:events';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'bun:test';
-import { rememberEnvironmentApiKey } from '@application-services/global-state-manager/runner-credentials';
+import {
+  readAccountFreeRun,
+  rememberEnvironmentApiKey
+} from '@application-services/global-state-manager/runner-credentials';
 import { deployArgs, deployCommandLine, inspectDeployTarget, readResourceUrl, startDeploy } from './run-deploy';
 import {
   INIT_TARGET_CHECK_ENV,
@@ -208,6 +211,27 @@ describe('reading what the deploy says', () => {
       rememberEnvironmentApiKey(undefined);
     }
     expect(environment?.STACKTAPE_API_KEY).toBe('init-deploy-synthetic-key');
+  });
+
+  it('gives an account-free deploy no key, and says whom its telemetry belongs to', async () => {
+    let environment: NodeJS.ProcessEnv | undefined;
+    rememberEnvironmentApiKey('init-deploy-synthetic-key');
+    try {
+      const handle = startDeploy({
+        request: { ...request, accountFreeRun: { userId: 'user-1', organizationId: 'org-1' } },
+        onEvent: () => {},
+        onLine: () => {},
+        spawnChild: ((_: string, __: string[], options: { env?: NodeJS.ProcessEnv }) => {
+          environment = options.env;
+          return fakeChild([]);
+        }) as never
+      });
+      expect(await handle.finished).toBe(0);
+    } finally {
+      rememberEnvironmentApiKey(undefined);
+    }
+    expect(environment).not.toHaveProperty('STACKTAPE_API_KEY');
+    expect(readAccountFreeRun(environment)).toEqual({ userId: 'user-1', organizationId: 'org-1' });
   });
 });
 

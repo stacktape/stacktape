@@ -145,11 +145,14 @@ export function NodeStatusRing({
 export function NodeStatusPill({
   node,
   status,
-  tip
+  tip,
+  scale
 }: {
   node: IsoNode;
   status: NodeStatus;
   tip: { x: number; y: number };
+  /** How much larger than drawn the name tag above it is set; the pill grows with it. */
+  scale: number;
 }) {
   // The count of further statuses survives truncation; the text gives way.
   const suffix = status.more > 0 ? ` +${status.more}` : '';
@@ -163,7 +166,13 @@ export function NodeStatusPill({
   const middle = top + STATUS_PILL_HEIGHT_PX / 2;
   const colors = TONE_COLORS[status.tone];
   return (
-    <g data-iso-kind="node-status" data-iso-tone={status.tone}>
+    <g
+      data-iso-kind="node-status"
+      data-iso-tone={status.tone}
+      transform={
+        scale === 1 ? undefined : `translate(${tip.x} ${tip.y}) scale(${scale}) translate(${-tip.x} ${-tip.y})`
+      }
+    >
       <rect
         x={left}
         y={top}

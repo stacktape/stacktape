@@ -27,7 +27,8 @@ export const assertAwsProfileDoesNotExist = ({
       message: `Credentials for profile \`${profile}\` are already set in the shared AWS credentials file.`
     });
   }
-  if (configProfiles?.[profile]) {
+  // The config file names a profile's section `[profile name]`.
+  if (configProfiles?.[profile] || configProfiles?.[`profile ${profile}`]) {
     throw new CliError({
       category: 'CREDENTIALS',
       code: 'AWS_PROFILE_ALREADY_EXISTS',

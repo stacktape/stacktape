@@ -31,6 +31,7 @@ import {
   resolveRunArgs,
   verifyDestructiveConfirmationState
 } from './cli-planning';
+import { ACCOUNT_STATEMENT } from '../../config/cli/account-statement';
 import { DEV_TOOL_ACTIONS, handleDevToolAction } from './dev-tool';
 import { reserveStdoutForProtocol } from './protocol-stdout';
 import { buildIncidentToolOutput, prepareIncidentRun } from './incident-tool';
@@ -241,6 +242,8 @@ const createProgressReporter = (ctx: ServerContext) => {
 };
 
 const SERVER_INSTRUCTIONS = `Stacktape MCP runs Stacktape for the user through their local Stacktape CLI login and the Console's organization and project access.
+
+${ACCOUNT_STATEMENT}
 
 - Incidents: start with stacktape_incident. action=show with the incident ID returns its signals, evidence, release changes, related earlier incidents and AI assessment; action=list finds incidents. Then read what you need with stacktape_cli.
 - Read-only and diagnostic commands (logs, metrics, alarm list, status, whoami, stack list, stack history, incident list, incident show, incident watch, workflow runs, workflow show, query commands, aws call, validate, synth, package) run directly with stacktape_cli action=run and validated args: no plan, no confirmation. Use action=describe when unsure of the arguments.

@@ -123,3 +123,24 @@ export const awsTypeName = (type: string | undefined): string => {
 /** The tooltip: what it is for, when known, and the exact type. */
 export const awsTypeDescription = (type: string | undefined): string | undefined =>
   type === undefined ? undefined : PURPOSES[type] === undefined ? type : `${PURPOSES[type]} ${type}`;
+
+/**
+ * What a person waits for while AWS makes one slow resource, in their words: the database server, not the
+ * `AWS::RDS::DBInstance`. Only the types that take minutes; others fall back to their short name.
+ */
+const WAITS: Readonly<Record<string, string>> = {
+  'AWS::RDS::DBInstance': 'Database server',
+  'AWS::RDS::DBCluster': 'Database cluster',
+  'AWS::CloudFront::Distribution': 'CDN',
+  'AWS::ECS::Service': 'Containers',
+  'AWS::ElastiCache::ReplicationGroup': 'Redis',
+  'AWS::ElastiCache::CacheCluster': 'Redis',
+  'AWS::OpenSearchService::Domain': 'Search cluster',
+  'AWS::EC2::NatGateway': 'Private network gateway',
+  'AWS::Lambda::Function': 'Function',
+  'AWS::AutoScaling::AutoScalingGroup': 'Servers',
+  'AWS::CertificateManager::Certificate': 'TLS certificate'
+};
+
+export const waitNoun = (type: string | undefined): string =>
+  type === undefined ? 'AWS resource' : (WAITS[type] ?? awsTypeName(type));

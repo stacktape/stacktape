@@ -13,7 +13,9 @@ const stateWith = (resources: Resources): WizardState => ({
   composition: { resources, provenance: {}, gaps: [], unsetSettings: [], deployable: true }
 });
 const modelAt = (build: 'pending' | 'failed'): DeployModel => ({
-  phases: [{ id: 'BUILD_AND_PACKAGE', label: 'Building your code', status: build, message: '', steps: [] }],
+  phases: [{ id: 'BUILD_AND_PACKAGE', label: 'Building your code', status: build }],
+  activities: new Map(),
+  roots: [],
   resources: [],
   notices: [],
   log: []

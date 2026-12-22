@@ -62,7 +62,7 @@ export const deployTodos = ({
 }): Todo[] => {
   const todos: Todo[] = [];
   if (aws === 'undecided') todos.push({ section: 'aws', field: FIELD.account, text: 'choose an AWS account' });
-  if (aws === 'missing') todos.push({ section: 'aws', field: FIELD.aws, text: 'connect AWS' });
+  if (aws === 'missing') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS' });
   if (aws === 'expired') todos.push({ section: 'aws', field: FIELD.aws, text: 'sign in to AWS again' });
   if (aws === 'refused') todos.push({ section: 'aws', field: FIELD.aws, text: 'pick a working AWS profile' });
   if (aws === 'connected') {

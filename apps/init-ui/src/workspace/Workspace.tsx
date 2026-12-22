@@ -1,32 +1,22 @@
 import type { SettingChange } from '@stacktape/config-inference/compose/resource-settings';
 import { Button } from '@stacktape/ui-react/button';
-import { ResourceIcon } from '@stacktape/ui-react/resource-icon';
 import { Tabs } from '@stacktape/ui-react/tabs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActionBar, MonthlyPrice } from '../components/ActionBar';
+import { ActionBar, BarPrice, MonthlyPrice } from '../components/ActionBar';
 import { loadDiagram } from '../components/lazy-diagram';
 import { ConfigPanel, EditedDot, type ConfigView } from '../editor/ConfigPanel';
 import { useConfigDraft } from '../editor/use-config-draft';
 import { resourceOrder } from '../part-names';
-import type { ConfigTextEdit, FileView, RepositoryTree, Session, WizardState } from '../session';
+import type { ConfigTextEdit, RepositoryTree, Session, WizardState } from '../session';
 import { ReviewBill, ReviewPicture, ReviewTotal, type ReviewFocus } from '../steps/ReviewStep';
-import { billOrder } from '../steps/review-costs';
-import { filenameFor, monthlySuffix, summarise } from '../steps/review-model';
+import { billOrder, roughly } from '../steps/review-costs';
+import { filenameFor, monthlySuffix, splitMonthly, summarise } from '../steps/review-model';
 import { useNow } from '../steps/run/use-now';
-import { buildTree, fileCountLabel } from './file-tree';
-import {
-  citationOf,
-  quoteLabel,
-  revealPlan,
-  storiesOf,
-  type Citation,
-  type RevealPlan,
-  type ResourceStory
-} from './resource-story';
-import { EvidenceLine } from './EvidenceLine';
-import { isOverdue, scanActivity, scanTime } from './scan-activity';
-import { tokenizeFile, type Token } from './syntax';
-import { TreeWindow, type TreeFocus, type TreeMark } from './TreeWindow';
+import { buildTree } from './file-tree';
+import { revealPlan, storiesOf, type RevealPlan } from './resource-story';
+import { isOverdue } from './scan-activity';
+import { hasAgentRun, ScanFiles, ScanHead, scanToldAt } from './ScanFiles';
+import { readingTime, tokenLabel } from './scan-panel';
 import { useMediaQuery } from './use-media-query';
 import './workspace.css';
 
@@ -35,11 +25,12 @@ type Phase = 'scan' | 'reveal' | 'review';
 
 /** The width at which the two panes stack (`.ws` in `workspace.css`). */
 const STACKED = '(max-width: 1020px)';
-/** Between two resources the scan found at once, so each is seen to arrive. */
+/** Between two resources the scan found at once, so each is seen to arrive: at least, and at most with time to read. */
 const FOUND_MS = 320;
-/** How long the resources wait for the prices that order them, and the reveal for the files it cites. */
+const FOUND_SLOWLY_MS = 700;
+/** How long the resources wait for the prices that order them. */
 const READY_MS = 800;
-/** The last resource told, before the files give way to the rest of the bill. */
+/** The last resource found, before the files give way to the rest of the bill. */
 const REST_MS = 260;
 /** How long that takes (`.rv-files` and `.rv-bill[data-scan='leaving']` in `review.css`). */
 const LEAVE_MS = 420;
@@ -54,13 +45,13 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Analyze and Review as one screen, so the page never jumps between them.
  *
- * The analysis happens in Review's own frame, so the page never changes when it ends. One head row spans both panes
- * and says what is happening: the file being read, then each finding, then what the app is. On the left is the bill
- * (`ReviewBill`): each resource joins it as it is found, over the project's file tree with a scanner line sweeping down
- * it, the file the agent is reading lit and the files it read checked. On the right is the picture (`ReviewPicture`):
- * each resource is drawn when it is found, where it will stay. When the analysis is over, the resources are told one at
- * a time: the head names the finding, the file it came from lights up in the tree with the lines that called for it,
- * and its line and its node light up too. Then the tree fades out, and the region, the choices and the total come in.
+ * The analysis happens in Review's own frame, so the page never changes when it ends. One head row spans both panes:
+ * that the project is being read, then what the app is. On the left is the bill (`ReviewBill`): each resource joins it
+ * when it is found, with its price, over the project's file tree and the panel that says who reads it and for how long
+ * (`ScanFiles`). On the right is the picture (`ReviewPicture`): each resource is drawn when it is found, where
+ * it will stay. When the analysis is over, the resources it added join one at a time, lit in the list and in the
+ * picture, over the tree standing still. The panel stays long enough to be read, however fast the analysis was
+ * (`readingTime`). Then the tree fades out, and the choices and the total come in.
  *
  * The reveal plays once, for the page that watched the analysis: a reload lands on Review directly, and so does
  * anyone who prefers reduced motion.
@@ -76,7 +67,6 @@ export function Workspace({
   onFormatChange,
   onSetting,
   onDecision,
-  onRegion,
   onConfigText,
   onContinue,
   onReturn,
@@ -97,7 +87,6 @@ export function Workspace({
   onFormatChange: (format: 'yaml' | 'typescript') => void;
   onSetting: (change: SettingChange) => void;
   onDecision: (id: string, value: string) => void;
-  onRegion: (region: string) => void;
   /** Resolves once the CLI has the text. */
   onConfigText: (edit: ConfigTextEdit) => Promise<unknown>;
   onContinue: () => void;
@@ -152,36 +141,7 @@ export function Workspace({
     void loadDiagram();
   }, []);
 
-  // ── Files the analysis read ─────────────────────────────────────────────────────────────────────
-  const [files, setFiles] = useState<ReadonlyMap<string, FileView>>(() => new Map());
-  const requested = useRef(new Set<string>());
-  const load = useCallback(
-    (path: string) => {
-      if (requested.current.has(path)) return;
-      requested.current.add(path);
-      // Loads in the background; a file the session cannot read is shown as missing.
-      void session
-        .readFile(path)
-        .catch((): FileView => ({ path, status: 'not-shown', reason: 'missing' }))
-        .then((view) => setFiles((current) => new Map(current).set(path, view)));
-    },
-    [session]
-  );
-  const opened = useMemo(
-    () => [
-      ...new Set(
-        state.timeline
-          .filter((entry) => entry.kind === 'tool' && entry.label.startsWith('read_file '))
-          .map((entry) => entry.label.slice('read_file '.length))
-      )
-    ],
-    [state.timeline]
-  );
-  useEffect(() => {
-    for (const step of plan.current?.steps ?? []) if (step.evidence) load(step.evidence.file);
-  }, [phase, load]);
-
-  // ── The project's file tree, while it is read and told ──────────────────────────────────────────
+  // ── The project's file tree, while it is read ───────────────────────────────────────────────────
   const [listing, setListing] = useState<RepositoryTree | undefined>(undefined);
   /** Read once, for the scan and the reveal that follows it; a page that opens on Review never draws the tree. */
   const needsTree = useRef(phase !== 'review');
@@ -189,7 +149,7 @@ export function Workspace({
     if (!needsTree.current) return;
     let isCurrent = true;
     void (async () => {
-      // Without the listing the tree still has the files the analysis opened and cited.
+      // Without the listing the tree still has the files the analysis opened.
       const tree = await session.readTree().catch((): RepositoryTree => ({ files: [], truncated: false }));
       if (isCurrent) setListing(tree);
     })();
@@ -197,37 +157,21 @@ export function Workspace({
       isCurrent = false;
     };
   }, [session]);
-  /** The files a resource came from, in telling order: the reveal lights them in the tree. */
-  const evidenceFiles = useMemo(
+  const opened = useMemo(
     () =>
-      phase === 'scan'
-        ? []
-        : [
-            ...new Set(
-              (plan.current?.steps ?? []).flatMap((story) =>
-                story.evidence === undefined || story.designChoice !== undefined ? [] : [story.evidence.file]
-              )
-            )
-          ],
-    [phase]
+      listing?.files.length === 0
+        ? state.timeline.flatMap((entry) =>
+            entry.kind === 'tool' && entry.label.startsWith('read_file ')
+              ? [entry.label.slice('read_file '.length)]
+              : []
+          )
+        : [],
+    [listing, state.timeline]
   );
-  // The scan's rows are picked once and stay: only the files the findings came from have to be among them.
-  const pinned = useMemo(() => new Set(evidenceFiles), [evidenceFiles]);
-  // Without a listing, the files the analysis opened are the ones there are to draw.
-  const unlisted = listing?.files.length === 0 ? opened : undefined;
   const tree = useMemo(
-    () => (listing === undefined ? undefined : buildTree([...listing.files, ...(unlisted ?? []), ...pinned])),
-    [listing, unlisted, pinned]
+    () => (listing === undefined ? undefined : buildTree([...listing.files, ...opened])),
+    [listing, opened]
   );
-  const tokenized = useRef(new Map<string, Token[][]>());
-  const tokensOf = (view: Extract<FileView, { status: 'shown' }>): Token[][] => {
-    let lines = tokenized.current.get(view.path);
-    if (lines === undefined) {
-      lines = tokenizeFile(view.text, view.path);
-      tokenized.current.set(view.path, lines);
-    }
-    return lines;
-  };
 
   // ── The file, as the user edits it ──────────────────────────────────────────────────────────────
   const draft = useConfigDraft({
@@ -248,17 +192,6 @@ export function Workspace({
     const facts = { services: state.draft.services, dependencies: [], existingDeployments: [], decisions: [] };
     return storiesOf({ ...scanned, facts }, resources);
   }, [phase, state, resources]);
-  const citations = useMemo(() => {
-    const all: Record<string, Citation> = {};
-    for (const [name, story] of Object.entries(stories)) {
-      const citation = story.evidence === undefined ? undefined : citationOf(story, files.get(story.evidence.file));
-      if (citation !== undefined) all[name] = citation;
-    }
-    return all;
-  }, [stories, files]);
-  const filesRef = useRef(files);
-  filesRef.current = files;
-
   // ── What the scan found, one resource at a time ─────────────────────────────────────────────────
   const [found, setFound] = useState<ReadonlySet<string>>(() => new Set());
   const find = useCallback(
@@ -282,6 +215,8 @@ export function Workspace({
     return () => timers.forEach(clearTimeout);
   }, [drafted, draftedFlat, find, reducedMotion]);
   const isFound = (name: string) => phase === 'review' || found.has(name);
+  const foundRef = useRef(found);
+  foundRef.current = found;
 
   // ── The reveal ──────────────────────────────────────────────────────────────────────────────────
   const [step, setStep] = useState(-1);
@@ -300,10 +235,7 @@ export function Workspace({
     const run = { cancelled: false };
     const isReady = () => {
       const { composition } = stateRef.current;
-      return (
-        (composition?.price !== undefined || composition?.priceUnavailable === true) &&
-        plan.current!.steps.every((story) => !story.evidence || filesRef.current.has(story.evidence.file))
-      );
+      return composition?.price !== undefined || composition?.priceUnavailable === true;
     };
     void (async () => {
       // The reveal is a sequence in time: each step waits for the one before it.
@@ -312,14 +244,20 @@ export function Workspace({
       while (performance.now() < deadline && !isReady()) await sleep(40);
       // In the order of the bill, which its prices decide.
       plan.current = revealPlan(stateRef.current) ?? plan.current!;
+      // The scan is told first. An agent that ran was told while it did, so only the result is left.
+      const doneAt = Math.max(Date.now(), hasAgentRun(stateRef.current) ? 0 : scanToldAt(stateRef.current));
+      const left = plan.current.steps.filter(({ name }) => !foundRef.current.has(name)).length;
+      const pace = Math.min(FOUND_SLOWLY_MS, Math.max(FOUND_MS, (doneAt - Date.now()) / Math.max(1, left)));
       for (const [index, story] of plan.current.steps.entries()) {
         if (run.cancelled) return;
+        // What the scan showed already stays as it is; what the analysis added joins, lit, one after another.
+        if (foundRef.current.has(story.name)) continue;
         setStep(index);
         find([story.name]);
-        await sleep(plan.current.stepMs);
+        await sleep(pace);
       }
       /* oxlint-enable no-await-in-loop */
-      await sleep(REST_MS);
+      await sleep(Math.max(REST_MS, doneAt + readingTime().done - Date.now()));
       if (!run.cancelled) finishReveal();
     })();
     return () => {
@@ -328,12 +266,16 @@ export function Workspace({
     // The reveal plays once: a new state while it plays (the price arriving) must not start it over.
   }, [phase, find, finishReveal]);
 
-  // What changes size when the files are gone glides there. Side by side, that is the bill's lower edge; stacked, the
-  // page makes room for Review's lines and tabs over the picture.
+  // What changes size when the files are gone glides there. Side by side, that is the bill's lower edge, which moves
+  // to make room for the bill's other lines and the choices; stacked, the page makes room for Review's lines and tabs
+  // over the picture.
   const leftRef = useRef<HTMLDivElement>(null);
   const topBefore = useRef(0);
+  const heightBefore = useRef(0);
   useLayoutEffect(() => {
-    if (phase !== 'review' && leftRef.current !== null) topBefore.current = leftRef.current.offsetTop;
+    if (phase === 'review' || leftRef.current === null) return;
+    topBefore.current = leftRef.current.offsetTop;
+    heightBefore.current = leftRef.current.querySelector<HTMLElement>('.rv-bill')?.offsetHeight ?? 0;
   });
   useLayoutEffect(() => {
     const left = leftRef.current;
@@ -344,8 +286,14 @@ export function Workspace({
         [{ transform: `translateY(${topBefore.current - left.offsetTop}px)` }, { transform: 'none' }],
         SETTLE
       );
-    } else if (bill.offsetHeight < left.clientHeight) {
-      bill.animate([{ minHeight: `${left.clientHeight}px` }, { minHeight: `${bill.offsetHeight}px` }], SETTLE);
+    } else if (heightBefore.current > 0 && bill.offsetHeight !== heightBefore.current) {
+      bill.animate(
+        [
+          { height: `${heightBefore.current}px`, overflow: 'hidden' },
+          { height: `${bill.offsetHeight}px`, overflow: 'hidden' }
+        ],
+        SETTLE
+      );
     }
   }, [arrived]);
 
@@ -372,7 +320,6 @@ export function Workspace({
   );
   const [hovered, setHovered] = useState<string | undefined>(undefined);
   const [marked, setMarked] = useState<ReviewFocus['marked']>(undefined);
-  // The tree keeps the last finding's light while it fades out, so it never jumps to another file on the way.
   const focusedStory = phase === 'scan' ? undefined : plan.current?.steps[step];
   const focus: ReviewFocus =
     phase === 'review'
@@ -403,70 +350,6 @@ export function Workspace({
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────
   const agent = state.agents?.find((option) => option.id === state.choice?.agentId);
   const usesAgent = agent !== undefined && agent.id !== 'none';
-  const lastTool = state.timeline.findLast((entry) => entry.kind === 'tool');
-  // The file the agent is reading this moment: the last thing it did was open it.
-  const liveFile =
-    phase === 'scan' && lastTool?.label.startsWith('read_file ') === true
-      ? lastTool.label.slice('read_file '.length)
-      : undefined;
-  const focusedCitation = focusedStory === undefined ? undefined : citations[focusedStory.name];
-  // A resource Stacktape adds for another points at no code of its own: the last highlight goes out.
-  const focusedEvidence = focusedStory?.designChoice === undefined ? focusedStory?.evidence : undefined;
-  const focusedView = focusedEvidence === undefined ? undefined : files.get(focusedEvidence.file);
-  /** The one or two lines under the file in the tree: the ones that called for the resource, as the file has them. */
-  const treeFocus = useMemo((): TreeFocus | undefined => {
-    if (focusedEvidence === undefined) return undefined;
-    if (focusedView?.status !== 'shown') {
-      // Not readable (too large, binary): the cited quote on its line number, as the analysis recorded it.
-      return focusedView === undefined
-        ? { path: focusedEvidence.file, lines: [] }
-        : {
-            path: focusedEvidence.file,
-            lines: [
-              {
-                number: focusedEvidence.line,
-                tokens: [{ text: quoteLabel(focusedEvidence.quote), kind: 'plain' }],
-                lit: true
-              }
-            ]
-          };
-    }
-    const tokens = tokensOf(focusedView);
-    const numbers = (focusedCitation?.lines ?? [focusedEvidence.line]).slice(0, 2);
-    const shown = numbers.map((number) => tokens[number - 1] ?? []);
-    // The lines start right after their numbers: the indentation they share is the file's, not the finding's.
-    const indent = Math.min(
-      ...shown.map((line) => /^[ \t]*/.exec(line.map((token) => token.text).join(''))![0].length)
-    );
-    return {
-      path: focusedEvidence.file,
-      lines: numbers.map((number, index) => ({ number, tokens: dropLeading(shown[index]!, indent), lit: true }))
-    };
-    // `tokensOf` reads a cache keyed by the file; the view and citation are what change the lines.
-  }, [focusedEvidence, focusedView, focusedCitation]);
-  const marks = useMemo(() => {
-    const all = new Map<string, TreeMark>();
-    for (const path of opened) all.set(path, 'read');
-    for (const story of (plan.current?.steps ?? []).slice(0, phase === 'scan' ? 0 : step + 1)) {
-      if (story.evidence !== undefined && story.designChoice === undefined) all.set(story.evidence.file, 'cited');
-    }
-    if (liveFile !== undefined) all.set(liveFile, 'reading');
-    return all;
-  }, [opened, phase, step, liveFile]);
-  /** What each file cited so far became, in telling order: "Next.js site, Postgres database". */
-  const notes = useMemo(() => {
-    const all = new Map<string, string[]>();
-    for (const story of (plan.current?.steps ?? []).slice(0, phase === 'scan' ? 0 : step + 1)) {
-      const evidence = story.designChoice === undefined ? story.evidence : undefined;
-      if (evidence !== undefined) all.set(evidence.file, [...(all.get(evidence.file) ?? []), story.plainName]);
-    }
-    return new Map([...all].map(([path, names]) => [path, names.join(', ')]));
-  }, [phase, step]);
-  const treeTitle = state.repositoryPath?.split(/[/\\]/).findLast((segment) => segment !== '') ?? state.projectName;
-  const treeCount =
-    listing === undefined || listing.files.length === 0
-      ? undefined
-      : fileCountLabel(listing.files.length, listing.truncated);
   const hasExisting = state.existingConfig !== undefined;
   const filename = filenameFor(phase === 'review' ? draft.shown : 'yaml', hasExisting);
   const isBlocked = phase === 'review' && draft.gate === 'blocked';
@@ -480,15 +363,13 @@ export function Workspace({
     setContinuing(false);
     if (draft.gate === 'open') onContinueRef.current();
   }, [isContinuing, draft.gate]);
-  const filesRead = new Set(opened).size;
   // What happened before this screen: the project was analyzed, by an agent or by Stacktape's own scan, which needs no
   // agent when it finds everything itself.
-  const wasSkipped = state.timeline.some((entry) => entry.kind === 'note');
   const receipt = !usesAgent
     ? 'Analyzed without AI'
-    : wasSkipped
-      ? `Analyzed without AI. ${agent.label} didn't run.`
-      : `Analyzed by ${agent.label}${filesRead > 0 ? `, ${filesRead} ${filesRead === 1 ? 'file' : 'files'} read` : ''}`;
+    : !hasAgentRun(state)
+      ? `Analyzed without AI. ${agent.label} wasn't needed.`
+      : `Analyzed by ${agent.label}${state.analysisTokens === undefined ? '' : ` · ${tokenLabel(state.analysisTokens)}`}`;
   const goToProblem = () => {
     setView('file');
     setJump({ line: brokenLine });
@@ -519,20 +400,31 @@ export function Workspace({
     />
   );
 
-  const total = (
-    <MonthlyPrice
-      details={phase === 'review' ? <ReviewTotal resources={resources} state={state} stories={stories} /> : undefined}
-      state={state}
-      suffix={monthlySuffix}
-    />
-  );
+  // While the agent reads, the bar adds up what the scan found so far.
+  const scanned = phase === 'scan' && state.composition?.price === undefined ? state.draft?.price : undefined;
+  const scannedMonthly = scanned === undefined ? undefined : splitMonthly(scanned.monthly);
+  const total =
+    scanned !== undefined && scannedMonthly !== undefined ? (
+      <BarPrice
+        amount={scannedMonthly.amount === undefined ? scanned.monthly : roughly(scannedMonthly.amount)}
+        suffix={scannedMonthly.amount === undefined ? undefined : monthlySuffix(scannedMonthly.usage)}
+      />
+    ) : (
+      <MonthlyPrice
+        details={phase === 'review' ? <ReviewTotal resources={resources} state={state} stories={stories} /> : undefined}
+        isRough
+        state={state}
+        suffix={monthlySuffix}
+      />
+    );
 
   const stop = () => {
     wasStopped.current = true;
     onStop();
   };
-  // Until the agent has something to do, the scan reads by itself.
-  const isAgentReading = usesAgent && (lastTool !== undefined || state.draft !== undefined);
+  const scan = { isReading: phase === 'scan', isStopped, reducedMotion, state };
+  // Analyzed again, without the agent: another analysis, told from its start.
+  const files = <ScanFiles key={state.analysisStartedAt} {...scan} tree={tree} />;
   const actions =
     phase === 'scan' ? (
       <ScanActions
@@ -559,36 +451,19 @@ export function Workspace({
         data-stacked={stacked ? 'true' : undefined}
       >
         <header className="ws-head" data-phase={phase}>
-          {phase === 'scan' || (phase === 'reveal' && focusedStory === undefined) ? (
-            <>
-              <h1 className="ws-title">Reading {state.projectName}</h1>
-              <ScanStatus
-                agentLabel={isAgentReading ? agent.label : undefined}
-                isStopped={isStopped}
-                lastTool={lastTool?.label}
-                startedAt={state.analysisStartedAt}
-                usesAgent={usesAgent}
-              />
-            </>
-          ) : phase === 'reveal' ? (
-            <>
-              <h1 className="ws-title">Drafting stacktape.yml</h1>
-              {focusedStory !== undefined && (
-                <Finding
-                  citation={focusedCitation}
-                  key={focusedStory.name}
-                  story={stories[focusedStory.name] ?? focusedStory}
-                />
-              )}
-            </>
-          ) : (
+          {phase === 'review' ? (
             <>
               <h1 className="ws-title">{state.projectName} on AWS</h1>
-              <p className="ws-head-line ws-summary" title={summarise(state, { external: false, resources })}>
-                {summarise(state, { external: false, resources })}
+              <p className="ws-head-line ws-summary">
+                <span className="ws-summary-text" title={summarise(state, { external: false, resources })}>
+                  {summarise(state, { external: false, resources })}
+                </span>
+                <span className="ws-receipt">{receipt}</span>
               </p>
-              <p className="ws-head-side ws-receipt">{receipt}</p>
             </>
+          ) : (
+            // The reveal keeps the scan's head: the resources the analysis added are joining the list.
+            <ScanHead key={state.analysisStartedAt} {...scan} />
           )}
           {!stacked && actions !== null && <div className="ws-head-actions">{actions}</div>}
         </header>
@@ -614,6 +489,8 @@ export function Workspace({
           />
         )}
 
+        {stacked && phase !== 'review' && <div className="ws-scan-block">{files}</div>}
+
         <div className="ws-left" hidden={!showLeft} ref={leftRef}>
           {stacked && picture}
           <ReviewBill
@@ -626,10 +503,7 @@ export function Workspace({
               draft.flush();
               onDecision(id, value);
             }}
-            onRegion={(region) => {
-              draft.flush();
-              onRegion(region);
-            }}
+            onLoadEnvironment={session.readEnvironmentValues}
             onSetting={(change) => {
               draft.flush();
               onSetting(change);
@@ -640,19 +514,7 @@ export function Workspace({
                 ? undefined
                 : {
                     status: phase === 'review' ? 'leaving' : 'running',
-                    files: (
-                      <TreeWindow
-                        focus={phase === 'scan' ? undefined : treeFocus}
-                        isScanning={phase === 'scan'}
-                        marks={marks}
-                        meta={treeCount}
-                        notes={notes}
-                        pinned={pinned}
-                        reducedMotion={reducedMotion}
-                        title={treeTitle}
-                        tree={tree}
-                      />
-                    )
+                    files: stacked ? undefined : files
                   }
             }
             state={state}
@@ -693,7 +555,9 @@ export function Workspace({
 
       {stacked && actions !== null ? (
         <div className="ws-bar-slot">
-          <ActionBar className="is-ready">{actions}</ActionBar>
+          <ActionBar className="is-ready" price={total}>
+            {actions}
+          </ActionBar>
         </div>
       ) : (
         <div className="ws-bar-slot" data-stale={isBlocked ? 'true' : undefined}>
@@ -732,17 +596,6 @@ export function Workspace({
   );
 }
 
-/** A line's tokens without its first `count` characters. */
-const dropLeading = (tokens: readonly Token[], count: number): Token[] => {
-  let left = count;
-  return tokens.flatMap((token) => {
-    if (left <= 0) return [token];
-    const cut = Math.min(left, token.text.length);
-    left -= cut;
-    return cut === token.text.length ? [] : [{ ...token, text: token.text.slice(cut) }];
-  });
-};
-
 /** The same object for as long as it says the same: each update from the CLI brings a new one. */
 const useStable = <T,>(value: T): T => {
   const key = JSON.stringify(value);
@@ -756,52 +609,6 @@ const useElapsed = (startedAt: string | undefined, isRunning: boolean): number =
   const now = useNow(isRunning);
   return Math.max(0, Math.round((now - (startedAt === undefined ? mountedAt : Date.parse(startedAt))) / 1000));
 };
-
-/** What is being read, by whom, and for how long. */
-function ScanStatus({
-  agentLabel,
-  usesAgent,
-  lastTool,
-  startedAt,
-  isStopped
-}: {
-  /** Absent while Stacktape reads by itself. */
-  agentLabel: string | undefined;
-  usesAgent: boolean;
-  lastTool: string | undefined;
-  startedAt: string | undefined;
-  isStopped: boolean;
-}) {
-  const elapsed = useElapsed(startedAt, !isStopped);
-  const activity = lastTool === undefined ? undefined : scanActivity(lastTool);
-  return (
-    <p className="ws-head-line ws-status">
-      <span aria-hidden className="ws-pulse" />
-      <span aria-live="polite" className="ws-status-text">
-        {agentLabel === undefined ? (
-          usesAgent ? (
-            'Stacktape is scanning your project'
-          ) : (
-            'Stacktape is scanning without AI'
-          )
-        ) : activity === undefined ? (
-          `${agentLabel} is analyzing your project`
-        ) : (
-          <>
-            {agentLabel} {activity.text}
-            {activity.subject !== undefined && (
-              <>
-                {' '}
-                <code>{activity.subject}</code>
-              </>
-            )}
-          </>
-        )}
-      </span>
-      <span className="ws-elapsed">{scanTime(elapsed, usesAgent)}</span>
-    </p>
-  );
-}
 
 /** The ways out of the wait: stopping it, and once it is longer than promised, going on without the agent. */
 function ScanActions({
@@ -836,26 +643,5 @@ function ScanActions({
         </Button>
       )}
     </>
-  );
-}
-
-/**
- * The finding the reveal is on, across both panes: the line of code that called for it on the left, what it became on
- * the right. A resource Stacktape adds for another says so instead of quoting code.
- */
-function Finding({ story, citation }: { story: ResourceStory; citation: Citation | undefined }) {
-  return (
-    <div className="ws-finding" data-design-choice={story.designChoice === undefined ? undefined : 'true'}>
-      <p className="ws-finding-from">
-        <EvidenceLine citation={citation} story={story} />
-        <span aria-hidden className="ws-finding-leader" />
-      </p>
-      <p className="ws-finding-to">
-        <span className="ws-icon-box">
-          <ResourceIcon resourceType={story.type} size={16} />
-        </span>
-        <strong>{story.plainName}</strong>
-      </p>
-    </div>
   );
 }

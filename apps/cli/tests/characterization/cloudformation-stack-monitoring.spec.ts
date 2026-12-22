@@ -17,6 +17,8 @@ import { deploymentArtifactManager } from '../../src/domain/deployment-artifact-
 import { globalStateManager } from '../../src/app/global-state-manager';
 import { operationProgress, operationSession, selectStackProgress } from '../../src/app/operation-manager';
 import { awsSdkManager } from '../../src/utils/aws-sdk-manager';
+import { EcsServiceDeploymentStatusPoller } from '../../src/aws/ecs-deployment-monitoring';
+import { calculatedStackOverviewManager } from '../../src/domain/calculated-stack-overview-manager';
 import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
@@ -1465,5 +1467,67 @@ describe('reading the events of one operation', () => {
       await expect(monitoring).rejects.toThrow('order-cancelled');
       expect(['ApiFunction', 'WorkerFunction'].map(statusOf)).toEqual(['failed', 'cancelled']);
     }, threeUpdates);
+  });
+});
+
+describe('a container that cannot start, seen before CloudFormation gives up on it', () => {
+  // CloudFormation waits up to three hours for a service whose containers start and exit. On 18 Dec 2026 a real update
+  // sat in UPDATE_IN_PROGRESS for 25 minutes after the CLI had reported the failure, until it was cancelled by hand.
+  const failingService = async (rollsBack: boolean) => {
+    const failed = Object.getOwnPropertyDescriptor(EcsServiceDeploymentStatusPoller.prototype, 'hasFailedTask')!;
+    Object.defineProperty(EcsServiceDeploymentStatusPoller.prototype, 'hasFailedTask', { get: () => true });
+    Object.defineProperty(stackManager, 'rollsBackOnFailure', { get: () => rollsBack, configurable: true });
+    const details = spyOn(EcsServiceDeploymentStatusPoller.prototype, 'getFailureMessage').mockReturnValue(
+      'Container service-container exited with code 1'
+    );
+    const parent = spyOn(calculatedStackOverviewManager, 'findStpParentNameOfCfResource').mockReturnValue('api');
+    let cancelled = 0;
+    let error: Error | undefined;
+    try {
+      await withMonitor(async ({ poll, events, monitoring }) => {
+        const cancel = spyOn(awsSdkManager.cloudFormation, 'cancelUpdate').mockResolvedValue(undefined as never);
+        // The service's own poller must not take the place of the monitor's interval in this harness.
+        const timers = spyOn(globalThis, 'setInterval').mockImplementation((() => 0) as never);
+        try {
+          events.mockResolvedValue([
+            {
+              ...resourceEvent('ApiService', 'UPDATE_IN_PROGRESS', 5),
+              ResourceType: 'AWS::ECS::Service',
+              PhysicalResourceId: 'arn:aws:ecs:eu-west-1:123456789012:service/api-cluster/api-service'
+            },
+            stackEvent('UPDATE_IN_PROGRESS', 1)
+          ]);
+          await poll();
+          error = await monitoring.then(
+            () => undefined,
+            (reason: Error) => reason
+          );
+          cancelled = cancel.mock.calls.length;
+        } finally {
+          timers.mockRestore();
+          cancel.mockRestore();
+        }
+      });
+    } finally {
+      Object.defineProperty(EcsServiceDeploymentStatusPoller.prototype, 'hasFailedTask', failed);
+      delete (stackManager as { rollsBackOnFailure?: boolean }).rollsBackOnFailure;
+      details.mockRestore();
+      parent.mockRestore();
+    }
+    return { cancelled, message: error?.message ?? '' };
+  };
+
+  test('an update that rolls back is cancelled, so the rollback starts, and the failure names the service', async () => {
+    const { cancelled, message } = await failingService(true);
+    expect(cancelled).toBe(1);
+    expect(message).toContain(
+      'failed.\n\n  1. api\n     Service api failed to start\n\nContainer service-container exited with code 1'
+    );
+  });
+
+  test('an update that keeps what it changed is left to CloudFormation', async () => {
+    const { cancelled, message } = await failingService(false);
+    expect(cancelled).toBe(0);
+    expect(message).toContain('1. api\n     Service api failed to start');
   });
 });

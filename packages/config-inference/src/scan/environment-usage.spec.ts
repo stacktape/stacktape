@@ -74,7 +74,9 @@ describe('environment-usage enrichment', () => {
       'src/server.js': `import './config.js';\nconst app = express();\n${server}\n`,
       'src/config.js': `${config}\n`
     });
-    const { facts } = await assembleCandidateFacts({ root, probes: [manifestProbe, serverEntrypointProbe] });
+    const { facts, filesRead } = await assembleCandidateFacts({ root, probes: [manifestProbe, serverEntrypointProbe] });
+    expect(filesRead).toContain('package.json');
+    expect(new Set(filesRead).size).toBe(filesRead.length);
     const notes = (facts.services[0]?.listenerNotes ?? []).filter((note) => note.kind === 'port-variable');
     expect(notes).toEqual(follows ? [{ kind: 'port-variable', path: 'src/config.js' }] : []);
     // `PORT` itself stays out of the variables: Stacktape sets it.

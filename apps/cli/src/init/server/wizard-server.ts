@@ -10,10 +10,12 @@
  * the CLI process wants to exit.
  */
 
+import type { InitAccountScreen } from '@stacktape/analytics/events';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { type AddressInfo, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
+import { isRecord } from '@utils/misc';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { PriceEstimate } from '../pricing';
@@ -31,6 +33,7 @@ import {
 import { isSettingChange, type SettingChange } from '@stacktape/config-inference/compose/resource-settings';
 import {
   createSessionSecrets,
+  isOwnHost,
   isSameOrigin,
   readCookie,
   secretsMatch,
@@ -38,6 +41,12 @@ import {
   sessionCookie,
   type SessionSecrets
 } from './security';
+import {
+  SIGN_IN_RETURN_PAGE_POLICY,
+  SIGN_IN_RETURN_PATH,
+  signInReturnAddress,
+  signInReturnPage
+} from './sign-in-return';
 import { parseSignInAction, type WizardSignIn, type WizardSignInAction } from './wizard-sign-in';
 import type { DeployResource } from './deploy-resources';
 
@@ -55,6 +64,8 @@ export type WizardAgentOption = {
   description: string;
   models: Array<{ id: string; label: string; description: string }>;
   recommended?: boolean;
+  /** Recommended because it is the agent used most on this machine, out of several. */
+  mostUsed?: true;
   /** One Stacktape can drive that is not on this machine: listed so the page can say so, never started. */
   installed?: false;
 };
@@ -73,10 +84,13 @@ export type WizardAwsIdentity =
       /** Who the credentials sign in as. Absent for a connected account, which Stacktape signs in to. */
       arn?: string;
       region?: string;
-      /** The account's name in the Stacktape organization, when the deploy goes through its connection there. */
-      connectedAccount?: string;
       /** The AWS profile these credentials came from, when one was selected rather than environment variables. */
       profile?: string;
+      /**
+       * Set: no credentials of this machine are used. The deploy reaches this connected account through Stacktape's
+       * short-lived credentials (`--aws-account <name>`), by its name in Stacktape.
+       */
+      connectedAccount?: string;
       /** The account's alias (IAM account alias), the name people know it by, when the credentials may read it. */
       accountAlias?: string;
     }
@@ -88,11 +102,14 @@ export type WizardAwsIdentity =
       profile?: string;
     };
 
+/** Why a browser sign-in failed, for the page's sentence: what AWS said, or anything else (then `detail`). */
+export type WizardAwsSignInFailure = 'denied' | 'timeout' | 'permission' | 'other';
+
 /**
  * An AWS profile on this machine, by name, as `~/.aws/config` and `~/.aws/credentials` declare it. Never its keys: `kind`
  * says only how it signs in, so the page can say "SSO" or "access key" beside the name.
  */
-export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | 'other'; region?: string };
+export type WizardAwsProfile = { name: string; kind: 'sso' | 'login' | 'keys' | 'role' | 'other'; region?: string };
 
 /**
  * The Stacktape Console, after a successful deploy.
@@ -102,14 +119,15 @@ export type WizardAwsProfile = { name: string; kind: 'sso' | 'keys' | 'role' | '
  * signs in when needed, then connects the AWS account; nothing deployed changes.
  */
 export type WizardConsoleConnection =
-  | { status: 'linked' | 'offered' | 'dismissed' | 'signing-in' | 'connecting' | 'connected' }
+  | { status: 'linked' | 'offered' | 'signing-in' | 'connecting' | 'connected' }
   | { status: 'failed'; detail: string };
 
 /**
  * A deploy in progress or finished.
  *
- * `events` is the CLI's own JSONL stream, forwarded verbatim. The page builds its view from it, the
- * same way Console does — one protocol, two renderers, no third description of what a deploy is.
+ * `events` is the CLI's own JSONL stream, forwarded in order, without its `resource` records (folded into `resources`)
+ * and with only the newest progress tick of each activity (`deploy-resources.ts`). The page builds its view from it,
+ * the same way Console does — one protocol, two renderers, no third description of what a deploy is.
  */
 export type WizardDeployment = {
   /** `repairing` means the deploy failed and the agent is working out what we got wrong. */
@@ -122,8 +140,8 @@ export type WizardDeployment = {
   startedAt?: string;
   events: unknown[];
   /**
-   * Every AWS resource this attempt's CloudFormation progress named, with its state and times. Kept whole however
-   * long the deploy runs: `events` is capped, and its oldest progress leaves first.
+   * Every AWS resource of this attempt's stack operation, from its `stack` and `resource` records: planned, then each
+   * at its latest state. Kept whole however long the deploy runs: `events` is capped, and holds no `resource` records.
    */
   resources?: DeployResource[];
   /** Output that was not part of the protocol: stderr, and anything unparseable. */
@@ -156,10 +174,21 @@ export type WizardDeployment = {
    * minutes is the point. The page must say so: resources that exist are resources that bill.
    */
   keptPartialProgress?: boolean;
+  /**
+   * What AWS is doing with a failed attempt it undoes: it deletes what a first deploy created and puts an update
+   * back. The deploy reports the failure as that begins, so the session keeps looking at the stack afterwards.
+   * `failed`: AWS could not undo it. Absent when the attempt is not undone, or nothing could look.
+   */
+  rollback?: 'running' | 'done' | 'failed';
   /** While `repairing`: the agent reads the code, or its fix waits for AWS to clear the failed attempt. */
   repairStep?: 'reading' | 'waiting';
   /** Typed deployed-resource URLs resolved after success, by resource; never scraped from repository output. */
   urls?: Array<{ resourceName: string; url: string }>;
+  /**
+   * Connecting the AWS account to the signed-in person's organization, the deploy's first step when they pressed Deploy
+   * signed in with that account not connected. `failed`: the deploy went on without a Console connection.
+   */
+  connection?: { status: 'running' | 'connected' | 'failed'; accountId: string; startedAt: string; endedAt?: string };
 };
 
 /**
@@ -180,6 +209,23 @@ export type WizardTemplatePreview =
   | { status: 'failed'; config: string; error: string }
   /** Nothing to compile yet, or the file does not parse. */
   | { status: 'unavailable'; detail: string };
+
+/** The AWS identity a written pipeline deploys as, and how far creating it has got. */
+export type WizardPipelineAccess = {
+  kind: 'role' | 'user';
+  /** The role's or the user's name. */
+  name: string;
+  accountId: string;
+  /** What to store as `AWS_DEPLOY_ROLE_ARN`, for a role. */
+  roleArn?: string;
+  /** `manual`: this session cannot create it, so the page names what to create in the IAM console. */
+  status: 'offered' | 'working' | 'done' | 'failed' | 'manual';
+  detail?: string;
+  /** The access key made for the user, by its id. Its secret was shown once and is not kept. */
+  accessKeyId?: string;
+  /** The user has an access key already, made earlier: another one can be made. */
+  keyExists?: true;
+};
 
 export type WizardState = {
   /**
@@ -224,6 +270,10 @@ export type WizardState = {
    * services they run and, a moment later, their price. Absent once the analysis has ended.
    */
   draft?: unknown;
+  /** What the scan read before any agent ran: how many files, and the first of them by name. Set once it is done. */
+  scan?: { fileCount: number; files: string[] };
+  /** The tokens the agent has used in this analysis (`agent/token-count.ts`). Absent when it did not run or say. */
+  analysisTokens?: number;
   /** How much infrastructure this configuration is sized for. */
   mode?: 'low-cost' | 'standard' | 'production';
   /** Explicit choices shown beside the configuration and its current price. */
@@ -270,7 +320,22 @@ export type WizardState = {
    * `email` and `organization` are who the account check found, when it said: enough for the page
    * to confirm which account a deploy will run as.
    */
-  stacktapeAccount?: { signedIn: boolean; detail: string; email?: string; organization?: string };
+  stacktapeAccount?: {
+    signedIn: boolean;
+    detail: string;
+    email?: string;
+    organization?: string;
+    /**
+     * Signed in: whether deploys from this page go through the Console, which records them for the organization. False
+     * while the AWS account they go to is not connected to it: they then run on this machine's AWS credentials alone.
+     */
+    deploysThroughConsole?: boolean;
+    /**
+     * Signed in, with the AWS account not connected: the Deploy button connects it first, unless the page asks it not
+     * to. Absent when the session cannot tell, cannot connect, or tried once already.
+     */
+    connectsOnDeploy?: boolean;
+  };
   /**
    * Where signing in from this page has got to. Absent when the session cannot sign anyone in, which
    * leaves the terminal as the only way.
@@ -287,6 +352,11 @@ export type WizardState = {
     authSummary: string;
     requiredSecrets: Array<{ name: string; description: string }>;
     existingPath?: string;
+    /**
+     * The AWS identity the pipeline deploys as, in the account the page deploys to: a role on GitHub, a user with an
+     * access key elsewhere. Absent until that account is known.
+     */
+    access?: WizardPipelineAccess;
   };
   /** The deploy, once one has been asked for. */
   deployment?: WizardDeployment;
@@ -352,12 +422,39 @@ export type WizardState = {
   /** The variable the app reads each secret left out of the file as, by secret name. */
   dismissedVariables?: Record<string, string>;
   /**
-   * Signing in to AWS from the page (`aws sso login` on this machine): running, with the address and the code to
-   * approve when the AWS CLI printed them, or how it failed.
+   * Signing in to AWS from the page: again with the profile the deploy uses, as `stacktape aws login` does, or
+   * (`way: 'browser'`) for the first time on AWS's own sign-in page as a root or IAM user, which ends in a new profile.
+   * Running, with the address to open and the code to confirm (SSO) or a code to paste back (`needsCode`, when the
+   * browser is on another computer); or how it failed. Never carries a credential, a token or an authorization code.
    */
-  awsSignIn?: { status: 'running'; url?: string; code?: string } | { status: 'failed'; detail: string };
-  /** Whether the AWS CLI is on this machine. Asked only while no AWS credentials work. */
-  awsCli?: { installed: boolean };
+  awsSignIn?:
+    | {
+        status: 'running';
+        way?: 'browser';
+        url?: string;
+        code?: string;
+        needsCode?: boolean;
+        /** Why the pasted code could not be used. */
+        codeProblem?: string;
+      }
+    | { status: 'failed'; way?: 'browser'; reason?: WizardAwsSignInFailure; detail: string };
+  /**
+   * Setting up a profile that signs in through a company's IAM Identity Center, from the page: the form, the sign-in
+   * running with the address and code to approve, then the account and the role to choose. Never carries a token.
+   */
+  awsSso?: {
+    step: 'form' | 'signing-in' | 'choosing' | 'saving';
+    startUrl: string;
+    region: string;
+    url?: string;
+    code?: string;
+    accounts?: Array<{ id: string; name?: string }>;
+    accountId?: string;
+    /** The roles in `accountId`; absent while they load. */
+    roles?: string[];
+    /** What went wrong, under the field it is about when there is one. */
+    problem?: { field?: 'startUrl' | 'region' | 'account' | 'role'; detail: string };
+  };
   /** Saving pasted AWS access keys as a profile on this machine. Never carries the keys. */
   awsKeys?: { status: 'saving' | 'saved' | 'failed'; detail?: string; profile?: string };
   /** Folders below the project that look like apps of their own, for an analysis that found nothing to run. */
@@ -379,6 +476,21 @@ export type WizardProblems = {
   failedActions: string[];
   pageCrashes: number;
 };
+
+/**
+ * The actions whose request was answered and that failed later: the page learns it from the state. Signing in, to AWS
+ * or to Stacktape, and connecting the AWS account end this way.
+ */
+const failedInState = (state: WizardState): string[] => [
+  ...(state.phase === 'failed' ? ['analysis'] : []),
+  ...(state.signIn !== undefined && 'error' in state.signIn && state.signIn.error !== undefined ? ['sign-in'] : []),
+  ...(state.awsSignIn?.status === 'failed' ? ['aws-sign-in'] : []),
+  ...(state.awsSso?.problem !== undefined ? ['aws-sso'] : []),
+  ...(state.awsKeys?.status === 'failed' ? ['aws-keys'] : []),
+  ...(state.consoleConnection?.status === 'failed' || state.deployment?.connection?.status === 'failed'
+    ? ['console-connection']
+    : [])
+];
 
 /** A page that crashes in a loop says it all in the first few. */
 const MAX_REPORTED_CRASHES = 5;
@@ -422,6 +534,8 @@ export type WizardServerHooks = {
     stage: string;
     region: string;
     expected: { kind: 'check' | 'create' } | { kind: 'update'; stackId: string };
+    /** The person agreed to connect the AWS account to their organization first (`connectsOnDeploy`). */
+    connectAwsAccount?: boolean;
   }) => Promise<void> | void;
   /** Called when the user asks for a deployment pipeline for their git host. */
   onPipeline: (input: { stage: string; region: string }) => Promise<void> | void;
@@ -444,13 +558,21 @@ export type WizardServerHooks = {
    * Publishes for itself, like `onDeploy`: the approval arrives minutes after the request that started it.
    */
   onSignIn: (action: WizardSignInAction) => Promise<void> | void;
+  /**
+   * A browser window came back from signing in, with its one-time code or the reason there is none. False when nothing
+   * here waits for it.
+   */
+  onSignInReturn?: (returned: URLSearchParams) => boolean;
+  /** Called when the page shows its sign-up box. Only counted. */
+  onAccountBoxShown?: (screen: InitAccountScreen) => void;
   /** Called when the user asks to connect their coding agent to Stacktape. Publishes for itself, like `onDeploy`. */
   onCodingAgentSetup: () => Promise<void> | void;
   /**
-   * Called when the user accepts or sets aside the Console offer after a deploy. Publishes for itself, like
-   * `onSignIn`: signing in and connecting finish minutes after the click.
+   * Called when the user accepts the Console offer after a deploy. Publishes for itself, like `onSignIn`: signing in
+   * and connecting finish minutes after the click. `returnAddress` is where a sign-in window can come back to, when
+   * there is such a place.
    */
-  onConsoleConnection: (action: 'connect' | 'dismiss') => Promise<void> | void;
+  onConnectConsole: (returnAddress: string | undefined) => Promise<void> | void;
   /**
    * The configuration edited by hand, in either format, or `null` to go back to the generated one. `format` rewrites
    * the edited file in the other format.
@@ -469,8 +591,27 @@ export type WizardServerHooks = {
   onSecretsConfirmed?: (confirmed: boolean) => Promise<WizardState> | WizardState;
   /** Asks AWS again which of the secrets the configuration reads exist. */
   onSecretsCheck?: () => Promise<WizardState> | WizardState;
-  /** Starts signing in to AWS with the profile the deploy uses, or stops a sign-in still running. */
-  onAwsSignIn?: (action: 'start' | 'cancel') => Promise<WizardState> | WizardState;
+  /**
+   * Starts signing in to AWS with the profile the deploy uses (`start`), or for the first time in the browser
+   * (`browser`), takes the code the AWS page showed (`code`), or stops a sign-in still running.
+   */
+  onAwsSignIn?: (action: 'start' | 'cancel' | 'browser' | { code: string }) => Promise<WizardState> | WizardState;
+  /**
+   * Creates the AWS identity the pipeline deploys as. An access key made for it comes back here once, beside the
+   * state, and is kept nowhere else.
+   */
+  onPipelineAccess?: (input: { newKey: boolean }) => Promise<{
+    state: WizardState;
+    accessKey?: { accessKeyId: string; secretAccessKey: string };
+  }>;
+  /** The company sign-in of the page: start it, stop it, pick an account, save the profile with a role. */
+  onAwsSso?: (
+    request:
+      | { action: 'start'; startUrl: string; region: string }
+      | { action: 'cancel' }
+      | { action: 'account'; accountId: string }
+      | { action: 'save'; accountId: string; roleName: string }
+  ) => Promise<WizardState> | WizardState;
   /** Saves pasted AWS access keys as a profile on this machine, then checks the identity again. */
   onAwsKeys?: (input: { accessKeyId: string; secretAccessKey: string }) => Promise<WizardState> | WizardState;
   /** Deploys with another AWS profile on this machine: checks who it is, then the target again. */
@@ -513,21 +654,44 @@ const readBody = async (request: IncomingMessage, limitBytes = 64 * 1024): Promi
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of request) {
-    total += (chunk as Buffer).length;
+    // A request without an encoding set streams buffers.
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    total += bytes.length;
     // A bounded read: this server is on the user's machine, but an unbounded one is a trivial way
     // for a stray page to exhaust its memory.
     if (total > limitBytes) throw new Error("Couldn't save that value because it's too large. Paste a shorter value.");
-    chunks.push(chunk as Buffer);
+    chunks.push(bytes);
   }
   return Buffer.concat(chunks).toString('utf8');
 };
 
+/**
+ * The fields of the JSON object a request sent. Another JSON value has none of the fields the routes read, so it reads
+ * as an object without fields; `null` fails, as reading a field of it does.
+ */
+const readJsonFields = async (request: IncomingMessage, limitBytes?: number): Promise<Record<string, unknown>> => {
+  const value: unknown = JSON.parse(await readBody(request, limitBytes));
+  if (value === null) throw new TypeError('The request sent null instead of an object.');
+  return isRecord(value) ? value : {};
+};
+
 /** Content types for the handful of things a built Vite bundle actually contains. */
+/** The port a listening server is bound to. */
+const portOf = (server: Server) => {
+  const address = server.address();
+  return typeof address === 'object' && address !== null ? address.port : undefined;
+};
+
+/** What `/api/aws-sign-in/<action>` can ask for. */
+const AWS_SIGN_IN_ACTIONS = ['start', 'cancel', 'browser', 'code'] as const;
+
+const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8',
-  '.html': 'text/html; charset=utf-8',
+  '.html': HTML_CONTENT_TYPE,
   '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
+  '.json': JSON_CONTENT_TYPE,
   '.svg': 'image/svg+xml',
   // The `stacktape` type declarations the TypeScript editor checks against (`stacktape-types/*.d.ts`).
   '.ts': 'text/plain; charset=utf-8',
@@ -670,7 +834,7 @@ export const startWizardServer = async ({
   // Every state the page can see leaves through here, and every one of them is numbered. Serving an
   // unnumbered state anywhere would give the page something it cannot order against the rest.
   const publish = (next: WizardState) => {
-    if (next.phase === 'failed') failedActions.add('analysis');
+    for (const action of failedInState(next)) failedActions.add(action);
     state = { ...next, revision: (revision += 1) };
     const payload = `data: ${JSON.stringify(state)}\n\n`;
     for (const stream of streams) stream.write(payload);
@@ -711,6 +875,23 @@ export const startWizardServer = async ({
 
     void (async () => {
       const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
+      // Arrives from the Console, so it is a cross-site navigation without the session cookie. The random `state` in it
+      // is what proves that it belongs to a sign-in started here.
+      if (url.pathname === SIGN_IN_RETURN_PATH && request.method === 'GET') {
+        if (!isOwnHost(request.headers.host ?? null, port)) {
+          json(response, 403, { error: 'This request did not come from the wizard.' });
+          return;
+        }
+        const isExpected = hooks.onSignInReturn?.(url.searchParams) ?? false;
+        response.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Security-Policy': SIGN_IN_RETURN_PAGE_POLICY,
+          'Content-Type': HTML_CONTENT_TYPE
+        });
+        response.end(signInReturnPage({ isExpected }));
+        return;
+      }
+
       const isNavigation = request.method === 'GET' && request.headers.accept?.includes('text/html') === true;
 
       if (
@@ -763,7 +944,7 @@ export const startWizardServer = async ({
       if (configSchemaPath !== undefined && request.method === 'GET' && url.pathname === '/config-schema.json') {
         try {
           const body = await readFile(configSchemaPath);
-          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES['.json']! });
+          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': JSON_CONTENT_TYPE });
           response.end(body);
         } catch {
           json(response, 404, { error: 'The configuration schema is not available.' });
@@ -790,7 +971,7 @@ export const startWizardServer = async ({
         }
         try {
           const shell = await readFile(join(staticRoot, 'index.html'));
-          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES['.html']! });
+          response.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': HTML_CONTENT_TYPE });
           response.end(shell);
           return;
         } catch {
@@ -905,12 +1086,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as {
-            agentId?: unknown;
-            modelId?: unknown;
-            mode?: unknown;
-            again?: unknown;
-          };
+          const body = await readJsonFields(request);
           if (typeof body.agentId !== 'string' || typeof body.modelId !== 'string') {
             json(response, 400, { error: 'Expected an agentId and a modelId.' });
             return;
@@ -950,7 +1126,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { mode?: unknown };
+          const body = await readJsonFields(request);
           // The same closed vocabulary as /api/start: a mode names a sizing profile, so an unknown
           // one is a rejected request rather than a new kind of infrastructure.
           if (body.mode !== 'low-cost' && body.mode !== 'standard' && body.mode !== 'production') {
@@ -1030,7 +1206,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { folder?: unknown };
+          const body = await readJsonFields(request);
           // Only a folder this server offered itself, so no request can point the CLI at another place on the disk.
           if (
             hooks.onOpenFolder === undefined ||
@@ -1076,7 +1252,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { region?: unknown };
+          const body = await readJsonFields(request);
           if (typeof body.region !== 'string' || !/^[a-z]{2}(?:-[a-z]+)+-\d$/.test(body.region)) {
             json(response, 400, { error: 'That is not an AWS region.' });
             return;
@@ -1092,8 +1268,8 @@ export const startWizardServer = async ({
 
       // Signing in to Stacktape from the page. One prefix for every step, so the CSRF gate cannot be
       // forgotten on one of them; the route names the step and the body is read against that step's
-      // exact shape. No credential ever arrives here: the person signs in on the Console page, and
-      // the token the CLI receives for it stays in the sign-in flow.
+      // exact shape. A password or an emailed code may arrive here; it goes to the sign-in flow and
+      // nowhere else, so a body that does not parse is refused without saying what was in it.
       if (url.pathname.startsWith('/api/sign-in/') && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
@@ -1103,15 +1279,29 @@ export const startWizardServer = async ({
         }
         try {
           const text = await readBody(request);
-          const body: unknown = text.trim() === '' ? {} : JSON.parse(text);
-          const signInAction = parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
+          const body = ((): unknown => {
+            try {
+              return text.trim() === '' ? {} : JSON.parse(text);
+            } catch {
+              return undefined;
+            }
+          })();
+          const signInAction =
+            body === undefined ? undefined : parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
           if (signInAction === undefined) {
             json(response, 400, {
               error: "Couldn't start sign-in. Reload the page and try again."
             });
             return;
           }
-          await hooks.onSignIn(signInAction);
+          await hooks.onSignIn(
+            signInAction.kind === 'start' && signInAction.window !== undefined
+              ? {
+                  ...signInAction,
+                  window: { ...signInAction.window, returnAddress: signInReturnAddress(request, port) }
+                }
+              : signInAction
+          );
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {
@@ -1131,7 +1321,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { format?: unknown };
+          const body = await readJsonFields(request);
           if (body.format !== 'yaml' && body.format !== 'typescript') {
             json(response, 400, { error: 'Expected a format of yaml or typescript.' });
             return;
@@ -1156,11 +1346,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as {
-            stage?: unknown;
-            region?: unknown;
-            expected?: { kind?: unknown; stackId?: unknown };
-          };
+          const body = await readJsonFields(request);
           // Both end up on a command line, so both are checked against the shapes AWS and Stacktape
           // accept rather than passed through as free text.
           if (
@@ -1175,7 +1361,7 @@ export const startWizardServer = async ({
             });
             return;
           }
-          const expected = body.expected;
+          const expected = isRecord(body.expected) ? body.expected : undefined;
           if (
             expected === undefined ||
             (expected.kind !== 'check' && expected.kind !== 'create' && expected.kind !== 'update')
@@ -1205,7 +1391,9 @@ export const startWizardServer = async ({
           await hooks.onDeploy({
             stage: body.stage,
             region: body.region,
-            expected: confirmedExpected
+            expected: confirmedExpected,
+            // Only an explicit yes connects anything.
+            connectAwsAccount: body.connectAwsAccount === true
           });
           json(response, 200, state);
         } catch (error) {
@@ -1226,7 +1414,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { stage?: unknown; region?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.stage !== 'string' ||
             !/^[a-z0-9-]{1,12}$/.test(body.stage) ||
@@ -1268,21 +1456,34 @@ export const startWizardServer = async ({
         return;
       }
 
-      // Accepts or sets aside the Console offer. The action is in the path; there is no body.
-      if (url.pathname.startsWith('/api/console-connection/') && request.method === 'POST') {
+      // The page shows its sign-up box. The screen is in the path; there is no body.
+      if (url.pathname.startsWith('/api/account-box/') && request.method === 'POST') {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
             error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
           });
           return;
         }
-        const connectionAction = url.pathname.slice('/api/console-connection/'.length);
-        if (connectionAction !== 'connect' && connectionAction !== 'dismiss') {
+        const screen = url.pathname.slice('/api/account-box/'.length);
+        if (screen !== 'deploy' && screen !== 'deploy_failed') {
           json(response, 404, { error: 'Not found.' });
           return;
         }
+        hooks.onAccountBoxShown?.(screen);
+        json(response, 200, state);
+        return;
+      }
+
+      // Accepts the Console offer. There is no body.
+      if (url.pathname === '/api/console-connection/connect' && request.method === 'POST') {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
         try {
-          await hooks.onConsoleConnection(connectionAction);
+          await hooks.onConnectConsole(signInReturnAddress(request, port));
           json(response, 200, state);
         } catch (error) {
           json(response, 400, {
@@ -1302,11 +1503,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request, 512 * 1024)) as {
-            yaml?: unknown;
-            typescript?: unknown;
-            format?: unknown;
-          };
+          const body = await readJsonFields(request, 512 * 1024);
           const edit: { typescript: string } | { yaml: string } | { format: 'yaml' | 'typescript' } | null | undefined =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
@@ -1351,7 +1548,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown; value?: unknown; replace?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.name !== 'string' ||
             !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
@@ -1385,7 +1582,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { confirmed?: unknown };
+          const body = await readJsonFields(request);
           json(response, 200, await hooks.onSecretsConfirmed(body.confirmed !== false));
         } catch {
           json(response, 400, { error: "Couldn't complete that action. Reload the page." });
@@ -1404,10 +1601,37 @@ export const startWizardServer = async ({
         return;
       }
 
+      const awsSignInAction = AWS_SIGN_IN_ACTIONS.find((step) => url.pathname === `/api/aws-sign-in/${step}`);
+      if (awsSignInAction !== undefined && request.method === 'POST' && hooks.onAwsSignIn !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        if (awsSignInAction === 'code') {
+          try {
+            const body = await readJsonFields(request);
+            const code = typeof body.code === 'string' ? body.code.trim() : '';
+            if (!/^[A-Za-z0-9+/=_-]{8,4096}$/.test(code)) {
+              json(response, 400, { error: "That isn't the code AWS showed. Copy all of it." });
+              return;
+            }
+            json(response, 200, await hooks.onAwsSignIn({ code }));
+          } catch {
+            json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+          }
+          return;
+        }
+        // Which profile signs in, and where, is the session's to say; nothing from the browser reaches an argument list.
+        json(response, 200, await hooks.onAwsSignIn(awsSignInAction));
+        return;
+      }
+
       if (
-        (url.pathname === '/api/aws-sign-in/start' || url.pathname === '/api/aws-sign-in/cancel') &&
+        url.pathname === '/api/pipeline-access' &&
         request.method === 'POST' &&
-        hooks.onAwsSignIn !== undefined
+        hooks.onPipelineAccess !== undefined
       ) {
         if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
           json(response, 403, {
@@ -1415,8 +1639,49 @@ export const startWizardServer = async ({
           });
           return;
         }
-        // Which profile signs in is the session's to say; nothing from the browser reaches an argument list.
-        json(response, 200, await hooks.onAwsSignIn(url.pathname.endsWith('/start') ? 'start' : 'cancel'));
+        try {
+          const body = await readJsonFields(request);
+          // What is created, and where, is the session's to say: the page only asks for it.
+          json(response, 200, await hooks.onPipelineAccess({ newKey: body.newKey === true }));
+        } catch {
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+        }
+        return;
+      }
+
+      if (url.pathname === '/api/aws-sso' && request.method === 'POST' && hooks.onAwsSso !== undefined) {
+        if (!secretsMatch(request.headers['x-csrf-token']?.toString() ?? '', secrets.csrfToken)) {
+          json(response, 403, {
+            error: "Couldn't reach stacktape init because it restarted. Open the new link from your terminal."
+          });
+          return;
+        }
+        try {
+          const body = await readJsonFields(request);
+          const text = (key: string, pattern: RegExp) =>
+            typeof body[key] === 'string' && pattern.test(body[key]) ? body[key] : undefined;
+          const startUrl = text('startUrl', /^[\x21-\x7e]{1,512}$/);
+          const region = text('region', /^[a-z0-9-]{1,32}$/);
+          const accountId = text('accountId', /^\d{12}$/);
+          const roleName = text('roleName', /^[\w+=,.@-]{1,128}$/);
+          const requested =
+            body.action === 'cancel'
+              ? ({ action: 'cancel' } as const)
+              : body.action === 'start' && startUrl !== undefined && region !== undefined
+                ? ({ action: 'start', startUrl, region } as const)
+                : body.action === 'account' && accountId !== undefined
+                  ? ({ action: 'account', accountId } as const)
+                  : body.action === 'save' && accountId !== undefined && roleName !== undefined
+                    ? ({ action: 'save', accountId, roleName } as const)
+                    : undefined;
+          if (requested === undefined) {
+            json(response, 400, { error: "Couldn't use that. Check the start URL and the region." });
+            return;
+          }
+          json(response, 200, await hooks.onAwsSso(requested));
+        } catch {
+          json(response, 400, { error: "Couldn't complete that action. Reload the page." });
+        }
         return;
       }
 
@@ -1428,7 +1693,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { accessKeyId?: unknown; secretAccessKey?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.accessKeyId !== 'string' ||
             !/^[A-Z0-9]{16,128}$/.test(body.accessKeyId) ||
@@ -1460,7 +1725,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { profile?: unknown };
+          const body = await readJsonFields(request);
           // Only a name the session listed is used; the shape check keeps anything else out of an argument list.
           if (typeof body.profile !== 'string' || !/^[A-Za-z0-9_.+=@-]{1,128}$/.test(body.profile)) {
             json(response, 400, { error: "Couldn't use that AWS profile. Pick another AWS profile from the list." });
@@ -1485,7 +1750,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown };
+          const body = await readJsonFields(request);
           // The session uses it only when it is a name it listed.
           if (typeof body.name !== 'string' || body.name === '') {
             json(response, 400, { error: "Couldn't use that AWS account. Pick another one from the list." });
@@ -1506,7 +1771,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { name?: unknown; dismissed?: unknown };
+          const body = await readJsonFields(request);
           if (
             typeof body.name !== 'string' ||
             !/^[A-Za-z0-9_./+=@-]{1,256}$/.test(body.name) ||
@@ -1532,7 +1797,7 @@ export const startWizardServer = async ({
           return;
         }
         try {
-          const body = JSON.parse(await readBody(request)) as { id?: unknown; value?: unknown };
+          const body = await readJsonFields(request);
           if (typeof body.id !== 'string' || typeof body.value !== 'string') {
             json(response, 400, { error: 'Expected an id and a value.' });
             return;
@@ -1554,9 +1819,7 @@ export const startWizardServer = async ({
     });
   };
 
-  server = createServer((request, response) =>
-    handle(request, response, (server.address() as AddressInfo | null)?.port ?? 0)
-  );
+  server = createServer((request, response) => handle(request, response, portOf(server) ?? 0));
 
   server.on('connection', (socket) => {
     sockets.add(socket);
@@ -1570,7 +1833,7 @@ export const startWizardServer = async ({
   });
   resetIdleTimer();
 
-  const port = (server.address() as AddressInfo).port;
+  const port = portOf(server) ?? 0;
   return {
     port,
     publishReload,

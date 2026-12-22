@@ -1,6 +1,6 @@
 import type { OutgoingHttpHeaders } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isString } from '@utils/misc';
+import { escapeHtml, isString } from '@utils/misc';
 
 /**
  * The wire contract between a tunnel endpoint's ingress function (`ingress-source.ts`) and the client on the developer's
@@ -397,8 +397,6 @@ const hasAuthCookie = (headers: Array<[string, string]>, password: string) => {
       return name === TUNNEL_AUTH_COOKIE && given.length === expected.length && timingSafeEqual(given, expected);
     });
 };
-
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
 const PAGE_STYLE =
   'body{font-family:system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1rem;color:#222}' +

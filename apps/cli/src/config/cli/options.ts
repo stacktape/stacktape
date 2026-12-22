@@ -471,7 +471,7 @@ Run in the terminal without opening the browser, for CI, containers, or coding a
 
 export const noBrowser = z.boolean().describe(`#### No Browser
 ---
-Print the URL instead of opening a browser. \`init\` still starts the wizard, and \`login\` still waits for sign-in. Useful for a forwarded port, another device, or a different browser.`);
+Print the URL instead of opening a browser. \`init\` still starts the wizard, and \`login\`, \`aws login\` and \`aws-profile create\` still wait for sign-in. Useful for a forwarded port, another device, or a different browser.`);
 
 export const infrastructureType = z.enum(['low-cost', 'standard', 'production']).describe(`#### Infrastructure Type
 ---
@@ -619,6 +619,26 @@ Number of versions to rollback. Defaults to \`1\` (previous version). For exampl
 export const listVersions = z.boolean().describe(`#### List Versions
 ---
 Lists available deployment versions that can be rolled back to, then exits without performing a rollback.`);
+
+export const ssoStartUrl = z.string().describe(`#### SSO Start URL
+---
+The start URL of your organization's AWS access portal (IAM Identity Center), for example \`https://acme.awsapps.com/start\`. Giving it creates a profile that signs in through your browser instead of with an access key.`);
+
+export const browserSignIn = z.boolean().describe(`#### Browser Sign-In
+---
+Creates a profile that signs in with your browser on AWS's own sign-in page, as a root user or an IAM user, instead of with an access key. Stacktape gets temporary credentials and renews them by itself for up to 12 hours. An IAM user needs the \`signin:AuthorizeOAuth2Access\` and \`signin:CreateOAuth2Token\` permissions, which AdministratorAccess includes.`);
+
+export const ssoRegion = z.string().describe(`#### SSO Region
+---
+The AWS region your organization's IAM Identity Center is in, for example \`eu-west-1\`. Ask whoever manages your AWS access if you're not sure.`);
+
+export const ssoAccountId = z.string().describe(`#### AWS Account ID
+---
+The 12-digit ID of the AWS account the profile signs in to. Without it, you choose from the accounts your sign-in can use; when there is only one, it is used.`);
+
+export const ssoRoleName = z.string().describe(`#### Role Name
+---
+The IAM Identity Center role (permission set) the profile uses in that account, for example \`AdministratorAccess\`. Without it, you choose from your roles there; when there is only one, it is used.`);
 
 // ============ Arg Groups ============
 
@@ -857,7 +877,12 @@ export const allCliArgsSchema = z.object({
   headless: headless.optional(),
   noBrowser: noBrowser.optional(),
   codingAgent: codingAgent.optional(),
-  infrastructureType: infrastructureType.optional()
+  infrastructureType: infrastructureType.optional(),
+  ssoStartUrl: ssoStartUrl.optional(),
+  ssoRegion: ssoRegion.optional(),
+  ssoAccountId: ssoAccountId.optional(),
+  ssoRoleName: ssoRoleName.optional(),
+  browserSignIn: browserSignIn.optional()
 });
 
 // Inferred type from Zod schema

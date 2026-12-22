@@ -6,10 +6,10 @@ import {
   allowClipboard,
   closeTip,
   continueToDeploy,
-  deployButton,
   deployFromStart,
   holdRequest,
   openTip,
+  pressDeploy,
   readyToDeploy,
   targetChecked,
   toDeploy
@@ -39,7 +39,7 @@ const consoleRow = (page: Page) => page.getByRole('region', { name: 'Stacktape C
 
 /** The deploy has nothing more to report until it is released: the page's counts stopped moving. */
 const heldStill = async (page: Page) => {
-  const counts = () => page.locator('.r-phase-meta, .w-run-op').allInnerTexts();
+  const counts = () => page.locator('.r-head-detail, .r-head-label').allInnerTexts();
   let before = '';
   let still = 0;
   /* oxlint-disable no-await-in-loop -- polling */
@@ -59,8 +59,8 @@ const showLog = (page: Page) =>
     .first()
     .evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
-const openDelete = async (page: Page) => {
-  await page.getByRole('button', { name: /^Delete (command|steps)$/ }).click();
+const openCommands = async (page: Page) => {
+  await page.getByRole('button', { name: 'Show commands' }).click();
   await page.waitForTimeout(500);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 };
@@ -160,10 +160,15 @@ flow(
     });
     await shoot({
       title: 'A part of the app opened',
-      note: 'While the database is created, they opened "Shared resources" in the steps to see what AWS created there.',
-      reach: () => progress(page).getByRole('region', { name: 'Shared resources' }).locator('.r-group-head').click()
+      note: 'While the database is created, they opened "Supporting AWS resources" in the steps to see what AWS created there.',
+      reach: () =>
+        progress(page)
+          .getByRole('button', { name: /Supporting AWS resources/ })
+          .click()
     });
-    await progress(page).getByRole('region', { name: 'Shared resources' }).locator('.r-group-head').click();
+    await progress(page)
+      .getByRole('button', { name: /Supporting AWS resources/ })
+      .click();
     await shoot({
       title: 'A finished step opened',
       note: 'They opened the finished step "Building your code".',
@@ -503,7 +508,7 @@ flow('the CLI stops after a failure', { ...NEW_CUSTOMER, deploy: 'fail', account
   await page.getByRole('textbox', { name: 'Stage' }).fill('production');
   await page.waitForTimeout(1200);
   await readyToDeploy(page);
-  await deployButton(page).click();
+  await pressDeploy(page);
   await waitForFailed(page);
   await shoot({
     title: 'Terminal stopped after a failure',
@@ -782,18 +787,20 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     viewportOnly: true,
     reach: () => page.getByRole('button', { name: /^Copy app address/ }).click()
   });
+  const logs = page.getByRole('dialog', { name: 'Deployment logs' });
   await shoot({
-    title: 'Deploy details opened',
-    note: 'They pressed "View steps and log" under the live app.',
-    reach: () => page.getByRole('button', { name: 'View steps and log' }).click()
+    title: 'Deployment logs',
+    note: 'They pressed "View deployment logs" under the address of their app.',
+    overlay: true,
+    reach: () => page.getByRole('button', { name: 'View deployment logs' }).click()
   });
   await shoot({
-    title: 'Deploy details, log',
-    note: 'They switched the deploy details to the log.',
-    viewportOnly: true,
-    reach: () => page.locator('#deploy-details').getByRole('tab', { name: /^Log/ }).click()
+    title: 'Deployment logs, steps',
+    note: 'They switched the deployment logs to the steps.',
+    overlay: true,
+    reach: () => logs.getByRole('tab', { name: 'Steps' }).click()
   });
-  await page.getByRole('button', { name: 'View steps and log' }).click();
+  await logs.getByRole('button', { name: 'Close' }).click();
   await shootTip(
     context,
     'Help about the Stacktape Console',
@@ -807,10 +814,10 @@ flow('live, details', NEW_CUSTOMER, async (context) => {
     'adding Stacktape to Claude Code'
   );
   await shoot({
-    title: 'Delete command opened',
-    note: 'They opened "Delete command" at the end of the page.',
+    title: 'Terminal commands opened',
+    note: 'They opened "Show commands" at the end of the page.',
     viewportOnly: true,
-    reach: () => openDelete(page)
+    reach: () => openCommands(page)
   });
 });
 
@@ -834,7 +841,7 @@ flow('live, coding agent', { ...NEW_CUSTOMER, agentSetup: 'held' }, async (conte
     title: 'Stacktape added to Claude Code',
     note: 'Claude Code now has the Stacktape tools.',
     viewportOnly: true,
-    reach: () => page.locator('.r-prompts').first().waitFor()
+    reach: () => page.getByText('Stacktape added to Claude Code').waitFor()
   });
 });
 
@@ -873,7 +880,7 @@ flow(
     await deployFromStart(page);
     await shoot({
       title: 'Live without a coding agent or Git host',
-      note: 'No coding agent on this machine, and the repository is not pushed anywhere yet.',
+      note: 'No coding agent on this computer, and the repository is not pushed anywhere yet.',
       reach: () => waitForLive(page)
     });
   }
@@ -887,22 +894,21 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
   const tab = page.context().waitForEvent('page');
   await shoot({
     title: 'Console, waiting for the sign-in',
-    note: 'They pressed "Connect to the Console". A new tab opened where they sign in or create an account; they came back to look at this page.',
+    note: 'They pressed "Connect to the Console". A small window opened where they sign in or create an account; they came back to look at this page.',
     viewportOnly: true,
     reach: async () => {
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
-      await page.getByRole('status', { name: 'Sign-in code' }).waitFor();
+      await page.getByText('Waiting for the Console').waitFor();
       await consoleRow(page).scrollIntoViewIfNeeded();
       await page.evaluate(() => {
         document.querySelector('.wizard-signin')?.scrollIntoView({ block: 'center' });
       });
     }
   });
-  const approval = await tab;
-  await approval.getByRole('button', { name: 'Approve' }).click();
+  await (await tab).getByRole('button', { name: 'Signed in, one organization' }).click();
   await shoot({
     title: 'Console, connecting',
-    note: 'They signed in and approved in the other tab. Their AWS account is being connected (a minute or two).',
+    note: 'They signed in in the window. Their AWS account is being connected (a minute or two).',
     viewportOnly: true,
     reach: async () => {
       await page.getByText('Connecting AWS account').waitFor({ timeout: 15_000 });
@@ -917,7 +923,7 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
     reach: () => page.getByText('Connected to the Stacktape Console').waitFor({ timeout: 15_000 })
   });
   await page.getByRole('button', { name: 'Add to Claude Code' }).click();
-  await page.getByRole('button', { name: /^Create .* file$/ }).click();
+  await page.getByRole('button', { name: 'Create file' }).click();
   await shoot({
     title: 'Live, everything set up',
     note: 'They connected the Console, added Stacktape to Claude Code and added the GitHub pipeline.',
@@ -937,7 +943,7 @@ flow('live, Console', { ...NEW_CUSTOMER, connect: 'held' }, async (context) => {
   });
 });
 
-flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) => {
+flow('live, sign-in window blocked', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   await page.addInitScript(() => {
     window.open = () => null;
   });
@@ -945,12 +951,12 @@ flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) =
   await deployFromStart(page);
   await waitForLive(page);
   await shoot({
-    title: 'Console, the browser blocked the tab',
-    note: 'They pressed "Connect to the Console" and the browser blocked the new tab.',
+    title: 'Console, the browser blocked the window',
+    note: 'They pressed "Connect to the Console" and the browser blocked the window.',
     viewportOnly: true,
     reach: async () => {
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
-      await page.getByText('Your browser blocked the new tab').waitFor();
+      await page.getByText('Your browser blocked the sign-in window').waitFor();
       await page.evaluate(() => {
         document.querySelector('.wizard-signin')?.scrollIntoView({ block: 'center' });
       });
@@ -967,19 +973,10 @@ flow('live, sign-in tab blocked', NEW_CUSTOMER, async ({ page, start, shoot }) =
         .waitFor();
     }
   });
-  await shoot({
-    title: 'Console, not now',
-    note: 'They pressed "Not now" on the Stacktape Console offer.',
-    viewportOnly: true,
-    reach: async () => {
-      await consoleRow(page).getByRole('button', { name: 'Not now' }).click();
-      await page.getByText(/later to connect this AWS account/).waitFor();
-    }
-  });
 });
 
 for (const [title, note, problem] of [
-  ['Console, sign-in denied', 'In the other tab they pressed Deny instead of Approve.', 'denied'],
+  ['Console, sign-in denied', 'In the Console they pressed Deny instead of Approve.', 'denied'],
   ['Console, sign-in code expired', 'They did not approve the sign-in in time.', 'expired'],
   ['Console, no internet', 'They pressed "Connect to the Console" while Stacktape could not be reached.', 'network'],
   [
@@ -993,7 +990,8 @@ for (const [title, note, problem] of [
     'organizations'
   ]
 ] as Array<[string, string, NonNullable<WizardScenario['consoleSignIn']>]>) {
-  flow(title, { ...NEW_CUSTOMER, consoleSignIn: problem }, async ({ page, start, shoot }) => {
+  // With a Console that signs in with a code to approve, whose page can deny it or let it run out.
+  flow(title, { ...NEW_CUSTOMER, consoleSignIn: problem, signInWindow: 'unknown' }, async ({ page, start, shoot }) => {
     await start();
     await deployFromStart(page);
     await waitForLive(page);
@@ -1030,9 +1028,8 @@ flow('live, Console connection fails', { ...NEW_CUSTOMER, connect: 'fail' }, asy
     reach: async () => {
       const tab = page.context().waitForEvent('page');
       await consoleRow(page).getByRole('button', { name: 'Connect to the Console' }).click();
-      const approval = await tab;
-      await approval.getByRole('button', { name: 'Approve' }).click();
-      await page.getByText(/Couldn't connect your AWS account/).waitFor({ timeout: 15_000 });
+      await (await tab).getByRole('button', { name: 'Signed in, one organization' }).click();
+      await page.getByText(/Couldn't connect AWS account .* to the Console/).waitFor({ timeout: 15_000 });
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   });
@@ -1077,7 +1074,7 @@ for (const [host, name] of [
     await start();
     await deployFromStart(page);
     await waitForLive(page);
-    const add = page.getByRole('button', { name: /^Create .* file$/ });
+    const add = page.getByRole('button', { name: 'Create file' });
     await shoot({
       title: `${name} pipeline offered`,
       note: `The repository is on ${name}; the page offers to deploy on every push.`,
@@ -1096,8 +1093,41 @@ for (const [host, name] of [
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
       }
     });
+    await shoot({
+      title: `${name} pipeline AWS access set up`,
+      note: `They pressed "Set up AWS access". Stacktape created the ${host === 'github' ? 'IAM role' : 'IAM user and its access key'} in their AWS account.`,
+      viewportOnly: true,
+      reach: async () => {
+        await page.getByRole('button', { name: 'Set up AWS access' }).click();
+        const done = page.getByText(/^Created (role|user) /);
+        await done.waitFor({ timeout: 10_000 });
+        await done.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      }
+    });
   });
 }
+
+flow(
+  'live, pipeline AWS access refused',
+  { ...NEW_CUSTOMER, gitHost: 'github', pipelineAccess: 'denied' },
+  async ({ page, start, shoot }) => {
+    await start();
+    await deployFromStart(page);
+    await waitForLive(page);
+    await shoot({
+      title: 'Pipeline AWS access refused',
+      note: 'They pressed "Set up AWS access", but their AWS profile may not create IAM roles.',
+      viewportOnly: true,
+      reach: async () => {
+        await page.getByRole('button', { name: 'Create file' }).click();
+        await page.getByRole('button', { name: 'Set up AWS access' }).click();
+        const refused = page.getByText(/may not change IAM/);
+        await refused.waitFor({ timeout: 10_000 });
+        await refused.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      }
+    });
+  }
+);
 
 flow('live, pipeline already there', { ...NEW_CUSTOMER, existingPipeline: true }, async ({ page, start, shoot }) => {
   await start();
@@ -1108,7 +1138,7 @@ flow('live, pipeline already there', { ...NEW_CUSTOMER, existingPipeline: true }
     note: 'The repository already had .github/workflows/deploy.yml, so the new pipeline was written beside it.',
     viewportOnly: true,
     reach: async () => {
-      await page.getByRole('button', { name: /^Create .* file$/ }).click();
+      await page.getByRole('button', { name: 'Create file' }).click();
       const written = page.getByText('deploy.stacktape.yml');
       await written.waitFor();
       await written.evaluate((element) => element.scrollIntoView({ block: 'center' }));
@@ -1152,13 +1182,13 @@ flow('live in production', NEW_CUSTOMER, async ({ page, start, shoot }) => {
   await page.getByRole('textbox', { name: 'Stage' }).fill('production');
   await page.waitForTimeout(1200);
   await readyToDeploy(page);
-  await deployButton(page).click();
+  await pressDeploy(page);
   await waitForLive(page);
   await shoot({
-    title: 'Delete steps opened',
-    note: 'They deployed to "production", where the database is protected from deletion, and opened "Delete steps" at the end of the page.',
+    title: 'Terminal commands in production',
+    note: 'They deployed to "production", where the database is protected from deletion, and opened "Show commands" at the end of the page.',
     viewportOnly: true,
-    reach: () => openDelete(page)
+    reach: () => openCommands(page)
   });
 });
 

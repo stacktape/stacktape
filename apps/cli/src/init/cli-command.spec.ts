@@ -9,7 +9,7 @@ const run = (executablePath: string, environment: NodeJS.ProcessEnv = {}) =>
     pythonReleasesDirectory: '/home/dev/.stacktape/pypi'
   });
 
-describe('the command a customer types on this machine', () => {
+describe('the command a customer types on this computer', () => {
   test.each([
     ['the installer', '/home/dev/.stacktape/bin/stacktape', {}, 'stacktape'],
     ['a global npm package', '/usr/local/lib/node_modules/stacktape/bin/stacktape', {}, 'stacktape'],

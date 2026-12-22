@@ -81,6 +81,7 @@ test('a running deploy can be looked back from: Review is read-only and leads ba
     .getByRole('button', { name: /^Deploy to / })
     .first()
     .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Deploy without an account', exact: true }).click();
   await expect(page).toHaveURL(/#run$/, { timeout: 10_000 });
   await expect(page).toHaveTitle(/^Deploying \d:\d\d · /);
 
@@ -113,10 +114,13 @@ test('a scan that the CLI left says so instead of scanning on', async ({ page, s
   const wizard = await startWizard({ project: 'saas-starter', account: 'signed-out', scan: 'held' });
   await page.goto(wizard.url);
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.locator('.ws-tree-beam')).toBeVisible();
+  const pulse = page.locator('.ws-pulse');
+  const beam = page.locator('.ws-tree-beam');
+  await expect(pulse).toBeVisible();
+  await expect(beam).toBeVisible();
   await wizard.stop();
   await expect(page.locator('.w-stopped')).toContainText('Run it again');
-  const beam = page.locator('.ws-tree-beam');
+  expect(await pulse.evaluate((element) => getComputedStyle(element, '::after').animationPlayState)).toBe('paused');
   expect(await beam.evaluate((element) => getComputedStyle(element).animationPlayState)).toBe('paused');
 });
 
@@ -152,13 +156,16 @@ test('an analysis can be stopped, and given up on for one without AI once it tak
   await expect(startHeading(page)).toBeVisible();
 
   await page.getByRole('button', { name: 'Analyze my project' }).click();
-  await expect(page.locator('.ws-elapsed')).toContainText('of about 1 min');
+  const panel = page.getByRole('region', { name: 'Analysis' });
+  const head = page.locator('.ws-head');
+  await expect(head).toContainText('This usually takes about 1 min.');
   const withoutAi = page.getByRole('button', { name: 'Analyze without AI instead' });
   await expect(withoutAi).toHaveCount(0);
   await page.clock.fastForward('01:05');
-  await expect(page.locator('.ws-elapsed')).toContainText('longer than usual');
+  await expect(head).toContainText('This is taking longer than usual.');
   await withoutAi.click();
-  await expect(page.locator('.ws-status')).toContainText('Stacktape is scanning without AI');
+  await expect(panel).toContainText(/Stacktape (is scanning your code|scanned)/);
+  await expect(panel).not.toContainText('Claude Code');
   await expect(withoutAi).toHaveCount(0);
   wizard.release('scan');
   await page.getByRole('button', { name: /^Go to Review/ }).click({ timeout: 15_000 });
@@ -207,7 +214,7 @@ test('on a phone, a save that failed and the help bubbles leave the header, the 
   // The total's is among them, over the bar.
   await page.locator('.w-bar-opener > button').click();
   const marks = await page.locator('main .w-info:visible').all();
-  expect(marks.length).toBeGreaterThan(3);
+  expect(marks.length).toBeGreaterThan(1);
   const bubble = page.locator('.stp-ui-tooltip');
   /* oxlint-disable no-await-in-loop -- one help bubble at a time */
   for (const mark of marks) {

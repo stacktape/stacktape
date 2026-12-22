@@ -2,18 +2,21 @@ import { Alert } from '@stacktape/ui-react/alert';
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
 import { CopyButton } from '@stacktape/ui-react/copy-button';
+import { Tooltip } from '@stacktape/ui-react/tooltip';
 import { LinkButton } from '@stacktape/ui-react/link-button';
 import { useMemo, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
+import { AccountBox, type AccountActions } from '../../components/AccountBox';
 import { Expand } from '../../components/Expand';
 import { WithCode } from '../../components/FailureExplanation';
 import { resourcesOf } from '../../config-resources';
 import { scriptCommand, stackCommand } from '../../deploy-commands';
-import { spokenDuration, type DeployModel } from '../../deploy-model';
-import type { PriceEstimate, WizardState } from '../../session';
+import { CONNECT_PHASE, spokenDuration, type DeployModel } from '../../deploy-model';
+import type { AwsSignInAction, PriceEstimate, WizardState } from '../../session';
 import { estimateOf } from '../review-costs';
 import { aftermathOf, preparedText, wasInterrupted, type Aftermath } from './aftermath';
 import { DeployActivity } from './DeployActivity';
+import { StatusMark } from './DeploySteps';
 import {
   changeExcerpt,
   configExcerpt,
@@ -25,6 +28,7 @@ import {
   writtenConfig,
   type ConfigLine
 } from './failure';
+import { SignIn } from '../deploy/AwsConnect';
 import { addressLabels } from './live';
 import { isUpdate } from './run-state';
 import { agentNameOf, capitalize, CodeNames, LabelledCommand, stackTarget, StackLink } from './target';
@@ -65,14 +69,34 @@ const failedTitle = (deployment: Deployment, model: DeployModel, aftermath: Afte
     return `Your app is deployed, but ${hook === undefined ? 'a final step' : `\`${hook}\``} failed`;
   }
   if (cause !== undefined && FAILURE_TITLES[cause] !== undefined) return FAILURE_TITLES[cause];
-  const failed = model.phases.find((phase) => phase.status === 'failed')?.id;
+  // Connecting the AWS account never fails the deploy.
+  const failed = model.phases.find((phase) => phase.status === 'failed' && phase.id !== CONNECT_PHASE)?.id;
   if (failed === 'BUILD_AND_PACKAGE') return 'The build failed';
   if (failed === 'UPLOAD') return 'The upload to AWS failed';
   return `The deploy to ${deployment.stage} failed`;
 };
 
+type Rollback = NonNullable<Deployment['rollback']>;
+
+/**
+ * What AWS has done with the failed attempt, as far as `stacktape init` saw. Once it has ended nothing looks any more,
+ * so a rollback that was still running then may be over by now.
+ */
+const rollbackOf = (deployment: Deployment, aftermath: Aftermath, isStopped: boolean): Rollback | undefined =>
+  (aftermath !== 'removed' && aftermath !== 'restored') || (deployment.rollback === 'running' && isStopped)
+    ? undefined
+    : deployment.rollback;
+
+const ROLLBACK_MARK = { running: 'running', done: 'done', failed: 'failed' } as const;
+
 /** What the failed deploy leaves on AWS, and whether that costs anything. */
-const aftermathText = (aftermath: Aftermath, state: WizardState, model: DeployModel, update: boolean): string => {
+const aftermathText = (
+  aftermath: Aftermath,
+  state: WizardState,
+  model: DeployModel,
+  update: boolean,
+  rollback: Rollback | undefined
+): string => {
   const { stage } = state.deployment!;
   const prepared = preparedText(state, model);
   const withPrepared = (text: string) => (prepared === undefined ? text : `${text} ${prepared}`);
@@ -82,8 +106,16 @@ const aftermathText = (aftermath: Aftermath, state: WizardState, model: DeployMo
         update ? `${stage} is still running the previous version.` : "AWS hadn't started creating your app."
       );
     case 'removed':
-      return withPrepared('AWS is deleting the resources it created. AWS bills them until deletion finishes.');
+      if (rollback === 'done') return withPrepared("AWS deleted the resources it created. They're no longer billed.");
+      if (rollback === 'failed') {
+        return withPrepared("AWS couldn't delete everything it created. What's left is still billed.");
+      }
+      return withPrepared("AWS is deleting the resources it created. They're billed until it finishes.");
     case 'restored':
+      if (rollback === 'done') return `AWS restored ${stage} to the previous version. Your app is still running.`;
+      if (rollback === 'failed') {
+        return `AWS couldn't restore ${stage} to the previous version. Check the stack before deploying again.`;
+      }
       return `AWS is restoring ${stage} to the previous version. Your app is still running.`;
     case 'kept':
       return `AWS didn't roll back the ${stage} stack. Resources it already updated stay on the new version.`;
@@ -104,8 +136,10 @@ export function DeployFailedStep({
   busy,
   isStopped,
   onDeployAgain,
+  onAwsSignIn,
   onBackToDeploy,
-  onBackToFile
+  onBackToFile,
+  accountActions
 }: {
   state: WizardState;
   model: DeployModel;
@@ -113,9 +147,12 @@ export function DeployFailedStep({
   /** `stacktape init` has ended, so the next deploy starts from the terminal. */
   isStopped: boolean;
   onDeployAgain: () => void;
+  /** Signs in to AWS again with the profile the deploy used, for a browser or SSO session that expired. */
+  onAwsSignIn: (action: AwsSignInAction) => void;
   onBackToDeploy: () => void;
   /** Opens the configuration at a line of it. */
   onBackToFile: (line: number) => void;
+  accountActions: AccountActions;
 }) {
   const deployment = state.deployment!;
   const message = deployment.outcome?.message ?? '';
@@ -129,6 +166,7 @@ export function DeployFailedStep({
   const explained = useMemo(() => explainDeployFailure(message), [message]);
   const update = isUpdate(state, model);
   const aftermath = aftermathOf(deployment, model, update);
+  const rollback = rollbackOf(deployment, aftermath, isStopped);
   // "The deployment finished, but …" is the title already.
   const lines = errorLines(message).filter(
     (line) => aftermath !== 'live' || !line.startsWith('The deployment finished')
@@ -171,9 +209,12 @@ export function DeployFailedStep({
             </>
           )}
         </h1>
-        <p className="w-lede">
-          {aftermathText(aftermath, state, model, update)}
-          {aftermath === 'restored' && migrates ? ' Any database changes from your migrations stay.' : ''}
+        <p className={`w-lede${rollback === undefined ? '' : ' r-failed-undo'}`} data-rollback={rollback}>
+          {rollback !== undefined && <StatusMark size="small" status={ROLLBACK_MARK[rollback]} />}
+          <span>
+            {aftermathText(aftermath, state, model, update, rollback)}
+            {aftermath === 'restored' && migrates ? ' Any database changes from your migrations stay.' : ''}
+          </span>
         </p>
         {Number.isFinite(ran) && Number.isFinite(started) && ran > started && (
           <p className="r-failed-when">
@@ -183,7 +224,9 @@ export function DeployFailedStep({
           </p>
         )}
         {/* Once init has ended, nothing here says when AWS is done, or that it could not delete something. */}
-        {(aftermath === 'unknown' || (isStopped && (aftermath === 'removed' || aftermath === 'restored'))) && (
+        {(aftermath === 'unknown' ||
+          rollback === 'failed' ||
+          (isStopped && rollback !== 'done' && (aftermath === 'removed' || aftermath === 'restored'))) && (
           <div className="r-stopped-link">
             <StackLink state={state}>Open stack in AWS console</StackLink>
           </div>
@@ -269,6 +312,8 @@ export function DeployFailedStep({
 
       {!interrupted && (
         <TheFix
+          isStopped={isStopped}
+          onAwsSignIn={onAwsSignIn}
           agentFix={agentFix}
           agentName={agentName}
           configPath={configPath}
@@ -298,14 +343,20 @@ export function DeployFailedStep({
         )}
         {/* After a failed script the app runs: the script's own command above is the way on, not another deploy. */}
         {!isStopped && hook === undefined && (
-          <Button
-            className="w-big"
-            isLoading={busy === 'deploy'}
-            onClick={onDeployAgain}
-            variant={isWaitingOnYou ? 'secondary' : 'primary'}
-          >
-            Deploy again
-          </Button>
+          // AWS refuses a deploy while it undoes the last one.
+          <Tooltip content="AWS is still undoing the failed deploy" disabled={rollback !== 'running'} placement="top">
+            <span className="r-failed-again">
+              <Button
+                className="w-big"
+                disabled={rollback === 'running'}
+                isLoading={busy === 'deploy'}
+                onClick={onDeployAgain}
+                variant={isWaitingOnYou ? 'secondary' : 'primary'}
+              >
+                Deploy again
+              </Button>
+            </span>
+          </Tooltip>
         )}
         {isAboutCode && !isStopped && (
           <LinkButton
@@ -328,6 +379,12 @@ export function DeployFailedStep({
             copyLabel="Copy deploy command"
             label="Run this in your project folder to deploy again:"
           />
+        </div>
+      )}
+
+      {!isStopped && (
+        <div className="r-after-fix">
+          <AccountBox {...accountActions} busy={busy} isLocked={busy === 'deploy'} state={state} />
         </div>
       )}
 
@@ -354,6 +411,8 @@ const priceText = (state: WizardState, price: PriceEstimate | undefined): string
 
 /** What to change, when it is known: the agent's change waiting to be deployed, the fix in this project, or the advice. */
 function TheFix({
+  isStopped,
+  onAwsSignIn,
   state,
   story,
   explained,
@@ -372,6 +431,8 @@ function TheFix({
   excerpt: ConfigLine[] | undefined;
   /** The script that failed after the deploy. */
   hook: string | undefined;
+  isStopped: boolean;
+  onAwsSignIn: (action: AwsSignInAction) => void;
 }) {
   if (agentFix !== undefined) {
     const changed = agentFix.changedResources ?? [];
@@ -440,31 +501,60 @@ function TheFix({
       <p className="w-fix-text is-lead">
         <WithCode text={first.action} />
       </p>
-      <FixAction explanation={first} state={state} />
+      <FixAction explanation={first} isStopped={isStopped} onAwsSignIn={onAwsSignIn} state={state} />
     </section>
+  );
+}
+
+/**
+ * Signing in again from the failure itself: the button, the sign-in running, and once it worked, a line that says so
+ * above this screen's Deploy again.
+ */
+function ExpiredSignIn({
+  state,
+  kind,
+  onAwsSignIn
+}: {
+  state: WizardState;
+  kind: 'sso' | 'login';
+  onAwsSignIn: (action: AwsSignInAction) => void;
+}) {
+  const [hasStarted, setStarted] = useState(false);
+  const isSignedIn = hasStarted && state.awsSignIn === undefined && state.awsIdentity?.available === true;
+  if (isSignedIn) {
+    return <p className="w-check-meta">Signed in to AWS. Deploy again to continue.</p>;
+  }
+  return (
+    <SignIn
+      isLocked={false}
+      kind={kind}
+      onSignIn={(action) => {
+        setStarted(action === 'start');
+        onAwsSignIn(action);
+      }}
+      state={state}
+    />
   );
 }
 
 /** The button that does the advice, for the failures that have one. */
 function FixAction({
   explanation,
+  isStopped,
+  onAwsSignIn,
   state
 }: {
   explanation: ReturnType<typeof explainDeployFailure>[number];
+  isStopped: boolean;
+  onAwsSignIn: (action: AwsSignInAction) => void;
   state: WizardState;
 }): ReactNode {
   const { id, cause, link } = explanation;
   const profileName = state.awsProfiles?.selected ?? state.awsIdentity?.profile;
   const profile = state.awsProfiles?.available.find((candidate) => candidate.name === profileName);
-  if (id === 'aws-credentials-expired' && profile?.kind === 'sso') {
-    return (
-      <CommandLine
-        className="r-fix-command"
-        command={`aws sso login --profile ${profile.name}`}
-        fill
-        label="Copy sign-in command"
-      />
-    );
+  // With `stacktape init` gone, the next deploy runs in a terminal, which signs in by itself.
+  if (id === 'aws-credentials-expired' && (profile?.kind === 'sso' || profile?.kind === 'login') && !isStopped) {
+    return <ExpiredSignIn kind={profile.kind} onAwsSignIn={onAwsSignIn} state={state} />;
   }
   if (id === 'aws-access-denied') {
     const account = state.awsIdentity?.available === true ? state.awsIdentity.accountId : undefined;
@@ -552,7 +642,6 @@ function FailureDetails({
           className="is-inline"
           context={{ resources, services: state.facts?.services ?? [] }}
           failed
-          failedPart={failedPartOf(message, resources)}
           initialView="log"
           initiallyOpen={['DEPLOY']}
           live={false}

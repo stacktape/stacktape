@@ -182,6 +182,38 @@ test('a user edit is reported, a controlled sync is not', () => {
   expect(changes).toEqual(['initial']);
 });
 
+test('an earlier edit handed back after a later one does not take out what was typed since', () => {
+  const { session, models, changes } = startSession();
+  const type = (text: string) => models[0]!.setValue(text);
+
+  type('a');
+  type('ab');
+  session.applyValue('a', 'edit');
+  expect(session.getValue()).toBe('ab');
+  session.applyValue('ab', 'edit');
+  expect(session.getValue()).toBe('ab');
+  expect(changes).toEqual(['a', 'ab']);
+
+  // Once the host is up to date, going back to an earlier text is its own change.
+  session.applyValue('a', 'edit');
+  expect(session.getValue()).toBe('a');
+  // So is a text of its own while edits are on their way.
+  type('abc');
+  session.applyValue('from the host', 'edit');
+  expect(session.getValue()).toBe('from the host');
+});
+
+test("a file's value is applied after a switch, also when it reads like an edit of the file before", () => {
+  const { session, models } = startSession();
+  models[0]!.setValue('');
+  models[0]!.setValue('draft for A');
+
+  session.setLanguage('yaml', 'file:///b.yaml');
+  session.applyValue('', 'reset');
+
+  expect(session.getValue()).toBe('');
+});
+
 test('applying the value the editor already holds does nothing', () => {
   const { session, log } = startSession();
 

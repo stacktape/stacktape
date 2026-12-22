@@ -16,6 +16,10 @@ feature styles with large lazy dependencies may ship a separate stylesheet besid
 - `resource-icon` owns the product-wide resource-to-icon/category mapping. `framework-icon` owns reusable framework
   artwork. The isometric diagram colours its own shapes by the same catalog's categories; do not put product category
   meaning under `isometric-diagram` or reproduce the mapping in an application.
+- `resource-shape` draws one resource's isometric diagram shape at icon size, with the diagram's own drawing code in its
+  small form (`node-shapes.tsx`, `detail: 'icon'`). Use it beside a resource's name where the diagram is shown nearby
+  (the init wizard's rows), so a row and its node are the same object; Console keeps the flat `resource-icon`. It loads
+  no layout, renderer or stylesheet.
 - `command-line` is the one way to show a command to paste into a terminal: a prompt, the program accented, flags muted,
   wrapping between options, and a copy button. `copy-button` holds the copy buttons and the copied/failed feedback it
   uses. `copy-button/feedback` is the same copied/failed state and changing icon for a copy control an application draws
@@ -27,8 +31,9 @@ feature styles with large lazy dependencies may ship a separate stylesheet besid
   every plain `a` inside a container the same look, for text an application does not render link by link.
 - `link-button` is a `<button>` with that look, for an action inside a sentence that does not navigate ("Try again",
   "Not now"). It takes the sentence's font and the host's focus ring; `tone="muted"` is the quieter action beside a
-  heading or under a list. A host matches its own links through `--stp-link-underline` and `--stp-link-muted-color`, not
-  by restyling it; a host's unlayered element reset must leave `.stp-ui-link-button` out, as the Console's does.
+  heading or under a list. `icon` puts a mark before the words, outside the line (the init wizard's "or Google GitHub").
+  A host matches its own links through `--stp-link-underline` and `--stp-link-muted-color`, not by restyling it; a
+  host's unlayered element reset must leave `.stp-ui-link-button` out, as the Console's does.
 - `install-platform` detects the visitor's operating system and CPU architecture so the website and documentation
   preselect the matching installer. It is browser detection only; each application keeps its own install commands.
 - `config-editor` is the editor frame: view navigation, panels, overlays and fullscreen layout. The host supplies the

@@ -2,35 +2,36 @@ import { migrationRunnerOf } from '@stacktape/config-inference/compose/first-dep
 import { Button } from '@stacktape/ui-react/button';
 import { LinkButton } from '@stacktape/ui-react/link-button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
+import type { AccountActions } from '../components/AccountBox';
+import { AccountModal } from '../components/account-modal/AccountModal';
 import { ActionBar, MonthlyPrice } from '../components/ActionBar';
 import { DeploySummary, NO_PRICE_HELP } from '../components/DeploySummary';
 import { DeployTarget } from '../components/DeployTarget';
 import { Expand } from '../components/Expand';
 import { InfoTip } from '../components/InfoTip';
 import { SecretsList } from '../components/SecretsList';
+import { groupedAccount } from '../components/TargetFacts';
 import { resourcesOf } from '../config-resources';
 import { cli, deletionProtectedResources, secretCommand, stackCommand } from '../deploy-commands';
 import { gapsToList, plainNote, type PlainNote } from '../gaps';
 import { isMigrationSetByFile } from '../migrations';
+import { useSecretDrafts, type LoadEnvironment } from '../secret-drafts';
 import {
+  draftOf,
   hasUsableValue,
-  initialDraft,
   isShownValue,
   leftOutSecrets,
   planSecrets,
-  startsOpen,
   valueSources,
-  type EnvironmentValues,
   type LeftOutSecret,
-  type SecretDraft,
   type SecretEntry
 } from '../secrets-model';
-import type { WizardState } from '../session';
+import type { AwsSignInAction, AwsSsoRequest, WizardState } from '../session';
 import { blockedTargetCopy } from '../target-copy';
 import { awsProblemOf } from './deploy/aws-login';
-import { AwsConnect, type LastCheck } from './deploy/AwsConnect';
+import { AnotherAwsLogin, AwsConnect, type LastCheck } from './deploy/AwsConnect';
 import { deployTodos, FIELD, stackProblemOf, todoText, type SectionId, type Todo } from './deploy/deploy-readiness';
 import { MigrationNote, Notes, withCode } from './deploy/Notes';
 import { MigrationSection, runnableMigration, type Migration } from './deploy/MigrationSection';
@@ -56,16 +57,15 @@ const SAVES_AT_ONCE = 3;
 /** How often the page looks again at a stack AWS is still working on. */
 const BUSY_STACK_MS = 10_000;
 
-/**
- * What was typed or filled in for each secret, for as long as the page is open: a look at Review and back must not
- * lose it. Only in this page's memory, per project.
- */
+/** What was decided on this step, for as long as the page is open: a look at Review and back must not lose it. */
 const kept: {
-  project: string | undefined;
-  drafts: Readonly<Record<string, SecretDraft | undefined>>;
   /** The customer left this step after Deploy was pressed and before the deploy began, which lets the deploy go. */
   isLetGo?: boolean;
-} = { project: undefined, drafts: {} };
+  /** The customer chose to deploy without a Stacktape account, so the Deploy button does not ask again. */
+  deploysWithoutAccount?: boolean;
+  /** The customer switched off connecting the AWS account to their organization before the deploy. */
+  connectsNot?: boolean;
+} = {};
 
 type Failure = { label: string; message: string };
 
@@ -93,12 +93,14 @@ export function DeployStep({
   onAwsProfile,
   onAwsConnectedAccount,
   onAwsSignIn,
+  onAwsSso,
   onDismissSecret,
   onRecheck,
   onDecision,
   onRegion,
   onEditFile,
-  onLoadEnvironment
+  onLoadEnvironment,
+  accountActions
 }: {
   state: WizardState;
   busy: string | undefined;
@@ -108,14 +110,24 @@ export function DeployStep({
   stage: string;
   onStageChange: (stage: string) => void;
   onCheckTarget: (stage: string, region: string) => Promise<void>;
-  /** Resolves to whether the deploy started. */
-  onDeploy: (stage: string, region: string, expected: Expectation) => Promise<'started' | 'changed' | 'failed'>;
+  /**
+   * Resolves to whether the deploy started. `connectAwsAccount`: connect the AWS account to the person's organization
+   * first, as the summary said.
+   */
+  onDeploy: (
+    stage: string,
+    region: string,
+    expected: Expectation,
+    connectAwsAccount: boolean
+  ) => Promise<'started' | 'changed' | 'failed'>;
   onSecret: (name: string, value: string, replace: boolean) => Promise<boolean>;
   onConfirmSecrets: (confirmed: boolean) => void;
   onAwsKeys: (accessKeyId: string, secretAccessKey: string) => void;
   onAwsProfile: (profile: string) => void;
+  /** Deploys to an account connected to Stacktape instead of with a profile on this machine. */
   onAwsConnectedAccount: (name: string) => void;
-  onAwsSignIn: (action: 'start' | 'cancel') => void;
+  onAwsSignIn: (action: AwsSignInAction) => void;
+  onAwsSso: (request: AwsSsoRequest) => void;
   onDismissSecret: (name: string, dismissed: boolean) => Promise<void>;
   onRecheck: () => Promise<void>;
   onDecision: (id: string, value: string) => void;
@@ -123,9 +135,8 @@ export function DeployStep({
   /** Goes to the file on Review, to edit what a hand-edited one decides. */
   onEditFile: () => void;
   /** The project's `.env` values for the secrets, read once the secrets can be saved from here. */
-  onLoadEnvironment: () => Promise<
-    { file: string; values: Array<{ name: string; value: string }> } | { file: undefined }
-  >;
+  onLoadEnvironment: LoadEnvironment;
+  accountActions: AccountActions;
 }) {
   const file = state.configFile;
   const region = file?.region ?? state.region ?? 'eu-west-1';
@@ -212,74 +223,37 @@ export function DeployStep({
   const canSaveSecrets = state.secrets !== undefined;
   const inAws = new Set(state.secrets?.set ?? []);
   const areSavedByUser = state.secrets?.confirmed === true;
-  const [drafts, setDrafts] = useState(() => (kept.project === state.projectName ? kept.drafts : {}));
-  useEffect(() => {
-    kept.project = state.projectName;
-    kept.drafts = drafts;
-  }, [state.projectName, drafts]);
+  const {
+    drafts,
+    setDrafts,
+    environmentFile,
+    isSettled,
+    open: openRows,
+    filled: filledRows
+  } = useSecretDrafts({
+    project: state.projectName,
+    entries: plan.entries,
+    inAws,
+    canSave: canSaveSecrets,
+    isLookingUp: state.secrets?.lookup === 'checking',
+    onLoadEnvironment
+  });
   const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
   const [savedHere, setSavedHere] = useState<ReadonlyMap<string, string>>(new Map());
   const [pendingName, setPendingName] = useState<string | undefined>();
-
-  // What the project's `.env` sets for these, read once they can be saved from here and again if the variables change
-  // (a hand edit).
-  const [environment, setEnvironment] = useState<EnvironmentValues | undefined>();
-  const [isEnvironmentRead, setEnvironmentRead] = useState(false);
-  const variablesKey = plan.entries.map((entry) => entry.variable).join(',');
-  useEffect(() => {
-    if (!canSaveSecrets || variablesKey === '') return;
-    let current = true;
-    void (async () => {
-      const read = await onLoadEnvironment().catch(() => ({ file: undefined }));
-      if (!current) return;
-      if (read.file !== undefined) {
-        setEnvironment({ file: read.file, values: new Map(read.values.map((entry) => [entry.name, entry.value])) });
-      }
-      setEnvironmentRead(true);
-    })();
-    return () => {
-      current = false;
-    };
-  }, [canSaveSecrets, variablesKey, onLoadEnvironment]);
-
-  // Each row starts with a value where the page has one: a random one for a secret only the app uses, the `.env` value
-  // for the rest. Filled once per row, so what the user typed is never replaced. Which rows lead the list is settled
-  // then too: a row does not move while it is being filled in.
-  const [order, setOrder] = useState<Readonly<Record<string, 'open' | 'filled'>>>({});
-  const unsaved = plan.entries.filter((entry) => !inAws.has(entry.name));
-  const isSettled = isEnvironmentRead && state.secrets?.lookup !== 'checking';
-  const draftsKey = `${plan.entries.map((entry) => entry.name).join(',')}|${unsaved.length}|${environment?.file ?? ''}|${isSettled}`;
-  useEffect(() => {
-    if (!canSaveSecrets || !isEnvironmentRead) return;
-    const started: Record<string, SecretDraft | undefined> = {};
-    for (const entry of unsaved) {
-      started[entry.name] = drafts[entry.name] ?? initialDraft(entry, environment);
-    }
-    setDrafts((current) => ({ ...started, ...dropUndefined(current) }));
-    if (!isSettled) return;
-    setOrder((current) => {
-      const next = { ...current };
-      for (const entry of plan.entries) {
-        next[entry.name] ??= !inAws.has(entry.name) && startsOpen(started[entry.name]) ? 'open' : 'filled';
-      }
-      return next;
-    });
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `draftsKey` names what the rows hold.
-  }, [canSaveSecrets, isEnvironmentRead, draftsKey]);
-  const openRows = plan.entries.filter((entry) => order[entry.name] !== 'filled');
-  const filledRows = plan.entries.filter((entry) => order[entry.name] === 'filled');
 
   const missingSecrets = areSavedByUser
     ? []
     : plan.entries.filter((entry) =>
         inAws.has(entry.name)
-          ? replacing.has(entry.name) && !hasUsableValue(entry, drafts[entry.name])
-          : !hasUsableValue(entry, drafts[entry.name])
+          ? replacing.has(entry.name) && !hasUsableValue(entry, draftOf(drafts, entry.name))
+          : !hasUsableValue(entry, draftOf(drafts, entry.name))
       );
   const toSave = areSavedByUser
     ? []
     : plan.entries.filter(
-        (entry) => (!inAws.has(entry.name) || replacing.has(entry.name)) && hasUsableValue(entry, drafts[entry.name])
+        (entry) =>
+          (!inAws.has(entry.name) || replacing.has(entry.name)) && hasUsableValue(entry, draftOf(drafts, entry.name))
       );
 
   // One a hand-edited file reads after all is in the list with the others.
@@ -318,7 +292,7 @@ export function DeployStep({
     const work = async () => {
       for (let entry = waiting.shift(); entry !== undefined && failed === undefined; entry = waiting.shift()) {
         const { name } = entry;
-        const value = drafts[name]?.value ?? '';
+        const value = draftOf(drafts, name)?.value ?? '';
         // oxlint-disable-next-line no-await-in-loop -- one worker's saves follow each other.
         const isSaved = await onSecret(name, value, replacing.has(name));
         if (!isSaved) {
@@ -449,6 +423,9 @@ export function DeployStep({
     });
   }
   const isOpen = (id: SectionId) => openChoice[id] ?? needed[id] ?? false;
+  // Whether Secrets opens waits for the project's `.env` and the secrets in AWS, which arrive a moment after the page.
+  // The page waits for them too, briefly, so its first paint shows Secrets as it stays instead of opening it.
+  const isHolding = useBriefHold(canSaveSecrets && plan.entries.length > 0 && secretsState !== 'waiting' && !isSettled);
   const toggle = (id: SectionId) => setOpenChoice((current) => ({ ...current, [id]: !isOpen(id) }));
   const goTo = (todo: Todo) => {
     setAsked((current) => new Set([...current, todo.section]));
@@ -467,14 +444,16 @@ export function DeployStep({
   }
   /** What the click started and has not finished: saving the secrets, then waiting for the deploy to begin. */
   const [phase, setPhase] = useState<'idle' | 'saving' | 'starting'>('idle');
-  const isWorking = phase !== 'idle' || busy === 'deploy';
+  /** The AWS account Deploy was pressed for, while the page learns what signing in from the account modal changed. */
+  const [resumesFor, setResumesFor] = useState<string | undefined>();
+  const isWorking = phase !== 'idle' || busy === 'deploy' || resumesFor !== undefined;
   const isFormLocked = isLocked || isWorking;
   /** The stack as the page showed it when the button was pressed; the deploy goes only to that. */
-  const [queued, setQueued] = useState<{ status: string; stackId: string | undefined } | undefined>();
+  const [queued, setQueued] = useState<
+    { status: string; stackId: string | undefined; accountId: string } | undefined
+  >();
   const [stackChanged, setStackChanged] = useState(false);
   const [pressedFor, setPressedFor] = useState<string | undefined>();
-  /** How many secrets the click is saving, so the line about them stays the same while they go one by one. */
-  const [saving, setSaving] = useState(0);
   const [wasLetGo, setLetGo] = useState(() => kept.isLetGo === true);
   const isWaitingToDeploy = useRef(false);
   useEffect(() => {
@@ -487,6 +466,15 @@ export function DeployStep({
     };
   }, []);
   const canDeployNow = isReady && file !== undefined && target !== undefined && busy === undefined;
+  // Signed in with the AWS account not connected, the deploy connects it first unless switched off here.
+  const [connectsNot, setConnectsNot] = useState(() => kept.connectsNot === true);
+  const offersConnection =
+    state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.connectsOnDeploy === true;
+  const connectsAwsAccount = offersConnection && !connectsNot;
+  const toggleConnection = () => setConnectsNot(!connectsNot);
+  useEffect(() => {
+    kept.connectsNot = connectsNot;
+  }, [connectsNot]);
   useEffect(() => {
     if (queued === undefined) return;
     if (!isReady || isLocked) {
@@ -499,12 +487,18 @@ export function DeployStep({
     setQueued(undefined);
     const stackId = target.status === 'updateable' ? target.stackId : undefined;
     void (async () => {
-      const isSame = target.status === queued.status && stackId === queued.stackId;
-      const outcome = isSame ? await onDeploy(stage, region, expectationOf(target)) : 'changed';
+      const isSame =
+        target.status === queued.status &&
+        stackId === queued.stackId &&
+        'accountId' in target &&
+        target.accountId === queued.accountId;
+      const outcome = isSame ? await onDeploy(stage, region, expectationOf(target), connectsAwsAccount) : 'changed';
       if (outcome === 'changed') setStackChanged(true);
       setPhase('idle');
     })();
-  }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy]);
+  }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy, connectsAwsAccount]);
+  // A check that failed after the click says nothing about the stack; the page shows why it failed.
+  if (stackChanged && target?.status === 'unverified') setStackChanged(false);
   // A file that could not be written again never gets its check; the click is let go, and the page says why.
   useEffect(() => {
     if (queued === undefined) return;
@@ -521,7 +515,6 @@ export function DeployStep({
     if (!isReady || shownTarget === undefined) return;
     setStackChanged(false);
     setLetGo(false);
-    setSaving(toSave.length);
     if (toSave.length > 0) {
       setPhase('saving');
       const failed = await saveSecrets(toSave);
@@ -535,7 +528,8 @@ export function DeployStep({
     setPressedFor(shownTarget.status);
     setQueued({
       status: shownTarget.status,
-      stackId: shownTarget.status === 'updateable' ? shownTarget.stackId : undefined
+      stackId: shownTarget.status === 'updateable' ? shownTarget.stackId : undefined,
+      accountId: account
     });
   };
 
@@ -546,18 +540,78 @@ export function DeployStep({
       shownTarget.reason === 'unsafe-status' &&
       /^(UPDATE|IMPORT)_/.test(shownTarget.stackStatus ?? ''));
   const verb = isUpdate ? 'Update' : 'Deploy to';
+  // A person who is not signed in to Stacktape chooses first, once the click would deploy: with an account or without
+  // one. Whoever chose to deploy without one is not asked again in this tab.
+  const [isChoosing, setChoosing] = useState(false);
+  const [deploysWithoutAccount, setDeploysWithoutAccount] = useState(() => kept.deploysWithoutAccount === true);
+  useEffect(() => {
+    kept.deploysWithoutAccount = deploysWithoutAccount;
+  }, [deploysWithoutAccount]);
+  const isAsked = state.stacktapeAccount?.signedIn === false && state.signIn !== undefined && !deploysWithoutAccount;
+  const [askedFrom, setAskedFrom] = useState('');
+  /** Signing in moved the deploy to this account, so it was not started. */
+  const [movedTo, setMovedTo] = useState<string | undefined>();
+  const pressDeploy = () => {
+    setMovedTo(undefined);
+    if (isAsked && todos.length === 0 && isReady) {
+      setAskedFrom(account);
+      setChoosing(true);
+    } else void press();
+  };
+  /** Signed in from the modal, which stays open until the deploy it started has its own screen, or did not start. */
+  const [isModalFollowing, setModalFollowing] = useState(false);
+  if (isModalFollowing && !isWorking) {
+    setModalFollowing(false);
+    setChoosing(false);
+  }
+  const deployFromChoice = (withoutAccount: boolean) => {
+    if (!withoutAccount) {
+      setModalFollowing(true);
+      setResumesFor(askedFrom);
+      return;
+    }
+    setChoosing(false);
+    setDeploysWithoutAccount(true);
+    void press();
+  };
+  // Signing in can make an account connected to Stacktape the one the deploy goes to. The click was for the account on
+  // the page then, so the deploy goes on only if it is still that one.
+  const settledAccount =
+    state.awsIdentity === undefined || isSwitching
+      ? undefined
+      : state.awsIdentity.available
+        ? state.awsIdentity.accountId
+        : '';
+  if (resumesFor !== undefined && settledAccount !== undefined && settledAccount !== resumesFor) {
+    setResumesFor(undefined);
+    setMovedTo(settledAccount);
+  }
+  const resume = useEffectEvent(() => {
+    setResumesFor(undefined);
+    void press();
+  });
+  useEffect(() => {
+    if (resumesFor === undefined || settledAccount !== resumesFor) return;
+    if (todos.length === 0 && !isReady) return;
+    resume();
+  }, [resumesFor, settledAccount, todos.length, isReady]);
+  useEffect(() => {
+    if (resumesFor === undefined) return;
+    const timer = setTimeout(() => setResumesFor(undefined), 15_000);
+    return () => clearTimeout(timer);
+  }, [resumesFor]);
   const deployButton = (className: string) => (
     <Button
       className={`w-deploy-button ${className}`}
       disabled={isLocked || isWorking || (todos.length === 0 && !isReady)}
       isLoading={isWorking}
-      onClick={() => void press()}
+      onClick={pressDeploy}
       variant={isReady || isWorking ? 'primary' : 'secondary'}
     >
       {phase === 'saving'
-        ? 'Saving secrets…'
+        ? 'Saving secrets'
         : isWorking
-          ? 'Starting deploy…'
+          ? 'Starting deploy'
           : stage === ''
             ? 'Deploy'
             : `${verb} ${stage}`}
@@ -588,7 +642,6 @@ export function DeployStep({
     ...(profile === undefined ? {} : { profile })
   };
   const { count, next } = todoText(todos);
-  const savingCount = isWorking ? saving : toSave.length;
   const isActionFailure =
     failure !== undefined && (failure.label === 'deploy' || (!isWorking && !IN_PLACE.test(failure.label)));
   /** Under the button, at every width: what is missing, what the click waits for, or what it starts. */
@@ -608,6 +661,8 @@ export function DeployStep({
     </>
   ) : !isReady ? (
     waitingText
+  ) : movedTo !== undefined && movedTo === account && !isWorking ? (
+    `Nothing is deployed yet: signing in changed the AWS account to ${identity?.available === true ? (identity.connectedAccount ?? groupedAccount(account)) : ''}.`
   ) : wasLetGo && !isWorking ? (
     // Leaving can come before, during or after the saving: only what AWS holds by now is called saved.
     `Nothing was deployed because you left before it started.${plan.entries.length > 0 && plan.entries.every((entry) => inAws.has(entry.name)) ? ' Your secrets were saved.' : ''}`
@@ -620,7 +675,8 @@ export function DeployStep({
         See why
       </LinkButton>
     </>
-  ) : (
+  ) : isUpdate && !(areSavedByUser && plan.entries.length > 0) ? undefined : (
+    // How to undo a first deploy; what costs what is in the summary above. An update says nothing but its warnings.
     <>
       {migrationNote !== undefined && !isUpdate && (
         <>
@@ -631,15 +687,12 @@ export function DeployStep({
         </>
       )}
       {areSavedByUser && plan.entries.length > 0 && "Secrets weren't checked. A missing one fails the deploy. "}
-      {savingCount > 0 && `This saves your ${savingCount === 1 ? 'secret' : `${savingCount} secrets`} first. `}
-      {isUpdate ? (
-        'AWS bills you for changes once you update.'
-      ) : (
+      {!isUpdate && (
         <>
-          AWS bills you once you deploy. One command deletes the{' '}
+          You can delete the stack with one{' '}
           <span className="w-keep">
-            stack.
-            <InfoTip about="deleting the stack">
+            command.
+            <InfoTip about="deleting the stack" size="small">
               <span className="w-code">{stackCommand('delete', commandTarget)}</span>
               {isProtected ? ' Turn off database deletion protection first.' : ''}
               {plan.entries.length > 0 ? ' Secrets stay in AWS until you delete them.' : ''}
@@ -697,6 +750,15 @@ export function DeployStep({
       stackName={stage === '' ? `${state.projectName}-…` : (shownTarget?.stackName ?? `${state.projectName}-${stage}`)}
       stage={stage}
       state={state}
+      {...(offersConnection
+        ? {
+            connection: {
+              isOn: connectsAwsAccount,
+              isLocked: isFormLocked,
+              onToggle: toggleConnection
+            }
+          }
+        : {})}
       {...(inSide ? { action: deployButton('w-summary-button'), footnote: note } : {})}
     />
   );
@@ -706,10 +768,10 @@ export function DeployStep({
   const isShownAws = awsProblem !== undefined && (!isSwitching || state.awsKeys !== undefined);
 
   return (
-    <div className="w-enter w-deploy">
+    <div className="w-enter w-deploy" data-holding={isHolding ? '' : undefined}>
       <header className="w-hero">
         <h1 className="w-title">
-          {awsProblem === 'missing' ? 'Connect AWS to deploy' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
+          {awsProblem === 'missing' ? 'Sign in to AWS to deploy' : stage === '' ? 'Deploy' : `${verb} ${stage}`}
         </h1>
         <p className="w-lede">
           {failureOf('write') !== undefined ? (
@@ -734,7 +796,7 @@ export function DeployStep({
                 isOpen
                 label="where it deploys"
                 state={awsState}
-                title={awsProblem === 'missing' ? 'Connect AWS' : 'Where it deploys'}
+                title={awsProblem === 'missing' ? 'Sign in to AWS' : 'Where it deploys'}
               >
                 {identity === undefined && !isSwitching ? (
                   <p className="w-check-meta">Checking your AWS account…</p>
@@ -743,17 +805,26 @@ export function DeployStep({
                     {(awsProblem === undefined ||
                       isSwitching ||
                       awsProblem !== 'missing' ||
-                      state.awsConnectedAccounts !== undefined ||
-                      (state.awsProfiles?.available.length ?? 0) > 1) && (
+                      (state.awsProfiles?.available.length ?? 0) > 1 ||
+                      state.awsConnectedAccounts !== undefined) && (
                       <DeployTarget
+                        anotherLogin={
+                          <AnotherAwsLogin
+                            busy={busy}
+                            failure={failureOf('aws-keys') ?? failureOf('aws-sso')}
+                            isLocked={isFormLocked}
+                            onAwsKeys={onAwsKeys}
+                            onAwsSso={onAwsSso}
+                            onSignIn={onAwsSignIn}
+                            state={state}
+                          />
+                        }
                         identity={isSwitching ? undefined : identity}
                         isLocked={isFormLocked}
                         isSwitching={isSwitching}
-                        isRechecking={busy === 'recheck'}
-                        onConnectedAccount={onAwsConnectedAccount}
                         onEditFile={onEditFile}
+                        onConnectedAccount={onAwsConnectedAccount}
                         onProfile={onAwsProfile}
-                        onRecheck={() => void recheck()}
                         onRegion={onRegion}
                         onStageChange={(typed) => {
                           setStackChanged(false);
@@ -787,11 +858,12 @@ export function DeployStep({
                     {isShownAws && identity?.available === false && (
                       <AwsConnect
                         busy={busy}
-                        failure={failureOf('aws-keys') ?? failureOf('aws-sign-in')}
+                        failure={failureOf('aws-keys') ?? failureOf('aws-sign-in') ?? failureOf('aws-sso')}
                         identity={identity}
                         isLocked={isFormLocked}
                         lastCheck={lastCheck}
                         onAwsKeys={onAwsKeys}
+                        onAwsSso={onAwsSso}
                         onProfile={onAwsProfile}
                         onRecheck={() => void recheck()}
                         onSignIn={onAwsSignIn}
@@ -813,12 +885,12 @@ export function DeployStep({
                   summary={
                     <p className="w-check-meta">
                       {secretsState === 'waiting'
-                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you ${isUndecided ? 'choose an AWS account' : 'connect AWS'}.`
+                        ? `${plan.entries.length} ${plan.entries.length === 1 ? 'secret' : 'secrets'} to set up after you ${isUndecided ? 'choose an AWS account' : 'sign in to AWS'}.`
                         : areSavedByUser
                           ? 'You marked these as already in AWS (not checked).'
                           : plan.entries.length === 0
                             ? `${leftOut.length} skipped: ${leftOut.map((secret) => secret.variable).join(', ')}.`
-                            : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environment?.file))}${leftOut.length === 0 ? '' : `, ${leftOut.length} skipped`}.`}
+                            : `${missingSecrets.length > 0 ? `${missingSecrets.length} to enter` : sentence(valueSources(plan.entries, drafts, inAws, environmentFile))}${leftOut.length === 0 ? '' : `, ${leftOut.length} skipped`}.`}
                     </p>
                   }
                   title={hasSettings ? 'Secrets and settings' : 'Secrets'}
@@ -855,7 +927,7 @@ export function DeployStep({
                       <SecretsList
                         canLeaveOut={!isEdited}
                         drafts={drafts}
-                        environmentFile={environment?.file}
+                        environmentFile={environmentFile}
                         failures={state.secrets?.failures ?? {}}
                         filename={configPath}
                         filled={filledRows}
@@ -900,7 +972,10 @@ export function DeployStep({
                       )}
                       {state.secrets?.lookup === 'unavailable' && missingSecrets.length > 0 && (
                         <p className="w-quiet">
-                          This AWS profile can't list existing secrets.{' '}
+                          {state.awsAccount === undefined
+                            ? 'This AWS profile'
+                            : `Stacktape's connection to ${state.awsAccount}`}{' '}
+                          can't list existing secrets.{' '}
                           <button className="w-link" onClick={() => onConfirmSecrets(true)} type="button">
                             I already saved these in AWS
                           </button>
@@ -977,27 +1052,39 @@ export function DeployStep({
         align="column"
         className={`is-deploy${isReady ? ' is-ready' : ''}`}
         note={
-          <span>
-            {/* On a narrow screen the summary that says so is at the end of the page. */}
-            {stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+          // On a narrow screen the summary that says so is at the end of the page.
+          stackChanged && !isWorking && todos.length === 0 && !isActionFailure ? (
+            <span>
               <span className="w-error-text" role="alert">
                 {stackChangedNote}
               </span>
-            ) : (
-              note
-            )}
-          </span>
+            </span>
+          ) : note === undefined ? undefined : (
+            <span>{note}</span>
+          )
         }
         price={
           <MonthlyPrice
             missing={NO_PRICE_HELP}
-            more="AWS bills you once you deploy. One command deletes the stack."
+            more="AWS bills only after you deploy; one command deletes the stack."
             state={state}
           />
         }
       >
         {deployButton('w-big')}
       </ActionBar>
+
+      <AccountModal
+        {...accountActions}
+        busy={busy}
+        connection={{ isOn: !connectsNot, accountId: account, onToggle: toggleConnection }}
+        isLocked={isFormLocked}
+        isOpen={isChoosing}
+        onClose={() => setChoosing(false)}
+        onDeploy={deployFromChoice}
+        stage={stage}
+        state={state}
+      />
     </div>
   );
 }
@@ -1013,9 +1100,6 @@ const failureText = (message: string | undefined) =>
   );
 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-
-const dropUndefined = <T,>(record: Readonly<Record<string, T | undefined>>): Record<string, T> =>
-  Object.fromEntries(Object.entries(record).filter((entry): entry is [string, T] => entry[1] !== undefined));
 
 /** The one migration the page asks about: the service's command, the decision that times it, and how it can run. */
 const migrationOf = (
@@ -1058,6 +1142,25 @@ const focusField = (todo: Todo) => {
     control?.focus({ preventScroll: true });
   }, 60);
 };
+
+/** How long a page waits, at most, for what decides how it first shows. */
+const HOLD_MS = 400;
+
+/**
+ * True while `isWaiting` and the page has been up for less than `HOLD_MS`. Once false it stays false: a page that has
+ * shown is never hidden again.
+ */
+function useBriefHold(isWaiting: boolean): boolean {
+  const [isOver, setOver] = useState(false);
+  if (!isWaiting && !isOver) setOver(true);
+  const isHolding = isWaiting && !isOver;
+  useEffect(() => {
+    if (!isHolding) return;
+    const timer = setTimeout(() => setOver(true), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [isHolding]);
+  return isHolding;
+}
 
 /**
  * The last value given for the same key, while the value is away: a file being written again, a check running again.

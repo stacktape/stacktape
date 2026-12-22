@@ -1,27 +1,16 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  buildTree,
-  fileCountLabel,
-  fitTree,
-  importanceOf,
-  isEnvironmentFile,
-  moreLabel,
-  rowOf,
-  type TreeRow
-} from './file-tree';
+import { buildTree, fitTree, importanceOf, moreLabel, rowOf, type TreeRow } from './file-tree';
 
-/** Rows as an indented outline: `▾ lib`, `▸ docs (16)`, `  main.go`, `  +3 more`. */
+/** Rows as an indented outline: `▾ lib`, `▸ docs`, `  main.go`, `  +3 more`. */
 const outline = (rows: readonly TreeRow[]): string[] =>
   rows.map((row) => {
     const pad = '  '.repeat(row.depth);
-    if (row.kind === 'directory')
-      return `${pad}${row.open ? '▾' : '▸'} ${row.label}${row.open ? '' : ` (${row.fileCount})`}`;
+    if (row.kind === 'directory') return `${pad}${row.open ? '▾' : '▸'} ${row.label}`;
     if (row.kind === 'file') return `${pad}${row.name}`;
     return `${pad}${moreLabel(row)}`;
   });
 
-const fit = (paths: string[], budget: number, pinned: string[] = []) =>
-  outline(fitTree(buildTree(paths), { budget, pinned: new Set(pinned) }));
+const fit = (paths: string[], budget: number) => outline(fitTree(buildTree(paths), { budget }));
 
 describe('importance', () => {
   const cases: Array<[path: string, importance: number]> = [
@@ -60,7 +49,7 @@ describe('fitting the tree', () => {
     ).toEqual(['README.md', 'z.ts', '▾ src', '  a.ts', '  b.ts', '  +2 more', '+2 more']);
   });
 
-  it('shows the files that matter and the ones the analysis read, wherever they are', () => {
+  it('shows the files that matter, and opens the folders it has room for', () => {
     expect(
       fit(
         [
@@ -74,8 +63,7 @@ describe('fitting the tree', () => {
           'lib/db/schema.ts',
           'lib/db/seed.ts'
         ],
-        40,
-        ['lib/db/drizzle.ts']
+        40
       )
     ).toEqual([
       '.env.example',
@@ -105,8 +93,8 @@ describe('fitting the tree', () => {
 
   it('opens folded folders from the top while they fit, and leaves the rest folded with a count', () => {
     const paths = ['package.json', ...['a', 'b', 'c', 'd'].map((name) => `docs/${name}.md`), 'src/x.ts', 'src/y.ts'];
-    expect(fit(paths, 4)).toEqual(['package.json', '▸ src (2)', '▸ docs (4)']);
-    expect(fit(paths, 5)).toEqual(['package.json', '▾ src', '  x.ts', '  y.ts', '▸ docs (4)']);
+    expect(fit(paths, 4)).toEqual(['package.json', '▸ src', '▸ docs']);
+    expect(fit(paths, 5)).toEqual(['package.json', '▾ src', '  x.ts', '  y.ts', '▸ docs']);
     expect(fit(paths, 9)).toEqual([
       'package.json',
       '▾ src',
@@ -119,7 +107,7 @@ describe('fitting the tree', () => {
     ]);
   });
 
-  it('folds, stops filling and then counts folders with nothing read, until the read files fit', () => {
+  it('folds, stops filling and then counts folders, until the tree fits', () => {
     const paths = [
       'package.json',
       'README.md',
@@ -132,17 +120,9 @@ describe('fitting the tree', () => {
       'lib/db/schema.ts',
       'lib/db/seed.ts'
     ];
-    expect(fit(paths, 8, ['lib/auth/session.ts', 'lib/db/drizzle.ts', 'package.json'])).toEqual([
-      'package.json',
-      '▾ lib',
-      '  ▾ auth',
-      '    session.ts',
-      '    +2 more',
-      '  ▾ db',
-      '    drizzle.ts',
-      '    +2 more',
-      '+1 folder, 1 file'
-    ]);
+    expect(fit(paths, 8)).toEqual(['package.json', 'README.md', '▸ app', '▾ lib', '  ▸ auth', '  ▸ db']);
+    expect(fit(paths, 4)).toEqual(['package.json', 'README.md', '▸ app', '▸ lib']);
+    expect(fit(paths, 2)).toEqual(['package.json', '+2 folders, 1 file']);
   });
 
   it('spends its rows on the app: its folders first, editors and tools counted at the end', () => {
@@ -171,7 +151,7 @@ describe('fitting the tree', () => {
       '▾ hooks',
       '  post_gen.py',
       '  pre_gen.py',
-      '▸ img (2)',
+      '▸ img',
       '+3 folders'
     ]);
   });
@@ -189,51 +169,16 @@ describe('fitting the tree', () => {
         'docs/a/1.md',
         'docs/2.md'
       ]),
-      { budget: 8, pinned: new Set() }
+      { budget: 8 }
     );
     const at = (path: string) => outline(rows.filter((row) => row === rowOf(rows, path)))[0]?.trim();
-    expect(outline(rows)).toEqual([
-      'a.md',
-      'package.json',
-      '▾ lib',
-      '  x.ts',
-      '  y.ts',
-      '  z.ts',
-      '▸ docs (2)',
-      '+2 more'
-    ]);
+    expect(outline(rows)).toEqual(['a.md', 'package.json', '▾ lib', '  x.ts', '  y.ts', '  z.ts', '▸ docs', '+2 more']);
     expect(at('lib/y.ts')).toBe('y.ts');
-    expect(at('docs/a/1.md')).toBe('▸ docs (2)');
+    expect(at('docs/a/1.md')).toBe('▸ docs');
     expect(at('c.md')).toBe('+2 more');
   });
 
-  it('knows environment files, whose values the analysis never gets', () => {
-    for (const path of ['.env', 'api/.env.local', '.env.example', 'prod.env', '.envrc']) {
-      expect(isEnvironmentFile(path)).toBe(true);
-    }
-    for (const path of ['src/env.ts', 'environment.yml', '.env/readme.md']) expect(isEnvironmentFile(path)).toBe(false);
-  });
-
-  it('keeps every read file even when they alone are more than the budget', () => {
-    const pinned = ['a/1.ts', 'b/2.ts', 'c/3.ts'];
-    const others = ['a/x.ts', 'a/y.ts', 'b/x.ts', 'b/y.ts', 'c/x.ts', 'c/y.ts'];
-    expect(fit([...pinned, ...others], 2, pinned)).toEqual([
-      '▾ a',
-      '  1.ts',
-      '  +2 more',
-      '▾ b',
-      '  2.ts',
-      '  +2 more',
-      '▾ c',
-      '  3.ts',
-      '  +2 more'
-    ]);
-  });
-
-  it('counts files once and names counts plainly', () => {
-    const tree = buildTree(['a.ts', 'a.ts', 'src/b.ts']);
-    expect(tree.fileCount).toBe(2);
-    expect(fileCountLabel(1, false)).toBe('1 file');
-    expect(fileCountLabel(5000, true)).toBe('5,000+ files');
+  it('counts files once', () => {
+    expect(buildTree(['a.ts', 'a.ts', 'src/b.ts']).fileCount).toBe(2);
   });
 });

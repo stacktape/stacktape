@@ -148,6 +148,6 @@ describe('summarising a failed deploy', () => {
     expect(described).toContain('The deploy failed: Deployment failed (DEPLOY_FAILED)');
     expect(described).toContain('Container exited with code 1');
     // Nothing claims an empty section exists.
-    expect(described).not.toContain('Resources that did not finish');
+    expect(described).not.toContain('Resources that failed');
   });
 });

@@ -142,6 +142,9 @@ const mergeBounds = ({ bounds }: { bounds: ScreenBounds[] }) => {
 
 const tilePointsToScreen = ({ points }: { points: IsoTilePoint[] }) => points.map((point) => t2s(point.x, point.y));
 
+/** The resource of the configuration a node belongs to: `web` for `web--cdn`. */
+const hostOf = (id: string) => id.replace(/--[\s\S]*/, '');
+
 const FONT = "'Montserrat', 'Inter', sans-serif";
 
 /**
@@ -226,16 +229,21 @@ const IsoNodeBlock = ({
   ring: 'strong' | 'soft' | null;
   tightRing: boolean;
   status: NodeStatus | undefined;
-}) => (
-  <g>
-    {status && <NodeStatusRing node={node} tone={status.tone} halfWidth={HW} />}
-    {ring && <NodeRing node={node} strong={ring === 'strong'} tight={tightRing} />}
-    <NodeShape node={node} idBase={`${idPrefix}-n-${node.id}`} shadowFilterId={`${idPrefix}-iso-shadow-blur`} />
-    <NodeBadges node={node} />
-    <NodeNameTag node={node} />
-    {status && <NodeStatusPill node={node} status={status} tip={frontTip(node.tile.x, node.tile.y)} />}
-  </g>
-);
+}) => {
+  const labelScale = useContext(LabelScale);
+  return (
+    <g>
+      {status && <NodeStatusRing node={node} tone={status.tone} halfWidth={HW} />}
+      {ring && <NodeRing node={node} strong={ring === 'strong'} tight={tightRing} />}
+      <NodeShape node={node} idBase={`${idPrefix}-n-${node.id}`} shadowFilterId={`${idPrefix}-iso-shadow-blur`} />
+      <NodeBadges node={node} />
+      <NodeNameTag node={node} />
+      {status && (
+        <NodeStatusPill node={node} status={status} tip={frontTip(node.tile.x, node.tile.y)} scale={labelScale} />
+      )}
+    </g>
+  );
+};
 
 /**
  * The control on a collapsed group that draws its members one by one: a round "+" just off the deck's left corner, so
@@ -416,6 +424,18 @@ const getSemanticStyle = (semantic?: string) => {
   }
 };
 
+/** The arrowhead at a connector's end, by what the connector means. */
+const ARROWHEADS = [
+  { semantic: 'request', color: BRAND, opacity: 0.6 },
+  { semantic: 'event', color: '#FF9900', opacity: 0.6 },
+  { semantic: 'dependency', color: BRAND, opacity: 0.35 },
+  { semantic: 'egress', color: '#A166FF', opacity: 0.3 },
+  { semantic: 'security', color: SECURITY, opacity: 0.7 }
+] as const;
+
+/** How much larger arrowheads are drawn where they alone tell the direction (`connectorFlow="pointed-at"`). */
+const CLEAR_ARROW_SCALE = 1.75;
+
 const getMarkerId = ({ idPrefix, semantic }: { idPrefix: string; semantic?: string | undefined }) => {
   const suffix = (() => {
     switch (semantic) {
@@ -479,7 +499,7 @@ const ConnSvg = ({
   conn,
   idPrefix,
   nodeMap,
-  animateConnectors,
+  isFlowing,
   dimmed,
   hidden,
   highlighted,
@@ -490,7 +510,8 @@ const ConnSvg = ({
   conn: IsoConnector;
   idPrefix: string;
   nodeMap: Map<string, IsoNode>;
-  animateConnectors: boolean;
+  /** A dot runs along it. */
+  isFlowing: boolean;
   /** Stepped back from the focus: drawn at this opacity. */
   dimmed: number | false;
   /** One of its ends is not drawn yet. */
@@ -540,7 +561,7 @@ const ConnSvg = ({
         onPointerLeave={onPointerLeave}
         onPointerMove={onPointerMove}
       />
-      {animateConnectors && conn.semantic !== 'egress' && (
+      {isFlowing && conn.semantic !== 'egress' && (
         <circle className="stp-diagram__motion" r={2.5} fill={cc} opacity={0.85}>
           <animateMotion dur={conn.semantic === 'event' ? '2.5s' : '2s'} repeatCount="indefinite" path={path} />
         </circle>
@@ -659,6 +680,13 @@ const TOOLTIP_MARGIN = 12;
 export type DiagramViewProps = {
   /** Set to false to freeze the flowing dots along connectors, e.g. for a screenshot. */
   animateConnectors?: boolean | undefined;
+  /**
+   * When the dots flow. `always` (the default) runs them along every connector. `pointed-at` keeps the picture still and
+   * draws the arrowheads larger, so they tell the direction; the dots run only along a connector the reader points at,
+   * or along those of a resource they point at (with the pointer, the keyboard or `hoveredResource`), and never to or
+   * from a resource `resourceProgress` says is not there yet. `animateConnectors={false}` freezes both.
+   */
+  connectorFlow?: 'always' | 'pointed-at' | undefined;
   ariaLabel?: string | undefined;
   className?: string | undefined;
   style?: CSSProperties | undefined;
@@ -814,6 +842,7 @@ export function IsoRenderer({
   width = '100%',
   height = '100%',
   animateConnectors = true,
+  connectorFlow = 'always',
   ariaLabel = 'Architecture diagram',
   className,
   style,
@@ -1322,10 +1351,10 @@ export function IsoRenderer({
   const hiddenNodes = useMemo(() => {
     const hidden = new Set<string>();
     if (resourceProgress === undefined || !Object.values(resourceProgress).includes('hidden')) return hidden;
-    const byHost = (id: string) => resourceProgress[id.split('--')[0]!] === 'hidden';
+    const byHost = (id: string) => resourceProgress[hostOf(id)] === 'hidden';
     for (const node of scene.nodes) if (byHost(node.id)) hidden.add(node.id);
     for (const node of scene.nodes) {
-      if (hidden.has(node.id) || resourceProgress[node.id.split('--')[0]!] !== undefined) continue;
+      if (hidden.has(node.id) || resourceProgress[hostOf(node.id)] !== undefined) continue;
       const neighbors = [...(adjacency.get(node.id) ?? [])];
       if (neighbors.length > 0 && neighbors.every((id) => hidden.has(id))) hidden.add(node.id);
     }
@@ -1333,6 +1362,15 @@ export function IsoRenderer({
   }, [resourceProgress, scene.nodes, adjacency]);
   const isConnectorHidden = (connector: IsoConnector) =>
     hiddenNodes.has(connector.from) || hiddenNodes.has(connector.to);
+  const isThere = (nodeId: string) => (resourceProgress?.[hostOf(nodeId)] ?? 'ready') === 'ready';
+  const isConnectorFlowing = (connector: IsoConnector) => {
+    if (!animateConnectors) return false;
+    if (connectorFlow === 'always') return true;
+    const isPointedAt = hoveredConnectorId
+      ? connector.id === hoveredConnectorId
+      : focusNodeId != null && (connector.from === focusNodeId || connector.to === focusNodeId);
+    return isPointedAt && isThere(connector.from) && isThere(connector.to);
+  };
 
   const selectedNode = selectedId ? nodeMap.get(selectedId) : undefined;
   const selectedGroup: IsoGroup | undefined = selectedId
@@ -1369,6 +1407,8 @@ export function IsoRenderer({
       if (first) selectNode(first.id);
     }
   };
+
+  const arrowScale = connectorFlow === 'pointed-at' ? CLEAR_ARROW_SCALE : 1;
 
   return (
     <section
@@ -1422,61 +1462,21 @@ export function IsoRenderer({
             <filter id={`${idPrefix}-iso-shadow-blur`} x="-40%" y="-40%" width="180%" height="180%">
               <feGaussianBlur stdDeviation="4" />
             </filter>
-            <marker
-              id={`${idPrefix}-iso-arrow-request`}
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path d="M 0 0 L 8 3 L 0 6 L 2 3 Z" fill={BRAND} fillOpacity={0.6} />
-            </marker>
-            <marker
-              id={`${idPrefix}-iso-arrow-event`}
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path d="M 0 0 L 8 3 L 0 6 L 2 3 Z" fill="#FF9900" fillOpacity={0.6} />
-            </marker>
-            <marker
-              id={`${idPrefix}-iso-arrow-dependency`}
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path d="M 0 0 L 8 3 L 0 6 L 2 3 Z" fill={BRAND} fillOpacity={0.35} />
-            </marker>
-            <marker
-              id={`${idPrefix}-iso-arrow-egress`}
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path d="M 0 0 L 8 3 L 0 6 L 2 3 Z" fill="#A166FF" fillOpacity={0.3} />
-            </marker>
-            <marker
-              id={`${idPrefix}-iso-arrow-security`}
-              markerWidth="8"
-              markerHeight="6"
-              refX="7"
-              refY="3"
-              orient="auto"
-              markerUnits="userSpaceOnUse"
-            >
-              <path d="M 0 0 L 8 3 L 0 6 L 2 3 Z" fill={SECURITY} fillOpacity={0.7} />
-            </marker>
+            {ARROWHEADS.map(({ semantic, color, opacity }) => (
+              <marker
+                key={semantic}
+                id={`${idPrefix}-iso-arrow-${semantic}`}
+                markerWidth={arrowScale * 8}
+                markerHeight={arrowScale * 6}
+                viewBox={arrowScale === 1 ? undefined : '0 0 8 6'}
+                refX="7"
+                refY="3"
+                orient="auto"
+                markerUnits="userSpaceOnUse"
+              >
+                <path d="M 0 0 L 8 3 L 0 6 L 2 3 Z" fill={color} fillOpacity={arrowScale === 1 ? opacity : 0.95} />
+              </marker>
+            ))}
           </defs>
           <IsoGrid range={gridRange} />
           {scene.rectangles.map((r) => (
@@ -1508,7 +1508,7 @@ export function IsoRenderer({
               conn={c}
               idPrefix={idPrefix}
               nodeMap={nodeMap}
-              animateConnectors={animateConnectors}
+              isFlowing={isConnectorFlowing(c)}
               dimmed={isConnectorDimmed(c) && connectorDimOpacity}
               hidden={isConnectorHidden(c)}
               highlighted={hoveredConnectorId === c.id}

@@ -86,6 +86,9 @@ export type ValueUpdateMode =
 
 let nextInstanceNumber = 0;
 
+/** How many edits can be on their way back from the host. Each is a copy of the text, so they are not kept forever. */
+const MOST_REPORTED = 20;
+
 /**
  * Every session gets its own model URI. Monaco throws when two models share one, and a wall-clock
  * timestamp is not unique enough — two editors mounted in the same millisecond collide.
@@ -143,10 +146,17 @@ export const createEditorSession = ({
   // back to the host as a user edit.
   let isApplyingValue = false;
 
+  // What the user's edits made of the text and the host has not handed back yet, oldest first. A controlled host hands
+  // each one back as its value a moment later, and by then the user may have typed on.
+  const reported: string[] = [];
+
   const subscriptions: IDisposable[] = [
     codeEditor.onDidChangeModelContent((event) => {
       if (!isApplyingValue) {
-        onChange(codeEditor.getValue(), event);
+        const text = codeEditor.getValue();
+        reported.push(text);
+        if (reported.length > MOST_REPORTED) reported.shift();
+        onChange(text, event);
       }
     })
   ];
@@ -217,8 +227,17 @@ export const createEditorSession = ({
 
     applyValue: (nextValue, mode) => {
       if (nextValue === codeEditor.getValue()) {
+        reported.length = 0;
         return;
       }
+      const echoed = reported.lastIndexOf(nextValue);
+      if (echoed !== -1) {
+        // An earlier edit coming back after a later one. Writing it would take out what was typed since; the host gets
+        // to the later one by itself.
+        reported.splice(0, echoed + 1);
+        return;
+      }
+      reported.length = 0;
 
       isApplyingValue = true;
       try {
@@ -271,6 +290,8 @@ export const createEditorSession = ({
       modelPath = replacementPath;
       hasExplicitModelPath = nextPathIsExplicit;
       model = replacementModel;
+      // What was typed belongs to the file that is gone: a value that looks like it is this file's own.
+      reported.length = 0;
       previousModel.dispose();
     },
 

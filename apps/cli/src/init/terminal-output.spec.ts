@@ -210,7 +210,7 @@ describe('after a run without a browser', () => {
     const next = steps({ canPrompt: false });
     expect(next.secretCommands).toEqual([command]);
     expect(printed(next)).toContain(`  ${command}`);
-    expect(printed(next).at(-1)).toBe('  npx stacktape deploy --stage dev');
+    expect(printed(next).at(-3)).toBe('  npx stacktape deploy --stage dev');
     expect(steps({ canPrompt: false, platform: 'win32', awsAccount: 'Dev' }).secretCommands).toEqual([
       '$env:STRIPE_KEY | npx stacktape secret set --secret-name orders-key --region eu-west-1 --aws-account Dev'
     ]);
@@ -224,7 +224,14 @@ describe('after a run without a browser', () => {
       secretCommands: [],
       deployCommand: 'npx stacktape deploy --stage dev --aws-account Dev'
     });
-    expect(printed(steps({ directory: 'web' })).slice(-2)).toEqual(['  cd web', '  npx stacktape deploy --stage dev']);
+    expect(printed(steps({ directory: 'web' })).slice(-4, -2)).toEqual([
+      '  cd web',
+      '  npx stacktape deploy --stage dev'
+    ]);
+  });
+
+  it('ends by saying that deploying needs no Stacktape account', () => {
+    expect(printed(steps({})).at(-1)).toMatch(/^Stacktape deploys to your own AWS account using AWS credentials alone/);
   });
 
   it('says that prices are rounded when the listed ones do not add up', () => {

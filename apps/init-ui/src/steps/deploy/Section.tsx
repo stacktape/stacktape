@@ -5,13 +5,14 @@ import { StatusIcon, type CheckStatus } from '../../components/StatusIcon';
 
 /**
  * Where a part of the Deploy step stands: done, waiting for the customer, being checked, stopped, or waiting for an
- * earlier part. The mark says it.
+ * earlier part. `optional`: nothing waits for it. The mark says it.
  */
-export type SectionState = 'ready' | 'todo' | 'waiting' | 'checking' | 'blocked' | 'note';
+export type SectionState = 'ready' | 'todo' | 'optional' | 'waiting' | 'checking' | 'blocked' | 'note';
 
 const ICON: Record<SectionState, CheckStatus> = {
   ready: 'ok',
   todo: 'todo',
+  optional: 'idle',
   waiting: 'locked',
   checking: 'busy',
   blocked: 'error',
@@ -28,6 +29,8 @@ export function Section({
   label,
   state,
   summary,
+  aside,
+  className,
   missing,
   isOpen,
   onToggle,
@@ -40,6 +43,9 @@ export function Section({
   state: SectionState;
   /** One line for a closed part: what it is set to. */
   summary?: ReactNode;
+  /** A control at the right of the title, in a part that has no "Change". */
+  aside?: ReactNode;
+  className?: string;
   /** What is missing, beside the title of an open part. */
   missing?: string | undefined;
   isOpen: boolean;
@@ -48,14 +54,19 @@ export function Section({
   children?: ReactNode;
 }) {
   return (
-    <li className={`w-check is-${state}${isOpen ? ' is-open' : ''}`} id={`deploy-${id}`}>
+    <li
+      className={`w-check is-${state}${isOpen ? ' is-open' : ''}${className === undefined ? '' : ` ${className}`}`}
+      id={`deploy-${id}`}
+    >
       <div className="w-check-head">
         <StatusIcon status={ICON[state]} />
         <h2 className="w-check-title">
           {title}
           {isOpen && missing !== undefined && <span className="w-check-missing">{missing}</span>}
         </h2>
-        {onToggle !== undefined && (
+        {onToggle === undefined ? (
+          aside !== undefined && aside !== false && <span className="w-check-aside">{aside}</span>
+        ) : (
           <span className="w-check-aside">
             <LinkButton
               aria-controls={`deploy-${id}-content`}

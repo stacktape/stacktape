@@ -131,7 +131,7 @@
     opacity: 0;
   }
 
-  /* Beside the picture, the scrollbar's room is plain padding, so the mark below is as wide as the one in the tree. */
+  /* Beside the picture, the scrollbar's room is plain padding while nothing can scroll yet. */
   @media (min-width: 1021px) {
     .rv-bill[data-scan='running'] .rv-lines {
       padding-right: var(--rv-scrollbar);
@@ -143,7 +143,7 @@
     }
   }
 
-  /* The one being told, with the mark its file has in the tree. */
+  /* The one just added by the analysis, lit as its node is in the picture. */
   .rv-bill[data-scan='running'] .rv-item > .rv-row[data-hovered] {
     --rv-told: color-mix(in srgb, var(--rv-fill), var(--w-brand) 15%);
 
@@ -157,9 +157,10 @@
     opacity: 1;
   }
 
+  /* At least the line that says what is going on (`.ws-scan`), and a few files. */
   .rv-files {
     display: flex;
-    flex: 1 0 180px;
+    flex: 1 0 216px;
     flex-direction: column;
     min-height: 0;
   }
@@ -179,13 +180,7 @@
     animation: ws-fade-in 300ms 120ms var(--w-ease) backwards;
   }
 
-  /* The head is never empty: its new name is there at once. */
-  .rv-bill[data-scan='leaving'] .rv-place-control {
-    animation: ws-fade-in 240ms var(--w-ease) backwards;
-  }
-
-  /* ── Where it runs: level with the head of the panel beside it ───────────────────────────────── */
-
+  /* The list's head: its name, and while the analysis runs what it found so far. */
   .rv-place {
     display: grid;
     flex: none;
@@ -203,7 +198,7 @@
   .rv-setting-name {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     color: var(--w-text);
     font-size: 14px;
     font-weight: 600;
@@ -215,12 +210,6 @@
     font-size: 13px;
     line-height: 20px;
     text-align: right;
-  }
-
-  .rv-place-control {
-    --stp-control-height: 32px;
-
-    min-width: 0;
   }
 
   /* Why nothing here can be changed right now, said once, over the lines. */
@@ -531,6 +520,11 @@
     letter-spacing: 0.08em;
     line-height: 16px;
     text-transform: uppercase;
+  }
+
+  /* Flex lines with a 4 px gap: the help mark keeps its 6 px. */
+  :is(.rv-group-title, .rv-row--plain .rv-row-name strong) > .w-info {
+    --w-info-space: 2px;
   }
 
   .rv-group-count {
@@ -958,7 +952,7 @@
   .rv-choice-name {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     margin: 0 0 4px;
     color: var(--w-text);
     font-size: 14px;
@@ -967,7 +961,7 @@
   }
 
   .rv-flag {
-    margin-left: 4px;
+    margin-left: 2px;
     padding: 0 6px;
     background: var(--w-warn-soft);
     color: var(--w-warn);
@@ -1238,10 +1232,6 @@
 
     .rv-diagram {
       height: clamp(200px, 28vh, 248px);
-    }
-
-    .rv-place-control {
-      --stp-control-height: 40px;
     }
 
     .rv-place {

@@ -82,6 +82,8 @@ import {
   parseDeployTargetExpectation,
   readDeployConfigSha256
 } from '../../init/deploy/stack-expectation';
+import { INIT_PIPELINE_ACCESS_ENV } from '../../init/cicd/pipeline-access';
+import { setUpPipelineAccessWithDeployCredentials } from './init-pipeline-access';
 import { inspectDeployTargetWithDeployCredentials } from './init-target-check';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import {
@@ -152,6 +154,9 @@ export const commandDeploy = async () => {
   if (process.env[INIT_TARGET_CHECK_ENV] === '1') {
     return inspectDeployTargetWithDeployCredentials();
   }
+  // The same for the access of the pipeline the wizard wrote, in an account only the Console has credentials for.
+  const pipelineAccessRequest = process.env[INIT_PIPELINE_ACCESS_ENV];
+  if (pipelineAccessRequest) return setUpPipelineAccessWithDeployCredentials(pipelineAccessRequest);
   // Snapshot before authored TypeScript configuration executes. Config is allowed to run code, so
   // process.env is transport only and must not remain the authority for the approved target.
   const initTargetExpectation = parseDeployTargetExpectation(process.env[INIT_TARGET_EXPECTATION_ENV]);

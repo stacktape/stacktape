@@ -1,12 +1,10 @@
-import { Button } from '@stacktape/ui-react/button';
-import { CommandLine } from '@stacktape/ui-react/command-line';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
-import { TextField } from '@stacktape/ui-react/text-field';
 import { useState, type ReactNode } from 'react';
 import { FaAws } from 'react-icons/fa';
 import type { WizardAwsProfile, WizardState } from '../session';
 import { cleanStage, FIELD } from '../steps/deploy/deploy-readiness';
 import { Expand } from './Expand';
+import { Field } from './Field';
 import { InfoTip } from './InfoTip';
 import { RegionPicker } from './RegionPicker';
 import { groupedAccount } from './TargetFacts';
@@ -15,6 +13,7 @@ type Identity = NonNullable<WizardState['awsIdentity']>;
 
 const KIND_WORDS: Record<WizardAwsProfile['kind'], string> = {
   sso: 'SSO sign-in',
+  login: 'Browser sign-in',
   keys: 'Access key',
   role: 'Assumed role',
   other: 'AWS profile'
@@ -86,8 +85,9 @@ function AccountValue({ profile, identity }: { profile: string | undefined; iden
 
 /**
  * Where a deploy goes, as three controls that are always there: the AWS account (picked by its profile on this
- * machine, or by its name in the Stacktape organization), the region and the stage. The account shows what people know it by (the profile name, the account's alias),
- * with the ID beside it and who the credentials sign in as under it. Under the three, what stops a deploy there.
+ * machine, or by its name in the Stacktape organization), the region and the stage. The account shows what people know
+ * it by (the profile name, the account's alias), with the ID beside it and who the credentials sign in as under it.
+ * Under the three, what stops a deploy there.
  */
 export function DeployTarget({
   state,
@@ -101,8 +101,7 @@ export function DeployTarget({
   onRegion,
   onStageChange,
   onEditFile,
-  isRechecking,
-  onRecheck,
+  anotherLogin,
   showRegionAndStage,
   stageProblem,
   stackLine
@@ -121,9 +120,8 @@ export function DeployTarget({
   onStageChange: (stage: string) => void;
   /** Opens the file, when a change to the region cannot be written into the user's own edits. */
   onEditFile: () => void;
-  /** Looks for profiles and checks the account again. */
-  isRechecking: boolean;
-  onRecheck: () => void;
+  /** The ways to add another AWS login from the page, under "Use another account". */
+  anotherLogin: ReactNode;
   /** False while there are no working credentials: the page asks for those first. */
   showRegionAndStage: boolean;
   /** Why this stage name cannot be deployed to. */
@@ -139,6 +137,12 @@ export function DeployTarget({
   /** The connected account in use, or the one just picked. */
   const through = identity?.available === true ? identity.connectedAccount : connected?.selected;
   const current = through === undefined ? (state.awsProfiles?.selected ?? identity?.profile) : `${CONNECTED}${through}`;
+  // Another account that was signed in to is the one in use now: the ways to add one fold away again.
+  const [shownFor, setShownFor] = useState(current);
+  if (shownFor !== current) {
+    setShownFor(current);
+    setShowAnother(false);
+  }
   const refused = state.configEdit?.refused;
   const profileOptions: Array<SelectOption<string>> = profiles.map((profile) => {
     const isCurrent = profile.name === current;
@@ -173,23 +177,43 @@ export function DeployTarget({
   const selected = options.find((option) => option.value === current) ?? null;
   // One choice needs no list, unless it is not the one in use.
   const hasChoice = selected === null ? connected !== undefined : options.length > 1;
+  const organization = state.stacktapeAccount?.organization ?? 'your organization';
   // Who the deploy acts as: the IAM principal of this machine's credentials, or the connection to Stacktape.
   const actsAs =
     identity?.available !== true
       ? undefined
       : identity.connectedAccount !== undefined
-        ? `Connected to ${state.stacktapeAccount?.organization ?? 'your organization'} in Stacktape`
+        ? `Connected to ${organization} in Stacktape`
         : identity.arn === undefined
           ? undefined
           : `Signed in as ${principalWords(identity.arn)}`;
+  // Several connected accounts and none picked yet: another one can be added here too.
+  const isUndecided = identity?.available === false && identity.reason === 'choose-account';
 
   const accountHelp = (
-    <InfoTip about="the AWS account">
-      {connected === undefined
-        ? 'Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from '
-        : 'This account gets the stack and the AWS bill. Accounts connected to Stacktape need no AWS credentials on this machine. AWS profiles come from '}
-      <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
+    <InfoTip about="the AWS account" size="small">
+      {through !== undefined ? (
+        `This AWS account is connected to Stacktape (${organization}), so the CLI gets short-lived credentials through Stacktape without a local AWS sign-in.`
+      ) : (
+        <>
+          {connected === undefined
+            ? 'Your AWS profile picks which account gets the stack and the AWS bill. Profiles come from '
+            : 'This account gets the stack and the AWS bill. Accounts connected to Stacktape need no AWS credentials on this computer. AWS profiles come from '}
+          <span className="w-code">~/.aws/config</span> and <span className="w-code">~/.aws/credentials</span>.
+        </>
+      )}
     </InfoTip>
+  );
+  const another = (
+    <button
+      aria-controls="deploy-another-account"
+      aria-expanded={showAnother}
+      className="w-link"
+      onClick={() => setShowAnother(!showAnother)}
+      type="button"
+    >
+      Use another account
+    </button>
   );
 
   return (
@@ -218,7 +242,7 @@ export function DeployTarget({
                   }
                 }}
                 options={options}
-                placeholder="Choose an AWS account"
+                placeholder="Choose an account"
                 reserveMessageSpace={false}
                 value={selected}
               />
@@ -245,28 +269,13 @@ export function DeployTarget({
               <span aria-hidden className="w-target-hint-dot">
                 {' · '}
               </span>
-              <button
-                aria-controls="deploy-another-account"
-                aria-expanded={showAnother}
-                className="w-link"
-                onClick={() => setShowAnother(!showAnother)}
-                type="button"
-              >
-                Use another account
-              </button>
+              {another}
             </p>
           )}
-          {actsAs !== undefined && (
+          {isUndecided && !isSwitching && <p className="w-target-hint">{another}</p>}
+          {(actsAs !== undefined || isUndecided) && (
             <Expand id="deploy-another-account" isOpen={showAnother && !isSwitching}>
-              <div className="w-target-another">
-                <p className="w-check-meta">Run this in your terminal to add another AWS profile.</p>
-                <CommandLine command="aws configure --profile other" fill label="Copy command" />
-                <div>
-                  <Button disabled={isLocked} isLoading={isRechecking} onClick={onRecheck} variant="secondary">
-                    Refresh profiles
-                  </Button>
-                </div>
-              </div>
+              <div className="w-target-another">{anotherLogin}</div>
             </Expand>
           )}
         </div>
@@ -277,7 +286,7 @@ export function DeployTarget({
             <span className="w-target-label">Region</span>
             <div className="w-target-control">
               <div className="w-target-region">
-                <RegionPicker hideLabel isDisabled={isLocked} onChange={onRegion} value={region} />
+                <RegionPicker isDisabled={isLocked} onChange={onRegion} value={region} />
               </div>
               {refused !== undefined && (
                 <p className="w-target-hint">
@@ -292,13 +301,13 @@ export function DeployTarget({
           <div className="w-target-row">
             <span className="w-target-label">
               Stage
-              <InfoTip about="stages">
+              <InfoTip about="stages" size="small">
                 Each stage is a separate copy of your app, such as dev or production, with its own resources and AWS
                 bill. The stack is named after your project and stage.
               </InfoTip>
             </span>
             <div className="w-target-control">
-              <TextField
+              <Field
                 aria-label="Stage"
                 disabled={isLocked}
                 id={FIELD.stage}
@@ -309,7 +318,6 @@ export function DeployTarget({
                 }}
                 reserveMessageSpace={false}
                 rootClassName={`w-target-stage${stageProblem === undefined ? '' : ' is-wrong'}`}
-                spellCheck={false}
                 value={stage}
                 {...(stageProblem !== undefined
                   ? { message: stageProblem, messageTone: 'error' as const }

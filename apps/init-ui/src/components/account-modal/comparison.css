@@ -1,0 +1,140 @@
+/*
+ * The table of what an account adds. Each row is a label with one quiet line under it, so the eye runs down the labels
+ * and stops where it wants more; a hairline over each row carries it to the two cells. The account's column is a quiet
+ * band under a head printed on the tape, the one use of the tape's teal in the table. The other column has the same
+ * check marks where it gives the same.
+ */
+
+@layer components {
+  .w-compare {
+    --w-compare-row-pad: 9px;
+
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-compare :is(th, td) {
+    padding: 0;
+    font-weight: 500;
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .w-compare thead th {
+    width: 156px;
+    padding: 4px 0 12px;
+    color: var(--w-muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .w-compare thead th.is-account {
+    width: 148px;
+  }
+
+  .w-compare .is-account {
+    background: rgba(255, 255, 255, 0.045);
+  }
+
+  /* A short piece of the teal tape, its text printed on it. */
+  .w-compare-tape {
+    position: relative;
+    z-index: 0;
+    display: inline-block;
+    padding: 1px 0.6em;
+    color: white;
+  }
+
+  .w-compare-tape::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--w-tape-teal);
+    box-shadow: var(--w-tape-teal-edge);
+    clip-path: var(--w-tape-label);
+    content: '';
+  }
+
+  .w-compare .w-compare-row > * {
+    padding-block: var(--w-compare-row-pad) calc(var(--w-compare-row-pad) - 1px);
+    border-top: 1px solid var(--w-line);
+  }
+
+  .w-compare .w-compare-row > th {
+    padding-right: 16px;
+    color: var(--w-text-strong);
+    font-size: 14px;
+    text-align: left;
+  }
+
+  /* What the label leaves open, for whoever stops at it: the eye reads the labels first. */
+  .w-compare-line {
+    display: block;
+    color: var(--w-muted);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+  }
+
+  .w-compare-yes {
+    display: flex;
+    justify-content: center;
+    color: var(--w-text);
+  }
+
+  .w-compare-no {
+    color: var(--w-faint);
+  }
+
+  .w-compare-words {
+    color: var(--w-muted);
+    white-space: nowrap;
+  }
+
+  .is-account > :is(.w-compare-yes, .w-compare-words) {
+    color: var(--w-text-strong);
+  }
+
+  .w-compare-closing {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--w-line-strong);
+    color: var(--w-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .w-compare-toggle {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  @media (max-width: 560px) {
+    .w-compare {
+      --w-compare-row-pad: 7px;
+    }
+
+    .w-compare-tape {
+      padding-inline: 0.4em;
+    }
+
+    .w-compare thead th,
+    .w-compare thead th.is-account {
+      width: 86px;
+      font-size: 12px;
+      white-space: normal;
+    }
+
+    .w-compare .w-compare-row > th {
+      padding-right: 8px;
+    }
+
+    .w-compare-words {
+      white-space: normal;
+    }
+  }
+}

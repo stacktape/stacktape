@@ -5,9 +5,8 @@
  * what the project is (its manifests, Dockerfile, compose file, `.env.example`, config files and entry points), then
  * its sub-folders, the app's first, then "+N more" for the rest, editors' and tools' dot-folders among them. Files come
  * before folders so a project's manifests are at the top, where the first lines of stacktape.yml are written beside
- * them. Pinned files (the ones a resource came from) are always on screen, wherever they are. Folders with nothing that
- * matters fold into one row with a count; folders open further while there is room. Pure functions over paths, so what
- * a tree shows can be tested without a browser.
+ * them. Folders with nothing that matters fold into one row; folders open further while there is room. Pure functions
+ * over paths, so what a tree shows can be tested without a browser.
  */
 
 export type TreeDirectory = {
@@ -23,7 +22,7 @@ export type TreeDirectory = {
 
 export type TreeRow =
   /** `label` joins a chain of folders that hold nothing but the next one: `components/ui`. */
-  | { kind: 'directory'; key: string; path: string; label: string; depth: number; open: boolean; fileCount: number }
+  | { kind: 'directory'; key: string; path: string; label: string; depth: number; open: boolean }
   /** `name` is the file's name, or its path from the row's folder when it is alone in a folder: `webhook/route.ts`. */
   | { kind: 'file'; key: string; path: string; name: string; depth: number }
   /** What a folder leaves out: `count` files, and `folders` folders with nothing that matters in them. */
@@ -104,12 +103,7 @@ const fillerRank = (path: string): number => {
   return 2;
 };
 
-/** An environment file: the analysis gets the names of the variables in it, never their values (`file-access.ts`). */
-export const isEnvironmentFile = (path: string): boolean => /^(\.env(\..+)?|\.envrc|.+\.env)$/i.test(nameOf(path));
-
 export type FitOptions = {
-  /** Files that must be on screen. */
-  pinned: ReadonlySet<string>;
   /** Rows the pane has room for. */
   budget: number;
   /** Files a folder shows before "+N more". */
@@ -120,9 +114,9 @@ type Plan = {
   open: Set<string>;
   /** Folders that fill their places with other files, not only those that matter. */
   fillers: Set<string>;
-  /** Folders whose important files show even when nothing pinned them. */
+  /** Folders whose important files show. */
   important: Set<string>;
-  /** Folders whose folded sub-folders without a pinned file are counted in their "+N more" row, not listed. */
+  /** Folders whose folded sub-folders are counted in their "+N more" row, not listed. */
   grouped: Set<string>;
 };
 
@@ -138,15 +132,8 @@ const collapseChain = (directory: TreeDirectory): { last: TreeDirectory; label: 
 };
 
 /** The files a folder shows, in name order, and how many it leaves to "+N more". */
-const shownFiles = (
-  directory: TreeDirectory,
-  plan: Plan,
-  pinned: ReadonlySet<string>,
-  perFolder: number
-): { shown: string[]; hidden: number } => {
-  const shown = new Set(
-    directory.files.filter((path) => pinned.has(path) || (plan.important.has(directory.path) && importanceOf(path) > 0))
-  );
+const shownFiles = (directory: TreeDirectory, plan: Plan, perFolder: number): { shown: string[]; hidden: number } => {
+  const shown = new Set(directory.files.filter((path) => plan.important.has(directory.path) && importanceOf(path) > 0));
   if (plan.fillers.has(directory.path) && shown.size < perFolder) {
     const others = directory.files
       .filter((path) => !shown.has(path))
@@ -155,9 +142,6 @@ const shownFiles = (
   }
   return { shown: directory.files.filter((path) => shown.has(path)), hidden: directory.files.length - shown.size };
 };
-
-const holdsAny = (directory: TreeDirectory, pinned: ReadonlySet<string>): boolean =>
-  directory.files.some((path) => pinned.has(path)) || directory.directories.some((child) => holdsAny(child, pinned));
 
 /** An editor's or a tool's own folder (`.github`, `.vscode`): no part of the app. */
 const isDotFolder = (directory: TreeDirectory): boolean => directory.name.startsWith('.');
@@ -183,12 +167,12 @@ const byRelevance = (directories: readonly TreeDirectory[]): TreeDirectory[] => 
   return directories.toSorted((left, right) => rank.get(left.path)! - rank.get(right.path)!);
 };
 
-const rowsFor = (root: TreeDirectory, plan: Plan, pinned: ReadonlySet<string>, perFolder: number): TreeRow[] => {
+const rowsFor = (root: TreeDirectory, plan: Plan, perFolder: number): TreeRow[] => {
   const rows: TreeRow[] = [];
   const visit = (directory: TreeDirectory, depth: number) => {
-    const { shown, hidden } = shownFiles(directory, plan, pinned, perFolder);
+    const { shown, hidden } = shownFiles(directory, plan, perFolder);
     const groupable = (child: TreeDirectory, last: TreeDirectory) =>
-      (plan.grouped.has(directory.path) || isDotFolder(child)) && !plan.open.has(last.path) && !holdsAny(last, pinned);
+      (plan.grouped.has(directory.path) || isDotFolder(child)) && !plan.open.has(last.path);
     const candidates = directory.directories.filter((child) => groupable(child, collapseChain(child).last)).length;
     // Counting one folder in a row of its own saves nothing.
     const grouping = candidates > 1 || (candidates === 1 && hidden > 0);
@@ -207,15 +191,7 @@ const rowsFor = (root: TreeDirectory, plan: Plan, pinned: ReadonlySet<string>, p
         rows.push({ kind: 'file', key: `f:${path}`, path, name: `${label}/${nameOf(path)}`, depth });
         continue;
       }
-      rows.push({
-        kind: 'directory',
-        key: `d:${last.path}`,
-        path: last.path,
-        label,
-        depth,
-        open,
-        fileCount: last.fileCount
-      });
+      rows.push({ kind: 'directory', key: `d:${last.path}`, path: last.path, label, depth, open });
       if (open) visit(last, depth + 1);
     }
     // Last, so it never reads as the count of the folder it would stand above.
@@ -274,21 +250,17 @@ const folders = (root: TreeDirectory, test: (path: string) => boolean) => {
 };
 
 /**
- * The rows that show `root` in `budget` rows, or as close as the pinned files allow.
+ * The rows that show `root` in `budget` rows, or as close as they come.
  *
- * Folders holding a pinned or important file start open, the rest folded; dot-folders stay folded. Over budget, in this order until it fits:
- * folders without a pinned file fold (deepest first), folders stop filling their places with other files, only
- * pinned files are listed (then the others again, a folder at a time, where they fit), and folded folders without a pinned file are counted in their parent's "+N more" row
- * (deepest parents first). With room left (also after folding a folder too big for it), folded folders open while they
- * fit, the app's first and from the top down.
+ * Folders holding an important file start open, the rest folded; dot-folders stay folded. Over budget, in this order
+ * until it fits: folders fold (deepest first), folders stop filling their places with other files, only folders are
+ * listed (then each folder's files again, a folder at a time, where they fit), and folded folders are counted in the
+ * root's "+N more" row. With room left (also after folding a folder too big for it), folded folders open while they fit,
+ * the app's first and from the top down.
  */
-export const fitTree = (root: TreeDirectory, { pinned, budget, perFolder = 2 }: FitOptions): TreeRow[] => {
-  const isPinned = (path: string) => pinned.has(path);
-  const matters = (path: string) => pinned.has(path) || importanceOf(path) > 0;
-  const withPinned = folders(root, isPinned);
-  const withImportant = folders(root, matters).filter(
-    (entry) => !isInDotFolder(entry.directory.path) || holdsAny(entry.directory, pinned)
-  );
+export const fitTree = (root: TreeDirectory, { budget, perFolder = 2 }: FitOptions): TreeRow[] => {
+  const matters = (path: string) => importanceOf(path) > 0;
+  const withImportant = folders(root, matters).filter((entry) => !isInDotFolder(entry.directory.path));
   const everyFolder = ['', ...folders(root, matters).map((entry) => entry.directory.path)];
   const plan: Plan = {
     open: new Set(withImportant.filter((entry) => entry.holds).map((entry) => entry.directory.path)),
@@ -296,7 +268,7 @@ export const fitTree = (root: TreeDirectory, { pinned, budget, perFolder = 2 }: 
     important: new Set(everyFolder),
     grouped: new Set()
   };
-  const rows = () => rowsFor(root, plan, pinned, perFolder);
+  const rows = () => rowsFor(root, plan, perFolder);
   const fits = () => rows().length <= budget;
   /** Adds each folder to `shows` where the rows still fit, the folders in order. */
   const showWhereItFits = (shows: Set<string>) => {
@@ -308,35 +280,16 @@ export const fitTree = (root: TreeDirectory, { pinned, budget, perFolder = 2 }: 
   };
 
   if (!fits()) {
-    const pinnedFolders = new Set(withPinned.filter((entry) => entry.holds).map((entry) => entry.directory.path));
     const foldable = withImportant
-      .filter((entry) => plan.open.has(entry.directory.path) && !pinnedFolders.has(entry.directory.path))
+      .filter((entry) => plan.open.has(entry.directory.path))
       .toSorted((left, right) => right.depth - left.depth);
     for (const entry of foldable) {
       if (fits()) break;
       plan.open.delete(entry.directory.path);
     }
     if (!fits()) plan.fillers.clear();
-    if (!fits()) {
-      plan.important.clear();
-      for (const entry of withImportant) {
-        if (!pinnedFolders.has(entry.directory.path)) plan.open.delete(entry.directory.path);
-      }
-    }
-    if (!fits()) {
-      // The open folders, deepest first, then the root.
-      const parents = [
-        ...withPinned
-          .filter((entry) => plan.open.has(entry.directory.path))
-          .toSorted((left, right) => right.depth - left.depth)
-          .map((entry) => entry.directory.path),
-        ''
-      ];
-      for (const parent of parents) {
-        if (fits()) break;
-        plan.grouped.add(parent);
-      }
-    }
+    if (!fits()) plan.important.clear();
+    if (!fits()) plan.grouped.add('');
     // Pressed for room: what a folder left out comes back where it fits, the project's own files first.
     if (plan.fillers.size === 0) {
       for (const shows of [plan.important, plan.fillers]) showWhereItFits(shows);
@@ -368,7 +321,3 @@ export const moreLabel = (row: Extract<TreeRow, { kind: 'more' }>): string =>
   row.folders === 0
     ? `+${row.count} more`
     : `+${row.folders} ${row.folders === 1 ? 'folder' : 'folders'}${row.count === 0 ? '' : `, ${row.count} ${row.count === 1 ? 'file' : 'files'}`}`;
-
-/** "55 files", "5,000+ files". */
-export const fileCountLabel = (count: number, truncated: boolean): string =>
-  `${count.toLocaleString('en-US')}${truncated ? '+' : ''} ${count === 1 && !truncated ? 'file' : 'files'}`;
