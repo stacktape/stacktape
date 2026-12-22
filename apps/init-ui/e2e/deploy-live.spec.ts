@@ -49,12 +49,11 @@ const expectOpensInPlace = async (page: Page, toggle: Locator) => {
   expect(above.length).toBeGreaterThan(0);
   const name = await toggle.textContent();
   for (const step of ['open', 'close']) {
-    // oxlint-disable-next-line no-await-in-loop -- one click after the other
+    // One click after the other.
     await toggle.click();
     for (let frame = 0; frame < 8; frame += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- sampled while it opens
+      // Sampled while it opens.
       await page.waitForTimeout(50);
-      // oxlint-disable-next-line no-await-in-loop
       const now = await steadyParts(page);
       const moved = above.filter(([key, box]) => {
         const at = now[key] as Box | undefined;
@@ -118,10 +117,21 @@ test('Deploy: every part that opens moves nothing above it', async ({ page, star
   const toggles = await page.locator('button[aria-expanded]').filter({ visible: true }).all();
   expect(toggles.length).toBeGreaterThan(2);
   for (const toggle of toggles) {
-    // oxlint-disable-next-line no-await-in-loop -- one part after another
+    // One part after another.
     await expectOpensInPlace(page, toggle);
   }
 });
+
+declare global {
+  interface Window {
+    /** The heights of the secrets section in the first frames of a Deploy page, since `recordSecretsOnArrival`. */
+    secretsHeights?: number[];
+    /** Whether the secrets section was open in the last of those frames. */
+    secretsOpen?: boolean;
+    /** Every password field the page had since `watchForPasswordFields`. */
+    passwordFields?: string[];
+  }
+}
 
 /**
  * Notes, on every load of the page, the Secrets section's height in each frame of the Deploy page's first 600 ms on
@@ -129,7 +139,7 @@ test('Deploy: every part that opens moves nothing above it', async ({ page, star
  */
 const recordSecretsOnArrival = (page: Page) =>
   page.addInitScript(() => {
-    const record = window as unknown as { secretsHeights?: number[]; secretsOpen?: boolean };
+    const record = window;
     let shown: Element | null = null;
     let shownAt = 0;
     const frame = () => {
@@ -157,7 +167,7 @@ const expectSecretsStill = async (page: Page, when: string) => {
   await page.locator('#deploy-secrets').waitFor();
   await page.waitForTimeout(900);
   const { heights, isOpen } = await page.evaluate(() => {
-    const record = window as unknown as { secretsHeights?: number[]; secretsOpen?: boolean };
+    const record = window;
     return { heights: record.secretsHeights ?? [], isOpen: record.secretsOpen };
   });
   expect(heights.length, `frames recorded ${when}`).toBeGreaterThan(10);
@@ -191,9 +201,8 @@ test('Deploy: Secrets is open from the first frame the page shows, with no anima
   await page.getByRole('button', { name: 'Close secrets' }).click();
   const heights: number[] = [];
   for (let frame = 0; frame < 6; frame += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- sampled while it closes
+    // Sampled while it closes.
     heights.push((await content.boundingBox())?.height ?? 0);
-    // oxlint-disable-next-line no-await-in-loop
     await page.waitForTimeout(30);
   }
   expect(
@@ -208,7 +217,7 @@ test('Deploy: Secrets is open from the first frame the page shows, with no anima
  */
 const watchForPasswordFields = (page: Page) =>
   page.addInitScript(() => {
-    const record = window as unknown as { passwordFields?: string[] };
+    const record = window;
     record.passwordFields = [];
     const look = () => {
       for (const field of document.querySelectorAll('input[type="password"]')) {
@@ -226,7 +235,7 @@ const watchForPasswordFields = (page: Page) =>
 /** No password field so far, and every field on the page asks browsers and password managers for nothing. */
 const expectNoBrowserOffers = async (page: Page, where: string) => {
   const found = await page.evaluate(() => {
-    const record = window as unknown as { passwordFields?: string[] };
+    const record = window;
     const fields = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].filter(
       (field) =>
         !(field instanceof HTMLInputElement && ['radio', 'checkbox', 'hidden'].includes(field.type)) &&

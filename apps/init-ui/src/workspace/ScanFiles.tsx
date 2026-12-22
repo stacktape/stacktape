@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { BiCheck, BiSearch } from 'react-icons/bi';
 import type { WizardState } from '../session';
 import { useNow } from '../steps/run/use-now';
+import { useIsPast } from '../use-is-past';
 import { FileIcon } from './FileIcon';
 import type { TreeDirectory } from './file-tree';
 import { clockTime } from './scan-activity';
@@ -32,25 +33,16 @@ export const scanToldAt = (state: WizardState): number => (analysisStart(state) 
 export const hasAgentRun = (state: WizardState): boolean =>
   state.choice !== undefined && state.choice.agentId !== 'none' && !state.timeline.some(({ kind }) => kind === 'note');
 
-/** True from that moment on. */
-const useIsPast = (moment: number): boolean => {
-  const [past, setPast] = useState<number | undefined>(undefined);
-  const isPast = past === moment || moment <= Date.now();
-  useEffect(() => {
-    if (isPast) return;
-    const timer = setTimeout(() => setPast(moment), moment - Date.now());
-    return () => clearTimeout(timer);
-  }, [moment, isPast]);
-  return isPast;
-};
-
 /** One file after another, then the last one. */
 const useWalk = (opened: readonly string[] | undefined, isWalking: boolean, until: number): string | undefined => {
   const [walk, setWalk] = useState<{ files: readonly string[]; index: number } | undefined>(undefined);
+  // Started once for a run: the list comes whole, and each update from the CLI brings an equal one.
+  const openedCount = opened?.length ?? 0;
+  const planWalk = useEffectEvent((ending: number) => filesToShow(opened ?? [], ending - Date.now()));
   useEffect(() => {
-    if (!isWalking || opened === undefined || opened.length === 0) return;
-    const { files, eachMs } = filesToShow(opened, until - Date.now());
-    setWalk({ files, index: 0 });
+    if (!isWalking || openedCount === 0) return;
+    const { files, eachMs } = planWalk(until);
+    const first = setTimeout(() => setWalk({ files, index: 0 }), 0);
     const timer = setInterval(
       () =>
         setWalk((current) =>
@@ -58,10 +50,11 @@ const useWalk = (opened: readonly string[] | undefined, isWalking: boolean, unti
         ),
       eachMs
     );
-    return () => clearInterval(timer);
-    // Started once for a run: the list comes whole, and each update from the CLI brings an equal one.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWalking, opened?.length, until]);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [isWalking, openedCount, until]);
   return walk?.files[walk.index];
 };
 
@@ -91,23 +84,45 @@ const useScan = ({ state, isReading, isStopped, reducedMotion }: ScanProps) => {
       ? 'done'
       : 'scan';
 
-  const now = useNow(isReading && !isStopped);
   const [openedAt] = useState(() => Date.now());
-  const [endedAt, setEndedAt] = useState<number | undefined>(undefined);
-  if (!isReading && endedAt === undefined) setEndedAt(Date.now());
-  const elapsed = ((endedAt ?? now) - (analysisStart(state) || openedAt)) / 1000;
-  const seconds = Math.max(0, isReading ? Math.round(elapsed) : Math.max(1, Math.round(elapsed)));
-  return { agent, agentRan, lastTool, seconds, stage, toldAt };
+  const clock = { startedAt: analysisStart(state) || openedAt, isReading, isStopped };
+  return { agent, agentRan, clock, lastTool, stage, toldAt };
 };
+
+type ClockProps = {
+  startedAt: number;
+  isReading: boolean;
+  isStopped: boolean;
+  /** What the clock's whole seconds read as. */
+  children: (seconds: number) => ReactNode;
+};
+
+/** The seconds the analysis has taken: running while it does, stopped at the moment the page learns it ended. */
+function Clock(props: ClockProps) {
+  return props.isReading ? <RunningClock {...props} /> : <EndedClock {...props} />;
+}
+
+function RunningClock({ startedAt, isStopped, children }: ClockProps) {
+  const now = useNow(!isStopped);
+  return children(Math.max(0, Math.round((now - startedAt) / 1000)));
+}
+
+/** Made as the analysis ends, so the moment it is made is the end. */
+function EndedClock({ startedAt, children }: ClockProps) {
+  const [endedAt] = useState(() => Date.now());
+  return children(Math.max(0, Math.max(1, Math.round((endedAt - startedAt) / 1000))));
+}
 
 /** The page's head while the project is read: what for, and how long it takes. */
 export function ScanHead(props: ScanProps) {
-  const { agent, seconds, stage } = useScan(props);
+  const { agent, clock, stage } = useScan(props);
   return (
     <>
       <h1 className="ws-title">{scanTitle(stage)}</h1>
       <p className="ws-head-line ws-status">
-        {scanLine(seconds, { usesAgent: agent !== undefined, isOver: !props.isReading })}
+        <Clock {...clock}>
+          {(seconds) => scanLine(seconds, { usesAgent: agent !== undefined, isOver: !props.isReading })}
+        </Clock>
       </p>
     </>
   );
@@ -119,20 +134,11 @@ export function ScanHead(props: ScanProps) {
  */
 export function ScanFiles({ tree, ...props }: ScanProps & { tree: TreeDirectory | undefined }) {
   const { state, isReading, isStopped, reducedMotion } = props;
-  const { agent, agentRan, lastTool, seconds, stage, toldAt } = useScan(props);
+  const { agent, agentRan, clock, lastTool, stage, toldAt } = useScan(props);
 
   const walked = useWalk(state.scan?.files, stage === 'scan' && !isStopped && !reducedMotion, toldAt);
-  const readByAgent =
-    stage === 'agent' && lastTool?.startsWith('read_file ') === true ? lastTool.slice('read_file '.length) : undefined;
-  const reading = stage === 'scan' ? walked : readByAgent;
-  const activity: PanelActivity =
-    stage === 'done'
-      ? { text: agent !== undefined && !agentRan ? 'Stacktape found everything without AI' : 'Opening Review…' }
-      : stage === 'agent'
-        ? agentActivity(lastTool, agent?.label ?? '')
-        : walked === undefined
-          ? { text: 'Opening your project files' }
-          : scannedFile(walked);
+  const reading = stage === 'scan' ? walked : readByAgentOf(stage, lastTool);
+  const activity = scanActivity({ stage, agentLabel: agent?.label, agentRan, lastTool, walked });
 
   const model = agent?.models.find((option) => option.id === state.choice?.modelId)?.label;
   const isAgentShown = stage === 'agent' || (stage === 'done' && agentRan);
@@ -144,13 +150,7 @@ export function ScanFiles({ tree, ...props }: ScanProps & { tree: TreeDirectory 
           {isReading && <span className="ws-pulse" />}
         </span>
         <span aria-hidden className="ws-scan-tile">
-          {stage === 'done' ? (
-            <BiCheck className="ws-scan-check" size={20} />
-          ) : 'path' in activity ? (
-            <FileIcon path={activity.path} size={16} />
-          ) : (
-            <BiSearch size={16} />
-          )}
+          <ScanTile activity={activity} stage={stage} />
         </span>
         <div className="ws-scan-text">
           <p className="ws-scan-reader">
@@ -168,7 +168,9 @@ export function ScanFiles({ tree, ...props }: ScanProps & { tree: TreeDirectory 
           <Activity activity={activity} />
         </div>
         <div className="ws-scan-spent">
-          <span className="ws-scan-clock">{clockTime(seconds)}</span>
+          <span className="ws-scan-clock">
+            <Clock {...clock}>{clockTime}</Clock>
+          </span>
           {isAgentShown && state.analysisTokens !== undefined && (
             <span
               className="ws-scan-tokens"
@@ -188,6 +190,38 @@ export function ScanFiles({ tree, ...props }: ScanProps & { tree: TreeDirectory 
       />
     </div>
   );
+}
+
+/** The file the agent opened last, while it reads. */
+const readByAgentOf = (stage: ScanStage, lastTool: string | undefined) =>
+  stage === 'agent' && lastTool?.startsWith('read_file ') === true ? lastTool.slice('read_file '.length) : undefined;
+
+/** What the line under the reader says: the file read now, or what goes on. */
+const scanActivity = ({
+  stage,
+  agentLabel,
+  agentRan,
+  lastTool,
+  walked
+}: {
+  stage: ScanStage;
+  agentLabel: string | undefined;
+  agentRan: boolean;
+  lastTool: string | undefined;
+  walked: string | undefined;
+}): PanelActivity =>
+  stage === 'done'
+    ? { text: agentLabel !== undefined && !agentRan ? 'Stacktape found everything without AI' : 'Opening Review…' }
+    : stage === 'agent'
+      ? agentActivity(lastTool, agentLabel ?? '')
+      : walked === undefined
+        ? { text: 'Opening your project files' }
+        : scannedFile(walked);
+
+/** The tile before the line: a check once it is done, the file's icon while one is read, else a search. */
+function ScanTile({ stage, activity }: { stage: ScanStage; activity: PanelActivity }) {
+  if (stage === 'done') return <BiCheck className="ws-scan-check" size={20} />;
+  return 'path' in activity ? <FileIcon path={activity.path} size={16} /> : <BiSearch size={16} />;
 }
 
 /** The file being read, its name whole however long its folder is. */

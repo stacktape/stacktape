@@ -117,7 +117,10 @@ const statusOfActivities = (activities: readonly DeployActivity[], stopped: Cont
   return activities.some((activity) => activity.status !== 'pending') ? 'running' : 'waiting';
 };
 
-const span = (items: ReadonlyArray<{ startedAt?: number; endedAt?: number }>, over: boolean) => {
+const span = (
+  items: ReadonlyArray<{ startedAt?: number | undefined; endedAt?: number | undefined }>,
+  over: boolean
+) => {
   const starts = items.flatMap((item) => (item.startedAt === undefined ? [] : [item.startedAt]));
   const ends = items.flatMap((item) => (item.endedAt === undefined ? [] : [item.endedAt]));
   return {
@@ -170,11 +173,13 @@ const activityRow = (
   // A part is one level down, once: its own row has no parts.
   const parts = isPart
     ? []
-    : own
-        .filter((activity) => activity.group && activity.subject?.part !== undefined)
-        .map((part) =>
-          activityRow(part.subject!.part!, [part, ...descendantsOf(model, part.id)], model, context, true)
-        );
+    : own.flatMap((activity) => {
+        const part = activity.group ? activity.subject?.part : undefined;
+        return part === undefined
+          ? []
+          : [activityRow(part, [activity, ...descendantsOf(model, activity.id)], model, context, true)];
+      });
+  const doing = running.at(-1)?.title;
   return {
     name,
     status,
@@ -184,12 +189,48 @@ const activityRow = (
       : {}),
     ...(made === undefined ? {} : { made }),
     ...(status === 'running' && output !== undefined ? { output } : {}),
-    ...(status === 'running' && running.length > 0 ? { doing: running.at(-1)!.title } : {}),
+    ...(status === 'running' && doing !== undefined ? { doing } : {}),
     ...(status === 'running' && progress !== undefined ? { progress } : {}),
     ...(failed?.error === undefined ? {} : { failure: failed.error }),
     aws: [],
     parts
   };
+};
+
+/**
+ * A resource of the configuration with nothing planned for it: the deploy leaves it as it is. What the step will do is
+ * known once the stack operation planned it, or once the step is over.
+ */
+const unplannedStatus = (model: DeployModel, context: Context, phase: DeployPhase): RowStatus =>
+  model.stack !== undefined || phase.status === 'done' || phase.status === 'warning' || phase.status === 'failed'
+    ? 'unchanged'
+    : context.stopped === undefined
+      ? 'waiting'
+      : 'stopped';
+
+/** How a resource of the configuration stands while CloudFormation works. */
+const stackRowStatus = (
+  aws: readonly DeployResource[],
+  fromActivities: PartRow | undefined,
+  model: DeployModel,
+  context: Context,
+  phase: DeployPhase,
+  resourceFailed: boolean
+): RowStatus => {
+  if (resourceFailed || fromActivities?.status === 'failed') return 'failed';
+  if (aws.length === 0 && fromActivities === undefined) return unplannedStatus(model, context, phase);
+  const started = aws.some((resource) => resource.status !== 'planned');
+  // AWS gave up on the rest of it after another resource failed, and works on none of it any more.
+  const gaveUp = aws.some(isResourceCancelled) && !aws.some((resource) => resource.status === 'in-progress');
+  return aws.every(isResourceOver) && (fromActivities === undefined || isDoneStatus(fromActivities.status))
+    ? aws.length === 0 && fromActivities?.status === 'unchanged'
+      ? 'unchanged'
+      : 'done'
+    : context.stopped !== undefined || (gaveUp && fromActivities?.status !== 'running')
+      ? 'stopped'
+      : started || fromActivities?.status === 'running'
+        ? 'running'
+        : 'waiting';
 };
 
 /** A resource of the configuration while CloudFormation works: its AWS resources, and what else the step ran for it. */
@@ -204,36 +245,8 @@ const stackRow = (
   const done = aws.filter(isResourceOver).length;
   const failedResource = aws.find((resource) => resource.status === 'failed');
   const fromActivities = own.length === 0 ? undefined : activityRow(name, own, model, context);
-  const started = aws.some((resource) => resource.status !== 'planned');
-  const awsOver = done === aws.length;
-  // AWS gave up on the rest of it after another resource failed, and works on none of it any more.
-  const gaveUp = aws.some(isResourceCancelled) && !aws.some((resource) => resource.status === 'in-progress');
-  // What the step will do is known once the stack operation planned it, or once the step is over.
-  const planKnown =
-    model.stack !== undefined || phase.status === 'done' || phase.status === 'warning' || phase.status === 'failed';
-  const status: RowStatus =
-    failedResource !== undefined || fromActivities?.status === 'failed'
-      ? 'failed'
-      : aws.length === 0 && fromActivities === undefined
-        ? // Nothing planned for it: the deploy leaves it as it is.
-          planKnown
-          ? 'unchanged'
-          : context.stopped === undefined
-            ? 'waiting'
-            : 'stopped'
-        : awsOver && (fromActivities === undefined || isDoneStatus(fromActivities.status))
-          ? aws.length === 0 && fromActivities?.status === 'unchanged'
-            ? 'unchanged'
-            : 'done'
-          : context.stopped !== undefined || (gaveUp && fromActivities?.status !== 'running')
-            ? 'stopped'
-            : started || fromActivities?.status === 'running'
-              ? 'running'
-              : 'waiting';
-  const timed = aws.map((resource) => ({
-    ...(resource.startedAt === undefined ? {} : { startedAt: epoch(resource.startedAt)! }),
-    ...(resource.endedAt === undefined ? {} : { endedAt: epoch(resource.endedAt)! })
-  }));
+  const status = stackRowStatus(aws, fromActivities, model, context, phase, failedResource !== undefined);
+  const timed = aws.map((resource) => ({ startedAt: epoch(resource.startedAt), endedAt: epoch(resource.endedAt) }));
   const waitsFor = status === 'running' ? slowestRunning(aws) : undefined;
   const failure = failedResource?.reason === undefined ? fromActivities?.failure : awsReason(failedResource.reason);
   return {
@@ -402,6 +415,14 @@ export const longestWait = (resources: readonly DeployResource[]): DeployResourc
 export const midSentence = (noun: string) =>
   /^(?:[A-Z]{2,}|[A-Z][a-z]+[A-Z]|Redis\b)/.test(noun) ? noun : `${noun.charAt(0).toLowerCase()}${noun.slice(1)}`;
 
+/** The step's real count ("12 of 19 AWS resources"), when it has more than one of something to do. */
+const stepCount = (step: StepView | undefined, id: string): string | undefined => {
+  const counted = step?.count !== undefined && id !== 'INITIALIZE' && step.count.total > 1 ? step.count : undefined;
+  return counted === undefined
+    ? undefined
+    : `${counted.done} of ${counted.total} ${id === 'DEPLOY' ? 'AWS resources' : id === 'UPLOAD' ? 'uploads' : 'builds'}`;
+};
+
 /**
  * What to say about the step the deploy is on: its real count ("12 of 19 AWS resources"), and what it waits for with
  * AWS's usual time for it, or else what the step does. `late`: the slowest resource has taken half as long again as
@@ -414,11 +435,7 @@ export const stepNote = (
   rollingBack = false
 ): { count?: string; detail?: string; late?: DeployResource; wait?: DeployResource } => {
   const id = step?.phase.id ?? 'INITIALIZE';
-  const counted = step?.count !== undefined && id !== 'INITIALIZE' && step.count.total > 1 ? step.count : undefined;
-  const count =
-    counted === undefined
-      ? undefined
-      : `${counted.done} of ${counted.total} ${id === 'DEPLOY' ? 'AWS resources' : id === 'UPLOAD' ? 'uploads' : 'builds'}`;
+  const count = stepCount(step, id);
   if (rollingBack) return { ...(count === undefined ? {} : { count }), detail: 'AWS is undoing the changes.' };
   const wait = id === 'DEPLOY' ? longestWait(model.resources) : undefined;
   const since = wait?.status === 'in-progress' ? epoch(wait.startedAt) : undefined;
@@ -427,7 +444,7 @@ export const stepNote = (
   const detail =
     wait === undefined
       ? STEP_DETAILS[id]
-      : `AWS usually needs ${aboutMinutes(wait.expectedSeconds!)} for the ${midSentence(waitNoun(wait.type))}.`;
+      : `AWS usually needs ${aboutMinutes(wait.expectedSeconds ?? 0)} for the ${midSentence(waitNoun(wait.type))}.`;
   return {
     ...(count === undefined ? {} : { count }),
     ...(isLate || detail === undefined ? {} : { detail }),

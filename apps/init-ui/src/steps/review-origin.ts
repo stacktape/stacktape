@@ -120,15 +120,15 @@ const textOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 
 const propertiesOf = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value)) : {};
 
 const isProjectRoot = (folder: string | undefined) => folder === undefined || /^(?:\.\/?)?$/.test(folder);
 const asFolder = (folder: string) => `${folder.replace(/^\.\//, '').replace(/\/+$/, '')}/`;
 
 const fromFolder = (folder: string | undefined): { short: Phrase; place: string } =>
-  isProjectRoot(folder)
+  folder === undefined || isProjectRoot(folder)
     ? { short: { text: 'built from your code' }, place: 'your project folder' }
-    : { short: { text: 'built from', code: shortFile(asFolder(folder!)) }, place: `\`${asFolder(folder!)}\`` };
+    : { short: { text: 'built from', code: shortFile(asFolder(folder)) }, place: `\`${asFolder(folder)}\`` };
 
 const EVERY_DEPLOY = 'on every deploy';
 
@@ -188,7 +188,7 @@ export const buildOf = ({ type, properties }: Resource): Build | undefined => {
     case 'dockerfile': {
       const context = textOf(settings.buildContextPath);
       const file = (textOf(settings.dockerfilePath) ?? 'Dockerfile').replace(/^\.\//, '');
-      const path = isProjectRoot(context) ? file : `${asFolder(context!)}${file}`;
+      const path = context === undefined || isProjectRoot(context) ? file : `${asFolder(context)}${file}`;
       return {
         short: { text: 'built from', code: shortFile(path) },
         about: `Built with your \`${path}\` and uploaded automatically ${EVERY_DEPLOY}.`

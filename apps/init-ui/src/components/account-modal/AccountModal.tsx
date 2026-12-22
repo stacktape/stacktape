@@ -1,11 +1,11 @@
 import { Button } from '@stacktape/ui-react/button';
 import { Dialog } from '@stacktape/ui-react/dialog';
-import { Tooltip } from '@stacktape/ui-react/tooltip';
-import { useEffect, useState } from 'react';
-import { GoQuestion } from 'react-icons/go';
+import { LinkButton } from '@stacktape/ui-react/link-button';
+import { useEffect, useEffectEvent, useState } from 'react';
 import type { WizardSignIn, WizardState } from '../../session';
 import { markOfferShown, SignInSteps, type AccountActions, type ModalProgress } from '../AccountBox';
 import '../account-box.css';
+import { InfoTip } from '../InfoTip';
 import { groupedAccount } from '../TargetFacts';
 import './account-modal.css';
 import { Comparison } from './Comparison';
@@ -48,16 +48,18 @@ export function AccountModal(props: AccountModalProps) {
   // Each opening starts at the sign-up.
   if (!isOpen && hasAccount) setHasAccount(false);
   const isSignedIn = state.stacktapeAccount?.signedIn === true;
-  useEffect(() => {
-    if (!isOpen) return;
+  const announce = useEffectEvent(() => {
     markOfferShown(state.projectName);
     onShown('deploy');
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- said once each time it opens.
-  }, [isOpen]);
-  // However the sign-in finished (the form, the window, an organization chosen), it deploys.
+  });
+  // Said once each time it opens.
   useEffect(() => {
-    if (isOpen && isSignedIn) onDeploy(false);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the sign-in completes.
+    if (isOpen) announce();
+  }, [isOpen]);
+  const deploy = useEffectEvent(() => onDeploy(false));
+  // However the sign-in finished (the form, the window, an organization chosen), it deploys: once, as it completes.
+  useEffect(() => {
+    if (isOpen && isSignedIn) deploy();
   }, [isOpen, isSignedIn]);
 
   /** The last step that asked something of the person: it stays on the screen while what it started finishes. */
@@ -104,9 +106,9 @@ export function AccountModal(props: AccountModalProps) {
           stage={stage}
           switchLink={
             isAtForm && (
-              <button className="w-link w-small" onClick={() => setHasAccount(!hasAccount)} type="button">
+              <LinkButton onClick={() => setHasAccount(!hasAccount)} tone="muted">
                 {hasAccount ? 'Create an account' : 'I already have an account'}
-              </button>
+              </LinkButton>
             )
           }
         />
@@ -115,15 +117,13 @@ export function AccountModal(props: AccountModalProps) {
           <p className="w-modal-connects">
             <span>
               {connection.isOn ? 'Also connects your AWS account' : "Won't connect your AWS account"}
-              <Tooltip content={connectTip(connection.accountId)} maxWidth={320} placement="top">
-                <button aria-label="About connecting your AWS account" className="w-info" type="button">
-                  <GoQuestion aria-hidden size={14} />
-                </button>
-              </Tooltip>
+              <InfoTip about="connecting your AWS account" isInDialog placement="top">
+                {connectTip(connection.accountId)}
+              </InfoTip>
             </span>
-            <button className="w-link" disabled={isStill} onClick={connection.onToggle} type="button">
+            <LinkButton disabled={isStill} onClick={connection.onToggle} tone="muted">
               {connection.isOn ? "Don't connect" : 'Connect'}
-            </button>
+            </LinkButton>
           </p>
           <div className="w-account-modal-slot" ref={setActionSlot} />
           {isAtCode ? (
@@ -137,11 +137,9 @@ export function AccountModal(props: AccountModalProps) {
               <Button disabled={isStill} onClick={() => onDeploy(true)} variant="secondary">
                 Deploy without an account
               </Button>
-              <Tooltip content={SKIP_TIP} maxWidth={320} placement="top">
-                <button aria-label="About deploying without an account" className="w-info" type="button">
-                  <GoQuestion aria-hidden size={14} />
-                </button>
-              </Tooltip>
+              <InfoTip about="deploying without an account" isInDialog placement="top">
+                {SKIP_TIP}
+              </InfoTip>
             </div>
           )}
         </div>

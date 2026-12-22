@@ -178,7 +178,9 @@ const humanize = (value: string): string => {
 export const labelForPhase = (phase: string, action: StackAction | undefined, update = false): string => {
   if (phase !== 'DEPLOY') return PHASE_LABELS[phase] ?? humanize(phase);
   if (action === 'rollback' || action === 'delete') return 'Undoing AWS changes';
-  return action === 'update' || (action === undefined && update) ? 'Updating AWS resources' : PHASE_LABELS.DEPLOY!;
+  return action === 'update' || (action === undefined && update)
+    ? 'Updating AWS resources'
+    : (PHASE_LABELS.DEPLOY ?? humanize(phase));
 };
 
 /**
@@ -280,8 +282,7 @@ export const buildDeployModel = (records: readonly DeployRecord[], options: Buil
   };
 
   /** The activity of a record, made the first time the stream names it. */
-  const activityOf = (record: DeployRecord): DeployActivity => {
-    const id = record.id!;
+  const activityOf = (record: DeployRecord, id: string): DeployActivity => {
     const existing = activities.get(id);
     if (existing !== undefined) return existing;
     const activity: DeployActivity = {
@@ -345,7 +346,7 @@ export const buildDeployModel = (records: readonly DeployRecord[], options: Buil
       }
       case 'plan': {
         if (record.id === undefined) break;
-        const activity = activityOf(record);
+        const activity = activityOf(record, record.id);
         activity.planned = true;
         if (record.title !== undefined) activity.title = record.title;
         if (record.status === 'pending' || record.status === undefined) break;
@@ -358,7 +359,7 @@ export const buildDeployModel = (records: readonly DeployRecord[], options: Buil
       }
       case 'event': {
         if (record.id === undefined) break;
-        const activity = activityOf(record);
+        const activity = activityOf(record, record.id);
         if (record.phase !== undefined) {
           activity.phase ??= record.phase;
           section(record.phase, time);
@@ -411,7 +412,7 @@ export const buildDeployModel = (records: readonly DeployRecord[], options: Buil
       case 'log': {
         if (record.message === undefined) break;
         const level: LogLevel = record.level === 'warn' ? 'warn' : record.level === 'error' ? 'error' : 'info';
-        if (level === 'warn' || level === 'error') notices.push({ level: record.level!, message: record.message });
+        if (level === 'warn' || level === 'error') notices.push({ level, message: record.message });
         line({ ...(time === undefined ? {} : { time }), level, text: record.message });
         break;
       }
@@ -449,7 +450,10 @@ export const buildDeployModel = (records: readonly DeployRecord[], options: Buil
     }
     if (activity.status === 'pending' && activity.startedAt !== undefined) activity.status = 'running';
   };
-  for (const id of roots) spanOf(activities.get(id)!);
+  for (const id of roots) {
+    const root = activities.get(id);
+    if (root !== undefined) spanOf(root);
+  }
 
   // The AWS resources' own lines in the log, where they happened.
   const merged = mergeByTime(log, resourceLines(resources));
@@ -549,8 +553,8 @@ const mergeByTime = (base: LogEntry[], timed: LogEntry[]): LogEntry[] => {
     // Resource lines belong to the CloudFormation phase: never before its section starts.
     const before = entry.time;
     if (deploySeen && before !== undefined) {
-      while (next < sorted.length && (sorted[next]!.time ?? 0) < before) {
-        result.push(sorted[next]!);
+      for (let waiting = sorted[next]; waiting !== undefined && (waiting.time ?? 0) < before; waiting = sorted[next]) {
+        result.push(waiting);
         next += 1;
       }
     }

@@ -119,7 +119,7 @@
     display: none;
   }
 
-  .w-account-ways > .w-account-or + .w-link {
+  .w-account-ways > .w-account-or + .stp-ui-link-button {
     margin-left: auto;
   }
 
@@ -128,29 +128,6 @@
     align-items: center;
     gap: 12px;
     color: var(--w-subtle);
-  }
-
-  .w-account-way {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--w-muted);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .w-account-way:hover .w-link {
-    color: var(--w-text);
-    text-decoration-color: currentcolor;
-    text-decoration-style: solid;
-  }
-
-  .w-account-way:disabled {
-    cursor: default;
-    opacity: 0.5;
   }
 
   .w-account-terms {
@@ -443,13 +420,11 @@
       margin-top: 0;
     }
 
-    .w-account button.w-link,
-    .w-account-way {
+    .w-account :is(button.w-link, .stp-ui-link-button) {
       position: relative;
     }
 
-    .w-account button.w-link::after,
-    .w-account-way::after {
+    .w-account :is(button.w-link, .stp-ui-link-button)::after {
       content: '';
       position: absolute;
       inset: -12px -5px;

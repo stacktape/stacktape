@@ -994,7 +994,7 @@ test('a browser sign-in can be cancelled, and one that AWS denied, timed out or 
   await expect(page.locator('#deploy-aws').getByRole('alert')).toHaveCount(0);
   await held.stop();
 
-  /* oxlint-disable no-await-in-loop -- one CLI at a time, each with its own answer from AWS */
+  // One CLI at a time, each with its own answer from AWS.
   for (const [awsBrowser, text] of [
     ['denied', 'AWS sign-in was denied or canceled. Sign in again to continue.'],
     ['timeout', 'AWS sign-in timed out before you finished. Sign in again to get a new link.'],
@@ -1014,7 +1014,6 @@ test('a browser sign-in can be cancelled, and one that AWS denied, timed out or 
     await expect(page.getByRole('button', { name: 'Sign in to AWS', exact: true })).toBeEnabled();
     await wizard.stop();
   }
-  /* oxlint-enable no-await-in-loop */
 });
 
 test('with the browser on another computer, the code AWS shows is pasted on the page', async ({

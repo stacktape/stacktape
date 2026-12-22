@@ -1,6 +1,7 @@
 import { settingsForResource } from '@stacktape/config-inference/compose/resource-settings';
 import { isProductionStageName } from '@stacktape/console-api/stages';
 import { Badge } from '@stacktape/ui-react/badge';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { ResourceShape } from '@stacktape/ui-react/resource-shape';
 import type { ReactNode } from 'react';
 import { BiNetworkChart, BiKey } from 'react-icons/bi';
@@ -233,14 +234,9 @@ export function DeploySummary({
             </dt>
             <dd>
               {connection.isOn ? `Connects ${account}` : "Won't connect"}
-              <button
-                className="w-link w-small"
-                disabled={connection.isLocked}
-                onClick={connection.onToggle}
-                type="button"
-              >
+              <LinkButton disabled={connection.isLocked} onClick={connection.onToggle} tone="muted">
                 {connection.isOn ? "Don't connect" : 'Connect'}
-              </button>
+              </LinkButton>
             </dd>
           </div>
         )}

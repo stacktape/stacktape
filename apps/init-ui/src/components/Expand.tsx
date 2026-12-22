@@ -1,7 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useIsPast } from '../use-is-past';
 
 /** How long after a part appears a change nobody asked for is still the screen being shown, its data arriving. */
 const SHOWING_MS = 1000;
+
+/** The page's own clock, which the gestures are noted by. */
+const pageClock = () => performance.now();
 
 /** When the person last pressed a key, a mouse button or the screen anywhere on the page. */
 let lastGesture = Number.NEGATIVE_INFINITY;
@@ -43,13 +47,13 @@ export function Expand({
   children: ReactNode;
 }) {
   const [appearedAt] = useState(() => performance.now());
+  const isShowingOver = useIsPast(appearedAt + SHOWING_MS, pageClock);
   const [isMounted, setMounted] = useState(isOpen);
   const [shownOpen, setShownOpen] = useState(isOpen);
   const [isAnimated, setAnimated] = useState(false);
   // Adjusted while rendering, so the content is there in the same paint that starts the opening.
   if (isOpen !== shownOpen) {
-    const now = performance.now();
-    const moves = lastGesture > appearedAt || now - appearedAt > SHOWING_MS;
+    const moves = lastGesture > appearedAt || isShowingOver;
     setShownOpen(isOpen);
     setAnimated(moves);
     // Closed without moving, no transition ends to take the content away.

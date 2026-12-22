@@ -8,26 +8,46 @@ type Citation = { file: string; line: number; quote: string };
 const database: Resource = { type: 'relational-database', properties: {} };
 const container = (packaging: unknown, type = 'web-service'): Resource => ({ type, properties: { packaging } });
 
+type Service = NonNullable<WizardState['facts']>['services'][number];
+
 const stateWith = (
   resources: Record<string, Resource>,
   evidence: Record<string, Citation[]>,
-  { service, isEdited = false }: { service?: unknown; isEdited?: boolean } = {}
-): WizardState =>
-  ({
-    facts: {
-      services: service === undefined ? [] : [service],
-      dependencies: [],
-      existingDeployments: [],
-      decisions: []
-    },
-    composition: {
-      resources,
-      provenance: Object.fromEntries(
-        Object.entries(evidence).map(([name, entries]) => [name, { reason: `Why ${name}.`, evidence: entries }])
-      )
-    },
-    ...(isEdited ? { configEdit: { yaml: '' } } : {})
-  }) as unknown as WizardState;
+  { service, isEdited = false }: { service?: Pick<Service, 'name' | 'framework' | 'evidence'>; isEdited?: boolean } = {}
+): WizardState => ({
+  phase: 'reviewing',
+  projectName: 'shop',
+  timeline: [],
+  answers: {},
+  facts: {
+    services:
+      service === undefined
+        ? []
+        : [
+            {
+              path: '.',
+              language: 'TypeScript',
+              exposesHttp: true,
+              executionModel: 'long-running',
+              source: 'agent',
+              ...service
+            }
+          ],
+    dependencies: [],
+    existingDeployments: [],
+    decisions: []
+  },
+  composition: {
+    resources,
+    provenance: Object.fromEntries(
+      Object.entries(evidence).map(([name, entries]) => [name, { reason: `Why ${name}.`, evidence: entries }])
+    ),
+    gaps: [],
+    unsetSettings: [],
+    deployable: true
+  },
+  ...(isEdited ? { configEdit: { yaml: '' } } : {})
+});
 
 const at = (file: string, quote = 'x', line = 3): Citation => ({ file, quote, line });
 

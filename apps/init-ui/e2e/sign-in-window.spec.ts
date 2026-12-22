@@ -21,7 +21,7 @@ const openModal = async (page: Page, wizard: ScriptedWizard) => {
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.locator('#deploy-aws')).toHaveClass(/\bis-ready\b/, { timeout: 10_000 });
   for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
-    // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
+    // One field after another, as a person types.
     await field.fill('some-value');
   }
   await page.getByRole('button', { name: 'Deploy to dev' }).click();
@@ -39,11 +39,18 @@ const openWindow = async (page: Page, name: string) => {
 
 const finish = (popup: Page, outcome: string) => popup.getByRole('button', { name: outcome, exact: true }).click();
 
+declare global {
+  interface Window {
+    /** Every answer and event the page got from the CLI since `recordWhatArrives`. */
+    arrived?: string[];
+  }
+}
+
 /** Notes every answer and event the page gets from the CLI. */
 const recordWhatArrives = (page: Page) =>
   page.addInitScript(() => {
     const arrived: string[] = [];
-    (window as unknown as { arrived: string[] }).arrived = arrived;
+    window.arrived = arrived;
     const { fetch: ask } = window;
     window.fetch = Object.assign(async (...request: Parameters<typeof ask>) => {
       const response = await ask(...request);
@@ -80,7 +87,7 @@ test('Google signs in through a window that closes itself, and the deploy starts
   await closed;
   await expect(live(page)).toBeVisible({ timeout: 15_000 });
   // What the window brought back stays with the CLI.
-  const seen = await page.evaluate(() => (window as unknown as { arrived: string[] }).arrived.join('\n'));
+  const seen = await page.evaluate(() => (window.arrived ?? []).join('\n'));
   expect(seen).toContain('"window"');
   // Only the event stream brings this.
   expect(seen).toContain('"signedIn":true');

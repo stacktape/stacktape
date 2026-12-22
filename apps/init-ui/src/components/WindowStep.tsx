@@ -1,6 +1,7 @@
 import { Button, ButtonLink } from '@stacktape/ui-react/button';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { SignInRequest, WizardSignIn } from '../session';
 import { signInAddressOf } from '../sign-in';
 import { closeSignInWindow, forgetBlockedWindow, reopenSignInWindow, useSignInWindow } from '../sign-in-window';
@@ -62,13 +63,11 @@ export function WindowLine({
             Open sign-in
           </a>
         ) : (
-          <button className="w-link" onClick={() => reopenSignInWindow(address)} type="button">
-            Open it again
-          </button>
+          <LinkButton onClick={() => reopenSignInWindow(address)}>Open it again</LinkButton>
         ))}
-      <button className="w-link" disabled={isCancelling} onClick={() => void cancel()} type="button">
+      <LinkButton disabled={isCancelling} onClick={() => void cancel()}>
         Cancel
-      </button>
+      </LinkButton>
     </div>
   );
 }
@@ -90,9 +89,12 @@ export function WindowStep({
   const status = useSignInWindow();
   const { isCancelling, cancel } = useCancel(onSignIn);
   const first = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const focusIfAsked = useEffectEvent(() => {
     if (hasFocus) first.current?.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true });
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- as it appears.
+  });
+  // As it appears.
+  useEffect(() => {
+    focusIfAsked();
   }, []);
 
   const address = signInAddressOf(signIn);

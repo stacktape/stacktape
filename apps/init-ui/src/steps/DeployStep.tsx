@@ -2,7 +2,7 @@ import { migrationRunnerOf } from '@stacktape/config-inference/compose/first-dep
 import { Button } from '@stacktape/ui-react/button';
 import { LinkButton } from '@stacktape/ui-react/link-button';
 import { CommandLine } from '@stacktape/ui-react/command-line';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import type { AccountActions } from '../components/AccountBox';
 import { AccountModal } from '../components/account-modal/AccountModal';
@@ -471,10 +471,10 @@ export function DeployStep({
   const offersConnection =
     state.stacktapeAccount?.signedIn === true && state.stacktapeAccount.connectsOnDeploy === true;
   const connectsAwsAccount = offersConnection && !connectsNot;
-  const toggleConnection = () => {
-    kept.connectsNot = !connectsNot;
-    setConnectsNot(!connectsNot);
-  };
+  const toggleConnection = () => setConnectsNot(!connectsNot);
+  useEffect(() => {
+    kept.connectsNot = connectsNot;
+  }, [connectsNot]);
   useEffect(() => {
     if (queued === undefined) return;
     if (!isReady || isLocked) {
@@ -498,9 +498,7 @@ export function DeployStep({
     })();
   }, [queued, isReady, isLocked, canDeployNow, target, stage, region, onDeploy, connectsAwsAccount]);
   // A check that failed after the click says nothing about the stack; the page shows why it failed.
-  useEffect(() => {
-    if (stackChanged && target?.status === 'unverified') setStackChanged(false);
-  }, [stackChanged, target?.status]);
+  if (stackChanged && target?.status === 'unverified') setStackChanged(false);
   // A file that could not be written again never gets its check; the click is let go, and the page says why.
   useEffect(() => {
     if (queued === undefined) return;
@@ -545,8 +543,11 @@ export function DeployStep({
   // A person who is not signed in to Stacktape chooses first, once the click would deploy: with an account or without
   // one. Whoever chose to deploy without one is not asked again in this tab.
   const [isChoosing, setChoosing] = useState(false);
-  const isAsked =
-    state.stacktapeAccount?.signedIn === false && state.signIn !== undefined && kept.deploysWithoutAccount !== true;
+  const [deploysWithoutAccount, setDeploysWithoutAccount] = useState(() => kept.deploysWithoutAccount === true);
+  useEffect(() => {
+    kept.deploysWithoutAccount = deploysWithoutAccount;
+  }, [deploysWithoutAccount]);
+  const isAsked = state.stacktapeAccount?.signedIn === false && state.signIn !== undefined && !deploysWithoutAccount;
   const [askedFrom, setAskedFrom] = useState('');
   /** Signing in moved the deploy to this account, so it was not started. */
   const [movedTo, setMovedTo] = useState<string | undefined>();
@@ -559,11 +560,10 @@ export function DeployStep({
   };
   /** Signed in from the modal, which stays open until the deploy it started has its own screen, or did not start. */
   const [isModalFollowing, setModalFollowing] = useState(false);
-  useEffect(() => {
-    if (!isModalFollowing || isWorking) return;
+  if (isModalFollowing && !isWorking) {
     setModalFollowing(false);
     setChoosing(false);
-  }, [isModalFollowing, isWorking]);
+  }
   const deployFromChoice = (withoutAccount: boolean) => {
     if (!withoutAccount) {
       setModalFollowing(true);
@@ -571,7 +571,7 @@ export function DeployStep({
       return;
     }
     setChoosing(false);
-    kept.deploysWithoutAccount = true;
+    setDeploysWithoutAccount(true);
     void press();
   };
   // Signing in can make an account connected to Stacktape the one the deploy goes to. The click was for the account on
@@ -582,17 +582,18 @@ export function DeployStep({
       : state.awsIdentity.available
         ? state.awsIdentity.accountId
         : '';
-  useEffect(() => {
-    if (resumesFor === undefined || settledAccount === undefined) return;
-    if (settledAccount !== resumesFor) {
-      setResumesFor(undefined);
-      setMovedTo(settledAccount);
-      return;
-    }
-    if (todos.length === 0 && !isReady) return;
+  if (resumesFor !== undefined && settledAccount !== undefined && settledAccount !== resumesFor) {
+    setResumesFor(undefined);
+    setMovedTo(settledAccount);
+  }
+  const resume = useEffectEvent(() => {
     setResumesFor(undefined);
     void press();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `press` is new on every render and reads the latest one.
+  });
+  useEffect(() => {
+    if (resumesFor === undefined || settledAccount !== resumesFor) return;
+    if (todos.length === 0 && !isReady) return;
+    resume();
   }, [resumesFor, settledAccount, todos.length, isReady]);
   useEffect(() => {
     if (resumesFor === undefined) return;
@@ -1151,12 +1152,10 @@ const HOLD_MS = 400;
  */
 function useBriefHold(isWaiting: boolean): boolean {
   const [isOver, setOver] = useState(false);
+  if (!isWaiting && !isOver) setOver(true);
   const isHolding = isWaiting && !isOver;
   useEffect(() => {
-    if (!isHolding) {
-      setOver(true);
-      return;
-    }
+    if (!isHolding) return;
     const timer = setTimeout(() => setOver(true), HOLD_MS);
     return () => clearTimeout(timer);
   }, [isHolding]);

@@ -31,6 +31,39 @@ export const isUpdate = (state: Pick<WizardState, 'deployTarget'>, model: Deploy
 export const isRollingBack = (model: DeployModel): boolean =>
   model.stack?.action === 'rollback' || model.stack?.action === 'delete';
 
+type DeployRow = StepView['parts'][number];
+
+/** A part while CloudFormation undoes the deploy. */
+const rolledBackStatus = (row: DeployRow | undefined, update: boolean): PartStatus => {
+  if (update) return row?.status === 'running' ? 'restoring' : 'untouched';
+  const isGone =
+    row !== undefined &&
+    row.aws.length > 0 &&
+    row.aws.every((resource) => resource.action === 'DELETE' && resource.status === 'complete');
+  return isGone ? 'removed' : 'removing';
+};
+
+/** A part of a deploy that goes forward. */
+const partStatus = (
+  row: DeployRow | undefined,
+  status: Deployment['status'],
+  update: boolean,
+  isNew: boolean
+): PartStatus => {
+  if (status === 'succeeded') return row?.status === 'unchanged' ? 'untouched' : isNew ? 'ready' : 'updated';
+  switch (row?.status) {
+    case 'running':
+      return isNew ? 'creating' : 'updating';
+    case 'done':
+    case 'warning':
+      return isNew ? 'ready' : 'updated';
+    case 'unchanged':
+      return 'untouched';
+    default:
+      return update ? 'untouched' : 'waiting';
+  }
+};
+
 /**
  * How far the deploy has got with each part of the app: its row in the CloudFormation step, which says from the part's
  * own AWS resources whether CloudFormation has started on it and whether all of it exists. In an update a part with
@@ -50,27 +83,7 @@ export const partStatuses = (
       const row = rows.find((candidate) => candidate.name === name);
       // A part an update adds is created; one it changes keeps running meanwhile.
       const isNew = !update || (row?.aws.some((resource) => resource.action === 'CREATE') ?? false);
-      if (rollingBack) {
-        if (update) return [name, row?.status === 'running' ? 'restoring' : 'untouched'];
-        const isGone =
-          row !== undefined &&
-          row.aws.length > 0 &&
-          row.aws.every((resource) => resource.action === 'DELETE' && resource.status === 'complete');
-        return [name, isGone ? 'removed' : 'removing'];
-      }
-      if (status === 'succeeded')
-        return [name, row?.status === 'unchanged' ? 'untouched' : isNew ? 'ready' : 'updated'];
-      switch (row?.status) {
-        case 'running':
-          return [name, isNew ? 'creating' : 'updating'];
-        case 'done':
-        case 'warning':
-          return [name, isNew ? 'ready' : 'updated'];
-        case 'unchanged':
-          return [name, 'untouched'];
-        default:
-          return [name, update ? 'untouched' : 'waiting'];
-      }
+      return [name, rollingBack ? rolledBackStatus(row, update) : partStatus(row, status, update, isNew)];
     })
   );
 };

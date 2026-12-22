@@ -1,6 +1,18 @@
 import { Button } from '@stacktape/ui-react/button';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import { BiCheck } from 'react-icons/bi';
 import { FaGithub } from 'react-icons/fa';
@@ -14,7 +26,7 @@ import {
   type WizardState
 } from '../session';
 import { organizationLabel } from '../sign-in';
-import { signInThroughWindow, useSignInWindow } from '../sign-in-window';
+import { signInThroughWindow, useSignInWindow, type SignInWindowStatus } from '../sign-in-window';
 import { useMediaQuery } from '../workspace/use-media-query';
 import { Field } from './Field';
 import { InfoTip } from './InfoTip';
@@ -66,11 +78,13 @@ export function AccountBox({
   const isNarrow = useMediaQuery('(max-width: 760px)');
   const account = state.stacktapeAccount;
   const isShown = account?.signedIn === false;
-  useEffect(() => {
-    if (!isShown) return;
+  const announce = useEffectEvent(() => {
     shownFor = state.projectName;
     onShown('deploy_failed');
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- said once each time the box appears.
+  });
+  // Said once each time the box appears.
+  useEffect(() => {
+    if (isShown) announce();
   }, [isShown]);
 
   if (account === undefined) return null;
@@ -78,9 +92,9 @@ export function AccountBox({
 
   const isAtForm = state.signIn?.step === 'signed-out';
   const switchLink = isAtForm && (
-    <button className="w-link w-small" onClick={() => setHasAccount(!hasAccount)} type="button">
+    <LinkButton onClick={() => setHasAccount(!hasAccount)} tone="muted">
       {hasAccount ? 'Create an account' : 'I already have an account'}
-    </button>
+    </LinkButton>
   );
   return (
     <section aria-label={TITLE} className="w-card w-account is-card">
@@ -230,12 +244,13 @@ export function SignInSteps({
   const step = signIn?.step;
   /** The sign-in went on from the window, so "finishing" takes the place of the waiting state and not of the form. */
   const [cameFromWindow, setCameFromWindow] = useState(false);
-  if (step === 'window' ? !cameFromWindow : cameFromWindow && step !== 'finishing') setCameFromWindow(!cameFromWindow);
+  const isFromWindow = followsWindow(step, cameFromWindow);
+  if (isFromWindow !== cameFromWindow) setCameFromWindow(isFromWindow);
   /** The steps follow clicks made here, so each one may take the cursor. Not after a reload. */
-  const hasActed = useRef(false);
+  const [hasActed, setHasActed] = useState(false);
 
   const send: Send = async (label, request) => {
-    hasActed.current = true;
+    setHasActed(true);
     setPending(label);
     setRequestFailure(undefined);
     try {
@@ -249,73 +264,34 @@ export function SignInSteps({
   };
 
   const isModal = layout === 'modal';
-  const isAway =
-    progress === undefined &&
-    ((signIn?.step === 'window' && windowStatus !== 'closed') || (step === 'finishing' && cameFromWindow));
+  const isAway = progress === undefined && isInWindow(signIn, windowStatus, cameFromWindow);
   /** The step is done: out of reach, with its place kept. */
   const done = progress === undefined ? {} : ({ 'data-done': true, inert: true } as const);
+  const shared = { actionSlot, isLocked, layout, pending, problem: requestFailure, progress, send, stage };
   if (signIn?.step === 'signed-out' || signIn?.step === 'window' || isAway) {
-    return (
-      <div className="w-account-stack" {...done}>
-        <EmailForm
-          actionSlot={actionSlot}
-          email={email}
-          hasAccount={hasAccount}
-          isAway={isAway}
-          isLocked={isLocked}
-          layout={layout}
-          onEmail={setEmail}
-          onWindow={(provider) =>
-            signInThroughWindow(PROVIDER_LABEL[provider], () => send(provider, { route: 'start', provider }))
-          }
-          pending={pending}
-          problem={requestFailure}
-          progress={progress}
-          refused={signIn?.step === 'signed-out' ? signIn.error : undefined}
-          send={send}
-          stage={stage}
-          switchLink={switchLink}
-          windowLine={isAway && signIn?.step === 'window' && <WindowLine onSignIn={onSignIn} signIn={signIn} />}
-          windowOf={isAway && signIn?.step === 'window' && windowStatus !== 'blocked' ? signIn.provider : undefined}
-        />
-        {isAway && !isModal && (
-          <div className="w-account-away">
-            {signIn?.step === 'window' ? <WindowStep onSignIn={onSignIn} signIn={signIn} /> : <SigningIn />}
-          </div>
-        )}
-      </div>
-    );
+    return emailStep({
+      ...shared,
+      done,
+      email,
+      hasAccount,
+      isAway,
+      onEmail: setEmail,
+      onSignIn,
+      signIn,
+      switchLink,
+      windowStatus
+    });
   }
   if (signIn?.step === 'confirm-code') {
-    const form = (
-      <CodeForm
-        actionSlot={actionSlot}
-        // The modal shows the code step in place of the form, as a new step that takes the cursor.
-        isFocused={hasActed.current || isModal}
-        isLocked={isLocked}
-        layout={layout}
-        pending={pending}
-        problem={requestFailure}
-        progress={progress}
-        send={send}
-        signIn={signIn}
-        stage={stage}
-      />
-    );
-    return isModal ? (
-      <div className="w-account-stack" {...done}>
-        {form}
-      </div>
-    ) : (
-      form
-    );
+    // The modal shows the code step in place of the form, as a new step that takes the cursor.
+    return codeStep({ ...shared, done, isFocused: hasActed || isModal, signIn });
   }
   if (signIn?.step === 'finishing') return <SigningIn />;
   return (
     <div className="w-account-step" {...done}>
       <SignInPanel
         connectsAws={false}
-        hasFocus={hasActed.current}
+        hasFocus={hasActed}
         isFramed={false}
         isRechecking={isRechecking}
         isTitled={!isModal}
@@ -334,6 +310,98 @@ export function SignInSteps({
     </div>
   );
 }
+
+/** The sign-in is in the window, or went on from it and is finishing. */
+const followsWindow = (step: WizardSignIn['step'] | undefined, cameFromWindow: boolean) =>
+  step === 'window' || (cameFromWindow && step === 'finishing');
+
+/** The person is in the sign-in window, or the sign-in went on from it and is finishing. */
+const isInWindow = (signIn: WizardSignIn | undefined, windowStatus: SignInWindowStatus, cameFromWindow: boolean) =>
+  (signIn?.step === 'window' && windowStatus !== 'closed') || (signIn?.step === 'finishing' && cameFromWindow);
+
+/** What every step of the form is given. */
+type StepBasics = {
+  actionSlot: HTMLElement | null;
+  isLocked: boolean;
+  layout: FormLayout;
+  pending: string | undefined;
+  problem: string | undefined;
+  progress: ModalProgress;
+  send: Send;
+  stage: string;
+};
+
+type Done = { 'data-done'?: true; inert?: true };
+
+/** The form, and while the sign-in window is open, the waiting state over it. */
+const emailStep = ({
+  done,
+  email,
+  hasAccount,
+  isAway,
+  onEmail,
+  onSignIn,
+  signIn,
+  switchLink,
+  windowStatus,
+  ...basics
+}: StepBasics & {
+  done: Done;
+  email: string;
+  hasAccount: boolean;
+  isAway: boolean;
+  onEmail: (email: string) => void;
+  onSignIn: AccountActions['onSignIn'];
+  signIn: WizardSignIn | undefined;
+  switchLink: ReactNode;
+  windowStatus: SignInWindowStatus;
+}) => {
+  const inWindow = isAway && signIn?.step === 'window' ? signIn : undefined;
+  return (
+    <div className="w-account-stack" {...done}>
+      <EmailForm
+        {...basics}
+        email={email}
+        hasAccount={hasAccount}
+        isAway={isAway}
+        onEmail={onEmail}
+        onWindow={(provider) =>
+          signInThroughWindow(PROVIDER_LABEL[provider], () => basics.send(provider, { route: 'start', provider }))
+        }
+        refused={signIn?.step === 'signed-out' ? signIn.error : undefined}
+        switchLink={switchLink}
+        windowLine={inWindow !== undefined && <WindowLine onSignIn={onSignIn} signIn={inWindow} />}
+        windowOf={inWindow !== undefined && windowStatus !== 'blocked' ? inWindow.provider : undefined}
+      />
+      {isAway && basics.layout !== 'modal' && (
+        <div className="w-account-away">
+          {signIn?.step === 'window' ? <WindowStep onSignIn={onSignIn} signIn={signIn} /> : <SigningIn />}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** The step that asks for the emailed code. */
+const codeStep = ({
+  done,
+  isFocused,
+  signIn,
+  ...basics
+}: StepBasics & {
+  done: Done;
+  isFocused: boolean;
+  signIn: Extract<WizardSignIn, { step: 'confirm-code' }>;
+}) => {
+  const form = <CodeForm {...basics} isFocused={isFocused} signIn={signIn} />;
+  return basics.layout === 'modal' ? (
+    <div className="w-account-stack" {...done}>
+      {form}
+    </div>
+  ) : (
+    form
+  );
+};
 
 function SigningIn() {
   return (
@@ -378,6 +446,45 @@ const withoutRecheck = ({ code, message }: { code: string; message: string }) =>
   code === 'not-confirmed' && message.endsWith(RECHECK_ENDING)
     ? `${message.slice(0, -RECHECK_ENDING.length)} Sign in again.`
     : message;
+
+/** What a refusal and the page's own checks say, by field. */
+const formProblems = (
+  refusal: { code: string; message: string } | undefined,
+  problems: { email?: string; password?: string }
+) => ({
+  emailProblem: problems.email ?? (refusal?.code === 'email-refused' ? refusal.message : undefined),
+  passwordProblem: problems.password ?? (refusal?.code === 'password-refused' ? refusal.message : undefined),
+  otherProblem:
+    refusal !== undefined && refusal.code !== 'email-refused' && refusal.code !== 'password-refused'
+      ? withoutRecheck(refusal)
+      : undefined
+});
+
+/** What the page finds wrong with what was typed before sending it. */
+const typedProblems = ({
+  typed,
+  password,
+  hasAccount,
+  isAskingEmail
+}: {
+  typed: string;
+  password: string;
+  hasAccount: boolean;
+  isAskingEmail: boolean;
+}): { email?: string; password?: string } => ({
+  ...(typed === ''
+    ? { email: 'Enter your email address.' }
+    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)
+      ? {}
+      : { email: 'Enter an email address like name@example.com.' }),
+  ...(isAskingEmail
+    ? {}
+    : password === ''
+      ? { password: hasAccount ? 'Enter your password.' : 'Choose a password.' }
+      : !hasAccount && password.length < MIN_PASSWORD_LENGTH
+        ? { password: `Use at least ${MIN_PASSWORD_LENGTH} characters.` }
+        : {})
+});
 
 function EmailForm({
   actionSlot,
@@ -438,10 +545,12 @@ function EmailForm({
   const isFieldNew = useRef(false);
   const problemId = useId();
   const formId = useId();
+  // The field that asks for the next thing takes the cursor as it appears.
   useEffect(() => {
-    if (isFieldNew.current) field.current?.focus();
+    if (!isFieldNew.current) return;
+    field.current?.focus();
     isFieldNew.current = false;
-  }, [asksFor]);
+  });
   const askFor = (next: 'email' | 'password') => {
     isFieldNew.current = next !== asksFor;
     setAsksFor(next);
@@ -464,32 +573,14 @@ function EmailForm({
 
   const isBusy = pending !== undefined;
   const refusal = wasEdited ? undefined : refused;
-  const emailProblem = problems.email ?? (refusal?.code === 'email-refused' ? refusal.message : undefined);
-  const passwordProblem = problems.password ?? (refusal?.code === 'password-refused' ? refusal.message : undefined);
-  const otherProblem =
-    refusal !== undefined && refusal.code !== 'email-refused' && refusal.code !== 'password-refused'
-      ? withoutRecheck(refusal)
-      : undefined;
+  const { emailProblem, passwordProblem, otherProblem } = formProblems(refusal, problems);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (isBusy || isLocked) return;
     const isAskingEmail = layout === 'steps' && asksFor === 'email';
     const typed = email.trim();
-    const found = {
-      ...(typed === ''
-        ? { email: 'Enter your email address.' }
-        : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)
-          ? {}
-          : { email: 'Enter an email address like name@example.com.' }),
-      ...(isAskingEmail
-        ? {}
-        : password === ''
-          ? { password: hasAccount ? 'Enter your password.' : 'Choose a password.' }
-          : !hasAccount && password.length < MIN_PASSWORD_LENGTH
-            ? { password: `Use at least ${MIN_PASSWORD_LENGTH} characters.` }
-            : {})
-    };
+    const found = typedProblems({ typed, password, hasAccount, isAskingEmail });
     setProblems(found);
     if (Object.keys(found).length > 0) return;
     if (isAskingEmail) {
@@ -527,19 +618,6 @@ function EmailForm({
     reserveMessageSpace: false,
     value: password
   } as const;
-  const button = (
-    <Button
-      className="w-account-submit"
-      disabled={isLocked || (isBusy && pending !== 'submit')}
-      isLoading={pending === 'submit'}
-      type="submit"
-      variant="secondary"
-    >
-      {hasAccount ? 'Sign in' : 'Create account'}
-    </Button>
-  );
-  /** Unseen and out of reach, with its size kept. */
-  const away = isAway ? ({ 'data-away': true, inert: true } as const) : {};
   const continueInConsole = refusal?.code === 'needs-browser' && (
     <Button
       disabled={isLocked || isBusy}
@@ -550,133 +628,54 @@ function EmailForm({
       Continue in the Console
     </Button>
   );
-  const ways = continueInConsole || (
-    <span className="w-account-or">
-      <span>or</span>
-      {PROVIDERS.map(([provider, name, Icon]) => (
-        <button
-          aria-busy={pending === provider || undefined}
-          aria-label={`Continue with ${name}`}
-          className="w-account-way"
-          disabled={isLocked || isBusy}
-          key={provider}
-          onClick={() => void goToWindow(provider)}
-          type="button"
-        >
-          <Icon aria-hidden size={15} />
-          <span className="w-link w-small">{name}</span>
-        </button>
-      ))}
-    </span>
-  );
+  const shared = {
+    emailProblem,
+    emailProps,
+    hasAccount,
+    isBusy,
+    isLocked,
+    otherProblem,
+    passwordProblem,
+    passwordProps,
+    pending,
+    problem,
+    submit
+  };
 
   if (layout === 'modal') {
-    const isWindowProblem = refusal !== undefined && WINDOW_PROBLEMS.has(refusal.code);
-    const opening = windowOf ?? pending;
-    /** The rest of the form while the person is in the window: in view, out of reach. */
-    const rest = isAway ? ({ 'data-done': true, inert: true } as const) : {};
-    return (
-      <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
-        <div className="w-account-providers">
-          {PROVIDERS.map(([provider, name, Icon]) => (
-            <Button
-              disabled={isLocked || isAway || isBusy}
-              icon={<Icon aria-hidden size={18} />}
-              isLoading={opening === provider}
-              key={provider}
-              onClick={() => void goToWindow(provider)}
-              variant="secondary"
-            >
-              {opening === provider ? `Waiting for ${name}` : `Continue with ${name}`}
-            </Button>
-          ))}
-        </div>
-        {isWindowProblem && alertOf(otherProblem)}
-        {windowLine || <div className="w-account-divider">or</div>}
-        <div className="w-account-rest" {...rest}>
-          <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
-          <Field
-            label="Password"
-            {...passwordProps}
-            {...(passwordProblem === undefined && !hasAccount
-              ? { message: `At least ${MIN_PASSWORD_LENGTH} characters` }
-              : messageOf(passwordProblem))}
-          />
-          {alertOf(problem ?? (isWindowProblem ? undefined : otherProblem))}
-          {continueInConsole}
-          <div className="w-account-ways">
-            {switchLink}
-            {hasAccount && !continueInConsole && (
-              <button
-                className="w-link w-small"
-                disabled={isLocked || isBusy}
-                onClick={() => void goToWindow('console')}
-                type="button"
-              >
-                Use SSO or a passkey
-              </button>
-            )}
-          </div>
-          {!hasAccount && <Terms isShort />}
-        </div>
-        {actionSlot !== null &&
-          createPortal(
-            <Button
-              className="w-account-submit"
-              disabled={isLocked || isAway || (isBusy && pending !== 'submit')}
-              form={formId}
-              isLoading={progress !== undefined || pending === 'submit' || opening === 'console'}
-              type="submit"
-              variant="primary"
-            >
-              {progress !== undefined
-                ? PROGRESS_LABEL[progress]
-                : opening === 'console'
-                  ? 'Waiting for the Console'
-                  : deployLabel(hasAccount, stage)}
-            </Button>,
-            actionSlot
-          )}
-      </form>
-    );
+    return modalEmailForm({
+      ...shared,
+      actionSlot,
+      continueInConsole,
+      formId,
+      goToWindow,
+      isAway,
+      progress,
+      refusal,
+      stage,
+      switchLink,
+      windowLine,
+      windowOf
+    });
   }
 
+  const ways = continueInConsole || (
+    <OtherWays goToWindow={goToWindow} isBusy={isBusy} isLocked={isLocked} pending={pending} />
+  );
+  /** Unseen and out of reach, with its size kept. */
+  const away = isAway ? ({ 'data-away': true, inert: true } as const) : {};
   if (layout === 'steps') {
-    const fieldProblem = asksFor === 'email' ? emailProblem : passwordProblem;
-    const described =
-      fieldProblem === undefined ? {} : ({ 'aria-invalid': true, 'aria-describedby': problemId } as const);
-    const passwordLabel = hasAccount ? 'Password' : 'Choose a password';
     return (
-      <form {...away} className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
-        <div className="w-account-field">
-          {asksFor === 'email' ? (
-            <Field aria-label="Email" placeholder="Email" ref={field} {...emailProps} {...described} />
-          ) : (
-            <>
-              <Field
-                aria-label={passwordLabel}
-                placeholder={passwordLabel}
-                ref={field}
-                {...passwordProps}
-                {...described}
-              />
-            </>
-          )}
-          {button}
-        </div>
-        <div id={problemId}>{alertOf(problem ?? fieldProblem ?? otherProblem)}</div>
-        <div className="w-account-ways">
-          {ways}
-          {asksFor === 'email' ? (
-            switchLink
-          ) : (
-            <button className="w-link w-small" disabled={isBusy} onClick={() => askFor('email')} type="button">
-              Use a different email
-            </button>
-          )}
-        </div>
-        <Terms />
-      </form>
+      <StepsEmailForm
+        {...shared}
+        askFor={askFor}
+        asksFor={asksFor}
+        away={away}
+        field={field}
+        problemId={problemId}
+        switchLink={switchLink}
+        ways={ways}
+      />
     );
   }
 
@@ -685,12 +684,252 @@ function EmailForm({
       <div className="w-account-fields">
         <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
         <Field label="Password" {...passwordProps} {...messageOf(passwordProblem)} />
-        {button}
+        <SubmitButton hasAccount={hasAccount} isBusy={isBusy} isLocked={isLocked} pending={pending} />
       </div>
       {alertOf(problem ?? otherProblem)}
       <div className="w-account-ways">
         {ways}
         {switchLink}
+      </div>
+      <Terms />
+    </form>
+  );
+}
+
+/** The fields' props and what the form found wrong, as every layout of the email form takes them. */
+type EmailFormParts = {
+  emailProblem: string | undefined;
+  emailProps: ComponentProps<typeof Field>;
+  hasAccount: boolean;
+  isBusy: boolean;
+  isLocked: boolean;
+  otherProblem: string | undefined;
+  passwordProblem: string | undefined;
+  passwordProps: ComponentProps<typeof Field>;
+  pending: string | undefined;
+  problem: string | undefined;
+  submit: (event: FormEvent) => Promise<void>;
+};
+
+/** The button of the card's and the steps' forms. */
+function SubmitButton({
+  hasAccount,
+  isBusy,
+  isLocked,
+  pending
+}: Pick<EmailFormParts, 'hasAccount' | 'isBusy' | 'isLocked' | 'pending'>) {
+  return (
+    <Button
+      className="w-account-submit"
+      disabled={isLocked || (isBusy && pending !== 'submit')}
+      isLoading={pending === 'submit'}
+      type="submit"
+      variant="secondary"
+    >
+      {hasAccount ? 'Sign in' : 'Create account'}
+    </Button>
+  );
+}
+
+/** "or" and a link for each sign-in that opens in the small window. */
+function OtherWays({
+  goToWindow,
+  isBusy,
+  isLocked,
+  pending
+}: {
+  goToWindow: (provider: SignInProvider) => Promise<void>;
+  isBusy: boolean;
+  isLocked: boolean;
+  pending: string | undefined;
+}) {
+  return (
+    <span className="w-account-or">
+      <span>or</span>
+      {PROVIDERS.map(([provider, name, Icon]) => (
+        <LinkButton
+          aria-busy={pending === provider || undefined}
+          aria-label={`Continue with ${name}`}
+          disabled={isLocked || isBusy}
+          icon={<Icon aria-hidden size={15} />}
+          key={provider}
+          onClick={() => void goToWindow(provider)}
+          tone="muted"
+        >
+          {name}
+        </LinkButton>
+      ))}
+    </span>
+  );
+}
+
+/** The form in the modal: the two sign-ins in a window above, the email and password under them. */
+const modalEmailForm = ({
+  actionSlot,
+  continueInConsole,
+  emailProblem,
+  emailProps,
+  formId,
+  goToWindow,
+  hasAccount,
+  isAway,
+  isBusy,
+  isLocked,
+  otherProblem,
+  passwordProblem,
+  passwordProps,
+  pending,
+  problem,
+  progress,
+  refusal,
+  stage,
+  submit,
+  switchLink,
+  windowLine,
+  windowOf
+}: EmailFormParts & {
+  actionSlot: HTMLElement | null;
+  continueInConsole: ReactNode;
+  formId: string;
+  goToWindow: (provider: SignInProvider) => Promise<void>;
+  isAway: boolean;
+  progress: ModalProgress;
+  refusal: { code: string; message: string } | undefined;
+  stage: string;
+  switchLink: ReactNode;
+  windowLine: ReactNode;
+  windowOf: SignInProvider | undefined;
+}) => {
+  const isWindowProblem = refusal !== undefined && WINDOW_PROBLEMS.has(refusal.code);
+  const opening = windowOf ?? pending;
+  /** The rest of the form while the person is in the window: in view, out of reach. */
+  const rest = isAway ? ({ 'data-done': true, inert: true } as const) : {};
+  return (
+    <form className="w-account-step is-modal" id={formId} noValidate onSubmit={(event) => void submit(event)}>
+      <div className="w-account-providers">
+        {PROVIDERS.map(([provider, name, Icon]) => (
+          <Button
+            disabled={isLocked || isAway || isBusy}
+            icon={<Icon aria-hidden size={18} />}
+            isLoading={opening === provider}
+            key={provider}
+            onClick={() => void goToWindow(provider)}
+            variant="secondary"
+          >
+            {opening === provider ? `Waiting for ${name}` : `Continue with ${name}`}
+          </Button>
+        ))}
+      </div>
+      {isWindowProblem && alertOf(otherProblem)}
+      {windowLine || <div className="w-account-divider">or</div>}
+      <div className="w-account-rest" {...rest}>
+        <Field label="Email" {...emailProps} {...messageOf(emailProblem)} />
+        <Field
+          label="Password"
+          {...passwordProps}
+          {...(passwordProblem === undefined && !hasAccount
+            ? { message: `At least ${MIN_PASSWORD_LENGTH} characters` }
+            : messageOf(passwordProblem))}
+        />
+        {alertOf(problem ?? (isWindowProblem ? undefined : otherProblem))}
+        {continueInConsole}
+        <div className="w-account-ways">
+          {switchLink}
+          {hasAccount && !continueInConsole && (
+            <LinkButton disabled={isLocked || isBusy} onClick={() => void goToWindow('console')} tone="muted">
+              Use SSO or a passkey
+            </LinkButton>
+          )}
+        </div>
+        {!hasAccount && <Terms isShort />}
+      </div>
+      {actionSlot !== null &&
+        createPortal(
+          <Button
+            className="w-account-submit"
+            disabled={isLocked || isAway || (isBusy && pending !== 'submit')}
+            form={formId}
+            isLoading={progress !== undefined || pending === 'submit' || opening === 'console'}
+            type="submit"
+            variant="primary"
+          >
+            {modalSubmitLabel(progress, opening, hasAccount, stage)}
+          </Button>,
+          actionSlot
+        )}
+    </form>
+  );
+};
+
+/** The modal's main button: what goes on, or what pressing it does. */
+const modalSubmitLabel = (progress: ModalProgress, opening: string | undefined, hasAccount: boolean, stage: string) =>
+  progress !== undefined
+    ? PROGRESS_LABEL[progress]
+    : opening === 'console'
+      ? 'Waiting for the Console'
+      : deployLabel(hasAccount, stage);
+
+/** The form one field at a time, where there is no room for a row of them. */
+function StepsEmailForm({
+  askFor,
+  asksFor,
+  away,
+  emailProblem,
+  emailProps,
+  field,
+  hasAccount,
+  isBusy,
+  isLocked,
+  otherProblem,
+  passwordProblem,
+  passwordProps,
+  pending,
+  problem,
+  problemId,
+  submit,
+  switchLink,
+  ways
+}: EmailFormParts & {
+  askFor: (next: 'email' | 'password') => void;
+  asksFor: 'email' | 'password';
+  away: { 'data-away'?: true; inert?: true };
+  field: RefObject<HTMLInputElement | null>;
+  problemId: string;
+  switchLink: ReactNode;
+  ways: ReactNode;
+}) {
+  const fieldProblem = asksFor === 'email' ? emailProblem : passwordProblem;
+  const described =
+    fieldProblem === undefined ? {} : ({ 'aria-invalid': true, 'aria-describedby': problemId } as const);
+  const passwordLabel = hasAccount ? 'Password' : 'Choose a password';
+  return (
+    <form {...away} className="w-account-step" noValidate onSubmit={(event) => void submit(event)}>
+      <div className="w-account-field">
+        {asksFor === 'email' ? (
+          <Field aria-label="Email" placeholder="Email" ref={field} {...emailProps} {...described} />
+        ) : (
+          <>
+            <Field
+              aria-label={passwordLabel}
+              placeholder={passwordLabel}
+              ref={field}
+              {...passwordProps}
+              {...described}
+            />
+          </>
+        )}
+        <SubmitButton hasAccount={hasAccount} isBusy={isBusy} isLocked={isLocked} pending={pending} />
+      </div>
+      <div id={problemId}>{alertOf(problem ?? fieldProblem ?? otherProblem)}</div>
+      <div className="w-account-ways">
+        {ways}
+        {asksFor === 'email' ? (
+          switchLink
+        ) : (
+          <LinkButton disabled={isBusy} onClick={() => askFor('email')} tone="muted">
+            Use a different email
+          </LinkButton>
+        )}
       </div>
       <Terms />
     </form>
@@ -710,6 +949,36 @@ function Terms({ isShort = false }: { /** One line in the modal's narrow column.
       </a>
       .
     </p>
+  );
+}
+
+/** What the code step's main button says. */
+const confirmLabel = (progress: ModalProgress, isModal: boolean, stage: string) =>
+  progress !== undefined ? PROGRESS_LABEL[progress] : isModal ? `Confirm and deploy to ${stage}` : 'Confirm';
+
+/** Under the code: a new code, or another email. */
+function CodeWays({
+  isSent,
+  isStill,
+  onResend,
+  onCancel
+}: {
+  /** A new code went out and nothing was refused since. */
+  isSent: boolean;
+  isStill: boolean;
+  onResend: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="w-account-ways">
+      <LinkButton disabled={isStill} onClick={onResend} tone="muted">
+        Send a new code
+      </LinkButton>
+      <LinkButton disabled={isStill} onClick={onCancel} tone="muted">
+        Use a different email
+      </LinkButton>
+      <output className="w-quiet">{isSent ? 'New code sent.' : ''}</output>
+    </div>
   );
 }
 
@@ -750,9 +1019,12 @@ function CodeForm({
   const { email, codesSent, error } = signIn;
   const refusal = wasEdited ? undefined : error;
 
-  useEffect(() => {
+  const focusIfAsked = useEffectEvent(() => {
     if (isFocused) field.current?.focus();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- as it appears.
+  });
+  // As it appears.
+  useEffect(() => {
+    focusIfAsked();
   }, []);
 
   const submit = async (event: FormEvent) => {
@@ -801,27 +1073,19 @@ function CodeForm({
       type="submit"
       variant={isModal ? 'primary' : 'secondary'}
     >
-      {progress !== undefined ? PROGRESS_LABEL[progress] : isModal ? `Confirm and deploy to ${stage}` : 'Confirm'}
+      {confirmLabel(progress, isModal, stage)}
     </Button>
   );
   const problemLine = (
     <div id={`${labelId}-problem`}>{alertOf(isShort ? 'Enter the 6-digit code.' : (problem ?? refusal?.message))}</div>
   );
   const others = (
-    <div className="w-account-ways">
-      <button className="w-link w-small" disabled={isLocked || isBusy} onClick={() => void resend()} type="button">
-        Send a new code
-      </button>
-      <button
-        className="w-link w-small"
-        disabled={isLocked || isBusy}
-        onClick={() => void send('cancel', { route: 'cancel' })}
-        type="button"
-      >
-        Use a different email
-      </button>
-      <output className="w-quiet">{codesSent > 1 && refusal === undefined ? 'New code sent.' : ''}</output>
-    </div>
+    <CodeWays
+      isSent={codesSent > 1 && refusal === undefined}
+      isStill={isLocked || isBusy}
+      onCancel={() => void send('cancel', { route: 'cancel' })}
+      onResend={() => void resend()}
+    />
   );
 
   if (isModal) {

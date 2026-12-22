@@ -121,7 +121,10 @@ export const filesToShow = (
       ? opened
       : most === 1
         ? opened.slice(-1)
-        : Array.from({ length: most }, (_, index) => opened[Math.round((index * (opened.length - 1)) / (most - 1))]!);
+        : Array.from(
+            { length: most },
+            (_, index) => opened[Math.round((index * (opened.length - 1)) / (most - 1))]
+          ).filter((file) => file !== undefined);
   const eachMs = Math.min(FILE_MS.most, Math.max(FILE_MS.least, availableMs / Math.max(1, shown.length)));
   return { files: shown, eachMs };
 };

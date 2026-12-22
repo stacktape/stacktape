@@ -45,7 +45,12 @@ export function DeployPanel({
   isRechecking: boolean;
 }) {
   const deployment = state.deployment!;
-  const startedAt = deployment.startedAt ?? (deployment.events[0] as { ts?: string } | undefined)?.ts;
+  const firstEvent = deployment.events[0];
+  const startedAt =
+    deployment.startedAt ??
+    (typeof firstEvent === 'object' && firstEvent !== null && 'ts' in firstEvent && typeof firstEvent.ts === 'string'
+      ? firstEvent.ts
+      : undefined);
   const elapsed = startedAt === undefined ? undefined : Math.max(0, now - Date.parse(startedAt));
   const repairing = deployment.status === 'repairing';
   const rollingBack = isRollingBack(model);

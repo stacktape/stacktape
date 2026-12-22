@@ -39,8 +39,7 @@ const dropMovesToTheCorner = () => {
     window.addEventListener(
       type,
       (event) => {
-        if ((event as MouseEvent).clientX === 0 && (event as MouseEvent).clientY === 0)
-          event.stopImmediatePropagation();
+        if (event instanceof MouseEvent && event.clientX === 0 && event.clientY === 0) event.stopImmediatePropagation();
       },
       true
     );
@@ -69,7 +68,7 @@ flow('the modal, state by state', SIGNED_OUT, async ({ page: first, isPhone, siz
   mkdirSync(folder, { recursive: true });
   /** The state at every window; `before` runs again after each resize (a tooltip follows its mark). */
   const pictures = async (state: string, before?: () => Promise<void>) => {
-    /* oxlint-disable no-await-in-loop -- one window after another, in the same open modal */
+    // One window after another, in the same open modal.
     for (const view of windows) {
       if (!isPhone) await page.setViewportSize(view);
       if (before !== undefined) await before();

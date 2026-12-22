@@ -540,6 +540,15 @@ export type RepositoryTree = { files: string[]; truncated: boolean };
 /** A request the CLI answered with a refusal. Its message is shown to the customer. */
 export class SessionError extends Error {}
 
+/** The sentence a refusal from the CLI carries, when it carries one. */
+const refusalMessage = (body: unknown): string | undefined =>
+  typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+    ? body.error
+    : undefined;
+
+/** The page's state in an answer of the CLI, which is built from the same source as this page. */
+const answeredState = async (response: Response): Promise<WizardState> => response.json();
+
 /** The link's one-time token was spent in another browser, so this page has no session. */
 export class LinkUsedError extends Error {}
 
@@ -761,7 +770,7 @@ export const connect = async (): Promise<Session> => {
     pipelineAccess: async (newKey) => {
       const answered = await post('/api/pipeline-access', { newKey });
       if (!answered.ok) throw new SessionError("Couldn't set up AWS access. Try again.");
-      const { state: next, accessKey } = (await answered.json()) as { state: WizardState; accessKey?: AccessKey };
+      const { state: next, accessKey }: { state: WizardState; accessKey?: AccessKey } = await answered.json();
       publish(next);
       return accessKey === undefined ? {} : { accessKey };
     },
@@ -906,10 +915,10 @@ export const connect = async (): Promise<Session> => {
     awsSso: async (request) => {
       const answered = await post('/api/aws-sso', request);
       if (!answered.ok) {
-        const problem = (await answered.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? "Couldn't sign in to AWS. Try again.");
+        const problem: unknown = await answered.json().catch(() => ({}));
+        throw new SessionError(refusalMessage(problem) ?? "Couldn't sign in to AWS. Try again.");
       }
-      publish((await answered.json()) as WizardState);
+      publish(await answeredState(answered));
       return current;
     },
     signInToAws: async (action) => {
@@ -918,8 +927,8 @@ export const connect = async (): Promise<Session> => {
           ? await post('/api/aws-sign-in/code', { code: action.code })
           : await post(`/api/aws-sign-in/${action}`, {});
       if (!started.ok) {
-        const problem = (await started.json().catch(() => ({}))) as { error?: string };
-        throw new SessionError(problem.error ?? "Couldn't start AWS sign-in.");
+        const problem: unknown = await started.json().catch(() => ({}));
+        throw new SessionError(refusalMessage(problem) ?? "Couldn't start AWS sign-in.");
       }
       publish((await started.json()) as WizardState);
       return current;

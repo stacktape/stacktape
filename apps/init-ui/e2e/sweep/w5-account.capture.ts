@@ -99,9 +99,8 @@ flow('signing up before the deploy', NEW_CUSTOMER, async ({ page, start, shoot }
     overlay: true,
     reach: async () => {
       for (const code of ['292929', '393939', '494949']) {
-        // oxlint-disable-next-line no-await-in-loop -- one attempt after another
+        // One attempt after another.
         await enterCode(page, code);
-        // oxlint-disable-next-line no-await-in-loop
         await page.locator('.w-account-modal [aria-busy="true"]').waitFor({ state: 'hidden' });
       }
       await box(page).getByText('Too many attempts').waitFor();

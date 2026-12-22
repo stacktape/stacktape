@@ -1,5 +1,5 @@
 import { ResourceShape } from '@stacktape/ui-react/resource-shape';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { BiChevronRight } from 'react-icons/bi';
 import type { ConfigResources } from '../../config-resources';
 import {
@@ -138,6 +138,25 @@ const partTitle = (name: string, context: RunContext): { title: string; icon?: s
 /** "3 of 8". */
 const countText = (count: { done: number; total: number }) => `${count.done} of ${count.total}`;
 
+/** The second line of a resource's row while it runs. */
+const runningLine = (row: PartRow, phase: string, update: boolean): { text: string; isOutput?: boolean } => {
+  if (phase === 'DEPLOY') {
+    const expected = row.waitsFor?.expectedSeconds;
+    if (row.waitsFor !== undefined && expected !== undefined && expected >= 60) {
+      return { text: `${waitNoun(row.waitsFor.type)} · usually ${aboutMinutes(expected)}` };
+    }
+    if (row.count !== undefined) return { text: `${countText(row.count)} AWS resources` };
+    return { text: row.doing ?? (update ? 'Updating' : 'Creating') };
+  }
+  if (row.output !== undefined) return { text: row.output, isOutput: true };
+  if (row.progress !== undefined && row.progress.unit === 'percent') {
+    return { text: `${phase === 'UPLOAD' ? 'Uploading' : 'Working'} · ${row.progress.done}%` };
+  }
+  if (phase === 'UPLOAD')
+    return { text: row.count === undefined ? 'Uploading' : `Uploading · ${countText(row.count)}` };
+  return { text: row.doing ?? 'Building' };
+};
+
 /** The second line of a resource's row, under its name: one line at any time, so no row moves. */
 const partLine = (row: PartRow, phase: string, update: boolean): { text: string; isOutput?: boolean } => {
   switch (row.status) {
@@ -151,22 +170,8 @@ const partLine = (row: PartRow, phase: string, update: boolean): { text: string;
       return {
         text: phase === 'BUILD_AND_PACKAGE' ? 'Unchanged' : phase === 'UPLOAD' ? 'Already on AWS' : 'No changes'
       };
-    case 'running': {
-      if (phase === 'DEPLOY') {
-        if (row.waitsFor !== undefined && (row.waitsFor.expectedSeconds ?? 0) >= 60) {
-          return { text: `${waitNoun(row.waitsFor.type)} · usually ${aboutMinutes(row.waitsFor.expectedSeconds!)}` };
-        }
-        if (row.count !== undefined) return { text: `${countText(row.count)} AWS resources` };
-        return { text: row.doing ?? (update ? 'Updating' : 'Creating') };
-      }
-      if (row.output !== undefined) return { text: row.output, isOutput: true };
-      if (row.progress !== undefined && row.progress.unit === 'percent') {
-        return { text: `${phase === 'UPLOAD' ? 'Uploading' : 'Working'} · ${row.progress.done}%` };
-      }
-      if (phase === 'UPLOAD')
-        return { text: row.count === undefined ? 'Uploading' : `Uploading · ${countText(row.count)}` };
-      return { text: row.doing ?? 'Building' };
-    }
+    case 'running':
+      return runningLine(row, phase, update);
     default: {
       const made = madeText(row.made);
       if (phase === 'BUILD_AND_PACKAGE') {
@@ -374,15 +379,14 @@ function PartItem({
   return (
     <li className={`r-row is-${row.status}${isOpen ? ' is-open' : ''}`}>
       {detail ? (
-        <button
-          aria-expanded={isOpen}
-          aria-label={`${title} ${row.name}`}
+        <RowHead
           className="r-row-head"
-          onClick={() => setOpen(!isOpen)}
-          type="button"
+          isOpen={isOpen}
+          label={`${title} ${row.name}`}
+          onToggle={() => setOpen(!isOpen)}
         >
           {content}
-        </button>
+        </RowHead>
       ) : (
         <div className="r-row-head">{content}</div>
       )}
@@ -409,6 +413,34 @@ function PartItem({
   );
 }
 
+/** The line of a row that opens it in place: a resource's row and the stack's own line. */
+function RowHead({
+  className,
+  isOpen,
+  label,
+  onToggle,
+  children
+}: {
+  className: string;
+  isOpen: boolean;
+  /** What a screen reader says for it, when its words do not say it whole. */
+  label?: string;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      aria-expanded={isOpen}
+      {...(label === undefined ? {} : { 'aria-label': label })}
+      className={className}
+      onClick={onToggle}
+      type="button"
+    >
+      {children}
+    </button>
+  );
+}
+
 /** The AWS resources the stack makes for itself: one quiet line, opened like a resource. */
 function StackOwnItem({ resources, live, now }: { resources: readonly DeployResource[]; live: boolean; now: number }) {
   const [isOpen, setOpen] = useState(false);
@@ -431,7 +463,7 @@ function StackOwnItem({ resources, live, now }: { resources: readonly DeployReso
   const endedAt = status === 'running' || ends.length === 0 ? undefined : Math.max(...ends);
   return (
     <div className={`r-own is-${status}${isOpen ? ' is-open' : ''}`}>
-      <button aria-expanded={isOpen} className="r-own-head" onClick={() => setOpen(!isOpen)} type="button">
+      <RowHead className="r-own-head" isOpen={isOpen} onToggle={() => setOpen(!isOpen)}>
         <StatusMark size="small" status={markOf(status)} />
         <span className="r-own-label">
           Supporting AWS resources
@@ -440,7 +472,7 @@ function StackOwnItem({ resources, live, now }: { resources: readonly DeployReso
         </span>
         <span className="r-time">{timeText(startedAt, endedAt, live && status === 'running', now)}</span>
         {failedOne?.reason !== undefined && <span className="r-work-failure">{awsReason(failedOne.reason)}</span>}
-      </button>
+      </RowHead>
       <Expand isOpen={isOpen}>
         <AwsList live={live} now={now} resources={resources} title="the stack" />
       </Expand>

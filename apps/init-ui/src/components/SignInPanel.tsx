@@ -36,6 +36,43 @@ function QuietAction({
   );
 }
 
+/** What the CLI refused, and a request that never reached it. */
+function Problems({ error, requestFailure }: { error: string | undefined; requestFailure: string | undefined }) {
+  return (
+    <>
+      {error !== undefined && <Alert tone="danger">{error}</Alert>}
+      {requestFailure !== undefined && <Alert tone="danger">{requestFailure}</Alert>}
+    </>
+  );
+}
+
+/** What the waiting step says and offers, when the browser let the window open and when it blocked it. */
+const waitingWords = (wasBlocked: boolean) =>
+  wasBlocked
+    ? {
+        hint: 'Your browser blocked the window. Open it below, sign in, and approve this code if it matches.',
+        open: 'Open the Console',
+        variant: 'primary' as const
+      }
+    : {
+        hint: 'Sign in or create an account in the Console, then approve this code if it matches.',
+        open: 'Open it again',
+        variant: 'secondary' as const
+      };
+
+/** Above the organizations: that one is to be chosen, and what choosing it does. */
+function OrganizationsHeading({ isTitled, connectsAws }: { isTitled: boolean; connectsAws: boolean }) {
+  return (
+    <div>
+      {isTitled && <strong className="font-semibold">Choose an organization</strong>}
+      <p className={isTitled ? 'w-quiet mt-1' : 'w-quiet'}>
+        {connectsAws && 'Your AWS account will connect to the organization you choose. '}You can switch later with{' '}
+        <span className="wizard-code">{cli('login')}</span>.
+      </p>
+    </div>
+  );
+}
+
 export const CLI_UNREACHABLE = "Couldn't reach the Stacktape CLI. Check that it's still running in your terminal.";
 
 export function SignInPanel({
@@ -141,12 +178,7 @@ export function SignInPanel({
 
   const cancel = () => void send('cancel', { route: 'cancel' });
 
-  const problem = (
-    <>
-      {error !== undefined && <Alert tone="danger">{error.message}</Alert>}
-      {requestFailure !== undefined && <Alert tone="danger">{requestFailure}</Alert>}
-    </>
-  );
+  const problem = <Problems error={error?.message} requestFailure={requestFailure} />;
 
   if (signIn.step === 'window') {
     return (
@@ -162,17 +194,14 @@ export function SignInPanel({
       minute: '2-digit',
       hour12: false
     });
+    const words = waitingWords(wasBlocked);
     return (
       <div className={frame}>
         <div className="flex items-center gap-3">
           <Spinner />
           <strong className="font-semibold">Waiting for approval in the Console</strong>
         </div>
-        <p className="w-quiet">
-          {wasBlocked
-            ? 'Your browser blocked the window. Open it below, sign in, and approve this code if it matches.'
-            : 'Sign in or create an account in the Console, then approve this code if it matches.'}
-        </p>
+        <p className="w-quiet">{words.hint}</p>
         <output aria-label="Sign-in code" className="wizard-signin-code">
           {signIn.userCode}
         </output>
@@ -182,9 +211,9 @@ export function SignInPanel({
           <Button
             onClick={() => reopenSignInWindow(signIn.verificationUriComplete)}
             ref={reopenButton}
-            variant={wasBlocked ? 'primary' : 'secondary'}
+            variant={words.variant}
           >
-            {wasBlocked ? 'Open the Console' : 'Open it again'}
+            {words.open}
           </Button>
           <Button isLoading={busy === 'cancel'} onClick={cancel} variant="plain">
             Cancel
@@ -213,13 +242,7 @@ export function SignInPanel({
   if (signIn.step === 'needs-organization') {
     return (
       <div className={frame}>
-        <div>
-          {isTitled && <strong className="font-semibold">Choose an organization</strong>}
-          <p className={isTitled ? 'w-quiet mt-1' : 'w-quiet'}>
-            {connectsAws && 'Your AWS account will connect to the organization you choose. '}You can switch later with{' '}
-            <span className="wizard-code">{cli('login')}</span>.
-          </p>
-        </div>
+        <OrganizationsHeading connectsAws={connectsAws} isTitled={isTitled} />
         <ul className="wizard-organizations">
           {signIn.organizations.map((organization, index) => (
             <li className="flex flex-col" key={organization.id}>

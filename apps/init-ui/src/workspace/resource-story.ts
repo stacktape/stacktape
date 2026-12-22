@@ -24,7 +24,6 @@ export type ResourceStory = {
   priceLabel?: string;
 };
 
-
 /** The scanned service a resource runs, matched loosely: `go-clean-template` became `goCleanTemplate`. */
 const serviceFor = (state: WizardState, resourceName: string): Service | undefined =>
   state.facts?.services.find((service) => squash(service.name) === squash(resourceName));

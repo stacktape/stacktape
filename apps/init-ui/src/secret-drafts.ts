@@ -91,25 +91,22 @@ export const useSecretDrafts = ({
   const unsaved = entries.filter((entry) => !inAws.has(entry.name));
   const isSettled = isEnvironmentRead && !isLookingUp;
   const rowsKey = `${entries.map((entry) => entry.name).join(',')}|${unsaved.length}|${environment?.file ?? ''}|${isSettled}`;
-  useEffect(() => {
-    if (!canSave || !isEnvironmentRead) return;
-    const started: Record<string, SecretDraft> = {};
-    for (const entry of unsaved) {
-      const draft = draftOf(withoutEnvironment(drafts), entry.name) ?? initialDraft(entry, environment);
-      if (draft !== undefined) started[entry.name] = draft;
+  // Each row gets its start when what the rows hold changes (`rowsKey`), as the page renders it.
+  const startsFor = { canSave, isEnvironmentRead, environment, rowsKey };
+  const [startedFor, setStartedFor] = useState<typeof startsFor | undefined>();
+  if (
+    startedFor?.canSave !== canSave ||
+    startedFor.isEnvironmentRead !== isEnvironmentRead ||
+    startedFor.environment !== environment ||
+    startedFor.rowsKey !== rowsKey
+  ) {
+    setStartedFor(startsFor);
+    if (canSave && isEnvironmentRead) {
+      const started = startedDrafts(unsaved, drafts, environment);
+      setDrafts((current) => ({ ...started, ...withoutEnvironment(current) }));
+      if (isSettled) setOrder((current) => rowOrder(current, entries, inAws, started));
     }
-    setDrafts((current) => ({ ...started, ...withoutEnvironment(current) }));
-    if (!isSettled) return;
-    setOrder((current) => {
-      const next = { ...current };
-      for (const entry of entries) {
-        if (Object.hasOwn(next, entry.name)) continue;
-        next[entry.name] = !inAws.has(entry.name) && startsOpen(draftOf(started, entry.name)) ? 'open' : 'filled';
-      }
-      return next;
-    });
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `rowsKey` names what the rows hold.
-  }, [canSave, isEnvironmentRead, environment, rowsKey]);
+  }
 
   return {
     drafts,
@@ -120,6 +117,35 @@ export const useSecretDrafts = ({
     open: entries.filter((entry) => order[entry.name] !== 'filled'),
     filled: entries.filter((entry) => order[entry.name] === 'filled')
   };
+};
+
+/** The start of each row not in AWS: what it holds already, else a random value or the `.env` one. */
+const startedDrafts = (
+  unsaved: readonly SecretEntry[],
+  drafts: SecretDrafts,
+  environment: EnvironmentValues | undefined
+): Record<string, SecretDraft> => {
+  const started: Record<string, SecretDraft> = {};
+  for (const entry of unsaved) {
+    const draft = draftOf(withoutEnvironment(drafts), entry.name) ?? initialDraft(entry, environment);
+    if (draft !== undefined) started[entry.name] = draft;
+  }
+  return started;
+};
+
+/** Each row's place, set once: open if it started without a value or with one for this machine. */
+const rowOrder = (
+  current: Readonly<Record<string, 'open' | 'filled'>>,
+  entries: readonly SecretEntry[],
+  inAws: ReadonlySet<string>,
+  started: Record<string, SecretDraft>
+) => {
+  const next = { ...current };
+  for (const entry of entries) {
+    if (Object.hasOwn(next, entry.name)) continue;
+    next[entry.name] = !inAws.has(entry.name) && startsOpen(draftOf(started, entry.name)) ? 'open' : 'filled';
+  }
+  return next;
 };
 
 /** The drafts to keep when `.env` was read again: typed and generated ones. */

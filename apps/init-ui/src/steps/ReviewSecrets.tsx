@@ -25,6 +25,37 @@ const PRICE_EACH = `($${SECRET_MONTHLY.toFixed(2)}/month each)`;
 const NOTHING: ReadonlySet<string> = new Set();
 const NO_VALUES: ReadonlyMap<string, string> = new Map();
 
+/** What the closed line says about the values, once the environment file was read: a blank until then. */
+const summaryOnceRead = ({
+  isEnvironmentRead,
+  ...summary
+}: Parameters<typeof secretsSummary>[0] & { isEnvironmentRead: boolean }) =>
+  !isEnvironmentRead && summary.entries.length > 0 ? ' ' : secretsSummary(summary);
+
+/** The sentence at the top of the opened line: where the values come from and where they go. */
+const aboutSecrets = ({
+  isDeployed,
+  asksForOpen,
+  isSavedByUser,
+  needsNothing
+}: {
+  isDeployed: boolean;
+  /** Values are asked for here and some are still empty. */
+  asksForOpen: boolean;
+  isSavedByUser: boolean;
+  /** The CLI saves them, or there is nothing to enter. */
+  needsNothing: boolean;
+}) =>
+  isDeployed
+    ? `Saved in ${STORE} ${PRICE_EACH}.`
+    : asksForOpen
+      ? `Enter them here or on the Deploy step. They're saved in ${STORE} only when you deploy ${PRICE_EACH}.`
+      : isSavedByUser
+        ? `You marked yours as already in AWS. The rest are saved in ${STORE} when you deploy ${PRICE_EACH}.`
+        : needsNothing
+          ? `You don't need to enter anything. They're saved in ${STORE} when you deploy ${PRICE_EACH}.`
+          : `The Deploy step has the commands that create them. They are stored in ${STORE} ${PRICE_EACH}.`;
+
 /**
  * The stored secrets on Review: a line like a resource's, which opens to each secret, what reads it and where its value
  * comes from. The values typed here are the ones Deploy shows (`useSecretDrafts`), and nothing is saved from here. An
@@ -80,15 +111,12 @@ export function ReviewSecrets({
   const leftOut = leftOutSecrets(state).filter((secret) => !entries.some((entry) => entry.name === secret.name));
   const asksForValues = canSave && !isSavedByUser && entries.length > 0;
   const isDeployed = state.deployment?.status === 'succeeded';
-  const about = isDeployed
-    ? `Saved in ${STORE} ${PRICE_EACH}.`
-    : asksForValues && open.length > 0
-      ? `Enter them here or on the Deploy step. They're saved in ${STORE} only when you deploy ${PRICE_EACH}.`
-      : isSavedByUser
-        ? `You marked yours as already in AWS. The rest are saved in ${STORE} when you deploy ${PRICE_EACH}.`
-        : canSave || entries.length === 0
-          ? `You don't need to enter anything. They're saved in ${STORE} when you deploy ${PRICE_EACH}.`
-          : `The Deploy step has the commands that create them. They are stored in ${STORE} ${PRICE_EACH}.`;
+  const about = aboutSecrets({
+    isDeployed,
+    asksForOpen: asksForValues && open.length > 0,
+    isSavedByUser,
+    needsNothing: canSave || entries.length === 0
+  });
   const price = estimate?.secrets?.text;
 
   return (
@@ -97,9 +125,7 @@ export function ReviewSecrets({
       detail={
         !canSave || isSavedByUser
           ? secretsDetail({ count, generated: passwords.length })
-          : !isEnvironmentRead && entries.length > 0
-            ? ' '
-            : secretsSummary({ entries, drafts, inAws, passwords: passwords.length, environmentFile })
+          : summaryOnceRead({ entries, drafts, inAws, passwords: passwords.length, environmentFile, isEnvironmentRead })
       }
       icon={
         <span aria-hidden className="rv-tile rv-tile--plain">

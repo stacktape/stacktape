@@ -66,15 +66,6 @@
     --w-info-space: 5px;
   }
 
-  .w-modal-connects > .w-link {
-    color: var(--w-muted);
-    text-decoration-color: rgba(255, 255, 255, 0.3);
-  }
-
-  .w-modal-connects > .w-link:hover {
-    color: var(--w-text);
-  }
-
   /* The button without an account, as large as the main one, its help mark at its end. */
   .w-modal-skip {
     position: relative;

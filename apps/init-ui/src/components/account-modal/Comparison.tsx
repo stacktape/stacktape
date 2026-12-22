@@ -1,3 +1,4 @@
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { useId, useState } from 'react';
 import { BiCheck } from 'react-icons/bi';
 import type { WizardState } from '../../session';
@@ -73,15 +74,14 @@ export function Comparison({ state }: { state: WizardState }) {
       </table>
       <p className="w-compare-closing">{WORDS.closing}</p>
       {isStacked && (
-        <button
+        <LinkButton
           aria-controls={id}
           aria-expanded={isOpened}
-          className="w-link w-compare-toggle"
+          className="w-compare-toggle"
           onClick={() => setIsOpened(!isOpened)}
-          type="button"
         >
           {isOpened ? WORDS.showFewer : WORDS.showMore(rows.filter((row) => !row.isStrongest).length)}
-        </button>
+        </LinkButton>
       )}
     </div>
   );

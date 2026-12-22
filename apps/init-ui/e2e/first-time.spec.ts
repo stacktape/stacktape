@@ -21,7 +21,7 @@ const toDeploy = async (page: Page) => {
 
 const fillSecrets = async (page: Page) => {
   for (const field of await page.getByRole('textbox', { name: /^Value for / }).all()) {
-    // oxlint-disable-next-line no-await-in-loop -- one field after another, as a person types.
+    // One field after another, as a person types.
     if ((await field.inputValue()) === '') await field.fill('some-value');
   }
 };
@@ -113,7 +113,7 @@ test('a secret typed on Review is the same one on Deploy, and stays in the page 
   // Nowhere but in the page's memory: not in the session, the file, the browser's storage or a request.
   const elsewhere = await page.evaluate(async () => {
     const state = await (await fetch('/api/state')).text();
-    return `${state}${JSON.stringify({ ...localStorage })}${JSON.stringify({ ...sessionStorage })}${document.cookie}`;
+    return `${state}${JSON.stringify(Object.fromEntries(Object.entries(localStorage)))}${JSON.stringify(Object.fromEntries(Object.entries(sessionStorage)))}${document.cookie}`;
   });
   expect(elsewhere).toContain('saas-starter');
   expect(elsewhere).not.toContain(TYPED);

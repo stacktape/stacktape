@@ -1,4 +1,5 @@
 import { Button } from '@stacktape/ui-react/button';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Select, type SelectOption } from '@stacktape/ui-react/select';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { useState } from 'react';
@@ -45,6 +46,33 @@ export function CompanySignIn({
   return <StartForm busy={busy} failure={failure} isLocked={isLocked} onAwsSso={onAwsSso} sso={sso} />;
 }
 
+/** Where each of the start form's problems goes: under its field, or above the button. */
+const startProblems = ({
+  sso,
+  isEdited,
+  typedProblem,
+  failure
+}: {
+  sso: Sso | undefined;
+  isEdited: boolean;
+  typedProblem: string | undefined;
+  failure: string | undefined;
+}) => {
+  const problem = isEdited ? undefined : sso?.problem;
+  return {
+    urlProblem: typedProblem ?? (problem?.field === 'startUrl' ? problem.detail : undefined),
+    regionProblem: problem?.field === 'region' ? problem.detail : undefined,
+    otherProblem:
+      problem !== undefined && problem.field !== 'startUrl' && problem.field !== 'region' ? problem.detail : failure
+  };
+};
+
+/** What a field says under it: what it is for, or what is wrong with it. */
+const fieldMessage = (problem: string | undefined, about: string, aboutTone?: 'neutral') =>
+  problem === undefined
+    ? { message: about, ...(aboutTone === undefined ? {} : { messageTone: aboutTone }) }
+    : { message: problem, messageTone: 'error' as const };
+
 function StartForm({
   sso,
   busy,
@@ -63,12 +91,9 @@ function StartForm({
   /** What the page found wrong before sending; what AWS said stands until something is typed. */
   const [typedProblem, setTypedProblem] = useState<string | undefined>();
   const [isEdited, setEdited] = useState(false);
-  const problem = isEdited ? undefined : sso?.problem;
-  const urlProblem = typedProblem ?? (problem?.field === 'startUrl' ? problem.detail : undefined);
-  const regionProblem = problem?.field === 'region' ? problem.detail : undefined;
-  const otherProblem =
-    problem !== undefined && problem.field !== 'startUrl' && problem.field !== 'region' ? problem.detail : failure;
+  const { urlProblem, regionProblem, otherProblem } = startProblems({ sso, isEdited, typedProblem, failure });
   const isStarting = busy === 'aws-sso';
+  const isTyped = startUrl.trim() !== '';
   /** The sign-in waits in another tab: the form stays as typed, and the waiting line takes the button's place. */
   const waiting = sso?.step === 'signing-in' ? sso : undefined;
   const options = regionOptions(region);
@@ -98,9 +123,7 @@ function StartForm({
           reserveMessageSpace={false}
           rootClassName={urlProblem === undefined ? '' : 'is-wrong'}
           value={startUrl}
-          {...(urlProblem === undefined
-            ? { message: "Your company's AWS IAM Identity Center start URL. You only enter this once." }
-            : { message: urlProblem, messageTone: 'error' as const })}
+          {...fieldMessage(urlProblem, "Your company's AWS IAM Identity Center start URL. You only enter this once.")}
         />
         <Select
           disabled={isLocked || isStarting || waiting !== undefined}
@@ -108,20 +131,15 @@ function StartForm({
           leading={<RegionFlag region={region} />}
           name="sso-region"
           onChange={(selected) => {
-            if (selected !== null && !Array.isArray(selected)) {
-              setRegion((selected as SelectOption<string>).value);
+            if (selected !== null && 'value' in selected) {
+              setRegion(selected.value);
               setEdited(true);
             }
           }}
           options={options}
           reserveMessageSpace={false}
           value={options.find((option) => option.value === region) ?? null}
-          {...(regionProblem === undefined
-            ? {
-                message: 'The AWS region where your company hosts IAM Identity Center.',
-                messageTone: 'neutral' as const
-              }
-            : { message: regionProblem, messageTone: 'error' as const })}
+          {...fieldMessage(regionProblem, 'The AWS region where your company hosts IAM Identity Center.', 'neutral')}
         />
       </div>
       <Problem text={otherProblem} />
@@ -129,10 +147,10 @@ function StartForm({
         <div className={`w-check-again${waiting === undefined ? '' : ' is-hidden'}`} inert={waiting !== undefined}>
           <Button
             className="w-steady"
-            disabled={isLocked || startUrl.trim() === ''}
+            disabled={isLocked || !isTyped}
             isLoading={isStarting}
             type="submit"
-            variant={startUrl.trim() === '' ? 'secondary' : 'primary'}
+            variant={isTyped ? 'primary' : 'secondary'}
           >
             Sign in to AWS
           </Button>
@@ -168,12 +186,33 @@ export function SigningIn({ sso, onCancel }: { sso: Pick<Sso, 'url' | 'code'>; o
           </>
         )}
       </output>
-      <button className="w-link w-small" onClick={onCancel} type="button">
+      <LinkButton onClick={onCancel} tone="muted">
         Cancel
-      </button>
+      </LinkButton>
     </div>
   );
 }
+
+/** One role is the role; a chosen one stays while it is still offered. */
+const roleOf = (chosenRole: string | undefined, roles: string[] | undefined) =>
+  chosenRole !== undefined && roles?.includes(chosenRole) === true
+    ? chosenRole
+    : roles?.length === 1
+      ? roles[0]
+      : roles?.includes('AdministratorAccess') === true
+        ? 'AdministratorAccess'
+        : undefined;
+
+const accountOptionsOf = (accounts: NonNullable<Sso['accounts']>): SelectOption<string>[] =>
+  accounts.map((account) => ({
+    value: account.id,
+    label: account.name ?? groupedAccount(account.id),
+    searchText: `${account.name ?? ''} ${account.id}`,
+    ...(account.name === undefined ? {} : { description: groupedAccount(account.id) })
+  }));
+
+const rolePlaceholder = (isLoadingRoles: boolean, accountId: string | undefined) =>
+  isLoadingRoles ? 'Loading roles…' : accountId === undefined ? 'Choose an account first' : 'Choose a role';
 
 function Choose({
   sso,
@@ -190,22 +229,9 @@ function Choose({
 }) {
   const [chosenRole, setRole] = useState<string | undefined>();
   const roles = sso.roles;
-  // One role is the role; a chosen one stays while it is still offered.
-  const role =
-    chosenRole !== undefined && roles?.includes(chosenRole) === true
-      ? chosenRole
-      : roles?.length === 1
-        ? roles[0]
-        : roles?.includes('AdministratorAccess') === true
-          ? 'AdministratorAccess'
-          : undefined;
+  const role = roleOf(chosenRole, roles);
   const isSaving = sso.step === 'saving' || busy === 'aws-sso';
-  const accountOptions: SelectOption<string>[] = accounts.map((account) => ({
-    value: account.id,
-    label: account.name ?? groupedAccount(account.id),
-    searchText: `${account.name ?? ''} ${account.id}`,
-    ...(account.name === undefined ? {} : { description: groupedAccount(account.id) })
-  }));
+  const accountOptions = accountOptionsOf(accounts);
   const roleOptions: SelectOption<string>[] = (roles ?? []).map((name) => ({ value: name, label: name }));
   const accountProblem = sso.problem?.field === 'account' ? sso.problem.detail : undefined;
   const otherProblem = sso.problem !== undefined && sso.problem.field !== 'account' ? sso.problem.detail : undefined;
@@ -226,9 +252,9 @@ function Choose({
           label="AWS account"
           name="sso-account"
           onChange={(selected) => {
-            if (selected === null || Array.isArray(selected)) return;
+            if (selected === null || !('value' in selected)) return;
             setRole(undefined);
-            onAwsSso({ action: 'account', accountId: (selected as SelectOption<string>).value });
+            onAwsSso({ action: 'account', accountId: selected.value });
           }}
           options={accountOptions}
           placeholder="Choose an account"
@@ -241,18 +267,12 @@ function Choose({
           label="Role"
           name="sso-role"
           onChange={(selected) => {
-            if (selected !== null && !Array.isArray(selected)) setRole((selected as SelectOption<string>).value);
+            if (selected !== null && 'value' in selected) setRole(selected.value);
           }}
           options={roleOptions}
           message="Choose a role with permission to create resources."
           messageTone="neutral"
-          placeholder={
-            isLoadingRoles
-              ? 'Loading roles…'
-              : sso.accountId === undefined
-                ? 'Choose an account first'
-                : 'Choose a role'
-          }
+          placeholder={rolePlaceholder(isLoadingRoles, sso.accountId)}
           reserveMessageSpace={false}
           value={roleOptions.find((option) => option.value === role) ?? null}
         />
@@ -268,9 +288,9 @@ function Choose({
         >
           Use this account
         </Button>
-        <button className="w-link w-small" onClick={() => onAwsSso({ action: 'cancel' })} type="button">
+        <LinkButton onClick={() => onAwsSso({ action: 'cancel' })} tone="muted">
           Start over
-        </button>
+        </LinkButton>
       </div>
     </form>
   );

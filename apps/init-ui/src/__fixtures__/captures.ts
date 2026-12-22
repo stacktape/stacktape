@@ -18,9 +18,60 @@ export const captured = (name: Capture): DeployRecord[] =>
   readFileSync(join(import.meta.dir, `deploy-${name}.jsonl`), 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as DeployRecord);
+    .map((line): DeployRecord => JSON.parse(line));
 
-type StreamResource = { logicalId: string; resourceType?: string; action: DeployResource['action'] };
+type StreamResource = { logicalId: string; resourceType?: string; action: DeployResource['action'] } & Partial<
+  Pick<DeployResource, 'owner' | 'expectedSeconds'>
+>;
+
+const RESOURCE_STATUSES: ReadonlyArray<DeployResource['status']> = [
+  'planned',
+  'in-progress',
+  'complete',
+  'failed',
+  'cancelled',
+  'skipped'
+];
+const RESOURCE_ACTIONS: ReadonlyArray<DeployResource['action']> = ['CREATE', 'UPDATE', 'DELETE'];
+
+const resourceStatusOf = (value: unknown) => RESOURCE_STATUSES.find((status) => status === value);
+const resourceActionOf = (value: unknown) => RESOURCE_ACTIONS.find((action) => action === value);
+
+/** The resources a `stack` record plans. */
+const plannedResources = (fields: Record<string, unknown>): DeployResource[] => {
+  const planned: readonly StreamResource[] = Array.isArray(fields.resources) ? fields.resources : [];
+  return planned.map((resource) => ({
+    id: resource.logicalId,
+    ...(resource.resourceType === undefined ? {} : { type: resource.resourceType }),
+    action: resource.action,
+    status: 'planned',
+    ...(resource.owner === undefined ? {} : { owner: resource.owner }),
+    ...(resource.expectedSeconds === undefined ? {} : { expectedSeconds: resource.expectedSeconds })
+  }));
+};
+
+/** A `resource` record over what was known of its resource. */
+const foldedResource = (record: DeployRecord, known: DeployResource | undefined): DeployResource => {
+  const fields: Record<string, unknown> = record;
+  const id = String(fields.logicalId);
+  const status = resourceStatusOf(record.status);
+  const action = resourceActionOf(record.action);
+  if (status === undefined || action === undefined) {
+    throw new Error(`The capture has a resource record without a known status or action: ${id}.`);
+  }
+  const { ts } = record;
+  return {
+    ...known,
+    id,
+    action,
+    ...(typeof fields.resourceType === 'string' ? { type: fields.resourceType } : {}),
+    ...(typeof fields.owner === 'string' ? { owner: fields.owner } : {}),
+    status,
+    ...(known?.startedAt === undefined && status !== 'cancelled' && ts !== undefined ? { startedAt: ts } : {}),
+    ...(status === 'in-progress' || ts === undefined ? {} : { endedAt: ts }),
+    ...(typeof fields.reason === 'string' ? { reason: fields.reason } : {})
+  };
+};
 
 /**
  * The AWS resources as the wizard's server folds them (`deploy-resources.ts` in the CLI): planned by the `stack`
@@ -28,34 +79,13 @@ type StreamResource = { logicalId: string; resourceType?: string; action: Deploy
  */
 export const foldedResources = (records: readonly DeployRecord[]): DeployResource[] => {
   const resources = new Map<string, DeployResource>();
-  for (const record of records as ReadonlyArray<DeployRecord & Record<string, unknown>>) {
+  for (const record of records) {
     if (record.type === 'stack') {
-      for (const planned of (record.resources ?? []) as ReadonlyArray<StreamResource & Partial<DeployResource>>) {
-        resources.set(planned.logicalId, {
-          id: planned.logicalId,
-          ...(planned.resourceType === undefined ? {} : { type: planned.resourceType }),
-          action: planned.action,
-          status: 'planned',
-          ...(planned.owner === undefined ? {} : { owner: planned.owner }),
-          ...(planned.expectedSeconds === undefined ? {} : { expectedSeconds: planned.expectedSeconds })
-        });
-      }
+      for (const resource of plannedResources(record)) resources.set(resource.id, resource);
     }
-    if (record.type !== 'resource' || record.cleanup === true) continue;
-    const id = record.logicalId as string;
-    const known = resources.get(id);
-    const status = record.status as DeployResource['status'];
-    resources.set(id, {
-      ...known,
-      id,
-      action: record.action as DeployResource['action'],
-      ...(typeof record.resourceType === 'string' ? { type: record.resourceType } : {}),
-      ...(typeof record.owner === 'string' ? { owner: record.owner } : {}),
-      status,
-      ...(known?.startedAt === undefined && status !== 'cancelled' ? { startedAt: record.ts! } : {}),
-      ...(status === 'in-progress' ? {} : { endedAt: record.ts! }),
-      ...(typeof record.reason === 'string' ? { reason: record.reason } : {})
-    });
+    if (record.type !== 'resource' || Reflect.get(record, 'cleanup') === true) continue;
+    const resource = foldedResource(record, resources.get(String(Reflect.get(record, 'logicalId'))));
+    resources.set(resource.id, resource);
   }
   return [...resources.values()];
 };
