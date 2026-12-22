@@ -615,8 +615,10 @@ const drawContainer = (context: DrawContext, node: IsoNode, color: string) => {
       box(context, { cx: x, cy: y, sx: 0.2, h: 20, z0: 5, color, top: tint(color, 0.06) });
       return;
     }
-    const corners = [t2s(x - 0.2, y - 0.2), t2s(x + 0.2, y - 0.2), t2s(x + 0.2, y + 0.2), t2s(x - 0.2, y + 0.2)];
-    const [front = corners[0]!, right = corners[0]!, , left = corners[0]!] = corners;
+    const front = t2s(x - 0.2, y - 0.2);
+    const right = t2s(x + 0.2, y - 0.2);
+    const left = t2s(x - 0.2, y + 0.2);
+    const corners = [front, right, t2s(x + 0.2, y + 0.2), left];
     push(
       context,
       <g key={key(context)} fill="none" stroke={ghost} strokeDasharray="3 3" strokeWidth={1}>

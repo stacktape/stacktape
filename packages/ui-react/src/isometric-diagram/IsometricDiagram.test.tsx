@@ -275,7 +275,8 @@ describe('connector flow', () => {
   const config = parseFixtureConfig({ fixture: getFixtureById({ id: 'full-stack' }) });
   const markupOf = (props: Partial<IsometricDiagramProps>) =>
     quiet(() => renderToStaticMarkup(<IsometricDiagram config={config} {...props} />));
-  const names = Object.keys((config as unknown as { resources: Record<string, unknown> }).resources);
+  const { resources }: { resources: Record<string, unknown> } = config;
+  const names = Object.keys(resources);
   const pointedAt = (props: Partial<IsometricDiagramProps> = {}) =>
     names.map((name) => flows(markupOf({ connectorFlow: 'pointed-at', hoveredResource: name, ...props })));
 

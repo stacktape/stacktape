@@ -142,6 +142,9 @@ const mergeBounds = ({ bounds }: { bounds: ScreenBounds[] }) => {
 
 const tilePointsToScreen = ({ points }: { points: IsoTilePoint[] }) => points.map((point) => t2s(point.x, point.y));
 
+/** The resource of the configuration a node belongs to: `web` for `web--cdn`. */
+const hostOf = (id: string) => id.replace(/--[\s\S]*/, '');
+
 const FONT = "'Montserrat', 'Inter', sans-serif";
 
 /**
@@ -1348,10 +1351,10 @@ export function IsoRenderer({
   const hiddenNodes = useMemo(() => {
     const hidden = new Set<string>();
     if (resourceProgress === undefined || !Object.values(resourceProgress).includes('hidden')) return hidden;
-    const byHost = (id: string) => resourceProgress[id.split('--')[0]!] === 'hidden';
+    const byHost = (id: string) => resourceProgress[hostOf(id)] === 'hidden';
     for (const node of scene.nodes) if (byHost(node.id)) hidden.add(node.id);
     for (const node of scene.nodes) {
-      if (hidden.has(node.id) || resourceProgress[node.id.split('--')[0]!] !== undefined) continue;
+      if (hidden.has(node.id) || resourceProgress[hostOf(node.id)] !== undefined) continue;
       const neighbors = [...(adjacency.get(node.id) ?? [])];
       if (neighbors.length > 0 && neighbors.every((id) => hidden.has(id))) hidden.add(node.id);
     }
@@ -1359,7 +1362,7 @@ export function IsoRenderer({
   }, [resourceProgress, scene.nodes, adjacency]);
   const isConnectorHidden = (connector: IsoConnector) =>
     hiddenNodes.has(connector.from) || hiddenNodes.has(connector.to);
-  const isThere = (nodeId: string) => (resourceProgress?.[nodeId.split('--')[0]!] ?? 'ready') === 'ready';
+  const isThere = (nodeId: string) => (resourceProgress?.[hostOf(nodeId)] ?? 'ready') === 'ready';
   const isConnectorFlowing = (connector: IsoConnector) => {
     if (!animateConnectors) return false;
     if (connectorFlow === 'always') return true;
