@@ -167,21 +167,7 @@ export const executeAwsSdkCommand = async (
 
     // Create client and command instances, execute
     const client = new ClientClass({ region: context.region, credentials: context.credentials });
-    let result: unknown;
-    try {
-      result = await client.send(new CommandClass(input));
-    } catch (err) {
-      // SDK timestamp fields require Date instances, but calls arrive as JSON where callers naturally write epoch
-      // numbers or ISO strings (e.g. GetMetricData StartTime). Only after the SDK proves a timestamp is involved is the
-      // input re-tried with likely timestamp keys revived — a blind pass would corrupt epoch-typed long fields like
-      // FilterLogEvents startTime.
-      if (err instanceof TypeError && err.message.includes('toISOString')) {
-        // Reviving keeps the input's shape: a record stays a record.
-        result = await client.send(new CommandClass(reviveTimestampInputs(input) as Record<string, unknown>));
-      } else {
-        throw err;
-      }
-    }
+    const result = await client.send(new CommandClass(toSdkInput(canonicalService, commandName, input)));
 
     // Clean up response (remove $metadata for cleaner output)
     const data =
@@ -189,7 +175,7 @@ export const executeAwsSdkCommand = async (
         ? (({ $metadata: _, ...rest }) => rest)(result as Record<string, unknown>)
         : result;
     if (canonicalService === 's3') return { ok: true, data: await readObjectBody(data, client) };
-    return redactResponse(canonicalService, data, templateSelection);
+    return redactResponse(canonicalService, encodeBinaryValues(data), templateSelection);
   } catch (err: unknown) {
     return handleAwsError(err);
   }
@@ -368,30 +354,73 @@ const redactResponse = (service: AwsReadOnlyService, data: unknown, templateSele
   return { ok: true, data };
 };
 
-const TIMESTAMP_KEY_PATTERN = /(Time|Date|Timestamp)$/i;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+/** Bytes as base64, as the AWS CLI prints them. As JSON they would be an object with one entry per byte. */
+const encodeBinaryValues = (node: unknown): unknown => {
+  if (node instanceof Uint8Array) return Buffer.from(node).toString('base64');
+  if (Array.isArray(node)) return node.map(encodeBinaryValues);
+  if (!isPlainObject(node)) return node;
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, encodeBinaryValues(value)]));
+};
 
-const reviveTimestampInputs = (node: unknown): unknown => {
-  if (Array.isArray(node)) {
-    return node.map(reviveTimestampInputs);
-  }
-  if (!node || typeof node !== 'object') {
-    return node;
-  }
-  return Object.fromEntries(
-    Object.entries(node as Record<string, unknown>).map(([key, value]) => {
-      if (TIMESTAMP_KEY_PATTERN.test(key)) {
-        if (typeof value === 'number') {
-          // Epoch seconds fit comfortably under 1e12 for centuries; milliseconds never do.
-          return [key, new Date(value > 1e12 ? value : value * 1000)];
-        }
-        if (typeof value === 'string' && ISO_DATE_PATTERN.test(value)) {
-          return [key, new Date(value)];
-        }
-      }
-      return [key, reviveTimestampInputs(value)];
-    })
+/**
+ * The input fields the SDK takes as a `Date`, for every service with such an operation in the catalog. It does not
+ * convert them itself: a string is sent as it is, and AWS refuses it.
+ */
+const DATE_INPUTS: Partial<Record<AwsReadOnlyService, readonly string[]>> = {
+  cloudwatch: ['StartTime', 'EndTime', 'StartDate', 'EndDate'],
+  codedeploy: ['start', 'end'],
+  kinesis: ['Timestamp', 'StreamCreationTimestamp'],
+  s3: ['IfModifiedSince', 'IfUnmodifiedSince', 'ResponseExpires'],
+  xray: ['StartTime', 'EndTime']
+};
+
+const EPOCH_PATTERN = /^\d+(\.\d+)?$/;
+const DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i;
+
+/** An ISO 8601 date or time in epoch milliseconds, UTC when it names no zone. */
+const parseDate = (field: string, value: string) => {
+  const [, day, time = '00:00', zone = 'Z'] = DATE_PATTERN.exec(value) ?? [];
+  const milliseconds = Date.parse(`${day}T${time}${zone.toUpperCase()}`);
+  if (!Number.isNaN(milliseconds)) return milliseconds;
+  throw Object.assign(
+    new Error(`${field} is not a time: "${value}". Use a time such as "2026-12-08T10:00:00Z", or an epoch time.`),
+    { name: 'ValidationException' }
   );
+};
+
+/** Epoch seconds fit under 1e11 until the year 5138; milliseconds have been over it since 1973. */
+const toDate = (field: string, value: number | string) => {
+  if (typeof value === 'string' && !EPOCH_PATTERN.test(value)) return new Date(parseDate(field, value));
+  const epoch = Number(value);
+  return new Date(epoch > 1e11 ? epoch : epoch * 1000);
+};
+
+/** CloudWatch Logs takes numbers: milliseconds, and seconds in `StartQuery`. A number is sent as given. */
+const toLogsTime = (commandName: string, field: string, value: string) => {
+  if (EPOCH_PATTERN.test(value)) return Number(value);
+  const milliseconds = parseDate(field, value);
+  return commandName === 'StartQueryCommand' ? Math.floor(milliseconds / 1000) : milliseconds;
+};
+
+/** The input as the SDK takes it. Calls arrive as JSON, which has neither the dates nor the bytes some fields need. */
+const toSdkInput = (service: AwsReadOnlyService, commandName: string, input: Record<string, unknown>) => {
+  const convert = (key: string, value: unknown): unknown => {
+    if ((typeof value === 'string' || typeof value === 'number') && DATE_INPUTS[service]?.includes(key)) {
+      return toDate(key, value);
+    }
+    if (service === 'logs' && typeof value === 'string' && (key === 'startTime' || key === 'endTime')) {
+      return toLogsTime(commandName, key, value);
+    }
+    // A binary attribute value, `{ "B": "<base64>" }` or `{ "BS": [...] }`; an attribute of that name holds an object.
+    if (service === 'dynamodb' && typeof value === 'string' && (key === 'B' || key === 'BS')) {
+      return Buffer.from(value, 'base64');
+    }
+    if (Array.isArray(value)) return value.map((item) => convert(key, item));
+    return isPlainObject(value) ? convertFields(value) : value;
+  };
+  const convertFields = (fields: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, convert(key, value)]));
+  return convertFields(input);
 };
 
 const IAM_DENIAL_NAME =

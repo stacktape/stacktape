@@ -54,6 +54,10 @@ const cases: Array<[text: string, ruleIds: string[], phrase?: string]> = [
     'AWS organization administrator'
   ],
   [
+    'Access denied: User: arn:aws:sts::123456789012:assumed-role/app-production-debug-agent/debug-agent-1797957452351 is not authorized to perform: logs:DescribeLogGroups on resource: arn:aws:logs:eu-west-1:123456789012:log-group::log-stream: because no identity-based policy allows the logs:DescribeLogGroups action',
+    []
+  ],
+  [
     "Resource ApiLambda (part of api): Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10].",
     ['lambda-reserved-concurrency']
   ],

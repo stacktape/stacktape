@@ -523,6 +523,62 @@ export default wrap(defineConfig({ projectName: 'cfgproj', region: 'eu-central-1
     expect(secret.error?.code, secret.output).not.toBe('CONFIG_PROJECT_SETTINGS_INVALID');
   });
 
+  for (const [label, args] of [
+    ['aws call', ['aws', 'call', 'cloudformation', 'DescribeStacks']],
+    ['metrics', ['metrics', 'api', 'Invocations']],
+    ['alarms', ['alarms']]
+  ] as const) {
+    test(`an invalid config does not block ${label}, which reads only the deployed stack`, async () => {
+      const controlPlane = await startConsole();
+      const aws = await startAwsFake();
+      const { home, project } = await createHome({ files: {} });
+      const marker = join(home, 'config-ran.marker');
+      await writeFile(
+        join(project, 'stacktape.ts'),
+        `import { writeFileSync } from 'node:fs';
+import { defineConfig } from 'stacktape';
+writeFileSync(${JSON.stringify(marker)}, 'project code ran');
+export default defineConfig({ projectName: 'cfgproj', region: 'eu-central-1' }, () => ({ resources: { api: { type: 'no-such-type' } } } as never));
+`
+      );
+      const run = await runCli({
+        home,
+        cwd: project,
+        args: [...args, '--stage', 'test'],
+        controlPlane,
+        awsEndpoint: aws.endpoint
+      });
+
+      // The fake has no stack, so the command ends there: past the config, at the stack its settings name.
+      expect(stackReads(aws.requests), run.output).toContainEqual({
+        region: 'eu-central-1',
+        stackName: 'cfgproj-test'
+      });
+      expect(run.error?.code, run.output).not.toStartWith('CONFIG_');
+      expect(existsSync(marker), run.output).toBe(false);
+    });
+  }
+
+  test('two config files do not block aws call when the flags name the stack', async () => {
+    const controlPlane = await startConsole();
+    const aws = await startAwsFake();
+    const { home, project } = await createHome({
+      files: { 'stacktape.ts': SETTINGS_CONFIG, 'stacktape.yml': 'projectName: other\nresources: {}\n' }
+    });
+    const run = await runCli({
+      home,
+      cwd: project,
+      args: [
+        ...['aws', 'call', 'cloudformation', 'DescribeStacks'],
+        ...['--project', 'cfgproj', '--stage', 'test', '--region', 'eu-central-1']
+      ],
+      controlPlane,
+      awsEndpoint: aws.endpoint
+    });
+
+    expect(stackReads(aws.requests), run.output).toContainEqual({ region: 'eu-central-1', stackName: 'cfgproj-test' });
+  });
+
   test('a loaded config that declares other settings than the file shows is refused before anything changes', async () => {
     const controlPlane = await startConsole();
     const aws = await startAwsFake();

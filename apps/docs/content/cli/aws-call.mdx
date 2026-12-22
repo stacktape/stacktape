@@ -40,7 +40,7 @@ The allowlist runs wherever the AWS request is sent (including the dev mode agen
 
 ## Target stack and credentials
 
-No local `stacktape.ts` file is required, but the command must identify an existing deployed stack:
+No local `stacktape.ts` file is required, and an invalid one does not stop the command, but the command must identify an existing deployed stack:
 
 - `--region` is required.
 - Pass `--project` and `--stage` unless your configured [defaults](/cli/defaults-configure) identify the stack.
@@ -68,6 +68,18 @@ stacktape aws call dynamodb Scan \
   --input '{"TableName":"my-table","Limit":10}'
 ```
 
+Read a CloudWatch metric over a time range:
+
+```bash
+stacktape aws call cloudwatch GetMetricStatistics \
+  --project my-project \
+  --stage production \
+  --region eu-west-1 \
+  --input '{"Namespace":"AWS/Lambda","MetricName":"Errors","StartTime":"2026-12-08T10:00:00Z","EndTime":"2026-12-08T12:00:00Z","Period":300,"Statistics":["Sum"]}'
+```
+
+Write times as ISO 8601 (`2026-12-08T10:00:00Z`, UTC when no time zone is given) or as epoch seconds or milliseconds. CloudWatch Logs also takes ISO 8601 times; its epoch times follow the AWS API: milliseconds, or seconds for `StartQuery`.
+
 Omit `--project` and `--stage` when configured in defaults:
 
 ```bash
@@ -76,7 +88,7 @@ stacktape aws call logs FilterLogEvents \
   --input '{"logGroupName":"/aws/lambda/my-function","limit":20}'
 ```
 
-Prints the AWS response as JSON. With `--agent`, the output is wrapped in `{ ok, service, command, data }`.
+Prints the AWS response as JSON. With `--agent`, the output is wrapped in `{ ok, service, command, data }`. Binary values, such as Kinesis record `Data` and DynamoDB binary attributes, are printed as base64; pass DynamoDB binary keys as base64 too.
 
 ## Choosing the right command
 
@@ -108,7 +120,15 @@ Confirm the stack is deployed in `--region`, then pass `--project` and `--stage`
 
 ### The call returns AccessDenied
 
-The stack's debug role only reads resources belonging to the target stack in its region and blocks account-wide list operations (such as `ListFunctions` or `ListTables`). Verify your `--aws-account` / `--profile` and target stack.
+The stack's debug role only reads resources belonging to the target stack in its region and blocks account-wide list operations (such as `ListFunctions` or `ListTables`). Your own AWS permissions don't change this. To find the names of the stack's resources, list them:
+
+```bash
+stacktape aws call cloudformation ListStackResources \
+  --project my-project \
+  --stage production \
+  --region eu-west-1 \
+  --input '{"StackName":"my-project-production"}'
+```
 
 ### Can I use `aws call` without a Stacktape project?
 

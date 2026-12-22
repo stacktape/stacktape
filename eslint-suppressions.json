@@ -6250,7 +6250,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 6
+      "count": 4
     }
   },
   "packages/aws-read-only/src/operations.ts": {

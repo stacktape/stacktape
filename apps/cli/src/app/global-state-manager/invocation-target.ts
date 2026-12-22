@@ -12,8 +12,8 @@ import { existsSync } from 'node:fs';
 import type { StacktapeConfig } from '@stacktape/config';
 import type { StacktapeCommand } from '../../config/cli/commands';
 import {
+  commandLoadsConfig,
   locateConfigFile,
-  projectSettingsErrorsAreFatal,
   projectSettingsForCommand,
   projectSettingsFromConfigObject,
   readProjectSettingsFile,
@@ -66,7 +66,7 @@ const readSettings = async ({
     if (!path || !existsSync(path)) return {};
     return { configPath: path, settings: await readProjectSettingsFile(path) };
   } catch (error) {
-    if (projectSettingsErrorsAreFatal(command)) throw error;
+    if (commandLoadsConfig(command)) throw error;
     onIgnoredError?.(error);
     return {};
   }
