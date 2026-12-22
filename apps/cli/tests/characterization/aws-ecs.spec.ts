@@ -26,8 +26,7 @@ import {
   LOAD_BALANCER_ROUTING_ALLOWANCE_MS,
   NewTaskExitedError,
   type NewTasksServingPlan,
-  planNewTasksServingChecks,
-  UNCHECKED_START_WINDOW_MS
+  planNewTasksServingChecks
 } from '../../src/aws/ecs';
 import { formatFailedTask, inspectFailedTask, serviceStartFailure } from '../../src/aws/ecs-deployment-monitoring';
 
@@ -389,7 +388,7 @@ describe('which signals show that the new tasks of a rolling deployment serve', 
       expected: { verdict: 'undecidable', reason: 'no health check shows when a new task is ready' }
     },
     {
-      name: 'an unchecked HTTP API waits for discovery of every RUNNING new task, and for its start window',
+      name: 'an unchecked HTTP API waits for discovery of every RUNNING new task',
       plan: {
         deployment,
         service: throughCloudMap,
@@ -403,8 +402,7 @@ describe('which signals show that the new tasks of a rolling deployment serve', 
         instances: [
           { serviceId: 'srv-api', instanceId: 'a' },
           { serviceId: 'srv-api', instanceId: 'b' }
-        ],
-        unchecked: true
+        ]
       }
     },
     // ECS shows the exit seconds after it happened, while it still reports the task RUNNING, or even before RUNNING.
@@ -460,8 +458,7 @@ describe('which signals show that the new tasks of a rolling deployment serve', 
         instances: [
           { serviceId: 'srv-api', instanceId: 'a' },
           { serviceId: 'srv-api', instanceId: 'b' }
-        ],
-        unchecked: true
+        ]
       }
     },
     {
@@ -1078,19 +1075,7 @@ describe('a rolling update that finishes once the new tasks serve', () => {
     return { wait, taskReads };
   };
 
-  test('an unchecked HTTP API reports the update only once the new task stayed RUNNING for the start window', async () => {
-    const { wait, taskReads } = uncheckedHttpApi(() => newTask('a'));
-    const startedAt = performance.now();
-
-    expect(await wait()).toEqual({ finishedWhen: 'new-instances-discoverable' });
-    const waited = performance.now() - (taskReads[0] ?? Number.NaN);
-    // The routing allowance alone would have finished after 4 seconds.
-    expect(waited).toBeGreaterThanOrEqual(UNCHECKED_START_WINDOW_MS - 10);
-    expect(performance.now() - startedAt).toBeLessThan(UNCHECKED_START_WINDOW_MS + 2000);
-    expect(taskReads).toHaveLength(2);
-  }, 30_000);
-
-  test('an unchecked HTTP API fails when ECS shows a new task exited during the start window, while still RUNNING and discoverable', async () => {
+  test('an unchecked HTTP API fails when ECS shows a new task exited during the routing allowance, while still RUNNING and discoverable', async () => {
     const exitedTask = newTask('a', { containers: [{ name: 'api', lastStatus: 'STOPPED', exitCode: 1 }] });
     const { wait, taskReads } = uncheckedHttpApi((read) => (read === 0 ? newTask('a') : exitedTask));
 

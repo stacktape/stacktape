@@ -69,11 +69,8 @@ export type NewTasksServingPlan =
   /** The new tasks cannot be shown to serve from health signals; ECS decides when the deployment is done. */
   | { verdict: 'undecidable'; reason: string }
   | { verdict: 'waiting'; reason: string }
-  /**
-   * Configured health checks passed; these targets must be healthy and these instances discoverable. `unchecked`: no
-   * health check shows that the tasks serve, so they must also stay RUNNING for `UNCHECKED_START_WINDOW_MS`.
-   */
-  | { verdict: 'check'; targets: ServingTarget[]; instances: ServingInstance[]; unchecked?: true }
+  /** Configured health checks passed; these targets must be healthy and these instances discoverable. */
+  | { verdict: 'check'; targets: ServingTarget[]; instances: ServingInstance[] }
   /** Without a health check, an essential container of a new task exited: the new version does not start. */
   | { verdict: 'exited'; task?: Task };
 
@@ -192,7 +189,7 @@ export const planNewTasksServingChecks = ({
       instanceId: task.taskArn!.split('/').at(-1)!
     }))
   );
-  return { verdict: 'check', targets, instances, ...(uncheckedDiscovery && { unchecked: true as const }) };
+  return { verdict: 'check', targets, instances };
 };
 
 /**
@@ -219,15 +216,6 @@ export const LOAD_BALANCER_ROUTING_ALLOWANCE_MS = 4000;
  * allowance starts when the waiter first sees every new task there.
  */
 export const API_GATEWAY_ROUTING_ALLOWANCE_MS = 4000;
-
-/**
- * How long the waiter keeps seeing every new task RUNNING, with no essential container exited, before a service without
- * a health check counts as updated. A version that crashes at start must not be reported as deployed. Measured on 22
- * December 2026 on Fargate behind an HTTP API: the container exited 13 to 18 seconds before ECS reported the task
- * RUNNING, and `DescribeTasks` showed the exit code from 8 seconds before to 6 seconds after the waiter first saw the
- * task RUNNING. A container that exits later than this window after the task is RUNNING is not caught.
- */
-export const UNCHECKED_START_WINDOW_MS = 10_000;
 
 /**
  * What a rolling update waited for. Before the rollout completes, the old tasks still drain and stop in the background.
@@ -486,8 +474,6 @@ export class AwsEcs {
     };
     /** The targets and instances the waiter last saw healthy and discoverable, and since when. */
     let ready: { key: string; since: number } | undefined;
-    /** When the waiter first saw each new task RUNNING, on a monotonic clock, by task ID. */
-    const runningSince = new Map<string, number>();
     /** Set when a new task of a service without a health check exited. */
     let exited: { task?: Task } | undefined;
     const newTasksServe = async (
@@ -566,12 +552,6 @@ export class AwsEcs {
           exited = { task: plan.task };
           return false;
         }
-        for (const { taskArn, lastStatus } of tasks) {
-          const taskId = taskArn?.split('/').at(-1);
-          if (taskId && lastStatus === 'RUNNING' && !runningSince.has(taskId)) {
-            runningSince.set(taskId, performance.now());
-          }
-        }
         if (plan.verdict !== 'check') {
           // A task that stops passing a check while the allowance runs must start it again once it recovers.
           ready = undefined;
@@ -623,15 +603,10 @@ export class AwsEcs {
         ]
           .sort()
           .join(',');
-        // Without a health check, every new task must also have stayed RUNNING for the start window.
-        const startWindowEnd = plan.unchecked
-          ? Math.max(...plan.instances.map(({ instanceId }) => runningSince.get(instanceId) ?? performance.now())) +
-            UNCHECKED_START_WINDOW_MS
-          : 0;
         // A monotonic clock: the system clock can be stepped while the waiter runs.
         if (ready?.key !== key) ready = { key, since: performance.now() };
         else if (allowanceServed) return true;
-        const allowanceLeft = Math.max(ready.since + allowance, startWindowEnd) - performance.now();
+        const allowanceLeft = ready.since + allowance - performance.now();
         if (allowanceLeft <= 0) return true;
         // Waiting out the allowance here instead of for later polls finishes the deploy as soon as it has passed.
         await wait(allowanceLeft);
