@@ -5,7 +5,13 @@ import {
   getStpTemplateS3Key,
   PRICE_BASELINE_UNKNOWN_METADATA_KEY
 } from '../deployment-artifact-manager/artifact-names';
-import { computeDeployPrice, DEPLOY_PRICE_SCHEMA_VERSION, type DeployPriceV1, type GlobalAlarm } from './deploy-price';
+import {
+  computeDeployPrice,
+  DEPLOY_PRICE_SCHEMA_VERSION,
+  type DeployPriceV1,
+  type GlobalAlarm,
+  describeError
+} from './deploy-price';
 import { formatDeployPrice } from './format';
 import type { LoadedPriceSnapshot } from './snapshot';
 
@@ -13,9 +19,6 @@ import type { LoadedPriceSnapshot } from './snapshot';
 export const DEPLOYED_CONFIG_READ_TIMEOUT_MS = 4000;
 /** Once a command needs the estimate, it waits at most this long more, then goes on without it. */
 export const PRICE_ESTIMATE_WAIT_MS = 5000;
-
-const describeError = (error: unknown) =>
-  (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim().replace(/\.$/, '');
 
 export type StackPriceEstimate = {
   /** The estimate, or a `problem` when it failed or took too long. Never rejects. */

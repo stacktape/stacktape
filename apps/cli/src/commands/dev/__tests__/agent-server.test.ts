@@ -93,7 +93,7 @@ console.log(JSON.stringify({ port, tokenFile: getAgentTokenFile() }));
   return { agent, ...(await started) };
 };
 
-type RawResponse = { status: number; body: { ok?: boolean; code?: string; message?: string; data?: any } };
+type RawResponse = { status: number; body: { ok?: boolean; code?: string; message?: string; data?: unknown } };
 
 /** A raw HTTP request, so the test controls the Host, Origin and content-type headers a browser or attacker sends. */
 const send = (
@@ -223,13 +223,15 @@ test('the dev agent refuses web pages, foreign hosts and callers without its tok
     expect(environment.status).toBe(200);
     const serialized = JSON.stringify(environment.body);
     for (const secret of SECRETS) expect(serialized).not.toContain(secret);
-    expect(environment.body.data.envVars).toMatchObject({
-      STP_DB_CONNECTION_STRING: 'postgresql://[redacted:credentials]@localhost:5432/app',
-      STRIPE_KEY: '[redacted]',
-      PAYMENT_WEBHOOK: '[redacted]',
-      AWS_SESSION_TOKEN: '[redacted]',
-      STP_DB_HOST: 'localhost',
-      PORT: '3000'
+    expect(environment.body.data).toMatchObject({
+      envVars: {
+        STP_DB_CONNECTION_STRING: 'postgresql://[redacted:credentials]@localhost:5432/app',
+        STRIPE_KEY: '[redacted]',
+        PAYMENT_WEBHOOK: '[redacted]',
+        AWS_SESSION_TOKEN: '[redacted]',
+        STP_DB_HOST: 'localhost',
+        PORT: '3000'
+      }
     });
 
     // r2ll: a workload that failed before dev mode prepared its environment answered INTERNAL_ERROR, with a hint that
@@ -632,8 +634,10 @@ setInterval(() => {}, 1000);
     expect(ports).toContain(port);
     expect(new Set(ports).size).toBe(2);
     for (const result of [first, second]) {
-      const token = (await readFile(result.readyPayload!.tokenFile, 'utf8')).trim();
-      expect(result.readyPayload!.tokenFile).toEndWith(`${result.port}.token`);
+      const tokenFile = result.readyPayload?.tokenFile;
+      if (!tokenFile) throw new Error('The agent reported no token file.');
+      const token = (await readFile(tokenFile, 'utf8')).trim();
+      expect(tokenFile).toEndWith(`${result.port}.token`);
       const reply = await send(result.port!, { path: '/status', headers: { authorization: `Bearer ${token}` } });
       expect(reply.status).toBe(200);
     }
@@ -665,7 +669,9 @@ setInterval(() => {}, 1000);
     for (const pid of pids) {
       try {
         process.kill(pid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }
     if (originalTokenDirectory === undefined) delete process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
     else process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR = originalTokenDirectory;
@@ -772,7 +778,7 @@ const functionConfig = (environment: { name: string; value: string }[]) => ({
     report: {
       type: 'function',
       properties: {
-        packaging: { type: 'stacktape-lambda-buildpack', properties: { entryfilePath: 'report.ts' } },
+        packaging: { type: 'js-bundle', properties: { entryfilePath: 'report.ts' } },
         environment
       }
     }
@@ -1004,10 +1010,10 @@ test('the startup examples run as printed: PowerShell on Windows, Bash elsewhere
   const directory = await mkdtemp(join(tmpdir(), "stp agent's examples-"));
   const previousTokenDirectory = process.env.STACKTAPE_DEV_AGENT_TOKEN_DIR;
   const requests: string[] = [];
-  const server = createHttpServer((request, response) => {
-    const authorized = request.headers.authorization === 'Bearer example-token';
-    const json = request.method !== 'POST' || request.headers['content-type'] === 'application/json';
-    requests.push(`${request.method} ${request.url} ${authorized && json ? 'accepted' : 'refused'}`);
+  const server = createHttpServer((incoming, response) => {
+    const authorized = incoming.headers.authorization === 'Bearer example-token';
+    const json = incoming.method !== 'POST' || incoming.headers['content-type'] === 'application/json';
+    requests.push(`${incoming.method} ${incoming.url} ${authorized && json ? 'accepted' : 'refused'}`);
     response.writeHead(authorized && json ? 200 : 401, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ ok: authorized && json }));
   });

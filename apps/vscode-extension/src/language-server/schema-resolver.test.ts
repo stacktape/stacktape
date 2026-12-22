@@ -42,10 +42,10 @@ describe('StacktapeSchemaResolver', () => {
     await mkdir(join(extensionPath, 'dist'), { recursive: true });
     await writeFile(join(extensionPath, 'dist', 'config-schema.json'), '{"title":"bundled"}');
     let fetched = false;
-    const fetchSchema = (() => {
+    const fetchSchema = (): never => {
       fetched = true;
       throw new Error('unexpected network request');
-    }) as unknown as typeof fetch;
+    };
 
     const resolver = new StacktapeSchemaResolver({
       extensionPath,

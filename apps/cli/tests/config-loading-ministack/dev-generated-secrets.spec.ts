@@ -2,6 +2,7 @@ import { CreateSecretCommand, GetSecretValueCommand, SecretsManagerClient } from
 import { configManager } from '@domain-services/config-manager';
 import { startMiniStack, type MiniStack, type MiniStackAccount } from '@stacktape/ministack/fixture';
 import { tagNames } from '@stacktape/naming/tag-names';
+import { defined } from '../defined';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { ensureMissingSecretsCreated, releaseDevGeneratedSecrets } from '../../src/commands/_utils/secret-preflight';
@@ -150,7 +151,7 @@ test('a dev start or deployment restores a generated secret an older CLI schedul
   configManager.config = {
     resources: {},
     variables: { queueUrl: "$CfFormat('amqp://app:{}@queue.internal', $Secret('shop-queue.password'))" }
-  } as unknown as typeof configManager.config;
+  } satisfies typeof configManager.config;
   try {
     await ensureMissingSecretsCreated({ projectName: 'shop', devStackName: 'shop-bob' });
   } finally {
@@ -242,7 +243,7 @@ test('two stages that generate a shared secret at the same moment both start and
     restoreList();
     awsSdkManager.secrets.createUnlessExists = create;
   }
-  expect(createResults.sort()).toEqual([false, true]);
+  expect(createResults.sort((left, right) => Number(left) - Number(right))).toEqual([false, true]);
   const secret = await state('probe-db');
   expect(secret?.deleted).toBe(false);
   expect(userCount(secret!.tags)).toBe(2);
@@ -253,7 +254,10 @@ test('two stages that generate a shared secret at the same moment both start and
     ])
   );
   expect(secret?.tags).toContainEqual(generatedFor('probe'));
-  const winner = secret!.tags.find(({ Key }) => Key === tagNames.devGeneratedSecret())?.Value;
+  const winner = defined(
+    secret!.tags.find(({ Key }) => Key === tagNames.devGeneratedSecret())?.Value,
+    'the tag of the stage that generated the secret'
+  );
   expect(['probe-neta', 'probe-netb']).toContain(winner);
   expect(Object.keys(JSON.parse((await value('probe-db'))!))).toEqual(['password']);
 

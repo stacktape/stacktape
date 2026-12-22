@@ -86,7 +86,7 @@ import type { FunctionNotInSession, ImageNotInSession } from './functions-not-in
 /** What the dev command tells the agent about workload environments; injected to avoid an import cycle. */
 export type AgentWorkloadEnvironment = {
   /** The environment a locally running workload received, or null when it is not tracked. */
-  getEnvVars: (name: string) => Record<string, string> | null;
+  getEnvVars: (name: string) => Record<string, unknown> | null;
   /** Names of the workload's variables whose configured value reads a secret (`$Secret`, `$SsmParam`). */
   getSecretEnvNames: (name: string) => ReadonlySet<string>;
 };
@@ -2152,7 +2152,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       const bodyStr = await new Promise<string>((resolve) => {
         let data = '';
         req.on('data', (chunk: Buffer) => {
-          data += chunk;
+          data += chunk.toString();
         });
         req.on('end', () => resolve(data));
       });
@@ -2384,6 +2384,7 @@ export const buildStartupMessage = (params: {
   const port = params.port ?? agentPort;
   const logFile = params.logFile ?? agentState.logFile;
   const tokenFile = port ? localStatePaths.devAgentTokenFile({ port }) : agentTokenFile;
+  if (!tokenFile) throw new Error('The startup message was built before the dev agent started.');
   const baseUrl = `http://${AGENT_HOST}:${port}`;
   const lines: string[] = [];
 
@@ -2543,8 +2544,8 @@ const getFunctionSecretEnvNames = (name: string): Set<string> => {
   return getSecretSourcedEnvNames(configManager.functions.find((fn) => fn.name === name));
 };
 
-const createMaskerOf = (environments: { name: string; environment: Record<string, string> | null }[]) => {
-  const merged: Record<string, string> = {};
+const createMaskerOf = (environments: { name: string; environment: Record<string, unknown> | null }[]) => {
+  const merged: Record<string, unknown> = {};
   const secretNames = new Set<string>();
   for (const { name, environment } of environments) {
     const secret = new Set([...workloadEnvironment.getSecretEnvNames(name), ...getFunctionSecretEnvNames(name)]);
@@ -2562,7 +2563,7 @@ const createMaskerOf = (environments: { name: string; environment: Record<string
 const createSessionMasker = () => createMaskerOf(getKnownEnvironments());
 
 const createSessionLogMasker = (): ((text: string) => string) => {
-  let environments: Array<Record<string, string> | null> = [];
+  let environments: Array<Record<string, unknown> | null> = [];
   let mask = createEnvironmentMasker({});
   return (text) => {
     const known = getKnownEnvironments();
@@ -2617,7 +2618,8 @@ export const startAgentServer = async (
         throw new Error(
           automaticPort
             ? `Ports ${requested} to ${port} were taken while the dev agent started. Choose a port with --agent-port.`
-            : `Port ${port} is already in use. Choose a different --agent-port.`
+            : `Port ${port} is already in use. Choose a different --agent-port.`,
+          { cause: error }
         );
       }
       port = next;

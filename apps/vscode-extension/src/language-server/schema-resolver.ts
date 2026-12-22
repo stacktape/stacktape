@@ -8,6 +8,8 @@ const SCHEMA_FILE_NAME = 'config-schema.json';
 const RELEASE_DATA_FILE_NAME = 'release-data.json';
 const REMOTE_SCHEMA_URI = 'https://schemas.stacktape-dev.com/config-schema.json';
 
+/** How a schema at an `https:` address is downloaded: `fetch`, or a substitute in tests. */
+type FetchSchema = (url: string) => Promise<Response>;
 export type ResolvedStacktapeSchema = {
   uri: string;
   label: string;
@@ -18,7 +20,7 @@ type SchemaResolverOptions = {
   extensionPath: string;
   extensionVersion: string;
   homeDirectory?: string;
-  fetchSchema?: typeof fetch;
+  fetchSchema?: FetchSchema;
 };
 
 const fileUri = (path: string): string => URI.file(path).toString();
@@ -64,7 +66,7 @@ const findLocalInstall = (fromPath: string): { packageDirectory: string; version
 export class StacktapeSchemaResolver {
   readonly #bundledSchemaPath: string;
   readonly #extensionVersion: string;
-  readonly #fetchSchema: typeof fetch;
+  readonly #fetchSchema: FetchSchema;
   readonly #globalBinDirectory: string;
   readonly #schemaContent = new Map<string, string>();
   readonly #documentSchemas = new Map<string, ResolvedStacktapeSchema>();

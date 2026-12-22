@@ -52,7 +52,7 @@ import {
 import { NodeBadges, NodeShape } from './node-shapes.js';
 import { pts, t2s, TH, TW } from './projection.js';
 import { EDGE_SEMANTIC_LABELS } from './resource-explanations.js';
-import { NodeStatusPill, NodeStatusRing, ToneIconInline } from './status-marks.js';
+import { NodeStatusPill, NodeStatusRing, ToneIconInline, truncate } from './status-marks.js';
 import {
   buildNodeStatuses,
   countResourcesNeedingAttention,
@@ -143,9 +143,6 @@ const mergeBounds = ({ bounds }: { bounds: ScreenBounds[] }) => {
 const tilePointsToScreen = ({ points }: { points: IsoTilePoint[] }) => points.map((point) => t2s(point.x, point.y));
 
 const FONT = "'Montserrat', 'Inter', sans-serif";
-
-const truncate = (text: string, maxChars: number) =>
-  text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
 
 /**
  * How much larger than drawn names, type lines and connector chips are set, so they stay readable when a large picture

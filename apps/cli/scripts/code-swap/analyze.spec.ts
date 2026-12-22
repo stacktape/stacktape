@@ -40,7 +40,7 @@ test('clock calibration measures the rate instead of assuming the historical 9.6
 
 test('per-edit fits handle gradual clock-rate changes that invalidate one long-run fit', () => {
   const windows = Array.from({ length: 10 }, (_, window) =>
-    Array.from({ length: 200 }, (_, i) => {
+    Array.from({ length: 200 }, (_sample, i) => {
       const seconds = window * 250000 + i * 40;
       return {
         hostMs: 1000 + 1.09 * seconds + (0.005 * seconds * seconds) / 2000000 + 20,
@@ -73,7 +73,7 @@ test('analysis and its CLI reject failed controls and memory fallbacks even with
                 const label = `${mode}-${memory}-${tasks}-${String(index + 1).padStart(2, '0')}`;
                 const start = 100000 + index * 100000;
                 const serving = mode === 'swap' ? 4000 : 40000;
-                const polls = Array.from({ length: 101 }, (_, i) => {
+                const polls = Array.from({ length: 101 }, (_poll, i) => {
                   const elapsed = (i * (mode === 'swap' ? 10000 : 60000)) / 100;
                   return {
                     hostMs: start + elapsed * 1.096 + 20,

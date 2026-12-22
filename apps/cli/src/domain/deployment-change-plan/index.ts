@@ -3,6 +3,7 @@ import type { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { getStacktapeVersion } from '@utils/versioning';
+import { compareCodeUnits as compareOrdinal } from '@utils/misc';
 
 const CHANGE_PLAN_SCHEMA_VERSION = 'stacktape.change-plan.v1' as const;
 const DANGER_RULES_VERSION = 1 as const;
@@ -134,8 +135,6 @@ const canonicalJson = (value: unknown): string => {
 
 const digestCanonicalValue = (value: unknown): Sha256 =>
   `sha256:${createHash('sha256').update(canonicalJson(value)).digest('hex')}`;
-
-const compareOrdinal = (first: string, second: string) => (first < second ? -1 : first > second ? 1 : 0);
 
 const flattenDangerousChanges = (dangerousResources: DangerousResource[]) =>
   dangerousResources

@@ -77,7 +77,7 @@ const isSensitiveName = (name: string) => SENSITIVE_NAME.test(name) || CAMEL_CAS
  * checks.
  */
 export const maskAgentEnvironment = (
-  environment: Record<string, string>,
+  environment: Record<string, unknown>,
   secretNames: ReadonlySet<string> = new Set()
 ): Record<string, string> =>
   Object.fromEntries(
@@ -104,7 +104,7 @@ const MIN_MASKED_VALUE_LENGTH = 6;
  * can always print a secret in another form (base64, URL-encoded, split up); those forms are deliberately not matched.
  */
 export const createEnvironmentMasker = (
-  environment: Record<string, string>,
+  environment: Record<string, unknown>,
   secretNames: ReadonlySet<string> = new Set()
 ): ((text: string) => string) => {
   const masked = maskAgentEnvironment(environment, secretNames);

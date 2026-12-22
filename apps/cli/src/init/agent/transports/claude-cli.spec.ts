@@ -186,7 +186,9 @@ describe.skipIf(process.platform === 'win32')('provider process termination', ()
         if (leader) {
           try {
             process.kill(-leader, 'SIGKILL');
-          } catch {}
+          } catch {
+            // The process group has already exited.
+          }
         }
         await run;
         await rm(root, { recursive: true, force: true });

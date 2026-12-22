@@ -53,8 +53,11 @@ export const prepareImage = async (
 
   // The run starts the image this build reported, by its ID: a build of another session (a second checkout of the
   // project, or a deploy of the stage) can move the name to its own image before the container starts.
+  const image = imageId ?? imageName;
+  // A container build always reports its image and the files it was built from.
+  if (!image || !sourceFiles) throw new Error(`Packaging ${jobName} reported no image or source files.`);
   return {
-    imageName: imageId ?? imageName,
+    imageName: image,
     sourceFiles: sourceFiles.map(({ path }) => path),
     distFolderPath,
     details

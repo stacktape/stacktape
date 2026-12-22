@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { GetAttIntrinsic, JoinIntrinsic, SelectIntrinsic } from '@stacktape/cloudformation/intrinsics';
 import {
   buildDevPublicEndpoints,
   getDevPublicEndpointParamIntrinsic,
@@ -11,8 +12,7 @@ import {
 } from './dev-endpoints';
 import { RELAY_TUNNEL_CONTRACT_VERSION } from './gateway-template';
 import { TUNNEL_CONTRACT_VERSION } from './template';
-
-type Resources = Record<string, { Type: string; Properties: Record<string, any> }>;
+import { valueAt } from '../../../tests/value-at';
 
 const serverless = (...names: string[]) => new Map(names.map((name) => [name, { transport: 'serverless' as const }]));
 const origin = {
@@ -43,13 +43,12 @@ describe('public endpoints of a dev stack', () => {
       stackName: 'shop-dev',
       endpoints: serverless('web', 'api')
     });
-    const ids = Object.keys(resources as Resources).sort();
+    const ids = Object.keys(resources).sort();
     expect(ids.filter((id) => id.startsWith('apiPublicEndpoint'))).toHaveLength(8);
     expect(ids.filter((id) => id.startsWith('webPublicEndpoint'))).toHaveLength(8);
-    const all = resources as Resources;
-    expect(all.apiPublicEndpointFunction.Properties.FunctionName).toBe('shop-dev-api-public');
-    expect(all.apiPublicEndpointQueue.Properties.QueueName).toBe('shop-dev-api-public');
-    expect(all.apiPublicEndpointUrl.Properties.InvokeMode).toBe('RESPONSE_STREAM');
+    expect(resources).toHaveProperty('apiPublicEndpointFunction.Properties.FunctionName', 'shop-dev-api-public');
+    expect(resources).toHaveProperty('apiPublicEndpointQueue.Properties.QueueName', 'shop-dev-api-public');
+    expect(resources).toHaveProperty('apiPublicEndpointUrl.Properties.InvokeMode', 'RESPONSE_STREAM');
     expect(Object.keys(outputs).sort()).toEqual(
       ['Url', 'QueueUrl', 'TableName', 'FunctionName']
         .flatMap((suffix) => [`apiPublicEndpoint${suffix}`, `webPublicEndpoint${suffix}`])
@@ -59,7 +58,7 @@ describe('public endpoints of a dev stack', () => {
 
   test('a resource whose name another one starts with gets its own ids', () => {
     const { resources } = buildDevPublicEndpoints({ stackName: 's', endpoints: serverless('api', 'apiUrl') });
-    expect(Object.keys(resources as Resources)).toHaveLength(16);
+    expect(Object.keys(resources)).toHaveLength(16);
   });
 
   test('endpoints are read back from the stack outputs, complete ones only', () => {
@@ -85,10 +84,10 @@ describe('public endpoints of a dev stack', () => {
   });
 
   test('the dev stack references the URL and the host of the endpoint, without the trailing slash', () => {
-    const host: unknown = {
+    const host: SelectIntrinsic = {
       'Fn::Select': [2, { 'Fn::Split': ['/', { 'Fn::GetAtt': ['apiPublicEndpointUrl', 'FunctionUrl'] }] }]
     };
-    const url: unknown = { 'Fn::Join': ['', ['https://', host]] };
+    const url: JoinIntrinsic = { 'Fn::Join': ['', ['https://', host]] };
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'api',
@@ -96,7 +95,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'url',
         transport: 'serverless'
       })
-    ).toEqual(url as never);
+    ).toEqual(url);
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'api',
@@ -104,7 +103,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'domain',
         transport: 'serverless'
       })
-    ).toEqual(host as never);
+    ).toEqual(host);
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'api',
@@ -163,20 +162,20 @@ describe('public endpoints of a dev stack', () => {
         ['api', { transport: 'serverless' }]
       ])
     });
-    const all = resources as Resources;
-    expect(Object.keys(all).filter((id) => id.startsWith('webPublicEndpoint'))).toEqual([
+    expect(Object.keys(resources).filter((id) => id.startsWith('webPublicEndpoint'))).toEqual([
       'webPublicEndpointDistribution'
     ]);
-    const config = all.webPublicEndpointDistribution.Properties.DistributionConfig;
-    expect(all.webPublicEndpointDistribution.Type).toBe('AWS::CloudFront::Distribution');
-    expect(config.Origins[0]).toMatchObject({
+    const distribution = resources.webPublicEndpointDistribution;
+    expect(distribution.Type).toBe('AWS::CloudFront::Distribution');
+    expect(valueAt(distribution, 'Properties.DistributionConfig.Origins.0')).toMatchObject({
       Id: 'gateway',
       DomainName: origin.originDomain,
       VpcOriginConfig: { VpcOriginId: origin.vpcOriginId }
     });
-    expect(config.Origins[1].DomainName).toBe(origin.offlinePageDomain);
+    expect(distribution).toHaveProperty('Properties.DistributionConfig.Origins.1.DomainName', origin.offlinePageDomain);
     // `dev network delete` names the stage and resource that keep the network's VPC origin in use.
-    expect(parseDevRelayDistributionComment(config.Comment)).toEqual({ resourceName: 'web', stackName: 'shop-dev' });
+    const comment = valueAt(distribution, 'Properties.DistributionConfig.Comment');
+    expect(parseDevRelayDistributionComment(String(comment))).toEqual({ resourceName: 'web', stackName: 'shop-dev' });
     expect(parseDevRelayDistributionComment('Stacktape tunnel shop-ws')).toBeUndefined();
     expect(
       Object.keys(outputs)
@@ -187,7 +186,7 @@ describe('public endpoints of a dev stack', () => {
         (suffix) => `webPublicEndpoint${suffix}`
       )
     );
-    expect(Object.keys(all).filter((id) => id.startsWith('apiPublicEndpoint'))).toHaveLength(8);
+    expect(Object.keys(resources).filter((id) => id.startsWith('apiPublicEndpoint'))).toHaveLength(8);
   });
 
   test('a WebSocket endpoint is read back with its origin; one without it is not an endpoint', () => {
@@ -213,7 +212,7 @@ describe('public endpoints of a dev stack', () => {
   });
 
   test('the dev stack references the address and the host of a WebSocket endpoint', () => {
-    const host: unknown = { 'Fn::GetAtt': ['webPublicEndpointDistribution', 'DomainName'] };
+    const host: GetAttIntrinsic = { 'Fn::GetAtt': ['webPublicEndpointDistribution', 'DomainName'] };
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'web',
@@ -221,7 +220,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'url',
         transport: 'relay'
       })
-    ).toEqual({ 'Fn::Join': ['', ['https://', host]] } as never);
+    ).toEqual({ 'Fn::Join': ['', ['https://', host]] });
     expect(
       getDevPublicEndpointParamIntrinsic({
         resourceName: 'web',
@@ -229,7 +228,7 @@ describe('public endpoints of a dev stack', () => {
         param: 'domain',
         transport: 'relay'
       })
-    ).toEqual(host as never);
+    ).toEqual(host);
   });
 
   test('WebSocket endpoints add their origin to the fingerprint', () => {

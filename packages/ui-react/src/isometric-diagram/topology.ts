@@ -193,43 +193,67 @@ const SCHEDULE_NODE_ID = 'schedule--implicit';
 
 // ── Helpers ──
 
-const getProps = (resource: any) => resource?.properties || {};
-const getField = (resource: any, key: string) => resource?.[key] ?? resource?.properties?.[key];
+// The host's configuration may be partly written or invalid while someone edits it, so the topology reads it as
+// parsed data: every value is checked where it is used.
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+/** The value at `path`, or `undefined` where a step is missing, the way `?.` reads at every step. */
+const read = (value: unknown, ...path: string[]): unknown => {
+  let current = value;
+  for (const key of path) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    current = Reflect.get(current, key);
+  }
+  return current;
+};
+const stringOf = (value: unknown) => (typeof value === 'string' ? value : undefined);
+/** A configured value as the diagram writes it: text as it is, and `fallback` where the value is missing. */
+const display = (value: unknown, fallback: string): string =>
+  value === undefined || value === null ? fallback : typeof value === 'string' ? value : stableKey(value);
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** A resource of the configuration: an object with its `type`; everything else in it is read where it is used. */
+type DeclaredResource = Record<string, unknown> & { type: string };
+const isDeclaredResource = (value: unknown): value is DeclaredResource =>
+  isRecord(value) && typeof value.type === 'string' && value.type !== '';
+
+const getProps = (resource: unknown): Record<string, unknown> => {
+  const properties = read(resource, 'properties');
+  return isRecord(properties) ? properties : {};
+};
+const getField = (resource: unknown, key: string) => read(resource, key) ?? read(resource, 'properties', key);
 
 /** The EFS file systems a resource mounts (`volumeMounts` of type `efs`), its own and its containers'. */
-const getEfsMounts = (resource: any): Array<{ filesystem: string; path?: string }> => {
+const getEfsMounts = (resource: unknown): Array<{ filesystem: string; path?: string }> => {
   const containers = getField(resource, 'containers');
   const lists = [
     getField(resource, 'volumeMounts'),
-    ...(containers && typeof containers === 'object' ? Object.values(containers).map((c: any) => c?.volumeMounts) : [])
+    ...(containers && typeof containers === 'object'
+      ? Object.values(containers).map((container: unknown) => read(container, 'volumeMounts'))
+      : [])
   ];
   return lists.flatMap((list) =>
-    Array.isArray(list)
-      ? list.flatMap((mount: any) =>
-          mount?.type === 'efs' && typeof mount.properties?.efsFilesystemName === 'string'
-            ? [
-                {
-                  filesystem: mount.properties.efsFilesystemName as string,
-                  ...(typeof mount.properties.mountPath === 'string' ? { path: mount.properties.mountPath } : {})
-                }
-              ]
-            : []
-        )
-      : []
+    listOf(list).flatMap((mount) => {
+      const filesystem = stringOf(read(mount, 'properties', 'efsFilesystemName'));
+      const path = stringOf(read(mount, 'properties', 'mountPath'));
+      return read(mount, 'type') === 'efs' && filesystem !== undefined
+        ? [{ filesystem, ...(path !== undefined ? { path } : {}) }]
+        : [];
+    })
   );
 };
-const getLoadBalancerName = (value: any) => value?.loadBalancerName;
+const getLoadBalancerName = (value: unknown) => stringOf(read(value, 'loadBalancerName'));
 
-const getAccessibilityMode = (resource: any) => {
+const getAccessibilityMode = (resource: unknown) => {
   const props = getProps(resource);
-  return props.accessibility?.accessibilityMode ?? props.accessibilityMode;
+  return read(props, 'accessibility', 'accessibilityMode') ?? props.accessibilityMode;
 };
 
-const getConnectToNames = (resource: any): string[] => {
+const getConnectToNames = (resource: unknown): string[] => {
   const connectTo = getField(resource, 'connectTo');
   if (!Array.isArray(connectTo)) return [];
   return connectTo
-    .map((target: any) => (typeof target === 'string' ? target : target?.name))
+    .map((target: unknown) => (typeof target === 'string' ? target : read(target, 'name')))
     .filter((name: unknown): name is string => typeof name === 'string');
 };
 
@@ -262,8 +286,10 @@ const getLayer = ({ type }: { type: string }): FlowLayer => {
 // load balancers and Kafka clusters all live in the PUBLIC subnets — accessibility modes
 // only change security-group ingress rules, never the subnet placement.
 
-const isAgentRuntimeInVpc = ({ resource, resources }: { resource: any; resources: Record<string, any> }) =>
-  getConnectToNames(resource).some((name) => VPC_ONLY_CONNECT_TARGETS.has(resources[name]?.type));
+const isAgentRuntimeInVpc = ({ resource, resources }: { resource: unknown; resources: Record<string, unknown> }) =>
+  getConnectToNames(resource).some((name) =>
+    VPC_ONLY_CONNECT_TARGETS.has(stringOf(read(resources[name], 'type')) ?? '')
+  );
 
 const getSubnet = ({
   type,
@@ -272,8 +298,8 @@ const getSubnet = ({
   vpcFunctionsUsePrivateSubnets
 }: {
   type: string;
-  resource: any;
-  resources: Record<string, any>;
+  resource: unknown;
+  resources: Record<string, unknown>;
   vpcFunctionsUsePrivateSubnets: boolean;
 }): SubnetType => {
   const props = getProps(resource);
@@ -312,7 +338,7 @@ const getSubnet = ({
 
 // Reachability notes appended to tooltips — this is where accessibility modes surface,
 // since they change security-group rules rather than placement.
-const getAccessNote = ({ type, resource }: { type: string; resource: any }): string | undefined => {
+const getAccessNote = ({ type, resource }: { type: string; resource: unknown }): string | undefined => {
   if (type === 'relational-database') {
     const mode = getAccessibilityMode(resource) || 'internet';
     if (mode === 'internet') {
@@ -360,7 +386,7 @@ const getAccessNote = ({ type, resource }: { type: string; resource: any }): str
   }
 
   if (type === 'private-service') {
-    const lbType = getProps(resource).loadBalancing?.type;
+    const lbType = read(getProps(resource), 'loadBalancing', 'type');
     if (lbType !== 'application-load-balancer') {
       return 'Other services in the stack reach it by a private name. It has no load balancer.';
     }
@@ -377,7 +403,7 @@ const getAccessNote = ({ type, resource }: { type: string; resource: any }): str
 };
 
 /** For a database that its mode opens to the internet: the setting that closes it. */
-const getAccessFix = ({ type, resource }: { type: string; resource: any }): string | undefined => {
+const getAccessFix = ({ type, resource }: { type: string; resource: unknown }): string | undefined => {
   // An OpenSearch domain cannot change between the internet and the VPC after it is created, so there is no setting
   // to point at.
   if (type !== 'relational-database') return undefined;
@@ -387,40 +413,43 @@ const getAccessFix = ({ type, resource }: { type: string; resource: any }): stri
 
 // Accessibility modes that let anyone on the internet open a connection. Relational databases, OpenSearch and
 // MongoDB Atlas default to `internet`; `whitelisted-ips-only` admits only listed addresses.
-const isInternetReachable = ({ type, resource }: { type: string; resource: any }) => {
+const isInternetReachable = ({ type, resource }: { type: string; resource: unknown }) => {
   if (type !== 'relational-database' && type !== 'open-search-domain' && type !== 'mongo-db-atlas-cluster') {
     return false;
   }
   return (getAccessibilityMode(resource) || 'internet') === 'internet';
 };
 
-const isInternalLoadBalancer = ({ type, resource }: { type: string; resource: any }) =>
+const isInternalLoadBalancer = ({ type, resource }: { type: string; resource: unknown }) =>
   (type === 'application-load-balancer' || type === 'network-load-balancer') &&
   getProps(resource).interface === 'internal';
 
 // ── Replicas and type lines ──
 
-const getContainerTasks = (resource: any) => {
+const getContainerTasks = (resource: unknown) => {
   const scaling = getProps(resource).scaling;
-  const min = Math.max(1, Number(scaling?.minInstances) || 1);
-  const max = Math.max(min, Number(scaling?.maxInstances) || min);
+  const min = Math.max(1, Number(read(scaling, 'minInstances')) || 1);
+  const max = Math.max(min, Number(read(scaling, 'maxInstances')) || min);
   return { min, max };
 };
 
 /** Instances in the database cluster: the writer plus its readers, exactly as configured. */
-const getDatabaseInstances = (resource: any) => {
+const getDatabaseInstances = (resource: unknown) => {
   const engine = getProps(resource).engine;
-  const type: string = engine?.type ?? '';
-  const properties = engine?.properties ?? {};
+  const type = stringOf(read(engine, 'type')) ?? '';
+  const instances = read(engine, 'properties', 'instances');
+  const readReplicas = read(engine, 'properties', 'readReplicas');
   if (type === 'aurora-postgresql' || type === 'aurora-mysql') {
-    return Math.max(1, Array.isArray(properties.instances) ? properties.instances.length : 1);
+    return Math.max(1, Array.isArray(instances) ? instances.length : 1);
   }
-  if (type.endsWith('-serverless-v2')) return 1 + Math.max(0, Number(properties.serverlessReadersCount) || 0);
+  if (type.endsWith('-serverless-v2')) {
+    return 1 + Math.max(0, Number(read(engine, 'properties', 'serverlessReadersCount')) || 0);
+  }
   if (type.endsWith('-serverless')) return 1;
-  return 1 + (Array.isArray(properties.readReplicas) ? properties.readReplicas.length : 0);
+  return 1 + (Array.isArray(readReplicas) ? readReplicas.length : 0);
 };
 
-const getReplicas = ({ type, resource }: { type: string; resource: any }) => {
+const getReplicas = ({ type, resource }: { type: string; resource: unknown }) => {
   if (CONTAINER_SERVICES.has(type)) {
     const tasks = getContainerTasks(resource);
     return tasks.max > 1 ? tasks : undefined;
@@ -500,7 +529,7 @@ const CONTAINER_NAMES: Record<string, string> = {
 const formatTasks = ({ min, max }: { min: number; max: number }) =>
   min === max ? `${min} task${min === 1 ? '' : 's'}` : `${min}–${max} tasks`;
 
-const getTypeLabel = ({ type, resource }: { type: string; resource: any }): string => {
+const getTypeLabel = ({ type, resource }: { type: string; resource: unknown }): string => {
   const props = getProps(resource);
 
   if (CONTAINER_SERVICES.has(type)) {
@@ -508,7 +537,7 @@ const getTypeLabel = ({ type, resource }: { type: string; resource: any }): stri
     return tasks.max > 1 ? `${CONTAINER_NAMES[type]} · ${formatTasks(tasks)}` : CONTAINER_NAMES[type];
   }
   if (type === 'relational-database') {
-    const name = ENGINE_NAMES[props.engine?.type] ?? 'Database';
+    const name = ENGINE_NAMES[stringOf(read(props.engine, 'type')) ?? ''] ?? 'Database';
     const instances = getDatabaseInstances(resource);
     return instances > 1 ? `${name} · ${instances} instances` : name;
   }
@@ -521,13 +550,13 @@ const getTypeLabel = ({ type, resource }: { type: string; resource: any }): stri
   return TYPE_LABELS[type] ?? type;
 };
 
-const isFunctionPubliclyReachable = (resource: any) => {
+const isFunctionPubliclyReachable = (resource: unknown) => {
   const events = getField(resource, 'events');
   const url = getField(resource, 'url');
-  return Boolean(url?.enabled || events?.some((event: any) => event.type === 'http-api-gateway'));
+  return Boolean(read(url, 'enabled') || listOf(events).some((event) => read(event, 'type') === 'http-api-gateway'));
 };
 
-const isCdnEnabled = (cdn: any) => Boolean(cdn && cdn.enabled !== false);
+const isCdnEnabled = (cdn: unknown) => Boolean(cdn && read(cdn, 'enabled') !== false);
 
 const extractResourceParamReferences = ({ value }: { value: unknown }): string[] => {
   const references = new Set<string>();
@@ -575,9 +604,10 @@ const stableKey = (value: unknown): string => {
  * resource (`sourceId`), and otherwise a key that identifies the external sender. Every event type of a function or
  * batch job is covered; an unknown type is identified by its whole configuration.
  */
-const describeDeclaredTrigger = (event: any): UndrawnTrigger & { sourceId?: string | undefined } => {
-  const props = event?.properties ?? {};
-  const type: string = typeof event?.type === 'string' ? event.type : 'unknown';
+const describeDeclaredTrigger = (event: unknown): UndrawnTrigger & { sourceId?: string | undefined } => {
+  const rawProps = read(event, 'properties') ?? {};
+  const props = isRecord(rawProps) ? rawProps : {};
+  const type = stringOf(read(event, 'type')) ?? 'unknown';
   const named = (sourceId: unknown, sourceType: string, text: string) => {
     const name = typeof sourceId === 'string' ? sourceId : '?';
     return { key: `${type}:${name}`, sourceId: name, name, type: sourceType, text: `${name} · ${text}` };
@@ -591,17 +621,25 @@ const describeDeclaredTrigger = (event: any): UndrawnTrigger & { sourceId?: stri
 
   switch (type) {
     case 'http-api-gateway':
-      return named(props.httpApiGatewayName, 'http-api-gateway', `${props.method ?? 'ANY'} ${props.path ?? '/'}`);
+      return named(
+        props.httpApiGatewayName,
+        'http-api-gateway',
+        `${display(props.method, 'ANY')} ${display(props.path, '/')}`
+      );
     case 'websocket-api-gateway':
-      return named(props.websocketApiGatewayName, 'websocket-api-gateway', `route ${props.routeKey ?? '$default'}`);
+      return named(
+        props.websocketApiGatewayName,
+        'websocket-api-gateway',
+        `route ${display(props.routeKey, '$default')}`
+      );
     case 'appsync-api':
-      return named(props.appsyncApiName, 'appsync-api', props.field ?? 'resolver');
+      return named(props.appsyncApiName, 'appsync-api', display(props.field, 'resolver'));
     case 'application-load-balancer':
     case 'network-load-balancer':
       return named(
         getLoadBalancerName(props),
         type,
-        joinList(props.paths) ?? `port ${props.listenerPort ?? 'default'}`
+        joinList(props.paths) ?? `port ${display(props.listenerPort, 'default')}`
       );
     case 'sqs':
       return props.sqsQueueName
@@ -640,21 +678,21 @@ const describeDeclaredTrigger = (event: any): UndrawnTrigger & { sourceId?: stri
         : byArn(props.eventBusArn, 'event-bus', 'event');
     case 'kafka-topic': {
       if (props.kafkaClusterName)
-        return named(props.kafkaClusterName, 'kafka-cluster', `topic ${props.topicName ?? '?'}`);
+        return named(props.kafkaClusterName, 'kafka-cluster', `topic ${display(props.topicName, '?')}`);
       const custom = props.customKafkaConfiguration;
-      const topic = custom?.topicName ?? props.topicName ?? '?';
-      const cluster = props.mskClusterArn ?? stableKey(custom?.bootstrapServers);
+      const topic = display(read(custom, 'topicName') ?? props.topicName, '?');
+      const cluster = display(props.mskClusterArn, stableKey(read(custom, 'bootstrapServers')));
       return { key: `${type}:${cluster}:${topic}`, name: topic, type: 'kafka-cluster', text: `Kafka topic ${topic}` };
     }
     case 'cloudwatch-alarm':
-      return byArn(props.alarmName, 'cloudwatch-alarm', 'alarm', String(props.alarmName ?? '?'));
+      return byArn(props.alarmName, 'cloudwatch-alarm', 'alarm', display(props.alarmName, '?'));
     case 'cloudwatch-log': {
       const logGroup =
         typeof props.logGroupArn === 'string' ? props.logGroupArn.match(/log-group:([^:]+)/)?.[1] : undefined;
       return byArn(props.logGroupArn, 'cloudwatch-log', 'log events', logGroup);
     }
     default:
-      return { key: `${type}:${stableKey(props)}`, name: type, type, text: `${type} trigger` };
+      return { key: `${type}:${stableKey(rawProps)}`, name: type, type, text: `${type} trigger` };
   }
 };
 
@@ -716,10 +754,11 @@ const addTrigger = ({ nodeMap, triggers, trigger }: GraphMaps & { trigger: Topol
 };
 
 /** The name of the user pool or function that checks a route's callers, or IAM. */
-const getAuthorizerName = (authorizer: any): string | undefined => {
-  if (authorizer?.type === 'cognito') return authorizer.properties?.userPoolName ?? 'Cognito';
-  if (authorizer?.type === 'lambda') return authorizer.properties?.functionName ?? 'Lambda';
-  if (authorizer?.type === 'aws-iam') return 'IAM';
+const getAuthorizerName = (authorizer: unknown): string | undefined => {
+  const type = read(authorizer, 'type');
+  if (type === 'cognito') return display(read(authorizer, 'properties', 'userPoolName'), 'Cognito');
+  if (type === 'lambda') return display(read(authorizer, 'properties', 'functionName'), 'Lambda');
+  if (type === 'aws-iam') return 'IAM';
   return undefined;
 };
 
@@ -743,7 +782,7 @@ const addScheduleEdge = ({
   targetKind
 }: GraphMaps & {
   nodeId: string;
-  event: any;
+  event: unknown;
   targetKind: EventTargetKind;
 }) => {
   addNode({
@@ -758,7 +797,7 @@ const addScheduleEdge = ({
       typeLabel: TYPE_LABELS.schedule
     }
   });
-  const scheduleRate = event.properties?.scheduleRate;
+  const scheduleRate = read(event, 'properties', 'scheduleRate');
   const label = typeof scheduleRate === 'string' && scheduleRate.length <= 20 ? scheduleRate : 'schedule';
   addEdge({
     edgeMap,
@@ -767,7 +806,7 @@ const addScheduleEdge = ({
     to: nodeId,
     label,
     semantic: 'event',
-    description: `Starts the target on a schedule (${scheduleRate || 'see config'}). Nothing waits for the run to finish.${getBatchSuffix(targetKind)}`
+    description: `Starts the target on a schedule (${display(scheduleRate || undefined, 'see config')}). Nothing waits for the run to finish.${getBatchSuffix(targetKind)}`
   });
   addTrigger({
     edgeMap,
@@ -792,25 +831,28 @@ const addAuthorizerEdges = ({
   triggers,
   gatewayId,
   authorizer
-}: GraphMaps & { gatewayId: string; authorizer: any }) => {
-  if (authorizer?.type === 'cognito' && authorizer.properties?.userPoolName) {
+}: GraphMaps & { gatewayId: string; authorizer: unknown }) => {
+  const type = read(authorizer, 'type');
+  const userPoolName = stringOf(read(authorizer, 'properties', 'userPoolName'));
+  const functionName = stringOf(read(authorizer, 'properties', 'functionName'));
+  if (type === 'cognito' && userPoolName) {
     addEdge({
       edgeMap,
       nodeMap,
       from: gatewayId,
-      to: authorizer.properties.userPoolName,
+      to: userPoolName,
       label: 'JWT auth',
       semantic: 'security',
       description:
         'Protected routes accept only requests with a valid token from this user pool. The gateway rejects the rest with 401 before your code runs.'
     });
   }
-  if (authorizer?.type === 'lambda' && authorizer.properties?.functionName) {
+  if (type === 'lambda' && functionName) {
     addEdge({
       edgeMap,
       nodeMap,
       from: gatewayId,
-      to: authorizer.properties.functionName,
+      to: functionName,
       label: 'authorizer',
       semantic: 'security',
       description:
@@ -820,7 +862,7 @@ const addAuthorizerEdges = ({
       edgeMap,
       nodeMap,
       triggers,
-      trigger: { from: gatewayId, to: authorizer.properties.functionName, semantic: 'security', summary: 'authorizer' }
+      trigger: { from: gatewayId, to: functionName, semantic: 'security', summary: 'authorizer' }
     });
   }
 };
@@ -835,7 +877,7 @@ const addEventEdges = ({
   targetKind = 'function'
 }: GraphMaps & {
   nodeId: string;
-  events: any;
+  events: unknown;
   requestLabel?: string | undefined;
   targetKind?: EventTargetKind;
 }) => {
@@ -1096,9 +1138,9 @@ const addEdgeFunctionEdges = ({
   nodeMap,
   cdnId,
   edgeFunctions
-}: GraphMaps & { cdnId: string; edgeFunctions: any }) => {
+}: GraphMaps & { cdnId: string; edgeFunctions: unknown }) => {
   for (const hook of EDGE_FUNCTION_HOOKS) {
-    const functionName = edgeFunctions?.[hook];
+    const functionName = read(edgeFunctions, hook);
     if (typeof functionName !== 'string') continue;
     addEdge({
       edgeMap,
@@ -1148,7 +1190,7 @@ const addCdnInFront = ({
   owner,
   originId,
   cdn
-}: GraphMaps & { owner: TopologyNode; originId: string; cdn: any }) => {
+}: GraphMaps & { owner: TopologyNode; originId: string; cdn: unknown }) => {
   if (!isCdnEnabled(cdn)) return;
   const cdnId = `${owner.id}--cdn`;
   addNode({
@@ -1181,18 +1223,19 @@ const addCdnInFront = ({
     semantic: 'request',
     description: 'When the CDN has no cached copy, it fetches the response from the origin and can cache it.'
   });
-  for (const rewrite of Array.isArray(cdn.routeRewrites) ? cdn.routeRewrites : []) {
-    const routeTo = rewrite?.routeTo;
-    const target = routeTo?.properties?.[CDN_ORIGIN_FIELDS[routeTo?.type] ?? ''];
+  for (const rewrite of listOf(read(cdn, 'routeRewrites'))) {
+    const routeTo = read(rewrite, 'routeTo');
+    const target = read(routeTo, 'properties', CDN_ORIGIN_FIELDS[stringOf(read(routeTo, 'type')) ?? ''] ?? '');
+    const path = read(rewrite, 'path');
     if (typeof target === 'string') {
       addEdge({
         edgeMap,
         nodeMap,
         from: cdnId,
         to: target,
-        label: rewrite.path,
+        label: stringOf(path),
         semantic: 'request',
-        description: `Requests matching ${rewrite.path ?? 'this route'} go to this origin, not to the default one.`
+        description: `Requests matching ${display(path, 'this route')} go to this origin, not to the default one.`
       });
       addTrigger({
         edgeMap,
@@ -1202,15 +1245,15 @@ const addCdnInFront = ({
           from: cdnId,
           to: target,
           semantic: 'request',
-          summary: rewrite.path ?? 'route rewrite',
-          route: typeof rewrite.path === 'string' ? { method: 'ANY', path: rewrite.path } : undefined
+          summary: display(path, 'route rewrite'),
+          route: typeof path === 'string' ? { method: 'ANY', path } : undefined
         }
       });
     }
-    addEdgeFunctionEdges({ edgeMap, nodeMap, triggers, cdnId, edgeFunctions: rewrite?.edgeFunctions });
+    addEdgeFunctionEdges({ edgeMap, nodeMap, triggers, cdnId, edgeFunctions: read(rewrite, 'edgeFunctions') });
   }
-  addEdgeFunctionEdges({ edgeMap, nodeMap, triggers, cdnId, edgeFunctions: cdn.edgeFunctions });
-  addFirewallEdge({ edgeMap, nodeMap, triggers, firewallName: cdn.useFirewall, protectedId: cdnId });
+  addEdgeFunctionEdges({ edgeMap, nodeMap, triggers, cdnId, edgeFunctions: read(cdn, 'edgeFunctions') });
+  addFirewallEdge({ edgeMap, nodeMap, triggers, firewallName: read(cdn, 'useFirewall'), protectedId: cdnId });
 };
 
 // Per-service implicit ingress created by web-service `loadBalancing`. In v4 every
@@ -1240,7 +1283,12 @@ const WEB_SERVICE_INGRESS: Record<
  * public ALB, the backend container (one task, public subnets), an optional dashboard container, a Postgres
  * database and five S3 buckets. The node named after the resource stands for the backend container.
  */
-const addConvexParts = ({ edgeMap, nodeMap, node, resource }: GraphMaps & { node: TopologyNode; resource: any }) => {
+const addConvexParts = ({
+  edgeMap,
+  nodeMap,
+  node,
+  resource
+}: GraphMaps & { node: TopologyNode; resource: unknown }) => {
   const props = getProps(resource);
   const albId = `${node.id}--alb`;
   const dbId = `${node.id}--db`;
@@ -1248,8 +1296,8 @@ const addConvexParts = ({ edgeMap, nodeMap, node, resource }: GraphMaps & { node
   const dashboardId = `${node.id}--dashboard`;
   const databaseResource = {
     properties: {
-      engine: props.database?.engine ?? { type: 'postgres' },
-      accessibility: props.database?.accessibility ?? { accessibilityMode: 'scoping-workloads-in-vpc' }
+      engine: read(props.database, 'engine') ?? { type: 'postgres' },
+      accessibility: read(props.database, 'accessibility') ?? { accessibilityMode: 'scoping-workloads-in-vpc' }
     }
   };
 
@@ -1316,7 +1364,7 @@ const addConvexParts = ({ edgeMap, nodeMap, node, resource }: GraphMaps & { node
     });
   }
 
-  if (props.dashboard?.enabled !== false) {
+  if (read(props.dashboard, 'enabled') !== false) {
     addNode({
       nodeMap,
       node: {
@@ -1362,13 +1410,15 @@ export const buildDiagramTopology = ({
 }): DiagramTopology | null => {
   if (!parsedConfig?.resources) return null;
 
-  const resources = parsedConfig.resources as Record<string, any>;
+  const resources: Record<string, unknown> = parsedConfig.resources;
   const nodeMap = new Map<string, TopologyNode>();
   const edgeMap = new Map<string, TopologyEdge>();
   const triggers: TopologyTrigger[] = [];
   const graph: GraphMaps = { edgeMap, nodeMap, triggers };
 
-  const resourceEntries = Object.entries(resources).filter(([, resource]) => resource?.type);
+  const resourceEntries = Object.entries(resources).filter((entry): entry is [string, DeclaredResource] =>
+    isDeclaredResource(entry[1])
+  );
   const customResourceInstances = new Map<string, number>();
   for (const [, resource] of resourceEntries) {
     const definitionName = resource.type === 'custom-resource-instance' ? getProps(resource).definitionName : null;
@@ -1379,7 +1429,7 @@ export const buildDiagramTopology = ({
 
   // The CLI puts VPC functions in the private subnets whenever the stack has any (`allResourcesRequiringPrivateSubnets`):
   // containers with `usePrivateSubnetsWithNAT`, AgentCore runtimes in VPC mode, or VPC functions once a NAT is set.
-  const hasNat = Boolean((parsedConfig as any)?.stackConfig?.nat);
+  const hasNat = Boolean(read(parsedConfig, 'stackConfig', 'nat'));
   const vpcFunctionsUsePrivateSubnets =
     hasNat ||
     resourceEntries.some(
@@ -1390,8 +1440,8 @@ export const buildDiagramTopology = ({
 
   // MongoDB Atlas accessibility is set once for the Atlas project, under `providerConfig.mongoDbAtlas`, not on each
   // cluster. Without it the CLI opens the project's access list to 0.0.0.0/0, which is the `internet` default below.
-  const atlasAccessibility = (parsedConfig as any)?.providerConfig?.mongoDbAtlas?.accessibility;
-  const accessSettingsOf = ({ type, resource }: { type: string; resource: any }) =>
+  const atlasAccessibility = read(parsedConfig, 'providerConfig', 'mongoDbAtlas', 'accessibility');
+  const accessSettingsOf = ({ type, resource }: { type: string; resource: unknown }) =>
     type === 'mongo-db-atlas-cluster' ? { properties: { accessibility: atlasAccessibility } } : resource;
 
   // Phase 1: Create nodes for all user-defined resources
@@ -1456,10 +1506,11 @@ export const buildDiagramTopology = ({
     (vpcFunctionsUsePrivateSubnets &&
       userNodes.some((node) => SSR_WEBS.has(node.resourceType) && getProps(resources[node.id]).joinDefaultVpc));
   if (hasPrivateNodes) {
-    const rawNat = (parsedConfig as any)?.stackConfig?.nat;
+    const rawNat = read(parsedConfig, 'stackConfig', 'nat');
     const nat = typeof rawNat === 'string' ? { type: rawNat } : rawNat;
-    const natType: string = nat?.type ?? 'gateway';
-    const zones = [1, 2, 3].includes(nat?.availabilityZones) ? nat.availabilityZones : 2;
+    const natType = stringOf(read(nat, 'type')) ?? 'gateway';
+    const configuredZones = read(nat, 'availabilityZones');
+    const zones = typeof configuredZones === 'number' && [1, 2, 3].includes(configuredZones) ? configuredZones : 2;
     const isInstance = natType === 'ec2' || natType === 'ha-ec2';
     const count = natType === 'ec2' ? 1 : zones;
     addNode({
@@ -1494,7 +1545,7 @@ export const buildDiagramTopology = ({
 
     // ── Web service ingress: dedicated per-service gateway / load balancer ──
     if (type === 'web-service') {
-      const lbType = (props.loadBalancing?.type as string) || 'http-api-gateway';
+      const lbType = stringOf(read(props.loadBalancing, 'type')) || 'http-api-gateway';
       const ingress = WEB_SERVICE_INGRESS[lbType] || WEB_SERVICE_INGRESS['http-api-gateway'];
       const ingressId = `${node.id}--${ingress.suffix}`;
       addNode({
@@ -1544,7 +1595,7 @@ export const buildDiagramTopology = ({
     // ── Private service with an internal load balancer ──
     // The default (service-connect) needs no infrastructure node; an explicit ALB choice
     // provisions a dedicated INTERNAL load balancer in the public subnets.
-    if (type === 'private-service' && props.loadBalancing?.type === 'application-load-balancer') {
+    if (type === 'private-service' && read(props.loadBalancing, 'type') === 'application-load-balancer') {
       const albId = `${node.id}--alb`;
       addNode({
         nodeMap,
@@ -1679,7 +1730,7 @@ export const buildDiagramTopology = ({
     }
 
     // ── Function URL ──
-    if (type === 'function' && getField(resource, 'url')?.enabled) {
+    if (type === 'function' && read(getField(resource, 'url'), 'enabled')) {
       addEdge({
         edgeMap,
         nodeMap,
@@ -1696,12 +1747,13 @@ export const buildDiagramTopology = ({
     }
 
     // ── AppSync: sign-in through a user pool ──
-    if (type === 'appsync-api' && props.authentication?.type === 'user-auth-pool') {
+    const userAuthPoolName = stringOf(read(props.authentication, 'properties', 'userAuthPoolName'));
+    if (type === 'appsync-api' && read(props.authentication, 'type') === 'user-auth-pool' && userAuthPoolName) {
       addEdge({
         edgeMap,
         nodeMap,
         from: node.id,
-        to: props.authentication.properties?.userAuthPoolName,
+        to: userAuthPoolName,
         label: 'JWT auth',
         semantic: 'security',
         description:
@@ -1800,8 +1852,8 @@ export const buildDiagramTopology = ({
     // ── Container events (multi-container-workload) ──
     const containers = getField(resource, 'containers');
     if (containers) {
-      for (const container of Object.values(containers) as any[]) {
-        addEventEdges({ ...graph, nodeId: node.id, events: container?.events, targetKind: 'container' });
+      for (const container of Object.values(containers)) {
+        addEventEdges({ ...graph, nodeId: node.id, events: read(container, 'events'), targetKind: 'container' });
       }
     }
 

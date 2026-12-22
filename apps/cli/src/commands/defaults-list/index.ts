@@ -23,7 +23,7 @@ export const commandDefaultsList = async () => {
     `${tuiManager.makeBold('Configured defaults')}:\n  ${Object.entries(defaults)
       .map(
         ([name, value]) =>
-          `${name}: ${tuiManager.colorize('cyan', sensitiveDefaults.has(name) && value ? '[REDACTED]' : value)}`
+          `${name}: ${tuiManager.colorize('cyan', sensitiveDefaults.has(name) && value ? '[REDACTED]' : String(value))}`
       )
       .join('\n  ')}`
   ]);

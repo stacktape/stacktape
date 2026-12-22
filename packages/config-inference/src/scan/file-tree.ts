@@ -72,10 +72,11 @@ export const listRepositoryFiles = async (
       for (const entry of entries) {
         const relativePath = relativeDirectory === '' ? entry.name : `${relativeDirectory}/${entry.name}`;
 
-        if (entry.isDirectory()) {
-          if (!isSkippedDirectory(entry.name, relativeDirectory.split('/').at(-1))) {
-            nextQueue.push(relativePath);
-          }
+        const isDirectory = entry.isDirectory();
+        if (isDirectory && !isSkippedDirectory(entry.name, relativeDirectory.split('/').at(-1))) {
+          nextQueue.push(relativePath);
+        }
+        if (isDirectory) {
           continue;
         }
         if (!entry.isFile()) {

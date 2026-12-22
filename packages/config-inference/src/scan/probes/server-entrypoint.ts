@@ -3,7 +3,15 @@
 import { posix } from 'node:path';
 import type { ServiceFactInput } from '../../facts/service';
 import type { Citation } from '../../facts/citation';
-import { citeFirstMatch, citeLine, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import {
+  citeFirstMatch,
+  citeLine,
+  readText,
+  type Probe,
+  type ProbeContext,
+  type ProbeOutput,
+  escapeRegExp
+} from '../probe';
 import { directoriesEnteredByRoot, nearestManifestRoot, withoutSampleDirectories } from '../service-root';
 import { citeFirstCodeMatch, maskFile } from '../lexical';
 import { unambiguousStartFile } from '../start-entries';
@@ -74,7 +82,6 @@ const SERVER_EXPORTS: Readonly<Record<string, { names: ReadonlySet<string>; modu
 };
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** `A`, `A as B` (ESM) or `A: B` (destructuring), as exported name and local name. */
 const specifiers = (list: string, separator: 'as' | ':'): Array<{ exported: string; local: string }> =>

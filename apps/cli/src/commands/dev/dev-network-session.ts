@@ -22,7 +22,7 @@ import {
 import { isMcpInvocation } from '@application-services/operation-invocation-context';
 import type { StackContext } from '@domain-services/stack-context';
 import { CliError } from '@utils/errors';
-import { reserveFreeLocalPort } from '@utils/ports';
+import { reserveFreeLocalPort, isProcessAlive } from '@utils/ports';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { createSpinner } from '@application-services/tui-manager/spinner';
 import { recordDevBoxSession } from './agent-daemon';
@@ -30,7 +30,7 @@ import { agentLog } from './agent-logger';
 import { createCleanupHook } from './cleanup-utils';
 import { DevBoxConnection, openDevBoxRelaySession } from './dev-box';
 import { getLocalEmulateableResources, getRelayedLocalResource } from './local-resources';
-import { getResourceParamReferences } from './resource-references';
+import { getResourceParamReferences, type ResourceWithEnvironment } from './resource-references';
 import { reportDevStartup } from './startup-progress';
 import { holdRelayPresence, listRelaySessions, pingRelay, setStageLostHandler } from './tunnel-manager';
 import { formatTimeWithZone } from '@utils/formatting';
@@ -52,7 +52,7 @@ export type DevNetworkSession = {
    */
   ready: Promise<void>;
   /** Whether `ready` has settled, and its error once it rejected, so a failed dev stack deployment reports the cause. */
-  readyState: () => { settled: boolean; error?: unknown };
+  readyState: () => { settled: boolean; error?: Error };
   /** Removes this session's stage holder record (see `holdStage`). */
   releaseStage: () => Promise<void>;
 };
@@ -79,10 +79,12 @@ export const getDevNetworkDemand = ({ noTunnel }: { noTunnel: boolean }) => {
       .map(({ name }) => name)
       .filter((name) => !remoteResourceNames.has(name))
   );
-  const stackKeepsOwnVpc = filterResourcesForDevMode(
-    configManager.allResourcesRequiringVpc,
-    configManager.deploymentContext
-  ).some(
+  // The list is typed with gaps (a service's nested container workload), but the resolved config always fills them.
+  const resourcesRequiringVpc = configManager.allResourcesRequiringVpc.map((resource) => {
+    if (!resource) throw new Error('A resource that requires a VPC is missing from the configuration.');
+    return resource;
+  });
+  const stackKeepsOwnVpc = filterResourcesForDevMode(resourcesRequiringVpc, configManager.deploymentContext).some(
     (resource) =>
       resource.type !== 'batch-job' &&
       !(
@@ -90,7 +92,7 @@ export const getDevNetworkDemand = ({ noTunnel }: { noTunnel: boolean }) => {
         (resource.configParentResourceType === 'function' || resource.configParentResourceType === 'durable-workflow')
       )
   );
-  const usedLocalResources = (resource: { connectTo?: string[] }, environmentOwner: unknown) =>
+  const usedLocalResources = (resource: { connectTo?: string[] }, environmentOwner: ResourceWithEnvironment) =>
     [...new Set([...(resource.connectTo || []), ...getResourceParamReferences(environmentOwner)])].filter((name) =>
       localNames.has(name)
     );
@@ -147,18 +149,9 @@ const getMachineId = () =>
     .slice(0, 16);
 
 /** The process ID and the machine in a session ID; sessions of a CLI older than this have no machine. */
-const parseSession = (session: string) => {
-  const match = /^(\d+)\.([0-9a-f]{16})\./.exec(session);
+const parseSession = (sessionId: string) => {
+  const match = /^(\d+)\.([0-9a-f]{16})\./.exec(sessionId);
   return match ? { pid: Number(match[1]), machine: match[2] } : undefined;
-};
-
-const isProcessAlive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
 };
 
 /**
@@ -277,7 +270,7 @@ export const assertStageNotRunningElsewhere = async ({
   ]).finally(() => timeout.abort());
   if (!endpoint) return none;
   const listed = (await listSessions(endpoint, stackName).catch(() => [])).filter(
-    ({ session }) => session !== owner.session
+    ({ session: holderSession }) => holderSession !== owner.session
   );
   const others = listed.filter((holder) => !isStaleHolder(holder, owner, isAlive));
   if (!others.length) {
@@ -522,10 +515,11 @@ export const startDevNetworkSession = async ({
     return { lose: () => {}, release: async () => {} };
   });
   if (stageLost) heldStage.lose();
-  const state: { settled: boolean; error?: unknown } = { settled: false };
+  const state: { settled: boolean; error?: Error } = { settled: false };
   ready.then(
     () => (state.settled = true),
-    (error) => Object.assign(state, { settled: true, error })
+    (error: unknown) =>
+      Object.assign(state, { settled: true, error: error instanceof Error ? error : new Error(String(error)) })
   );
   session = {
     network,

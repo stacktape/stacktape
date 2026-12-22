@@ -392,7 +392,7 @@ export const applyWebDistributionSettings = ({
       const headers = (origin.OriginCustomHeaders ?? []) as OriginCustomHeader[];
       origin.OriginCustomHeaders = [
         ...headers.filter(({ HeaderName }) => HeaderName !== SSR_ORIGIN_VERIFY_HEADER),
-        { HeaderName: SSR_ORIGIN_VERIFY_HEADER, HeaderValue: getCdnOriginSecret() as unknown as string }
+        { HeaderName: SSR_ORIGIN_VERIFY_HEADER, HeaderValue: getCdnOriginSecret() }
       ];
     }
     if (responseHeadersPolicyId) {
@@ -528,16 +528,13 @@ export const getSsrWebDistributionTemplateOverride =
  * SSR Web resource types that use the same infrastructure pattern:
  * Lambda (server) + S3 (static) + CloudFront CDN
  */
-const SSR_WEB_RESOURCE_TYPES = [
-  'astro-web',
-  'nuxt-web',
-  'sveltekit-web',
-  'solidstart-web',
-  'tanstack-web',
-  'remix-web'
-] as const;
-
-export type SsrWebResourceType = (typeof SSR_WEB_RESOURCE_TYPES)[number];
+export type SsrWebResourceType =
+  | 'astro-web'
+  | 'nuxt-web'
+  | 'sveltekit-web'
+  | 'solidstart-web'
+  | 'tanstack-web'
+  | 'remix-web';
 
 /**
  * Framework-specific configuration for SSR web resources
@@ -710,7 +707,7 @@ export const getWebsiteUrlParams = ({
   cdnUrl
 }: {
   customDomains: { domainName: string }[] | undefined;
-  cdnUrl: WebsiteReferenceableParam;
+  cdnUrl: WebsiteReferenceableParam | undefined;
 }): StackInfoMapResource['referencableParams'] => {
   const domainNames = [...new Set((customDomains || []).map(({ domainName }) => domainName))];
   if (!domainNames.length) {

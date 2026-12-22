@@ -145,7 +145,9 @@ const parseHolder = (body: string): TunnelLease | undefined => {
         expiresAt: Number.POSITIVE_INFINITY
       };
     }
-  } catch {}
+  } catch {
+    // A body that is not JSON names no holder.
+  }
   return undefined;
 };
 
@@ -172,7 +174,9 @@ export const startRelayTunnelClient = async (
   const ended = new Promise<RelaySessionEnd>((resolve) => (resolveEnded = resolve));
 
   /** One connection attempt: a connection that said `ready`, the holder of the tunnel, or an error. */
-  const connect = async (takeOver: boolean) => {
+  const connect = async (
+    takeOver: boolean
+  ): Promise<{ holder: TunnelLease } | { socket: WebSocketConnection; early: WebSocketMessage[] }> => {
     const ticket = await options.signTicket({
       purpose: 'serve',
       host,
@@ -418,7 +422,7 @@ export const startRelayTunnelClient = async (
     await sendHead(
       stream,
       101,
-      headers.filter(([name]) => !HOP_BY_HOP_OF_UPGRADE.has(name.toLowerCase()))
+      headers.filter(([headerName]) => !HOP_BY_HOP_OF_UPGRADE.has(headerName.toLowerCase()))
     );
     if (head.length) await sendData(stream, head);
     const upstream = (async () => {
@@ -439,7 +443,9 @@ export const startRelayTunnelClient = async (
       let event: GatewayEvent | undefined;
       try {
         event = JSON.parse(data.toString('utf8'));
-      } catch {}
+      } catch {
+        // A message that is not JSON is not an event.
+      }
       if (event?.type === 'taken-over') {
         finish({
           reason: 'taken-over',

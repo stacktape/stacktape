@@ -75,7 +75,7 @@ const startWebSocketBackend = (port: number): Promise<import('node:net').Server>
     server.listen(port, '127.0.0.1', () => resolve(server));
   });
 
-const closeServer = async (server: HttpServer | ProxyServer | net.Server): Promise<void> => {
+const closeServer = async (server: HttpServer | ProxyServer): Promise<void> => {
   // Force-close keep-alive connections on HTTP servers
   if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
     server.closeAllConnections();
@@ -532,7 +532,7 @@ const fetchTlsJson = (port: number, path: string): Promise<{ body: Record<string
               status: response.statusCode ?? 0
             });
           } catch (error) {
-            reject(error);
+            reject(error instanceof Error ? error : new Error(String(error)));
           }
         });
       }

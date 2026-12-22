@@ -13,7 +13,7 @@
  * uses its own location with a path that exists in the package, or resolves one of the package's own files with
  * `require.resolve`, as uglify-js does. A few packages give no such sign and are listed by name.
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, type Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { readPackageManifest, remember, type PackageAnalysisCache } from './installed-packages';
@@ -150,7 +150,7 @@ const isDataFile = (name: string) => {
 
 /** Whether a directory of the package holds a file other than code and documentation, outside `node_modules`. */
 const shipsDataFiles = async (directory: string): Promise<boolean> => {
-  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir(directory, { withFileTypes: true }).catch((): Dirent[] => []);
   if (entries.some((entry) => entry.isFile() && isDataFile(entry.name))) return true;
   const found = await Promise.all(
     entries

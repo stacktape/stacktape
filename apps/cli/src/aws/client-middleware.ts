@@ -1,4 +1,4 @@
-import { HttpRequest } from '@smithy/protocol-http';
+import type { HttpRequest } from '@smithy/protocol-http';
 import { getRandomNumberFromInterval, wait } from '@utils/misc';
 import pRetry from 'p-retry';
 
@@ -47,13 +47,9 @@ export const redirectPlugin = {
             const endpoint = err.Endpoint as string;
             const bucketPrefix = `${err.Bucket ?? endpoint.split('.')[0]}.`;
             const regionalHost = endpoint.startsWith(bucketPrefix) ? endpoint.slice(bucketPrefix.length) : endpoint;
-            return next({
-              ...args,
-              request: new HttpRequest({
-                ...originalRequest,
-                hostname: originalRequest.hostname.startsWith(bucketPrefix) ? endpoint : regionalHost
-              })
-            });
+            // `originalRequest` is this middleware's own copy, so it can take the new host name.
+            originalRequest.hostname = originalRequest.hostname.startsWith(bucketPrefix) ? endpoint : regionalHost;
+            return next({ ...args, request: originalRequest });
           }
           throw err;
         }

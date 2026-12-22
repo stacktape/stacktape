@@ -66,7 +66,7 @@ describe('the release command custom resource', () => {
             }
           };
         }
-        throw new Error(`Unexpected command ${command}`);
+        throw new Error(`Unexpected command ${command.constructor.name}`);
       }) as never)
     );
   });

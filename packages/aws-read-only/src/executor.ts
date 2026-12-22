@@ -126,6 +126,7 @@ export const executeAwsSdkCommand = async (
     // Get client class
     const ClientClass = module[clientClass] as new (cfg: AwsSdkContext) => {
       send: (cmd: unknown) => Promise<unknown>;
+      destroy: () => void;
     };
 
     if (!ClientClass) {
@@ -147,6 +148,9 @@ export const executeAwsSdkCommand = async (
       };
     }
 
+    const objectRefusal = canonicalService === 's3' ? refuseDeploymentBucketObject(commandName, input) : undefined;
+    if (objectRefusal) return objectRefusal;
+
     // `GetTemplate` takes Stacktape's own selector of resources (see `boundTemplateStructure`), which AWS never sees.
     let templateSelection: string[] | undefined;
     if (
@@ -163,28 +167,15 @@ export const executeAwsSdkCommand = async (
 
     // Create client and command instances, execute
     const client = new ClientClass({ region: context.region, credentials: context.credentials });
-    let result: unknown;
-    try {
-      result = await client.send(new CommandClass(input));
-    } catch (err) {
-      // SDK timestamp fields require Date instances, but calls arrive as JSON where callers naturally write epoch
-      // numbers or ISO strings (e.g. GetMetricData StartTime). Only after the SDK proves a timestamp is involved is the
-      // input re-tried with likely timestamp keys revived — a blind pass would corrupt epoch-typed long fields like
-      // FilterLogEvents startTime.
-      if (err instanceof TypeError && err.message.includes('toISOString')) {
-        // Reviving keeps the input's shape: a record stays a record.
-        result = await client.send(new CommandClass(reviveTimestampInputs(input) as Record<string, unknown>));
-      } else {
-        throw err;
-      }
-    }
+    const result = await client.send(new CommandClass(toSdkInput(canonicalService, commandName, input)));
 
     // Clean up response (remove $metadata for cleaner output)
     const data =
       result && typeof result === 'object' && '$metadata' in result
         ? (({ $metadata: _, ...rest }) => rest)(result as Record<string, unknown>)
         : result;
-    return redactResponse(canonicalService, data, templateSelection);
+    if (canonicalService === 's3') return { ok: true, data: await readObjectBody(data, client) };
+    return redactResponse(canonicalService, encodeBinaryValues(data), templateSelection);
   } catch (err: unknown) {
     return handleAwsError(err);
   }
@@ -194,6 +185,87 @@ const REDACTED_VALUE = '[redacted]';
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+
+/** The name every deployment bucket starts with (`awsResourceNames.deploymentBucket`), which never changes. */
+const DEPLOYMENT_BUCKET_PREFIX = 'stp-deployment-bucket-';
+
+const refuseDeploymentBucketObject = (commandName: string, input: Record<string, unknown>): AwsSdkResult | undefined =>
+  commandName === 'GetObjectCommand' && String(input.Bucket).startsWith(DEPLOYMENT_BUCKET_PREFIX)
+    ? {
+        ok: false,
+        code: 'OPERATION_NOT_ALLOWED',
+        error:
+          "Objects of a stack's deployment bucket are not returned: its templates hold literal configuration values.",
+        hint: "Read the template's structure with the CloudFormation operation GetTemplate."
+      }
+    : undefined;
+
+/**
+ * The most of an S3 object one `GetObject` returns, in characters of JSON. Like `TEMPLATE_STRUCTURE_LIMIT`, it leaves
+ * room for the rest of a 30 000-character MCP tool result, here the object's metadata.
+ */
+const OBJECT_BODY_LIMIT = 24_000;
+
+const isByteStream = (value: unknown): value is AsyncIterable<Uint8Array> =>
+  typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+
+/** `bytes` as text, or `undefined` when they are not UTF-8 text. A character cut off at the end of a part is left out. */
+const decodeText = (bytes: Uint8Array, isPart: boolean) => {
+  if (bytes.includes(0)) return undefined;
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, { stream: isPart });
+  } catch {
+    return undefined;
+  }
+};
+
+/** The first bytes of `stream`, enough to tell whether it holds more than `OBJECT_BODY_LIMIT`. */
+const readStart = async (stream: AsyncIterable<Uint8Array>) => {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    length += chunk.length;
+    if (length > OBJECT_BODY_LIMIT) break;
+  }
+  return Buffer.concat(chunks);
+};
+
+/**
+ * What an S3 read returns. `GetObject` answers with the SDK's open stream, which is not data and cannot be printed: the
+ * object's text takes its place as `Body`, up to `OBJECT_BODY_LIMIT`, with a `Note` on how to read on when there is
+ * more. The rest is not downloaded. An object that is not text comes back as its metadata only.
+ */
+const readObjectBody = async (data: unknown, client: { destroy: () => void }) => {
+  if (!isPlainObject(data)) return data;
+  const { Body: stream, ...metadata } = data;
+  if (!isByteStream(stream)) return data;
+  // Destroying the client closes the connection of an object that was not read to its end.
+  const read = await readStart(stream).finally(() => client.destroy());
+  let bytes: Uint8Array = read.subarray(0, OBJECT_BODY_LIMIT);
+  // A range the call asked for can end inside a character too.
+  let text = decodeText(bytes, read.length > bytes.length || metadata.ContentRange !== undefined);
+  // Quotes and line breaks take two characters in JSON, so a part that fits in bytes can still be too long.
+  while (text !== undefined && JSON.stringify(text).length > OBJECT_BODY_LIMIT) {
+    bytes = bytes.subarray(0, Math.floor((bytes.length * OBJECT_BODY_LIMIT) / JSON.stringify(text).length));
+    text = decodeText(bytes, true);
+  }
+  if (text === undefined) {
+    return { ...metadata, Note: 'The object is not UTF-8 text, so its content is not returned.' };
+  }
+  const returned = Buffer.byteLength(text);
+  if (returned === read.length) return { ...metadata, Body: text };
+
+  // `bytes 100-199/5000` when the call asked for a range.
+  const [, rangeStart, rangeTotal] = /^bytes (\d+)-\d+\/(\d+)$/.exec(String(metadata.ContentRange)) ?? [];
+  const start = Number(rangeStart ?? 0);
+  const next = start + returned;
+  return {
+    ...metadata,
+    Body: text,
+    Note: `Body holds bytes ${start}-${next - 1} of ${rangeTotal ?? metadata.ContentLength}. To read on, repeat GetObject with "Range": "bytes=${next}-" in its input.`
+  };
+};
 
 /**
  * Environment variable values where AWS returns them as structured data: Lambda function configurations
@@ -282,30 +354,73 @@ const redactResponse = (service: AwsReadOnlyService, data: unknown, templateSele
   return { ok: true, data };
 };
 
-const TIMESTAMP_KEY_PATTERN = /(Time|Date|Timestamp)$/i;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+/** Bytes as base64, as the AWS CLI prints them. As JSON they would be an object with one entry per byte. */
+const encodeBinaryValues = (node: unknown): unknown => {
+  if (node instanceof Uint8Array) return Buffer.from(node).toString('base64');
+  if (Array.isArray(node)) return node.map(encodeBinaryValues);
+  if (!isPlainObject(node)) return node;
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, encodeBinaryValues(value)]));
+};
 
-const reviveTimestampInputs = (node: unknown): unknown => {
-  if (Array.isArray(node)) {
-    return node.map(reviveTimestampInputs);
-  }
-  if (!node || typeof node !== 'object') {
-    return node;
-  }
-  return Object.fromEntries(
-    Object.entries(node as Record<string, unknown>).map(([key, value]) => {
-      if (TIMESTAMP_KEY_PATTERN.test(key)) {
-        if (typeof value === 'number') {
-          // Epoch seconds fit comfortably under 1e12 for centuries; milliseconds never do.
-          return [key, new Date(value > 1e12 ? value : value * 1000)];
-        }
-        if (typeof value === 'string' && ISO_DATE_PATTERN.test(value)) {
-          return [key, new Date(value)];
-        }
-      }
-      return [key, reviveTimestampInputs(value)];
-    })
+/**
+ * The input fields the SDK takes as a `Date`, for every service with such an operation in the catalog. It does not
+ * convert them itself: a string is sent as it is, and AWS refuses it.
+ */
+const DATE_INPUTS: Partial<Record<AwsReadOnlyService, readonly string[]>> = {
+  cloudwatch: ['StartTime', 'EndTime', 'StartDate', 'EndDate'],
+  codedeploy: ['start', 'end'],
+  kinesis: ['Timestamp', 'StreamCreationTimestamp'],
+  s3: ['IfModifiedSince', 'IfUnmodifiedSince', 'ResponseExpires'],
+  xray: ['StartTime', 'EndTime']
+};
+
+const EPOCH_PATTERN = /^\d+(\.\d+)?$/;
+const DATE_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i;
+
+/** An ISO 8601 date or time in epoch milliseconds, UTC when it names no zone. */
+const parseDate = (field: string, value: string) => {
+  const [, day, time = '00:00', zone = 'Z'] = DATE_PATTERN.exec(value) ?? [];
+  const milliseconds = Date.parse(`${day}T${time}${zone.toUpperCase()}`);
+  if (!Number.isNaN(milliseconds)) return milliseconds;
+  throw Object.assign(
+    new Error(`${field} is not a time: "${value}". Use a time such as "2026-12-08T10:00:00Z", or an epoch time.`),
+    { name: 'ValidationException' }
   );
+};
+
+/** Epoch seconds fit under 1e11 until the year 5138; milliseconds have been over it since 1973. */
+const toDate = (field: string, value: number | string) => {
+  if (typeof value === 'string' && !EPOCH_PATTERN.test(value)) return new Date(parseDate(field, value));
+  const epoch = Number(value);
+  return new Date(epoch > 1e11 ? epoch : epoch * 1000);
+};
+
+/** CloudWatch Logs takes numbers: milliseconds, and seconds in `StartQuery`. A number is sent as given. */
+const toLogsTime = (commandName: string, field: string, value: string) => {
+  if (EPOCH_PATTERN.test(value)) return Number(value);
+  const milliseconds = parseDate(field, value);
+  return commandName === 'StartQueryCommand' ? Math.floor(milliseconds / 1000) : milliseconds;
+};
+
+/** The input as the SDK takes it. Calls arrive as JSON, which has neither the dates nor the bytes some fields need. */
+const toSdkInput = (service: AwsReadOnlyService, commandName: string, input: Record<string, unknown>) => {
+  const convert = (key: string, value: unknown): unknown => {
+    if ((typeof value === 'string' || typeof value === 'number') && DATE_INPUTS[service]?.includes(key)) {
+      return toDate(key, value);
+    }
+    if (service === 'logs' && typeof value === 'string' && (key === 'startTime' || key === 'endTime')) {
+      return toLogsTime(commandName, key, value);
+    }
+    // A binary attribute value, `{ "B": "<base64>" }` or `{ "BS": [...] }`; an attribute of that name holds an object.
+    if (service === 'dynamodb' && typeof value === 'string' && (key === 'B' || key === 'BS')) {
+      return Buffer.from(value, 'base64');
+    }
+    if (Array.isArray(value)) return value.map((item) => convert(key, item));
+    return isPlainObject(value) ? convertFields(value) : value;
+  };
+  const convertFields = (fields: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, convert(key, value)]));
+  return convertFields(input);
 };
 
 const IAM_DENIAL_NAME =

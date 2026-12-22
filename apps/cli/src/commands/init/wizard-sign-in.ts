@@ -13,6 +13,7 @@ import { createEmailSignIn, type EmailSignInFailure } from '../_utils/auth/email
 import { isNetworkFailure } from '../_utils/auth/auth-request';
 import { startDeviceSignIn, type DeviceSignInFailure } from '../_utils/auth/device-authorization';
 import { startWindowSignIn, type WindowSignInFailure } from '../_utils/auth/window-sign-in';
+import { messageOf } from '@utils/errors';
 
 const withDetail = (code: SignInFailure['code'], detail: string | undefined): SignInFailure => ({
   ok: false,
@@ -43,8 +44,6 @@ const emailSignIn = (endpoint: string | undefined): NonNullable<WizardSignInDepe
     sendCode: (email) => orFailure(sendCode(email))
   };
 };
-
-const messageOf = (error: unknown): string | undefined => (error instanceof Error ? error.message : undefined);
 
 const saveLikeLogin = async (apiKey: string) => {
   // Written by this process, where `stacktape login` stores it (the credential store, or the state file without

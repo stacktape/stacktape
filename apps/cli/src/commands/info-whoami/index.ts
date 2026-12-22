@@ -19,16 +19,16 @@ const printWhoami = ({
   isProjectScoped,
   permissions
 }: {
-  user: { id: string; name?: string; email?: string; [key: string]: any };
-  organization: { id: string; name: string; [key: string]: any };
+  user: { id: string; name?: string; email?: string; [key: string]: unknown };
+  organization: { id: string; name: string; [key: string]: unknown };
   connectedAwsAccounts: Array<{
     id: string;
     name?: string;
-    awsAccountId?: string;
+    awsAccountId?: string | null;
     state?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   }>;
-  projects: Array<{ id: string; name: string; [key: string]: any }>;
+  projects: Array<{ id: string; name: string; [key: string]: unknown }>;
   role?: string;
   isProjectScoped?: boolean;
   permissions?: string[];

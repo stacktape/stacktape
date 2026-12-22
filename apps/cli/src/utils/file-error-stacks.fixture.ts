@@ -34,4 +34,7 @@ const main = async () => {
   console.log(JSON.stringify(stacks));
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

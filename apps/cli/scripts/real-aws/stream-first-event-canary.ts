@@ -43,11 +43,9 @@ import {
   FilterLogEventsCommand
 } from '@aws-sdk/client-cloudwatch-logs';
 import { getDevNetworkStackName } from '@stacktape/naming/shared-stacks';
+import { asError } from './caught-error';
+import { assert as check, sleep, tail } from './source-cli-canary';
 
-const check: (value: unknown, message: string) => asserts value = (value, message) => {
-  if (!value) throw new Error(message);
-};
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const PREFIX = 'STP_AWS_STREAM_EVENT_';
 const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 const PROBE_INTERVAL_MS = 10_000;
@@ -98,34 +96,43 @@ type State = {
   cleanupVerified?: boolean;
 };
 
+const isAgentPort = (port: unknown): port is number =>
+  typeof port === 'number' && Number.isInteger(port) && port > 1024 && port < 65536;
+
 export const validateStreamEventRecoveryState = (value: unknown, options: Options): State => {
   check(typeof value === 'object' && value !== null, 'Recovery state must be an object.');
   const candidate = value as Record<string, unknown>;
+  const { accountId, owner, region, projectName, directory, createAttempted, agentPorts } = candidate;
   check(
-    candidate.accountId === options.accountId &&
-      candidate.owner === options.owner &&
-      candidate.region === options.region,
+    accountId === options.accountId && owner === options.owner && region === options.region,
     'Recovery state identity differs from this run.'
   );
   check(
-    typeof candidate.projectName === 'string' &&
-      new RegExp(`^stream-${options.owner}-[a-f0-9]{6}$`).test(candidate.projectName),
+    typeof projectName === 'string' && new RegExp(`^stream-${options.owner}-[a-f0-9]{6}$`).test(projectName),
     'Recovery resource names differ from this run.'
   );
   check(
-    typeof candidate.directory === 'string' &&
-      isAbsolute(candidate.directory) &&
-      candidate.directory.startsWith(join(tmpdir(), 'stacktape-stream-event-')),
+    typeof directory === 'string' &&
+      isAbsolute(directory) &&
+      directory.startsWith(join(tmpdir(), 'stacktape-stream-event-')),
     'Recovery directory is not a canary temporary directory.'
   );
-  check(typeof candidate.createAttempted === 'boolean', 'Recovery state has no creation marker.');
+  check(typeof createAttempted === 'boolean', 'Recovery state has no creation marker.');
   check(
-    candidate.agentPorts === undefined ||
-      (Array.isArray(candidate.agentPorts) &&
-        candidate.agentPorts.every((port) => Number.isInteger(port) && port > 1024 && port < 65536)),
+    agentPorts === undefined || (Array.isArray(agentPorts) && agentPorts.every(isAgentPort)),
     'Recovery agent ports are malformed.'
   );
-  return candidate as unknown as State;
+  return {
+    accountId,
+    owner,
+    region,
+    projectName,
+    directory,
+    createAttempted,
+    agentPorts,
+    awsAccountName: typeof candidate.awsAccountName === 'string' ? candidate.awsAccountName : undefined,
+    cleanupVerified: typeof candidate.cleanupVerified === 'boolean' ? candidate.cleanupVerified : undefined
+  };
 };
 
 const DEV_STAGE = 'dev';
@@ -223,8 +230,6 @@ const runCli = async (options: Options, args: string[], timeoutMs = 25 * 60_000)
     .at(-1);
   return { exitCode, result, output: `${stdout}\n${stderr}` };
 };
-
-const tail = (output: string) => output.slice(-4000);
 
 const stackArgs = (options: Options, state: State, stage: string) => [
   '--currentWorkingDirectory',
@@ -512,7 +517,7 @@ export const runStreamEventCanary = async (cleanupOnly = false) => {
     console.info('Stream canary cleanup verified: stacks, functions and log groups removed; no dev network.');
   };
 
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     check(
       (await sts.send(new GetCallerIdentityCommand({}))).Account === options.accountId,
@@ -598,7 +603,7 @@ export const runStreamEventCanary = async (cleanupOnly = false) => {
       await deleteStage(DEPLOY_STAGE);
     }
   } catch (error) {
-    failure = error;
+    failure = asError(error);
   } finally {
     try {
       await cleanup();

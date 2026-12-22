@@ -23,9 +23,9 @@ const __stacktapeSharedZod15 = z.array(z.object({
   "skipOnLocal": __stacktapeSharedZod13,
   "onFailure": __stacktapeSharedZod14.default("fail") }).strict()
 ).optional()
-const __stacktapeSharedZod16 = __stacktapeSharedZod1.describe("#### Execute Script\n\n---\n\nThe path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.\n\nThe executable is determined by `stacktape defaults set` or the system default (`node` for JS/TS, `python` for Python). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.").optional()
+const __stacktapeSharedZod16 = __stacktapeSharedZod1.describe("#### Execute Script\n\n---\n\nThe path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.\n\nJavaScript and TypeScript files run with `bun` when it is on `PATH`, and otherwise with the runtime built into Stacktape, so they need nothing installed. Python files run with `python` or `python3`, or with the executable set by `stacktape defaults set`. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.").optional()
 const __stacktapeSharedZod17 = __stacktapeSharedZod1.describe("#### Execute Command\n\n---\n\nA single terminal command to execute in a separate shell process.\n\nThe command runs on the machine executing the Stacktape command. Be aware of potential differences between local and CI environments (e.g., OS, shell). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.").optional()
-const __stacktapeSharedZod18 = __stacktapeSharedZod5.describe("#### Execute Scripts\n\n---\n\nA list of script files to execute sequentially. Each script runs in a separate process.\n\nThe script can be written in JavaScript, TypeScript, or Python. The executable is determined by `stacktape defaults set` or the system default. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.").optional()
+const __stacktapeSharedZod18 = __stacktapeSharedZod5.describe("#### Execute Scripts\n\n---\n\nA list of script files to execute sequentially. Each script runs in a separate process.\n\nThe scripts can be written in JavaScript, TypeScript, or Python, and run as described for `executeScript`. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.").optional()
 const __stacktapeSharedZod19 = __stacktapeSharedZod5.describe("#### Execute Commands\n\n---\n\nA list of terminal commands to execute sequentially. Each command runs in a separate shell process.\n\nThe commands run on the machine executing the Stacktape command. Be aware of potential differences between environments. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.").optional()
 const __stacktapeSharedZod20 = __stacktapeSharedZod1.describe("#### Working Directory\n\n---\n\nThe directory where the script or command will be executed.")
 const __stacktapeSharedZod21 = z.enum(["capture","ignore","inherit"]).optional().describe("#### Standard I/O Mode\n\n---\n\nControls how Stacktape connects the script process to the terminal.\n\n- `capture` streams stdout and stderr through Stacktape's progress UI and does not give the script terminal input.\n- `inherit` temporarily hands the terminal to the script, including stdin. Use this for interactive programs.\n- `ignore` suppresses all script standard I/O.\n\n`inherit` temporarily hides the dashboard and restores it after the script exits.").default("capture")
@@ -1268,9 +1268,9 @@ const __stacktapeSharedZod390 = z.object({
     "IgnoreUnmodifiedGroupSizeProperties": __stacktapeSharedZod389 }).strict()
   .optional().describe("").optional(),
   "CodeDeployLambdaAliasUpdate": z.object({
-    "AfterAllowTrafficHook": __stacktapeSharedZod376,
+    "AfterAllowTrafficHook": __stacktapeSharedZod385,
     "ApplicationName": __stacktapeSharedZod376,
-    "BeforeAllowTrafficHook": __stacktapeSharedZod376,
+    "BeforeAllowTrafficHook": __stacktapeSharedZod385,
     "DeploymentGroupName": __stacktapeSharedZod376 }).strict()
   .optional().describe("").optional(),
   "EnableVersionUpgrade": __stacktapeSharedZod389,

@@ -1,5 +1,9 @@
-import type { StpServiceCustomResourceEdgeFunctionProps } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import type {
+  Resolved,
+  StpServiceCustomResourceEdgeFunctionProps
+} from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
+
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { CloudWatchLogs } from '@aws-sdk/client-cloudwatch-logs';
 import { IAM, NoSuchEntityException } from '@aws-sdk/client-iam';
 import {
@@ -12,13 +16,32 @@ import { REGIONS_WITH_REGIONAL_CDN_EDGE_LOCATION } from 'src/config/constants';
 import { edgeFunctions, getDesiredOperations } from './edge-functions';
 import { ensureEdgeDeploymentBucket } from './edge-lambda-bucket';
 
+/** The properties as the resolver receives them, after CloudFormation resolved them. */
+type EdgeFunctionProps = Resolved<StpServiceCustomResourceEdgeFunctionProps>;
+
 const edgeFunction = {
   name: 'cdnOriginRequestLambda',
   resourceName: 'shop-production-stpOReq-eu-west-1',
   lambdaRoleResourceName: 'shop-production-cdnOriginRequestLambda-eu-west-1',
   lambdaLogGroupName: '/aws/lambda/us-east-1.shop-production-stpOReq-eu-west-1',
   globallyUniqueStackHash: 'abc123'
-} as StpServiceCustomResourceEdgeFunctionProps;
+} as EdgeFunctionProps;
+
+// The CLI always sets these on the Stacktape service function, which tags what it creates with them.
+const serviceFunctionEnvironment = {
+  STACK_NAME: 'shop-production',
+  PROJECT_NAME: 'shop',
+  STAGE: 'production',
+  GLOBALLY_UNIQUE_STACK_HASH: 'abc123'
+};
+const environmentBefore = { ...process.env };
+beforeAll(() => Object.assign(process.env, serviceFunctionEnvironment));
+afterAll(() => {
+  for (const name of Object.keys(serviceFunctionEnvironment)) {
+    if (environmentBefore[name] === undefined) delete process.env[name];
+    else process.env[name] = environmentBefore[name];
+  }
+});
 
 /** Records what the resolver deleted; every call resolves only after a delay, like a real request. */
 const stubAws = ({ deleteFunction }: { deleteFunction: () => Promise<unknown> }) => {
@@ -104,7 +127,7 @@ describe('edge functions custom resource deletion', () => {
   });
 });
 
-const newEdgeFunction = {
+const newEdgeFunction: EdgeFunctionProps = {
   ...edgeFunction,
   artifactBucketName: 'shop-production-deployment-bucket',
   artifactS3Key: 'cdnOriginRequestLambda/abc.zip',
@@ -114,7 +137,7 @@ const newEdgeFunction = {
   runtime: 'nodejs22.x',
   logging: { retentionDays: 3 },
   preprocessedRolePolicies: [{ PolicyName: 'access', PolicyDocument: { Statement: [] } }]
-} as unknown as StpServiceCustomResourceEdgeFunctionProps;
+};
 
 /**
  * Answers every request of a new edge function's creation. `createFunction` and `createBucket` can be given extra
@@ -312,7 +335,7 @@ describe('edge functions custom resource update', () => {
         ...newEdgeFunction,
         artifactPath,
         packaging: { type: 'helper-lambda', properties: { digest: 'd1', handler: 'index.default', artifactPath } }
-      }) as unknown as StpServiceCustomResourceEdgeFunctionProps;
+      }) as unknown as EdgeFunctionProps;
     const { writes, restore } = stubDeployed({});
     try {
       const { data } = await edgeFunctions(

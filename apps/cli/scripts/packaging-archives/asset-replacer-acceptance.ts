@@ -50,6 +50,8 @@ import {
   listLeftoverContainers,
   removeContainer
 } from './lambda-runtime';
+import { modeOf } from './lambda-archive-acceptance';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 /** The service helper's runtime: `nodejs22.x`, and x86_64 because synthesis sets no architecture for it. */
@@ -79,8 +81,6 @@ const check = async (name: string, body: () => Promise<string | void>) => {
     console.error(`FAILED  ${name}\n        ${detail.split('\n').join('\n        ')}`);
   }
 };
-
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 const file = async (path: string, contents: string | Buffer, mode = 0o644) => {
   await mkdir(dirname(path), { recursive: true });
@@ -529,8 +529,6 @@ const expectSucceeded = (outcome: Outcome, key: string) => {
 // ---------------------------------------------------------------------------------------------------------------------
 // Returned ZIPs
 
-const modeOf = async (path: string) => ((await lstat(path)).mode & 0o777).toString(8);
-
 const listTree = async (root: string, prefix = ''): Promise<string[]> =>
   (
     await Promise.all(
@@ -663,7 +661,7 @@ const main = async () => {
     outdir: fixtureDirectory,
     naming: FIXTURE_SERVER_FILE
   });
-  assert.ok(built.success, built.logs.join('\n'));
+  assert.ok(built.success, built.logs.map(({ message }) => message).join('\n'));
 
   const trees = {
     first: serverFunctionTree('first', createValues(), { 'first-only.txt': { contents: 'only in the first input\n' } }),
@@ -880,7 +878,7 @@ const main = async () => {
 
   await check("runtime: the helper runs on Node.js 22 with the runtime's own AWS SDK", async () => {
     assert.match(String(runtime.node), /^v22\./);
-    assert.equal(runtime.sdk?.length, 2, runtime.sdk?.join('\n'));
+    assert.equal(runtime.sdk?.length, 2, runtime.sdk?.join('\n') ?? 'The runtime listed no AWS SDK packages.');
     for (const line of runtime.sdk!) assert.match(line, / \/var\/runtime\/node_modules\/@aws-sdk\//);
     return `${runtime.node}; ${runtime.sdk!.map((line) => line.split(' ').slice(0, 2).join(' ')).join(', ')}`;
   });

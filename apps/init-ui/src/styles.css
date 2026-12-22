@@ -114,6 +114,9 @@
 
     /* The ui-react controls, in this page's material. */
     --stp-control-height: 36px;
+    /* A link-style button's line and its quiet tone (`LinkButton`), as the wizard's own links draw them. */
+    --stp-link-underline: rgba(255, 255, 255, 0.45);
+    --stp-link-muted-color: var(--w-muted);
   }
 
   body {

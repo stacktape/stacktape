@@ -95,7 +95,8 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
     overlappingEdits?: string[];
     gateway?: Gateway;
   }[] = [];
-  const edits = [];
+  // Each edit's timing record; the report reads the label and total, and writes every field to timing-details.json.
+  const edits: { label: string; allSeconds: number | undefined; [detail: string]: unknown }[] = [];
   const phases: Record<string, number[]> = {};
   const add = (name: string, value: number | undefined) => {
     if (value !== undefined && Number.isFinite(value)) (phases[name] ??= []).push(value);
@@ -109,7 +110,9 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line) as Trace);
-    } catch {}
+    } catch {
+      // A run without a trace file is diagnosed without traces.
+    }
     const traceAws = (line?: Trace) =>
       line && result.hostClockOffsetMs !== undefined ? toAws(line.hostMs - result.hostClockOffsetMs) : undefined;
     const moment = (phase: string) => traceAws(traces.find((line) => line.phase === phase));
@@ -237,7 +240,7 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
       ...(await json<Sample[]>(join(location, `${result.label}-polls.json`), [])),
       ...(await json<Sample[]>(join(location, `${result.label}-business.json`), []))
     ];
-    for (const p of polls.filter((p) => p.error || p.status === 0 || p.status >= 400)) {
+    for (const p of polls.filter((candidate) => candidate.error || candidate.status === 0 || candidate.status >= 400)) {
       const begin = toAws(p.requestStartMs ?? p.hostMs - p.rttMs);
       const end = toAws(p.hostMs);
       // A request that crosses a transition stays visible; never explain it away based only on its end time.
@@ -310,7 +313,9 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
     ['setup-business', 'setup-business.json']
   ] as const) {
     const samples = await json<Sample[]>(join(location, file), []);
-    for (const p of samples.filter((p) => p.error || p.status === 0 || p.status >= 400)) {
+    for (const p of samples.filter(
+      (candidate) => candidate.error || candidate.status === 0 || candidate.status >= 400
+    )) {
       const label = p.phase?.split(':')[0];
       const edit = results.find((r) => r.label === label);
       const nearest =
@@ -352,7 +357,9 @@ export const diagnoseConfiguration = async (location: string, results: Edit[], c
           integrationError: row.integrationError,
           integrationLatency: row.integrationLatency
         });
-      } catch {}
+      } catch {
+        // Not an access log line: skip it.
+      }
     }
   }
   for (const error of errors) if (error.requestId) error.gateway = gatewayByRequest.get(error.requestId);

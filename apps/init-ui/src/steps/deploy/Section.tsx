@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Expand } from '../../components/Expand';
 import { StatusIcon, type CheckStatus } from '../../components/StatusIcon';
 
@@ -67,16 +68,16 @@ export function Section({
           aside !== undefined && aside !== false && <span className="w-check-aside">{aside}</span>
         ) : (
           <span className="w-check-aside">
-            <button
+            <LinkButton
               aria-controls={`deploy-${id}-content`}
               aria-expanded={isOpen}
               aria-label={`${isOpen ? 'Close' : 'Change'} ${label}`}
-              className="w-link w-small w-check-change"
+              className="w-check-change"
               onClick={onToggle}
-              type="button"
+              tone="muted"
             >
               {isOpen ? 'Close' : 'Change'}
-            </button>
+            </LinkButton>
           </span>
         )}
       </div>

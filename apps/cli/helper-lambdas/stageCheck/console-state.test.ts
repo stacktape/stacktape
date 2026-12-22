@@ -85,7 +85,7 @@ describe('what the stage check tells the Console', () => {
     ]);
   });
   test('an entry of a feature this version does not have is not sent', () => {
-    expect(Object.keys(report().record!.features)).toEqual(['stage-power', 'spend-stop']);
+    expect(Object.keys(report().record?.features ?? {})).toEqual(['stage-power', 'spend-stop']);
   });
   test('a missing record is said as missing, with no record', () => {
     const sent = consoleStateReport({

@@ -20,17 +20,20 @@ import { Route53DomainsClient } from '@aws-sdk/client-route-53-domains';
 import { S3Client } from '@aws-sdk/client-s3';
 import {
   DeleteParameterCommand,
-  GetParameterCommand,
-  GetParametersCommand,
+  type GetParameterCommand,
+  type GetParametersCommand,
   ParameterNotFound,
   ParameterType,
-  PutParameterCommand,
+  type PutParameterCommand,
   SSMClient
 } from '@aws-sdk/client-ssm';
-import type { Pluggable } from '@aws-sdk/types';
+import type { AwsClientContextInput } from 'src/aws/context';
 import type { TuiManager } from '@application-services/tui-manager';
 import { AwsSdkManager } from '../../src/aws/sdk-manager';
 import { S3Sync } from '../../src/aws/s3-sync';
+
+/** A plugin the SDK manager applies to every client it creates. */
+type ClientPlugin = NonNullable<AwsClientContextInput['plugins']>[number];
 
 type AwsClient = {
   config: {
@@ -76,7 +79,7 @@ describe.serial('AWS SDK client construction', () => {
     };
   };
 
-  const managerWith = (plugins: Pluggable<any, any>[] = []) => {
+  const managerWith = (plugins: ClientPlugin[] = []) => {
     const manager = new AwsSdkManager();
     manager.init({ credentials, region: 'eu-west-1', plugins });
     return manager;
@@ -251,7 +254,10 @@ describe.serial('AWS SDK client construction', () => {
         objectsFound: 1,
         filesFound: 1,
         deleteAmount: 0,
-        deleteTotal: 0
+        deleteTotal: 0,
+        doneFindingFiles: true,
+        doneFindingObjects: true,
+        doneMd5: true
       });
       queueMicrotask(() => uploader.emit('end'));
       return uploader;
@@ -260,7 +266,7 @@ describe.serial('AWS SDK client construction', () => {
       S3Sync.prototype.uploadDir = originalUploadDir;
     });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -342,7 +348,7 @@ describe.serial('AWS SDK client construction', () => {
       deploymentId: 'deployment-1'
     });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -364,7 +370,7 @@ describe.serial('AWS SDK client construction', () => {
       TokenValue: 'session-token'
     });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -379,7 +385,7 @@ describe.serial('AWS SDK client construction', () => {
   test.serial('constructs the budgets client from the manager context', async () => {
     const capturedBudgets = captureSend<BudgetsClient>(BudgetsClient.prototype, { Budgets: [] });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -397,7 +403,7 @@ describe.serial('AWS SDK client construction', () => {
       DistributionList: { Items: [] }
     });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -412,7 +418,7 @@ describe.serial('AWS SDK client construction', () => {
   test.serial('constructs EC2 discovery clients from the manager context', async () => {
     const captured = captureSend<EC2Client>(EC2Client.prototype, { Vpcs: [] });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -429,7 +435,7 @@ describe.serial('AWS SDK client construction', () => {
     const capturedOpenSearch = captureSend<OpenSearchClient>(OpenSearchClient.prototype, {});
     const capturedRds = captureSend<RDSClient>(RDSClient.prototype, { DBInstances: [] });
     let pluginApplications = 0;
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack: () => {
         pluginApplications += 1;
       }
@@ -451,7 +457,7 @@ describe.serial('AWS SDK client construction', () => {
 
   test.serial('applies explicit plugins to ordinary clients', async () => {
     const appliedStacks: unknown[] = [];
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack(stack) {
         appliedStacks.push(stack);
       }
@@ -468,7 +474,7 @@ describe.serial('AWS SDK client construction', () => {
   test.serial('applies manager plugins to default and override-region CloudFormation clients', async () => {
     const appliedStacks: unknown[] = [];
     const clients: CloudFormationClient[] = [];
-    const plugin: Pluggable<any, any> = {
+    const plugin: ClientPlugin = {
       applyToStack(stack) {
         appliedStacks.push(stack);
       }

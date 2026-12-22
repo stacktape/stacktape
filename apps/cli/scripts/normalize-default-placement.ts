@@ -70,4 +70,7 @@ const main = async () => {
   console.info(`\n${changed} file(s) changed.`);
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

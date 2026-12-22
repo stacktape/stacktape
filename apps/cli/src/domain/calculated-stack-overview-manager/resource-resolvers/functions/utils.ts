@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -21,14 +22,15 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudFormationLogRetentionDays } from '@utils/cloudformation';
 import { getAssumeRolePolicyDocumentForFunctionRole } from 'src/aws/iam';
 import { getPoliciesForRoles } from '../_utils/role-helpers';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import {
   getLambdaLogResourceArnsForPermissions,
   getLogGroupPolicyDocumentStatements
 } from 'src/aws/logging-permissions';
 import type { ApplicationLoadBalancerIntegration } from '@stacktape/config/events';
 import type { CloudWatchLogGroupOptions } from '@stacktape/config/log-forwarding';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
 import { getCloudFormationLogGroupClassProperties } from '../_utils/log-groups';
+import { getTargetGroupIdentifier } from '../multi-container-workloads/utils';
 
 export const getLambdaFunctionSecurityGroup = ({
   stackName,
@@ -88,7 +90,7 @@ export const getLambdaFunctionRole = ({
 }: {
   workloadName: string;
   lambdaResourceName: string;
-  iamRoleStatements: StpIamRoleStatement[];
+  iamRoleStatements: ResolvedIamRoleStatement[];
   accessToResourcesRequiringRoleChanges: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices: never[];
   joinVpc?: boolean;
@@ -153,7 +155,7 @@ export const getLambdaFunctionRole = ({
         Statement: ['lambda:InvokeFunction', 'sqs:SendMessage', 'sns:Publish', 'events:PutEvents'].map((action) => ({
           Effect: 'Allow',
           Action: [action],
-          Resource: []
+          Resource: Array.of<string>()
             .concat(destinations.onFailure ? [destinations.onFailure] : [])
             .concat(destinations.onSuccess ? [destinations.onSuccess] : [])
         }))
@@ -274,7 +276,7 @@ export const getCodeDeployDeploymentGroup = ({
       DeploymentType: 'BLUE_GREEN',
       DeploymentOption: 'WITH_TRAFFIC_CONTROL'
     },
-    DeploymentConfigName: `CodeDeployDefault.Lambda${lambdaProps.deployment.strategy}`,
+    DeploymentConfigName: `CodeDeployDefault.Lambda${requirePresent(lambdaProps.deployment, `deployment settings of ${lambdaProps.name}`).strategy}`,
     ServiceRoleArn: getAtt(cfLogicalNames.codeDeployServiceRole(), 'Arn')
   });
 };
@@ -308,9 +310,6 @@ export const getTargetsForLambdaWorkloadEvents = ({
     });
   return Object.values(targets);
 };
-
-const getTargetGroupIdentifier = (loadBalancerName: string, workloadName: string, targetContainerPort?: number) =>
-  `${loadBalancerName}${workloadName}${targetContainerPort || ''}`;
 
 export const getLambdaUrl = ({ lambdaProps }: { lambdaProps: StpLambdaFunction | StpHelperLambdaFunction }) => {
   const defaultCors = getDefaultCorsConfiguration();

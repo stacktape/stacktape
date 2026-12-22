@@ -12,6 +12,7 @@ import {
   getErrorDetails,
   getReturnableError,
   type HandledError,
+  type HandledErrorWithDetails,
   UnexpectedError
 } from '@utils/errors';
 import { killPythonBridge } from '@utils/file-loaders';
@@ -24,7 +25,13 @@ import { explainFailure, failureExplanationText } from '@stacktape/console-api/f
 import stripAnsi from 'strip-ansi';
 import kill from 'tree-kill';
 
-export const normalizeCliError = (value: unknown): HandledError => {
+/** The start of a thrown value's message, for debug logs. */
+const messagePreview = (err: unknown) =>
+  typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
+    ? err.message.slice(0, 200)
+    : undefined;
+
+export const normalizeCliError = (value: unknown): HandledErrorWithDetails => {
   let error: HandledError;
   if (value instanceof CliError || value instanceof UnexpectedError) {
     error = value;
@@ -39,8 +46,7 @@ export const normalizeCliError = (value: unknown): HandledError => {
       .filter((hint) => !error.hints.includes(hint));
     error.hints.unshift(...explanations);
   }
-  error.details = getErrorDetails(error);
-  return error;
+  return Object.assign(error, { details: getErrorDetails(error) });
 };
 
 /** Shell convention for a process ended by a signal: 128 + the signal number (SIGINT 130, SIGTERM 143). */
@@ -58,7 +64,7 @@ class ApplicationManager {
   private stopRequested = false;
   usesStdinWatch = false;
   private interruptionEnding?: () => { finished: boolean };
-  private signalHandlers: { signal: string; handler: (...args: any[]) => void }[] = [];
+  private signalHandlers: { signal: string; handler: (...args: unknown[]) => void }[] = [];
 
   init = async () => {
     if (!this.isInitialized) {
@@ -106,8 +112,8 @@ class ApplicationManager {
     return getReturnableError(stacktapeError);
   };
 
-  gracefullyHandleError = async (err: any) => {
-    tuiDebug('APP', 'gracefullyHandleError()', { message: err?.message?.slice?.(0, 200) });
+  gracefullyHandleError = async (err: unknown) => {
+    tuiDebug('APP', 'gracefullyHandleError()', { message: messagePreview(err) });
     const stacktapeError = normalizeCliError(err);
     // Capture the error before teardown so every presenter can include it in
     // the final operation state.
@@ -117,9 +123,9 @@ class ApplicationManager {
     tuiManager.error(stacktapeError);
   };
 
-  handleError = async (err: any, skipCleanup = false) => {
+  handleError = async (err: unknown, skipCleanup = false) => {
     tuiDebug('APP', 'handleError()', {
-      message: err?.message?.slice?.(0, 200),
+      message: messagePreview(err),
       isInterrupted: this.isInterrupted,
       skipCleanup
     });
@@ -202,10 +208,14 @@ class ApplicationManager {
     if (this.usesStdinWatch) {
       try {
         if (process.stdin.isTTY && process.stdin.isRaw) process.stdin.setRawMode(false);
-      } catch {}
+      } catch {
+        // stdin may already be closed; leaving raw mode is best effort.
+      }
       try {
         process.stdin.destroy();
-      } catch {}
+      } catch {
+        // stdin may already be destroyed.
+      }
     }
 
     // Run cleanup hooks. For dev command, the cleanup hook tears down the dev TUI
@@ -286,7 +296,7 @@ class ApplicationManager {
   }: {
     success: boolean;
     interrupted?: boolean;
-    err?: Error;
+    err?: unknown;
     hookFailure?: Error;
   }) => {
     const { command, args } = globalStateManager;
@@ -315,7 +325,9 @@ class ApplicationManager {
       }
     });
     if (cleanupErrorMessages.length) {
-      this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
+      // Reported in the background, as before: the command does not wait for the error report. A failure here stays an
+      // unhandled rejection, which the CLI's own handler reports.
+      void this.handleError(new Error(cleanupErrorMessages.join('\n')), true);
     }
     return promiseResults;
   };
@@ -341,7 +353,8 @@ class ApplicationManager {
       return;
     }
     if (err instanceof UserCancelledError) {
-      this.handleExitSignal('SIGINT');
+      // Runs on its own, as before; its failure stays an unhandled rejection.
+      void this.handleExitSignal('SIGINT');
       return;
     }
     this.isErrored = true;
@@ -371,7 +384,9 @@ class ApplicationManager {
       if (errorTrackingId) {
         process.stderr.write(`Error ID: ${errorTrackingId}\n`);
       }
-    } catch {}
+    } catch {
+      // stderr is gone, so the error cannot be shown anywhere.
+    }
   };
 
   private removeOwnProcessListeners = () => {
@@ -404,7 +419,9 @@ class ApplicationManager {
       if (shouldWriteTerminalControlSequences({ outputMode: tuiManager.mode, stdoutIsTty: process.stdout.isTTY })) {
         try {
           process.stdout.write('\x1B[?25h');
-        } catch {}
+        } catch {
+          // stdout is gone, so there is no cursor to show.
+        }
       }
     };
 

@@ -152,7 +152,8 @@ export const queryDevBoxRelay = async <T>({
         await pingRelay(relay);
         break;
       } catch (error) {
-        if (Date.now() > deadline) throw new Error(`the dev box relay did not answer: ${(error as Error).message}`);
+        if (Date.now() > deadline)
+          throw new Error(`the dev box relay did not answer: ${(error as Error).message}`, { cause: error });
         await delay(1000);
       }
     }
@@ -223,7 +224,7 @@ export class DevBoxConnection {
    * it is retried in the background. Rejects only when the session stops first.
    */
   connect = (): Promise<RelayEndpoint> => {
-    if (!this.#ready) {
+    if (this.#ready === undefined) {
       this.#ready = new Promise((resolve, reject) => {
         void this.#run(resolve).then(() => reject(new Error('The dev session stopped.')), reject);
       });
@@ -293,7 +294,7 @@ export class DevBoxConnection {
   #endpoint = (): RelayEndpoint => this.#relay;
 
   #open = async (): Promise<RelayEndpoint> => {
-    const { aws, openSession, pingRelay, relayTimeoutMs = 5 * 60_000, pollMs = 1000 } = this.#deps;
+    const { aws, openSession, pingRelay: pingOpenedRelay, relayTimeoutMs = 5 * 60_000, pollMs = 1000 } = this.#deps;
     const instanceId = this.#network.boxInstanceId;
     const { stackName } = this.#network;
     const onStart = () => this.#setStatus({ phase: 'starting-box' });
@@ -340,11 +341,12 @@ export class DevBoxConnection {
         this.#stopped.signal.throwIfAborted();
         if (sessionEnded) throw new Error('The SSM session to the dev box ended before its relay answered.');
         try {
-          const version = await pingRelay(relay);
+          const version = await pingOpenedRelay(relay);
           if (version >= minimumVersion) return version;
           throw new Error(`it still runs version ${version}`);
         } catch (error) {
-          if (Date.now() > deadline) throw new Error(`The dev box relay did not answer: ${(error as Error).message}`);
+          if (Date.now() > deadline)
+            throw new Error(`The dev box relay did not answer: ${(error as Error).message}`, { cause: error });
           await Promise.race([delay(pollMs), ended]);
         }
       }
@@ -361,7 +363,9 @@ export class DevBoxConnection {
         await ping(DEV_BOX_RELAY_VERSION);
       } catch (error) {
         this.#relayUpdateError = (error as Error).message;
-        throw new Error(`Updating the dev box relay from version ${version} failed: ${this.#relayUpdateError}`);
+        throw new Error(`Updating the dev box relay from version ${version} failed: ${this.#relayUpdateError}`, {
+          cause: error
+        });
       }
       this.#relayUpdateError = undefined;
       this.#setStatus({ phase: 'ready', relay });

@@ -308,8 +308,8 @@ export const startDevServer = async ({
     ...(config.environment || {}),
     FORCE_COLOR: '1'
   };
-  for (const name of config.withheldEnvNames ?? []) {
-    if (!config.environment || !(name in config.environment)) delete env[name];
+  for (const withheldName of config.withheldEnvNames ?? []) {
+    if (!config.environment || !(withheldName in config.environment)) delete env[withheldName];
   }
 
   env.PORT = String(targetPort);
@@ -603,7 +603,7 @@ export const startDevServer = async ({
       let listenerWatch: ReturnType<typeof setInterval> | undefined;
       const watchListener = () => {
         if (listenerWatch || exited) return;
-        listenerWatch = setInterval(async () => {
+        const checkListener = async () => {
           if (checking) return;
           if (exited) {
             clearInterval(listenerWatch);
@@ -641,6 +641,10 @@ export const startDevServer = async ({
           } finally {
             checking = false;
           }
+        };
+        // A check that fails unexpectedly is retried on the next tick instead of ending dev mode as an unhandled rejection.
+        listenerWatch = setInterval(() => {
+          checkListener().catch(() => {});
         }, config.listenerCheckIntervalMs ?? LISTENER_CHECK_INTERVAL_MS);
         listenerWatch.unref?.();
       };

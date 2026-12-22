@@ -4,7 +4,6 @@ import { getBaseName } from '@utils/fs-utils';
 
 type SupportedGitVariable =
   | 'describe'
-  | 'describeLight'
   | 'sha1'
   | 'commit'
   | 'branch'
@@ -48,7 +47,7 @@ export const sanitizeGitRemoteUrl = (remoteUrl: string) => {
   }
 };
 
-export const getGitVariable = async (variable: SupportedGitVariable, cwd?: string) => {
+export const getGitVariable = async (variable: SupportedGitVariable, cwd?: string): Promise<string> => {
   const git = (command: string) => executeGit(command, { cwd });
   switch (variable) {
     case 'describe': {
@@ -106,9 +105,6 @@ export const getGitVariable = async (variable: SupportedGitVariable, cwd?: strin
         return sanitizeGitRemoteUrl(stdout);
       }
       return sanitizeGitRemoteUrl(stdout);
-    }
-    default: {
-      return null;
     }
   }
 };

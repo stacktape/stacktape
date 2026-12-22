@@ -2,13 +2,22 @@ import { describe, expect, it } from 'bun:test';
 import type { WizardState } from '../../session';
 import { nextDeployCommand } from './target';
 
-const state = (yaml: string): WizardState =>
-  ({
-    projectName: 'shop',
-    deployment: { stage: 'dev', region: 'eu-west-1' },
-    configFile: { filename: 'stacktape.yml', format: 'yaml' },
-    composition: { configText: { yaml, typescript: '' } }
-  }) as unknown as WizardState;
+const state = (yaml: string): WizardState => ({
+  phase: 'reviewing',
+  projectName: 'shop',
+  timeline: [],
+  answers: {},
+  deployment: { status: 'succeeded', stage: 'dev', region: 'eu-west-1', commandLine: '', events: [], lines: [] },
+  configFile: { path: '/project/stacktape.yml', filename: 'stacktape.yml', format: 'yaml' },
+  composition: {
+    resources: {},
+    provenance: {},
+    gaps: [],
+    unsetSettings: [],
+    deployable: true,
+    configText: { yaml, typescript: '' }
+  }
+});
 
 describe('the command for the next deploy', () => {
   it('needs only the stage when the file names the project and the region', () => {

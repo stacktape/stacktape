@@ -94,7 +94,7 @@ export const verifyNpmPackage = async ({
   assert.equal(typeof runtimeExports.LambdaFunction, 'function');
   assert.equal(typeof runtimeExports.$ResourceParam, 'function');
 
-  const { files } = await pnpmPack({ packageDir, dryRun: true });
+  const { files } = pnpmPack({ packageDir, dryRun: true });
   const packedPaths = new Set(files.map(({ path }) => path.replaceAll('\\', '/')));
   const packedPayloadBytes = (
     await Promise.all([...packedPaths].map(async (path) => (await stat(resolvePackagePath(packageDir, path))).size))
@@ -154,5 +154,8 @@ const main = async () => {
 };
 
 if (import.meta.main) {
-  main();
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

@@ -32,6 +32,9 @@ import { isAbsolute, join } from 'node:path';
 import stripAnsi from 'strip-ansi';
 import { catalogIdentity } from '../../_test-stacks/packaging-smoke/src/status-catalog';
 import { assertPackagingStages, parseCliJsonl } from '../verify-source-cli-aws-readonly';
+import { asError } from './caught-error';
+import { assert, isMissingStackError, outputTail, sleep } from './source-cli-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const OPT_IN = 'STP_AWS_CANARY_DEPLOY';
 const DISPOSABLE_CONFIRMATION = 'STP_AWS_CANARY_CONFIRM_DISPOSABLE';
@@ -101,13 +104,6 @@ type AwsClients = {
   sts: STSClient;
 };
 
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const defaultProjectName = () => `v4canary-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
 
 const assertSafeProjectName = (projectName: string) => {
@@ -157,10 +153,9 @@ export const resolveCanaryOptions = ({
     const profile = env[AWS_PROFILE]?.trim();
     assert(profile, `${AWS_PROFILE} must name the exact local AWS profile to use.`);
     assert(
-      ![...profile].some((character) => {
-        const codePoint = character.codePointAt(0) ?? 0;
-        return codePoint < 32 || codePoint === 127;
-      }),
+      !Array.from(profile, (character) => character.codePointAt(0) ?? 0).some(
+        (codePoint) => codePoint < 32 || codePoint === 127
+      ),
       `${AWS_PROFILE} must not contain control characters.`
     );
     credentials = { mode: 'profile', profile };
@@ -261,7 +256,6 @@ const createAwsClients = (options: CanaryOptions): AwsClients => {
   };
 };
 
-const outputTail = (value: string) => value.trim().slice(-4_000);
 let activeChild: ReturnType<typeof Bun.spawn> | undefined;
 
 const terminateActiveChild = (force = false) => {
@@ -281,7 +275,9 @@ const terminateActiveChild = (force = false) => {
   } catch {
     try {
       activeChild.kill(force ? 'SIGKILL' : 'SIGTERM');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
 };
 
@@ -318,7 +314,9 @@ const runCliProcessOutput = async ({
     forceKillTimer = setTimeout(() => {
       try {
         terminateActiveChild(true);
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }, terminationGraceMs);
   }, commandTimeoutMs);
 
@@ -388,9 +386,6 @@ export const assertCliVersionOutput = (output: string, expectedVersion: string) 
     `Canary binary reported ${actual || '<empty>'}, expected Stacktape version: ${expectedVersion}.`
   );
 };
-
-const isMissingStackError = (error: unknown) =>
-  error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message);
 
 const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
   try {
@@ -466,8 +461,6 @@ const getAwsSnapshot = async (clients: AwsClients, options: CanaryOptions): Prom
     functions: { catalogReport, retryAdvisor }
   };
 };
-
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const assertFunctionUrl = (value: string, region: string) => {
   const parsed = new URL(value);
@@ -865,7 +858,8 @@ const cleanup = async (clients: AwsClients, options: CanaryOptions, env: Environ
     } catch (fallbackError) {
       throw new AggregateError(
         [cliError, fallbackError],
-        `Both Stacktape and CloudFormation cleanup failed for ${stackName}.`
+        `Both Stacktape and CloudFormation cleanup failed for ${stackName}.`,
+        { cause: fallbackError }
       );
     }
     console.warn(`Stacktape cleanup failed for ${stackName}; direct CloudFormation deletion succeeded.`);
@@ -898,8 +892,8 @@ export const runPackagingCanary = async ({
     inheritedEnvironment: env
   });
   let deploymentAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let interruptedSignal: NodeJS.Signals | undefined;
   const handleSignal = (signal: NodeJS.Signals) => {
     interruptedSignal ??= signal;
@@ -967,13 +961,13 @@ export const runPackagingCanary = async ({
     if (interruptedSignal) throw new Error(`Canary interrupted by ${interruptedSignal}.`);
     console.info(`Verified deploy, live invocation, no-op, update, and cleanup readiness for ${stackName}.`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deploymentAttempted) {
       try {
         await cleanup(clients, options, initialEnv);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     await rm(join(cliDirectory, '.stacktape', invocationId), { recursive: true, force: true });

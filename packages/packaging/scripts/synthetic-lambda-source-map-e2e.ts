@@ -31,7 +31,6 @@
  *
  *   bun run scripts/synthetic-lambda-source-map-e2e.ts [--out <new or empty directory>] [--project <new directory>]
  */
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -52,6 +51,7 @@ import {
   runDocker,
   write
 } from './e2e-helpers';
+import { sha256 } from '../src/artifact/code-swap';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const REPO_ROOT = resolve(PACKAGE_ROOT, '..', '..');
@@ -71,7 +71,6 @@ const project =
     : resolve(process.argv[projectIndex + 1]!);
 if (projectIndex !== -1) await mkdir(project);
 const containerLabel = `stacktape.test=lambda-source-map-${Date.now()}`;
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 
 const VALIDATE_SOURCE = [
   "import { z } from 'zod';",

@@ -78,7 +78,7 @@ import {
   CHECK_SECONDS_PER_TICK,
   estimateMonitoringCost
 } from '@domain-services/stacktape-features/spend-protection/prices';
-import type { SpendData } from '@helper-lambdas/spendStop/contract';
+import { readSpendData, type SpendData } from '@helper-lambdas/spendStop/contract';
 import { createLeverClients, otherWaysIn } from '@helper-lambdas/spendStop/levers';
 import { buildPlan } from '@helper-lambdas/stageCheck/checks/spend/decide';
 import { STAGE_STATE_S3_KEY } from '@helper-lambdas/stage-runtime/contracts';
@@ -88,7 +88,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
@@ -104,14 +104,16 @@ import {
   type Environment,
   gone,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  withoutConsole
 } from './source-cli-canary';
+import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type StageName = 'aa' | 'bb';
 type StackState = {
@@ -227,15 +229,19 @@ const readStateRecord = async (clients: Clients, bucket: string) => {
   };
 };
 
+/** The spend data in the state record, read the way the feature reads it; undefined before the check wrote any. */
+const storedSpendData = (data: Record<string, unknown> | undefined) =>
+  data === undefined ? undefined : readSpendData(data);
+
 const spendData = async (clients: Clients, bucket: string) =>
-  (await readStateRecord(clients, bucket)).record.features['spend-stop']?.data as unknown as SpendData | undefined;
+  storedSpendData((await readStateRecord(clients, bucket)).record.features['spend-stop']?.data);
 
 /** Changes the spend data in a stage's state record, with a conditional write like every other writer. */
 const updateSpendData = async (clients: Clients, bucket: string, change: (data: SpendData) => void) => {
   for (let attempt = 0; attempt < 6; attempt++) {
     const { etag, record } = await readStateRecord(clients, bucket);
     const feature = record.features['spend-stop'] ?? { phase: 'watching' };
-    const data = (feature.data as unknown as SpendData | undefined) ?? {
+    const data: SpendData = storedSpendData(feature.data) ?? {
       formatVersion: 1,
       events: [],
       stops: [],
@@ -246,7 +252,7 @@ const updateSpendData = async (clients: Clients, bucket: string, change: (data: 
       lastWindowEnd: null
     };
     change(data);
-    record.features['spend-stop'] = { ...feature, data: data as unknown as Record<string, unknown> };
+    record.features['spend-stop'] = { ...feature, data };
     try {
       // Marked like every writer that knows the stage's records: the bucket refuses other writes to the state record.
       await clients.s3.send(
@@ -263,7 +269,7 @@ const updateSpendData = async (clients: Clients, bucket: string, change: (data: 
   throw new Error('The state record kept changing.');
 };
 
-const until = async <T>(
+const waitForValue = async <T>(
   what: string,
   timeoutMs: number,
   probe: () => Promise<T | undefined | false>,
@@ -314,17 +320,6 @@ const openRuns = async (clients: Clients, functionName: string) =>
       )
     )
   ).flat();
-
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
 
 /**
  * How late CloudWatch data arrives. CloudWatch shows a minute's data while the minute is still running and adds to it
@@ -441,7 +436,7 @@ const invokeWorkflow = async (clients: Clients, workflow: string, name: string, 
       Payload: Buffer.from(JSON.stringify(payload))
     })
   );
-  return until(`the run ${runName} to end`, 3 * MINUTE, async () => {
+  return waitForValue(`the run ${runName} to end`, 3 * MINUTE, async () => {
     const { DurableExecutions = [] } = await clients.lambda.send(
       new ListDurableExecutionsByFunctionCommand({ FunctionName: workflow, DurableExecutionName: runName, MaxItems: 5 })
     );
@@ -723,8 +718,8 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
     }
   };
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -907,7 +902,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           const seconds = (at: string | null | undefined) =>
             at ? Math.round((Date.parse(at) - startedAt) / 1000) : null;
           let stopActiveAt: number | undefined;
-          const found = await until(
+          const foundInTime = await waitForValue(
             'a stop of aa in effect and both proposals of bb waiting',
             BURST_LIMIT_MS,
             async () => {
@@ -947,9 +942,12 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
             await latency.poll().catch(() => undefined);
           }
           return {
-            ...found,
-            alertAfterSeconds: { aa: seconds(found.aa.event?.alertedAt), bb: seconds(found.bb.event?.alertedAt) },
-            aaStopAfterSeconds: seconds(found.aa.stop.startedAt),
+            ...foundInTime,
+            alertAfterSeconds: {
+              aa: seconds(foundInTime.aa.event?.alertedAt),
+              bb: seconds(foundInTime.bb.event?.alertedAt)
+            },
+            aaStopAfterSeconds: seconds(foundInTime.aa.stop.startedAt),
             dataLatency: latency.summary(startedAt, Date.now())
           };
         }
@@ -1051,7 +1049,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
         await clients.lambda.send(
           new StopDurableExecutionCommand({ DurableExecutionArn: stop.runArn!, Error: { ErrorType: 'CanaryStopped' } })
         );
-        const enabledAt = await until(
+        const enabledAt = await waitForValue(
           "aa's trigger to be enabled by its end schedule",
           Date.parse(stop.expiresAt!) - Date.now() + 5 * MINUTE,
           async () => {
@@ -1060,7 +1058,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           },
           10_000
         );
-        const scheduleGone = await until('the end schedule to delete itself', 3 * MINUTE, () =>
+        const scheduleGone = await waitForValue('the end schedule to delete itself', 3 * MINUTE, () =>
           gone(
             () =>
               clients.scheduler.send(new GetScheduleCommand({ GroupName: aa.scheduleGroup, Name: stop.scheduleName! })),
@@ -1069,7 +1067,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
         );
         await clients.eventBridge.send(new EnableRuleCommand({ Name: aa.rule }));
         checkRulesDisabled.delete(aa.rule);
-        const recorded = await until(
+        const recorded = await waitForValue(
           'the check to record the end',
           12 * MINUTE,
           async () => {
@@ -1205,7 +1203,7 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
           note: null
         });
       });
-      await until(
+      await waitForValue(
         'the check to start the proposal’s run',
         8 * MINUTE,
         async () => {
@@ -1375,13 +1373,13 @@ export const runSpendProtectionCanary = async ({ cleanupOnly = false }: { cleanu
       };
     });
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

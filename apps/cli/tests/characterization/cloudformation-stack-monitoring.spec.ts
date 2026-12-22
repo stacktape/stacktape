@@ -22,6 +22,7 @@ import { calculatedStackOverviewManager } from '../../src/domain/calculated-stac
 import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
+import { compareCodeUnits } from '@utils/misc';
 
 const stackName = 'monitor-test';
 const started = new Date('2026-10-10T10:00:00Z');
@@ -219,7 +220,9 @@ test('a release rollback plans only what differs between the deployed template a
       await poll();
       const stack = operationSession.store.getSnapshot().stack!;
       expect(
-        stack.resourceOrder.map((logicalId) => [logicalId, stack.resources[logicalId]?.action]).toSorted()
+        stack.resourceOrder
+          .toSorted(compareCodeUnits)
+          .map((logicalId) => [logicalId, stack.resources[logicalId]?.action])
       ).toEqual([
         ['ApiFunction', 'UPDATE'],
         ['NewWorkerFunction', 'DELETE'],
@@ -325,7 +328,7 @@ describe('stack deletes', () => {
 
   test('a delete CloudFormation cancels fails with its reason instead of waiting forever', async () => {
     // Measured: the stack goes back to its previous status about a second after DELETE_IN_PROGRESS.
-    let started = false;
+    let deletesStarted = false;
     await withMonitor(
       async ({ monitoring, poll, events }) => {
         events.mockResolvedValue([
@@ -337,9 +340,9 @@ describe('stack deletes', () => {
         ]);
         await poll();
         await expect(monitoring).rejects.toThrow('Delete canceled');
-        expect(started).toBe(false);
+        expect(deletesStarted).toBe(false);
       },
-      { action: 'delete', onResourceDeletesStarted: () => (started = true) }
+      { action: 'delete', onResourceDeletesStarted: () => (deletesStarted = true) }
     );
   });
 
@@ -402,21 +405,21 @@ describe('stack deletes', () => {
   });
 
   test('reports that resource deletes have started at the first resource event', async () => {
-    let started = 0;
+    let startCalls = 0;
     await withMonitor(
       async ({ poll, events }) => {
         events.mockResolvedValue([stackEvent('DELETE_IN_PROGRESS')]);
         await poll();
-        expect(started).toBe(0);
+        expect(startCalls).toBe(0);
         events.mockResolvedValue([
           deleteEvent('Queue', 'DELETE_COMPLETE', 3),
           deleteEvent('Queue', 'DELETE_IN_PROGRESS', 2),
           stackEvent('DELETE_IN_PROGRESS')
         ]);
         await poll(2);
-        expect(started).toBe(1);
+        expect(startCalls).toBe(1);
       },
-      { action: 'delete', onResourceDeletesStarted: () => started++ }
+      { action: 'delete', onResourceDeletesStarted: () => startCalls++ }
     );
   });
 

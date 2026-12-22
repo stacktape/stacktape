@@ -32,7 +32,22 @@ const freePort = async () => {
 const buildError = () =>
   new CliError({ category: 'PACKAGING', code: 'PACKAGING_FAILED', message: 'Build failed: Unexpected ;' });
 
-type AgentResponse = { ok: boolean; code: string; message: string; data: Record<string, any> };
+type AgentResponse = {
+  ok: boolean;
+  code: string;
+  message: string;
+  data: {
+    ready?: boolean;
+    restartRequired?: string;
+    workloads?: unknown;
+    failedWorkloads?: unknown[];
+    staleWorkloads?: unknown;
+    staleRemoteImages?: unknown;
+    leftRunning?: unknown;
+    requestErrors?: unknown;
+    logFile?: string;
+  };
+};
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -156,8 +171,8 @@ test('a failed rebuild or a changed configuration is reported, and the session i
   expect(failed).toMatchObject({ ok: false, code: 'REBUILD_FAILED' });
   expect(failed.message).toContain('api: Build failed: Unexpected ;');
   expect(failed.data.failedWorkloads).toEqual([{ name: 'api', error: 'Build failed: Unexpected ;' }]);
-  expect(failed.data.logFile.startsWith(directory)).toBeTrue();
-  expect(await readFile(failed.data.logFile, 'utf8')).toContain('Rebuild failed: Build failed: Unexpected ;');
+  expect(failed.data.logFile).toStartWith(directory);
+  expect(await readFile(String(failed.data.logFile), 'utf8')).toContain('Rebuild failed: Build failed: Unexpected ;');
   // Later state changes, such as a log line or a database status, do not turn it back to running.
   devTuiManager.addLocalResource({ name: 'db', type: 'postgres' });
   expect((await call('GET', '/status')).data).toMatchObject({

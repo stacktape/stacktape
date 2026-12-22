@@ -10,7 +10,6 @@ import type { Script } from '@domain-services/config-manager/resolved-types/reso
 import { stpErrors } from '@errors';
 import type { HookType, ScriptFn } from '@utils/scripts';
 import { startTiming } from '@utils/timings';
-import type { AnyFunction } from '@utils/type-helpers';
 import { camelCase } from 'change-case';
 import ci from 'ci-info';
 import type { HookableEvent } from 'src/config/cli/types';
@@ -35,7 +34,7 @@ const invalidateDirectiveResults = async () =>
 /** Hooks and final actions for one command; intentionally unaware of terminal presentation. */
 class CommandLifecycle {
   private hookMap: HookMap = {};
-  private finalActions: AnyFunction[] = [];
+  private finalActions: (() => unknown)[] = [];
   private failures: HookFailure[] = [];
   private failed: HookFailure | undefined;
 
@@ -56,7 +55,7 @@ class CommandLifecycle {
     return this.failed;
   }
 
-  addFinalAction(action: AnyFunction) {
+  addFinalAction(action: () => unknown) {
     this.finalActions.push(action);
   }
 

@@ -30,7 +30,7 @@ const previewResources = () => ({
 });
 
 type Template = CloudFormationTemplate & {
-  Resources: Record<string, { Type: string; Properties?: Record<string, any>; DependsOn?: string[] }>;
+  Resources: Record<string, { Type: string; Properties?: Record<string, unknown>; DependsOn?: string[] }>;
 };
 
 const FLAG: PreviewContext = { source: 'flag' };
@@ -87,8 +87,10 @@ describe('a preview deploy', () => {
       spot: { applied: ['api', 'worker'], config: [], notPossible: [] }
     });
     // The stored configuration and the price see what the template got.
-    expect((configManager.rawConfig as any).stackConfig.sleep).toEqual({ whenIdle: true });
-    expect((configManager.rawConfig as any).resources.api.properties.resources.useSpotInstances).toBe(true);
+    expect(configManager.rawConfig?.stackConfig?.sleep).toEqual({ whenIdle: true });
+    expect(configManager.rawConfig?.resources.api).toMatchObject({
+      properties: { resources: { useSpotInstances: true } }
+    });
     expect(describePreviewDefaults(configManager.previewDefaults!)).toBe(
       "Preview deploy: Stacktape puts this stage to sleep after 30 minutes without use and runs `api` and `worker` on Spot. Opening the stage's address wakes it in about 2 minutes."
     );
@@ -138,7 +140,7 @@ describe('a preview deploy', () => {
     });
     expect(powerSettings()?.awakeHours?.from).toBe('08:00');
     expect(powerSettings()?.whenIdle?.afterMinutes).toBe(30);
-    expect((configManager.rawConfig as any).stackConfig.sleep.whenIdle).toBe(true);
+    expect(configManager.rawConfig?.stackConfig?.sleep).toMatchObject({ whenIdle: true });
   });
 
   test('gets nothing on a stage that counts as production, whatever the flag says', async () => {
@@ -221,7 +223,7 @@ describe('a preview deploy', () => {
         { name: 'gradual', reason: 'it shifts traffic gradually (`deployment`)' }
       ]
     });
-    expect((configManager.rawConfig as any).stackConfig?.sleep).toBeUndefined();
+    expect(configManager.rawConfig?.stackConfig?.sleep).toBeUndefined();
     const line = describePreviewDefaults(configManager.previewDefaults!);
     expect(line).toStartWith('Preview deploy: Stacktape runs `tcp` on Spot. No sleep: ');
     expect(line).toEndWith(

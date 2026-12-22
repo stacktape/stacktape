@@ -7,7 +7,7 @@ export class GitInfoManager {
 
   getGitInfo = (cwd: string): Promise<GitInformation> => {
     let information = this.#repositories.get(cwd);
-    if (!information) {
+    if (information === undefined) {
       information = this.#getGitInfo(cwd);
       this.#repositories.set(cwd, information);
     }
@@ -67,7 +67,7 @@ export class GitInfoManager {
       username,
       branch,
       commit,
-      gitUrl: sanitizeGitRemoteUrl(gitUrl)
+      gitUrl: gitUrl === null ? null : sanitizeGitRemoteUrl(gitUrl)
     };
   };
 }

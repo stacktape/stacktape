@@ -213,10 +213,20 @@ const RDS_INSTANCE_ENGINES = new Set([
   'sqlserver-web'
 ]);
 
-const ENGINE_NAMES: Readonly<Record<string, string>> = {
+/** The database a relational-database engine runs, as people name it: Aurora and Serverless are left out. */
+export const ENGINE_NAMES: Readonly<Record<string, string>> = {
   postgres: 'Postgres',
+  'aurora-postgresql': 'Postgres',
+  'aurora-postgresql-serverless': 'Postgres',
+  'aurora-postgresql-serverless-v2': 'Postgres',
   mysql: 'MySQL',
-  mariadb: 'MariaDB'
+  mariadb: 'MariaDB',
+  'aurora-mysql': 'MySQL',
+  'aurora-mysql-serverless': 'MySQL',
+  'aurora-mysql-serverless-v2': 'MySQL',
+  'sqlserver-ex': 'SQL Server',
+  'sqlserver-se': 'SQL Server',
+  'sqlserver-web': 'SQL Server'
 };
 
 const DATABASE_SIZES: ReadonlyArray<{ size: string; vcpu: number; memory: number; note?: string }> = [

@@ -1,5 +1,6 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { CliError } from '@utils/errors';
+import { isRecord as isPlainObject } from '@utils/misc';
 
 /**
  * Template rules for services that use Fargate capacity providers because of `resources.useSpotInstances`.
@@ -22,8 +23,6 @@ const FARGATE_ASSOCIATION_SUFFIX = 'ClusterCapacityProviderAssociationsFargate';
 
 const resourcesOf = (template: CloudFormationTemplate) =>
   Object.entries(template.Resources ?? {}) as [string, TemplateResource][];
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 /**
  * A service's strategy as this feature writes it: a plain array of plain entries. Anything else (absent, or wrapped
  * in an intrinsic such as `Fn::If` by a transform) reads as empty, so it never counts as Spot or EC2 history.

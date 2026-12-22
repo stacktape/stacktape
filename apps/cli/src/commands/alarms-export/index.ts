@@ -39,9 +39,9 @@ export const commandAlarmsExport = async () => {
     };
     const configAlarm = {
       ...alarm,
-      notificationChannels: (notificationTargets || []).map(({ name }) => ({
+      notificationChannels: (notificationTargets || []).map(({ name: targetName }) => ({
         type: 'console-channel',
-        properties: { channelName: name }
+        properties: { channelName: targetName }
       }))
     };
     const appliesTo = [

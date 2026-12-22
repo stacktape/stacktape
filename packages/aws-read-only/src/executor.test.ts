@@ -1,10 +1,29 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
+import { crc32 } from 'node:zlib';
 import { executeAwsSdkCommand } from './executor';
 
 // SQS answers an IAM denial with HTTP 400 and its JSON-protocol error type, as it did for the dev agent's `ListQueues`.
+const crc32Base64 = (bytes: Uint8Array) => {
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(bytes));
+  return checksum.toString('base64');
+};
+const chunksOf = function* (bytes: Uint8Array) {
+  for (let offset = 0; offset < bytes.length; offset += 16_384) yield bytes.subarray(offset, offset + 16_384);
+};
+
 let server: Server;
+/** The last request body of an operation that takes a time or binary input, and the response it gets. */
+let lastBody: unknown;
+const RESPONSES: Record<string, unknown> = {
+  GetItem: { Item: { id: { S: '1' }, photo: { B: '/9j/4AA=' }, parts: { L: [{ BS: ['aGVsbG8='] }] } } },
+  GetWebACL: {
+    WebACL: { Rules: [{ Name: 'r', Statement: { ByteMatchStatement: { SearchString: 'aGVsbG8=' } } }] }
+  }
+};
 let endpoint: string;
 const requests: string[] = [];
 
@@ -112,8 +131,40 @@ Resources:
           URL: !Sub 'https://${TOKEN}.example.com/\${Api}'
 `;
 
+/** S3 objects by key. */
+const OBJECTS = {
+  'order.json': Buffer.from('{"id":"42","note":"žltý kôň"}'),
+  empty: Buffer.from(''),
+  'photo.jpg': Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]),
+  // Every character is escaped in JSON or takes several bytes, so neither bytes nor characters give the answer's length.
+  'large.txt': Buffer.from('"ž€😀\n'.repeat(600_000))
+};
+/** The bytes the server sent of the first read of `large.txt` before its connection closed. */
+const largeObjectSent = Promise.withResolvers<number>();
+
 beforeAll(async () => {
   server = createServer((request, response) => {
+    if (request.url?.startsWith('/shop-files/')) {
+      const key = new URL(request.url, 'http://s3').pathname.slice('/shop-files/'.length);
+      const object: Uint8Array = OBJECTS[key as keyof typeof OBJECTS];
+      const range = /^bytes=(\d+)-(\d*)$/.exec(String(request.headers.range ?? ''));
+      const start = Number(range?.[1] ?? 0);
+      const body = object.subarray(start, range?.[2] ? Number(range[2]) + 1 : undefined);
+      response.writeHead(range ? 206 : 200, {
+        'content-type': 'application/octet-stream',
+        'content-length': body.length,
+        // S3 returns the checksum an SDK stored with the object, and the SDK then wraps the stream to verify it.
+        ...(range
+          ? { 'content-range': `bytes ${start}-${start + body.length - 1}/${object.length}` }
+          : { 'x-amz-checksum-crc32': crc32Base64(object), 'x-amz-checksum-type': 'FULL_OBJECT' })
+      });
+      if (key !== 'large.txt') return void response.end(body);
+      const { socket } = response;
+      const before = socket?.bytesWritten ?? 0;
+      response.on('close', () => largeObjectSent.resolve((socket?.bytesWritten ?? 0) - before));
+      Readable.from(chunksOf(body)).pipe(response);
+      return;
+    }
     let body = '';
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
@@ -122,6 +173,12 @@ beforeAll(async () => {
         response.end(payload);
       };
       const target = String(request.headers['x-amz-target'] ?? '');
+      const operation = target.split('.').at(-1)!;
+      const isTimeRead = /^(GetMetric|DescribeAlarmHistory|ListDeployments|FilterLogEvents|StartQuery)/.test(operation);
+      if (isTimeRead || RESPONSES[operation] || request.url === '/TraceSummaries') {
+        lastBody = JSON.parse(body);
+        return answer('application/x-amz-json-1.1', JSON.stringify(RESPONSES[operation] ?? {}));
+      }
       if (target.endsWith('.DescribeUserPoolClient')) {
         requests.push('cognito.DescribeUserPoolClient');
         return answer(
@@ -394,4 +451,131 @@ test('a template comes back as its structure, references kept and every literal 
     }
   });
   expect(await getTemplate('garbage')).toMatchObject({ ok: false, code: 'OPERATION_NOT_ALLOWED' });
+});
+
+type ObjectRead = { Body?: string; Note?: string; ContentLength?: number };
+const getObject = async (key: string, input: Record<string, unknown> = {}) => {
+  const result = await executeAwsSdkCommand('s3', 'GetObject', { Bucket: 'shop-files', Key: key, ...input }, context());
+  if (!result.ok) throw new Error(result.error);
+  // What every caller does with it. The SDK's open stream made this throw on a cyclic structure.
+  return JSON.parse(JSON.stringify(result.data)) as ObjectRead;
+};
+
+test('an S3 object comes back as its text, and a binary one as its metadata', async () => {
+  expect(await getObject('order.json')).toMatchObject({
+    Body: '{"id":"42","note":"žltý kôň"}',
+    ContentLength: OBJECTS['order.json'].length
+  });
+  expect(await getObject('order.json')).not.toHaveProperty('Note');
+  expect(await getObject('empty')).toMatchObject({ Body: '' });
+
+  const photo = await getObject('photo.jpg');
+  expect(photo).not.toHaveProperty('Body');
+  expect(photo).toMatchObject({ ContentLength: 6, Note: expect.stringContaining('not UTF-8 text') });
+});
+
+test('a large S3 object is read in parts that join without a gap, and only as far as it is returned', async () => {
+  const whole = Buffer.from(OBJECTS['large.txt']).toString('utf8');
+  const first = await getObject('large.txt');
+  expect(JSON.stringify(first).length).toBeLessThanOrEqual(28_000);
+  expect(first.Body!.length).toBeGreaterThan(5_000);
+  expect(first.Note).toContain(`of ${OBJECTS['large.txt'].length}`);
+  // The rest of the object is not downloaded.
+  expect(await largeObjectSent.promise).toBeLessThan(OBJECTS['large.txt'].length / 2);
+
+  const nextStart = /"Range": "bytes=(\d+)-"/.exec(first.Note!)?.[1];
+  const second = await getObject('large.txt', { Range: `bytes=${nextStart}-` });
+  expect(whole.startsWith(first.Body! + second.Body!)).toBeTrue();
+  expect(second.Body!.length).toBeGreaterThan(5_000);
+  expect(second.Note).toContain(`Body holds bytes ${nextStart}-`);
+
+  // A range that ends inside "ž" returns the characters before it.
+  expect(await getObject('large.txt', { Range: 'bytes=0-1' })).toMatchObject({ Body: '"' });
+});
+
+// The deployment bucket holds the deployed templates, whose literal values GetTemplate leaves out.
+test("objects of a stack's deployment bucket are refused before a request is sent", async () => {
+  const before = requests.length;
+  expect(
+    await executeAwsSdkCommand(
+      's3',
+      'GetObjectCommand',
+      { Bucket: 'stp-deployment-bucket-1a2b3c4d', Key: 'cf-template/v000001.yml' },
+      context()
+    )
+  ).toMatchObject({ ok: false, code: 'OPERATION_NOT_ALLOWED', hint: expect.stringContaining('GetTemplate') });
+  expect(requests.length).toBe(before);
+});
+
+// CloudWatch refused `"StartTime": "2026-12-08T10:00:00Z"` with "STRING_VALUE cannot be converted to Date": the SDK
+// sends a string as it is.
+test('a time given as a date or as epoch milliseconds reaches AWS as the number it expects', async () => {
+  const seconds = Date.UTC(2026, 11, 8, 10) / 1000;
+  for (const time of [
+    '2026-12-08T10:00:00Z',
+    '2026-12-08T10:00:00.000Z',
+    '2026-12-08T11:00:00+01:00',
+    // Without a zone a time is UTC, whatever the machine's zone.
+    '2026-12-08T10:00:00',
+    '2026-12-08 10:00',
+    String(seconds),
+    seconds,
+    seconds * 1000
+  ]) {
+    for (const [service, operation, input, sent] of [
+      ['cloudwatch', 'GetMetricData', { StartTime: time, EndTime: time }, { StartTime: seconds, EndTime: seconds }],
+      ['cloudwatch', 'DescribeAlarmHistory', { StartDate: time }, { StartDate: seconds }],
+      ['xray', 'GetTraceSummaries', { StartTime: time, EndTime: time }, { StartTime: seconds, EndTime: seconds }],
+      ['codedeploy', 'ListDeployments', { createTimeRange: { start: time } }, { createTimeRange: { start: seconds } }]
+    ] as const) {
+      expect(await executeAwsSdkCommand(service, operation, input, context())).toMatchObject({ ok: true });
+      expect(lastBody).toMatchObject(sent);
+    }
+  }
+  expect(
+    await executeAwsSdkCommand('cloudwatch', 'GetMetricData', { StartTime: '2026-12-08' }, context())
+  ).toMatchObject({ ok: true });
+  expect(lastBody).toEqual({ StartTime: Date.UTC(2026, 11, 8) / 1000 });
+});
+
+test('a log read takes a date too, and keeps the numbers it is given', async () => {
+  const milliseconds = Date.UTC(2026, 11, 8, 10);
+  const time = '2026-12-08T10:00:00Z';
+  await executeAwsSdkCommand('logs', 'FilterLogEvents', { logGroupName: 'app', startTime: time }, context());
+  expect(lastBody).toEqual({ logGroupName: 'app', startTime: milliseconds });
+  // Logs Insights counts in seconds.
+  await executeAwsSdkCommand('logs', 'StartQuery', { startTime: time, endTime: time, queryString: 'x' }, context());
+  expect(lastBody).toMatchObject({ startTime: milliseconds / 1000, endTime: milliseconds / 1000 });
+  await executeAwsSdkCommand('logs', 'FilterLogEvents', { logGroupName: 'app', startTime: milliseconds }, context());
+  expect(lastBody).toEqual({ logGroupName: 'app', startTime: milliseconds });
+});
+
+test('a time that cannot be read is refused with the formats that can', async () => {
+  lastBody = undefined;
+  for (const [service, operation, input] of [
+    ['cloudwatch', 'GetMetricData', { StartTime: '-1h' }],
+    ['logs', 'FilterLogEvents', { logGroupName: 'app', startTime: 'yesterday' }]
+  ] as const) {
+    expect(await executeAwsSdkCommand(service, operation, input, context())).toMatchObject({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      error: expect.stringContaining('2026-12-08T10:00:00Z')
+    });
+  }
+  expect(lastBody).toBeUndefined();
+});
+
+// Bytes printed as JSON were an object with one entry per byte.
+test('binary values are base64 in results and in a DynamoDB key, as in the AWS CLI', async () => {
+  const item = await executeAwsSdkCommand(
+    'dynamodb',
+    'GetItem',
+    { TableName: 'photos', Key: { id: { B: 'aGVsbG8=' }, B: { S: 'text' } } },
+    context()
+  );
+  expect(item).toEqual({ ok: true, data: RESPONSES.GetItem });
+  expect(lastBody).toEqual({ TableName: 'photos', Key: { id: { B: 'aGVsbG8=' }, B: { S: 'text' } } });
+
+  const acl = await executeAwsSdkCommand('wafv2', 'GetWebACL', { Name: 'a', Id: 'b', Scope: 'REGIONAL' }, context());
+  expect(acl).toEqual({ ok: true, data: RESPONSES.GetWebACL });
 });

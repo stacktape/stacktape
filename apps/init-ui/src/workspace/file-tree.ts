@@ -270,6 +270,14 @@ export const fitTree = (root: TreeDirectory, { budget, perFolder = 2 }: FitOptio
   };
   const rows = () => rowsFor(root, plan, perFolder);
   const fits = () => rows().length <= budget;
+  /** Adds each folder to `shows` where the rows still fit, the folders in order. */
+  const showWhereItFits = (shows: Set<string>) => {
+    for (const path of everyFolder) {
+      if (shows.has(path)) continue;
+      shows.add(path);
+      if (!fits()) shows.delete(path);
+    }
+  };
 
   if (!fits()) {
     const foldable = withImportant
@@ -284,13 +292,7 @@ export const fitTree = (root: TreeDirectory, { budget, perFolder = 2 }: FitOptio
     if (!fits()) plan.grouped.add('');
     // Pressed for room: what a folder left out comes back where it fits, the project's own files first.
     if (plan.fillers.size === 0) {
-      for (const shows of [plan.important, plan.fillers]) {
-        for (const path of everyFolder) {
-          if (shows.has(path)) continue;
-          shows.add(path);
-          if (!fits()) shows.delete(path);
-        }
-      }
+      for (const shows of [plan.important, plan.fillers]) showWhereItFits(shows);
       return rows();
     }
   }

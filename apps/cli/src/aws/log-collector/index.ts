@@ -1,4 +1,3 @@
-import type { CleanupHookFunction } from '@application-services/application-manager/types';
 import type { AwsSdkManager } from '../sdk-manager';
 import { Writable } from 'node:stream';
 import { chunkString, removeColoringFromString, wait } from '@utils/misc';
@@ -70,7 +69,7 @@ export class LogCollectorStream extends Writable {
     if (!this.#awsSdkManager.isInitialized) {
       return Promise.resolve();
     }
-    if (this.#sendingInProgress) {
+    if (this.#sendingInProgress !== undefined) {
       return this.#sendingInProgress;
     }
     this.#sendingInProgress = this.#flushLogs().finally(() => {
@@ -130,7 +129,7 @@ export class LogCollectorStream extends Writable {
     }
   };
 
-  makeFinalSend: CleanupHookFunction = async () => {
+  makeFinalSend = async () => {
     if (this.#sendInterval) {
       clearInterval(this.#sendInterval);
       this.#sendInterval = undefined;

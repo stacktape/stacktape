@@ -12,7 +12,7 @@ import type { DomainConfiguration } from '@stacktape/config/shared';
 import type { WebService } from '@stacktape/config/web-services';
 
 export type StpApplicationLoadBalancer = Omit<NonNullable<ApplicationLoadBalancer['properties']>, 'customDomains'> & {
-  customDomains?: DomainConfiguration[];
+  customDomains?: DomainConfiguration[] | null;
   name: string;
   type: ApplicationLoadBalancer['type'];
   configParentResourceType:
@@ -39,7 +39,7 @@ export type ContainerWorkloadTargetDetails = {
   targetWorkload: string;
   loadBalancerName: string;
   listenerPorts: Set<number>;
-  loadBalancerHealthCheck: LoadBalancerHealthCheck;
+  loadBalancerHealthCheck: LoadBalancerHealthCheck | undefined;
 };
 export type LambdaTargetDetails = {
   // workloadName: string;

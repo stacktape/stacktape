@@ -37,8 +37,8 @@ console.log('Standalone CloudFormation diff and asynchronous database loading pa
       plugins: [
         {
           name: 'isolated-real-service-spec',
-          setup(build) {
-            build.onResolve(
+          setup(pluginBuild) {
+            pluginBuild.onResolve(
               { filter: /^@aws-cdk\/(cloudformation-diff|aws-service-spec|service-spec-types)$/ },
               (args) => ({
                 path:

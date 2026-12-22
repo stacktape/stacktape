@@ -30,7 +30,7 @@ import type { EnvironmentVariableUse, ServiceFactInput } from '../../facts/servi
 import { languageOf } from '../language';
 import { isPlatformEnvironmentVariable } from '../platform-environment';
 import { safeDeclaredLiteral } from './declared-environment';
-import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput, isRecord } from '../probe';
 import { extractEnvironmentVariableNames } from '../../policy/file-access';
 import {
   emptyReview,
@@ -395,9 +395,6 @@ const persistentVolumesOf = (service: ComposeService, declaredVolumes: ReadonlyS
 
 const DATABASE_KINDS: ReadonlySet<DependencyKind> = new Set(['postgres', 'mysql', 'mssql', 'mongodb', 'sqlite']);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const factName = (value: string): string => {
   const safe = value
     .replace(/[^a-zA-Z0-9]+(.)/g, (_, character: string) => character.toUpperCase())
@@ -694,6 +691,30 @@ const internalOnly = (service: ComposeService, networks: Readonly<Record<string,
 };
 
 const SECRETISH_NAME = /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY|CREDENTIAL|_KEY$/;
+
+type MigrationCommand = { command: string; file: string; raw: string };
+
+/** The migration commands in the lifecycle script a one-shot service runs, such as `sh ./migrate.sh`. */
+const scriptMigrationCommands = async (
+  context: ProbeContext,
+  buildRoot: string,
+  declaredCommand: string
+): Promise<MigrationCommand[]> => {
+  const script = /^(?:bash|sh)\s+([A-Za-z0-9_./-]+)$/.exec(declaredCommand)?.[1];
+  if (script === undefined) return [];
+  const direct = resolveFrom(buildRoot, script);
+  const candidates = context.files.filter(
+    (candidate) => candidate === direct || candidate === script || candidate.endsWith(`/${script}`)
+  );
+  if (candidates.length !== 1) return [];
+  const scriptRaw = await readText(context, candidates[0]!);
+  if (scriptRaw === undefined) return [];
+  return scriptRaw
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter((line) => line !== '' && !line.startsWith('#') && MIGRATION_COMMAND.test(line))
+    .map((line) => ({ command: line, file: candidates[0]!, raw: scriptRaw }));
+};
 
 /**
  * The variables a service's `env_file` entries declare, by name only. Their values stay in the file: each becomes a
@@ -1011,7 +1032,7 @@ export const dockerComposeProbe: Probe = {
       }
       if (consumers === undefined || declaredCommand === undefined) continue;
 
-      const commands: Array<{ command: string; file: string; raw: string }> = [];
+      const commands: MigrationCommand[] = [];
       if (MIGRATION_COMMAND.test(declaredCommand)) {
         commands.push({
           command: declaredCommand,
@@ -1019,28 +1040,8 @@ export const dockerComposeProbe: Probe = {
           raw: commandRaw
         });
       } else {
-        const script = /^(?:bash|sh)\s+([A-Za-z0-9_./-]+)$/.exec(declaredCommand)?.[1];
-        if (script !== undefined) {
-          const direct = resolveFrom(declaration.build.root, script);
-          const candidates = context.files.filter(
-            (candidate) => candidate === direct || candidate === script || candidate.endsWith(`/${script}`)
-          );
-          if (candidates.length === 1) {
-            // oxlint-disable-next-line no-await-in-loop -- one declared lifecycle script per one-shot service.
-            const scriptRaw = await readText(context, candidates[0]!);
-            if (scriptRaw !== undefined) {
-              for (const line of scriptRaw.split(/\r?\n/).map((entry) => entry.trim())) {
-                if (line !== '' && !line.startsWith('#') && MIGRATION_COMMAND.test(line)) {
-                  commands.push({
-                    command: line,
-                    file: candidates[0]!,
-                    raw: scriptRaw
-                  });
-                }
-              }
-            }
-          }
-        }
+        // oxlint-disable-next-line no-await-in-loop -- one declared lifecycle script per one-shot service.
+        commands.push(...(await scriptMigrationCommands(context, declaration.build.root, declaredCommand)));
       }
 
       // A lifecycle service executes once even when several long-running processes wait for it.

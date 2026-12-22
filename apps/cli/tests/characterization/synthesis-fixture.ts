@@ -177,12 +177,9 @@ export const synthesizeFixture = async ({
     globalStateManager.additionalArgs = {};
     globalStateManager.configPath = configPath ?? null;
     globalStateManager.presetConfig = compiledConfig?.config;
-    globalStateManager.persistedState = {
-      systemId: 'characterization-system',
-      cliArgsDefaults: {},
-      otherDefaults: {}
-    };
-    globalStateManager.systemId = globalStateManager.persistedState.systemId;
+    const systemId = 'characterization-system';
+    globalStateManager.persistedState = { systemId, cliArgsDefaults: {}, otherDefaults: {} };
+    globalStateManager.systemId = systemId;
     globalStateManager.awsConfigFileContent = {};
     globalStateManager.availableAwsProfiles = [];
     globalStateManager.helperLambdaDetails = {
@@ -217,8 +214,8 @@ export const synthesizeFixture = async ({
       projectId: 'characterization-project'
     };
     const stackContext: StackContext = {
-      accountId: globalStateManager.targetAwsAccount.awsAccountId,
-      command: globalStateManager.command,
+      accountId: identity.accountId,
+      command: globalStateManager.runningCommand,
       globallyUniqueStackHash: globalStateManager.targetStack.globallyUniqueStackHash,
       invocationId: globalStateManager.invocationId,
       projectName: globalStateManager.targetStack.projectName,

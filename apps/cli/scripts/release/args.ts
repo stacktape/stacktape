@@ -27,6 +27,12 @@ export const getCliArgs = () => {
   };
 };
 
+const incrementedVersion = (release: 'major' | 'minor' | 'patch') => {
+  const version = inc(packageJson.version, release);
+  if (!version) throw new Error(`The package version ${packageJson.version} is not a valid semantic version.`);
+  return version;
+};
+
 export const getVersion = async (): Promise<string> => {
   const { useMajor, useMinor, usePatch, explicitVersion, isPrerelease } = getCliArgs();
   let result: string;
@@ -37,13 +43,13 @@ export const getVersion = async (): Promise<string> => {
     logInfo(`Using explicit version: ${result}`);
   } else if (useMajor) {
     // Check if version increment type is specified via flags
-    result = inc(packageJson.version, 'major');
+    result = incrementedVersion('major');
     logInfo(`Auto-incrementing major version: ${packageJson.version} -> ${result}`);
   } else if (useMinor) {
-    result = inc(packageJson.version, 'minor');
+    result = incrementedVersion('minor');
     logInfo(`Auto-incrementing minor version: ${packageJson.version} -> ${result}`);
   } else if (usePatch) {
-    result = inc(packageJson.version, 'patch');
+    result = incrementedVersion('patch');
     logInfo(`Auto-incrementing patch version: ${packageJson.version} -> ${result}`);
   } else {
     // Prompt user for version

@@ -12,13 +12,13 @@ import { getCliArgs, getVersion } from './release/args';
 import { RELEASE_CHECKSUMS_FILE_NAME } from './release/checksums';
 
 export const copyPackageJson = async (version?: string) => {
-  const packageJson = await readJson(NPM_PACKAGE_JSON_SOURCE_PATH);
+  const releasePackageJson = await readJson(NPM_PACKAGE_JSON_SOURCE_PATH);
 
   if (version) {
-    packageJson.version = version;
+    releasePackageJson.version = version;
   }
 
-  await writeJson(join(NPM_RELEASE_FOLDER_PATH, 'package.json'), packageJson, { spaces: 2 });
+  await writeJson(join(NPM_RELEASE_FOLDER_PATH, 'package.json'), releasePackageJson, { spaces: 2 });
 };
 
 export const copyBinWrapper = async () => {
@@ -80,5 +80,8 @@ export const buildNpm = async ({ version }: { version?: string } = {}) => {
 };
 
 if (import.meta.main) {
-  buildNpm();
+  buildNpm().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

@@ -1,11 +1,23 @@
 import type { Convex } from '@stacktape/config/convex';
-import type { ContainerWorkload, ContainerWorkloadScaling } from '@stacktape/config/multi-container-workloads';
+import type {
+  ContainerWorkload,
+  ContainerWorkloadContainer,
+  ContainerWorkloadScaling
+} from '@stacktape/config/multi-container-workloads';
 import type { PrivateService } from '@stacktape/config/private-services';
 import type { ReleaseCommand } from '@stacktape/config/shared';
 import type { WebService } from '@stacktape/config/web-services';
 import type { WorkerService } from '@stacktape/config/worker-services';
+import type { ResolvedEnvironmentVar, ResolvedIamRoleStatement } from './shared';
 
-export type StpContainerWorkload = ContainerWorkload['properties'] & {
+/** A container of a workload after resolution: Stacktape may set environment values that CloudFormation resolves. */
+export type StpContainerWorkloadContainer = Omit<ContainerWorkloadContainer, 'environment'> & {
+  environment?: ResolvedEnvironmentVar[];
+};
+
+export type StpContainerWorkload = Omit<ContainerWorkload['properties'], 'containers' | 'iamRoleStatements'> & {
+  containers: StpContainerWorkloadContainer[];
+  iamRoleStatements?: ResolvedIamRoleStatement[];
   /**
    * The instance range, which every producer of a container workload supplies.
    *
@@ -42,9 +54,9 @@ export interface ECSBlueGreenService {
     StackName: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
     CodeDeployApplicationName: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
     CodeDeployDeploymentGroupName: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
-    LifecycleEventHooks: {
-      AfterAllowTraffic: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
-      BeforeAllowTraffic: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
+    LifecycleEventHooks?: {
+      AfterAllowTraffic?: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
+      BeforeAllowTraffic?: import('@stacktape/cloudformation/intrinsics').CloudFormationValue<string>;
     };
   };
   DependsOn: string[];

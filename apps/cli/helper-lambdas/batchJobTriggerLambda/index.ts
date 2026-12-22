@@ -2,11 +2,15 @@ import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 
 const sfnClient = new SFNClient({ apiVersion: '2016-11-23' });
 
-export default async (event: any, context: { awsRequestId: any }) => {
+export default async (event: unknown, context: { awsRequestId: string }) => {
+  const batchJobNameBase = process.env.BATCH_JOB_NAME_BASE;
+  if (batchJobNameBase === undefined) {
+    throw new Error('The batch job trigger is missing its BATCH_JOB_NAME_BASE setting.');
+  }
   const batchJobName = `${process.env.BATCH_JOB_NAME_BASE}-${context.awsRequestId}`;
   console.info(`Starting state machine ${process.env.STATE_MACHINE_NAME} for batchJob ${batchJobName}`);
   // console.info('Trigger event:', event);
-  const stateMachineName = `${process.env.BATCH_JOB_NAME_BASE.slice(0, 40)}-${context.awsRequestId}`;
+  const stateMachineName = `${batchJobNameBase.slice(0, 40)}-${context.awsRequestId}`;
   const { executionArn } = await sfnClient.send(
     new StartExecutionCommand({
       stateMachineArn: process.env.STATE_MACHINE_ARN,

@@ -82,11 +82,12 @@ export const prepareCodeSwapServices = async (
     if (lockLoss()) throw lockLoss();
   };
   const selected = updates.map((update) => all.get(update.workload.name));
-  const prepared = await Promise.allSettled(selected.map((runtime) => runtime?.prepared()));
+  const prepared = await Promise.allSettled(selected.map(async (runtime) => runtime?.prepared()));
   const configurationChanged = updates.some(taskConfigurationChanged);
   if (
     configurationChanged ||
-    selected.some((runtime) => !runtime?.prepared()) ||
+    // A changed service without a started preparation (no runtime, or a change it cannot swap) cannot commit.
+    selected.some((runtime) => runtime?.prepared() === undefined) ||
     prepared.some((item) => item.status === 'rejected')
   ) {
     // Interpret refusals through the service's normal error path without committing any prepared sibling.

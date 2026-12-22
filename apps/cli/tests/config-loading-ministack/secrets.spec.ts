@@ -10,6 +10,7 @@ import { TemplateManager } from '@domain-services/template-manager';
 import { startMiniStack, type MiniStack, type MiniStackAccount } from '@stacktape/ministack/fixture';
 import { getStackOutputName } from '@stacktape/naming/stack-output-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { defined } from '../defined';
 import { ensureMissingSecretsCreated, findMissingSecrets } from '../../src/commands/_utils/secret-preflight';
 import {
   escapeCloudformationSecretDynamicReference,
@@ -55,7 +56,14 @@ const loadConfig = async (
         deployedStackOverviewManager,
         stackManager: {
           getExistingResourceDetails: stackManager.getExistingResourceDetails,
-          existingStackDetails: { ...stackManager.existingStackDetails, stackOutput }
+          // No stack is loaded here: the directives only read the outputs.
+          existingStackDetails: {
+            StackName: 'secret-config-test',
+            CreationTime: new Date(0),
+            StackStatus: 'CREATE_COMPLETE',
+            ...stackManager.existingStackDetails,
+            stackOutput
+          }
         },
         templateManager: template
       },
@@ -76,7 +84,7 @@ const loadConfig = async (
   resolver.registerBuiltInDirectives();
   const resolve = (local: boolean) =>
     resolver.resolveDirectives<Record<string, string>>({
-      itemToResolve: resolver.rawConfig.variables,
+      itemToResolve: defined(resolver.rawConfig, 'the raw config').variables,
       resolveRuntime: true,
       useLocalResolve: local
     });
@@ -110,8 +118,8 @@ test('local directives read current values after rotation while deployed referen
       token: '{{resolve:ssm-secure:/app/token:1}}'
     });
     await Promise.all(loaded.template.templateOverrideFunctions.map((override) => override(loaded.template.template)));
-    const outputs = loaded.template.getTemplate().Outputs;
-    expect(outputs[getStackOutputName('database', 'CurrentSecretVersionId')].Value).toBe(first.VersionId);
+    const outputs = defined(loaded.template.getTemplate().Outputs, 'the template outputs');
+    expect<unknown>(outputs[getStackOutputName('database', 'CurrentSecretVersionId')].Value).toBe(first.VersionId);
     expect(outputs[getStackOutputName('-app-host', 'CurrentSsmParamVersion')].Value).toBe('1');
     expect(outputs[getStackOutputName('-app-token', 'CurrentSsmParamVersion')].Value).toBe('1');
     expect(JSON.stringify(loaded.template.getTemplate())).not.toContain('synthetic-first');
@@ -185,7 +193,7 @@ test('local directives read current values after rotation while deployed referen
       '/app/host': 'new-database.internal',
       '/app/token': 'synthetic-new-token'
     });
-    expect(outputs[getStackOutputName('database', 'CurrentSecretVersionId')].Value).toBe(first.VersionId);
+    expect<unknown>(outputs[getStackOutputName('database', 'CurrentSecretVersionId')].Value).toBe(first.VersionId);
     const nextDeployment = await loadConfig(account, inputs);
     expect(await nextDeployment.resolve(false)).toEqual({
       password: `{{resolve:secretsmanager:database:SecretString:password::${second.VersionId}}}`,

@@ -29,7 +29,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { Client } from 'pg';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -59,11 +59,9 @@ import {
 } from '@aws-sdk/client-ssm';
 import { getDevNetworkLeaseParameterPrefix, getDevNetworkStackName } from '@stacktape/naming/shared-stacks';
 import { localStatePaths } from '../../src/config/local-state-paths';
+import { asError } from './caught-error';
+import { assert as check, sleep, tail } from './source-cli-canary';
 
-const check: (value: unknown, message: string) => asserts value = (value, message) => {
-  if (!value) throw new Error(message);
-};
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const PREFIX = 'STP_AWS_LAMBDA_DEV_';
 const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 
@@ -197,7 +195,7 @@ const secondMachineDirectory = (state: State) => join(state.directory, 'second-m
  * apart: a database started after another stopped can take the same port.
  */
 const localDatabasePort = (state: State, stage: string, directory: string) => {
-  const directoryHash = createHash('sha256').update(resolve(directory)).digest('hex').slice(0, 8);
+  const directoryHash = createHash('sha256').update(resolvePath(directory)).digest('hex').slice(0, 8);
   const containers = spawnSync('docker', ['ps', '--format', '{{.Names}} {{.Ports}}'], { encoding: 'utf8' }).stdout;
   const port = Number(
     containers
@@ -487,8 +485,6 @@ const stackArgs = (options: Options, state: State, stage = STAGE, directory = pr
   state.awsAccountName!
 ];
 
-const tail = (output: string) => output.slice(-4000);
-
 const devAgentArgs = (
   options: Options,
   state: State,
@@ -535,7 +531,7 @@ const startAgent = async (
   return { seconds: (Date.now() - started) / 1000, output: run.output, tokenFile };
 };
 
-type AgentResponse = { ok: boolean; code: string; message?: string; data?: Record<string, any> };
+type AgentResponse = { ok: boolean; code: string; message?: string; data?: Record<string, unknown> };
 
 /** Calls the dev agent the way a coding agent does: loopback, its session token, JSON for POST. */
 const callAgent = async (agent: { port: number; tokenFile: string }, method: 'GET' | 'POST', path: string) => {
@@ -617,10 +613,10 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       throw error;
     }
   };
-  const invoke = async (state: State, name: string, payload: unknown, stage = STAGE) => {
+  const invoke = async (devState: State, name: string, payload: unknown, stage = STAGE) => {
     const result = await lambda.send(
       new InvokeCommand({
-        FunctionName: functionName(state, name, stage),
+        FunctionName: functionName(devState, name, stage),
         Payload: Buffer.from(JSON.stringify(payload))
       })
     );
@@ -681,13 +677,13 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
    * a deployed function of each stage must reach that stage's own local database through the box.
    */
   const startPair = async (
-    state: State,
+    devState: State,
     { agentPort, pairPort, extraArgs }: { agentPort: number; pairPort: number; extraArgs?: string[] }
   ) => {
     const startAt = Date.now();
     const [first, pair] = await Promise.all([
-      startAgent(options, state, agentPort, STAGE, { extraArgs }),
-      startAgent(options, state, pairPort, PAIR_STAGE)
+      startAgent(options, devState, agentPort, STAGE, { extraArgs }),
+      startAgent(options, devState, pairPort, PAIR_STAGE)
     ]);
     const sessions = { [STAGE]: { ...first, port: agentPort }, [PAIR_STAGE]: { ...pair, port: pairPort } };
     const readyAfterSeconds: Record<string, number> = {};
@@ -699,7 +695,7 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       readyAfterSeconds[stage] = (Date.now() - startAt) / 1000;
       const ping = await waitUntil(
         `the ${stage} stage to reach its local database`,
-        () => invoke(state, 'queryArm', { op: 'ping' }, stage),
+        () => invoke(devState, 'queryArm', { op: 'ping' }, stage),
         180_000
       );
       check(ping.ping === 1, `The ${stage} stage answered ${JSON.stringify(ping)}.`);
@@ -790,8 +786,9 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       const page = await lambda.send(new ListFunctionsCommand({ Marker: marker }));
       for (const { FunctionName } of page.Functions ?? []) {
         if (
-          STAGES.some((stage) => FunctionName?.startsWith(`${stackName(state!, stage)}-`)) ||
-          FunctionName === `${networkName(state)}-keeper`
+          FunctionName !== undefined &&
+          (STAGES.some((stage) => FunctionName.startsWith(`${stackName(state!, stage)}-`)) ||
+            FunctionName === `${networkName(state)}-keeper`)
         ) {
           remainingFunctions.push(FunctionName);
         }
@@ -845,7 +842,7 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
     );
   };
 
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     check(
       (await sts.send(new GetCallerIdentityCommand({}))).Account === options.accountId,
@@ -1228,11 +1225,12 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
 
     // 6. The box stops while a session starts, as an idle stop that lands during the dev stack update would: once the
     // new session has its SSM session to the box, stop the box. The session must start it again and open its tunnels.
+    const { boxInstanceId } = state;
     const activeSessionIds = async () =>
       new Set(
         (
           await ssm.send(
-            new DescribeSessionsCommand({ State: 'Active', Filters: [{ key: 'Target', value: state.boxInstanceId }] })
+            new DescribeSessionsCommand({ State: 'Active', Filters: [{ key: 'Target', value: boxInstanceId }] })
           )
         ).Sessions?.map(({ SessionId }) => SessionId!)
       );
@@ -1271,7 +1269,7 @@ export const runLambdaDevCanary = async (cleanupOnly = false) => {
       'Deployed arm64, x86_64 and VPC functions read local PostgreSQL and Redis through the dev box, reported startup progress, mapped stack traces to source, recovered a failed first start, reconnected after a killed SSM plugin, refused and then took over a stage from a second machine once, refused a network delete during a session, woke a stopped box, and recovered from a box that stopped during session startup; two stages that started at the same moment, cold and warm, both became ready and reached their databases.'
     );
   } catch (error) {
-    failure = error;
+    failure = asError(error);
   } finally {
     try {
       await cleanup();

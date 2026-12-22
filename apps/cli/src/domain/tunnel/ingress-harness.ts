@@ -1,3 +1,4 @@
+import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -70,15 +71,15 @@ const installRuntimeGlobals = () => {
 
 export type IngressModule = {
   handler: (event: unknown, responseStream: Writable) => Promise<void>;
-  toRequest: (event: unknown) => { meta: Record<string, any>; body: Buffer };
+  toRequest: (event: unknown) => { meta: Record<string, unknown>; body: Buffer };
   encodeRequestMessages: (input: {
     id: string;
     session: string;
     queuedAt: number;
-    meta: Record<string, any>;
+    meta: Record<string, unknown>;
     body: Buffer;
   }) => string[];
-  toMetadata: (item: Record<string, any>) => StreamMetadata;
+  toMetadata: (item: Record<string, AttributeValue>) => StreamMetadata;
 };
 
 const cliNodeModules = join(dirname(fileURLToPath(import.meta.url)), '../../../node_modules');

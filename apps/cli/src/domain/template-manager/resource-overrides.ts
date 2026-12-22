@@ -1,16 +1,19 @@
 import merge from 'lodash/merge';
 import set from 'lodash/set';
+import { isCustomResourceType } from '@utils/referenceable-types';
 
 /**
  * Applies one `overrides` entry (`path` → `value`) to CloudFormation resource properties. Template finalization and the
  * ECS hotswap use it, so a direct API update receives exactly the overridden properties CloudFormation would.
  */
-export const applyResourceOverride = (resourceProperties: Record<string, any>, pathToProp: string, value: unknown) => {
+export const applyResourceOverride = (resourceProperties: object | undefined, pathToProp: string, value: unknown) => {
+  // lodash `set` ignores a missing object: a resource without properties takes no override.
+  if (!resourceProperties) return;
   const firstDotIndex = pathToProp.indexOf('.');
   if (firstDotIndex > -1 && typeof value !== 'object') {
     const topLevelProperty = pathToProp.slice(0, firstDotIndex);
     const literalMapKey = pathToProp.slice(firstDotIndex + 1);
-    const existingTopLevelValue = resourceProperties?.[topLevelProperty];
+    const existingTopLevelValue: unknown = Reflect.get(resourceProperties, topLevelProperty);
     const existingLooksLikeMapWithSpecialKeys =
       existingTopLevelValue &&
       typeof existingTopLevelValue === 'object' &&
@@ -20,15 +23,16 @@ export const applyResourceOverride = (resourceProperties: Record<string, any>, p
     // CloudFormation maps such as RDS Parameters and OpenSearch
     // AdvancedOptions can contain dots in their literal keys.
     if (existingLooksLikeMapWithSpecialKeys || ['Parameters', 'AdvancedOptions'].includes(topLevelProperty)) {
-      set(resourceProperties, topLevelProperty, {
-        ...(resourceProperties?.[topLevelProperty] || {}),
-        [literalMapKey]: value
-      });
+      set(
+        resourceProperties,
+        topLevelProperty,
+        Object.assign({}, existingTopLevelValue || {}, { [literalMapKey]: value })
+      );
       return;
     }
   }
 
-  const existingValue = resourceProperties?.[pathToProp];
+  const existingValue: unknown = Reflect.get(resourceProperties, pathToProp);
   if (
     !pathToProp.includes('.') &&
     value &&
@@ -60,9 +64,6 @@ export const RESOURCE_TYPES_WITH_A_PROPERTIES_PROPERTY = new Set([
   'AWS::ServiceDiscovery::PrivateDnsNamespace',
   'AWS::ServiceDiscovery::PublicDnsNamespace'
 ]);
-
-const isCustomResourceType = (resourceType: string) =>
-  resourceType === 'AWS::CloudFormation::CustomResource' || resourceType.startsWith('Custom::');
 
 /**
  * What an override that starts with `Properties` means, or `undefined` when it is fine. Override paths are applied to

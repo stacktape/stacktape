@@ -56,6 +56,17 @@ const price: Price = {
   }
 };
 
+type Composition = NonNullable<WizardState['composition']>;
+
+/** A reviewed project whose composition is `composition`. */
+const stateOf = (composition: Partial<Composition>): WizardState => ({
+  phase: 'reviewing',
+  projectName: 'shop',
+  timeline: [],
+  answers: {},
+  composition: { resources: {}, provenance: {}, gaps: [], unsetSettings: [], deployable: true, ...composition }
+});
+
 describe('the money on the Review step', () => {
   it('is one format everywhere: whole dollars from a dollar up, cents only below', () => {
     expect([1204.4, 32.5, 9.91, 4, 0.4, 0].map(money)).toEqual(['$1,204', '$33', '$10', '$4', '$0.40', '$0']);
@@ -151,15 +162,16 @@ describe('the money on the Review step', () => {
 });
 
 describe('the estimate every screen states', () => {
-  const state = (overrides: Partial<NonNullable<WizardState['composition']>> = {}, yaml?: string) =>
-    ({
-      composition: {
-        resources: { mainDatabase: { type: 'relational-database' }, app: { type: 'nextjs-web' } },
-        configText: { yaml: yaml ?? 'resources: {}\n' },
-        price,
-        ...overrides
-      }
-    }) as unknown as WizardState;
+  const state = (overrides: Partial<Composition> = {}, yaml?: string): WizardState =>
+    stateOf({
+      resources: {
+        mainDatabase: { type: 'relational-database', properties: {} },
+        app: { type: 'nextjs-web', properties: {} }
+      },
+      configText: { yaml: yaml ?? 'resources: {}\n' },
+      price,
+      ...overrides
+    });
 
   it('is the rows added up, with what is billed by use named', () => {
     expect(estimateOf(state())).toEqual({
@@ -170,7 +182,7 @@ describe('the estimate every screen states', () => {
       shared: [],
       region: 'eu-west-1'
     });
-    expect(estimateOf({ composition: { resources: {} } } as unknown as WizardState)).toBeUndefined();
+    expect(estimateOf(stateOf({ resources: {} }))).toBeUndefined();
   });
 
   it('gives what the stack shares a row of its own, so the rows still add up to the total', () => {
@@ -311,14 +323,15 @@ describe('billOrder', () => {
 });
 
 describe('the price of a stage that sleeps', () => {
-  const stateWith = (sleep: Price['sleep']) =>
-    ({
-      composition: {
-        configText: { yaml: "value: $Secret('stripe.key')" },
-        resources: { mainDatabase: {}, app: {} },
-        price: { ...price, resourceFlat: { mainDatabase: 32.5, app: 21.57 }, ...(sleep === undefined ? {} : { sleep }) }
-      }
-    }) as unknown as WizardState;
+  const stateWith = (sleep: Price['sleep']): WizardState =>
+    stateOf({
+      configText: { yaml: "value: $Secret('stripe.key')" },
+      resources: {
+        mainDatabase: { type: 'relational-database', properties: {} },
+        app: { type: 'nextjs-web', properties: {} }
+      },
+      price: { ...price, resourceFlat: { mainDatabase: 32.5, app: 21.57 }, ...(sleep === undefined ? {} : { sleep }) }
+    });
 
   it('is the rows with what stops taken off, beside the awake total it does not change', () => {
     const asleep = estimateOf(

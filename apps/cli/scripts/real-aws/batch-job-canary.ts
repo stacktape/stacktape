@@ -63,6 +63,7 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 type Owned = {
   computeEnvironments?: string[];
@@ -432,8 +433,8 @@ export const runBatchJobCanary = async ({ cleanupOnly = false }: { cleanupOnly?:
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -569,13 +570,13 @@ export const runBatchJobCanary = async ({ cleanupOnly = false }: { cleanupOnly?:
       `The stack is ${afterRejection?.StackStatus} after the rejected deploy.`
     );
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

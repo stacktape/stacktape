@@ -112,6 +112,23 @@ export const maskSource = (
     out.push(keepOrBlank(raw.slice(start)));
     return raw.length;
   };
+  /** A regular expression literal: up to its closing slash, outside a character class, on this line. */
+  const regexLiteralEnd = (start: number): number => {
+    let end = start;
+    let inClass = false;
+    while (end < raw.length && raw[end] !== '\n') {
+      const current = raw[end]!;
+      if (current === '\\') {
+        end += 2;
+        continue;
+      }
+      if (current === '[') inClass = true;
+      else if (current === ']') inClass = false;
+      else if (current === '/' && !inClass) break;
+      end += 1;
+    }
+    return end;
+  };
 
   while (index < raw.length) {
     const character = raw[index]!;
@@ -193,20 +210,7 @@ export const maskSource = (
           REGEX_KEYWORD.test(lastCode()) ||
           (lastCode().endsWith(')') && closesControlCondition(out.join(''))))
       ) {
-        // A regular expression literal: up to its closing slash, outside a character class, on this line.
-        let end = index + 1;
-        let inClass = false;
-        while (end < raw.length && raw[end] !== '\n') {
-          const current = raw[end]!;
-          if (current === '\\') {
-            end += 2;
-            continue;
-          }
-          if (current === '[') inClass = true;
-          else if (current === ']') inClass = false;
-          else if (current === '/' && !inClass) break;
-          end += 1;
-        }
+        const end = regexLiteralEnd(index + 1);
         if (raw[end] === '/') {
           out.push('/', keepOrBlank(raw.slice(index + 1, end)), '/');
           index = end + 1;

@@ -1,5 +1,4 @@
 import type { DirectoryUpload } from '@stacktape/config/buckets';
-import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type {
   _Object,
@@ -38,7 +37,7 @@ import { CliError } from '@utils/errors';
 import { pascalCase } from 'change-case';
 import fsExtra from 'fs-extra';
 import path from 'node:path';
-import { S3Sync } from './s3-sync';
+import { type S3Sync } from './s3-sync';
 import { automaticUploadFilterPresets, isS3NativeUploadHeader } from './s3-upload-options';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
@@ -222,7 +221,7 @@ export class AwsS3 {
       }
     );
     if (waiterResult.state !== WaiterState.SUCCESS) {
-      throw errorHandler(new Error(waiterResult.reason));
+      return errorHandler(new Error(waiterResult.reason));
     }
   };
 
@@ -494,7 +493,7 @@ export class AwsS3 {
   }: {
     bucketName: string;
     deleteRemoved?: boolean;
-    onProgress: (params: S3SyncInfo) => any;
+    onProgress: (params: S3SyncInfo) => unknown;
     uploadConfiguration: DirectoryUpload;
   }): Promise<S3SyncInfo> => {
     if (!fsExtra.existsSync(directoryPath)) {
@@ -515,7 +514,7 @@ export class AwsS3 {
       s3Params: {
         Bucket: bucketName
       },
-      getS3Params: (localFilePath: string, _localFileStats: Stats, callback: (error: any, s3Params: any) => void) => {
+      getS3Params: (localFilePath, _localFileStats, callback) => {
         const localFileRelativePath = path.relative(directoryPath, localFilePath);
         const cumulatedMetadataHeaders: Record<string, string> = {};
         const cumulatedTags: string[] = [];
@@ -556,7 +555,7 @@ export class AwsS3 {
         filesFound,
         deleteAmount,
         deleteTotal
-      } = uploader as any;
+      } = uploader;
       const total = Number(progressTotal);
       const amount = Number(progressAmount);
       if (total > 0 && Number.isFinite(amount)) {
@@ -579,11 +578,14 @@ export class AwsS3 {
       };
     };
     let lastStats = getStats();
-    const interval = setInterval(async () => {
-      await onProgress(lastStats);
+    // A progress report that fails is skipped, not an unhandled rejection that ends the command; the next tick reports.
+    const interval = setInterval(() => {
+      Promise.resolve()
+        .then(() => onProgress(lastStats))
+        .catch(() => {});
     }, 50);
     return new Promise((resolve, reject) => {
-      uploader.on('error', (error: any) => {
+      uploader.on('error', (error) => {
         reject(
           new CliError({
             category: 'SYNC_BUCKET',

@@ -27,7 +27,9 @@ import {
   hasResizeTag,
   RESIZE_TAG_BLUE_GREEN,
   RESIZE_TAG_KEY,
-  RESIZE_TAG_PREVIOUS
+  RESIZE_TAG_PREVIOUS,
+  stop,
+  wait
 } from './types';
 
 /** AWS undoes a switch that takes longer than this, and the previous instance keeps serving. */
@@ -75,14 +77,6 @@ export type RdsDecision =
   | { type: 'delete-blue-green'; deploymentId: string }
   | { type: 'cancel-blue-green'; deploymentId: string }
   | { type: 'remove-failed-blue-green'; deploymentId: string; reason: string };
-
-const stop = (code: string, reason: string, whatToDo: string[] = []): RdsDecision => ({
-  type: 'blocked',
-  code,
-  reason,
-  whatToDo
-});
-const wait = (step: StepName, message: string): RdsDecision => ({ type: 'wait', step, message });
 
 const isSwitched = (deployment: BlueGreenDeployment | undefined, entry: DatabaseResizeEntry | undefined) =>
   deployment?.Status === 'SWITCHOVER_COMPLETED' || !!entry?.kept;

@@ -23,7 +23,7 @@ import packageJson from '../../package.json';
 import { buildDistPackage } from '../build-dist-package';
 import { runBytecodeQualification } from './bytecode-qualification';
 import { ALL_SUPPORTED_PLATFORMS } from './build-cli-sources';
-import { EXPECTED_RELEASE_ARCHIVES, MAX_RELEASE_ARCHIVE_BYTES } from './verify-candidate-assets';
+import { type EXPECTED_RELEASE_ARCHIVES, MAX_RELEASE_ARCHIVE_BYTES } from './verify-candidate-assets';
 
 const MEBIBYTE = 1024 * 1024;
 

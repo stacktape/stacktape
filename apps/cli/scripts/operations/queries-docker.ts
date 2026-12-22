@@ -45,10 +45,17 @@ const commandPayload = async (
   assert.deepEqual(fixture.api.unexpected, []);
   if (expectedCode !== 'OK') return { run, result, payload: undefined };
   const event = events.find(
-    (event) => event.type === 'log' && typeof event.message === 'string' && event.message.startsWith('{')
+    (candidate) =>
+      candidate.type === 'log' && typeof candidate.message === 'string' && candidate.message.startsWith('{')
   );
   assert.ok(event && typeof event.message === 'string', 'Query emitted no result payload');
   return { run, result, payload: JSON.parse(event.message) as Record<string, unknown> };
+};
+
+/** Reads `key` of an object in a query payload; the check fails when the value is not an object with that key. */
+const field = (value: unknown, key: string): unknown => {
+  assert.ok(typeof value === 'object' && value !== null && key in value, `The query payload has no ${key}`);
+  return value[key];
 };
 
 const postgresScenario = async (cliPath: string) => {
@@ -57,8 +64,8 @@ const postgresScenario = async (cliPath: string) => {
     port: 5432,
     args: ['--env', 'POSTGRES_USER=j9', '--env', 'POSTGRES_PASSWORD=j9-local-db-password', '--env', 'POSTGRES_DB=j9']
   });
-  let fixture: Awaited<ReturnType<typeof createOperationsFixture>>;
-  let client: Client;
+  let fixture: Awaited<ReturnType<typeof createOperationsFixture>> | undefined;
+  let client: Client | undefined;
   try {
     if (process.env.J9_QUERY_FAIL_AFTER_START === '1') throw new Error('Deliberate J9 failure after container startup');
     await waitUntilReady(() =>
@@ -122,16 +129,17 @@ CREATE FUNCTION j9_write() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN INSERT I
     } finally {
       ssm.destroy();
     }
+    const operations = fixture;
     const query = (sql: string, code?: string) =>
-      commandPayload(fixture, ['query:sql', '--resourceName', 'db', '--sql', sql, '--limit', '2'], code);
+      commandPayload(operations, ['query:sql', '--resourceName', 'db', '--sql', sql, '--limit', '2'], code);
     const limited = await query('SELECT id, label FROM records ORDER BY id');
-    assert.deepEqual(limited.payload.rows, [
+    assert.deepEqual(field(limited.payload, 'rows'), [
       { id: 1, label: 'first' },
       { id: 2, label: 'second' }
     ]);
-    assert.equal(limited.payload.truncated, true);
-    assert.deepEqual((await query('SELECT id FROM records WHERE id = 999')).payload.rows, []);
-    assert.deepEqual((await query('SELECT 1 AS value;')).payload.rows, [{ value: 1 }]);
+    assert.equal(field(limited.payload, 'truncated'), true);
+    assert.deepEqual(field((await query('SELECT id FROM records WHERE id = 999')).payload, 'rows'), []);
+    assert.deepEqual(field((await query('SELECT 1 AS value;')).payload, 'rows'), [{ value: 1 }]);
     await query("UPDATE records SET label = 'changed'", 'CLI_SQL_QUERY_NOT_READ_ONLY');
     const sideEffect = await query('SELECT j9_write()', 'CLI_SQL_QUERY_FAILED');
     assert.match(sideEffect.result.message, /read.only transaction/i);
@@ -154,7 +162,7 @@ CREATE FUNCTION j9_write() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN INSERT I
 const redisScenario = async (cliPath: string) => {
   const database = await startDatabase({ image: 'redis:7.4.5', port: 6379 });
   const redis = new Redis({ host: '127.0.0.1', port: database.port, lazyConnect: true, retryStrategy: null });
-  let fixture: Awaited<ReturnType<typeof createOperationsFixture>>;
+  let fixture: Awaited<ReturnType<typeof createOperationsFixture>> | undefined;
   try {
     await waitUntilReady(async () => {
       if (redis.status === 'wait' || redis.status === 'end') await redis.connect();
@@ -164,11 +172,12 @@ const redisScenario = async (cliPath: string) => {
     await redis.lpush('j9:list', 'one');
     fixture = await createOperationsFixture(cliPath);
     await seedDeployedStack(fixture, { cache: resource('redis', { host: '127.0.0.1', port: database.port }) });
+    const operations = fixture;
     const query = (args: string[], code?: string) =>
-      commandPayload(fixture, ['query:redis', '--resourceName', 'cache', ...args], code);
-    assert.equal((await query(['--operation', 'get', '--key', 'j9:key'])).payload.result, 'saved');
-    assert.equal((await query(['--operation', 'get', '--key', 'missing'])).payload.result, null);
-    assert.deepEqual((await query(['--operation', 'keys', '--pattern', 'none:*'])).payload.keys, []);
+      commandPayload(operations, ['query:redis', '--resourceName', 'cache', ...args], code);
+    assert.equal(field((await query(['--operation', 'get', '--key', 'j9:key'])).payload, 'result'), 'saved');
+    assert.equal(field((await query(['--operation', 'get', '--key', 'missing'])).payload, 'result'), null);
+    assert.deepEqual(field((await query(['--operation', 'keys', '--pattern', 'none:*'])).payload, 'keys'), []);
     await query(['--operation', 'set', '--key', 'j9:key'], 'CLI_REDIS_OPERATION_INVALID');
     const wrongType = await query(['--operation', 'get', '--key', 'j9:list'], 'CLI_REDIS_QUERY_FAILED');
     assert.match(wrongType.result.message, /WRONGTYPE/);
@@ -198,12 +207,12 @@ const dynamodbScenario = async (cliPath: string) => {
     await seedDeployedStack(fixture, { records: resource('dynamo-db-table', { name: 'j9-records' }) });
     const query = (args: string[], code?: string) =>
       commandPayload(fixture, ['query:dynamodb', '--resourceName', 'records', ...args], code);
-    assert.deepEqual((await query(['--operation', 'scan'])).payload.items, [{ id: 'first', label: 'saved' }]);
-    assert.deepEqual((await query(['--operation', 'get', '--pk', '{"id":"first"}'])).payload.item, {
+    assert.deepEqual(field((await query(['--operation', 'scan'])).payload, 'items'), [{ id: 'first', label: 'saved' }]);
+    assert.deepEqual(field((await query(['--operation', 'get', '--pk', '{"id":"first"}'])).payload, 'item'), {
       id: 'first',
       label: 'saved'
     });
-    assert.equal((await query(['--operation', 'get', '--pk', '{"id":"absent"}'])).payload.item, null);
+    assert.equal(field((await query(['--operation', 'get', '--pk', '{"id":"absent"}'])).payload, 'item'), null);
     await query(['--operation', 'put'], 'CLI_DYNAMODB_OPERATION_INVALID');
     await query(['--operation', 'get', '--pk', '{broken'], 'CLI_DYNAMODB_KEY_INVALID');
     assert.deepEqual((await document.send(new ScanCommand({ TableName: 'j9-records' }))).Items, [
@@ -238,9 +247,9 @@ const main = async () => {
 
 const opensearchScenario = async (cliPath: string) => {
   const directory = await mkdtemp(join(tmpdir(), 'stacktape-j9-opensearch-tls-'));
-  let database: Awaited<ReturnType<typeof startDatabase>>;
-  let fixture: Awaited<ReturnType<typeof createOperationsFixture>>;
-  let proxy: ReturnType<typeof createServer>;
+  let database: Awaited<ReturnType<typeof startDatabase>> | undefined;
+  let fixture: Awaited<ReturnType<typeof createOperationsFixture>> | undefined;
+  let proxy: ReturnType<typeof createServer> | undefined;
   try {
     database = await startDatabase({
       image: 'opensearchproject/opensearch:2.19.3',
@@ -287,24 +296,28 @@ const opensearchScenario = async (cliPath: string) => {
       { stdout: 'ignore', stderr: 'ignore' }
     );
     assert.equal(await generator.exited, 0);
-    proxy = createServer({ cert: await readFile(certificate), key: await readFile(key) }, async (request, response) => {
-      try {
-        const chunks: Buffer[] = [];
-        for await (const chunk of request) chunks.push(Buffer.from(chunk));
-        const upstream = await fetch(`${endpoint}${request.url}`, {
-          method: request.method,
-          headers: { 'content-type': 'application/json' },
-          ...(chunks.length ? { body: Buffer.concat(chunks) } : {})
-        });
-        response.writeHead(upstream.status, { 'content-type': 'application/json' });
-        response.end(await upstream.text());
-      } catch {
-        response.writeHead(502);
-        response.end('Local OpenSearch unavailable');
+    const server = createServer(
+      { cert: await readFile(certificate), key: await readFile(key) },
+      async (request, response) => {
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(Buffer.from(chunk));
+          const upstream = await fetch(`${endpoint}${request.url}`, {
+            method: request.method,
+            headers: { 'content-type': 'application/json' },
+            ...(chunks.length ? { body: Buffer.concat(chunks) } : {})
+          });
+          response.writeHead(upstream.status, { 'content-type': 'application/json' });
+          response.end(await upstream.text());
+        } catch {
+          response.writeHead(502);
+          response.end('Local OpenSearch unavailable');
+        }
       }
-    });
-    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-    const sslEndpoint = `https://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    );
+    proxy = server;
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const sslEndpoint = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
     assert.equal(
       (
         await fetch(`${endpoint}/records/_doc/first?refresh=true`, {
@@ -317,10 +330,14 @@ const opensearchScenario = async (cliPath: string) => {
     );
     fixture = await createOperationsFixture(cliPath, { NODE_EXTRA_CA_CERTS: certificate });
     await seedDeployedStack(fixture, { search: resource('open-search-domain', { domainEndpoint: sslEndpoint }) });
+    const operations = fixture;
     const query = (args: string[], code?: string) =>
-      commandPayload(fixture, ['query:opensearch', '--resourceName', 'search', ...args], code);
+      commandPayload(operations, ['query:opensearch', '--resourceName', 'search', ...args], code);
     assert.deepEqual(
-      (await query(['--operation', 'get', '--index', 'records', '--id', 'first'])).payload.data['_source'],
+      field(
+        field((await query(['--operation', 'get', '--index', 'records', '--id', 'first'])).payload, 'data'),
+        '_source'
+      ),
       { label: 'saved' }
     );
     const empty = await query([
@@ -331,7 +348,7 @@ const opensearchScenario = async (cliPath: string) => {
       '--query',
       '{"match":{"label":"absent"}}'
     ]);
-    assert.deepEqual(empty.payload.data['hits']['hits'], []);
+    assert.deepEqual(field(field(field(empty.payload, 'data'), 'hits'), 'hits'), []);
     await query(['--operation', 'put', '--index', 'records'], 'CLI_OPENSEARCH_OPERATION_INVALID');
     await query(['--operation', 'search', '--query', '{broken'], 'CLI_OPENSEARCH_QUERY_INVALID');
     await query(['--operation', 'get', '--index', 'missing', '--id', 'first'], 'CLI_OPENSEARCH_QUERY_FAILED');
@@ -340,8 +357,9 @@ const opensearchScenario = async (cliPath: string) => {
   } finally {
     await fixture?.close();
     if (proxy) {
-      proxy.closeAllConnections();
-      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+      const server = proxy;
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     await database?.close();
     await rm(directory, { recursive: true, force: true });

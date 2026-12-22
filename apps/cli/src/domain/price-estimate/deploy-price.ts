@@ -5,6 +5,7 @@ import { findPricedDirectives, storedConfigOf } from '@stacktape/cost/stage-scan
 import { parseYamlQuietly } from '@utils/yaml';
 import { estimateConfigPrice, type SleepSuggestion } from './estimate';
 import { loadPriceSnapshot, type LoadedPriceSnapshot } from './snapshot';
+import { isRecord } from '@utils/misc';
 
 export const DEPLOY_PRICE_SCHEMA_VERSION = 1;
 
@@ -63,23 +64,23 @@ export const withGlobalAlarms = (config: StacktapeConfig, globalAlarms: GlobalAl
     ...config,
     resources: Object.fromEntries(
       Object.entries(config.resources ?? {}).map(([resourceName, definition]) => {
-        const resource = definition as unknown as { type: string; properties?: Record<string, unknown> };
-        const properties = resource.properties ?? {};
+        const properties = isRecord(definition.properties) ? definition.properties : {};
         const disabled = Array.isArray(properties.disabledGlobalAlarms) ? properties.disabledGlobalAlarms : [];
         const applied = globalAlarms.filter(
-          ({ name, trigger }) => !disabled.includes(name) && alarmTypeAppliesToResourceType(trigger.type, resource.type)
+          ({ name, trigger }) =>
+            !disabled.includes(name) && alarmTypeAppliesToResourceType(trigger.type, definition.type)
         );
         if (!applied.length || (properties.alarms !== undefined && !Array.isArray(properties.alarms))) {
           return [resourceName, definition];
         }
         const alarms = [...applied, ...((properties.alarms as unknown[] | undefined) ?? [])];
-        return [resourceName, { ...resource, properties: { ...properties, alarms } }];
+        return [resourceName, { ...definition, properties: { ...properties, alarms } }];
       })
     ) as StacktapeConfig['resources']
   };
 };
 
-const describeError = (error: unknown) =>
+export const describeError = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim().replace(/\.$/, '');
 
 type DeployedRead = { yaml?: string } | { error: unknown };
@@ -156,7 +157,7 @@ export const computeDeployPrice = async ({
       };
     }
     if (!deployedVersion) return { ...result, noComparisonReason: 'This is the first deploy of the stage.' };
-    if (skipComparisonReason || !deployedRead) {
+    if (skipComparisonReason || deployedRead === undefined) {
       return { ...result, noComparisonReason: skipComparisonReason ?? 'The deployed version is unknown.' };
     }
     try {

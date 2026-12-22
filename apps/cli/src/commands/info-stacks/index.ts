@@ -1,4 +1,5 @@
 import { tuiManager } from '@application-services/tui-manager';
+import { requireAwsField } from 'src/aws/response';
 import { StackStatus as StackStatusEnum } from '@aws-sdk/client-cloudformation';
 import { budgetManager } from '@domain-services/budget-manager';
 import { getStacktapeStackInfoFromTemplateDescription, isStacktapeStackDescription } from '@stacktape/naming/stacks';
@@ -6,7 +7,18 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { loadUserCredentials } from '../_utils/initialization';
 import { isAgentMode } from '../_utils/agent-mode';
 
-const printStackList = (listStacksResult: any[]) => {
+/** What the table shows of a stack. */
+type ListedStack = {
+  stackName: string;
+  stage?: string;
+  stackStatus: StackStatusEnum;
+  lastUpdateTime?: number;
+  creationTime?: number;
+  actualSpend?: string;
+  isStacktapeStack: boolean;
+};
+
+const printStackList = (listStacksResult: ListedStack[]) => {
   const header = ['Stack name', 'Stage', 'Status', 'Last updated', 'Created', 'Monthly spend', 'Deployed by Stacktape'];
 
   const unspecifiedValue = tuiManager.colorize('gray', 'N/A');
@@ -44,9 +56,10 @@ export const commandInfoStacks = async () => {
   const nonDeletedStacks = stacks.filter(({ StackStatus }) => StackStatus !== StackStatusEnum.DELETE_COMPLETE);
   const result = nonDeletedStacks.map(
     ({ CreationTime, StackName, StackStatus, StackStatusReason, LastUpdatedTime, TemplateDescription, StackId }) => {
-      const spendingInfo = budgetManager.getBudgetInfoForSpecifiedStack({ stackName: StackName });
+      const stackName = requireAwsField(StackName, 'StackName');
+      const spendingInfo = budgetManager.getBudgetInfoForSpecifiedStack({ stackName });
       return {
-        stackName: StackName,
+        stackName,
         stackId: StackId,
         ...getStacktapeStackInfoFromTemplateDescription(TemplateDescription),
         stackStatus: StackStatus as StackStatusEnum,

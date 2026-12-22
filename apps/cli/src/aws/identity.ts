@@ -3,7 +3,6 @@ import type { createAwsLoggingPlugin } from './client-instrumentation';
 import { cacheAwsIdentity, readCachedAwsIdentity } from './identity-cache';
 import { startTiming } from '@utils/timings';
 import { retryPlugin } from './client-middleware';
-import type { HttpRequest } from '@smithy/protocol-http';
 import { Sha256 } from '@aws-crypto/sha256-browser';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { AssumeRoleCommand } from '@aws-sdk/client-sts';
@@ -16,7 +15,8 @@ import type { TuiManager as Printer } from '@application-services/tui-manager';
 import pRetry from 'p-retry';
 import { wait } from '@utils/misc';
 
-type SignedRequest = { headers: Record<string, string>; [key: string]: unknown };
+/** AssumeRole always returns all four values: the call fails otherwise. */
+type AssumedRoleCredentials = Credentials & { expiration: Date; sessionToken: string };
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -51,10 +51,10 @@ export class AwsSts {
     durationSeconds?: number;
     externalId?: string;
     retry?: { count: number; delaySeconds: number };
-  }): Promise<Credentials> => {
+  }): Promise<AssumedRoleCredentials> => {
     const errorHandler = this.#getErrorHandler('Failed to get credentials for assumed role.');
 
-    const executeAssumeRole = async (): Promise<Credentials> => {
+    const executeAssumeRole = async (): Promise<AssumedRoleCredentials> => {
       const result = await this.#createClient().send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
@@ -95,8 +95,8 @@ export const getSignedGetCallerIdentityRequest = async ({
 }: {
   credentials: AwsCredentials;
   region: string;
-}): Promise<SignedRequest> => {
-  const rawRequest = await (createRequest as unknown as (client: any, command: any) => Promise<HttpRequest>)(
+}) => {
+  const rawRequest = await createRequest(
     new STSClient({ region, credentials, requestHandler: createFetchHandler() }),
     new GetCallerIdentityCommand({})
   );
@@ -106,7 +106,7 @@ export const getSignedGetCallerIdentityRequest = async ({
     service: 'sts',
     sha256: Sha256
   });
-  const signedRequest = (await signer.sign(rawRequest as HttpRequest)) as unknown as SignedRequest;
+  const signedRequest = await signer.sign(rawRequest);
   return signedRequest;
 };
 

@@ -66,4 +66,7 @@ export const OTEL_LAMBDA_LAYER_ARNS: Record<OtelLayerRuntimeFamily, Record<strin
   logSuccess(`Wrote ${OUTPUT_PATH}`);
 };
 
-refreshOtelLambdaLayers();
+refreshOtelLambdaLayers().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -1,5 +1,6 @@
 import type { AutoScaling } from '@aws-sdk/client-auto-scaling';
 import { DescribeAutoScalingGroupsCommand } from '@aws-sdk/client-auto-scaling';
+import { requireAwsField } from './response';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -23,6 +24,6 @@ export class AwsAutoScaling {
     const result = await this.#createClient()
       .send(new DescribeAutoScalingGroupsCommand({ AutoScalingGroupNames: [name] }))
       .catch(errorHandler);
-    return result.AutoScalingGroups[0];
+    return requireAwsField(result.AutoScalingGroups, 'AutoScalingGroups')[0];
   };
 }

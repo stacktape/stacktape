@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
@@ -11,36 +12,38 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { CliError } from '@utils/errors';
 import type { KinesisIntegration, KinesisIntegrationProps } from '@stacktape/config/events';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
+
+type StatementWithResourceList = ResolvedIamRoleStatement & { Resource: (string | Intrinsic)[] };
 
 export const resolveKinesisEvents = ({
   lambdaFunction
 }: {
   lambdaFunction: StpLambdaFunction | StpHelperLambdaFunction;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   const { name, cfLogicalName, aliasLogicalName, events, configParentResourceType, nameChain } = lambdaFunction;
 
-  const eventInducedKinesisStreamStatement = {
+  const eventInducedKinesisStreamStatement: StatementWithResourceList = {
     Effect: 'Allow',
     Action: ['kinesis:GetRecords', 'kinesis:GetShardIterator', 'kinesis:DescribeStream', 'kinesis:ListStreams'],
     Resource: []
   };
-  const eventInducedKinesisStreamWithConsumerStatement = {
+  const eventInducedKinesisStreamWithConsumerStatement: StatementWithResourceList = {
     Effect: 'Allow',
     Action: ['kinesis:GetRecords', 'kinesis:GetShardIterator', 'kinesis:DescribeStreamSummary', 'kinesis:ListShards'],
     Resource: []
   };
-  const eventInducedKinesisConsumerStatement = {
+  const eventInducedKinesisConsumerStatement: StatementWithResourceList = {
     Effect: 'Allow',
     Action: ['kinesis:SubscribeToShard'],
     Resource: []
   };
-  const onFailureSnsStatement = {
+  const onFailureSnsStatement: StatementWithResourceList = {
     Effect: 'Allow',
     Action: ['sns:Publish'],
     Resource: []
   };
-  const onFailureSqsStatement = {
+  const onFailureSqsStatement: StatementWithResourceList = {
     Effect: 'Allow',
     Action: ['sqs:ListQueues', 'sqs:SendMessage'],
     Resource: []
@@ -78,20 +81,19 @@ export const resolveKinesisEvents = ({
       }
 
       // Resolve streamArn from kinesisStreamName if provided
-      let streamArn: string | Intrinsic = event.properties.streamArn;
+      let referencedStreamArn: string | Intrinsic | undefined = event.properties.streamArn;
       if (event.properties.kinesisStreamName) {
         resolveReferenceToKinesisStream({
           referencedFrom: name,
           referencedFromType: configParentResourceType,
           stpResourceReference: event.properties.kinesisStreamName
         });
-        streamArn = getAtt(
-          cfLogicalNames.kinesisStream(event.properties.kinesisStreamName),
-          'Arn'
-        ) as unknown as string;
+        referencedStreamArn = getAtt(cfLogicalNames.kinesisStream(event.properties.kinesisStreamName), 'Arn');
       }
+      // The check above requires exactly one of `kinesisStreamName` or `streamArn`.
+      const streamArn = requirePresent(referencedStreamArn, `Kinesis stream of ${name}`);
 
-      let consumerArn = event.properties.consumerArn;
+      let consumerArn: string | Intrinsic | undefined = event.properties.consumerArn;
       if (event.properties.autoCreateConsumer) {
         calculatedStackOverviewManager.addCfChildResource({
           cfLogicalName: cfLogicalNames.kinesisEventConsumer(name, index),
@@ -105,7 +107,7 @@ export const resolveKinesisEvents = ({
             )
           })
         });
-        consumerArn = getAtt(cfLogicalNames.kinesisEventConsumer(name, index), 'ConsumerARN') as unknown as string;
+        consumerArn = getAtt(cfLogicalNames.kinesisEventConsumer(name, index), 'ConsumerARN');
       }
       if (consumerArn) {
         eventInducedKinesisConsumerStatement.Resource.push(consumerArn);
@@ -134,7 +136,7 @@ export const resolveKinesisEvents = ({
       }
     }
   });
-  let statements: StpIamRoleStatement[] = [];
+  let statements: ResolvedIamRoleStatement[] = [];
   if (eventInducedKinesisConsumerStatement.Resource.length) {
     statements = statements.concat(eventInducedKinesisConsumerStatement);
     statements = statements.concat(eventInducedKinesisStreamWithConsumerStatement);
@@ -160,7 +162,7 @@ const getEventSourceMapping = ({
 }: {
   eventDetails: KinesisIntegrationProps;
   lambdaEndpointArn: string | Intrinsic;
-  consumerArn?: string;
+  consumerArn?: string | Intrinsic;
   streamArn: string | Intrinsic;
 }) => {
   // const consumerDependency =

@@ -2,7 +2,7 @@
  * Metadata about a child resource from CHILD_RESOURCES
  */
 export type ChildResourceMetadata = {
-  logicalName: (...args: any[]) => string;
+  logicalName: (...args: never[]) => string;
   resourceType: string;
   conditional?: boolean;
   unresolvable?: boolean;

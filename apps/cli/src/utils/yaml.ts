@@ -21,7 +21,7 @@ export const parseYamlQuietly = (text: string): unknown => {
 };
 type StringifyOptions = DocumentOptions & SchemaOptions & ParseOptions & CreateNodeOptions & ToStringOptions;
 
-export const stringifyToYaml = (value: any, options?: StringifyOptions) => {
+export const stringifyToYaml = (value: unknown, options?: StringifyOptions) => {
   const stringifiedYaml = yaml.stringify(value, options);
   // replacing all string values (which are considered boolean in older versions of yaml) with quoted versions
   // otherwise cloudformation will treat them as boolean values

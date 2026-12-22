@@ -1,4 +1,5 @@
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
+import { requireAwsField } from 'src/aws/response';
 import { packagingManager } from '@domain-services/packaging-manager';
 import { codeSwapSwap, codeSwapResolveRole, codeSwapPending } from '@domain-services/code-swap/runtime';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -40,7 +41,12 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getJobName } from '@stacktape/naming/workload-names';
 import { NOT_YET_KNOWN_IDENTIFIER } from 'src/config/constants';
-import { lowerCaseFirstCharacterOfEveryWord, lowerCaseFirstCharacterOfObjectKeys, serialize } from '@utils/misc';
+import {
+  lowerCaseFirstCharacterOfEveryWord,
+  lowerCaseFirstCharacterOfObjectKeys,
+  serialize,
+  valueText
+} from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { replaceCloudformationRefFunctionsWithCfPhysicalIds } from '@utils/cloudformation';
 import { getAwsSynchronizedTime } from '@utils/time';
@@ -140,15 +146,28 @@ export const releaseCommandClusterOf = ({ workload }: ResolvedReleaseCommand): s
         ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.ecsService(workload.name, !!workload.deployment)
       )?.ecsService?.clusterArn;
 
+/** The workload's ECS service in the deployed stack, with the service and its task definition as AWS describes them. */
+const getDeployedEcsService = (workload: StpContainerWorkload) => {
+  const resource = stackManager.existingStackResources.find(
+    ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.ecsService(workload.name, !!workload.deployment)
+  );
+  if (!resource?.PhysicalResourceId || !resource.ecsService || !resource.ecsServiceTaskDefinition) {
+    throw new Error(`The deployed stack has no ECS service for \`${workload.name}\`.`);
+  }
+  return {
+    ecsServiceArn: resource.PhysicalResourceId,
+    ecsService: resource.ecsService,
+    ecsServiceTaskDefinition: resource.ecsServiceTaskDefinition
+  };
+};
+
 /**
  * Prepares the task definition of a release command for `RegisterTaskDefinition`, with this deploy's image, when the
  * deploy doesn't go through CloudFormation. It returns where the service's tasks run, which is where the command runs.
  */
 export const registerReleaseTaskDefinition = async (release: ResolvedReleaseCommand) => {
   const { workload } = release;
-  const { ecsService, ecsServiceTaskDefinition } = stackManager.existingStackResources.find(
-    ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.ecsService(workload.name, !!workload.deployment)
-  );
+  const { ecsService, ecsServiceTaskDefinition } = getDeployedEcsService(workload);
   const resolved = await resolveTaskDefinitionLocally({
     workload,
     calculatedTaskDefinition: getEcsReleaseTaskDefinition({ workload, release }),
@@ -162,8 +181,8 @@ export const registerReleaseTaskDefinition = async (release: ResolvedReleaseComm
     cloudformationEcsTaskDefinition: resolved
   });
   return {
-    taskDefinitionArn,
-    cluster: ecsService.clusterArn,
+    taskDefinitionArn: requireAwsField(taskDefinitionArn, 'taskDefinitionArn'),
+    cluster: requireAwsField(ecsService.clusterArn, 'clusterArn'),
     awsvpcConfiguration: ecsService.networkConfiguration?.awsvpcConfiguration,
     capacityProviderStrategy: ecsService.capacityProviderStrategy
   };
@@ -191,24 +210,29 @@ const resolveTaskDefinitionLocally = async ({
   // substitute images
   (calculatedTaskDefinition.Properties.ContainerDefinitions as ContainerDefinition[]).forEach((containerDef) => {
     if (containerDef.Image === NOT_YET_KNOWN_IDENTIFIER) {
-      containerDef.Image = deploymentArtifactManager.getImageUploadInfoForJob({
-        jobName: getJobName({
-          workloadName: workload.name,
-          workloadType: workload.configParentResourceType,
-          containerName: imageContainerNameOf(containerDef.Name as string)
-        })
-      }).imageTagWithUrl;
+      const jobName = getJobName({
+        workloadName: workload.name,
+        workloadType: workload.configParentResourceType,
+        containerName: imageContainerNameOf(containerDef.Name as string)
+      });
+      const imageUploadInfo = deploymentArtifactManager.getImageUploadInfoForJob({ jobName });
+      if (!imageUploadInfo) {
+        throw new Error(`The image of \`${jobName}\` was not packaged.`);
+      }
+      containerDef.Image = imageUploadInfo.imageTagWithUrl;
     }
     // we also substitute log group name with actual name; containers without awslogs (disabled
     // logging) have nothing to substitute
     if (containerDef.LogConfiguration) {
-      (containerDef.LogConfiguration as LogConfiguration).Options['awslogs-group'] = awsResourceNames.containerLogGroup(
-        {
-          stackName: globalStateManager.targetStack.stackName,
-          stpResourceName: workload.name,
-          containerName: logGroupContainerName(containerDef.Name as string)
-        }
-      );
+      const options = (containerDef.LogConfiguration as LogConfiguration).Options;
+      if (!options) {
+        throw new Error(`The log configuration of container \`${valueText(containerDef.Name)}\` has no options.`);
+      }
+      options['awslogs-group'] = awsResourceNames.containerLogGroup({
+        stackName: globalStateManager.targetStack.stackName,
+        stpResourceName: workload.name,
+        containerName: logGroupContainerName(containerDef.Name as string)
+      });
     }
   });
 
@@ -274,12 +298,10 @@ const resolveTaskDefinitionLocally = async ({
 
 export const getECSHotswapInformation = async ({ workload }: { workload: StpContainerWorkload }) => {
   const {
-    PhysicalResourceId: ecsServiceArn,
+    ecsServiceArn,
     ecsService: currentEcsService,
     ecsServiceTaskDefinition: currentTaskDefinition
-  } = stackManager.existingStackResources.find(
-    ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.ecsService(workload.name, !!workload.deployment)
-  );
+  } = getDeployedEcsService(workload);
 
   const calculatedTaskDefinition = await resolveTaskDefinitionLocally({
     workload,
@@ -299,10 +321,16 @@ export const getECSHotswapInformation = async ({ workload }: { workload: StpCont
     const packaged = packagingManager.getPackagingOutputForJob(job);
     if (
       packaged &&
-      codeSwapIntegration.imageMatchesRunningCode(job, packaged.digest, currentTaskDefinition.taskDefinitionArn)
+      codeSwapIntegration.imageMatchesRunningCode(
+        job,
+        packaged.digest,
+        requireAwsField(currentTaskDefinition.taskDefinitionArn, 'taskDefinitionArn')
+      )
     ) {
-      const current = currentTaskDefinition.containerDefinitions.find((item) => item.name === container.Name);
-      if (current) container.Image = current.image;
+      const current = requireAwsField(currentTaskDefinition.containerDefinitions, 'containerDefinitions').find(
+        (item) => item.name === container.Name
+      );
+      if (current) container.Image = requireAwsField(current.image, 'image');
     }
   }
   const { needsUpdate: imageNeedsUpdate } = compareEcsTaskDefinitions({

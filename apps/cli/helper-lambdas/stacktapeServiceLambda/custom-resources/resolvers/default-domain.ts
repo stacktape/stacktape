@@ -1,6 +1,7 @@
 import type { ServiceLambdaResolver } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import type { StpServiceCustomResourceProperties } from '@helper-lambdas/stacktapeServiceLambda/custom-resource-types';
 import { defaultProvider } from '@aws-sdk/credential-provider-node';
+import { requireEnv } from '@helper-lambdas/stacktapeServiceLambda/utils';
 import { AwsIdentityProtectedClient } from '@stacktape-api/aws-identity-protected';
 
 export const defaultDomain: ServiceLambdaResolver<StpServiceCustomResourceProperties['defaultDomain']> = async (
@@ -20,14 +21,14 @@ export const defaultDomain: ServiceLambdaResolver<StpServiceCustomResourceProper
     const awsIdentityProtectedClient = new AwsIdentityProtectedClient();
     await awsIdentityProtectedClient.init({
       credentials: await defaultProvider()(),
-      region: process.env.AWS_REGION,
+      region: requireEnv('AWS_REGION'),
       apiUrl
     });
     await awsIdentityProtectedClient.upsertDefaultDomainDnsRecord.mutate({
       domainName,
-      region: process.env.AWS_REGION,
-      stackName: process.env.STACK_NAME,
-      targetInfo: currentProps.targetInfo as any,
+      region: requireEnv('AWS_REGION'),
+      stackName: requireEnv('STACK_NAME'),
+      targetInfo: currentProps.targetInfo,
       version: Number(currentProps.version)
     });
 
@@ -46,14 +47,14 @@ export const defaultDomain: ServiceLambdaResolver<StpServiceCustomResourceProper
     const awsIdentityProtectedClient = new AwsIdentityProtectedClient();
     await awsIdentityProtectedClient.init({
       credentials: await defaultProvider()(),
-      region: process.env.AWS_REGION,
+      region: requireEnv('AWS_REGION'),
       apiUrl
     });
     await awsIdentityProtectedClient.deleteDefaultDomainDnsRecord.mutate({
       domainName,
-      region: process.env.AWS_REGION,
-      stackName: process.env.STACK_NAME,
-      targetInfo: currentProps.targetInfo as any,
+      region: requireEnv('AWS_REGION'),
+      stackName: requireEnv('STACK_NAME'),
+      targetInfo: currentProps.targetInfo,
       version: Number(currentProps.version)
     });
   } catch (error) {

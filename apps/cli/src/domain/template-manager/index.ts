@@ -24,7 +24,7 @@ export class TemplateManager {
   /** The template as it stood when this invocation first finalized it. See {@link beginFinalization}. */
   #preFinalizationTemplate: CloudFormationTemplate | undefined;
 
-  init = async ({ stackDetails, stackName }: { stackDetails: StackDetails; stackName: string }) => {
+  init = async ({ stackDetails, stackName }: { stackDetails: StackDetails | undefined; stackName: string }) => {
     this.#stackName = stackName;
     await this.loadOldTemplate({ stackDetails });
   };
@@ -36,6 +36,7 @@ export class TemplateManager {
   loadOldTemplate = async ({ stackDetails }: { stackDetails: StackDetails | undefined }) => {
     // if stack is deleted we do not bother with getting the template (CF stores it for 90 days)
     if (stackDetails && stackDetails.StackStatus !== StackStatus.DELETE_COMPLETE) {
+      if (!stackDetails.StackName) throw new Error('CloudFormation returned a stack without a name.');
       this.oldTemplate = await awsSdkManager.cloudFormation.getTemplate(stackDetails.StackName);
     }
   };
@@ -104,7 +105,7 @@ export class TemplateManager {
   addResource = (resourceInfo: {
     cfLogicalName: string;
     resource: AnyCloudFormationResource;
-    initial: boolean;
+    initial?: boolean;
     // nameChain: string[]; // required just so we don't forget to add it to every place
   }) => {
     const { cfLogicalName, resource, initial } = resourceInfo;
@@ -127,8 +128,8 @@ export class TemplateManager {
     }
   };
 
-  addTemplateHook = ({ hookLogicalName, hook }: { hookLogicalName: string; hook: any }) => {
-    this.template.Hooks[hookLogicalName] = hook;
+  addTemplateHook = ({ hookLogicalName, hook }: { hookLogicalName: string; hook: unknown }) => {
+    (this.template.Hooks ??= {})[hookLogicalName] = hook;
   };
 
   getOldTemplateDiff = () => {
@@ -152,13 +153,12 @@ export class TemplateManager {
     exportOutput?: boolean;
     overwriteExisting?: boolean;
   }) => {
-    if (exportOutput && !this.#stackName) {
+    const stackName = this.#stackName;
+    if (exportOutput && !stackName) {
       throw new Error('Template manager was used before its stack name was initialized.');
     }
-    let Value: any = value.toString ? value.toString() : value;
-    if (Value === '[object Object]') {
-      Value = value.valueOf();
-    }
+    // An intrinsic stays the object it is; a number or a boolean becomes the text an output holds.
+    const Value = typeof value === 'object' ? value : String(value);
 
     if (!overwriteExisting) {
       validateStackOutput(cfOutputName, this.template, Value);
@@ -167,10 +167,10 @@ export class TemplateManager {
     const output = {
       Value,
       ...(description ? { Description: description } : {}),
-      ...(exportOutput ? { Export: { Name: getExportedStackOutputName(cfOutputName, this.#stackName) } } : {})
+      ...(exportOutput && stackName ? { Export: { Name: getExportedStackOutputName(cfOutputName, stackName) } } : {})
     };
 
-    this.template.Outputs[cfOutputName] = output;
+    (this.template.Outputs ??= {})[cfOutputName] = output;
   };
 }
 

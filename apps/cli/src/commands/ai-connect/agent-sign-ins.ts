@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { checkExecutableInPath } from '@utils/bin-executable';
 import { CliError } from '@utils/errors';
+import { isRecord } from '@utils/misc';
 
 /**
  * The sign-ins of the coding agents other than Claude Code, as their own CLIs keep them: Codex's ChatGPT tokens, Grok's
@@ -36,9 +37,6 @@ const readJson = (path: string): unknown => {
     return null;
   }
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const findAgentCli = ({ command, agent, installHint }: { command: string; agent: string; installHint: string }) => {
   const binary = checkExecutableInPath(command);

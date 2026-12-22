@@ -46,7 +46,7 @@ const createConfig = ({
     projectName: 'characterization',
     stage: 'baseline',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'synth',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -60,10 +60,12 @@ const synthesize = (options?: Parameters<typeof createConfig>[0]) =>
 
 const ALIASED_FUNCTIONS = ['releases', 'warm'] as const;
 const functionOf = (template: CloudFormationTemplate, name: string) =>
-  template.Resources[cfLogicalNames.lambda(name)] as { Properties: Record<string, any> };
+  template.Resources[cfLogicalNames.lambda(name)] as {
+    Properties: { Environment: { Variables: Record<string, unknown> }; MemorySize?: number };
+  };
 const publisherOf = (template: CloudFormationTemplate, name: string) =>
   template.Resources[cfLogicalNames.lambdaVersionPublisherCustomResource(name)] as {
-    Properties: Record<string, any>;
+    Properties: Record<string, unknown>;
     DependsOn?: string | string[];
   };
 
@@ -132,7 +134,7 @@ describe('Lambda version publication', () => {
   });
 
   test('an intrinsic in the environment stays an intrinsic in the identity', () => {
-    const variables = functionOf(base, 'releases').Properties.Environment.Variables as Record<string, unknown>;
+    const variables = functionOf(base, 'releases').Properties.Environment.Variables;
     const intrinsics = Object.values(variables).filter((value) => value && typeof value === 'object');
     expect(intrinsics.length).toBeGreaterThan(0);
     const identity = publisherOf(base, 'releases').Properties[IDENTITY];

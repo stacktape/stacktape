@@ -7,6 +7,7 @@ import { tuiManager } from '@application-services/tui-manager';
 import { createCleanupHook } from '../cleanup-utils';
 import { DEV_CONFIG } from '../dev-config';
 import { formatTimeWithZone } from '@utils/formatting';
+import { valueText } from '@utils/misc';
 
 const { startupTimeoutMs: TUNNEL_STARTUP_TIMEOUT_MS, maxReconnectDelayMs: MAX_RECONNECT_DELAY_MS } = DEV_CONFIG.tunnels;
 
@@ -160,28 +161,28 @@ const parseServerMessage = (message: string): ServerMessage => {
     return {
       type: 'Refused',
       port: Number(port),
-      key: String(key ?? ''),
-      label: String(label || 'another developer'),
+      key: valueText(key ?? ''),
+      label: valueText(label || 'another developer'),
       since: Number(since),
       // Sent by relay version 4 and later.
-      owner: String(owner ?? ''),
-      session: String(session ?? '')
+      owner: valueText(owner ?? ''),
+      session: valueText(session ?? '')
     };
   }
 
   if ('TakenOver' in parsed && typeof parsed.TakenOver === 'object' && parsed.TakenOver !== null) {
     const { label } = parsed.TakenOver as Record<string, unknown>;
-    return { type: 'TakenOver', label: String(label || 'another developer') };
+    return { type: 'TakenOver', label: valueText(label || 'another developer') };
   }
 
   if ('Sessions' in parsed && Array.isArray(parsed.Sessions)) {
     return {
       type: 'Sessions',
       sessions: parsed.Sessions.map((entry: Record<string, unknown>) => ({
-        stack: String(entry.stack ?? ''),
-        session: String(entry.session ?? ''),
-        owner: String(entry.owner ?? ''),
-        label: String(entry.label || 'another developer'),
+        stack: valueText(entry.stack ?? ''),
+        session: valueText(entry.session ?? ''),
+        owner: valueText(entry.owner ?? ''),
+        label: valueText(entry.label || 'another developer'),
         since: Number(entry.since)
       }))
     };
@@ -629,21 +630,20 @@ const reconnect = async (
         return;
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof LeaseRefusedError) {
-          if (held) {
-            onStageLost({ label: error.holder.label, resourceName });
-            return;
-          }
-          if (!warned) tuiManager.warn(refusalMessage(resourceName, error.holder));
-          warned = true;
-          await sleep(REFUSED_RETRY_MS, signal);
-          continue;
+        const refused = error instanceof LeaseRefusedError ? error : undefined;
+        if (refused && held) {
+          onStageLost({ label: refused.holder.label, resourceName });
+          return;
         }
         if (!warned) {
-          tuiManager.warn(`Tunnel for ${resourceName} is reconnecting: ${(error as Error).message}`);
-          warned = true;
+          tuiManager.warn(
+            refused
+              ? refusalMessage(resourceName, refused.holder)
+              : `Tunnel for ${resourceName} is reconnecting: ${(error as Error).message}`
+          );
         }
-        await sleep(Math.min(1000 * attempt, MAX_RECONNECT_DELAY_MS), signal);
+        warned = true;
+        await sleep(refused ? REFUSED_RETRY_MS : Math.min(1000 * attempt, MAX_RECONNECT_DELAY_MS), signal);
       }
     }
   } catch (error) {
@@ -700,7 +700,7 @@ export const startTunnel = async (
         // The box or its SSM session may be on its way back, for example a box that stopped while this session started:
         // keep asking in the background, as for any lost tunnel.
         void reconnect(request, signal, { warned: true }).catch(() => {});
-        throw new Error(`${(error as Error).message}. Stacktape keeps retrying in the background.`);
+        throw new Error(`${(error as Error).message}. Stacktape keeps retrying in the background.`, { cause: error });
       }
       await sleep(1000 * attempt, signal);
     }

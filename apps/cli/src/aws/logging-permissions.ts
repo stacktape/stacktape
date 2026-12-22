@@ -1,16 +1,16 @@
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 export const getLogGroupPolicyDocumentStatements = (
   logGroupRef: (string | Intrinsic)[],
   withCreateLogGroup: boolean
-): StpIamRoleStatement[] => [
+): ResolvedIamRoleStatement[] => [
   {
     Effect: 'Allow',
     Action: ['logs:PutLogEvents', 'logs:DescribeLogGroups', 'logs:DescribeLogStreams', 'logs:CreateLogStream'].concat(
       withCreateLogGroup ? ['logs:CreateLogGroup'] : []
     ),
-    Resource: logGroupRef as unknown as string[]
+    Resource: logGroupRef
   }
 ];
 

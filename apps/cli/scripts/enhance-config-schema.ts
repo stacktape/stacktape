@@ -41,7 +41,7 @@ const addDocumentationOnlyDefinitions = ({
   stripExampleMarkersInSchema(schema);
 };
 
-const renderMarkdown = (source: string) => String(marked.parse(source.replace('####', ''))).trim();
+const renderMarkdown = (source: string) => marked.parse(source.replace('####', ''), { async: false }).trim();
 
 const enhanceDescriptions = (node: unknown): void => {
   if (!node || typeof node !== 'object') return;

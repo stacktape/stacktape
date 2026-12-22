@@ -54,7 +54,8 @@ import {
   describeStack,
   gone,
   resolveCanaryOptions,
-  sleep
+  sleep,
+  timed
 } from './source-cli-canary';
 
 const PREFIX = 'STP_AWS_TUNNEL_CANARY_';
@@ -153,6 +154,17 @@ const cliEnvironment = (options: CanaryOptions, home: string, extra: Record<stri
 };
 
 /** A running `stacktape … --agent` process and its JSON lines. */
+/** The JSON event a log record carries in its message, if it carries one. */
+const logEventOf = (record: CliRecord) => {
+  if (record.type !== 'log' || !record.message?.startsWith('{')) return undefined;
+  try {
+    return JSON.parse(record.message);
+  } catch {
+    // A log message that is not JSON is kept without an event.
+    return undefined;
+  }
+};
+
 const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv: Record<string, string> = {}) => {
   const startedAt = Date.now();
   const child = Bun.spawn({
@@ -171,7 +183,7 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
     stdout: 'pipe',
     stderr: 'pipe'
   });
-  const records: Array<CliRecord & { receivedAt: number; event?: Record<string, any> }> = [];
+  const records: Array<CliRecord & { receivedAt: number; event?: Record<string, unknown> }> = [];
   let text = '';
   const waiters = new Set<() => void>();
   const read = async (stream: ReadableStream<Uint8Array>) => {
@@ -186,14 +198,11 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
         text += `${line}\n`;
         try {
           const record = JSON.parse(line) as CliRecord;
-          let event: Record<string, any> | undefined;
-          if (record.type === 'log' && record.message?.startsWith('{')) {
-            try {
-              event = JSON.parse(record.message);
-            } catch {}
-          }
+          const event: Record<string, unknown> | undefined = logEventOf(record);
           records.push({ ...record, receivedAt: Date.now(), ...(event ? { event } : {}) });
-        } catch {}
+        } catch {
+          // Not JSON: kept only in the text.
+        }
         for (const waiter of waiters) waiter();
         newline = buffer.indexOf('\n');
       }
@@ -206,7 +215,8 @@ const startCli = (options: CanaryOptions, home: string, args: string[], extraEnv
     return code;
   });
   let exitCode: number | undefined;
-  exited.then((code) => (exitCode = code));
+  // Recorded whenever the process ends; `exited` never rejects.
+  void exited.then((code) => (exitCode = code));
   const waitFor = <T>(find: () => T | undefined, timeoutMs: number, what: string) =>
     new Promise<T>((resolve, reject) => {
       const check = () => {
@@ -315,13 +325,6 @@ const startApp = async () => {
 const percentile = (values: number[], fraction: number) => {
   const sorted = [...values].sort((left, right) => left - right);
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]);
-};
-
-const timed = async (url: string, init?: RequestInit) => {
-  const startedAt = performance.now();
-  const response = await fetch(url, { redirect: 'manual', ...init });
-  const body = Buffer.from(await response.arrayBuffer());
-  return { status: response.status, body, headers: response.headers, ms: performance.now() - startedAt };
 };
 
 const latency = async (url: string, count: number) => {
@@ -490,7 +493,8 @@ const main = async () => {
   const tunnel = (args: string[] = [], env: Record<string, string> = {}) => {
     const cli = startCli(options, home, ['tunnel', '--port', `${app.port}`, '--name', tunnelName, ...args], env);
     running.add(cli);
-    cli.exited.then(() => running.delete(cli));
+    // Forgotten whenever it ends; `exited` never rejects.
+    void cli.exited.then(() => running.delete(cli));
     return cli;
   };
   let failure: unknown;
@@ -638,14 +642,14 @@ const main = async () => {
       // SQS may hand a request to a long poll of the stopped session; it then waits for the visibility timeout.
       const restarted = tunnel();
       const ready = await restarted.ready();
-      const first: number[] = [];
+      const firstRequestsMs: number[] = [];
       for (let index = 0; index < 5; index++) {
         const response = await timed(`${url}/ping`);
         assert(response.status === 200, `A request after the restart answered ${response.status}.`);
-        first.push(Math.round(response.ms));
+        firstRequestsMs.push(Math.round(response.ms));
       }
       await restarted.stop('SIGINT');
-      return { connectMs: ready.tunnelMs, wallMs: ready.wallMs, firstRequestsMs: first };
+      return { connectMs: ready.tunnelMs, wallMs: ready.wallMs, firstRequestsMs };
     });
 
     await step('a password from the environment', async () => {

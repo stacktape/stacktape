@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DescribeTasksCommand, ListTasksCommand, RunTaskCommand } from '@aws-sdk/client-ecs';
+import { DescribeTasksCommand, ListTasksCommand, type RunTaskCommand } from '@aws-sdk/client-ecs';
 import {
   findReleaseTaskOfAnotherOperation,
   releaseTaskStartedBy,

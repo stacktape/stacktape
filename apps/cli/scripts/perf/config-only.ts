@@ -35,7 +35,6 @@ import type { Recorders } from './ci-install';
 import type { ArtifactIdentity, ContractResult, ExpectedPath, InstalledHelperLambda } from './cli-artifact-contract';
 import type { SampleRecord } from './cli-report';
 import type { PhaseName } from './cli-timing-analysis';
-import type { FixtureRequest } from './external-service-fixture';
 import type { Distribution } from './measurement-context';
 import type { FixtureIdentity } from './packaging-fixture';
 import { existsSync } from 'node:fs';
@@ -44,12 +43,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { parse } from 'yaml';
-import { INVOCATION_DIRECTORY_PATTERN, INVOCATION_PLACEHOLDER } from './artifact-inspection';
+import { INVOCATION_DIRECTORY_PATTERN, INVOCATION_PLACEHOLDER, describeError } from './artifact-inspection';
 import { runBoundedProcess } from './bounded-process';
-import { EXPECTED_REQUESTS, sha256Bytes } from './ci-install';
+import { EXPECTED_REQUESTS, sha256Bytes, describeRequest } from './ci-install';
 import { checkArtifactContract, expectedPath } from './cli-artifact-contract';
 import { PHASE_NAMES } from './cli-timing-analysis';
-import { summarize } from './measurement-context';
+import { summarize, round } from './measurement-context';
 import { FIXTURE_CONFIG_FILE, getFixtureIdentity } from './packaging-fixture';
 
 export const CONFIG_ONLY_STATES = [
@@ -200,8 +199,6 @@ const intendedParse = (base: ParsedConfig, variant: ConfigVariant): ParsedConfig
 const parseYaml = (text: string) =>
   parse(text, { strict: true, uniqueKeys: true, prettyErrors: false }) as ParsedConfig;
 
-const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export type ConfigVariantRecord = {
   variant: ConfigVariant;
   sha256: string;
@@ -310,10 +307,14 @@ export const stateProblems = ({
     : [output ? 'no .stacktape output' : 'a .stacktape output was left from before'])
 ];
 
-const describeRequest = ({ kind, target, status, allowed }: FixtureRequest) =>
-  `${kind} ${target} ${status} ${allowed ? 'allowed' : 'refused'}`;
+/** Numbers by value; anything else as text, by UTF-16 code units, as the default sort compared it. */
+const compareValues = (left: string | number | null, right: string | number | null) => {
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
+  const [leftText, rightText] = [String(left), String(right)];
+  return leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
+};
 
-const distinctSorted = <T>(values: T[]) => [...new Set(values)].toSorted();
+const distinctSorted = <T extends string | number | null>(values: T[]) => [...new Set(values)].toSorted(compareValues);
 
 /** The event every extracted handler is invoked with. */
 export const RUNTIME_EVENT = { body: JSON.stringify({ mode: 'order', amount: 3, items: [{ amount: 2 }, 'order'] }) };
@@ -438,8 +439,6 @@ export type RuntimeCheck = {
   problems: string[];
   ms: number;
 };
-
-const round = (value: number) => Math.round(value * 10) / 10;
 
 /**
  * Extracts every function ZIP a sample left with `unzip`, then invokes each extracted handler in its own Node
@@ -835,14 +834,16 @@ export const checkConfigOnlySample = ({
     else if (evidence.configSha256 !== variant.sha256) {
       problems.push(`the recorded configuration is not the ${evidence.variant} variant`);
     }
-    const expected = { configSha256: evidence.configSha256, source: shape.source };
+    const expectedEvidence = { configSha256: evidence.configSha256, source: shape.source };
     // Saved evidence is read back as JSON, so a missing state is a problem to report, not a crash.
     problems.push(
       ...(evidence.before
-        ? stateProblems({ state: evidence.before, ...expected, output: false }).map((problem) => `before: ${problem}`)
+        ? stateProblems({ state: evidence.before, ...expectedEvidence, output: false }).map(
+            (problem) => `before: ${problem}`
+          )
         : ['before: no project state was recorded']),
       ...(evidence.after
-        ? stateProblems({ state: evidence.after, ...expected }).map((problem) => `after: ${problem}`)
+        ? stateProblems({ state: evidence.after, ...expectedEvidence }).map((problem) => `after: ${problem}`)
         : ['after: no project state was recorded'])
     );
   }
@@ -1155,9 +1156,10 @@ const populationProblemsOf = ({
     if (warmUps.length !== 1 || warmUps[0]!.round !== 0) {
       problems.push(`${size}, ${state}: ${warmUps.length} warm-up samples instead of 1 in round 0`);
     }
-    for (let round = 1; round <= retainedWanted; round++) {
-      const inRound = ofState.filter((result) => !result.warmUp && result.round === round).length;
-      if (inRound !== 1) problems.push(`${size}, ${state}: ${inRound} retained samples in round ${round} instead of 1`);
+    for (let roundNumber = 1; roundNumber <= retainedWanted; roundNumber++) {
+      const inRound = ofState.filter((result) => !result.warmUp && result.round === roundNumber).length;
+      if (inRound !== 1)
+        problems.push(`${size}, ${state}: ${inRound} retained samples in round ${roundNumber} instead of 1`);
     }
   }
   const controls = results.filter(({ state }) => state === CONFIG_CONTROL);

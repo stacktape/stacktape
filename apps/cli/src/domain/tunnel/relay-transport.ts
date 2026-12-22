@@ -63,6 +63,9 @@ export type RelayTunnelEndpoint = {
   contractVersion: number;
 };
 
+/** How the gateway is asked over HTTPS: `fetch`, or a substitute in tests. */
+type FetchGateway = (url: string, init: RequestInit) => Promise<Response>;
+
 /** The AWS operations of the relay transport, narrow so the flow can be tested with fakes. */
 export type RelayTransportAws = {
   network: DevNetworkAws;
@@ -75,7 +78,7 @@ export type RelayTransportAws = {
   deleteSecret: (name: string) => Promise<void>;
   /** AWS time, for ticket expiry. */
   now: () => number;
-  fetch?: typeof fetch;
+  fetch?: FetchGateway;
 };
 
 /**
@@ -348,7 +351,7 @@ export const checkGatewayHealth = async ({
   timeoutMs = 10_000
 }: {
   url: string;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: FetchGateway;
   timeoutMs?: number;
 }): Promise<GatewayHealth> => {
   try {
@@ -530,7 +533,7 @@ export const readRelayTunnelStatus = async ({
   endpoint: RelayTunnelEndpoint;
   key: string;
   now: () => number;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: FetchGateway;
 }): Promise<RelayTunnelStatus> => {
   const ticket = signGatewayTicket({
     key,

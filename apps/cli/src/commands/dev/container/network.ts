@@ -182,8 +182,8 @@ export const startPortSwitch = async ({ port, targetPort }: { port: number; targ
   if (ipv6) listeners.push(ipv6);
   return {
     /** `undefined` refuses connections until a run serves again. */
-    setTarget: (port: number | undefined) => {
-      target = port;
+    setTarget: (servingPort: number | undefined) => {
+      target = servingPort;
     },
     close: () => Promise.all(listeners.map((listener) => listener.close())).then(() => undefined)
   };
@@ -264,7 +264,7 @@ export const ensureLoopbackRelays = async (network: DevContainerNetwork, ports: 
   await Promise.all(
     [...new Set(ports)].map((port) => {
       let relay = relays.get(port);
-      if (!relay) {
+      if (relay === undefined) {
         relay = startLoopbackRelay({ bindAddress: gatewayAddress, port, subnet });
         relays.set(port, relay);
         // A relay that failed to start is tried again by the next container start or rebuild.
@@ -278,5 +278,5 @@ export const ensureLoopbackRelays = async (network: DevContainerNetwork, ports: 
 export const stopLoopbackRelays = async () => {
   const started = await Promise.all([...relays.values()].map((relay) => relay.catch(() => undefined)));
   relays.clear();
-  await Promise.all(started.map((relay) => relay?.close()));
+  await Promise.all(started.map(async (relay) => relay?.close()));
 };

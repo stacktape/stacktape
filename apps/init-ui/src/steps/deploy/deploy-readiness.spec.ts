@@ -8,20 +8,28 @@ const secret = (variable: string): SecretEntry => ({
   kind: 'secret',
   canGenerate: false
 });
-const place = { stage: 'dev', region: 'eu-west-1', stackName: 'shop-dev', accountId: '1' };
+const place = { stage: 'dev', region: 'eu-west-1', stackName: 'shop-dev', accountId: '1', projectName: 'shop' };
 type Target = Parameters<typeof stackProblemOf>[0];
-const blocked = (reason: string, stackStatus?: string) =>
-  ({ ...place, status: 'blocked', reason, stackStatus }) as unknown as Target;
-const updateable = (resources?: Array<{ name: string; type: string }>) =>
-  ({ ...place, status: 'updateable', stackId: 'id', resources }) as unknown as Extract<
-    NonNullable<Target>,
-    { status: 'updateable' }
-  >;
+type Blocked = Extract<NonNullable<Target>, { status: 'blocked' }>;
+type Updateable = Extract<NonNullable<Target>, { status: 'updateable' }>;
+const blocked = (reason: Blocked['reason'], stackStatus?: string): Blocked => ({
+  ...place,
+  status: 'blocked',
+  reason,
+  ...(stackStatus === undefined ? {} : { stackStatus })
+});
+const updateable = (resources?: Array<{ name: string; type: string }>): Updateable => ({
+  ...place,
+  status: 'updateable',
+  stackId: 'id',
+  stackStatus: 'UPDATE_COMPLETE',
+  ...(resources === undefined ? {} : { resources })
+});
 
 const ready = {
   aws: 'connected',
   stage: 'dev',
-  target: { ...place, status: 'absent' } as unknown as Target,
+  target: { ...place, status: 'absent' } satisfies Target,
   missingSecrets: [],
   canSaveSecrets: true,
   needsMigrationChoice: false,
@@ -75,7 +83,7 @@ describe('what a stack in the way needs', () => {
     [blocked('identity-mismatch'), 'name-taken'],
     [blocked('unsafe-status', 'DELETE_IN_PROGRESS'), 'busy'],
     [blocked('unsafe-status', 'ROLLBACK_COMPLETE'), 'broken'],
-    [{ ...place, status: 'unverified', detail: '' } as unknown as Target, 'unchecked'],
+    [{ ...place, status: 'unverified', detail: '' } satisfies Target, 'unchecked'],
     [updateable(), undefined],
     [undefined, undefined]
   ] as const)('%p → %p', (target, expected) => {

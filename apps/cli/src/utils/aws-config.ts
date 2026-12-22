@@ -3,14 +3,17 @@ import uniq from 'lodash/uniq';
 import { adjustIniFileContent, getIniFileContent } from '@utils/fs-utils';
 
 export const upsertAwsProfile = async (profile: string, awsAccessKeyId: string, awsSecretAccessKey: string) => {
-  return adjustIniFileContent(fsPaths.awsCredentialsFilePath(), (content) => ({
-    ...content,
-    [profile]: {
-      ...(content[profile] || {}),
-      aws_access_key_id: awsAccessKeyId,
-      aws_secret_access_key: awsSecretAccessKey
-    }
-  }));
+  return adjustIniFileContent(fsPaths.awsCredentialsFilePath(), (content) => {
+    const existing = content[profile];
+    return {
+      ...content,
+      [profile]: {
+        ...(typeof existing === 'object' && existing !== null ? existing : {}),
+        aws_access_key_id: awsAccessKeyId,
+        aws_secret_access_key: awsSecretAccessKey
+      }
+    };
+  });
 };
 
 export const deleteAwsProfile = (profile: string) => {

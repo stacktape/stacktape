@@ -17,29 +17,28 @@ const smokeAuthoringParams: ConfigRunParams = {
 };
 
 const setSmokeState = () => {
-  (globalStateManager as any).rawCommands = ['synth'];
-  (globalStateManager as any).rawArgs = {
+  globalStateManager.rawCommands = ['synth'];
+  globalStateManager.rawArgs = {
     projectName: 'smoke',
     stage: 'tst',
     region: 'eu-west-1',
     configPath: smokeConfigPath,
     currentWorkingDirectory: dirname(smokeConfigPath)
-  } as any;
-  (globalStateManager as any).configPath = smokeConfigPath;
-  (globalStateManager as any).persistedState = {
-    cliArgsDefaults: {},
-    otherDefaults: {}
   };
-  (globalStateManager as any).awsConfigFileContent = {};
-  (globalStateManager as any).userData = {
+  globalStateManager.configPath = smokeConfigPath;
+  globalStateManager.persistedState = { systemId: null, cliArgsDefaults: {}, otherDefaults: {} };
+  globalStateManager.awsConfigFileContent = {};
+  globalStateManager.userData = {
     id: 'smoke-user',
     name: 'Smoke User',
     email: 'smoke@example.com'
-  } as any;
-  (globalStateManager as any).targetStack = {
+  };
+  globalStateManager.targetStack = {
     projectName: 'smoke',
-    stage: 'tst'
-  } as any;
+    stage: 'tst',
+    stackName: 'smoke-tst',
+    globallyUniqueStackHash: 'xxxxxxxx'
+  };
 };
 
 const smokeTestTsConfigLoading = async () => {
@@ -52,7 +51,9 @@ const smokeTestTsConfigLoading = async () => {
   assert.ok(config);
   assert.equal(config.resources.lambda.type, 'function');
   assert.deepEqual(config.resources.lambda.properties.connectTo, ['uploads']);
-  const event = config.resources.lambda.properties.events[0];
+  const { events } = config.resources.lambda.properties;
+  assert.ok(events, 'Expected the config-loading smoke function to have events.');
+  const event = events[0];
   assert.equal(event.type, 'http-api-gateway');
   if (event.type !== 'http-api-gateway') {
     throw new Error('Expected the config-loading smoke event to be an HTTP API event.');
@@ -110,4 +111,7 @@ const main = async () => {
   console.info('Smoke config resolution passed.');
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

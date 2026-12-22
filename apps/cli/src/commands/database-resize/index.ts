@@ -23,7 +23,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { CliError, confirmationRequiredError } from '@utils/errors';
 import { canAskForConfirmation, isAgentMode } from '../_utils/agent-mode';
 import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
-import { sizesDifferingFromPlan } from './deploy-hook';
+import { sizesDifferingFromPlan, describeUtc } from './deploy-hook';
 import { createCliResizeIo } from './io';
 import {
   blockedResizeError,
@@ -76,8 +76,6 @@ export type DatabaseResizeResult = {
     pending?: PendingResize;
   }[];
 };
-
-const describeUtc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
  * Whether the stage is known not to be production, so the command may act without asking. The stage's production mark
@@ -144,7 +142,13 @@ export const commandDatabaseResize = async (): Promise<DatabaseResizeResult> => 
   const bucketName = awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash);
 
   if (action === 'status') {
-    const io = createCliResizeIo({ bucketName });
+    // Showing the status deletes nothing, so it takes no operation lock.
+    const io = createCliResizeIo({
+      bucketName,
+      confirmLock: async () => {
+        throw new Error('Showing the resize status holds no operation lock.');
+      }
+    });
     const pending = listPendingResizes(await io.record.read(), io.now()).filter(
       (entry) => !resourceName || entry.resourceName === resourceName
     );

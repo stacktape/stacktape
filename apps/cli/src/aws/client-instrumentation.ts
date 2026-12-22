@@ -35,7 +35,7 @@ export const createAwsErrorHandler =
 const getHintsForAWSError = (err: Error, credentials: () => ValidatedAwsCredentials, profile: () => string) => {
   const deployLimits = explainDeployLimitsDenial(`${err}`);
   if (deployLimits) return [deployLimits];
-  const hints = [];
+  const hints: string[] = [];
   const lowerCasedError = `${err}`.toLowerCase();
   const isPotentiallyWrongProfileError =
     lowerCasedError.includes('accessdenied') ||

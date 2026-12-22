@@ -90,8 +90,8 @@ export const recordConfigResources = (resources: Record<string, { type: string }
 };
 
 /** What `deploy` and `dev` ran on: the resource types in their config and how many resources it has, never a name. */
-export const getConfigResourceProperties = (command: string) =>
-  configResourceTypes && ['deploy', 'dev'].includes(command)
+export const getConfigResourceProperties = (command: string | null) =>
+  configResourceTypes && command !== null && ['deploy', 'dev'].includes(command)
     ? { resource_types: [...new Set(configResourceTypes)].toSorted(), resource_count: configResourceTypes.length }
     : {};
 

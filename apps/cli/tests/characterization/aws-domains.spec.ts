@@ -1,4 +1,4 @@
-import { ListHostedZonesCommand, ListResourceRecordSetsCommand, Route53Client } from '@aws-sdk/client-route-53';
+import { ListHostedZonesCommand, type ListResourceRecordSetsCommand, Route53Client } from '@aws-sdk/client-route-53';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { AwsSdkManager } from '../../src/aws/sdk-manager';
 

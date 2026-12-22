@@ -3,6 +3,7 @@
  */
 
 import type { DeploymentPreferenceKey } from '@stacktape/config-inference/compose/preferences';
+import { ENGINE_NAMES } from '@stacktape/config-inference/compose/resource-settings';
 import type { WizardState } from '../session';
 
 /** The product rule: never ask about a setting that changes none of this app's resources. */
@@ -217,21 +218,6 @@ const DEPENDENCY_RESOURCE_TYPES: Readonly<Record<string, readonly string[]>> = {
 /** Dependency kinds `composeDependency` answers with `unsupported`. */
 export const NOT_CREATED_KINDS: ReadonlySet<string> = new Set(['email', 'kafka', 'nats', 'amqp']);
 
-const ENGINE_LABELS: Readonly<Record<string, string>> = {
-  postgres: 'Postgres',
-  'aurora-postgresql': 'Postgres',
-  'aurora-postgresql-serverless': 'Postgres',
-  'aurora-postgresql-serverless-v2': 'Postgres',
-  mysql: 'MySQL',
-  mariadb: 'MariaDB',
-  'aurora-mysql': 'MySQL',
-  'aurora-mysql-serverless': 'MySQL',
-  'aurora-mysql-serverless-v2': 'MySQL',
-  'sqlserver-ex': 'SQL Server',
-  'sqlserver-se': 'SQL Server',
-  'sqlserver-web': 'SQL Server'
-};
-
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   'web-service': 'Web service',
   'private-service': 'Private service',
@@ -278,7 +264,7 @@ export const plainResourceName = (
 ): string => {
   if (resource.type === 'relational-database') {
     const engine = (resource.properties.engine as { type?: unknown } | undefined)?.type;
-    return `${typeof engine === 'string' ? (ENGINE_LABELS[engine] ?? 'SQL') : 'SQL'} database`;
+    return `${typeof engine === 'string' ? (ENGINE_NAMES[engine] ?? 'SQL') : 'SQL'} database`;
   }
   const name = TYPE_NAMES[resource.type] ?? resource.type;
   return framework === undefined || name.includes(framework) || !/service|worker|Container|Function/.test(name)

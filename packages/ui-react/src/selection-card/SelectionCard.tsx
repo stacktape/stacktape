@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useCallback, useId, useRef } from 'react';
+import { classes } from '../class-names.js';
 
 /**
  * A choice between a small number of options, each of which needs explaining.
@@ -17,8 +18,6 @@ import { useCallback, useId, useRef } from 'react';
  * Semantics are a real radio group: arrow keys move between options, only the selected card is in
  * the tab order, and the description is announced with the option rather than orphaned beside it.
  */
-
-const classes = (...values: Array<string | false | null | undefined>): string => values.filter(Boolean).join(' ');
 
 export type SelectionCardProps = {
   /** Distinguishes this option within its group. */

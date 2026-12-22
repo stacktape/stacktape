@@ -2,6 +2,7 @@ import type { DBInstance } from '@aws-sdk/client-rds';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { refTarget } from '@domain-services/template-manager/database-protection';
 
 /**
  * Databases, caches, search domains and load balancers take minutes to delete, and CloudFormation starts deleting one
@@ -61,9 +62,6 @@ type TemplateResource = {
   Properties?: Record<string, unknown>;
 };
 
-const refTarget = (value: unknown) =>
-  value && typeof value === 'object' && 'Ref' in value && typeof value.Ref === 'string' ? value.Ref : undefined;
-
 /** The logical IDs a template value references through `Ref`, `Fn::GetAtt` or `Fn::Sub`. */
 const referencedLogicalIds = (value: unknown, found = new Set<string>()): Set<string> => {
   if (Array.isArray(value)) {
@@ -81,9 +79,8 @@ const referencedLogicalIds = (value: unknown, found = new Set<string>()): Set<st
         else referencedLogicalIds(nested, found);
       } else if (key === 'Fn::Sub') {
         const [text, variables] = Array.isArray(nested) ? nested : [nested];
-        if (typeof text === 'string') {
-          for (const [, name] of text.matchAll(/\$\{([^}.!]+)[^}]*\}/g)) found.add(name);
-        }
+        const substituted = typeof text === 'string' ? [...text.matchAll(/\$\{([^}.!]+)[^}]*\}/g)] : [];
+        for (const [, name] of substituted) found.add(name);
         referencedLogicalIds(variables, found);
       } else referencedLogicalIds(nested, found);
     }

@@ -220,7 +220,9 @@ setInterval(() => {}, 1000);
             process.kill(pid, 0);
             state = 'running';
           }
-        } catch {}
+        } catch {
+          // The process is gone, which the assertion below accepts.
+        }
         expect(state === '' || state.split(') ')[1]?.startsWith('Z ')).toBe(true);
       }
       expect(
@@ -243,16 +245,16 @@ test.skipIf(process.platform === 'win32')(
     try {
       const run = fixture.start(['aws-profile:create'], { tty: true });
       await run.waitFor('Choose an arbitrary profile name:');
-      run.write('j9-profile\r');
+      await run.write('j9-profile\r');
       await run.waitFor('With an access key');
       // The last of the three ways to sign in.
-      run.write('\x1b[B\x1b[B\r');
+      await run.write('\x1b[B\x1b[B\r');
       await run.waitFor('AWS_ACCESS_KEY_ID:');
-      run.write('j9-synthetic-access-id\r');
+      await run.write('j9-synthetic-access-id\r');
       await run.waitFor('AWS_SECRET_ACCESS_KEY:');
-      run.write(password);
+      await run.write(password);
       // A following redraw proves the input was consumed before submission.
-      run.write('\r');
+      await run.write('\r');
       const result = await run.finished;
       expect(result.exitCode).toBe(0);
       expect(stripAnsi(result.stdout)).toContain('Saved credentials for AWS profile j9-profile');
@@ -276,7 +278,7 @@ test.skipIf(process.platform === 'win32')(
     try {
       const run = fixture.start(['aws-profile:create'], { tty: true });
       await run.waitFor('Choose an arbitrary profile name:');
-      run.write('\x03');
+      await run.write('\x03');
       const result = await run.finished;
       expect(result.exitCode).toBe(130);
       expect(await Bun.file(join(fixture.home, '.aws/credentials')).exists()).toBe(false);
@@ -348,10 +350,10 @@ console.log('switch-script-finished');`
       );
       const run = fixture.start(['script:run', '--scriptName', 'wait', ...targetArgs, '--ui', 'stream'], { tty: true });
       await run.waitFor('switch-script-ready');
-      run.write('\x14');
+      await run.write('\x14');
       await run.waitFor('ACTIVITY');
       const cursor = run.output().length;
-      run.write('\x14');
+      await run.write('\x14');
       await run.waitFor('Running script', cursor);
       await writeFile(join(fixture.directory, 'finish'), 'done');
       const result = await run.finished;

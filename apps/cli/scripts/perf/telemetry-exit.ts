@@ -25,7 +25,7 @@
  */
 import type { TelemetryEventRecord } from './external-service-fixture';
 import { createHash } from 'node:crypto';
-import { createReadStream, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -47,6 +47,8 @@ import {
   SANDBOX_RESOLV_CONF
 } from './network-sandbox';
 import { FIXTURE_CONFIG_FILE, writeFixtureConfig, writePackagingFixture } from './packaging-fixture';
+import { rotate } from './cli-harness';
+import { sha256File } from './build-release-install';
 
 /** How long the fixture waits before answering a telemetry batch in the slow journeys. */
 export const SLOW_TELEMETRY_MS = 300;
@@ -115,17 +117,7 @@ type InnerReport = {
   error: string | null;
 };
 
-const rotate = <T>(items: readonly T[], by: number) => items.map((_, index) => items[(index + by) % items.length]!);
 const round1 = (value: number) => Math.round(value * 10) / 10;
-
-const sha256File = (path: string) =>
-  new Promise<string>((resolveHash, reject) => {
-    const hash = createHash('sha256');
-    createReadStream(path)
-      .on('data', (chunk) => hash.update(chunk))
-      .on('error', reject)
-      .on('end', () => resolveHash(hash.digest('hex')));
-  });
 
 const loadInstall = async (name: string, directory: string): Promise<Install> => {
   const manifest = JSON.parse(await readFile(join(directory, 'install.json'), 'utf8'));
@@ -431,7 +423,7 @@ const runOutside = async (args: ReturnType<typeof yargsParser>) => {
   await writeFile(join(out, 'report.json'), `${JSON.stringify({ summary, samples: inner?.samples ?? [] }, null, 2)}\n`);
   for (const { check, passed: ok, detail } of checks)
     console.info(`${ok ? 'ok  ' : 'FAIL'} ${check}${ok ? '' : `: ${detail}`}`);
-  if (evidence.error) console.error(`The run stopped early: ${evidence.error}`);
+  if (typeof evidence.error === 'string' && evidence.error) console.error(`The run stopped early: ${evidence.error}`);
   if (summary) console.info(JSON.stringify(summary, null, 2));
   process.exitCode = passed ? 0 : 1;
 };

@@ -108,7 +108,7 @@ import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   assert,
@@ -120,14 +120,15 @@ import {
   deleteLogGroups,
   describeStack,
   emptyBucket,
-  type Environment,
   gone,
   isMissing,
   OWNER_TAG,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  until,
+  withoutConsole
 } from './source-cli-canary';
 
 type Scenario = 'full' | 'review';
@@ -505,24 +506,6 @@ const asConfig = (owner: string, resources: Json) =>
     2
   )}\n`;
 
-const until = async <T>(
-  what: string,
-  timeoutMs: number,
-  probe: () => Promise<T | undefined | false>,
-  everyMs = 5000
-) => {
-  const startedAt = Date.now();
-  for (;;) {
-    const value = await probe();
-    if (value) return { value, seconds: Math.round((Date.now() - startedAt) / 1000) };
-    assert(
-      Date.now() - startedAt < timeoutMs,
-      `Timed out after ${Math.round(timeoutMs / 1000)} s waiting for: ${what}.`
-    );
-    await sleep(everyMs);
-  }
-};
-
 const readObject = async (clients: Clients, bucket: string, key: string) => {
   try {
     const response = await clients.s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
@@ -807,17 +790,6 @@ const serviceLogGroup = (deployed: Deployed, service: 'web' | 'worker') => {
   return group;
 };
 
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
-
 /** A self-signed certificate for a name nobody resolves: the load balancer needs one, nothing checks it. */
 const importCertificate = async (clients: Clients, workDirectory: string, domainName: string, owner: string) => {
   const key = join(workDirectory, 'cert-key.pem');
@@ -942,6 +914,22 @@ const verifyStackGone = async (clients: Clients, options: CanaryOptions, stack: 
   return result;
 };
 
+/** Starts a stopped Aurora cluster and waits until it runs, because AWS deletes an Aurora cluster only while it runs. */
+const runCluster = async (clients: Clients, id: string) => {
+  if ((await clusterStatus(clients, id)) === 'stopped') {
+    await clients.rds.send(new StartDBClusterCommand({ DBClusterIdentifier: id }));
+  }
+  await until(
+    `cluster ${id} to run`,
+    30 * MINUTE,
+    async () => {
+      const status = await clusterStatus(clients, id);
+      return !status || status === 'available';
+    },
+    15_000
+  );
+};
+
 const deleteStack = async ({
   clients,
   options,
@@ -1000,20 +988,7 @@ const deleteStack = async ({
       } catch (cliError) {
         console.warn(`Stacktape delete failed; deleting the owned stack directly. ${String(cliError).slice(0, 600)}`);
         verification.cliDeleteError = String(cliError).slice(0, 600);
-        for (const id of stackState.databaseClusterIds) {
-          if ((await clusterStatus(clients, id)) === 'stopped') {
-            await clients.rds.send(new StartDBClusterCommand({ DBClusterIdentifier: id }));
-          }
-          await until(
-            `cluster ${id} to run`,
-            30 * MINUTE,
-            async () => {
-              const status = await clusterStatus(clients, id);
-              return !status || status === 'available';
-            },
-            15_000
-          );
-        }
+        for (const id of stackState.databaseClusterIds) await runCluster(clients, id);
         await clients.cloudFormation.send(new DeleteStackCommand({ StackName: stack.StackId }));
         verification.deletedBy = 'CloudFormation DeleteStack after a failed stacktape delete';
       }
@@ -1091,7 +1066,7 @@ const runReviewScenario = async ({
   state,
   step,
   deploy,
-  cleanup
+  cleanup: cleanupAll
 }: {
   clients: Clients;
   state: State;
@@ -1107,7 +1082,7 @@ const runReviewScenario = async ({
         (error: unknown) => error as CliFailure
       );
       assert(failure, 'The deploy of irq was not refused.');
-      const message = String(failure.result?.message ?? failure);
+      const message = typeof failure.result?.message === 'string' ? failure.result.message : String(failure);
       const hints = Array.isArray(failure.result?.data?.hints) ? (failure.result.data.hints as string[]) : [];
       assert(
         message.includes('`jobs`') && message.includes('120 seconds'),
@@ -1144,8 +1119,10 @@ const runReviewScenario = async ({
       const { result, deployed } = await deploy('ir', 'r1');
       ir = deployed;
       // The deploy says once that the database keeps running. Backticks may be styled; the words are what count.
-      const said = result.records.some(({ message }) =>
-        /keeps \W*db\W* \(used by \W*orders\W*\) running while the stage sleeps/.test(String(message ?? ''))
+      const said = result.records.some(
+        ({ message }) =>
+          typeof message === 'string' &&
+          /keeps \W*db\W* \(used by \W*orders\W*\) running while the stage sleeps/.test(message)
       );
       assert(said, 'The deploy did not say that the database keeps running.');
       const targets = ir.settings.targets.map(({ kind, resourceName }) => `${kind}:${resourceName}`).sort();
@@ -1356,7 +1333,7 @@ const runReviewScenario = async ({
 
   await step('6 delete ir; nothing is left', async () => {
     const startedAt = Date.now();
-    const verification = await cleanup();
+    const verification = await cleanupAll();
     return { deleteSeconds: Math.round((Date.now() - startedAt) / 1000), verification };
   });
 };
@@ -1582,8 +1559,8 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
           35 * MINUTE,
           async () => {
             if (ticks++ % 3 === 0) await tick(clients, ia);
-            const state = await powerState(clients, ia.stack);
-            return state?.phase === 'asleep' && !state.operation ? state : undefined;
+            const power = await powerState(clients, ia.stack);
+            return power?.phase === 'asleep' && !power.operation ? power : undefined;
           },
           30_000
         );
@@ -1740,8 +1717,8 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         10 * MINUTE,
         async () => {
           await tick(clients, ia);
-          const state = await powerState(clients, ia.stack);
-          return dataOf(state).request?.source === 'work' ? state : undefined;
+          const power = await powerState(clients, ia.stack);
+          return dataOf(power).request?.source === 'work' ? power : undefined;
         },
         20_000
       );
@@ -1778,9 +1755,9 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         'the routes to lead to the waker while going to sleep',
         5 * MINUTE,
         async () => {
-          const state = await powerState(clients, ia.stack);
-          if (state?.phase !== 'going-to-sleep') return undefined;
-          return (await routesOf(clients, ia)).every((where) => where === 'waker') ? state : undefined;
+          const power = await powerState(clients, ia.stack);
+          if (power?.phase !== 'going-to-sleep') return undefined;
+          return (await routesOf(clients, ia)).every((where) => where === 'waker') ? power : undefined;
         },
         1000
       );
@@ -1859,12 +1836,12 @@ export const runStageSleepIdleCanary = async ({ cleanupOnly = false }: { cleanup
         async () => (await request(ia.url)).body.includes('r2'),
         5000
       );
-      const state = await powerState(clients, ia.stack);
+      const power = await powerState(clients, ia.stack);
       return {
         deploySeconds: Math.round(result.durationMs / 1000),
         routes,
         newReleaseAnswersAfterSeconds: seconds,
-        state: { phase: state?.phase, why: dataOf(state).why, heldAwakeUntil: dataOf(state).heldAwakeUntil },
+        state: { phase: power?.phase, why: dataOf(power).why, heldAwakeUntil: dataOf(power).heldAwakeUntil },
         saidItWakes: /asleep\. Waking it before the deploy/.test(JSON.stringify(result.records))
       };
     });

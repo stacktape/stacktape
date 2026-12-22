@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 import { describe, expect, test } from 'bun:test';
 import type { DeploymentArtifactUsage } from './retention';
 import {
@@ -23,7 +24,9 @@ const objectArtifact = (name: string, version: string) => ({
 });
 const imageArtifact = (name: string, version: string) => ({ name, version, tag: `${name}--${version}` });
 const namesOf = (artifacts: { s3Key?: string; tag?: string }[]) =>
-  artifacts.map((artifact) => artifact.s3Key ?? artifact.tag).toSorted();
+  artifacts
+    .map((artifact) => artifact.s3Key ?? artifact.tag ?? '')
+    .toSorted((left, right) => compareCodeUnits(left, right));
 
 describe('what a deployment may delete', () => {
   test('keeps the newest versions of each artifact and drops the rest', () => {

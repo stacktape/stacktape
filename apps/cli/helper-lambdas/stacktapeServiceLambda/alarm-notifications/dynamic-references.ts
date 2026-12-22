@@ -2,6 +2,7 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { CF_ESCAPED_DYNAMIC_REFERENCE_END, CF_ESCAPED_DYNAMIC_REFERENCE_START } from 'src/config/constants';
 import { processAllNodes } from '@utils/misc';
+import { requireValue } from '../utils';
 
 const ssmClient = new SSMClient({});
 const secretsClient = new SecretsManagerClient({});
@@ -20,10 +21,10 @@ export const resolveDynamicReferences = <T>(obj: T): Promise<T> => {
       const [, serviceName, ...referenceKey] = cleanedReference.split(':');
       if (serviceName === 'ssm-secure' || serviceName === 'ssm') {
         const parameterReference = referenceKey.join(':');
-        const {
-          Parameter: { Value }
-        } = await ssmClient.send(new GetParameterCommand({ Name: parameterReference, WithDecryption: true }));
-        return Value;
+        const { Parameter } = await ssmClient.send(
+          new GetParameterCommand({ Name: parameterReference, WithDecryption: true })
+        );
+        return requireValue(Parameter, `SSM parameter ${parameterReference}`).Value;
       }
       if (serviceName === 'secretsmanager') {
         const [secretId, , jsonKey, versionStage, versionId] = referenceKey;
@@ -35,7 +36,7 @@ export const resolveDynamicReferences = <T>(obj: T): Promise<T> => {
           })
         );
         if (jsonKey) {
-          return JSON.parse(SecretString)[jsonKey];
+          return JSON.parse(requireValue(SecretString, `the text value of secret ${secretId}`))[jsonKey];
         }
         return SecretString;
       }

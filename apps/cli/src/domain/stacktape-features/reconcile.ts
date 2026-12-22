@@ -276,7 +276,7 @@ export const reconcileStage = async ({
   force = isStageForced(stack.stackName),
   reconciledForDelete = async () => false,
   forgetDeleteMarker = async () => {},
-  keptByStackDelete
+  keptByStackDelete: isKeptByStackDelete
 }: {
   operation: StackOperationKind;
   /** The features the stack has once the operation is done. */
@@ -500,10 +500,14 @@ export const reconcileStage = async ({
           signal,
           deadline: Date.now() + timeoutMs,
           stateWasReset,
-          ...(operation === 'delete' && keptByStackDelete && { keptByStackDelete })
+          ...(operation === 'delete' && isKeptByStackDelete && { keptByStackDelete: isKeptByStackDelete })
         }),
         new Promise<never>((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          signal.addEventListener(
+            'abort',
+            () => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))),
+            { once: true }
+          );
         })
       ]);
     } catch (error) {

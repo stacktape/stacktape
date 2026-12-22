@@ -9,6 +9,7 @@
  * second, and whatever goes wrong means "unknown". An unknown answer changes nothing about which agent is offered.
  */
 
+import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -48,7 +49,7 @@ const countSessions = async (
   const visit = async (directory: string, left: number): Promise<void> => {
     if (isSpent()) return;
     // A folder that is not there, or cannot be read, holds no sessions we know of.
-    const listed = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    const listed = await readdir(directory, { withFileTypes: true }).catch((): Dirent[] => []);
     if (left === 0) {
       const sessionFiles = listed.filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'));
       for (let from = 0; from < sessionFiles.length && !isSpent(); from += BATCH) {

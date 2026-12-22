@@ -147,7 +147,7 @@ export const writeZip = async ({
     throw new ZipLimitError(`${entries.length} entries need ZIP64.`);
   }
   const ahead = Math.max(2, availableParallelism() * 2);
-  const pending: Promise<PreparedEntry>[] = [];
+  const pending: (Promise<PreparedEntry> | undefined)[] = [];
   const start = (index: number) => {
     if (index >= entries.length) return;
     pending[index] = prepareEntry(entries[index]!, level);
@@ -171,7 +171,8 @@ export const writeZip = async ({
     let offset = 0;
     for (let index = 0; index < entries.length; index++) {
       const entry = await pending[index]!;
-      delete pending[index];
+      // Lets the finished entry's data go before the next ones are written.
+      pending[index] = undefined;
       start(index + ahead);
       const header = localHeader(entry);
       if (offset + header.length + entry.data.length > MAX_OFFSET) {

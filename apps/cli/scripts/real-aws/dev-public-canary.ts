@@ -66,7 +66,6 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { randomBytes } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -85,11 +84,14 @@ import {
   cleanupCommand,
   describeStack,
   gone,
-  isRecord,
   OWNER_TAG,
   resolveCanaryOptions,
-  sleep
+  sleep,
+  handshakeStatus
 } from './source-cli-canary';
+import { asError } from './caught-error';
+import { listAt, optionalAt } from '../support/json-path';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 /** `--websockets` runs the journey of public URLs with WebSockets, in a dev network of its own. */
 const WEBSOCKETS = process.argv.includes('--websockets');
@@ -176,7 +178,7 @@ type CliRecord = Record<string, unknown> & {
   message?: string;
   ok?: boolean;
   code?: string;
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
   receivedAt: number;
 };
 
@@ -231,6 +233,18 @@ const activeChildren = new Set<ReturnType<typeof Bun.spawn>>();
 let cliBuilt = false;
 
 /** One source-built CLI command in agent mode, with every JSON line and when it arrived. */
+/** The JSON object a line of the CLI's output holds, if it holds one. */
+const jsonObjectOf = (line: string) => {
+  if (!line.startsWith('{')) return undefined;
+  try {
+    const value: unknown = JSON.parse(line);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    // Not JSON: not a CLI record.
+    return undefined;
+  }
+};
+
 const runCli = async (options: CanaryOptions, state: State, args: string[], extraEnv: Record<string, string> = {}) => {
   const startedAt = Date.now();
   const child = Bun.spawn({
@@ -252,12 +266,8 @@ const runCli = async (options: CanaryOptions, state: State, args: string[], extr
       while (newline >= 0) {
         const line = buffer.slice(0, newline).trim();
         buffer = buffer.slice(newline + 1);
-        if (line.startsWith('{')) {
-          try {
-            const value: unknown = JSON.parse(line);
-            if (isRecord(value)) records.push({ ...value, receivedAt: Date.now() } as CliRecord);
-          } catch {}
-        }
+        const value = jsonObjectOf(line);
+        if (value) records.push({ ...value, receivedAt: Date.now() } as CliRecord);
         newline = buffer.indexOf('\n');
       }
     }
@@ -339,7 +349,7 @@ const agentRequest = async (ready: Ready, path: string) => {
     headers: { authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(30_000)
   });
-  return (await response.json()) as { ok: boolean; data?: Record<string, any> };
+  return (await response.json()) as { ok: boolean; data?: Record<string, unknown> };
 };
 
 /** GET with retries while the answer is not `expectedStatus`: an address is served a moment after the session starts. */
@@ -414,7 +424,7 @@ const gatewayUrl = async (clients: Clients, state: State) => {
     resources?: Record<string, { referencableParams?: Record<string, { value?: string }> }>;
   };
   const url = info.resources?.gateway?.referencableParams?.url?.value;
-  assert(url?.startsWith('https://'), `The dev stack has no URL of gateway: ${url}`);
+  assert(url !== undefined && url.startsWith('https://'), `The dev stack has no URL of gateway: ${url}`);
   return url.replace(/\/+$/, '');
 };
 
@@ -433,7 +443,7 @@ const callThroughLambda = async (clients: Clients, state: State, expectedStatus:
       }
       last = `${response.status} ${text.slice(0, 300)}`;
     } catch (error) {
-      last = `${String(error)} ${String((error as { cause?: unknown }).cause ?? '')}`;
+      last = `${String(error)} ${error instanceof Error && error.cause instanceof Error ? String(error.cause) : ''}`;
     }
     await sleep(2_000);
   }
@@ -542,12 +552,13 @@ const runJourney = async ({
       assert(byName.web?.publicUrl, 'web has no public URL.');
       const status = await agentRequest(ready, '/status');
       assert(
-        status.data?.publicUrls?.api === first.apiUrl && status.data.publicUrls.web === byName.web.publicUrl,
+        optionalAt(status.data, 'publicUrls', 'api') === first.apiUrl &&
+          optionalAt(status.data, 'publicUrls', 'web') === byName.web.publicUrl,
         `/status publicUrls: ${JSON.stringify(status.data?.publicUrls)}`
       );
       const verbose = await agentRequest(ready, '/status?verbose=true');
-      const verboseApi = (verbose.data?.workloads as ReadyWorkload[]).find(({ name }) => name === 'api');
-      assert(verboseApi?.publicUrl === first.apiUrl, `verbose /status: ${JSON.stringify(verboseApi)}`);
+      const verboseApi = listAt(verbose.data, 'workloads').find((workload) => optionalAt(workload, 'name') === 'api');
+      assert(optionalAt(verboseApi, 'publicUrl') === first.apiUrl, `verbose /status: ${JSON.stringify(verboseApi)}`);
       const startup = started.run.records.filter(
         ({ type, eventType, message }) =>
           type === 'event' && eventType === 'DEV_WORKLOAD' && String(message).includes(byName.web!.publicUrl!)
@@ -773,7 +784,7 @@ const exerciseWebSocket = (url: string) =>
           });
           socket.close(4001, 'bye');
         } catch (error) {
-          reject(error);
+          reject(asError(error));
         }
       });
     }
@@ -790,33 +801,6 @@ const hotReloadGreeting = (url: string) =>
       socket.close();
       resolve(String(data));
     });
-  });
-
-/** The status a WebSocket handshake gets, without following it: for the password and the serverless refusal. */
-const handshakeStatus = (url: string, headers: Record<string, string> = {}) =>
-  new Promise<number>((resolve, reject) => {
-    const target = new URL(`${url}/ws`);
-    const request = httpsRequest({
-      hostname: target.hostname,
-      path: target.pathname,
-      headers: {
-        ...headers,
-        connection: 'Upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-version': '13',
-        'sec-websocket-key': randomBytes(16).toString('base64')
-      }
-    });
-    request.on('upgrade', (response, socket) => {
-      socket.destroy();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('response', (response) => {
-      response.resume();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('error', reject);
-    request.end();
   });
 
 /** How long the start spent preparing the dev network for public URLs with WebSockets. */
@@ -1051,9 +1035,9 @@ const runWebSocketJourney = async ({
     await stopRunning();
 
     await step('changing the kind of an address another session serves is refused and changes nothing', async () => {
-      const first = await startDev(options, state, publicArgs);
-      expectOk(first.run, 'dev --public api,web');
-      agentPort = first.agentPort;
+      const firstStart = await startDev(options, state, publicArgs);
+      expectOk(firstStart.run, 'dev --public api,web');
+      agentPort = firstStart.agentPort;
       const refused = await startDev(
         options,
         state,
@@ -1331,7 +1315,7 @@ const cleanupDevNetwork = async (clients: Clients, options: CanaryOptions, state
         )
       : true
   };
-  const left = Object.entries(verification).filter(([, isGone]) => !isGone);
+  const left = Object.entries(verification).filter(([, removed]) => !removed);
   assert(!left.length, `The dev network cleanup left: ${left.map(([name]) => name).join(', ')}`);
   return { deletedBy, verifiedGone: Object.keys(verification) };
 };
@@ -1350,8 +1334,8 @@ export const runDevPublicCanary = async ({ cleanupOnly = false }: { cleanupOnly?
     startedAt: new Date().toISOString(),
     steps
   };
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let created = false;
   const signalHandler = () => {
     for (const child of activeChildren) child.kill('SIGKILL');
@@ -1404,13 +1388,13 @@ export const runDevPublicCanary = async ({ cleanupOnly = false }: { cleanupOnly?
     await writeFile(configPath, config.replace(/value: local$/m, `value: ${options.owner}`));
     await (WEBSOCKETS ? runWebSocketJourney : runJourney)({ options, clients, state, steps });
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && created) {
       try {
         report.cleanup = await cleanup(clients, options);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

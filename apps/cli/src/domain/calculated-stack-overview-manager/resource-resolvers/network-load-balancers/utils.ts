@@ -2,6 +2,7 @@ import { configManager } from '@domain-services/config-manager';
 import type { AnyCloudFormationResource } from '@stacktape/cloudformation/resource';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
+import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { StpNetworkLoadBalancer } from '@domain-services/config-manager/resolved-types/network-load-balancer';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { getAllIntegrationsForNetworkLoadBalancerListener } from '@domain-services/config-manager/utils/network-load-balancers';
@@ -65,7 +66,7 @@ export const getNetworkLoadBalancerListeners = (
 ) => {
   const resources: { cfLogicalName: string; resource: AnyCloudFormationResource }[] = [];
   loadBalancerConfig.listeners.forEach((listenerConfig) => {
-    let certificatesForListener = [];
+    let certificatesForListener: (string | Intrinsic)[] = [];
     // if TLS listener check certificates
     if (listenerConfig.protocol === 'TLS') {
       if (listenerConfig.customCertificateArns) {
@@ -83,7 +84,7 @@ export const getNetworkLoadBalancerListeners = (
             }
             return domainManager.getCertificateForDomain(domainName, 'network-load-balancer');
           })
-          .filter(Boolean)
+          .filter((certArn): certArn is string => Boolean(certArn))
           .sort()
           .filter((certArn, index, certArr) => certArn !== certArr[index + 1]);
       }

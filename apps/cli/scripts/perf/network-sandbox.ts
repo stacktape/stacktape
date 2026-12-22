@@ -40,7 +40,7 @@ export const NETWORK_SANDBOX_ENV = 'STP_PERF_NETWORK_SANDBOX';
 /** The masks the sandbox installed, as JSON, so the command inside can check each one. */
 export const SANDBOX_MASKS_ENV = 'STP_PERF_SANDBOX_MASKS';
 
-const quoteForShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+export const quoteForShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 const requireExecutable = (name: string) => {
   const path = Bun.which(name, { PATH: `${process.env.PATH ?? ''}:/usr/sbin:/sbin:/usr/bin:/bin` });

@@ -89,8 +89,9 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
     globalStateManager.configPath = null;
     // Checked against the schema by `configManager.init`, as a file's contents are.
     globalStateManager.presetConfig = request.config as unknown as typeof globalStateManager.presetConfig;
-    globalStateManager.persistedState = { systemId: 'init-preview', cliArgsDefaults: {}, otherDefaults: {} };
-    globalStateManager.systemId = globalStateManager.persistedState.systemId;
+    const systemId = 'init-preview';
+    globalStateManager.persistedState = { systemId, cliArgsDefaults: {}, otherDefaults: {} };
+    globalStateManager.systemId = systemId;
     globalStateManager.awsConfigFileContent = {};
     globalStateManager.availableAwsProfiles = [];
     globalStateManager.helperLambdaDetails = await helperLambdas();
@@ -115,7 +116,7 @@ export const synthesizeTemplatePreview = async (request: TemplatePreviewRequest)
     };
     const stackContext: StackContext = {
       accountId,
-      command: globalStateManager.command,
+      command: globalStateManager.runningCommand,
       globallyUniqueStackHash,
       invocationId: globalStateManager.invocationId,
       projectName: request.projectName,
@@ -215,10 +216,10 @@ const withoutNetwork = async <Result>(operation: () => Promise<Result>): Promise
     );
   };
   globalThis.fetch = Object.assign(async () => refuse(), { preconnect: refuse });
-  http.request = refuse as unknown as typeof http.request;
-  http.get = refuse as unknown as typeof http.get;
-  https.request = refuse as unknown as typeof https.request;
-  https.get = refuse as unknown as typeof https.get;
+  http.request = refuse;
+  http.get = refuse;
+  https.request = refuse;
+  https.get = refuse;
   awsSdkManager.cloudFormation.getDetails = async () => null;
   awsSdkManager.cloudFormation.getResources = async () => [];
   return operation();

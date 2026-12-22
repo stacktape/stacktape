@@ -5,4 +5,9 @@ export type StpSyntheticTest = SyntheticTest['properties'] & {
   type: SyntheticTest['type'];
   configParentResourceType: SyntheticTest['type'];
   nameChain: string[];
+  // Set by the config's defaults when the config leaves them out.
+  scheduleRate: string;
+  timeoutSeconds: number;
+  memory: number;
+  retentionDays: number;
 };

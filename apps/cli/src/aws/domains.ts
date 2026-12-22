@@ -20,6 +20,7 @@ import { GetIdentityVerificationAttributesCommand, VerifyDomainDkimCommand, type
 import { GetAccountCommand, type SESv2Client } from '@aws-sdk/client-sesv2';
 import { COMMENT_FOR_STACKTAPE_ZONE } from 'src/config/constants';
 import { wait } from '@utils/misc';
+import { requireAwsField } from './response';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -63,10 +64,10 @@ export class AwsDomains {
       const { HostedZones: newZones, NextMarker: newMarker } = await this.#createRoute53Client()
         .send(new ListHostedZonesCommand({ MaxItems: 100, Marker: nextMarker }))
         .catch(handleError);
-      hostedZones = hostedZones.concat(newZones);
+      hostedZones = requireAwsField(hostedZones, 'HostedZones').concat(requireAwsField(newZones, 'HostedZones'));
       nextMarker = newMarker;
     }
-    return hostedZones;
+    return requireAwsField(hostedZones, 'HostedZones');
   };
 
   getHostedZone = (hostedZoneId: string) => {
@@ -109,7 +110,7 @@ export class AwsDomains {
       await this.#createRoute53Client()
         .send(new ListResourceRecordSetsCommand({ HostedZoneId: hostedZoneId }))
         .catch(handleError);
-    result.push(...ResourceRecordSets);
+    result.push(...requireAwsField(ResourceRecordSets, 'ResourceRecordSets'));
     while (IsTruncated) {
       ({ ResourceRecordSets, IsTruncated, NextRecordName, NextRecordType, NextRecordIdentifier } =
         await this.#createRoute53Client()
@@ -122,7 +123,7 @@ export class AwsDomains {
             })
           )
           .catch(handleError));
-      result.push(...ResourceRecordSets);
+      result.push(...requireAwsField(ResourceRecordSets, 'ResourceRecordSets'));
     }
     return result;
   };
@@ -142,15 +143,20 @@ export class AwsDomains {
 
   requestCertificate = async (domainName: string, useUsEast1Acm?: boolean) => {
     const handleError = this.#getErrorHandler(`Failed to request certificate for domain ${domainName}.`);
-    const { CertificateArn: certificateArn } = await this.#createAcmClient(useUsEast1Acm)
-      .send(
-        new RequestCertificateCommand({
-          DomainName: domainName,
-          ValidationMethod: 'DNS',
-          SubjectAlternativeNames: domainName.split('.').length === 2 ? [`*.${domainName}`] : undefined
-        })
-      )
-      .catch(handleError);
+    const certificateArn = requireAwsField(
+      (
+        await this.#createAcmClient(useUsEast1Acm)
+          .send(
+            new RequestCertificateCommand({
+              DomainName: domainName,
+              ValidationMethod: 'DNS',
+              SubjectAlternativeNames: domainName.split('.').length === 2 ? [`*.${domainName}`] : undefined
+            })
+          )
+          .catch(handleError)
+      ).CertificateArn,
+      'CertificateArn'
+    );
     await wait(5000);
     let certificate = await this.getCertificate(certificateArn, useUsEast1Acm);
     while (!certificate.DomainValidationOptions?.some((option) => option.ResourceRecord)) {
@@ -181,12 +187,12 @@ export class AwsDomains {
     let { Prices: prices, NextPageMarker: nextPageMarker } = await this.#createRoute53DomainsClient()
       .send(new ListPricesCommand({ MaxItems: 100 }))
       .catch(handleError);
-    let result: DomainPrice[] = prices;
+    let result: DomainPrice[] = requireAwsField(prices, 'Prices');
     while (nextPageMarker) {
       ({ Prices: prices, NextPageMarker: nextPageMarker } = await this.#createRoute53DomainsClient()
         .send(new ListPricesCommand({ MaxItems: 100, Marker: nextPageMarker }))
         .catch(handleError));
-      result = result.concat(prices);
+      result = result.concat(requireAwsField(prices, 'Prices'));
     }
     return result;
   };

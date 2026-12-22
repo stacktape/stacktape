@@ -1,4 +1,4 @@
-import { PutItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { PutItemCommand, type AttributeValue, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   ChangeMessageVisibilityBatchCommand,
   DeleteMessageBatchCommand,
@@ -202,7 +202,7 @@ class ResponseWriter {
     this.#buffered = rest.length;
     // An end with nothing left after a written chunk still needs an item that says so.
     const sequence = this.#sequence++;
-    const item: Record<string, any> = {
+    const item: Record<string, AttributeValue> = {
       pk: { S: responseItemKey(this.#requestId, sequence) },
       ttl: { N: `${Math.floor(this.#now() / 1000) + RESPONSE_TTL_SECONDS}` }
     };
@@ -464,7 +464,7 @@ export const startTunnelClient = async (
     }
   };
   const renewTimer = setInterval(() => {
-    if (stopping || renewing) return;
+    if (stopping || renewing !== undefined) return;
     renewing = renew().finally(() => (renewing = undefined));
   }, options.leaseRenewMs ?? LEASE_RENEW_MS);
 
@@ -486,7 +486,7 @@ export const startTunnelClient = async (
       stop: async () => {
         finish({ reason: 'stopped' });
         const requestsSettled = settleRequests();
-        if (renewing) await Promise.race([renewing, delay(STOP_GRACE_MS)]);
+        if (renewing !== undefined) await Promise.race([renewing, delay(STOP_GRACE_MS)]);
         await Promise.allSettled([leases.release(identity), requestsSettled]);
       },
       stats: () => ({ inFlight: inFlight.size, pollers })

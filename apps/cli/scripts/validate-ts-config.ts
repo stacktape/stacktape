@@ -13,6 +13,14 @@ import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { emptyDir, readFile, remove, writeFile } from 'fs-extra';
 
+/** What the compiler printed before it failed: `execFile` attaches its output to the error. */
+const compilerOutputOf = (error: unknown) => {
+  if (typeof error !== 'object' || error === null) return '';
+  const stdout = 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : '';
+  const stderr = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : '';
+  return `${stdout}${stderr}`;
+};
+
 const execFileAsync = promisify(execFile);
 // Unique per process so concurrent invocations across a fan-out don't clobber each other.
 const TMP_DIR = resolve(`node_modules/.cache/stp-ts-config-${process.pid}-${Date.now()}`);
@@ -58,9 +66,9 @@ const main = async () => {
   let ok = true;
   try {
     await execFileAsync('bunx', ['tsc', '-p', 'tsconfig.json'], { cwd: TMP_DIR, shell: true });
-  } catch (err: any) {
+  } catch (err) {
     ok = false;
-    stdout = `${err.stdout ?? ''}${err.stderr ?? ''}`;
+    stdout = compilerOutputOf(err);
   } finally {
     await remove(TMP_DIR).catch(() => {});
   }
@@ -85,4 +93,7 @@ const main = async () => {
   process.exit(ok ? 0 : 1);
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

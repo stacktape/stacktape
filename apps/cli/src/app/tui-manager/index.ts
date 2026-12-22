@@ -1,6 +1,6 @@
 import { setSpinnerQuiet } from './spinner';
 import type { LogLevel } from 'src/config/cli/types';
-import { CliError, type HandledError } from '@utils/errors';
+import { CliError, getErrorDetails, type HandledError } from '@utils/errors';
 import {
   legacyActivityFields,
   operationSession,
@@ -193,7 +193,9 @@ class TuiManager {
           tuiDebug('TUI', 'renderer error', { message: error.message, stack: error.stack });
           try {
             process.stderr.write(`\n[TUI render error] ${error.message}\n`);
-          } catch {}
+          } catch {
+            // stderr is gone, so the render error cannot be shown.
+          }
         }
       });
     }
@@ -265,7 +267,9 @@ class TuiManager {
       renderer.setTerminalTitle(
         `stacktape ${header.action.toLowerCase()}: ${header.projectName} → ${header.stageName}`
       );
-    } catch {}
+    } catch {
+      // Not every terminal supports a title.
+    }
   }
 
   /**
@@ -288,7 +292,9 @@ class TuiManager {
     const body = `${action}${target} (${fmt.formatDuration(elapsedMs)})`;
     try {
       renderer.triggerNotification(body, title);
-    } catch {}
+    } catch {
+      // Not every terminal supports notifications.
+    }
   }
 
   /** Plain-text exit summary for non-interactive output and pre-renderer failures. */
@@ -308,7 +314,9 @@ class TuiManager {
     for (const line of renderExitSummaryLines(state)) {
       try {
         process.stdout.write(`${line}\n`);
-      } catch {}
+      } catch {
+        // stdout is gone, so the summary cannot be shown.
+      }
     }
   }
 
@@ -827,11 +835,12 @@ class TuiManager {
       return;
     }
 
-    this.displayError(this.toErrorDisplayData(input));
+    // Written in the background, as callers have always used it; a failure stays an unhandled rejection.
+    void this.displayError(this.toErrorDisplayData(input));
   }
 
   private toErrorDisplayData(error: HandledError): ErrorDisplayData {
-    const { prettyStackTrace, errorType, errorTrackingId } = error.details;
+    const { prettyStackTrace, errorType, errorTrackingId } = error.details ?? getErrorDetails(error);
     const isExpected = error instanceof CliError;
 
     const lastEventType = operationSession.lastActivity?.eventType;
@@ -905,7 +914,9 @@ class TuiManager {
     );
     try {
       process.stderr.write(`${errorString}\n`);
-    } catch {}
+    } catch {
+      // stderr is gone, so the error cannot be shown.
+    }
   }
 
   /**
@@ -925,17 +936,9 @@ class TuiManager {
     ok: boolean;
     code: string;
     message: string;
-    data?: Record<string, any>;
+    data?: Record<string, unknown>;
   }) {
     this.emitOutputRecord({ type: 'result', ok, code, message, data });
-  }
-
-  private writeInfoLine(line: string) {
-    if (this.outputMode === 'jsonl') {
-      this.emitOutputRecord({ type: 'log', level: 'info', source: 'cli', message: line });
-      return;
-    }
-    console.info(line);
   }
 
   private writeInfoLines(lines: string[]) {

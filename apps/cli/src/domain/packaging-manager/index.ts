@@ -334,7 +334,7 @@ export class PackagingManager {
 
   #prepareDockerOnce = <Value>(part: string, prepare: () => Promise<Value>): Promise<Value> => {
     const started = this.#dockerPreparations.get(part) as Promise<Value> | undefined;
-    if (started) {
+    if (started !== undefined) {
       return started;
     }
     const preparation = prepare().catch((error: unknown) => {
@@ -415,17 +415,21 @@ export class PackagingManager {
       const readsLocalStore = !usesRemoteCache && !(await needsStacktapeBuilder({ builderImages }));
       await Promise.all(
         [
-          options.dockerBuildOutputArchitecture && this.#prepareDockerPlatform(options.dockerBuildOutputArchitecture),
-          usesRemoteCache && this.#prepareRemoteDockerCache(),
-          readsLocalStore &&
-            (baseImages ?? []).map((reference) =>
-              this.#prepareBaseImage({ reference, platform: options.dockerBuildOutputArchitecture })
-            ),
+          options.dockerBuildOutputArchitecture
+            ? this.#prepareDockerPlatform(options.dockerBuildOutputArchitecture)
+            : Promise.resolve(),
+          usesRemoteCache ? this.#prepareRemoteDockerCache() : Promise.resolve(),
+          readsLocalStore
+            ? (baseImages ?? []).map((reference) =>
+                this.#prepareBaseImage({ reference, platform: options.dockerBuildOutputArchitecture })
+              )
+            : [],
           // A frontend runs on the builder's platform whatever the build targets.
-          readsLocalStore &&
-            (builderImages ?? []).map((reference) =>
-              this.#prepareBaseImage({ reference, platform: HOST_DOCKER_PLATFORM })
-            )
+          readsLocalStore
+            ? (builderImages ?? []).map((reference) =>
+                this.#prepareBaseImage({ reference, platform: HOST_DOCKER_PLATFORM })
+              )
+            : []
         ].flat()
       );
       return buildDockerImage({ ...options, ...(builderImages ? { builderImages } : {}) });
@@ -672,7 +676,7 @@ export class PackagingManager {
 
     // Prepare entrypoints for split bundling
     const entrypoints: LambdaEntrypoint[] = nodeLambdas.map(({ name, type, packaging }) => {
-      const jobName = getJobName({ workloadName: name, workloadType: type as any });
+      const jobName = getJobName({ workloadName: name, workloadType: type });
       return {
         name,
         entryfilePath: join(globalStateManager.workingDir, (packaging.properties as any).entryfilePath),
@@ -948,7 +952,7 @@ export class PackagingManager {
 
     // Now zip each lambda and add to packaged jobs
     const zipPromises = nodeLambdas.map(async ({ name, type }) => {
-      const jobName = getJobName({ workloadName: name, workloadType: type as any });
+      const jobName = getJobName({ workloadName: name, workloadType: type });
       const lambdaOutput = splitResult.lambdaOutputs.get(name);
       const lambdaStep = lambdaSteps.get(name)!;
 
@@ -1632,7 +1636,8 @@ export class PackagingManager {
       ),
       warn: (message) => tuiManager.warn(message)
     });
-    packagingOutputs.forEach((result) => this.#recordPackagedJob(result));
+    // The list leaves out the functions the web does not have.
+    packagingOutputs.forEach((result) => result && this.#recordPackagedJob(result));
   };
 
   #ssrWebJob = (
@@ -2046,10 +2051,12 @@ export class PackagingManager {
   };
 
   getTargetCpuArchitectureForContainer = (resources: BatchJobResources | ContainerWorkloadResourcesConfig) => {
-    if ((resources as ContainerWorkloadResourcesConfig).instanceTypes?.length) {
+    const { instanceTypes } = resources as ContainerWorkloadResourcesConfig;
+    if (instanceTypes?.length) {
+      const [firstInstanceType] = instanceTypes;
       return ec2Manager.ec2InstanceTypes
-        .find(({ InstanceType }) => InstanceType === (resources as ContainerWorkloadResourcesConfig).instanceTypes[0])
-        ?.ProcessorInfo.SupportedArchitectures.includes('arm64')
+        .find(({ InstanceType }) => InstanceType === firstInstanceType)
+        ?.ProcessorInfo?.SupportedArchitectures?.includes('arm64')
         ? 'linux/arm64'
         : 'linux/amd64';
     }

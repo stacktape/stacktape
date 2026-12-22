@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
 
 import { defaultLogRetentionDays } from '@config';
@@ -115,7 +116,7 @@ const resolveNodeBasedRedis = ({
   ) {
     throw new ExpectedError(
       'CONFIG_VALIDATION',
-      `Error in ${resource.type} "${resource.name}": Cluster with this name already exists with sharding ${existingRedisClusterSharding}. Cluster sharding can be enabled/disabled only during initial creation.`,
+      `Error in ${resource.type} "${resource.name}": Cluster with this name already exists with sharding ${valueText(existingRedisClusterSharding)}. Cluster sharding can be enabled/disabled only during initial creation.`,
       'To enable or disable sharding, delete the cluster and recreate it.'
     );
   }
@@ -170,7 +171,7 @@ const resolveNodeBasedRedis = ({
   });
   if (isSharded) {
     // adding monitoring link for each shard
-    Array.from({ length: numShards }).forEach((_, shardNumMinusOne) => {
+    Array.from({ length: numShards ?? 0 }).forEach((_, shardNumMinusOne) => {
       const shardNumber = shardNumMinusOne + 1;
       calculatedStackOverviewManager.addStacktapeResourceLink({
         linkName: `metrics-shard-${`${shardNumber}`.padStart(4, '0')}`,

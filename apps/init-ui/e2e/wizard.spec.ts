@@ -101,20 +101,25 @@ const editedYaml = (page: Page) =>
 
 const deployButton = (page: Page) => page.getByRole('button', { name: /^(Deploy to|Update) / });
 
+declare global {
+  interface Window {
+    /** Whether the AWS account section showed "Checking…" since `watchForChecking`. */
+    sawChecking?: boolean;
+  }
+}
+
 /** Starts noting whether the AWS account section shows "Checking…" at any moment from now on. */
 const watchForChecking = (page: Page) =>
   page.evaluate(() => {
     const section = document.getElementById('deploy-aws');
-    const flags = window as unknown as { sawChecking?: boolean };
-    flags.sawChecking = false;
+    window.sawChecking = false;
     if (section === null) return;
     new MutationObserver(() => {
-      if (/Checking/.test(section.textContent ?? '')) flags.sawChecking = true;
+      if (/Checking/.test(section.textContent ?? '')) window.sawChecking = true;
     }).observe(section, { subtree: true, childList: true, characterData: true });
   });
 
-const sawChecking = (page: Page) =>
-  page.evaluate(() => (window as unknown as { sawChecking?: boolean }).sawChecking === true);
+const sawChecking = (page: Page) => page.evaluate(() => window.sawChecking === true);
 
 test('a first deploy goes from analysis to a live URL, with settings, secrets and the migration resolved in the page', async ({
   page,

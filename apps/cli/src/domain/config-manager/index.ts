@@ -87,7 +87,7 @@ import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { getIsDirective, getNestedDirectiveReferences } from '@utils/directives';
 import { getNestedSecretReferences } from './secret-references';
-import { getApexDomain } from '@utils/domains';
+import { requireApexDomain } from '@utils/domains';
 import { recordConfigResources } from '@utils/telemetry-context';
 import { startTiming } from '@utils/timings';
 import { ConfigResolver, type ConfigResolverContext } from './config-resolver';
@@ -185,14 +185,15 @@ type ResourceWithEnabledCdn = StpCdnCompatibleResource & { cdn: NonNullable<StpC
  */
 type DiscoveredConfig = {
   finalTransform: FinalTransform | null;
-  rawConfig: StacktapeConfig;
+  rawConfig: StacktapeConfig | null;
   source: Pick<ConfigResolverContext, 'configPath' | 'presetConfig' | 'workingDir'>;
   transforms: { [logicalName: string]: CfResourceTransform };
 };
 
 export class ConfigManager {
-  config: StacktapeConfig;
-  rawConfig: StacktapeConfig;
+  /** Null until `init` has read the configuration, and after `reset`. */
+  config: StacktapeConfig | null;
+  rawConfig: StacktapeConfig | null;
   name = this.constructor.name;
   configResolver = new ConfigResolver();
   globalConfigGuardrails: GuardrailDefinition[] = [];
@@ -397,6 +398,12 @@ export class ConfigManager {
     this.#sleepOffForProduction = candidate.#sleepOffForProduction;
   };
 
+  /** The configuration, for what needs it read first. */
+  get loadedConfig(): StacktapeConfig {
+    if (!this.config) throw new Error('The configuration has not been read yet.');
+    return this.config;
+  }
+
   /**
    * Whether this command uses the Stacktape Console. Without it the stack gets no `*.stacktape-app.com` default domains
    * (HTTP APIs and CDNs use their AWS URLs) and no Console reporting.
@@ -548,6 +555,13 @@ export class ConfigManager {
     // `console-channel` references resolved by the Console at delivery time, so channel credentials
     // never enter the customer-side alarm payload.
     this.globalConfigAlarms = (globalConfig.alarms || [])
+      .filter((alarm) =>
+        isGlobalAlarmEligibleForStack({
+          alarm,
+          projectName: this.stackContext.projectName,
+          stage: this.stackContext.stage
+        })
+      )
       .map((wireAlarm) => {
         const { notificationTargets, ...alarm } = wireAlarm;
         return {
@@ -557,14 +571,7 @@ export class ConfigManager {
             properties: { channelName: name }
           }))
         } as unknown as AlarmDefinition;
-      })
-      .filter((alarm) =>
-        isGlobalAlarmEligibleForStack({
-          alarm,
-          projectName: this.stackContext.projectName,
-          stage: this.stackContext.stage
-        })
-      );
+      });
     this.globalConfigDeploymentNotifications = (globalConfig.deploymentNotifications ||
       []) as DeploymentNotificationDefinition[];
     const parsedGuardrails = guardrailDefinitionSchema.array().safeParse(globalConfig.guardrails || []);
@@ -581,7 +588,7 @@ export class ConfigManager {
   };
 
   resolveDirectives = async <T>(params: {
-    itemToResolve: any;
+    itemToResolve: unknown;
     resolveRuntime: boolean;
     useLocalResolve?: boolean;
   }): Promise<T> => {
@@ -630,7 +637,7 @@ export class ConfigManager {
   private getResourcesFromConfig = <TResourceType extends StacktapeResourceType>(
     resourceType: TResourceType
   ): DefaultedResource<TResourceType>[] => {
-    return Object.entries(this.config.resources)
+    return Object.entries(this.loadedConfig.resources)
       .filter((entry): entry is [string, ResourceDefinitionOf<TResourceType>] => entry[1].type === resourceType)
       .map(([name, definition]) => ({
         name: getStpNameForResource({ nameChain: [name] }),
@@ -649,7 +656,7 @@ export class ConfigManager {
   }
 
   get mongoDbAtlasProvider() {
-    return this.config.providerConfig?.mongoDbAtlas as MongoDbAtlasProvider;
+    return this.loadedConfig.providerConfig?.mongoDbAtlas as MongoDbAtlasProvider;
   }
 
   get requireAtlasCredentialsParameter() {
@@ -657,7 +664,7 @@ export class ConfigManager {
   }
 
   get upstashProvider() {
-    return this.config.providerConfig?.upstash as UpstashProvider;
+    return this.loadedConfig.providerConfig?.upstash as UpstashProvider;
   }
 
   get requireUpstashCredentialsParameter() {
@@ -771,7 +778,7 @@ export class ConfigManager {
     );
   }
 
-  get containerWorkloads() {
+  get containerWorkloads(): StpContainerWorkload[] {
     const fromConvex = this.convexes.flatMap((c) => {
       const out: StpContainerWorkload[] = [c._nestedResources.backendContainerWorkload];
       if (c._nestedResources.dashboardContainerWorkload) {
@@ -911,13 +918,10 @@ export class ConfigManager {
   }
 
   get convexes() {
-    return this.getResourcesFromConfig('convex').map(
-      (convex) =>
-        ({
-          ...convex,
-          _nestedResources: buildConvexNestedResources({ convex, stackContext: this.stackContext })
-        }) as unknown as StpConvex
-    );
+    return this.getResourcesFromConfig('convex').map((convex): StpConvex => ({
+      ...convex,
+      _nestedResources: buildConvexNestedResources({ convex, stackContext: this.stackContext })
+    }));
   }
 
   get efsFilesystems() {
@@ -1055,7 +1059,7 @@ export class ConfigManager {
   }
 
   get stackTracingDefault() {
-    return this.config.stackConfig?.tracing;
+    return this.loadedConfig.stackConfig?.tracing;
   }
 
   /** Lambda functions whose effective tracing (stack default + per-resource override) is enabled. */
@@ -1405,7 +1409,7 @@ export class ConfigManager {
         ...restProps
       } = serviceDefinition;
       // props check constant ensures full destructuring of web service props
-      // eslint-disable-next-line
+      // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
       const propsCheck: Record<string, never> = restProps;
       const needTestListener = deployment?.beforeAllowTrafficFunction;
 
@@ -1468,12 +1472,12 @@ export class ConfigManager {
                         }
                       }
                     : loadBalancing?.type === 'network-load-balancer'
-                      ? loadBalancing.properties.ports.map(({ port, containerPort }) => ({
+                      ? loadBalancing.properties.ports.map(({ port: listenerPort, containerPort }) => ({
                           type: 'network-load-balancer',
                           properties: {
-                            containerPort: containerPort || port,
+                            containerPort: containerPort || listenerPort,
                             loadBalancerName: `${[...nameChain, networkLoadBalancerIdentifier].join('.')}`,
-                            listenerPort: port
+                            listenerPort
                           }
                         }))
                       : {
@@ -1576,9 +1580,9 @@ export class ConfigManager {
                   configParentResourceType: type,
                   customDomains: customDomains?.length ? customDomains : null,
                   disabledGlobalAlarms,
-                  listeners: loadBalancing.properties?.ports.map((port) => ({
-                    port: port.port,
-                    protocol: port.protocol || 'TLS',
+                  listeners: loadBalancing.properties?.ports.map((listener) => ({
+                    port: listener.port,
+                    protocol: listener.protocol || 'TLS',
                     customCertificateArns: null
                   }))
                 }
@@ -1621,7 +1625,7 @@ export class ConfigManager {
         ...restProps
       } = serviceDefinition;
       // props check constant ensures full destructuring of web service props
-      // eslint-disable-next-line
+      // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
       const propsCheck: Record<string, never> = restProps;
 
       return {
@@ -1751,7 +1755,7 @@ export class ConfigManager {
         ...restProps
       } = serviceDefinition;
       // props check constant ensures full destructuring of web service props
-      // eslint-disable-next-line
+      // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
       const propsCheck: Record<string, never> = restProps;
       return {
         ...serviceDefinition,
@@ -1843,7 +1847,7 @@ export class ConfigManager {
   }
 
   get hooks() {
-    return this.config.hooks || {};
+    return this.loadedConfig.hooks || {};
   }
 
   getRollbackSafetyInfo = () => {
@@ -1876,11 +1880,11 @@ export class ConfigManager {
   };
 
   get scripts() {
-    return this.config.scripts || {};
+    return this.loadedConfig.scripts || {};
   }
 
   get stackConfig(): StackConfig {
-    return this.config.stackConfig || ({} as StackConfig);
+    return this.loadedConfig.stackConfig || ({} as StackConfig);
   }
 
   get reuseVpcConfig() {
@@ -2035,7 +2039,7 @@ export class ConfigManager {
   }
 
   get releaseCommands() {
-    const resourceOrder = Object.keys(this.config.resources ?? {});
+    const resourceOrder = Object.keys(this.loadedConfig.resources ?? {});
     return [...this.allContainerWorkloads, ...this.releaseTaskWorkloads]
       .map(resolveReleaseCommand)
       .filter((release) => release !== undefined)
@@ -2056,22 +2060,30 @@ export class ConfigManager {
   get allApplicationLoadBalancers() {
     return [
       ...this.applicationLoadBalancers,
-      ...this.webServices.map(({ _nestedResources: { loadBalancer } }) => loadBalancer).filter(Boolean),
-      ...this.privateServices.map(({ _nestedResources: { loadBalancer } }) => loadBalancer).filter(Boolean)
+      ...this.webServices
+        .map(({ _nestedResources: { loadBalancer } }) => loadBalancer)
+        .filter((loadBalancer): loadBalancer is StpApplicationLoadBalancer => Boolean(loadBalancer)),
+      ...this.privateServices
+        .map(({ _nestedResources: { loadBalancer } }) => loadBalancer)
+        .filter((loadBalancer): loadBalancer is StpApplicationLoadBalancer => Boolean(loadBalancer))
     ];
   }
 
   get allNetworkLoadBalancers() {
     return [
       ...this.networkLoadBalancers,
-      ...this.webServices.map(({ _nestedResources: { networkLoadBalancer } }) => networkLoadBalancer).filter(Boolean)
+      ...this.webServices
+        .map(({ _nestedResources: { networkLoadBalancer } }) => networkLoadBalancer)
+        .filter((resource) => resource !== undefined)
     ];
   }
 
   get allHttpApiGateways() {
     return [
       ...this.httpApiGateways,
-      ...this.webServices.map(({ _nestedResources: { httpApiGateway } }) => httpApiGateway).filter(Boolean)
+      ...this.webServices
+        .map(({ _nestedResources: { httpApiGateway } }) => httpApiGateway)
+        .filter((resource) => resource !== undefined)
     ];
   }
 
@@ -2245,8 +2257,8 @@ export class ConfigManager {
     );
   }
 
-  get helperLambdas(): StpHelperLambdaFunction[] {
-    const res = [];
+  get helperLambdas(): (StpHelperLambdaFunction | StpHelperEdgeLambdaFunction)[] {
+    const res: (StpHelperLambdaFunction | StpHelperEdgeLambdaFunction)[] = [];
     res.push(this.stacktapeServiceLambdaProps);
     res.push(...this.internalWorkflowFunctions);
     const stageCheck = this.stageCheckFunction;
@@ -2288,7 +2300,7 @@ export class ConfigManager {
         return;
       }
 
-      resultDomains.add(getApexDomain(domain.domainName));
+      resultDomains.add(requireApexDomain(domain.domainName));
     };
 
     // check load balancers and their domains
@@ -2406,21 +2418,20 @@ export class ConfigManager {
           customForwardingOptions: resource.cdn?.forwardingOptions
         });
         resource.cdn.routeRewrites?.forEach((routeRewrite) => {
-          const routingToAnotherResource = routeRewrite.routeTo && routeRewrite.routeTo.type !== 'custom-origin';
-          const stpResourceName =
-            routingToAnotherResource &&
-            this.findResourceInConfig({
-              nameChain:
-                (routeRewrite.routeTo as CdnBucketRoute).properties.bucketName ||
-                (routeRewrite.routeTo as CdnHttpApiGatewayRoute).properties.httpApiGatewayName ||
-                (routeRewrite.routeTo as CdnLambdaFunctionRoute).properties.functionName ||
-                (routeRewrite.routeTo as CdnLoadBalancerRoute).properties.loadBalancerName
-            }).resource?.name;
-          if (routingToAnotherResource) {
-            cdnAssociations[routeRewrite.routeTo.type][stpResourceName] = (
-              cdnAssociations[routeRewrite.routeTo.type][stpResourceName] || []
-            ).concat({ cdnAttachedResource: resource, customForwardingOptions: routeRewrite.forwardingOptions });
-          }
+          const { routeTo } = routeRewrite;
+          if (!routeTo || routeTo.type === 'custom-origin') return;
+          const stpResourceName = this.findResourceInConfig({
+            nameChain:
+              (routeTo as CdnBucketRoute).properties.bucketName ||
+              (routeTo as CdnHttpApiGatewayRoute).properties.httpApiGatewayName ||
+              (routeTo as CdnLambdaFunctionRoute).properties.functionName ||
+              (routeTo as CdnLoadBalancerRoute).properties.loadBalancerName
+          }).resource?.name;
+          // A route to a resource the config does not have was filed under "undefined", which nothing reads.
+          if (!stpResourceName) return;
+          cdnAssociations[routeTo.type][stpResourceName] = (
+            cdnAssociations[routeTo.type][stpResourceName] || []
+          ).concat({ cdnAttachedResource: resource, customForwardingOptions: routeRewrite.forwardingOptions });
         });
       }
     });
@@ -2482,7 +2493,7 @@ export class ConfigManager {
   get allBucketsUsingCustomMetadataHeaders() {
     return this.allBuckets
       .filter(({ directoryUpload }) =>
-        directoryUpload?.fileOptions?.some(({ headers }) => headers.some(({ key }) => !isS3NativeUploadHeader(key)))
+        directoryUpload?.fileOptions?.some(({ headers }) => headers?.some(({ key }) => !isS3NativeUploadHeader(key)))
       )
       .map(({ name }) => name);
   }
@@ -2534,13 +2545,16 @@ export class ConfigManager {
 
   get allSecretReferencesUsedInConfig() {
     const secretRefs = new Map<string, Set<string>>();
+    const keysOf = (secretName: string) => {
+      const keys = secretRefs.get(secretName) ?? new Set<string>();
+      secretRefs.set(secretName, keys);
+      return keys;
+    };
     const visit = (node: unknown) => {
       for (const { secretName, jsonKey } of getNestedSecretReferences(node)) {
-        if (!secretRefs.has(secretName)) {
-          secretRefs.set(secretName, new Set());
-        }
+        const keys = keysOf(secretName);
         if (jsonKey) {
-          secretRefs.get(secretName).add(jsonKey);
+          keys.add(jsonKey);
         }
       }
     };
@@ -2555,11 +2569,9 @@ export class ConfigManager {
         region: this.stackContext.region,
         stackName: this.stackContext.stackName
       });
-      if (!secretRefs.has(secretName)) {
-        secretRefs.set(secretName, new Set());
-      }
-      secretRefs.get(secretName).add('instanceSecret');
-      secretRefs.get(secretName).add('dbPassword');
+      const keys = keysOf(secretName);
+      keys.add('instanceSecret');
+      keys.add('dbPassword');
     }
     return secretRefs;
   }
@@ -3087,16 +3099,13 @@ export class ConfigManager {
   }
 
   get allVpcPeeringConnections() {
-    return [].concat(
-      this.atlasMongoClusters.length
-        ? {
-            vpcPeeringConnectionId: getAtt(
-              cfLogicalNames.atlasMongoProjectVpcNetworkPeering(),
-              'ConnectionId'
-            ) as unknown as string
+    return this.atlasMongoClusters.length
+      ? [
+          {
+            vpcPeeringConnectionId: getAtt(cfLogicalNames.atlasMongoProjectVpcNetworkPeering(), 'ConnectionId')
           }
-        : []
-    );
+        ]
+      : [];
   }
 
   get allS3Events() {
@@ -3333,20 +3342,24 @@ export class ConfigManager {
   }
 
   get allBucketsToSync() {
-    return this.allBuckets
-      .filter((bucket) => bucket.directoryUpload)
-      .map(({ name, nameChain, directoryUpload }) => ({
-        bucketName: awsResourceNames.bucket(name, this.stackContext.stackName, this.globallyUniqueStackHash),
-        uploadConfiguration: {
-          ...directoryUpload,
-          directoryPath: isAbsolute(directoryUpload.directoryPath)
-            ? directoryUpload.directoryPath
-            : join(this.stackContext.workingDir, directoryUpload.directoryPath)
-        },
-        deleteRemoved: true,
-        stpConfigBucketName: name,
-        nameChain
-      }));
+    return this.allBuckets.flatMap(({ name, nameChain, directoryUpload }) =>
+      directoryUpload
+        ? [
+            {
+              bucketName: awsResourceNames.bucket(name, this.stackContext.stackName, this.globallyUniqueStackHash),
+              uploadConfiguration: {
+                ...directoryUpload,
+                directoryPath: isAbsolute(directoryUpload.directoryPath)
+                  ? directoryUpload.directoryPath
+                  : join(this.stackContext.workingDir, directoryUpload.directoryPath)
+              },
+              deleteRemoved: true,
+              stpConfigBucketName: name,
+              nameChain
+            }
+          ]
+        : []
+    );
   }
 
   // @note all lambdas that need it's own cloudformation resource

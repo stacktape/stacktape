@@ -80,7 +80,7 @@ type Picture = 'every layer' | 'application' | 'application only';
 const PICTURES: Picture[] = ['every layer', 'application', 'application only'];
 
 /** Each configuration as it opens (groups collapsed) and, when it has groups, with every group expanded. */
-type Case = { id: string; config: any; expand: boolean; picture: Picture };
+type Case = { id: string; config: { resources: Record<string, unknown> }; expand: boolean; picture: Picture };
 const casesOf = (picture: Picture): Case[] => {
   const suffix = picture === 'every layer' ? '' : `: ${picture} picture`;
   return configs

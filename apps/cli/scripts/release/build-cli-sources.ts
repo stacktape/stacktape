@@ -61,7 +61,7 @@ export const ALL_SUPPORTED_PLATFORMS: SupportedPlatform[] = [
   'linux-arm'
 ];
 
-export const buildEsbuildRegister = async ({ distFolderPath }: { distFolderPath?: string }) => {
+export const buildEsbuildRegister = async ({ distFolderPath }: { distFolderPath: string }) => {
   logInfo('Copying esbuild-register...');
   const esbuildRegisterDistFolderPath = join(distFolderPath, 'esbuild', 'esbuild-register.js');
   await buildEsCode({
@@ -412,7 +412,7 @@ export const buildBinaryFile = async ({
   bytecodeDepth = !debug && BYTECODE_PLATFORMS.includes(platform) ? 1 : 'off',
   errorTrackingSourceMapDirectory
 }: {
-  distFolderPath?: string;
+  distFolderPath: string;
   debug?: boolean;
   platform: SupportedPlatform;
   version?: string;
@@ -448,6 +448,9 @@ export const buildBinaryFile = async ({
     compile: {
       target: compileTarget,
       outfile: outputPath,
+      // Leaves Bun's own command line out of the executable. Without it every archive exceeds its size limit
+      // (`verify-candidate-assets.ts`), because the Bun 1.5 runtime is about 50 MiB larger than 1.4's.
+      trim: true,
       autoloadTsconfig: true,
       autoloadPackageJson: true
     },
@@ -455,7 +458,7 @@ export const buildBinaryFile = async ({
   });
 
   if (!result.success) {
-    const errors = result.logs.map((log) => log.message || String(log)).join('\n');
+    const errors = result.logs.map((log) => log.message || Bun.inspect(log)).join('\n');
     throw new Error(`Failed to build binary for platform ${platform}:\n${errors}`);
   }
 
@@ -486,7 +489,7 @@ export const copySessionsManagerPluginBinary = async ({
   distFolderPath,
   platform
 }: {
-  distFolderPath?: string;
+  distFolderPath: string;
   platform: SupportedPlatform;
 }) => {
   if (!isWindowsPlatform(platform)) return;
@@ -499,7 +502,7 @@ export const copyEsbuildBinary = async ({
   distFolderPath,
   platform
 }: {
-  distFolderPath?: string;
+  distFolderPath: string;
   platform: SupportedPlatform;
 }) => {
   const { dependencies } = readJsonSync(join(process.cwd(), 'package.json'));
@@ -536,7 +539,7 @@ export const generateAutocompletionsScripts = async ({
   distFolderPath
   // platform
 }: {
-  distFolderPath?: string;
+  distFolderPath: string;
   // platform: SupportedPlatform;
 }) => {
   const completionScriptPath = await readdir(COMPLETIONS_SCRIPTS_PATH);
@@ -576,19 +579,19 @@ export const generateAutocompletionsScripts = async ({
   );
 };
 
-export const copyConfigSchema = async ({ distFolderPath }: { distFolderPath?: string }) => {
+export const copyConfigSchema = async ({ distFolderPath }: { distFolderPath: string }) => {
   logInfo('Copying config schema...');
   await copy(CONFIG_SCHEMA_PATH, join(distFolderPath, basename(CONFIG_SCHEMA_PATH)));
   logSuccess('Config schema copied successfully.');
 };
 
-export const copyBridgeFiles = async ({ distFolderPath }: { distFolderPath?: string }) => {
+export const copyBridgeFiles = async ({ distFolderPath }: { distFolderPath: string }) => {
   logInfo('Copying bridge files...');
   await copy(BRIDGE_FILES_SOURCE_PATH, join(distFolderPath, BRIDGE_FILES_FOLDER_NAME));
   logSuccess('Bridge files copied successfully.');
 };
 
-export const copyHelperLambdas = async ({ distFolderPath }: { distFolderPath?: string }) => {
+export const copyHelperLambdas = async ({ distFolderPath }: { distFolderPath: string }) => {
   logInfo('Copying helper lambdas...');
   const sourcePath = join(DIST_FOLDER_PATH, 'helper-lambdas');
   const destPath = join(distFolderPath, 'helper-lambdas');
@@ -600,7 +603,7 @@ export const copyHelperLambdas = async ({ distFolderPath }: { distFolderPath?: s
 // quality 11, saves another 72 KB but takes about 9.5 s.
 const MCP_DOCS_BROTLI_QUALITY = 9;
 
-export const copyMcpDocs = async ({ distFolderPath }: { distFolderPath?: string }) => {
+export const copyMcpDocs = async ({ distFolderPath }: { distFolderPath: string }) => {
   logInfo('Compressing MCP documentation corpus...');
   // MCP builds its in-memory search index from this corpus. The generated lexical index, rendered pages and
   // single-file exports are publication artifacts for other consumers and only duplicate the same content here.
@@ -623,7 +626,7 @@ export const copyMcpDocs = async ({ distFolderPath }: { distFolderPath?: string 
  * Without this the wizard is missing from every installed CLI while working perfectly in a
  * development checkout — the kind of difference that only shows up after a release.
  */
-export const copyInitWizardBundle = async ({ distFolderPath }: { distFolderPath?: string }) => {
+export const copyInitWizardBundle = async ({ distFolderPath }: { distFolderPath: string }) => {
   logInfo('Copying init wizard interface...');
   const sourcePath = INIT_WIZARD_BUNDLE_SOURCE_PATH;
   if (!(await pathExists(join(sourcePath, 'index.html')))) {
@@ -641,7 +644,7 @@ export const createReleaseDataFile = async ({
   distFolderPath,
   version
 }: {
-  distFolderPath?: string;
+  distFolderPath: string;
   version?: string;
 }) => {
   logInfo('Creating release data file...');
@@ -652,7 +655,7 @@ export const createReleaseDataFile = async ({
 export const getPlatformsToBuildFor = ({
   presetPlatforms
 }: {
-  presetPlatforms?: (SupportedPlatform | 'current-arch' | 'all' | 'current')[];
+  presetPlatforms: (SupportedPlatform | 'current-arch' | 'all' | 'current')[];
 }): SupportedPlatform[] => {
   const platforms = presetPlatforms;
   if (platforms[0] === 'current-arch') {

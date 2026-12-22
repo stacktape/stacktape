@@ -1,5 +1,5 @@
-import { ref, sub } from '@stacktape/cloudformation/intrinsics';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import { ref, sub, type Intrinsic } from '@stacktape/cloudformation/intrinsics';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { StacktapeFeature } from '@helper-lambdas/stage-runtime/contracts';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
@@ -9,7 +9,8 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 export type DurableWorkflowOutputs = {
   functionName: string;
   aliasName: string;
-  aliasArn: string;
+  /** A reference to the alias in the template, its ARN once deployed. */
+  aliasArn: string | Intrinsic;
   /** Seconds. */
   runTimeout: number;
   historyRetentionDays: number;
@@ -35,12 +36,12 @@ export const getDurableWorkflowRoleStatements = ({
   lambdaResourceName
 }: {
   lambdaResourceName: string;
-}): StpIamRoleStatement[] => {
+}): ResolvedIamRoleStatement[] => {
   return [
     {
       Effect: 'Allow',
       Action: ['lambda:CheckpointDurableExecution', 'lambda:GetDurableExecutionState', 'lambda:PauseDurableExecution'],
-      Resource: [getFunctionArn(lambdaResourceName), getFunctionArn(lambdaResourceName, ':*')] as unknown as string[]
+      Resource: [getFunctionArn(lambdaResourceName), getFunctionArn(lambdaResourceName, ':*')]
     }
   ];
 };
@@ -75,7 +76,7 @@ export const resolveDurableWorkflowStackInfo = ({
     output: {
       functionName: resourceName,
       aliasName: awsResourceNames.lambdaStpAlias(),
-      aliasArn: aliasArn as unknown as string,
+      aliasArn,
       runTimeout: durableConfig.runTimeout,
       historyRetentionDays: durableConfig.historyRetentionDays,
       ...(stacktapeFeature && { stacktapeFeature })

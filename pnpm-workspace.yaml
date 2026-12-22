@@ -30,7 +30,7 @@ strictPeerDependencies: true
 catalog:
   '@ast-grep/cli': 0.44.1
   '@astrojs/check': 0.9.9
-  '@types/bun': 1.4.0
+  '@types/bun': 1.5.0
   '@tanstack/react-query': 5.102.8
   '@trpc/client': 11.22.1
   '@trpc/server': 11.22.1
@@ -44,8 +44,7 @@ catalog:
   esbuild: 0.28.1
   jscpd: 5.0.12
   knip: 6.29.0
-  lint-staged: 16.1.2
-  oxlint: 1.75.0
+  oxc-parser: 0.140.0
   publint: 0.3.22
   react: 19.2.8
   react-dom: 19.2.8

@@ -38,8 +38,8 @@ export const benchmarkBuildPlugin = (): BunPlugin => ({
     build.onLoad({ filter: /aws[\\/]ecs-deployment-monitoring\.ts$/ }, async ({ path }) => ({
       contents: replaceOnce(
         await readFile(path, 'utf8'),
-        '({ createdAt }) => new Date(createdAt) > new Date(this.#targetDeploymentOrTaskSet.createdAt)',
-        '({ createdAt, taskDefinitionArn }) => taskDefinitionArn === this.#targetDeploymentOrTaskSet.taskDefinition && new Date(createdAt) > new Date(this.#targetDeploymentOrTaskSet.createdAt)'
+        '({ createdAt }) =>',
+        '({ createdAt, taskDefinitionArn }) => taskDefinitionArn === targetDeploymentOrTaskSet.taskDefinition &&'
       ),
       loader: 'ts'
     }));

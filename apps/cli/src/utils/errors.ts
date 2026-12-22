@@ -125,10 +125,19 @@ const isBundledStacktapeInternalFrame = (fileName: string) => {
 };
 
 /** @deprecated Prefer CliError with a descriptive machine-readable code. */
-export class ExpectedError extends CliError {
-  metadata?: Record<string, any>;
+type ExpectedErrorMetadata = {
+  /** The stack operation goes on in CloudFormation after the CLI stopped waiting for it. */
+  stackOperationStillRunning?: boolean;
+  /** A script that ran past its deadline, and whether its process tree was stopped. */
+  timedOut?: boolean;
+  processTreeStopped?: boolean;
+  survivingPids?: number[];
+};
 
-  constructor(type: ErrorType, message: string, hint?: string | string[], metadata?: Record<string, any>) {
+export class ExpectedError extends CliError {
+  metadata?: ExpectedErrorMetadata;
+
+  constructor(type: ErrorType, message: string, hint?: string | string[], metadata?: ExpectedErrorMetadata) {
     super({ category: type, code: `${type}_ERROR`, message, hints: hint });
     this.name = type;
     this.metadata = metadata;
@@ -200,6 +209,9 @@ export class UserCodeError extends CliError {
 
 export type HandledError = CliError | UnexpectedError;
 
+/** A handled error with its details filled in, as `normalizeCliError` returns it. */
+export type HandledErrorWithDetails = HandledError & { details: ErrorDetails };
+
 /** The hints of a Stacktape error, for reports that keep an error's message and its hints apart. */
 export const getErrorHints = (error: unknown): string[] | undefined =>
   error instanceof CliError && error.hints.length ? error.hints : undefined;
@@ -208,7 +220,7 @@ export const getErrorHints = (error: unknown): string[] | undefined =>
 export const withHintLines = (message: string, hints: string[] | undefined) =>
   hints?.length ? `${message}\n${hints.map((hint) => `Hint: ${hint}`).join('\n')}` : message;
 
-export const getReturnableError = (error: HandledError): Error => {
+export const getReturnableError = (error: HandledError) => {
   const details = error.details || getErrorDetails(error);
   const res = new Error();
   delete res.stack;
@@ -217,14 +229,15 @@ export const getReturnableError = (error: HandledError): Error => {
     res.stack = stripAnsi(`[${details.errorType}] ${error.message}\n${details.prettyStackTrace}`);
   }
   const hints = error instanceof CliError ? error.hints : [];
-  (res as any).details = {
-    errorId: details.errorTrackingId,
-    errorType: details.errorType,
-    code: details.code,
-    hints: hints.length ? hints : null,
-    ...(error instanceof CliError && error.data ? { data: error.data } : {})
-  };
-  return res;
+  return Object.assign(res, {
+    details: {
+      errorId: details.errorTrackingId,
+      errorType: details.errorType,
+      code: details.code,
+      hints: hints.length ? hints : null,
+      ...(error instanceof CliError && error.data ? { data: error.data } : {})
+    }
+  });
 };
 
 /**
@@ -360,7 +373,7 @@ export const getUserCodeStackTrace = (error: Error, colorize?: (msg: string) => 
 
 export const getErrorDetails = (error: HandledError): ErrorDetails => {
   const isExpected = error instanceof CliError;
-  const prettyStackTrace: string = IS_DEV ? getPrettyStacktrace(error) : null;
+  const prettyStackTrace = IS_DEV ? getPrettyStacktrace(error) : null;
   const originalErrorType = isExpected ? '' : error.name || 'Error';
   const errorType = isExpected ? error.category : 'UNEXPECTED';
   const code = isExpected ? error.code : 'UNEXPECTED_ERROR';
@@ -369,7 +382,7 @@ export const getErrorDetails = (error: HandledError): ErrorDetails => {
     originalErrorType,
     code,
     errorType,
-    errorTrackingId: null as string
+    errorTrackingId: null
   };
 };
 
@@ -442,3 +455,5 @@ export const getErrorFromString = (
 //     }
 //   }
 // };
+
+export const messageOf = (error: unknown): string | undefined => (error instanceof Error ? error.message : undefined);

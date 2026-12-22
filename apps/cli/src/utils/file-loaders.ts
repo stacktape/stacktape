@@ -97,7 +97,7 @@ export const getTypescriptExport = ({
 }: {
   filePath: string;
   cache: boolean;
-  exportName: string | 'default';
+  exportName?: string | null;
 }) => {
   // Bun's require() handles TypeScript natively
   ensureStacktapeImportResolution(filePath);
@@ -105,12 +105,12 @@ export const getTypescriptExport = ({
   return importedValue[exportName || 'default'];
 };
 
-export const loadFromTypescript = ({ filePath, exportName }: { filePath: string; exportName: string }) => {
+export const loadFromTypescript = ({ filePath, exportName }: { filePath: string; exportName?: string | null }) => {
   // @note return promise for consistency with other loaders
   return Promise.resolve(getTypescriptExport({ filePath, cache: true, exportName }));
 };
 
-let pythonExecutable: string;
+let pythonExecutable: string | undefined;
 export const getPythonExecutable = () => {
   if (pythonExecutable) {
     return pythonExecutable;
@@ -148,7 +148,7 @@ export const getCallablePythonFunc = (filePath: string, functionName = 'main') =
   if (!userFileCache[filePath]) {
     userFileCache[filePath] = readFileSync(filePath, { encoding: 'utf8' });
   }
-  return async function (...params: any[]): Promise<any> {
+  return async function (...params: unknown[]): Promise<unknown> {
     try {
       await python.ex`exec(${userFileCache[filePath]});`;
       // Every argument becomes a Python literal: strings are quoted and escaped, booleans and null become
@@ -186,27 +186,34 @@ export const getJavascriptExport = ({
 }: {
   filePath: string;
   cache: boolean;
-  exportName?: string;
+  exportName?: string | null;
 }) => {
   const importedValue = dynamicRequire({ filePath, cache });
   return exportName ? importedValue[exportName] : importedValue;
 };
 
-export const loadFromJavascript = ({ filePath, exportName }: { filePath: string; exportName: string }) => {
+export const loadFromJavascript = ({ filePath, exportName }: { filePath: string; exportName?: string | null }) => {
   // @note return promise for consistency with other loaders
   return Promise.resolve(getJavascriptExport({ filePath, cache: true, exportName }));
 };
 
 const loadFromIni = getIniFileContent;
 
-const loadFromDotenv = async (filePath: string) => {
+/** The content of a file whose existence was checked before. */
+const getCheckedFileContent = async (filePath: string) => {
   const fileContent = await getFileContent(filePath);
+  if (fileContent === null) throw new Error(`File ${filePath} was removed before it could be read.`);
+  return fileContent;
+};
+
+const loadFromDotenv = async (filePath: string) => {
+  const fileContent = await getCheckedFileContent(filePath);
 
   return parseDotenv(fileContent);
 };
 
 const loadFromYaml = async (filePath: string) => {
-  const fileContent = await getFileContent(filePath);
+  const fileContent = await getCheckedFileContent(filePath);
   return parseYaml(fileContent);
 };
 
@@ -245,7 +252,8 @@ export const loadFromAnySupportedFile = async ({
   }
 
   if (extension === 'py') {
-    return loadFromPython(filePath, handler);
+    // A Python file always gets a handler; `main` is its default.
+    return loadFromPython(filePath, handler ?? 'main');
   }
 
   return null;
@@ -261,7 +269,7 @@ export const loadRawFileContent = async ({ workingDir, filePath }: { filePath: s
       hints: 'Relative paths are resolved from `--cwd` or the directory containing the Stacktape config.'
     });
   }
-  return getFileContent(absoluteFilePath);
+  return getCheckedFileContent(absoluteFilePath);
 };
 
 const isFile = (filePath: string) => {
@@ -280,10 +288,16 @@ export const parseUserCodeFilepath = ({
   fullPath: string;
   codeType: string;
   workingDir: string;
-}): { extension: LoadableFileExtensions; handler: string; filePath: string; hasExplicitHandler: boolean } => {
-  let handler: string;
+}): {
+  extension: LoadableFileExtensions;
+  /** Null for a file that is not code. */
+  handler: string | null;
+  filePath: string;
+  hasExplicitHandler: boolean;
+} => {
+  let handler: string | null;
   let filePath: string;
-  let parsedHandler: string;
+  let parsedHandler: string | undefined;
   let hasExplicitHandler = true;
   const pathParts = (isAbsolute(fullPath) ? fullPath : join(workingDir, fullPath)).split(':');
   if (pathParts.length === 1) {
@@ -331,7 +345,7 @@ export const parseUserCodeFilepath = ({
   return { handler, filePath, extension, hasExplicitHandler };
 };
 
-export const getConfigPath = (): string => {
+export const getConfigPath = (): string | undefined => {
   const { configPath, currentWorkingDirectory } = globalStateManager.args;
   const located = locateConfigFile({ configPath, currentWorkingDirectory });
   if (located.explicit) {

@@ -5,6 +5,8 @@ import { templateManager } from '@domain-services/template-manager';
 import { finalizeTemplate } from '@domain-services/template-manager/finalize';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { Bucket, LambdaFunction, JsBundleLambdaPackaging, defineConfig } from '@stacktape/config-authoring';
+import { defined } from '../defined';
+import { at } from '../../scripts/support/json-path';
 import { synthesizeFixture, withCredentiallessSynthesisBoundary } from './synthesis-fixture';
 
 /**
@@ -43,20 +45,23 @@ const createFixtureConfig = () =>
 
     return {
       resources: { files, api },
-      finalTransform: (template) => ({
-        ...template,
-        Metadata: {
-          ...template.Metadata,
-          // Also appends: the marker list counts how many times the whole-template transform ran.
-          FinalTransformPasses: [...(((template.Metadata as any)?.FinalTransformPasses as unknown[]) || []), 'applied']
-        }
-      })
+      finalTransform: (template) => {
+        const passes = template.Metadata?.FinalTransformPasses;
+        return {
+          ...template,
+          Metadata: {
+            ...template.Metadata,
+            // Also appends: the marker list counts how many times the whole-template transform ran.
+            FinalTransformPasses: [...(Array.isArray(passes) ? passes : []), 'applied']
+          }
+        };
+      }
     };
   })({
     projectName: 'characterization',
     stage: 'finalization',
     region: 'eu-west-1',
-    cliArgs: {} as any,
+    cliArgs: {},
     command: 'deploy',
     awsProfile: '',
     user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -79,10 +84,11 @@ const finalizeInOneInvocation = async ({
     synthesisContext: { stackName: `characterization-${stage}`, stage },
     beforeFinalize: () => {
       templateManager.addFinalTemplateOverrideFn(async (template) => {
-        const bucket = template.Resources[cfLogicalNames.bucket('files')] as any;
+        const bucket = defined(template.Resources[cfLogicalNames.bucket('files')], 'the files bucket');
+        const digests = bucket.Metadata?.ArtifactDigests;
         bucket.Metadata = {
           ...(bucket.Metadata || {}),
-          ArtifactDigests: [...((bucket.Metadata?.ArtifactDigests as string[]) || []), artifactState.digest]
+          ArtifactDigests: [...(Array.isArray(digests) ? digests : []), artifactState.digest]
         };
       });
     }
@@ -96,7 +102,7 @@ const finalizeInOneInvocation = async ({
   return templates;
 };
 
-const bucketOf = (template: CloudFormationTemplate) => template.Resources[cfLogicalNames.bucket('files')] as any;
+const bucketOf = (template: CloudFormationTemplate) => template.Resources[cfLogicalNames.bucket('files')];
 
 describe('finalizing a template more than once in one invocation', () => {
   test('reproduces the first template exactly when nothing changed in between', async () => {
@@ -112,12 +118,12 @@ describe('finalizing a template more than once in one invocation', () => {
 
     // Each of these appends. Applied to the previous pass's output they would double; applied to the pre-finalization
     // baseline they stay at one.
-    expect(bucketOf(first).Properties.Tags).toEqual([NON_IDEMPOTENT_TAG]);
-    expect(bucketOf(second).Properties.Tags).toEqual([NON_IDEMPOTENT_TAG]);
-    expect((first.Metadata as any).FinalTransformPasses).toEqual(['applied']);
-    expect((second.Metadata as any).FinalTransformPasses).toEqual(['applied']);
-    expect(bucketOf(first).Metadata.ArtifactDigests).toHaveLength(1);
-    expect(bucketOf(second).Metadata.ArtifactDigests).toHaveLength(1);
+    expect(at(bucketOf(first), 'Properties', 'Tags')).toEqual([NON_IDEMPOTENT_TAG]);
+    expect(at(bucketOf(second), 'Properties', 'Tags')).toEqual([NON_IDEMPOTENT_TAG]);
+    expect(first.Metadata?.FinalTransformPasses).toEqual(['applied']);
+    expect(second.Metadata?.FinalTransformPasses).toEqual(['applied']);
+    expect(at(bucketOf(first), 'Metadata', 'ArtifactDigests')).toHaveLength(1);
+    expect(at(bucketOf(second), 'Metadata', 'ArtifactDigests')).toHaveLength(1);
   });
 
   test('lets the second pass observe the artifact state produced after the first one', async () => {
@@ -129,9 +135,9 @@ describe('finalizing a template more than once in one invocation', () => {
       }
     });
 
-    expect(bucketOf(first).Metadata.ArtifactDigests).toEqual(['digest-before-repackaging']);
+    expect(at(bucketOf(first), 'Metadata', 'ArtifactDigests')).toEqual(['digest-before-repackaging']);
     // Rewinding the template must not also rewind what the override functions read.
-    expect(bucketOf(second).Metadata.ArtifactDigests).toEqual(['digest-after-repackaging']);
+    expect(at(bucketOf(second), 'Metadata', 'ArtifactDigests')).toEqual(['digest-after-repackaging']);
     // Nothing from the first pass survives anywhere in the deployed template.
     expect(JSON.stringify(second)).not.toContain('digest-before-repackaging');
   });
@@ -142,8 +148,8 @@ describe('finalizing a template more than once in one invocation', () => {
 
     // Each invocation resolves its own resources, so restoring a stale baseline here would deploy the previous
     // invocation's stack under this invocation's name.
-    expect(bucketOf(firstInvocation).Properties.BucketName).toContain('characterization-finalization');
-    expect(bucketOf(secondInvocation).Properties.BucketName).toContain('characterization-other');
+    expect(at(bucketOf(firstInvocation), 'Properties', 'BucketName')).toContain('characterization-finalization');
+    expect(at(bucketOf(secondInvocation), 'Properties', 'BucketName')).toContain('characterization-other');
     expect(JSON.stringify(secondInvocation)).not.toContain('characterization-finalization');
   });
 });

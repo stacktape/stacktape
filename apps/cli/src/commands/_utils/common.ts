@@ -3,7 +3,7 @@ import type { StackActionType } from '@domain-services/cloudformation-stack-mana
 import type { DetailedStackInfoMap } from '@domain-services/stack-info/types';
 import type { SupportedPrivateCfResourceType } from '@domain-services/cloudformation-registry-manager/types';
 import type { StacktapeCliArgs } from 'src/config/cli/types';
-import type { StpHostingBucket } from '@domain-services/config-manager/resolved-types/hosting-buckets';
+import { requireAwsField } from 'src/aws/response';
 import { type ResourceImpact, type TemplateDiff, diffTemplate } from '@aws-cdk/cloudformation-diff';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { templateManager } from '@domain-services/template-manager';
@@ -75,7 +75,7 @@ const findWorkflowRunsEndedByOperation = async (cfTemplateDiff: TemplateDiff, ne
 const requireConfirmation = (parts: (string | false | 0 | undefined)[]) =>
   confirmationRequiredError({
     message: [
-      `${tuiManager.prettyCommand(globalStateManager.command)} needs confirmation, and this run cannot ask for it.`,
+      `${tuiManager.prettyCommand(globalStateManager.runningCommand)} needs confirmation, and this run cannot ask for it.`,
       ...parts.filter(Boolean)
     ].join('\n'),
     hints: `Review the operation, then run it again with ${tuiManager.prettyOption('autoConfirmOperation')}. --agent and machine-readable output do not confirm an operation.`
@@ -157,9 +157,10 @@ export const potentiallyPromptBeforeOperation = async ({
       operation: stackManager.stackActionType
     })
   ) {
-    const stackName = stackManager.existingStackDetails.StackName;
-    const created = stackManager.existingStackDetails.CreationTime?.toLocaleString();
-    const updated = stackManager.existingStackDetails.LastUpdatedTime?.toLocaleString();
+    const { deployedStackDetails } = stackManager;
+    const stackName = requireAwsField(deployedStackDetails.StackName, 'StackName');
+    const created = deployedStackDetails.CreationTime?.toLocaleString();
+    const updated = deployedStackDetails.LastUpdatedTime?.toLocaleString();
     tuiManager.warn(
       [
         `About to ${stackManager.stackActionType === 'delete' ? 'delete' : 'update'} stack:`,
@@ -226,7 +227,7 @@ const isPromptBeforeOperationNeeded = ({
       };
     };
   }[];
-  operation: StackActionType;
+  operation: StackActionType | undefined;
 }) => {
   const args = globalStateManager.args as StacktapeCliArgs;
   // Only --yes confirms. Agent mode selects output and interaction; it does not approve the operation.
@@ -257,7 +258,8 @@ export const injectEnvironmentToHostedHtmlFiles = async () => {
         const directory = join(globalStateManager.workingDir, bucket.uploadDirectoryPath);
         const [allFiles, environmentToInject] = await Promise.all([
           getAllFilesInDir(directory, false),
-          configManager.resolveDirectives<StpHostingBucket['injectEnvironment']>({
+          // The buckets were filtered to those that set `injectEnvironment`.
+          configManager.resolveDirectives<EnvironmentVar[]>({
             itemToResolve: bucket.injectEnvironment,
             resolveRuntime: true,
             useLocalResolve: true
@@ -275,10 +277,11 @@ export const injectEnvironmentToHostedHtmlFiles = async () => {
 export const writeEnvironmentDotenvFile = async () => {
   return Promise.all(
     configManager.hostingBuckets.map(async (bucket) => {
-      if (!bucket.writeDotenvFilesTo) {
+      // Without `injectEnvironment` there are no values to write.
+      if (!bucket.writeDotenvFilesTo || !bucket.injectEnvironment) {
         return null;
       }
-      const environmentVars = await configManager.resolveDirectives<StpHostingBucket['injectEnvironment']>({
+      const environmentVars = await configManager.resolveDirectives<EnvironmentVar[]>({
         itemToResolve: bucket.injectEnvironment,
         resolveRuntime: true,
         useLocalResolve: true

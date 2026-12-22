@@ -1,4 +1,5 @@
 import { UserCancelledError } from '@application-services/tui-manager';
+import { requireAwsField } from 'src/aws/response';
 import { stageConsoleUrl } from 'src/config/params';
 import { prepareStageNetwork } from '@domain-services/shared-network';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
@@ -124,7 +125,7 @@ export const deployWithEc2Runner = async () => {
 
   await Promise.all([stackManager.refetchStackDetails(stackContext.stackName), budgetManager.loadBudgets()]);
   await deployedStackOverviewManager.refreshStackInfoMap({
-    stackDetails: stackManager.existingStackDetails,
+    stackDetails: stackManager.deployedStackDetails,
     stackResources: stackManager.existingStackResources,
     budgetInfo: budgetManager.getBudgetInfoForSpecifiedStack({ stackName: stackContext.stackName })
   });
@@ -238,12 +239,12 @@ class CloudwatchLogStreamPrinter {
     if (!events.length) {
       return;
     }
-    this.fetchSince = events[events.length - 1].timestamp;
+    this.fetchSince = requireAwsField(events[events.length - 1].timestamp, 'timestamp');
     events
-      .filter((event) => !this.handledEvents.has(event.eventId))
+      .filter((event) => !this.handledEvents.has(requireAwsField(event.eventId, 'eventId')))
       .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
       .forEach((event) => this.printEvent(event));
-    events.forEach((event) => this.handledEvents.add(event.eventId));
+    events.forEach((event) => this.handledEvents.add(requireAwsField(event.eventId, 'eventId')));
   };
 
   private printEvent = (event: FilteredLogEvent) => {

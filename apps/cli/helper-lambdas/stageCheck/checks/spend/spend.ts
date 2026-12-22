@@ -18,6 +18,7 @@ import {
 } from '../../../spendStop/levers';
 import type { ReportAlarmEventParams } from '@stacktape/console-api/aws-identity';
 import type { PausedCheckContext, StageCheck, StageCheckContext } from '../../types';
+import { slackChannelLabel } from '../../../stage-runtime/stage-settings';
 import {
   BASELINE_DAYS,
   BASELINE_MAX_AGE_MINUTES,
@@ -30,7 +31,8 @@ import {
   type SpendAlert,
   type SpendDecision,
   type SubjectRates,
-  timeOfDay
+  timeOfDay,
+  type WindowRate
 } from './decide';
 import {
   hourlyRate,
@@ -159,8 +161,8 @@ export const runSpendCheck = async (
     if (meter === 'nat-data' || meter === 'cdn-data') identities[key] ??= physicalIds[resourceName]?.physicalId ?? key;
   }
   // When CloudFormation last finished changing a resource of the stack: the grace period after a deploy counts from it.
-  const updatedAt = Object.values(physicalIds).flatMap(({ updatedAt }) => (updatedAt ? [updatedAt] : []));
-  const deployFinishedAt = updatedAt.length ? Math.max(...updatedAt) : null;
+  const updateTimes = Object.values(physicalIds).flatMap(({ updatedAt }) => (updatedAt ? [updatedAt] : []));
+  const deployFinishedAt = updateTimes.length ? Math.max(...updateTimes) : null;
 
   let decision: SpendDecision | undefined;
   await updateState((current) => {
@@ -246,7 +248,7 @@ const errorName = (error: unknown) => (error as { name?: string } | undefined)?.
 const withSpendData = (current: Parameters<Parameters<StageCheckContext['updateState']>[0]>[0], data: SpendData) => ({
   ...current,
   phase: data.stops.some(({ state }) => state === 'active') ? 'stopped' : 'watching',
-  data: data as unknown as Record<string, unknown>
+  data
 });
 
 /**
@@ -270,7 +272,7 @@ const readRates = async ({
   return watched.flatMap(({ key, resourceName, meter, queries: subjectQueries, windowUsd }) => {
     const own = series.slice(offset, (offset += subjectQueries.length));
     if (own.some((values) => values === null)) return [];
-    const rates = [];
+    const rates: WindowRate[] = [];
     for (let windowStart = start; windowStart < end; windowStart += WINDOW_MS) {
       const usd = windowUsd(own.map((values) => values!.get(windowStart) ?? 0));
       if (usd === null) return [];
@@ -304,7 +306,7 @@ const readBaselines = async ({
     const own = series.slice(offset, (offset += subjectQueries.length));
     if (own.some((values) => values === null)) continue;
     const starts = [...new Set(own.flatMap((values) => [...values!.keys()]))].sort((a, b) => a - b);
-    const rates = [];
+    const rates: WindowRate[] = [];
     for (const windowStart of starts) {
       const usd = windowUsd(own.map((values) => values!.get(windowStart) ?? 0));
       if (usd !== null) rates.push({ start: windowStart, usdPerHour: hourlyRate(usd) });
@@ -470,7 +472,7 @@ export const buildSpendAlertReport = ({
       channel.type === 'console-channel'
         ? { name: channel.properties.channelName, type: 'console-channel' as const, properties: {} }
         : {
-            name: `#${String(channel.properties.channel ?? '').replace(/^#/u, '')}`,
+            name: slackChannelLabel(channel.properties),
             type: 'slack_app' as const,
             properties: channel.properties
           }

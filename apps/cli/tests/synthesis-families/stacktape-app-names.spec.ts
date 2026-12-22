@@ -9,6 +9,8 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { getDefaultDomainSuffixForStack } from '@stacktape/naming/domain-names';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { compareCodeUnits } from '@utils/misc';
+import { at, optionalAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const identity = {
@@ -20,7 +22,7 @@ const identity = {
 const stackName = 'myshop-production';
 const hashedSuffix = getDefaultDomainSuffixForStack({ ...identity, stackName, version: 2 })!;
 
-type Resource = { Type: string; Properties?: Record<string, any> };
+type Resource = { Type: string; Properties?: Record<string, unknown> };
 
 const webService = (properties: Record<string, unknown> = {}) => ({
   type: 'web-service',
@@ -90,8 +92,8 @@ const consoleDnsRecords = (template: CloudFormationTemplate) =>
       .map(([logicalId, resource]) => [
         logicalId,
         {
-          domainName: resource.Properties!.defaultDomain.domainName,
-          version: resource.Properties!.defaultDomain.version
+          domainName: at(resource, 'Properties', 'defaultDomain', 'domainName'),
+          version: at(resource, 'Properties', 'defaultDomain', 'version')
         }
       ])
   );
@@ -99,7 +101,7 @@ const httpApiDomainNames = (template: CloudFormationTemplate) =>
   resourcesOfType(template, 'AWS::ApiGatewayV2::DomainName').map(([, resource]) => resource.Properties?.DomainName);
 const cloudFrontAliases = (template: CloudFormationTemplate) =>
   resourcesOfType(template, 'AWS::CloudFront::Distribution').flatMap(
-    ([, resource]) => resource.Properties?.DistributionConfig?.Aliases ?? []
+    ([, resource]) => optionalAt(resource, 'Properties', 'DistributionConfig', 'Aliases') ?? []
   );
 /** Resources of the own-domain pipeline: a Route 53 record or an ACM certificate in the user's account. */
 const ownDomainResources = (template: CloudFormationTemplate) =>
@@ -152,8 +154,10 @@ describe('stacktape-app.com addresses', () => {
       }
     });
     expect(httpApiDomainNames(template)).toEqual(['api-myshop-production-x7k2.stacktape-app.com']);
-    expect(cloudFrontAliases(template).sort()).toEqual(
-      ['shop-cdn-myshop-production.stacktape-app.com', `assets-cdn-myshop-production${hashedSuffix}`].sort()
+    expect(cloudFrontAliases(template).sort(compareCodeUnits)).toEqual(
+      ['shop-cdn-myshop-production.stacktape-app.com', `assets-cdn-myshop-production${hashedSuffix}`].sort(
+        compareCodeUnits
+      )
     );
     const cert = Object.values(template.Resources as Record<string, Resource>).find(
       (resource) => resource.Properties?.defaultDomainCert
@@ -181,7 +185,7 @@ describe('stacktape-app.com addresses', () => {
     expect(
       Object.values(consoleDnsRecords(chosen))
         .map(({ domainName }) => domainName)
-        .sort()
+        .sort(compareCodeUnits)
     ).toEqual(
       [
         'myshop.stacktape-app.com',
@@ -191,7 +195,10 @@ describe('stacktape-app.com addresses', () => {
       ].sort()
     );
     expect(httpApiDomainNames(chosen)).toEqual(['api-myshop.stacktape-app.com']);
-    expect(cloudFrontAliases(chosen).sort()).toEqual(['assets-myshop.stacktape-app.com', 'shop-cdn.stacktape-app.com']);
+    expect(cloudFrontAliases(chosen).sort(compareCodeUnits)).toEqual([
+      'assets-myshop.stacktape-app.com',
+      'shop-cdn.stacktape-app.com'
+    ]);
     // The resource's `url` is the chosen name; the CDN's origin is the load balancer's chosen name.
     expect(JSON.stringify(chosen)).toContain('https://myshop.stacktape-app.com');
     expect(ownDomainResources(chosen)).toEqual([]);
@@ -200,14 +207,14 @@ describe('stacktape-app.com addresses', () => {
   });
 
   test('a stack with hashed default domains keeps them, and a chosen name still works there', async () => {
-    const deployedTemplate = {
+    const deployedTemplate: CloudFormationTemplate = {
       Resources: {
         StpDefaultDomainCertCustomResource: {
           Type: 'AWS::CloudFormation::CustomResource',
           Properties: { defaultDomainCert: { certDomainSuffix: '.stacktape-app.com', version: 2 } }
         }
       }
-    } as unknown as CloudFormationTemplate;
+    };
     const fakeConsole = consoleFake({ version: 2 });
     const template = await synthesize(
       { ...resources, api: httpApi({ customDomains: [{ domainName: 'api-myshop.stacktape-app.com' }] }) },

@@ -14,6 +14,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { tagNames } from '@stacktape/naming/tag-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { isRecord as isObject } from '@utils/misc';
 
 /**
  * A new CloudFront distribution used to wait about 35-50 s before CloudFormation started it, for two values that come
@@ -62,9 +63,6 @@ type EdgeLambdaProperties = Partial<Omit<EdgeHelperFunction, 'digest'>> & {
 };
 
 const HELPER_EDGE_FUNCTION_NAMES = new Set(['cdnOriginRequestLambda', 'cdnOriginResponseLambda']);
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 
 const getServiceProperties = (resource: unknown, key: string) => {
   const value = isObject(resource) && isObject(resource.Properties) ? resource.Properties[key] : undefined;
@@ -194,30 +192,31 @@ export const useNewDistributionInputs = ({
     }
 
     const deployedBehaviors = getCacheBehaviors(deployedDistribution);
-    for (const [behaviorKey, behavior] of getCacheBehaviors(distribution)) {
-      for (const association of getAssociations(behavior)) {
-        const customResourceId = getHelperCustomResource(association.LambdaFunctionARN, resources);
-        if (!customResourceId) continue;
-        if (!deployedDistribution) {
-          const version = prepared.edgeVersions.find(
-            ({ customResourceLogicalId }) => customResourceLogicalId === customResourceId
-          );
-          const props = getServiceProperties(resources[customResourceId], 'edgeLambda') as EdgeLambdaProperties;
-          if (version && describesFunction(props, version.function)) association.LambdaFunctionARN = version.versionArn;
-          continue;
-        }
-        const deployedVersion = getAssociations(deployedBehaviors.get(behaviorKey)).find(
-          ({ EventType }) => EventType === association.EventType
-        )?.LambdaFunctionARN;
-        // Only a version of this helper's function: the behavior may have used another edge function before.
-        const functionName = getServiceProperties(resources[customResourceId], 'edgeLambda')?.resourceName;
-        if (
-          typeof deployedVersion === 'string' &&
-          deployedVersion.split(':')[6] === functionName &&
-          deployedUnchanged(customResourceId)
-        ) {
-          association.LambdaFunctionARN = deployedVersion;
-        }
+    const associations = [...getCacheBehaviors(distribution)].flatMap(([behaviorKey, behavior]) =>
+      getAssociations(behavior).map((association) => ({ behaviorKey, association }))
+    );
+    for (const { behaviorKey, association } of associations) {
+      const customResourceId = getHelperCustomResource(association.LambdaFunctionARN, resources);
+      if (!customResourceId) continue;
+      if (!deployedDistribution) {
+        const version = prepared.edgeVersions.find(
+          ({ customResourceLogicalId }) => customResourceLogicalId === customResourceId
+        );
+        const props = getServiceProperties(resources[customResourceId], 'edgeLambda') as EdgeLambdaProperties;
+        if (version && describesFunction(props, version.function)) association.LambdaFunctionARN = version.versionArn;
+        continue;
+      }
+      const deployedVersion = getAssociations(deployedBehaviors.get(behaviorKey)).find(
+        ({ EventType }) => EventType === association.EventType
+      )?.LambdaFunctionARN;
+      // Only a version of this helper's function: the behavior may have used another edge function before.
+      const functionName = getServiceProperties(resources[customResourceId], 'edgeLambda')?.resourceName;
+      if (
+        typeof deployedVersion === 'string' &&
+        deployedVersion.split(':')[6] === functionName &&
+        deployedUnchanged(customResourceId)
+      ) {
+        association.LambdaFunctionARN = deployedVersion;
       }
     }
   }
@@ -275,9 +274,11 @@ class NewDistributionInputs {
       )
     ).then((versions) => versions.filter((version) => version !== undefined));
     // Also after Ctrl+C or a declined prompt: a stack operation still running keeps them (see below).
-    applicationManager.registerCleanUpHook(async ({ success, err }) => {
+    applicationManager.registerCleanUpHook(async (outcome) => {
       // When monitoring failed, the outcome is unknown.
-      if (success || (err as { type?: string } | undefined)?.type === 'STACK_MONITORING') return;
+      if (!outcome || outcome.success || (outcome.err as { type?: string } | undefined)?.type === 'STACK_MONITORING') {
+        return;
+      }
       await this.#deleteAfterFailedDeploy(stackContext.stackName).catch((cleanupError) =>
         tuiManager.debug(`Could not delete the edge functions created for this deploy: ${cleanupError}`)
       );
@@ -407,11 +408,13 @@ class NewDistributionInputs {
     if (!this.#created.length) return;
     const stack = await awsSdkManager.cloudFormation.getDetails(stackName);
     const stackGone = !stack || stack.StackStatus === 'DELETE_COMPLETE';
-    if (stack && !stackGone && stack.StackStatus.endsWith('_IN_PROGRESS')) return;
+    if (stack && !stackGone && stack.StackStatus?.endsWith('_IN_PROGRESS')) return;
+    const stackId = stack?.StackId;
+    if (!stackGone && !stackId) throw new Error(`CloudFormation returned no ID for stack ${stackName}.`);
     const stackLogicalIds = new Set(
-      stackGone
+      stackGone || !stackId
         ? []
-        : (await awsSdkManager.cloudFormation.getResources(stack.StackId))
+        : (await awsSdkManager.cloudFormation.getResources(stackId))
             .filter(({ ResourceStatus }) => ResourceStatus !== 'DELETE_COMPLETE')
             .map(({ LogicalResourceId }) => LogicalResourceId)
     );

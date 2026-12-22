@@ -142,6 +142,16 @@ const ensureImage = async (image: string) => {
   if (!present) await run('docker', ['pull', image]);
 };
 
+/** `GET /` through the container's published port. Undefined while Docker has not published the port yet. */
+const fetchPublishedRoot = async (name: string, port: number): Promise<string | undefined> => {
+  const published = (await run('docker', ['port', name, `${port}/tcp`])).stdout.trim().match(/:(\d+)$/m)?.[1];
+  if (!published) return undefined;
+  const response = await fetch(`http://127.0.0.1:${published}/`);
+  const body = await response.text();
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${body}`);
+  return body;
+};
+
 /** Starts an image with `PORT` set, waits until it answers `GET /` and returns the body. The container is removed. */
 const fetchFromContainer = async (image: string, port = 8080): Promise<string> => {
   const name = `stacktape-buildpack-smoke-${runId}-${Math.random().toString(36).slice(2, 8)}`;
@@ -164,15 +174,8 @@ const fetchFromContainer = async (image: string, port = 8080): Promise<string> =
     for (let attempt = 0; attempt < 240; attempt += 1) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- Polls the server until it answers.
-        const published = (await run('docker', ['port', name, `${port}/tcp`])).stdout.trim().match(/:(\d+)$/m)?.[1];
-        if (published) {
-          // oxlint-disable-next-line no-await-in-loop -- Polls the server until it answers.
-          const response = await fetch(`http://127.0.0.1:${published}/`);
-          // oxlint-disable-next-line no-await-in-loop -- Polls the server until it answers.
-          const body = await response.text();
-          if (response.ok) return body;
-          lastError = new Error(`HTTP ${response.status}: ${body}`);
-        }
+        const body = await fetchPublishedRoot(name, port);
+        if (body !== undefined) return body;
       } catch (error) {
         lastError = error;
       }
@@ -351,7 +354,7 @@ const buildMessage = (value: string) => [{ name: 'BUILD_MESSAGE', value }];
 
 /** Whether BuildKit reused the step Railpack named `stepName` (`#12 uv pip install ...` followed by `#12 CACHED`). */
 const stepWasCached = (output: PackagingOutput, stepName: string) => {
-  const dockerOutput = String(output.details?.dockerOutput ?? '');
+  const dockerOutput = output.details?.dockerOutput ?? '';
   const lines = dockerOutput.split('\n');
   const id = lines.find((line) => line.endsWith(` ${stepName}`) && /^#\d+ /.test(line))?.split(' ')[0];
   return id !== undefined && lines.includes(`${id} CACHED`);

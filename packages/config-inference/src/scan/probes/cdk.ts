@@ -101,7 +101,7 @@ const databaseKindOf = (body: string): DependencyKind => {
   return 'postgres';
 };
 
-const factName = (value: string): string => {
+export const factName = (value: string): string => {
   const safe = value
     .replace(/[^a-zA-Z0-9]+(.)/g, (_, character: string) => character.toUpperCase())
     .replace(/[^a-zA-Z0-9]/g, '')
@@ -109,7 +109,7 @@ const factName = (value: string): string => {
   return safe.length === 0 ? 'resource' : safe;
 };
 
-const stringProperty = (body: string, key: string): string | undefined =>
+export const stringProperty = (body: string, key: string): string | undefined =>
   new RegExp(`\\b${key}\\s*:\\s*["'\`]([^"'\`]+)["'\`]`).exec(body)?.[1];
 
 /** Resolve a Lambda entry declaration to a real source file, or nothing. */

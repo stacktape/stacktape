@@ -22,7 +22,7 @@ import {
   supportedWorkloadExtensions
 } from '@config';
 import { isDirAccessible, isFileAccessible } from '@utils/fs-utils';
-import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric } from '@utils/misc';
+import { capitalizeFirstLetter, getUniqueDuplicates, isAlphanumeric, valueText, isRecord } from '@utils/misc';
 import { GUARDRAIL_TITLES, guardrailScope } from '@stacktape/console-api/guardrails';
 import { CliError } from '@utils/errors';
 import { isGravitonInstanceSize } from './nat';
@@ -279,8 +279,10 @@ export const validateConfigStructure = async ({
   config,
   configPath
 }: {
-  config: StacktapeConfig;
-  configPath: string;
+  /** Null when no configuration was read. */
+  config: StacktapeConfig | null;
+  /** Absent for a configuration given in code. */
+  configPath: string | undefined;
 }) => {
   validateNoLegacyRedisClusters({ config });
   validateNoPipeStdio({ config });
@@ -305,7 +307,7 @@ export const validateConfigStructure = async ({
  * A gateway exposes every tool it lists, so its authentication is an explicit choice: `jwt`, or `none` for a gateway
  * that is meant to be open. The schema error for a missing property does not say that.
  */
-const validateAgentCoreGatewayAuthorizers = ({ config }: { config: StacktapeConfig }) => {
+const validateAgentCoreGatewayAuthorizers = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     if (resource?.type !== 'agentcore-gateway') continue;
     const authorizer = (resource as { properties?: { authorizer?: unknown } }).properties?.authorizer;
@@ -339,7 +341,7 @@ const validateAgentCoreGatewayAuthorizers = ({ config }: { config: StacktapeConf
  * AWS retired Aurora Serverless v1 on 31 March 2025, so v4 does not synthesize it. v2 has different capacity units and
  * creates a new cluster, so the error points to the migration guide instead of reading the config as v2.
  */
-const validateNoAuroraServerlessV1 = ({ config }: { config: StacktapeConfig }) => {
+const validateNoAuroraServerlessV1 = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     const engineType = (resource as { type?: string; properties?: { engine?: { type?: unknown } } } | undefined)
       ?.properties?.engine?.type;
@@ -365,7 +367,7 @@ const validateNoAuroraServerlessV1 = ({ config }: { config: StacktapeConfig }) =
  * CDN cookie, header and query-string selectors set exactly one option, and boolean options must be `true`. v3 accepted
  * `{ all: false }` and used the `all` behaviour anyway, so an explicit error tells the user to write what they mean.
  */
-const validateCdnSelectors = ({ config }: { config: StacktapeConfig }) => {
+const validateCdnSelectors = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     const error = findInvalidCdnSelector((resource as { properties?: unknown } | undefined)?.properties, [
       'properties'
@@ -380,11 +382,15 @@ const validateCdnSelectors = ({ config }: { config: StacktapeConfig }) => {
   }
 };
 
+/** The `properties` of a config entry that the schema has not checked yet; `{}` when it has none. */
+const propertiesOf = (entry: unknown): Record<string, unknown> =>
+  isRecord(entry) && isRecord(entry.properties) ? entry.properties : {};
+
 /**
  * Stacktape v4 renamed `redis-cluster` to `redis` and moved the node settings under `engine`. The schema error alone
  * would not say how to keep an existing cache, so a v3 resource gets the exact replacement for its settings.
  */
-const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig }) => {
+const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig | null }) => {
   const legacyResources = Object.entries(config?.resources || {}).filter(
     ([, resource]) => (resource as { type?: string } | undefined)?.type === 'redis-cluster'
   );
@@ -392,9 +398,8 @@ const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig }) 
     return;
   }
   const [name, resource] = legacyResources[0];
-  const { engineVersion, defaultUserPassword, accessibility, automatedBackupRetentionDays, dev, ...nodeProperties } = ((
-    resource as unknown as { properties?: Record<string, unknown> }
-  ).properties || {}) as Record<string, unknown>;
+  const { engineVersion, defaultUserPassword, accessibility, automatedBackupRetentionDays, dev, ...nodeProperties } =
+    propertiesOf(resource);
   const engineProperties = { ...nodeProperties, version: engineVersion || '6.2' };
   const replacement = {
     type: 'redis',
@@ -428,14 +433,14 @@ const validateNoLegacyRedisClusters = ({ config }: { config: StacktapeConfig }) 
  * Stacktape v4 removed the deprecated `pipeStdio` script property; `stdioMode` is the only control. The schema error
  * alone would only call it an unknown property, so the script gets the exact replacement.
  */
-const validateNoPipeStdio = ({ config }: { config: StacktapeConfig }) => {
+const validateNoPipeStdio = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, script] of Object.entries(config?.scripts || {})) {
-    const properties = (script as unknown as { properties?: Record<string, unknown> } | undefined)?.properties;
-    if (!properties || !('pipeStdio' in properties)) continue;
+    const properties = propertiesOf(script);
+    if (!('pipeStdio' in properties)) continue;
     const { pipeStdio } = properties;
     const replacement =
       properties.stdioMode !== undefined
-        ? `Delete \`pipeStdio\`; the script already sets \`stdioMode: ${String(properties.stdioMode)}\`.`
+        ? `Delete \`pipeStdio\`; the script already sets \`stdioMode: ${valueText(properties.stdioMode)}\`.`
         : pipeStdio === false
           ? 'Replace it with `stdioMode: ignore`.'
           : 'Replace it with `stdioMode: capture`, or delete it: `capture` is the default.';
@@ -708,24 +713,23 @@ export const validateGuardrails = ({
         if (!hasConfig) break;
         const { allowedInstanceSizes, blockedInstanceSizes } = guardrail.properties;
         if (!allowedInstanceSizes?.length && !blockedInstanceSizes?.length) break;
-        for (const db of configManager.databases) {
-          const engine = (db as StpRelationalDatabase).engine;
-          const instanceSizes = getDbInstanceSizes(engine);
-          for (const size of instanceSizes) {
-            if (allowedInstanceSizes?.length && !allowedInstanceSizes.includes(size)) {
-              throw guardrailViolation(
-                guardrail.type,
-                'GUARDRAIL_DATABASE_INSTANCE_SIZE_NOT_ALLOWED',
-                `Database \`${db.name}\` uses instance size \`${size}\`. Allowed sizes: ${allowedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
-              );
-            }
-            if (blockedInstanceSizes?.includes(size)) {
-              throw guardrailViolation(
-                guardrail.type,
-                'GUARDRAIL_DATABASE_INSTANCE_SIZE_BLOCKED',
-                `Database \`${db.name}\` uses blocked instance size \`${size}\`. Blocked sizes: ${blockedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
-              );
-            }
+        const databaseSizes = configManager.databases.flatMap((db) =>
+          getDbInstanceSizes((db as StpRelationalDatabase).engine).map((size) => ({ db, size }))
+        );
+        for (const { db, size } of databaseSizes) {
+          if (allowedInstanceSizes?.length && !allowedInstanceSizes.includes(size)) {
+            throw guardrailViolation(
+              guardrail.type,
+              'GUARDRAIL_DATABASE_INSTANCE_SIZE_NOT_ALLOWED',
+              `Database \`${db.name}\` uses instance size \`${size}\`. Allowed sizes: ${allowedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
+            );
+          }
+          if (blockedInstanceSizes?.includes(size)) {
+            throw guardrailViolation(
+              guardrail.type,
+              'GUARDRAIL_DATABASE_INSTANCE_SIZE_BLOCKED',
+              `Database \`${db.name}\` uses blocked instance size \`${size}\`. Blocked sizes: ${blockedInstanceSizes.map((instanceSize) => `\`${instanceSize}\``).join(', ')}.`
+            );
           }
         }
         break;

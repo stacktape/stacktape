@@ -22,7 +22,6 @@
  * without Docker. None of this confines a client that ignores those settings, so run it where the network is confined
  * (a container with `--network none`) or where an escape reaches nothing that matters.
  */
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { arch, cpus, loadavg, platform as hostPlatform, release } from 'node:os';
@@ -36,6 +35,8 @@ import { createPathWithoutDocker, getCliEnvironment } from '../perf/cli-environm
 import { startExternalServiceFixture } from '../perf/external-service-fixture';
 import { FIXTURE_CONFIG_FILE, writeFixtureConfig, writePackagingFixture } from '../perf/packaging-fixture';
 import { verifyInteractiveLauncher } from '../verify-interactive-launcher';
+import { round } from '../perf/measurement-context';
+import { sha256File } from '../perf/build-release-install';
 
 const QUALIFICATION_VARIANTS = ['off', 'depth-1'] as const;
 type Variant = (typeof QUALIFICATION_VARIANTS)[number];
@@ -51,18 +52,11 @@ const VALIDATE_ARGS = ['validate', '--projectName', 'bytecodequalify', '--stage'
 type CommandRun = { exitCode: number | null; output: string; ms: number };
 type Check = { name: string; ok: boolean; detail: string };
 
-const sha256File = async (path: string) =>
-  createHash('sha256')
-    .update(await readFile(path))
-    .digest('hex');
-
 const median = (values: number[]) => {
   const sorted = values.toSorted((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 };
-
-const round = (value: number) => Math.round(value * 10) / 10;
 
 /** The one release archive in `directory`. */
 const findArchive = async (directory: string) => {

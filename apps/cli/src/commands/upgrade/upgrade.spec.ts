@@ -23,11 +23,13 @@ afterEach(async () => {
 
 const serveChannels = (latestVersions: Record<string, string>) => {
   const requested: string[] = [];
-  globalThis.fetch = (async (url: string) => {
+  const serve = async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
     requested.push(url);
     const host = new URL(url).host;
     return Response.json({ latestVersion: latestVersions[host] });
-  }) as unknown as typeof fetch;
+  };
+  globalThis.fetch = Object.assign(serve, { preconnect: originalFetch.preconnect });
   return requested;
 };
 
@@ -120,6 +122,10 @@ describe('stacktape upgrade', () => {
     await writeJson(join(root, 'monorepo/package.json'), { workspaces: ['services/*'] });
     await writeJson(join(root, 'monorepo/services/api/package.json'), { dependencies: { stacktape: '^4.1.0' } });
     await writeFile(join(root, 'monorepo/bun.lock'), '');
+    // npm's publishable lockfile decides before a Yarn lockfile further up.
+    await writeFile(join(root, 'yarn.lock'), '');
+    await writeJson(join(root, 'shrinkwrapped/package.json'), { dependencies: { stacktape: '^4.1.0' } });
+    await writeFile(join(root, 'shrinkwrapped/npm-shrinkwrap.json'), '');
 
     const cases: [string[], ReturnType<typeof classifyPackageInstallation>][] = [
       [
@@ -168,6 +174,10 @@ describe('stacktape upgrade', () => {
       [
         [`${root}/monorepo/services/api/node_modules/stacktape`],
         { installationType: 'package-local', packageManager: 'bun', isDevDependency: false }
+      ],
+      [
+        [`${root}/shrinkwrapped/node_modules/stacktape`],
+        { installationType: 'package-local', packageManager: 'npm', isDevDependency: false }
       ]
     ];
     for (const [paths, expected] of cases) {
@@ -246,7 +256,7 @@ describe('stacktape upgrade', () => {
       expect(installerFailure.code).toBe('CLI_UPGRADE_INSTALLER_FAILED');
       expect(installerFailure.message).toContain('exit code 3');
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 });

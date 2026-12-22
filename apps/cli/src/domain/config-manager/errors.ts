@@ -6,7 +6,10 @@ import type { Subtype } from '@utils/type-helpers';
 import { isCustomResourceType } from '@utils/referenceable-types';
 import { UPGRADING_FROM_V3_URL } from './utils/v3-config-names';
 
-const inlineCode = (value: unknown) => `\`${String(value)}\``;
+export const configError = (code: string, message: string, hints?: string | string[]) =>
+  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
+
+export const inlineCode = (value: unknown) => `\`${String(value)}\``;
 
 export const configErrors = {
   directiveResourceNotFound({
@@ -687,7 +690,7 @@ export const configErrors = {
       message: `The default export from ${inlineCode(configPath)} must be created with ${inlineCode('defineConfig')}.`
     });
   },
-  configObjectInvalid({ configPath, config }: { configPath: string; config: any }): CliError {
+  configObjectInvalid({ configPath, config }: { configPath: string; config: unknown }): CliError {
     return new CliError({
       category: 'CONFIG_VALIDATION',
       code: 'CONFIG_OBJECT_INVALID',

@@ -224,6 +224,10 @@ async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
   }
 }
 
+/**
+ * @param {string} archivePath
+ * @param {string} destDir
+ */
 async function extractTarGz(archivePath, destDir) {
   const tar = require('tar');
   await tar.x({
@@ -379,7 +383,7 @@ async function ensureBinary() {
         }
 
         if (Date.now() - start > LOCK_WAIT_TIMEOUT_MS) {
-          throw new Error("Another install didn't finish in time. Run the command again.");
+          throw new Error("Another install didn't finish in time. Run the command again.", { cause: error });
         }
 
         await sleep(200);
@@ -557,7 +561,11 @@ async function main() {
 }
 
 if (require.main === module) {
-  main();
+  // `main` reports its own errors and exits; this only catches a failure in that reporting.
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
 }
 
 module.exports = {

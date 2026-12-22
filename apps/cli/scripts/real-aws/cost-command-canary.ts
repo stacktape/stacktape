@@ -34,7 +34,6 @@ import { AutoScalingClient } from '@aws-sdk/client-auto-scaling';
 import {
   CloudFormationClient,
   DeleteStackCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack
 } from '@aws-sdk/client-cloudformation';
@@ -78,7 +77,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { hasDevApiKey } from './source-cli-canary';
+import { hasDevApiKey, assert, describeStack, sleep } from './source-cli-canary';
+import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -112,13 +113,6 @@ const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 const FIXTURE = join(CLI_DIRECTORY, '_test-stacks', 'cost-command', 'stacktape.yml');
 const COMMAND_TIMEOUT_MS = 40 * 60 * 1000;
 const METRICS_TIMEOUT_MS = 20 * 60 * 1000;
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -195,17 +189,6 @@ const scanClients = (options: Options): CostScanClients => {
 
 /** The reads the canary makes itself take no stage type from the Console. */
 const NO_CONSOLE_STAGE_TYPES: ConsoleStageTypes = { state: 'not-connected' };
-
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
 
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
   const owner = stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
@@ -553,7 +536,7 @@ const checkRulesInput = async (options: Options, state: State, report: Record<st
   };
 };
 
-const isMissing = (error: unknown, names: string[]) =>
+export const isMissing = (error: unknown, names: string[]) =>
   error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
 const cleanup = async (clients: Clients, options: Options, stackName: string) => {
@@ -628,8 +611,8 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -720,13 +703,13 @@ export const runCostCanary = async ({ cleanupOnly = false }: { cleanupOnly?: boo
     await checkCliScan(options, state, report, secret);
     await checkRulesInput(options, state, report, secret);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     process.off('SIGINT', onSignal);

@@ -65,6 +65,7 @@ import { processConcurrently, withTimeout } from '@utils/misc';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { parseYaml, stringifyToYaml } from '@utils/yaml';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { requireAwsField } from 'src/aws/response';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { ExpectedError } from '@utils/errors';
@@ -124,15 +125,23 @@ type ArtifactPackagingSource = Pick<
   | 'publishSharedLayer'
 >;
 
+/** `digest`, `s3Key` and `alreadyUploaded` are null for a function that was not packaged, as in dev mode. */
 type LambdaS3UploadInfo = {
   artifactName: string;
-  artifactPath: string;
-  digest: string;
-  s3Key: string;
-  alreadyUploaded: boolean;
+  /** Absent when nothing is uploaded: the object is reused or copied, or the function was not packaged. */
+  artifactPath: string | null | undefined;
+  digest: string | null;
+  s3Key: string | null;
+  alreadyUploaded: boolean | null;
   /** Set when the stored object is copied under a new key instead of uploading a build. */
   copyFromS3Key?: string;
 };
+
+/** A function whose code this deployment uploads from its build, or copies from an object stored before. */
+type LambdaUpload = { artifactName: string; s3Key: string } & (
+  | { copyFromS3Key: string; artifactPath: null }
+  | { copyFromS3Key: undefined; artifactPath: string }
+);
 
 const LEGACY_HOTSWAP_VERSION = 'v000000';
 /** Stored with each successful fast release, which CloudFormation's deployment version output does not record. */
@@ -160,6 +169,10 @@ const KEPT_UNTIL_DELETE_REQUESTED = [
 const keptUntilDeleteRequested = (key: string) =>
   KEPT_UNTIL_DELETE_REQUESTED.includes(key) || key.startsWith(STAGE_SETTINGS_S3_KEY_PREFIX);
 
+/** Code-swap objects and untagged images have no deployment version, so lookups by version leave them out. */
+const hasVersion = <T extends { version: string | null | undefined }>(item: T): item is T & { version: string } =>
+  typeof item.version === 'string';
+
 class DeploymentArtifactManager {
   #packagingSource: ArtifactPackagingSource | undefined;
 
@@ -178,14 +191,22 @@ class DeploymentArtifactManager {
   maximumParallelArtifactUploads: number;
   previousObjects: {
     name: string;
-    version: string;
-    digest: string;
+    /** Null for the objects of code swaps, which have no deployment version. */
+    version: string | null;
+    digest: string | null;
     s3Key: string;
     type: DeploymentBucketObjectType;
     sizeBytes?: number;
   }[] = [];
 
-  previousImages: { name: string; version: string; digest: string; tag: string; dockerDigest: string }[] = [];
+  /** An untagged image has no name, version, digest or tag. */
+  previousImages: {
+    name: string | undefined;
+    version: string | undefined;
+    digest: string | undefined;
+    tag: string | undefined;
+    dockerDigest: string;
+  }[] = [];
   deploymentBucketName: string;
   repositoryName: string;
   repositoryUrl: string;
@@ -198,8 +219,8 @@ class DeploymentArtifactManager {
   #expiredAlarmDeliveryMarkerKeys: string[] = [];
 
   getLambdasToUpload() {
-    return [...configManager.allLambdasToUpload, ...configManager.uptimeProberUploadArtifacts]
-      .map((lambda) => {
+    return [...configManager.allLambdasToUpload, ...configManager.uptimeProberUploadArtifacts].flatMap(
+      (lambda): LambdaUpload[] => {
         const s3UploadInfo = this.getLambdaS3UploadInfo({
           artifactName: lambda.artifactName,
           packaging: lambda.packaging
@@ -211,15 +232,20 @@ class DeploymentArtifactManager {
          */
         if (s3UploadInfo.alreadyUploaded) {
           if (s3UploadInfo.s3Key) this.previouslyUploadedS3KeysUsedInDeployment.push(s3UploadInfo.s3Key);
-          return null;
+          return [];
         }
+        const { artifactName, artifactPath, s3Key, copyFromS3Key } = s3UploadInfo;
         // Skip if no artifact path (lambda wasn't packaged, e.g., in dev mode for some resources)
-        if (!s3UploadInfo.artifactPath && !s3UploadInfo.copyFromS3Key) {
-          return null;
+        if (!artifactPath && !copyFromS3Key) {
+          return [];
         }
-        return s3UploadInfo;
-      })
-      .filter(Boolean);
+        // A packaged function always has the key its build or copy goes to.
+        if (!s3Key) throw new Error(`Function ${artifactName} has no S3 key to upload its code to.`);
+        if (copyFromS3Key) return [{ artifactName, s3Key, copyFromS3Key, artifactPath: null }];
+        if (!artifactPath) return [];
+        return [{ artifactName, s3Key, copyFromS3Key: undefined, artifactPath }];
+      }
+    );
   }
 
   getImagesToUpload() {
@@ -236,7 +262,7 @@ class DeploymentArtifactManager {
         }
         return imageUploadInfo;
       })
-      .filter(Boolean);
+      .filter((imageUploadInfo) => imageUploadInfo !== null);
   }
 
   init = async ({
@@ -354,7 +380,7 @@ class DeploymentArtifactManager {
     if (!isDeleted) {
       const ownCreationRuns =
         stack.StackStatus === 'CREATE_IN_PROGRESS' && !!stack.StackId && stack.StackId === stackManager.createdStackId;
-      if (!endCreation || !ownCreationRuns) return;
+      if (!endCreation || !ownCreationRuns || !stack.StackId) return;
       await awsSdkManager.cloudFormation.delete(stack.StackId, {
         roleArn: configManager.deploymentConfig?.cloudformationRoleArn
       });
@@ -396,6 +422,7 @@ class DeploymentArtifactManager {
   get availablePreviousVersions() {
     return this.previousObjects
       .filter((obj) => obj.name === CF_TEMPLATE_FILE_NAME_WITHOUT_EXT)
+      .filter(hasVersion)
       .map((obj) => obj.version);
   }
 
@@ -407,6 +434,7 @@ class DeploymentArtifactManager {
     return (
       this.previousObjects
         .filter(({ name }) => name === FAST_RELEASE_MARKER_NAME)
+        .filter(hasVersion)
         .map(({ version }) => version)
         .toSorted((a, b) => getNumericVersion(b) - getNumericVersion(a))
         .at(0) ?? null
@@ -452,9 +480,8 @@ class DeploymentArtifactManager {
     const deployedVersion = currentStack.stackOutput[versionOutput] || null;
     const latestFastRelease =
       markers
-        .map(({ Key }) => parseBucketObjectS3Key(Key))
-        .filter((parsed) => parsed?.name === FAST_RELEASE_MARKER_NAME)
-        .map(({ version }) => version)
+        .map(({ Key }) => parseBucketObjectS3Key(requireAwsField(Key, 'Key')))
+        .flatMap((parsed) => (parsed?.name === FAST_RELEASE_MARKER_NAME ? [parsed.version] : []))
         .toSorted((a, b) => getNumericVersion(b) - getNumericVersion(a))
         .at(0) ?? null;
     if (
@@ -512,12 +539,12 @@ class DeploymentArtifactManager {
     const storedTag = skipped
       ? this.previousImages
           .filter(({ name }) => name === jobName)
+          .filter(hasVersion)
           .sort(({ version: v1 }, { version: v2 }) => v2.localeCompare(v1))
           .find((img) => img.digest === digest && img.name === jobName)?.tag
       : undefined;
     // As for functions: a service running another image gets this build's image under a new tag, so it is updated.
     const copyFromTag = storedTag && this.#imageRunsOtherCode({ jobName, digest }) ? storedTag : undefined;
-    const tag = skipped && !copyFromTag ? storedTag : getEcrImageTag(jobName, stackManager.nextVersion, digest);
 
     if (skipped && !storedTag) {
       throw new ExpectedError(
@@ -526,6 +553,8 @@ class DeploymentArtifactManager {
         'Deploy again with --no-cache to rebuild and push it.'
       );
     }
+    const tag =
+      skipped && !copyFromTag && storedTag ? storedTag : getEcrImageTag(jobName, stackManager.nextVersion, digest);
 
     const imageTagWithUrl = this.getImageUrlForJob({ tag });
 
@@ -564,6 +593,7 @@ class DeploymentArtifactManager {
     const storedS3Key = skipped
       ? this.previousObjects
           .filter(({ name: artifactName }) => name === artifactName)
+          .filter(hasVersion)
           .sort(({ version: v1 }, { version: v2 }) => v2.localeCompare(v1))
           .find(({ digest: existingArtifactDigest }) => existingArtifactDigest === digest)?.s3Key
       : undefined;
@@ -586,11 +616,19 @@ class DeploymentArtifactManager {
         copyFromS3Key: storedS3Key
       };
     }
+    // Packaging reports a function unchanged only when an object with its digest is stored (`getExistingDigestsForJob`).
+    if (skipped && !storedS3Key) {
+      throw new ExpectedError(
+        'STACK',
+        `The code of function ${name} was reported unchanged, but no matching object is left in the deployment bucket.`,
+        'Deploy again with --no-cache to rebuild and upload it.'
+      );
+    }
     return {
       artifactName: name,
       artifactPath,
       digest,
-      s3Key: skipped ? storedS3Key : buildLambdaS3Key(name, stackManager.nextVersion, digest),
+      s3Key: skipped && storedS3Key ? storedS3Key : buildLambdaS3Key(name, stackManager.nextVersion, digest),
       alreadyUploaded: skipped
     };
   };
@@ -838,7 +876,11 @@ class DeploymentArtifactManager {
         return (
           running.jobName === jobName &&
           running.digest !== digest &&
-          !codeSwapIntegration.imageMatchesRunningCode(jobName, digest, ecsServiceTaskDefinition.taskDefinitionArn)
+          !codeSwapIntegration.imageMatchesRunningCode(
+            jobName,
+            digest,
+            requireAwsField(ecsServiceTaskDefinition.taskDefinitionArn, 'taskDefinitionArn')
+          )
         );
       })
     );
@@ -853,6 +895,7 @@ class DeploymentArtifactManager {
     let alreadyUploaded = true;
     let s3Key = this.previousObjects
       .filter(({ name }) => name === artifactName)
+      .filter(hasVersion)
       .sort(({ version: v1 }, { version: v2 }) => v2.localeCompare(v1))
       .find(({ digest: existingArtifactDigest }) => existingArtifactDigest === packaging.properties.digest)?.s3Key;
     if (!s3Key) {
@@ -908,7 +951,9 @@ class DeploymentArtifactManager {
       this.deleteImagesFromEcrRepo(
         [
           ...this.successfullyUploadedImages.map((image) => image.tag),
-          ...this.previousImages.filter(({ version }) => version === stackManager.nextVersion).map(({ tag }) => tag)
+          ...this.previousImages
+            .filter(({ version }) => version === stackManager.nextVersion)
+            .flatMap(({ tag }) => (tag ? [tag] : []))
         ],
         this.previousImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest)
       ),
@@ -937,7 +982,7 @@ class DeploymentArtifactManager {
     );
     await Promise.all([
       this.deleteImagesFromEcrRepo(
-        obsoleteImages.filter(({ tag }) => tag).map(({ tag }) => tag),
+        obsoleteImages.flatMap(({ tag }) => (tag ? [tag] : [])),
         await this.#digestsStillUntagged(obsoleteImages)
       ),
       // When previous objects are loaded, user Lambdas and custom-resource Lambdas both have the type "user-lambda".
@@ -1003,7 +1048,7 @@ class DeploymentArtifactManager {
    * See `keepImagesInUse`. Running services count as well: after a code swap, a service keeps its older task revision,
    * whose image can fall out of the retention window.
    */
-  #withoutImagesInUse = async <T extends { tag: string; dockerDigest: string }>(
+  #withoutImagesInUse = async <T extends { tag: string | undefined; dockerDigest: string }>(
     obsolete: T[],
     inUse: { images: string[] }
   ) =>
@@ -1021,7 +1066,7 @@ class DeploymentArtifactManager {
    * upload can tag one of those manifests, for example when a retry pushes the image a failed deployment left untagged.
    * Deleting by digest would delete that manifest with its new tag, so the repository is listed again first.
    */
-  #digestsStillUntagged = async (obsoleteImages: { tag: string; dockerDigest: string }[]) => {
+  #digestsStillUntagged = async (obsoleteImages: { tag: string | undefined; dockerDigest: string }[]) => {
     const untagged = obsoleteImages.filter(({ tag }) => !tag).map(({ dockerDigest }) => dockerDigest);
     if (!untagged.length) return untagged;
     const tagged = new Set(
@@ -1039,6 +1084,7 @@ class DeploymentArtifactManager {
     const deletedKeys = new Set(obsolete.map(({ s3Key }) => s3Key));
     const retainedVersions = this.previousObjects
       .filter(({ name, s3Key }) => name === CF_TEMPLATE_FILE_NAME_WITHOUT_EXT && !deletedKeys.has(s3Key))
+      .filter(hasVersion)
       .map(({ version }) => version);
     try {
       const retainedTemplates = await Promise.all(retainedVersions.map((version) => this.getTemplate({ version })));
@@ -1088,7 +1134,7 @@ class DeploymentArtifactManager {
       });
       await Promise.all([
         this.deleteImagesFromEcrRepo(
-          obsoleteImages.filter((img) => img.tag).map((img) => img.tag),
+          obsoleteImages.flatMap(({ tag }) => (tag ? [tag] : [])),
           // for deleting untagged images
           await this.#digestsStillUntagged(obsoleteImages)
         ),
@@ -1265,7 +1311,7 @@ class DeploymentArtifactManager {
       onSharedLayerUploaded?: (layerNumber: number, uploads: Activity) => void;
     }
   ) => {
-    const jobs: (() => Promise<any>)[] = [];
+    const jobs: (() => Promise<unknown>)[] = [];
 
     if (configManager.allContainerWorkloads.some(needsCloudMapDrain)) {
       jobs.push(async () => {
@@ -1285,7 +1331,8 @@ class DeploymentArtifactManager {
       jobs.push(() => this.uploadStacktapeTemplate());
     }
 
-    this.getLambdasToUpload().forEach(({ artifactName, artifactPath, s3Key, copyFromS3Key }) => {
+    this.getLambdasToUpload().forEach((lambdaUpload) => {
+      const { artifactName, s3Key, copyFromS3Key } = lambdaUpload;
       // A copied artifact keeps its digest, so its maps are already stored.
       const sourceMapsPath =
         !copyFromS3Key && this.packagingSource.getPackagingOutputForJob(artifactName)?.sourceMapsPath;
@@ -1293,10 +1340,12 @@ class DeploymentArtifactManager {
       // A copy is not reported: its declared upload ends as skipped. Stacktape's own functions have none.
       const upload = copyFromS3Key ? undefined : uploads.get(artifactName);
       jobs.push(async () => {
-        if (!copyFromS3Key) return this.uploadLambda({ artifactName, artifactPath, s3Key, activity: upload });
+        if (lambdaUpload.copyFromS3Key === undefined) {
+          return this.uploadLambda({ artifactName, artifactPath: lambdaUpload.artifactPath, s3Key, activity: upload });
+        }
         await awsSdkManager.s3.copyObject({
           bucketName: this.deploymentBucketName,
-          sourceKey: copyFromS3Key,
+          sourceKey: lambdaUpload.copyFromS3Key,
           targetKey: s3Key
         });
         this.successfullyCreatedObjects.push({ s3Key, name: artifactName });
@@ -1385,7 +1434,7 @@ class DeploymentArtifactManager {
     runDeclared(activity, (begun) => this.#syncBuckets(begun, uploads));
 
   #syncBuckets = async (syncBucketActivity: Activity, uploads: Map<string, Activity>) => {
-    const jobs: (() => Promise<any>)[] = [];
+    const jobs: (() => Promise<unknown>)[] = [];
     configManager.allBucketsToSync.forEach(
       ({ bucketName, uploadConfiguration, stpConfigBucketName, deleteRemoved }) => {
         jobs.push(() =>
@@ -1419,7 +1468,7 @@ class DeploymentArtifactManager {
     const nonEmptyBuckets = Object.entries(await this.getBucketsContent()).filter(
       ([_bucketName, objects]) => objects.length
     );
-    let emptyBucketsPromises = [];
+    let emptyBucketsPromises: Promise<unknown>[] = [];
     if (nonEmptyBuckets.length) {
       emptyBucketsPromises = nonEmptyBuckets.map(async ([bucketName, objects]) => {
         await awsSdkManager.s3.deleteObjects(bucketName, objects as ObjectIdentifier[]);
@@ -1481,9 +1530,11 @@ class DeploymentArtifactManager {
   };
 
   getTemplate = async ({ version }: { version: string }): Promise<CloudFormationTemplate> => {
+    const templateVersion = version || stackManager.lastVersion;
+    if (!templateVersion) throw new Error('No template version was given, and the stack has no deployed version.');
     const template = await awsSdkManager.s3.getObjectText({
       bucketName: this.deploymentBucketName,
-      s3Key: getCfTemplateS3Key(version || stackManager.lastVersion)
+      s3Key: getCfTemplateS3Key(templateVersion)
     });
 
     return parseYaml(template);
@@ -1501,7 +1552,7 @@ class DeploymentArtifactManager {
       throw err;
     }
     objects.forEach((object) => {
-      const s3Key = object.Key;
+      const s3Key = requireAwsField(object.Key, 'Key');
       if (s3Key.startsWith('code-swap/')) {
         this.previousObjects.push({ s3Key, name: 'code-swap', version: null, digest: null, type: 'user-lambda' });
         return;
@@ -1525,7 +1576,7 @@ class DeploymentArtifactManager {
       const { digest, name, version } = parsed;
       this.previousObjects.push({
         digest,
-        s3Key: object.Key,
+        s3Key,
         version,
         name,
         type: getDeploymentBucketObjectType(name),
@@ -1546,13 +1597,19 @@ class DeploymentArtifactManager {
       throw err;
     }
     imagesInRepo.forEach((img) => {
-      let jobName: string;
-      let version: string;
-      let digest: string;
+      let jobName: string | undefined;
+      let version: string | undefined;
+      let digest: string | undefined;
       if (img.imageTag) {
         ({ jobName, version, digest } = parseImageTag(img.imageTag));
       }
-      this.previousImages.push({ name: jobName, version, digest, tag: img.imageTag, dockerDigest: img.imageDigest });
+      this.previousImages.push({
+        name: jobName,
+        version,
+        digest,
+        tag: img.imageTag,
+        dockerDigest: requireAwsField(img.imageDigest, 'imageDigest')
+      });
     });
   };
 
@@ -1565,8 +1622,8 @@ class DeploymentArtifactManager {
     const recent = this.#ecrLogin && Date.now() - this.#ecrLogin.startedAt < ECR_LOGIN_REUSE_MS;
     if (!recent) {
       const login = (async () => {
-        const loginDetails = await awsSdkManager.ecr.getAuthorization();
-        await dockerLogin(loginDetails);
+        const { proxyEndpoint, ...credentials } = await awsSdkManager.ecr.getAuthorization();
+        await dockerLogin({ ...credentials, proxyEndpoint: requireAwsField(proxyEndpoint, 'proxyEndpoint') });
       })();
       const attempt = { startedAt: Date.now(), login };
       login.catch(() => {
@@ -1862,7 +1919,8 @@ class DeploymentArtifactManager {
             stackResource.PhysicalResourceId !==
               awsResourceNames.deploymentBucket(globalStateManager.targetStack.globallyUniqueStackHash)
         )
-        .map(async ({ PhysicalResourceId: bucketName }) => {
+        .map(async ({ LogicalResourceId, PhysicalResourceId: bucketName }) => {
+          if (!bucketName) throw new Error(`The S3 bucket ${LogicalResourceId} has no bucket name yet.`);
           // we are first listing all regular objects in the bucket
           objectsToRemove[bucketName] = await awsSdkManager.s3.listObjects(bucketName);
           // even if there are no regular objects, there can be some old versions (delete markers), which would fail bucket deletion as well
@@ -1882,7 +1940,7 @@ class DeploymentArtifactManager {
       [...this.previousImages, ...this.previousObjects]
         // Older CLIs stored hot-swapped artifacts as v000000, which retention removes first. Rebuild instead of reusing them.
         .filter(({ name, version }) => name === jobName && version !== LEGACY_HOTSWAP_VERSION)
-        .map(({ digest }) => digest)
+        .flatMap(({ digest }) => (digest ? [digest] : []))
     );
   };
 
@@ -2055,7 +2113,8 @@ class DeploymentArtifactManager {
       stackManager.existingStackResources
         .filter(({ ResourceType }) => ResourceType === 'AWS::Lambda::Function')
         .map(async ({ LogicalResourceId, PhysicalResourceId, tags }) => {
-          const properties = template.Resources[LogicalResourceId]?.Properties as
+          const logicalId = requireAwsField(LogicalResourceId, 'LogicalResourceId');
+          const properties = template.Resources[logicalId]?.Properties as
             | { Tags?: { Key?: string; Value?: unknown }[] }
             | undefined;
           const stale = (properties?.Tags ?? []).filter(
@@ -2067,19 +2126,20 @@ class DeploymentArtifactManager {
             key && repaired.includes(key) && !expectedKeys.has(key) ? [key] : []
           );
           if (!stale.length && !obsolete.length) return;
-          const { FunctionArn } = await awsSdkManager.lambda.getFunction({ lambdaResourceName: PhysicalResourceId });
+          const { FunctionArn } = await awsSdkManager.lambda.getFunction({
+            lambdaResourceName: requireAwsField(PhysicalResourceId, 'PhysicalResourceId')
+          });
+          const lambdaArn = requireAwsField(FunctionArn, 'FunctionArn');
           await Promise.all([
             ...(stale.length
               ? [
                   awsSdkManager.lambda.tagFunction({
-                    lambdaArn: FunctionArn,
+                    lambdaArn,
                     tags: stale.map(({ Key, Value }) => ({ key: Key!, value: Value as string }))
                   })
                 ]
               : []),
-            ...(obsolete.length
-              ? [awsSdkManager.lambda.untagFunction({ lambdaArn: FunctionArn, tagKeys: obsolete })]
-              : [])
+            ...(obsolete.length ? [awsSdkManager.lambda.untagFunction({ lambdaArn, tagKeys: obsolete })] : [])
           ]);
         })
     );
@@ -2100,7 +2160,7 @@ class DeploymentArtifactManager {
         if (!functionName) return;
         const { FunctionArn } = await awsSdkManager.lambda.getFunction({ lambdaResourceName: functionName });
         await awsSdkManager.lambda.tagFunction({
-          lambdaArn: FunctionArn,
+          lambdaArn: requireAwsField(FunctionArn, 'FunctionArn'),
           tags
         });
       })
@@ -2306,11 +2366,11 @@ class DeploymentArtifactManager {
         // Delete objects that exist now but were not in the manifest (files added after the target version)
         const currentObjects = await awsSdkManager.s3.listObjects(bucketName);
         const manifestKeys = new Set(objects.map((o) => o.key));
-        const toDelete = currentObjects.filter((obj: any) => !manifestKeys.has(obj.Key));
+        const toDelete = currentObjects.filter((obj) => !(obj.Key !== undefined && manifestKeys.has(obj.Key)));
         if (toDelete.length) {
           await awsSdkManager.s3.deleteObjects(
             bucketName,
-            toDelete.map((obj: any) => ({ Key: obj.Key }))
+            toDelete.map((obj) => ({ Key: obj.Key }))
           );
         }
 

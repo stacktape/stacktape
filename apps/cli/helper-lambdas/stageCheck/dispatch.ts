@@ -351,7 +351,14 @@ export const runTick = async ({
       await Promise.race([
         runCheck(),
         new Promise<never>((_resolve, reject) => {
-          timedOut.addEventListener('abort', () => reject(timedOut.reason), { once: true });
+          // The reason is the DOMException `TimeoutError` of `AbortSignal.timeout`, which is an Error.
+          const timeUp = () =>
+            reject(
+              timedOut.reason instanceof Error
+                ? timedOut.reason
+                : new Error(`The ${check.name} check used up its time.`)
+            );
+          timedOut.addEventListener('abort', timeUp, { once: true });
         })
       ]);
     } catch (caught) {

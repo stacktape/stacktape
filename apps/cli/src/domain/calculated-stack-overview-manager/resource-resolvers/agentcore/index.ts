@@ -30,6 +30,7 @@ import {
   mergeConnectToEnvironmentVariables
 } from '../_utils/connect-to-helper';
 import { getAtlasMongoRoleAssociatedUserResource, getPoliciesForRoles } from '../_utils/role-helpers';
+import { requirePresent } from '../_utils/require-present';
 import { getLambdaFunctionSecurityGroup } from '../functions/utils';
 import type {
   AgentCoreBrowserProps,
@@ -38,7 +39,11 @@ import type {
   AgentCoreRuntimeEndpointConfig
 } from '@stacktape/config/agentcore';
 import type { JsBundleSharedProps, PrebuiltImageCwPackagingProps } from '@stacktape/config/deployment-artifacts';
-import type { CloudformationTag, EnvironmentVar, StpIamRoleStatement } from '@stacktape/config/shared';
+import type { CloudformationTag } from '@stacktape/config/shared';
+import type {
+  ResolvedEnvironmentVar,
+  ResolvedIamRoleStatement
+} from '@domain-services/config-manager/resolved-types/shared';
 
 const BEDROCK_AGENTCORE_PRINCIPAL = 'bedrock-agentcore.amazonaws.com';
 const PENDING_IMAGE_URI = '000000000000.dkr.ecr.us-east-1.amazonaws.com/pending:pending';
@@ -130,9 +135,9 @@ const resolveAgentCoreRuntimes = () => {
           MaxLifetime: runtime.lifecycle.maxLifetimeSeconds,
           IdleRuntimeSessionTimeout: runtime.lifecycle.idleTimeoutSeconds
         },
-        RequestHeaderConfiguration: runtime.requestHeaders?.length && {
-          RequestHeaderAllowlist: runtime.requestHeaders
-        },
+        RequestHeaderConfiguration: runtime.requestHeaders?.length
+          ? { RequestHeaderAllowlist: runtime.requestHeaders }
+          : undefined,
         AuthorizerConfiguration: getAuthorizerConfiguration(runtime.authorizer),
         NetworkConfiguration: useVpc
           ? {
@@ -153,7 +158,7 @@ const resolveAgentCoreRuntimes = () => {
         },
         RoleArn: getAtt(roleLogicalName, 'Arn'),
         Tags: getAgentCoreTags(runtime.tags)
-      }) as any,
+      }),
       nameChain
     });
 
@@ -181,7 +186,7 @@ const resolveAgentCoreRuntimes = () => {
           Description: endpoint.description,
           Name: awsResourceNames.agentCoreRuntimeEndpoint(stackName, name, endpoint.name),
           Tags: getAgentCoreTags(runtime.tags)
-        }) as any,
+        }),
         nameChain
       });
     });
@@ -220,11 +225,11 @@ const resolveAgentCoreRuntimes = () => {
         connectTo: runtime.connectTo,
         localResolve: false
       });
-      const environmentVariables = (props.EnvironmentVariables || {}) as Record<string, CloudFormationValue<string>>;
-      props.EnvironmentVariables = environmentVariables;
+      const currentVariables = (props.EnvironmentVariables || {}) as Record<string, CloudFormationValue<string>>;
+      props.EnvironmentVariables = currentVariables;
       props.EnvironmentVariables = Object.fromEntries(
         mergeConnectToEnvironmentVariables(
-          Object.entries(environmentVariables).map(([Name, Value]) => ({ Name, Value })),
+          Object.entries(currentVariables).map(([Name, Value]) => ({ Name, Value })),
           variablesToInject
         ).map(({ Name, Value }) => [Name, Value])
       );
@@ -244,7 +249,7 @@ const resolveAgentCoreMemories = () => {
         EncryptionKeyArn: memory.encryptionKeyArn,
         MemoryStrategies: memory.memoryStrategies,
         Tags: getAgentCoreTags(memory.tags)
-      }) as any,
+      }),
       nameChain: memory.nameChain
     });
     calculatedStackOverviewManager.addStacktapeResourceReferenceableParam({
@@ -335,7 +340,7 @@ const resolveAgentCoreGateways = () => {
               }
             }
           }
-        }) as any,
+        }),
         nameChain
       });
     });
@@ -376,20 +381,31 @@ export const getAgentCoreGatewayResource = ({
 const resolveAgentCoreBrowsers = () => {
   configManager.agentCoreBrowsers.forEach((browser) => {
     const roleLogicalName = cfLogicalNames.agentCoreBrowserRole(browser.name);
+    const recordingBucketName = browser.recording?.bucketName;
     calculatedStackOverviewManager.addCfChildResource({
       cfLogicalName: roleLogicalName,
       resource: getAgentCoreExecutionRole({
         stpResourceName: browser.name,
         roleSuffix: 'browser',
-        iamRoleStatements: browser.recording?.bucketName
+        iamRoleStatements: recordingBucketName
           ? [
               {
                 Action: ['s3:GetBucketLocation', 's3:ListBucket'],
-                Resource: [getBrowserRecordingS3BucketArn(browser.recording) as unknown as string]
+                Resource: [
+                  getBrowserRecordingS3BucketArn({
+                    ...browser.recording,
+                    bucketName: recordingBucketName
+                  })
+                ]
               },
               {
                 Action: ['s3:PutObject', 's3:GetObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
-                Resource: [getBrowserRecordingS3ObjectArn(browser.recording) as unknown as string]
+                Resource: [
+                  getBrowserRecordingS3ObjectArn({
+                    ...browser.recording,
+                    bucketName: recordingBucketName
+                  })
+                ]
               }
             ]
           : []
@@ -407,13 +423,15 @@ const resolveAgentCoreBrowsers = () => {
         NetworkConfiguration: { NetworkMode: 'PUBLIC' },
         RecordingConfig: browser.recording && {
           Enabled: browser.recording.enabled,
-          S3Location: browser.recording.bucketName && {
-            Bucket: browser.recording.bucketName,
-            Prefix: browser.recording.prefix || ''
-          }
+          S3Location: browser.recording.bucketName
+            ? {
+                Bucket: browser.recording.bucketName,
+                Prefix: browser.recording.prefix || ''
+              }
+            : undefined
         },
         Tags: getAgentCoreTags(browser.tags)
-      }) as any,
+      }),
       nameChain: browser.nameChain
     });
     addAgentCoreIdArnParams(browser.nameChain, cfLogicalName, 'BrowserId', 'BrowserArn');
@@ -444,7 +462,7 @@ const resolveAgentCoreCodeInterpreters = () => {
         ExecutionRoleArn: getAtt(roleLogicalName, 'Arn'),
         NetworkConfiguration: { NetworkMode: 'PUBLIC' },
         Tags: getAgentCoreTags(codeInterpreter.tags)
-      }) as any,
+      }),
       nameChain: codeInterpreter.nameChain
     });
     addAgentCoreIdArnParams(codeInterpreter.nameChain, cfLogicalName, 'CodeInterpreterId', 'CodeInterpreterArn');
@@ -460,7 +478,7 @@ const getAgentCoreExecutionRole = ({
 }: {
   stpResourceName: string;
   roleSuffix: string;
-  iamRoleStatements?: StpIamRoleStatement[];
+  iamRoleStatements?: ResolvedIamRoleStatement[];
   accessToResourcesRequiringRoleChanges?: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices?: never[];
 }) =>
@@ -518,25 +536,40 @@ const getAgentCoreExecutionRole = ({
     ]
   });
 
-const getLinkedAgentCoreEnvironment = (runtime: StpAgentCoreRuntime): EnvironmentVar[] =>
-  [
-    runtime.useMemory && {
-      name: 'STP_AGENTCORE_MEMORY_ID',
-      value: getAtt(cfLogicalNames.agentCoreMemory(runtime.useMemory), 'MemoryId')
-    },
-    runtime.useGateway && {
-      name: 'STP_AGENTCORE_GATEWAY_URL',
-      value: getAtt(cfLogicalNames.agentCoreGateway(runtime.useGateway), 'GatewayUrl')
-    },
-    runtime.useBrowser && {
-      name: 'STP_AGENTCORE_BROWSER_ID',
-      value: getAtt(cfLogicalNames.agentCoreBrowser(runtime.useBrowser), 'BrowserId')
-    },
-    runtime.useCodeInterpreter && {
-      name: 'STP_AGENTCORE_CODE_INTERPRETER_ID',
-      value: getAtt(cfLogicalNames.agentCoreCodeInterpreter(runtime.useCodeInterpreter), 'CodeInterpreterId')
-    }
-  ].filter(Boolean) as unknown as EnvironmentVar[];
+const getLinkedAgentCoreEnvironment = (runtime: StpAgentCoreRuntime): ResolvedEnvironmentVar[] => [
+  ...(runtime.useMemory
+    ? [
+        {
+          name: 'STP_AGENTCORE_MEMORY_ID',
+          value: getAtt(cfLogicalNames.agentCoreMemory(runtime.useMemory), 'MemoryId')
+        }
+      ]
+    : []),
+  ...(runtime.useGateway
+    ? [
+        {
+          name: 'STP_AGENTCORE_GATEWAY_URL',
+          value: getAtt(cfLogicalNames.agentCoreGateway(runtime.useGateway), 'GatewayUrl')
+        }
+      ]
+    : []),
+  ...(runtime.useBrowser
+    ? [
+        {
+          name: 'STP_AGENTCORE_BROWSER_ID',
+          value: getAtt(cfLogicalNames.agentCoreBrowser(runtime.useBrowser), 'BrowserId')
+        }
+      ]
+    : []),
+  ...(runtime.useCodeInterpreter
+    ? [
+        {
+          name: 'STP_AGENTCORE_CODE_INTERPRETER_ID',
+          value: getAtt(cfLogicalNames.agentCoreCodeInterpreter(runtime.useCodeInterpreter), 'CodeInterpreterId')
+        }
+      ]
+    : [])
+];
 
 const getRuntimeEndpoints = (runtime: StpAgentCoreRuntime): AgentCoreRuntimeEndpointConfig[] =>
   (runtime.endpoints?.length ? runtime.endpoints : ['default']).map((endpoint) =>
@@ -556,21 +589,22 @@ export const getRuntimeEndpointVersion = (
   endpoint: AgentCoreRuntimeEndpointConfig
 ): string | ReturnType<typeof getAtt> => endpoint.runtimeVersion || getAtt(runtimeCfLogicalName, 'AgentRuntimeVersion');
 
-export const getBrowserRecordingS3ObjectArn = (recording: NonNullable<AgentCoreBrowserProps['recording']>) => {
+type BrowserRecordingBucket = NonNullable<AgentCoreBrowserProps['recording']> & { bucketName: string };
+
+export const getBrowserRecordingS3ObjectArn = (recording: BrowserRecordingBucket) => {
   const prefix = recording.prefix || '';
   return isLiteralBucketName(recording.bucketName)
     ? `arn:aws:s3:::${recording.bucketName}/${prefix}*`
     : join('', ['arn:aws:s3:::', recording.bucketName, '/', prefix, '*']);
 };
 
-export const getBrowserRecordingS3BucketArn = (recording: NonNullable<AgentCoreBrowserProps['recording']>) => {
+export const getBrowserRecordingS3BucketArn = (recording: BrowserRecordingBucket) => {
   return isLiteralBucketName(recording.bucketName)
     ? `arn:aws:s3:::${recording.bucketName}`
     : join('', ['arn:aws:s3:::', recording.bucketName]);
 };
 
-const isLiteralBucketName = (bucketName: NonNullable<AgentCoreBrowserProps['recording']>['bucketName']) =>
-  typeof bucketName === 'string' && !getIsDirective(bucketName);
+const isLiteralBucketName = (bucketName: string) => typeof bucketName === 'string' && !getIsDirective(bucketName);
 
 const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCoreGateway) => {
   if (tool.lambdaArn) {
@@ -579,18 +613,18 @@ const getGatewayToolLambdaArn = (tool: AgentCoreGatewayTool, gateway: StpAgentCo
   return getAtt(
     resolveReferenceToLambdaFunction({
       activeConfig: configManager,
-      stpResourceReference: tool.function,
+      stpResourceReference: requirePresent(tool.function, `function of gateway tool ${tool.name}`),
       referencedFrom: gateway.name,
-      referencedFromType: gateway.type as any
+      referencedFromType: gateway.type
     }).cfLogicalName,
     'Arn'
   );
 };
 
-const getGatewayToolIamStatements = (gateway: StpAgentCoreGateway): StpIamRoleStatement[] =>
+const getGatewayToolIamStatements = (gateway: StpAgentCoreGateway): ResolvedIamRoleStatement[] =>
   (gateway.tools || []).map((tool) => ({
     Action: ['lambda:InvokeFunction'],
-    Resource: [getGatewayToolLambdaArn(tool, gateway) as unknown as string]
+    Resource: [getGatewayToolLambdaArn(tool, gateway)]
   }));
 
 const getAuthorizerConfiguration = (authorizer?: AgentCoreJwtAuthorizerConfig) =>

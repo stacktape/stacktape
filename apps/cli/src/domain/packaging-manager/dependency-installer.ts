@@ -18,6 +18,7 @@ import { CliError } from '@utils/errors';
 import { findProjectRoot } from '@stacktape/packaging/es/project-root';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { startTiming } from '@utils/timings';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const wait = async ({ ms }: { ms: number }) => {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -50,8 +51,6 @@ const INSTALL_CONFIG_FILES = [
   '.yarnrc.yml'
 ];
 const INSTALL_MARKER_VERSION = 3;
-
-const sha256 = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
 
 /** A configuration file's content, or null when it does not exist. Any other read error propagates. */
 const readOptionalConfig = (path: string) =>
@@ -540,7 +539,7 @@ const withInstallLock = async ({
 const HOST_INSTALL_ENVIRONMENT = { pnpm_config_strict_dep_builds: 'false' };
 
 class DependencyInstaller {
-  pendingInstalls: Record<string, Promise<Result | void>> = {};
+  pendingInstalls: Record<string, Promise<Result | void> | undefined> = {};
 
   /** `activity` is the work the install belongs to; without one, the install is its own activity in `phase`. */
   install = async ({
@@ -562,13 +561,15 @@ class DependencyInstaller {
 
     // Determine the actual directory where we should install dependencies
     const installDir = await findProjectRoot(packagePath);
+    // The directory of `packagePath` has a package.json, so the search always finds a root.
+    if (!installDir) throw new Error(`Found no project root for ${packagePath}.`);
 
     const lockFileInfo = await getLockFileData(installDir);
     const packageManager = lockFileInfo.packageManager || 'npm';
     const useCiInstall = !!(ci.isCI && lockFileInfo.lockfilePath);
     const installKey = `${installDir}:${packageManager}`;
 
-    if (this.pendingInstalls[installKey]) {
+    if (this.pendingInstalls[installKey] !== undefined) {
       endTiming({ decision: 'joined-earlier-call', packageManager });
       return this.pendingInstalls[installKey];
     }

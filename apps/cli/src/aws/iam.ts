@@ -1,6 +1,8 @@
+import { valueText, compareCodeUnits, valueAtPath } from '@utils/misc';
 import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
 import type { TuiManager as Printer } from '@application-services/tui-manager';
 import type { GetRoleCommandOutput, IAMClient } from '@aws-sdk/client-iam';
+import { requireAwsField } from './response';
 import {
   AttachRolePolicyCommand,
   CreateRoleCommand,
@@ -79,8 +81,10 @@ export class AwsIam {
     const errorHandler = this.#getErrorHandler(`Failed to add user ${userArn} to be a principal in role ${roleName}.`);
     await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true }).catch(errorHandler);
-    const { AssumeRolePolicyDocument } = role;
-    const parsedAssumeRolePolicy = JSON.parse(decodeURIComponent(AssumeRolePolicyDocument));
+    const { AssumeRolePolicyDocument } = requireAwsField(role, 'Role');
+    const parsedAssumeRolePolicy = JSON.parse(
+      decodeURIComponent(requireAwsField(AssumeRolePolicyDocument, 'AssumeRolePolicyDocument'))
+    );
     const rolePolicyAlreadyHasStatementForThisUser = parsedAssumeRolePolicy.Statement.find(
       ({ Principal }) => Principal?.AWS === userArn
     );
@@ -175,7 +179,11 @@ export class AwsIam {
     const errorHandler = this.#getErrorHandler(`Failed to update the trust policy of role ${roleName}.`);
     await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
     const role = await this.getRole({ roleName, throwErrorWhenRoleNotExists: true }).catch(errorHandler);
-    const policy = JSON.parse(decodeURIComponent(role.AssumeRolePolicyDocument));
+    const policy = JSON.parse(
+      decodeURIComponent(
+        requireAwsField(requireAwsField(role, 'Role').AssumeRolePolicyDocument, 'AssumeRolePolicyDocument')
+      )
+    );
     const statements: unknown[] = [policy.Statement ?? []].flat();
     if (statements.some((existing) => isSameDeveloperTrustStatement(existing, statement))) return false;
     policy.Statement = [...statements, statement];
@@ -192,7 +200,7 @@ export class AwsIam {
     maxSessionDuration
   }: {
     roleName: string;
-    assumeRolePolicyDocument: Record<string, any>;
+    assumeRolePolicyDocument: Record<string, unknown>;
     description?: string;
     maxSessionDuration?: number;
   }) => {
@@ -210,7 +218,7 @@ export class AwsIam {
       .catch(errorHandler);
     await waitUntilRoleExists(
       { client: this.#createClient(), maxWaitTime: 60 },
-      { RoleName: commandOutput.Role.RoleName }
+      { RoleName: requireAwsField(commandOutput.Role, 'Role').RoleName }
     );
     return commandOutput.Role;
   };
@@ -220,7 +228,7 @@ export class AwsIam {
     assumeRolePolicyDocument
   }: {
     roleName: string;
-    assumeRolePolicyDocument: Record<string, any>;
+    assumeRolePolicyDocument: Record<string, unknown>;
   }) => {
     const errorHandler = this.#getErrorHandler(`Unable to update role ${roleName} assume policy.`);
     await this.ensureRoleBoundary({ roleName }).catch(errorHandler);
@@ -259,7 +267,7 @@ export class AwsIam {
       desiredPolicies.map((policyConfig) =>
         this.#createClient().send(
           new PutRolePolicyCommand({
-            PolicyName: `${policyConfig.PolicyName}`,
+            PolicyName: valueText(policyConfig.PolicyName),
             PolicyDocument: JSON.stringify(policyConfig.PolicyDocument),
             RoleName: roleName
           })
@@ -336,12 +344,14 @@ export const getDeveloperTrustStatement = (identityArn: string): DeveloperTrustS
 
 /** IAM may return a one-element list as a string, so the comparison ignores that and the order of the ARNs. */
 const isSameDeveloperTrustStatement = (existing: unknown, statement: DeveloperTrustStatement): boolean => {
-  const canonical = (value: any) =>
+  const canonical = (value: unknown) =>
     JSON.stringify({
-      effect: value?.Effect,
-      principal: [value?.Principal?.AWS].flat(),
-      action: [value?.Action].flat(),
-      principalArns: [value?.Condition?.ArnLike?.['aws:PrincipalArn']].flat().sort()
+      effect: valueAtPath(value, 'Effect'),
+      principal: [valueAtPath(value, 'Principal', 'AWS')].flat(),
+      action: [valueAtPath(value, 'Action')].flat(),
+      principalArns: [valueAtPath(value, 'Condition', 'ArnLike', 'aws:PrincipalArn')]
+        .flat()
+        .sort((left, right) => compareCodeUnits(String(left), String(right)))
     });
   return canonical(existing) === canonical(statement);
 };

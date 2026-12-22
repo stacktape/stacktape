@@ -19,7 +19,7 @@ export const runRawMcpSession = async ({
   const stderrText = new Response(child.stderr).text();
   const send = (message: Record<string, unknown>) =>
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
-  send({
+  await send({
     id: 1,
     method: 'initialize',
     params: {
@@ -28,8 +28,8 @@ export const runRawMcpSession = async ({
       clientInfo: { name: 'stdout-protocol-test', version: '1.0.0' }
     }
   });
-  send({ method: 'notifications/initialized' });
-  send({ id: 2, method: 'tools/list', params: {} });
+  await send({ method: 'notifications/initialized' });
+  await send({ id: 2, method: 'tools/list', params: {} });
   await child.stdin.flush();
 
   let stdout = '';
@@ -56,7 +56,9 @@ export const runRawMcpSession = async ({
         frames.push(frame);
         continue;
       }
-    } catch {}
+    } catch {
+      // Not JSON: counted as a non-protocol line below.
+    }
     nonProtocolLines.push(line);
   }
   return { stdout, stderr, exitCode, frames, nonProtocolLines, disconnected };

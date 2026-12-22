@@ -260,7 +260,7 @@ const executeBunBuild = async ({
   bunBuildStartedAt: number;
   bunBuildFinishedAt: number;
 }> => {
-  const banner = await getSourceMapBanner(sourceMapBannerType);
+  const banner = getSourceMapBanner(sourceMapBannerType);
   // Use monorepo root for module resolution if available, otherwise cwd
   const buildRoot = monorepoRoot || cwd;
   const entryPaths = entrypoints.map((ep) => ep.entryfilePath);
@@ -555,19 +555,17 @@ const createWindowsPathNormalizationPlugin = ({
         const dotExport = (() => {
           const exportsField = packageJson.exports;
           if (typeof exportsField === 'string') return exportsField;
-          if (exportsField && typeof exportsField === 'object') {
-            const dot = (exportsField as Record<string, unknown>)['.'];
-            if (typeof dot === 'string') return dot;
-            if (dot && typeof dot === 'object') {
-              const conditions = dot as Record<string, unknown>;
-              for (const condition of packageEntryConditions(kind)) {
-                const value = conditions[condition];
-                if (typeof value === 'string') return value;
-                if (value && typeof value === 'object') {
-                  const nested = (value as Record<string, unknown>).default;
-                  if (typeof nested === 'string') return nested;
-                }
-              }
+          if (!exportsField || typeof exportsField !== 'object') return undefined;
+          const dot = (exportsField as Record<string, unknown>)['.'];
+          if (typeof dot === 'string') return dot;
+          if (!dot || typeof dot !== 'object') return undefined;
+          const conditions = dot as Record<string, unknown>;
+          for (const condition of packageEntryConditions(kind)) {
+            const value = conditions[condition];
+            if (typeof value === 'string') return value;
+            if (value && typeof value === 'object') {
+              const nested = (value as Record<string, unknown>).default;
+              if (typeof nested === 'string') return nested;
             }
           }
           return undefined;

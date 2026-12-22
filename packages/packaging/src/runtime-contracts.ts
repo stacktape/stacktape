@@ -133,7 +133,8 @@ export type ExecuteProcess = (
     inheritEnvVarsExcept?: string[] | undefined;
     onOutputLine?: (line: string, stream: 'stdout' | 'stderr') => void | undefined;
   }
-) => Promise<ProcessResult>;
+  // The builders only wait for the command, which rejects when it fails. They read output through `onOutputLine`.
+) => Promise<unknown>;
 
 export type RunDocker = (
   commands: string[],

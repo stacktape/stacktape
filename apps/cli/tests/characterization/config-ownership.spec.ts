@@ -9,13 +9,14 @@ import {
   sortConfigSchemaSourcePaths
 } from '../../scripts/code-generation/utils';
 import * as ts from 'typescript';
+import { at, listAt, recordAt } from '../../scripts/support/json-path';
 
 /**
  * The published config schema is generated from `@stacktape/config`. These are semantic probes, not a snapshot:
  * the generator's union ordering is not reproducible (see apps/cli/AGENTS.md), so ordering is deliberately not
  * asserted, while membership, reachability, root shape and documentation content are.
  */
-let cachedSchema: Promise<any> | undefined;
+let cachedSchema: Promise<unknown> | undefined;
 const configSchema = () => {
   // `getSchemaForSymbol` rather than `generateConfigSchema`: the latter writes the committed schema file as a
   // side effect, and running the tests must not modify a generated artifact.
@@ -131,8 +132,8 @@ describe('the configuration model is owned by @stacktape/config', () => {
   test('the schema still describes the same configuration language', async () => {
     const schema = await configSchema();
 
-    expect(Object.keys(schema.definitions).length).toBeGreaterThan(450);
-    expect(Object.keys(schema.properties).sort()).toEqual(
+    expect(Object.keys(recordAt(schema, 'definitions')).length).toBeGreaterThan(450);
+    expect(Object.keys(recordAt(schema, 'properties')).sort()).toEqual(
       [
         'cloudformationResources',
         'directives',
@@ -147,8 +148,8 @@ describe('the configuration model is owned by @stacktape/config', () => {
         'deploymentConfig'
       ].sort()
     );
-    const resourceDefinitions = schema.definitions.StacktapeResourceDefinition.anyOf.map(
-      (definition: { $ref: string }) => definition.$ref
+    const resourceDefinitions = listAt(schema, 'definitions', 'StacktapeResourceDefinition', 'anyOf').map(
+      (definition) => at(definition, '$ref')
     );
     expect(resourceDefinitions.length).toBeGreaterThan(45);
     for (const resourceType of [
@@ -162,20 +163,22 @@ describe('the configuration model is owned by @stacktape/config', () => {
       expect(resourceDefinitions).toContain(`#/definitions/${resourceType}`);
     }
     // The raw escape hatch remains open but rejects values that are not CloudFormation resources.
-    expect(schema.properties.cloudformationResources.additionalProperties).toEqual({
+    expect(at(schema, 'properties', 'cloudformationResources', 'additionalProperties')).toEqual({
       $ref: '#/definitions/AnyCloudFormationResource'
     });
-    expect(schema.definitions).not.toHaveProperty('IntrinsicFunction');
+    expect(recordAt(schema, 'definitions')).not.toHaveProperty('IntrinsicFunction');
   });
 
   test('product documentation survives the move into the package', async () => {
     const schema = await configSchema();
 
-    expect(schema.properties.projectName.description).toContain('#### Project name');
-    expect(schema.definitions.LambdaFunction.description).toContain('serverless compute resource');
+    expect(at(schema, 'properties', 'projectName', 'description')).toContain('#### Project name');
+    expect(at(schema, 'definitions', 'LambdaFunction', 'description')).toContain('serverless compute resource');
     expect(countDescriptions(schema)).toBeGreaterThan(1_500);
-    expect(schema.properties.projectName.description).not.toMatch(/\*\*Example \((YAML|TypeScript)\):\*\*/);
-    expect(schema.definitions.SyntheticBrowserTestProps.properties.scriptPath.description).toContain(
+    expect(at(schema, 'properties', 'projectName', 'description')).not.toMatch(
+      /\*\*Example \((YAML|TypeScript)\):\*\*/
+    );
+    expect(at(schema, 'definitions', 'SyntheticBrowserTestProps', 'properties', 'scriptPath', 'description')).toContain(
       'export const handler'
     );
   });

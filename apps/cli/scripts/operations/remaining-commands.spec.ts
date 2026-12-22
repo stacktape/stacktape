@@ -188,7 +188,7 @@ test.skipIf(process.platform === 'win32')(
       fixture.aws.on('cloudformation.SetTypeDefaultVersion', () => xml('SetTypeDefaultVersion', {}));
       const child = fixture.start(['cf-module:update', '--region', 'eu-west-1'], { tty: true });
       await child.waitFor('Choose a module');
-      child.write('\x1b[B\r');
+      await child.write('\x1b[B\r');
       const done = await child.finished;
       expect(done.exitCode, done.stdout).toBe(0);
       expect(stripAnsi(done.stdout)).toContain('Module upstashRedis updated');
@@ -208,7 +208,7 @@ test.skipIf(process.platform === 'win32')(
       }));
       const denied = fixture.start(['cf-module:update', '--region', 'eu-west-1'], { tty: true });
       await denied.waitFor('Choose a module');
-      denied.write('\x1b[B\r');
+      await denied.write('\x1b[B\r');
       const rejected = await denied.finished;
       expect(rejected.exitCode).toBe(1);
       expect(stripAnsi(rejected.stdout)).toContain('j9 registry denied');

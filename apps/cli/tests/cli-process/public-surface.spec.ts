@@ -116,8 +116,8 @@ test('ordinary secret set accepts --value, --file and piped stdin without a valu
       ['stdin', [], 'from stdin']
     ] as const) {
       const child = fixture.start(['secret', 'set', name, ...flags, '--region', 'eu-west-1', '--json', '--quiet']);
-      child.write(value);
-      child.child.stdin?.end();
+      await child.write(value);
+      await child.child.stdin?.end();
       const result = await child.finished;
       expect(result.exitCode, result.stdout + result.stderr).toBe(0);
       expect(stored.get(name)).toBe(value);

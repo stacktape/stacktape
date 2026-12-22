@@ -2,8 +2,9 @@ import type { StacktapeConfig } from '@stacktape/config';
 import type { DurableWorkflowRuntime } from '@stacktape/config/durable-workflows';
 import type { LambdaPackaging } from '@stacktape/config/deployment-artifacts';
 import type { StpDurableWorkflow } from '@domain-services/config-manager/resolved-types/durable-workflows';
-import { CliError } from '@utils/errors';
 import { getLambdaRuntime } from './lambdas';
+import { isRecord } from '@utils/misc';
+import { configError } from '../errors';
 
 /** AWS's limit for one invocation of a function, durable or not (raised from 900 s on 19 Nov 2026). */
 export const MAX_LAMBDA_TIMEOUT_SECONDS = 1800;
@@ -43,18 +44,14 @@ const UNSUPPORTED_PROPERTIES: Record<string, string> = {
   retries: 'Set retries in your workflow code, per step (the `retryStrategy` option of `ctx.step`).'
 };
 
-const configError = (code: string, message: string, hints?: string | string[]) =>
-  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
-
 /**
  * Checks that the schema would reject with a generic message: synchronous events and function-only properties on a
  * workflow. Runs before the schema validation so the error says why and what to do instead.
  */
-export const validateDurableWorkflowsBeforeSchema = ({ config }: { config: StacktapeConfig }) => {
+export const validateDurableWorkflowsBeforeSchema = ({ config }: { config: StacktapeConfig | null }) => {
   for (const [name, resource] of Object.entries(config?.resources || {})) {
     if (resource?.type !== 'durable-workflow') continue;
-    const properties: Record<string, unknown> =
-      (resource as unknown as { properties?: Record<string, unknown> }).properties ?? {};
+    const properties: Record<string, unknown> = isRecord(resource.properties) ? resource.properties : {};
     for (const [property, explanation] of Object.entries(UNSUPPORTED_PROPERTIES)) {
       if (properties[property] !== undefined) {
         throw configError(

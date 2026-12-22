@@ -18,6 +18,7 @@ import {
   LLM_DISCOVERY_FILES
 } from '../src/build/cli-generated-inputs.ts';
 import { entryToUrlSlug } from '../src/utils/route-slugs.ts';
+import { normalize } from '../src/utils/git-dates.ts';
 
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const cliArgs = process.argv.slice(2);
@@ -42,7 +43,6 @@ const ERROR_PAGE = '404.html';
 const errors: string[] = [];
 const fail = (message: string) => errors.push(message);
 
-const normalize = (value: string) => value.replace(/\\/g, '/');
 const walk = (directory: string): string[] =>
   readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
@@ -234,15 +234,14 @@ for (const [filePath, html] of htmlByFile) {
       continue;
     }
 
-    if (url.hash && targetFile.endsWith('.html')) {
-      const targetHtml = htmlByFile.get(targetFile) ?? readFileSync(targetFile, 'utf8');
-      const fragment = decodeURIComponent(url.hash.slice(1));
-      if (fragment && !idsFor(targetHtml).has(fragment)) {
-        // The frozen v3 pages keep the anchors they linked to, including the listed ones v3 itself lacked.
-        const known = isArchive && KNOWN_MISSING_ARCHIVE_ANCHORS.has(`${shownPath} ${rawReference}`);
-        if (known) archiveFragmentNotices.add(`${shownPath} ${rawReference}`);
-        else fail(`${shownPath}: missing fragment ${rawReference}`);
-      }
+    if (!url.hash || !targetFile.endsWith('.html')) continue;
+    const targetHtml = htmlByFile.get(targetFile) ?? readFileSync(targetFile, 'utf8');
+    const fragment = decodeURIComponent(url.hash.slice(1));
+    if (fragment && !idsFor(targetHtml).has(fragment)) {
+      // The frozen v3 pages keep the anchors they linked to, including the listed ones v3 itself lacked.
+      const known = isArchive && KNOWN_MISSING_ARCHIVE_ANCHORS.has(`${shownPath} ${rawReference}`);
+      if (known) archiveFragmentNotices.add(`${shownPath} ${rawReference}`);
+      else fail(`${shownPath}: missing fragment ${rawReference}`);
     }
   }
 }

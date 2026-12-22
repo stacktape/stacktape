@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { classes } from '../class-names.js';
 
 export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger' | 'info' | 'accent';
 export type BadgeVariant = 'soft' | 'solid' | 'outline' | 'raised';
@@ -16,8 +17,6 @@ export type BadgeProps = {
   style?: CSSProperties;
   as?: 'div' | 'span';
 };
-
-const classes = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
 /** A compact semantic label whose tone has the same meaning in every Stacktape application. */
 export function Badge({

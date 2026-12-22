@@ -19,7 +19,6 @@
  * `.stacktape/external-tools-e2e/<timestamp>/report.json`, or to `--output-dir`.
  */
 import type { Subprocess } from 'bun';
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,20 +26,19 @@ import { gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import AdmZip from 'adm-zip';
 import * as tar from 'tar';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 type Tool = 'railpack' | 'session-manager-plugin';
 type Platform = 'linux' | 'alpine' | 'linux-arm' | 'macos' | 'macos-arm' | 'win' | 'win-arm';
 type Asset = { url: string; sha256: string; bytes: number; archive: 'tar.gz' | 'zip' | 'deb'; executable: string };
 type Manifest = Record<Tool, { version: string; assets: Partial<Record<Platform, Asset>> }>;
 type DownloadStart = { tool: Tool; version: string; bytes: number };
+/** A resolution that succeeded always has a path, and one that failed always has a message. */
 type DriverResult = {
-  ok: boolean;
-  path?: string;
   output?: string;
-  message?: string;
   code?: string;
   downloadStarts?: DownloadStart[];
-};
+} & ({ ok: true; path: string; message?: string } | { ok: false; path?: string; message: string });
 
 const CLI_ROOT = resolve(import.meta.dir, '..');
 const VERSIONS: Record<Tool, string> = { railpack: '0.40.1', 'session-manager-plugin': '1.2.707.0' };
@@ -122,8 +120,6 @@ const syntheticExecutable = (tool: Tool) =>
     'esac',
     ''
   ].join('\n');
-
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /**
  * A tarball holding `entry` (written at `entry` below `root`), gzipped as the upstream releases are. Debian's
@@ -604,7 +600,7 @@ const main = async () => {
       ]);
       // Well past the bound the driver is still waiting: stop it and report that.
       let stillWaiting = false;
-      const deadline = setTimeout(
+      const deadlineTimer = setTimeout(
         () => {
           stillWaiting = true;
           child.kill('SIGKILL');
@@ -612,7 +608,7 @@ const main = async () => {
         Math.min(bounds.idleMs, bounds.totalMs) + 10_000
       );
       const result = await finish(child);
-      clearTimeout(deadline);
+      clearTimeout(deadlineTimer);
       return { result, stillWaiting, elapsedMs: Math.round(performance.now() - started) };
     };
     const failedWithinBound = (run: Awaited<ReturnType<typeof boundedRun>>, boundMs: number, reason: RegExp) =>
@@ -675,6 +671,21 @@ const main = async () => {
     // A matching checksum is not permission to extract sibling paths or publish archive links as executables.
     const sentinel = join(work, 'outside-extraction');
     await writeFile(sentinel, 'untouched outside file', { mode: 0o600 });
+    const hostileZip = (tool: Parameters<typeof syntheticExecutable>[0], executable: string, attack: string) => {
+      const malicious = new AdmZip();
+      const entry = malicious.addFile(
+        executable,
+        Buffer.from(attack === 'symlink' ? sentinel : syntheticExecutable(tool))
+      );
+      if (attack === 'symlink') entry.attr = (0o120777 << 16) >>> 0;
+      malicious.addFile('xx/escaped-member', Buffer.from('unwanted sibling'));
+      // Equal-length replacement preserves the ZIP's offsets, while putting traversal in both member headers.
+      const body: Uint8Array = Buffer.from(malicious.toBuffer());
+      for (let offset = 0; (offset = Buffer.from(body).indexOf('xx/escaped-member', offset)) !== -1; offset += 3) {
+        body.set(Buffer.from('../'), offset);
+      }
+      return body;
+    };
     for (const [tool, platform, archive] of [
       ['railpack', 'macos', 'railpack.tar.gz'],
       ['session-manager-plugin', 'linux', 'session-manager-plugin.deb'],
@@ -690,18 +701,7 @@ const main = async () => {
         const escaped = join(work, 'escaped-member');
         let body: Uint8Array;
         if (archive.endsWith('.zip')) {
-          const malicious = new AdmZip();
-          const entry = malicious.addFile(
-            executable,
-            Buffer.from(attack === 'symlink' ? sentinel : syntheticExecutable(tool))
-          );
-          if (attack === 'symlink') entry.attr = (0o120777 << 16) >>> 0;
-          malicious.addFile('xx/escaped-member', Buffer.from('unwanted sibling'));
-          // Equal-length replacement preserves the ZIP's offsets, while putting traversal in both member headers.
-          body = Buffer.from(malicious.toBuffer());
-          for (let offset = 0; (offset = Buffer.from(body).indexOf('xx/escaped-member', offset)) !== -1; offset += 3) {
-            body.set(Buffer.from('../'), offset);
-          }
+          body = hostileZip(tool, executable, attack);
         } else {
           const data = hostileTar([
             { path: escaped, body: 'absolute member must stay absent' },
@@ -807,7 +807,7 @@ const main = async () => {
     );
     // Stop the only download endpoint before resolving the warm cache again.
     // This establishes offline execution, rather than merely a request count while online.
-    server.stop(true);
+    await server.stop(true);
     const offline = await resolveIn('railpack', 'linux');
     const offlinePlanner = await finish(startDriver(['--call-site', 'planner', '--cwd', project]));
     check(
@@ -824,7 +824,7 @@ const main = async () => {
     for (const child of children) child.kill('SIGKILL');
     await Promise.all([...children].map((child) => child.exited));
     releaseStall();
-    server.stop(true);
+    await server.stop(true);
     await writeFile(
       join(outputDirectory, 'report.json'),
       `${JSON.stringify({ checks, requests: Object.fromEntries(requests), manifest }, null, 2)}\n`

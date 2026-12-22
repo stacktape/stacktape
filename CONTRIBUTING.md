@@ -19,7 +19,7 @@ Thanks for helping. This page explains what we accept and how to get a change me
 The public repository contains the CLI, documentation, init wizard, website, VS Code extension and reusable packages.
 `apps/console` is a private Git submodule; everything public installs, tests and builds without it.
 
-Use Node 24.15 or newer within the Node 24 release line, pnpm 11.17.0 and Bun 1.4.4:
+Use Node 24.15 or newer within the Node 24 release line, pnpm 11.17.0 and Bun 1.5.0:
 
 ```sh
 pnpm install --frozen-lockfile

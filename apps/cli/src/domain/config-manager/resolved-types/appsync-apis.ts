@@ -5,4 +5,8 @@ export type StpAppSyncApi = AppSyncApi['properties'] & {
   type: AppSyncApi['type'];
   configParentResourceType: AppSyncApi['type'];
   nameChain: string[];
+  // Set by the config's defaults when the config leaves them out.
+  schemaFilePath: string;
+  queryDepthLimit: number;
+  resolverCountLimit: number;
 };

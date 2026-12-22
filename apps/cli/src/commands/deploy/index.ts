@@ -31,7 +31,7 @@ import {
 } from '@application-services/stacktape-trpc-api-manager/operation-recording';
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
 import { createHash } from 'node:crypto';
-import { CliError, ExpectedError } from '@utils/errors';
+import { CliError, type ExpectedError } from '@utils/errors';
 import type { PackageWorkloadOutput } from '@domain-services/packaging-manager/types';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
@@ -142,7 +142,7 @@ type FullDeployOperation = {
     rollsBackOnFailure: boolean;
     getTemplateBeforeReplacing: () => { template: object; removedResources: string[] } | undefined;
     getTemplateBeforeBoundary: () => { template: object; roles: string[] } | undefined;
-    stackActionType: string;
+    stackActionType: string | undefined;
   };
   tui: Pick<DeployOperation['tui'], 'info' | 'warn'>;
 };
@@ -188,6 +188,13 @@ export const commandDeploy = async () => {
   return deployLocally(initTargetExpectation);
 };
 
+/** The config file of the deploy. Deploy requires one, so it is known before the target is checked. */
+const deployConfigPath = () => {
+  const { configPath } = globalStateManager;
+  if (!configPath) throw new Error('The deploy has no config file.');
+  return configPath;
+};
+
 const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeployTargetExpectation>) => {
   const {
     args,
@@ -219,7 +226,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
           beforeConfigInit: async (target) => {
             const [existingStack, configSha256] = await Promise.all([
               awsSdkManager.cloudFormation.getDetails(target.stackName),
-              readDeployConfigSha256(globalStateManager.configPath)
+              readDeployConfigSha256(deployConfigPath())
             ]);
             assertDeployTargetExpectation({
               expectation: initTargetExpectation,
@@ -247,7 +254,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
         projectName: stackContext.projectName,
         stage: stackContext.stage,
         region: stackContext.region,
-        configSha256: await readDeployConfigSha256(globalStateManager.configPath),
+        configSha256: await readDeployConfigSha256(deployConfigPath()),
         stack: stack.existingStackDetails
       })
     });
@@ -329,14 +336,14 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   const inSharedNetwork = stageNetwork.decision.kind === 'shared';
   // Priced locally while the workloads build: the new config against the deployed one, with the same prices.
   const stackPrice = startStackPriceEstimate({
-    config: config.config,
+    config: config.loadedConfig,
     region: stackContext.region,
     sharedNetwork: inSharedNetwork,
     deployedSharedNetwork: deployedTemplateUsesSharedNetwork(),
     deployedTemplate: template.oldTemplate,
     globalAlarms: config.globalConfigAlarms,
     suggestSleepFor: deploySuggestsSleep({
-      sleep: config.config.stackConfig?.sleep,
+      sleep: config.loadedConfig.stackConfig?.sleep,
       preview: Boolean(
         readPreviewContext({ command: 'deploy', flag: globalStateManager.args.preview, env: process.env[PREVIEW_ENV] })
       ),
@@ -431,14 +438,16 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
   // waits for them. The stack is then created in one CloudFormation operation. When the deploy fails and leaves no
   // stack, they are deleted again.
   const artifactStoreCreation = createsStack ? deploymentArtifacts.createArtifactStore() : undefined;
-  if (artifactStoreCreation) {
+  if (artifactStoreCreation !== undefined) {
     // A build failure is the error to report; this one is reported where the upload waits for it.
     artifactStoreCreation.catch(() => {});
     application.registerCleanUpHook(async ({ success, interrupted, err }) => {
       if (success) return;
       // Not after Ctrl+C, which leaves the creation running, or when monitoring failed and the outcome is unknown.
       const endCreation =
-        !interrupted && stack.rollsBackOnFailure && (err as ExpectedError | undefined)?.type !== 'STACK_MONITORING';
+        !interrupted &&
+        stack.rollsBackOnFailure &&
+        !(typeof err === 'object' && err !== null && 'type' in err && err.type === 'STACK_MONITORING');
       // Releasing writes to the bucket, so it has to finish before the bucket is emptied.
       await releaseHeldStackLock();
       await deploymentArtifacts.deleteArtifactStoreOfFailedFirstDeploy(stackContext.stackName, { endCreation });
@@ -523,6 +532,8 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     fastDeployPlan.functions.length + fastDeployPlan.services.length > 0 ||
     config.allBucketsToSync.length > 0;
   const releaseVersion = createsRelease ? stack.nextVersion : stack.lastVersion;
+  // Without a new release the stack is already deployed, and every deployed stack has a version.
+  if (!releaseVersion) throw new Error('The deployed stack has no deployment version.');
   // A fast deployment changes only code, so the configuration and the estimate are the ones already deployed: it prints
   // no estimate. The command result carries the price either way.
   const price = await stackPrice.result();
@@ -563,7 +574,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
       changeEvidence: 'local-template-diff',
       deploymentVersion: releaseVersion,
       stackId: stack.existingStackDetails?.StackId,
-      previousDeploymentVersion: stack.lastVersion,
+      previousDeploymentVersion: stack.lastVersion ?? undefined,
       previousTemplate: stack.stackActionType === 'update' ? template.oldTemplate : undefined,
       template: template.getTemplate(),
       artifacts: packagedWorkloads,
@@ -774,7 +785,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     });
     obsoleteArtifactDeletion.catch(() => {});
     await deployedStackOverview.refreshStackInfoMap({
-      stackDetails: stack.existingStackDetails,
+      stackDetails: stack.deployedStackDetails,
       stackResources: stack.existingStackResources,
       budgetInfo: budget.getBudgetInfoForSpecifiedStack({ stackName: stackContext.stackName })
     });
@@ -912,7 +923,7 @@ const deployLocally = async (initTargetExpectation: ReturnType<typeof parseDeplo
     // The findings were printed before the build; only the Console stores them and the dependency inventory.
     if (!securityAssessment || globalStateManager.isAccountFree) return;
     const securityInventory = await uploadSecurityInventory({
-      inventory: securityInventoryPromise ? await securityInventoryPromise : null,
+      inventory: securityInventoryPromise !== null ? await securityInventoryPromise : null,
       deploymentArtifacts,
       version: releaseVersion,
       tui

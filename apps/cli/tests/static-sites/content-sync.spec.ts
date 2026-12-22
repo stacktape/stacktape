@@ -460,7 +460,7 @@ test('direct bucket sync runs without a usable config, updates content and delet
   let controlPlane: ControlPlaneFake | undefined;
   const bucket = 'direct-static-content';
   const home = join(root, 'home');
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...buildOfflineQualificationEnvironment({
       endpoint: ministack.endpoint,
       invocationId: 'static-sync',

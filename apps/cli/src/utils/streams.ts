@@ -16,7 +16,7 @@ export class StreamTransformer extends Transform {
     this.putTransformers = putTransformers;
   }
 
-  _transform(chunk: string, _encoding: string, cb: () => any) {
+  _transform(chunk: string, _encoding: string, cb: () => void) {
     let data = String(chunk);
 
     if (this.lastLineData) {
@@ -41,14 +41,14 @@ export class StreamTransformer extends Transform {
         continue;
       }
       const transformedResult = applyAll(this.lineTransformers, line);
-      if (!transformedResult.startsWith(IGNORE_LINE_MARK)) {
+      if (transformedResult !== null && !transformedResult.startsWith(IGNORE_LINE_MARK)) {
         this.push(`${transformedResult}\n`);
       }
     }
     cb();
   }
 
-  _flush(cb: () => any) {
+  _flush(cb: () => void) {
     if (!this.lastLineData) {
       return cb();
     }

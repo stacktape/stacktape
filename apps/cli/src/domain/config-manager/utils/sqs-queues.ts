@@ -1,4 +1,4 @@
-import { getAtt } from '@stacktape/cloudformation/intrinsics';
+import { getAtt, type GetAttIntrinsic } from '@stacktape/cloudformation/intrinsics';
 import type { StpResourceType } from '@domain-services/config-manager/resolved-types/resources';
 import type { StpSqsQueue } from '@domain-services/config-manager/resolved-types/sqs-queues';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
@@ -106,10 +106,10 @@ export const getAllQueuePolicyStatements = ({
   activeConfig: ConfigManager;
   resource: StpSqsQueue;
 }) => {
-  const result: (SqsQueuePolicyStatement & { Resource: any })[] = [
+  const result: (SqsQueuePolicyStatement & { Resource: GetAttIntrinsic[] })[] = [
     ...(resource.policyStatements || []).map((statement) => ({
       ...statement,
-      Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string]
+      Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')]
     }))
   ];
   activeConfig.allLambdasTriggerableUsingEvents.forEach(({ events, name: lambdaStpName }) => {
@@ -125,7 +125,7 @@ export const getAllQueuePolicyStatements = ({
               Service: 'events.amazonaws.com'
             },
             Action: ['sqs:SendMessage'],
-            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
+            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')],
             Condition: {
               ArnEquals: {
                 'aws:SourceArn': getAtt(cfLogicalNames.eventBusRule(lambdaStpName, index), 'Arn')
@@ -135,16 +135,19 @@ export const getAllQueuePolicyStatements = ({
         }
         if (event.type === 'sns' && event.properties.onDeliveryFailure?.sqsQueueName === resource.nameChain.join('.')) {
           const { snsTopicArn, snsTopicName } = event.properties;
+          const topicArn =
+            snsTopicArn || (snsTopicName ? getAtt(cfLogicalNames.snsTopic(snsTopicName), 'TopicArn') : undefined);
+          if (!topicArn) throw new Error(`An SNS event of function ${lambdaStpName} names no topic.`);
           result.push({
             Effect: 'Allow',
             Principal: {
               Service: 'sns.amazonaws.com'
             },
             Action: ['sqs:SendMessage'],
-            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
+            Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')],
             Condition: {
               ArnEquals: {
-                'aws:SourceArn': snsTopicArn || getAtt(cfLogicalNames.snsTopic(snsTopicName), 'TopicArn')
+                'aws:SourceArn': topicArn
               }
             }
           });
@@ -163,7 +166,7 @@ export const getAllQueuePolicyStatements = ({
             Service: 'events.amazonaws.com'
           },
           Action: ['sqs:SendMessage'],
-          Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn') as unknown as string],
+          Resource: [getAtt(cfLogicalNames.sqsQueue(resource.name), 'Arn')],
           Condition: {
             ArnEquals: {
               'aws:SourceArn': getAtt(cfLogicalNames.eventBusRule(resource.name, index), 'Arn')

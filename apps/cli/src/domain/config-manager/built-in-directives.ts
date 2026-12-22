@@ -103,7 +103,8 @@ export type BuiltInDirectiveContext = Readonly<{
   command: StacktapeCommand;
   disableEmulation: boolean;
   region: AWSRegion;
-  stage: string;
+  /** Unset in the first read of the config, which runs before the stage is chosen. */
+  stage: string | undefined;
   workingDir: string;
 }>;
 
@@ -206,7 +207,7 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       name: 'CliArgs',
       isRuntime: false,
       requiredParams: { argName: 'string' },
-      resolveFunction: () => (argName, defaultValue) => {
+      resolveFunction: () => (argName: string, defaultValue: unknown) => {
         return { ...context.cliArgs, ...context.additionalArgs }[argName] ?? defaultValue;
       }
     },
@@ -264,8 +265,8 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
         (interpolatedString: string, ...values: any[]) => {
           validateFormatDirectiveParams(interpolatedString, 'Format', values);
           let finalString = interpolatedString;
-          for (const idx in values) {
-            finalString = finalString.replace('{}', values[idx]);
+          for (const value of values) {
+            finalString = finalString.replace('{}', value);
           }
           return finalString;
         }
@@ -274,7 +275,10 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       name: 'Var',
       requiredParams: {},
       isRuntime: false,
-      resolveFunction: (configResolver) => () => configResolver.rawConfig.variables
+      resolveFunction: (configResolver) => () => {
+        if (!configResolver.rawConfig) throw new Error('The configuration has not been read yet.');
+        return configResolver.rawConfig.variables;
+      }
     },
     {
       name: 'This',
@@ -293,7 +297,9 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
         if (publicAddress) return publicAddress;
         const resource = calculatedStackOverviewManager.getStpResource({ nameChain: resourceReference });
         // A local database of a dev session is not in the dev stack; deployed functions reach it through the dev box.
-        const relayed = !resource && configManager.deploymentContext.devNetwork?.localResources[resourceReference];
+        const relayed = resource
+          ? undefined
+          : configManager.deploymentContext.devNetwork?.localResources[resourceReference];
         if (relayed && relayed.params[property] !== undefined) return relayed.params[property];
         if (!resource) {
           throw configErrors.directiveResourceNotFound({
@@ -650,14 +656,13 @@ export const createBuiltInDirectives = (context: BuiltInDirectiveContext): Direc
       isRuntime: true,
       resolveFunction:
         () =>
-        (interpolatedString: string, ...values: any[]) => {
+        (interpolatedString: string, ...values: unknown[]) => {
           validateFormatDirectiveParams(interpolatedString, 'CfFormat', values);
           const substitutions = {};
           let finalString = interpolatedString;
-          for (const idx in values) {
+          for (const [idx, value] of values.entries()) {
             const subName = `\${sub${idx}}`;
             finalString = finalString.replace('{}', subName);
-            const value = values[idx];
             substitutions[`sub${idx}`] = value;
           }
           return serialize(values.length ? sub(finalString, substitutions) : sub(finalString));
@@ -770,11 +775,13 @@ const resolveStackOutput = async ({
     }
     return IDENTIFIER_FOR_MISSING_OUTPUT;
   }
-  const result = stackDetails.Outputs.find(({ OutputKey }) => OutputKey === outputName);
+  // `getDetails` lists the outputs of every stack it finds, as an empty list when there are none.
+  const outputs = stackDetails.Outputs ?? [];
+  const result = outputs.find(({ OutputKey }) => OutputKey === outputName);
   if (!result) {
-    const exportedOutputNames = stackDetails.Outputs.filter(({ ExportName }) => ExportName).map(
-      ({ OutputKey }) => `\`${OutputKey}\``
-    );
+    const exportedOutputNames = outputs
+      .filter(({ ExportName }) => ExportName)
+      .map(({ OutputKey }) => `\`${OutputKey}\``);
     throw new CliError({
       category: 'DIRECTIVE',
       code: 'DIRECTIVE_STACK_OUTPUT_NOT_FOUND',

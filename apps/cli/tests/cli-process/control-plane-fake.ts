@@ -136,10 +136,10 @@ export const startControlPlaneFake = async ({
     organizationFeePlan: (input) => {
       const {
         organizationId,
-        awsAccountId,
+        awsAccountId: scannedAwsAccountId,
         monthlySavingUsd = 0
       } = input as { organizationId: string; awsAccountId?: string; monthlySavingUsd?: number };
-      const connected = (connectedAwsAccounts ?? []).some((account) => account.awsAccountId === awsAccountId);
+      const connected = (connectedAwsAccounts ?? []).some((account) => account.awsAccountId === scannedAwsAccountId);
       return {
         organizationId,
         plan: 'FLEXIBLE',
@@ -147,7 +147,7 @@ export const startControlPlaneFake = async ({
         customTerms: false,
         currencyCode: 'USD',
         freePlanMonthlyLimitUsd: 200,
-        scannedAccount: !awsAccountId ? 'not-given' : connected ? 'connected' : 'not-connected',
+        scannedAccount: !scannedAwsAccountId ? 'not-given' : connected ? 'connected' : 'not-connected',
         estimate: {
           month: '2026-11',
           reportedSpendUsd: 1000,

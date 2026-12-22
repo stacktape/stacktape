@@ -1,4 +1,4 @@
-import type { OperationEvent, StackEvent } from '@aws-sdk/client-cloudformation';
+import type { OperationEvent, ResourceStatus, StackEvent, StackStatus } from '@aws-sdk/client-cloudformation';
 import type { EcsServiceDeploymentStatusPoller } from 'src/aws/ecs-deployment-monitoring';
 import type { LambdaProvisionedConcurrencyPoller } from 'src/aws/lambda-provisioned-concurrency-monitoring';
 import { globalStateManager } from '@application-services/global-state-manager';
@@ -10,10 +10,20 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getCloudformationChildResources } from '@utils/stack-info-map';
 import { explainDeployLimitsDenial } from 'src/aws/permissions-boundary';
 
+/**
+ * A failed resource's stack event, with the resource and the reason it failed. The stack's own event carries a stack
+ * status in `ResourceStatus`: CloudFormation reports the stack as one of its resources.
+ */
+export type FailedStackEvent = Omit<StackEvent, 'ResourceStatus'> & {
+  LogicalResourceId: string;
+  ResourceStatusReason: string;
+  ResourceStatus?: ResourceStatus | StackStatus;
+};
+
 export const cfFailedEventHandlers: {
-  eventMatchFunction: (event: StackEvent) => boolean;
+  eventMatchFunction: (event: FailedStackEvent) => boolean;
   handlerFunction: (
-    event: StackEvent,
+    event: FailedStackEvent,
     additionalProps?: {
       ecsDeploymentStatusPollers?: { [serviceCfLogicalName: string]: EcsServiceDeploymentStatusPoller };
       lambdaProvisionedConcurrencyPollers?: { [aliasCfLogicalName: string]: LambdaProvisionedConcurrencyPoller };
@@ -58,7 +68,7 @@ export const cfFailedEventHandlers: {
           event.LogicalResourceId
         )}. This is a helper resource which helps private services to communicate within the stack. In some cases, AWS fails to detect(due to eventual consistency) that the namespace is not in use anymore and refuses to delete it.`,
         hints: [
-          `Try running the command ${tuiManager.prettyCommand(globalStateManager.command)} again in a few minutes`
+          `Try running the command ${tuiManager.prettyCommand(globalStateManager.runningCommand)} again in a few minutes`
         ]
       };
     }
@@ -77,14 +87,14 @@ export const cfFailedEventHandlers: {
           'red',
           event.LogicalResourceId
         )} failed. This can happen if there are manual snapshots of your database (associated with this option group) or AWS did not manage to delete automated snapshots during "${
-          globalStateManager.command
+          globalStateManager.runningCommand
         }" operation.`,
         hints: [
           `If you made manual snapshots of the database, delete them first and then re-run ${tuiManager.prettyCommand(
-            globalStateManager.command
+            globalStateManager.runningCommand
           )} command.`,
           `If you did not make manual snapshots of the database, simply re-run ${tuiManager.prettyCommand(
-            globalStateManager.command
+            globalStateManager.runningCommand
           )} command`
         ]
       };
@@ -109,7 +119,7 @@ export const cfFailedEventHandlers: {
         )} failed. There are still resources attached to this VPC. This can happen when another stack uses this VPC (e.g., via connectTo or vpc.useExisting), or when AWS is still cleaning up resources like ENIs.`,
         hints: [
           'Check if another stack is using this VPC. If so, delete or update that stack first.',
-          `Wait a few minutes and re-run ${tuiManager.prettyCommand(globalStateManager.command)} command.`,
+          `Wait a few minutes and re-run ${tuiManager.prettyCommand(globalStateManager.runningCommand)} command.`,
           vpcConsoleUrl
             ? `Check attached resources in AWS console: ${vpcConsoleUrl}`
             : 'Check the AWS VPC console for remaining attached resources.'
@@ -146,13 +156,15 @@ export const cfFailedEventHandlers: {
       );
     },
     handlerFunction: async (event) => {
-      const { nameChain: functionNameChain } = deployedStackOverviewManager.deployedFunctions.find(
+      const deployedFunction = deployedStackOverviewManager.deployedFunctions.find(
         ({ nameChain }) =>
           event.LogicalResourceId in
           getCloudformationChildResources({
             resource: deployedStackOverviewManager.getStpResource({ nameChain })
           })
       );
+      if (!deployedFunction) throw new Error(`No deployed function has the resource ${event.LogicalResourceId}.`);
+      const { nameChain: functionNameChain } = deployedFunction;
       return {
         errorMessage: `Blue/green deployment of function ${tuiManager.colorize(
           'red',
@@ -191,7 +203,7 @@ export const cfFailedEventHandlers: {
   {
     eventMatchFunction: (event) => {
       return (
-        event.ResourceType === 'AWS::Lambda::Alias' && event.ResourceStatusReason?.includes('Provisioned Concurrency')
+        event.ResourceType === 'AWS::Lambda::Alias' && event.ResourceStatusReason.includes('Provisioned Concurrency')
       );
     },
     handlerFunction: async (event, additionalProps) => {
@@ -287,7 +299,7 @@ export const cfFailedEventHandlers: {
  * Whether CloudFormation stopped the operation in its pre-deployment validation. Its stack event says only "Validation
  * failed with N error(s). Call DescribeEvents…"; the findings are operation events (see `getValidationErrors`).
  */
-export const isPreDeploymentValidationFailure = (event: StackEvent) =>
+export const isPreDeploymentValidationFailure = (event: Pick<StackEvent, 'DetailedStatus' | 'ResourceStatusReason'>) =>
   event.DetailedStatus === 'VALIDATION_FAILED' ||
   /^Validation failed with \d+ error/.test(event.ResourceStatusReason ?? '');
 

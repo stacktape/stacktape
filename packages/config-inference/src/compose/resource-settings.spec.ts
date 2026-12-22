@@ -109,12 +109,11 @@ describe('resource settings', () => {
         const values = setting.control === 'domain' ? ['app.example.com', ''] : setting.options.map((o) => o.value);
         for (const value of values) {
           const properties = applySetting(resource, { setting: setting.id, value }, context);
-          if (properties === undefined) {
-            if (setting.options.find((option) => option.value === value)?.disabledReason === undefined) {
-              rejected.push(`${name}.${setting.id}=${String(value)} was refused`);
-            }
-            continue;
-          }
+          const refusalExpected =
+            setting.options.find((option) => option.value === value)?.disabledReason !== undefined;
+          if (properties === undefined && !refusalExpected)
+            rejected.push(`${name}.${setting.id}=${String(value)} was refused`);
+          if (properties === undefined) continue;
           const problem = valid({ ...RESOURCES, [name]: { ...resource, properties } });
           if (problem !== undefined) rejected.push(`${name}.${setting.id}=${String(value)}: ${problem}`);
           // Reading it back gives the value written.
@@ -156,6 +155,22 @@ describe('resource settings', () => {
       expect(settingsForResource(aurora, context).map((setting) => setting.id)).not.toContain('alarmFreeStorage');
       expect(applySetting(aurora, { setting: 'alarmFreeStorage', value: true }, context)).toBeUndefined();
     }
+  });
+
+  it('name the database whose version is chosen, whichever engine runs it', () => {
+    const versionLabel = (type: string) =>
+      settingsForResource(
+        {
+          type: 'relational-database',
+          properties: { ...RESOURCES.mainDatabase!.properties, engine: { type, properties: { version: '18' } } }
+        },
+        context
+      ).find((setting) => setting.id === 'version')?.label;
+    expect(['aurora-postgresql', 'aurora-mysql-serverless-v2', 'sqlserver-ex'].map(versionLabel)).toEqual([
+      'Postgres version',
+      'MySQL version',
+      'SQL Server version'
+    ]);
   });
 
   it('keep a value set by hand among the options instead of showing another one', () => {

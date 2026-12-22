@@ -7,6 +7,7 @@ import { stacktapeConsoleUrl } from 'src/config/params';
 import { runAuthFlow } from '../_utils/auth';
 import { connectAwsAccount } from '../_utils/aws-connection-preflight';
 import { connectionNameFor, earlierAttemptsFor } from './connection-name';
+import { plural } from '@utils/formatting';
 
 /**
  * Moves a CLI that works without an account to the Console: signs in when needed, then connects the AWS account of the
@@ -51,7 +52,7 @@ export const commandConnect = async () => {
   if (!globalStateManager.region) globalStateManager.args.region = 'us-east-1';
   const localCredentials = await globalStateManager.prepareLocalAwsCredentials();
   await globalStateManager.resolveLocalAwsAccount();
-  const { awsAccountId } = globalStateManager.targetAwsAccount;
+  const awsAccountId = globalStateManager.targetAwsAccountId;
 
   // An earlier attempt may have activated after the CLI stopped waiting for it.
   const earlierAttempts = earlierAttemptsFor({ awsAccountId, connections: organizationData.connectedAwsAccounts });
@@ -108,8 +109,6 @@ export const commandConnect = async () => {
   tuiManager.outro('Connected.');
   return { organizationName: organization.name, awsAccountId, consoleUrl, ...(existingStacks && { existingStacks }) };
 };
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 /**
  * Asks the Console to look for the account's Stacktape stacks now, so the ones deployed without an account since the

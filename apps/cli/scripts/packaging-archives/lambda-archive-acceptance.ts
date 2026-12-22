@@ -79,6 +79,13 @@ import {
 } from './split-project-fixture';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
+
+/** The artifact a key names; every key these checks read was written as an artifact. */
+const artifactOf = (s3Key: string) => {
+  const artifact = parseBucketObjectS3Key(s3Key);
+  if (!artifact) throw new Error(`${s3Key} does not name a deployment artifact.`);
+  return artifact;
+};
 const WORKER = join(import.meta.dir, 'archive-worker.ts');
 let ministack: MiniStack;
 let artifactClient: S3Client;
@@ -138,7 +145,7 @@ const runArchivedFunction = ({
 const listZipNames = (zipPath: string) =>
   Bun.spawnSync(['unzip', '-Z1', zipPath], { stdout: 'pipe' }).stdout.toString().split('\n').filter(Boolean);
 
-const modeOf = async (path: string) => ((await lstat(path)).mode & 0o777).toString(8);
+export const modeOf = async (path: string) => ((await lstat(path)).mode & 0o777).toString(8);
 
 const describeLogs = ({ logs }: Invocation) => `${logs.stdout}${logs.stderr}`;
 
@@ -258,12 +265,16 @@ class ArtifactInventory {
     (await artifactClient.send(new ListObjectsV2Command({ Bucket: this.bucket }))).Contents!.map(({ Key }) => Key!);
   existingDigestsFor = async (jobName: string) =>
     (await this.keys())
-      .map(parseBucketObjectS3Key)
+      .map(artifactOf)
       .filter(({ name }) => name === jobName)
       .map(({ digest }) => digest!);
   reusableKeyFor = async (jobName: string, digest: string) =>
     (await this.keys())
-      .map((s3Key) => ({ s3Key, ...parseBucketObjectS3Key(s3Key) }))
+      // Keys that name no artifact are skipped, as the stored-artifact lookup skips them.
+      .flatMap((s3Key) => {
+        const artifact = parseBucketObjectS3Key(s3Key);
+        return artifact ? [{ s3Key, ...artifact }] : [];
+      })
       .filter(({ name }) => name === jobName)
       .sort(({ version: left }, { version: right }) => right.localeCompare(left))
       .find((object) => object.digest === digest)?.s3Key;
@@ -617,11 +628,11 @@ const expectDecisions = (
     const rebuilt = expected.rebuilt.includes(name);
     const { s3Key } = deployment.functions[name]!;
     assert.equal(job.skipped, !rebuilt, `${deployment.label}: ${name} should be ${rebuilt ? 'rebuilt' : 'reused'}`);
-    assert.equal(parseBucketObjectS3Key(s3Key).digest, job.digest, `${name}: the template names the packaged digest`);
+    assert.equal(artifactOf(s3Key).digest, job.digest, `${name}: the template names the packaged digest`);
     assert.equal(deployment.uploadedKeys.includes(s3Key), rebuilt, `${deployment.label}: upload of ${s3Key}`);
     if (!rebuilt) {
       assert.ok(
-        parseBucketObjectS3Key(s3Key).version !== deployment.version && existsSync(join(bucket, s3Key)),
+        artifactOf(s3Key).version !== deployment.version && existsSync(join(bucket, s3Key)),
         `${deployment.label}: ${s3Key} is an object an earlier deployment left in the bucket`
       );
     }

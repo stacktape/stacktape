@@ -96,7 +96,10 @@ export const detectGitInfo = (cwd: string = process.cwd()): GitInfo => {
  * A file's path relative to the repository root, with `/` separators, as a runner checkout sees it. Null when either
  * path is unknown or the file lies outside the repository.
  */
-export const getPathInRepository = (repositoryRoot: string | null, filePath: string | null): string | null => {
+export const getPathInRepository = (
+  repositoryRoot: string | null,
+  filePath: string | null | undefined
+): string | null => {
   if (!repositoryRoot || !filePath) return null;
   const pathInRepository = relative(canonicalPath(repositoryRoot), canonicalPath(filePath));
   if (

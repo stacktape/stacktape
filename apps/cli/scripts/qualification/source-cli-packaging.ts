@@ -214,7 +214,8 @@ export const packageWithSourceCli = async ({
           `Source CLI packaging exited with ${String(processResult.exitCode)} without a valid result contract.\n${errorText(error)}\n${outputTail(
             `${processResult.stdout}\n${processResult.stderr}`,
             12_000
-          )}`
+          )}`,
+          { cause: error }
         );
       }
       if (processResult.exitCode !== 0 || !parsed.result.ok || parsed.result.code !== 'OK') {
@@ -317,9 +318,7 @@ export const packageWithSourceCli = async ({
       throw new AggregateError(
         [outcome.error, cleanupError],
         'Source CLI packaging failed and MiniStack cleanup failed.',
-        {
-          cause: outcome.error
-        }
+        { cause: cleanupError }
       );
     }
     throw cleanupError;

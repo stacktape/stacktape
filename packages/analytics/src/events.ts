@@ -111,7 +111,11 @@ type InitAccountProperties = {
 export type ProductAnalyticsEventMap = {
   /** Without an account, only the fields in the CLI's `telemetry-allowlist.ts` are sent. */
   [ANALYTICS_EVENTS.cliCommandCompleted]: {
-    command: string;
+    /**
+     * As typed, such as `aws call`; CLI 4.2 and older sent `aws:call`. Null when the command failed before the CLI read
+     * its arguments.
+     */
+    command: string | null;
     args_keys: string[] | null;
     duration_ms: number;
     outcome: 'success' | 'user_interruption' | 'error';
@@ -141,7 +145,8 @@ export type ProductAnalyticsEventMap = {
     /** The IANA time zone, such as `Europe/Prague`; absent when the runtime reports none. */
     timezone?: string;
     platform: string;
-    invocation_id: string;
+    /** Null only when the CLI could not read it while reporting a failure. */
+    invocation_id: string | null;
     /** `deploy` and `dev`: the resource types in the config, such as `web-service`, when it was loaded. */
     resource_types?: string[];
     /** `deploy` and `dev`: how many resources the config has, when it was loaded. */

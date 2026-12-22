@@ -1,8 +1,10 @@
 import type { GlobalStateConnectedAwsAccount } from './types';
-import type { AwsCredentialIdentity, Pluggable } from '@aws-sdk/types';
+import type { fromIni } from '@aws-sdk/credential-providers';
+import type { AwsCredentialIdentity } from '@aws-sdk/types';
 import { CliError } from '@utils/errors';
 import { createFetchHandler } from 'src/aws/fetch-handler';
 import { awsLoginCommand } from './aws-sign-in';
+import { isString } from '@utils/misc';
 
 /**
  * Stack commands deploy into a connected AWS account. When the user has selected local AWS credentials (`--profile`,
@@ -84,7 +86,8 @@ type ProfileCredentialsOptions = {
   profile: string;
   environment?: Environment;
   region?: string;
-  clientPlugins?: Pluggable<any, any>[];
+  /** Plugins of the STS and SSO clients that `fromIni` creates, as it declares them. */
+  clientPlugins?: NonNullable<Parameters<typeof fromIni>[0]>['clientPlugins'];
 };
 
 /** Like the default chain, temporary credentials are renewed five minutes before they expire. */
@@ -127,7 +130,6 @@ export const createProfileCredentialsProvider = async ({
 export const loadProfileCredentials = async (options: ProfileCredentialsOptions): Promise<AwsCredentialIdentity> =>
   (await createProfileCredentialsProvider(options))();
 
-const isString = (value: unknown): value is string => typeof value === 'string';
 const isOptionalString = (value: unknown) => value === undefined || isString(value);
 const accountOf = (value: unknown) => {
   const accountId = isString(value) ? value : '';

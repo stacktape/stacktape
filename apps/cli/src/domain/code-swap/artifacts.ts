@@ -65,6 +65,35 @@ export const pruneCodeSwapArtifacts = async ({
   }
 };
 
+/** Whether a task that is not stopped runs another task definition. Throws when ECS cannot describe every task. */
+const runsRetiredTask = async ({
+  ecs,
+  cluster,
+  taskArns,
+  currentDefinition
+}: {
+  ecs: Pick<ECSClient, 'send'>;
+  cluster: string | undefined;
+  taskArns: string[];
+  currentDefinition: string | undefined;
+}) => {
+  let retired = false;
+  for (let start = 0; start < taskArns.length; start += 100) {
+    const described = await ecs.send(
+      new DescribeTasksCommand({
+        cluster,
+        tasks: taskArns.slice(start, start + 100)
+      })
+    );
+    if (described.failures?.length || described.tasks?.length !== taskArns.slice(start, start + 100).length)
+      throw new Error('Could not confirm old code-swap tasks have stopped.');
+    retired ||= described.tasks.some(
+      (task) => task.lastStatus !== 'STOPPED' && task.taskDefinitionArn !== currentDefinition
+    );
+  }
+  return retired;
+};
+
 // CFN/ECS convergence may precede the last old task exiting. Its bootstrap artifacts must survive until then.
 export const waitForRetiredCodeSwapTasks = async (ecs: Pick<ECSClient, 'send'>, service: string) => {
   const cluster = service.split('/')[1];
@@ -84,19 +113,8 @@ export const waitForRetiredCodeSwapTasks = async (ecs: Pick<ECSClient, 'send'>, 
             nextToken
           })
         );
-        for (let start = 0; start < (page.taskArns?.length ?? 0); start += 100) {
-          const described = await ecs.send(
-            new DescribeTasksCommand({
-              cluster,
-              tasks: page.taskArns!.slice(start, start + 100)
-            })
-          );
-          if (described.failures?.length || described.tasks?.length !== page.taskArns!.slice(start, start + 100).length)
-            throw new Error('Could not confirm old code-swap tasks have stopped.');
-          retired ||= described.tasks.some(
-            (task) => task.lastStatus !== 'STOPPED' && task.taskDefinitionArn !== currentDefinition
-          );
-        }
+        const pageRetired = await runsRetiredTask({ ecs, cluster, taskArns: page.taskArns ?? [], currentDefinition });
+        retired ||= pageRetired;
         nextToken = page.nextToken;
       } while (nextToken);
     }

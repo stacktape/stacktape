@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 /**
  * Which stored artifacts this deployment may delete.
  *
@@ -13,7 +14,12 @@
  * only thing that reliably saves a layer. That is why `referenced` is consulted independently of the
  * window rather than as a tie-breaker within it.
  */
-export type StoredArtifact = { version: string; name: string; s3Key?: string; tag?: string };
+export type StoredArtifact = {
+  version: string | null | undefined;
+  name: string | undefined;
+  s3Key?: string;
+  tag?: string;
+};
 
 export type DeploymentArtifactUsage = {
   /** Objects this run wrote to the deployment bucket. */
@@ -70,7 +76,7 @@ export const selectObsoleteArtifacts = <Artifact extends StoredArtifact>({
     const versionsUnderThisName = artifacts
       .filter((other) => other.version && other.name === artifact.name)
       .map((other) => other.version)
-      .sort();
+      .sort((left, right) => compareCodeUnits(left ?? '', right ?? ''));
     const keptVersions = versionsUnderThisName.slice(
       Math.max(
         versionsUnderThisName.length - usage.versionsToKeepPerName + (gainedAVersionThisDeployment(artifact) ? 1 : 0),
@@ -154,7 +160,7 @@ export const keepLayersOfRetainedReleases = <Artifact extends { s3Key: string }>
  * An image in use is kept by tag and by manifest digest. A reference by tag keeps the untagged entry behind it. A
  * reference by digest keeps every tag of that manifest, because ECR deletes the manifest with its last tag.
  */
-export const keepImagesInUse = <Image extends { tag: string; dockerDigest: string }>({
+export const keepImagesInUse = <Image extends { tag: string | undefined; dockerDigest: string }>({
   obsolete,
   imagesInUse,
   repositoryUrl,
@@ -164,7 +170,7 @@ export const keepImagesInUse = <Image extends { tag: string; dockerDigest: strin
   /** Image URIs, by tag or by digest. URIs outside `repositoryUrl` are ignored. */
   imagesInUse: string[];
   repositoryUrl: string;
-  storedImages: { tag: string; dockerDigest: string }[];
+  storedImages: { tag: string | undefined; dockerDigest: string }[];
 }): Image[] => {
   const liveTags = new Set(
     imagesInUse.flatMap((image) =>

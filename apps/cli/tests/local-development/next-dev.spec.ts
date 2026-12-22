@@ -13,10 +13,10 @@ import { stopNamedProxy } from '../../src/commands/dev/named-proxy/manager';
 import { startNextjsWebDevServer } from '../../src/commands/dev/nextjs-web';
 
 const hasIpv6Loopback = () =>
-  new Promise<boolean>((resolve) => {
+  new Promise<boolean>((answer) => {
     const server = createServer();
-    server.once('error', () => resolve(false));
-    server.listen(0, '::1', () => server.close(() => resolve(true)));
+    server.once('error', () => answer(false));
+    server.listen(0, '::1', () => server.close(() => answer(true)));
   });
 
 /** Copies the pinned Next fixture into `directory` and installs it. */
@@ -38,7 +38,7 @@ const listening = (port: number, timeout = 500) =>
 test('a real Next dev server uses its connected local parameters, serves edits at its stable URL and releases its ports', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'stacktape-next-dev-'));
   const foreign = createServer((_request, response) => response.end('foreign'));
-  await new Promise<void>((resolve) => foreign.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((onListening) => foreign.listen(0, '127.0.0.1', onListening));
   const port = (foreign.address() as AddressInfo).port;
   const originalEnv = {
     STP_CACHE_CONNECTION_STRING: process.env.STP_CACHE_CONNECTION_STRING,
@@ -118,7 +118,7 @@ test('a real Next dev server uses its connected local parameters, serves edits a
     while (Date.now() < deadline) {
       rendered = await (await request()).text();
       if (rendered.includes('edited-render:')) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((wake) => setTimeout(wake, 100));
     }
     expect(rendered).toContain('edited-render: <!-- -->local-database-value');
     await Promise.all(applicationManager.cleanUpHooks.map((hook) => hook({ success: true, interrupted: false })));
@@ -133,7 +133,7 @@ test('a real Next dev server uses its connected local parameters, serves edits a
       await stopNamedProxy();
     } finally {
       foreign.closeAllConnections();
-      await new Promise<void>((resolve) => foreign.close(() => resolve()));
+      await new Promise<void>((closed) => foreign.close(() => closed()));
       for (const [key, value] of Object.entries(originalEnv)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

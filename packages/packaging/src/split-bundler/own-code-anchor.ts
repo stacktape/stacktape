@@ -162,8 +162,7 @@ const readSource = async (path: string): Promise<SourceSummary | undefined> => {
         locals.set(bindings.name.text, use);
         add(specifier, use);
       } else if (bindings && ts.isNamedImports(bindings)) {
-        for (const element of bindings.elements) {
-          if (element.isTypeOnly) continue;
+        for (const element of bindings.elements.filter((importElement) => !importElement.isTypeOnly)) {
           const use = { imported: (element.propertyName ?? element.name).text, members: new Set<string>() };
           locals.set(element.name.text, use);
           add(specifier, use);
@@ -178,9 +177,8 @@ const readSource = async (path: string): Promise<SourceSummary | undefined> => {
       const clause = statement.exportClause;
       if (!clause || ts.isNamespaceExport(clause)) add(statement.moduleSpecifier.text, { imported: '*' });
       else {
-        for (const element of clause.elements) {
-          if (!element.isTypeOnly)
-            add(statement.moduleSpecifier.text, { imported: (element.propertyName ?? element.name).text });
+        for (const element of clause.elements.filter((exportElement) => !exportElement.isTypeOnly)) {
+          add(statement.moduleSpecifier.text, { imported: (element.propertyName ?? element.name).text });
         }
       }
     } else if (

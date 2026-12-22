@@ -1,6 +1,7 @@
+import { valueText } from '@utils/misc';
 import type { ResourceTracingConfig, TracingOptions } from '@stacktape/config/tracing';
 import { configErrors } from '../errors';
-import { OTEL_LAMBDA_LAYER_ARNS, OtelLayerRuntimeFamily } from './otel-lambda-layer-arns';
+import { OTEL_LAMBDA_LAYER_ARNS, type OtelLayerRuntimeFamily } from './otel-lambda-layer-arns';
 
 export type EffectiveTracing = {
   enabled: boolean;
@@ -183,7 +184,7 @@ export const getLambdaTracingInstrumentation = ({
   const userWrapper = userEnvironment.AWS_LAMBDA_EXEC_WRAPPER;
   if (userWrapper !== undefined && userWrapper !== OTEL_WRAPPER_SCRIPT) {
     return {
-      skippedReason: `it already sets AWS_LAMBDA_EXEC_WRAPPER=\`${userWrapper}\`, which the OpenTelemetry wrapper cannot chain with`
+      skippedReason: `it already sets AWS_LAMBDA_EXEC_WRAPPER=\`${valueText(userWrapper)}\`, which the OpenTelemetry wrapper cannot chain with`
     };
   }
 
@@ -231,7 +232,7 @@ export const getReservedOtelEnvironment = ({
     ['OTEL_TRACES_SAMPLER_ARG', samplerArg]
   ] as const) {
     const userValue = userEnvironment[reservedKey];
-    if (userValue !== undefined && String(userValue) !== forcedValue) {
+    if (userValue !== undefined && valueText(userValue) !== forcedValue) {
       warnings.push(
         `its ${reservedKey} environment variable is ignored — sampling is controlled by the \`tracing.samplingRate\` config property`
       );

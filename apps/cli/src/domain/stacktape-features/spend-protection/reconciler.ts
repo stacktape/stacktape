@@ -184,7 +184,7 @@ export const reconcileSpendProtection = async (
         if (!(Date.parse(stop.expiresAt ?? '') <= now)) stop.expiresAt = at;
         stop.note = `A ${operation} ended this stop. What it changed and is not restored yet, the stage check restores.`;
       }
-      return { ...current, data: next as unknown as Record<string, unknown> };
+      return { ...current, data: next };
     });
   }
   // What a failure below leaves, the stage check of the release after the operation restores, if its workflow may.
@@ -292,7 +292,7 @@ export const reconcileSpendProtection = async (
       }
     }
     const phase = next.stops.some(({ state: stopState }) => stopState === 'active') ? 'stopped' : 'watching';
-    const base = { ...current, phase, data: next as unknown as Record<string, unknown> };
+    const base = { ...current, phase, data: next };
     // A run that died left its operation behind; what it changed is restored above.
     return current?.operation ? withOperationFinished(base, { phase }) : base;
   });

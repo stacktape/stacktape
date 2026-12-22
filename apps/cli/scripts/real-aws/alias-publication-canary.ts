@@ -33,7 +33,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   GetTemplateCommand,
   waitUntilStackDeleteComplete,
   type Stack
@@ -51,11 +50,16 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import stripAnsi from 'strip-ansi';
 import { parseYaml } from '../../src/utils/yaml';
+import { asError } from './caught-error';
+import { assert, describeStack, parseAgentOutput, sleep, writeState } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -90,7 +94,6 @@ type Clients = {
   s3: S3Client;
   sts: STSClient;
 };
-type AgentRecord = Record<string, unknown> & { type: string };
 
 const PREFIX = 'STP_AWS_ALIAS_CANARY_';
 const STAGE = 'canary';
@@ -102,14 +105,6 @@ const FIXTURE_CONFIG = '_test-stacks/alias-publication/stacktape.ts';
 const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 const ALIAS = awsResourceNames.lambdaStpAlias();
 const PUBLISHER = cfLogicalNames.lambdaVersionPublisherCustomResource(FUNCTION);
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -184,25 +179,11 @@ const waitForStackToSettle = async (client: CloudFormationClient, stackName: str
   }
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
   const owner = stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
   assert(owner === options.owner, `Refusing to touch ${stack.StackName}: its owner tag is ${owner ?? 'missing'}.`);
   assert(!state?.stackId || state.stackId === stack.StackId, `Refusing to touch ${stack.StackName}: its id changed.`);
 };
-
-const writeState = (options: Options, state: State) =>
-  writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 const readState = async (options: Options, stackName: string): Promise<State> => {
   const state = JSON.parse(await readFile(options.stateFile, 'utf8')) as State;
@@ -221,22 +202,6 @@ const stopActiveChild = (signal: NodeJS.Signals = 'SIGTERM') => {
   } catch {
     activeChild.kill(signal);
   }
-};
-
-/** The agent-mode records of a CLI run; `pnpm` and `turbo` lines around them are not JSON records and are skipped. */
-const parseAgentOutput = (stdout: string, command: string) => {
-  const records = stdout.split(/\r?\n/).flatMap((line): AgentRecord[] => {
-    if (!line.trim().startsWith('{')) return [];
-    try {
-      const value: unknown = JSON.parse(line);
-      return isRecord(value) && typeof value.type === 'string' ? [value as AgentRecord] : [];
-    } catch {
-      return [];
-    }
-  });
-  const results = records.filter(({ type }) => type === 'result');
-  assert(results.length === 1 && records.at(-1) === results[0], `CLI ${command} did not end with one result record.`);
-  return { records, result: results[0] as AgentRecord & { ok?: unknown; code?: unknown; message?: unknown } };
 };
 
 /** The environment of a source-built CLI command: the run's owner and value, the profile, no inherited credentials. */
@@ -413,7 +378,7 @@ const runFirstDeployInTerminal = async ({
       transcript = `${transcript}${decoder.decode(chunk, { stream: true })}`.slice(-400_000);
       if (!offered && stripAnsi(transcript).replace(/\s+/g, ' ').includes(CICD_OFFER)) {
         offered = true;
-        child.stdin.write('\u0003');
+        await child.stdin.write('\u0003');
         await child.stdin.flush();
       }
     }
@@ -559,9 +524,6 @@ const differingPaths = (left: unknown, right: unknown, path = ''): string[] => {
   );
 };
 
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
-
 /** Deletes the stack with the CLI (which also empties its bucket), then checks with AWS that everything owned is gone. */
 const cleanup = async (clients: Clients, options: Options, stackName: string) => {
   const state = await readState(options, stackName);
@@ -656,8 +618,8 @@ export const runAliasPublicationCanary = async ({ cleanupOnly = false }: { clean
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -892,13 +854,13 @@ export const runAliasPublicationCanary = async ({ cleanupOnly = false }: { clean
       'The unchanged redeploy changed the publisher properties.'
     );
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options) };
       }
     }

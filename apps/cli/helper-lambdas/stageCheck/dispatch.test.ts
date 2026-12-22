@@ -457,12 +457,12 @@ describe('a stage check tick', () => {
       });
     // A deploy named the next release and died while CloudFormation rolled back: this function is the old release.
     state.set(JSON.stringify({ ...state.json<StageStateRecord>(), settingsRevision: 'the-next-release' }));
-    const paused = (alerts: Extract<TickResult, { status: 'ran' }>['alerts']): TickResult => ({
+    const paused = (sentAlerts: Extract<TickResult, { status: 'ran' }>['alerts']): TickResult => ({
       status: 'ran',
       paused: 'not-active-release',
       checks: [],
       runsStarted: [],
-      alerts,
+      alerts: sentAlerts,
       alertsNotSent: []
     });
     expect(await tick()).toEqual(paused([]));
@@ -550,7 +550,7 @@ describe('a stage check tick', () => {
       run: ({ signal, deadline }) => {
         budgets.push(deadline - clock);
         return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason));
+          signal.addEventListener('abort', () => reject(new Error('The check stopped when its time was up.')));
           // The whole tick's time passes while this check waits.
           clock += TICK_TIME_MS;
           signal.dispatchEvent(new Event('abort'));
@@ -604,7 +604,7 @@ describe('a stage check tick', () => {
               startRun({ runId: 'late-run', action: 'touch' }),
               updateState(() => ({ phase: 'late' }))
             ]);
-            reject(signal.reason);
+            reject(new Error('The check stopped when its time was up.'));
           });
           Object.defineProperty(signal, 'aborted', { value: true });
           signal.dispatchEvent(new Event('abort'));

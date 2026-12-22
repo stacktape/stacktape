@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/client-cloudfront';
 import type { SupportedAWSRegion } from '@stacktape/config/aws-regions';
 import { resourceURIs } from 'src/utils/aws-resource-uris';
+import { requireAwsField } from './response';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -107,25 +108,32 @@ export class AwsCloudFront {
   findDistributionsForBucket = async ({ bucketName }: { bucketName: string }) => {
     const bucketDomainName = resourceURIs.bucket({ bucketName, region: this.#region });
     const errorHandler = this.#getErrorHandler('Failed to fetch CloudFront distribution ids.');
-    const result: DistributionSummary[][] = [];
+    // `Items` is absent from a page without distributions.
+    const result: (DistributionSummary[] | undefined)[] = [];
 
-    let {
-      DistributionList: { Items, NextMarker }
-    } = await this.#createClient().send(new ListDistributionsCommand({})).catch(errorHandler);
+    let { Items, NextMarker } = requireAwsField(
+      (await this.#createClient().send(new ListDistributionsCommand({})).catch(errorHandler)).DistributionList,
+      'DistributionList'
+    );
     result.push(Items);
     while (NextMarker) {
-      ({
-        DistributionList: { Items, NextMarker }
-      } = await this.#createClient()
-        .send(new ListDistributionsCommand({ Marker: NextMarker }))
-        .catch(errorHandler));
+      ({ Items, NextMarker } = requireAwsField(
+        (
+          await this.#createClient()
+            .send(new ListDistributionsCommand({ Marker: NextMarker }))
+            .catch(errorHandler)
+        ).DistributionList,
+        'DistributionList'
+      ));
       result.push(Items);
     }
 
-    return result.flat().filter((item) =>
-      item?.Origins.Items.find((originItem) => {
-        return originItem.DomainName === bucketDomainName;
-      })
+    return result.flat().filter(
+      (item): item is DistributionSummary =>
+        item !== undefined &&
+        requireAwsField(item.Origins?.Items, 'Origins.Items').some((originItem) => {
+          return originItem.DomainName === bucketDomainName;
+        })
     );
   };
 }

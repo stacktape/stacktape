@@ -3,10 +3,12 @@ import type { StacktapeResourceOutput } from '@domain-services/stack-info/types'
 import type { StpResourceType } from '@domain-services/config-manager/resolved-types/resources';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
+import { valueText } from '@utils/misc';
 
+/** Outputs as an earlier deploy stored them in the stack; this file trusts their shape, as it always has. */
 const getTypedOutputsForResource = <T extends StpResourceType>(resource: {
   resourceType: T;
-  outputs: any;
+  outputs: StackInfoMapResource['outputs'];
 }): StacktapeResourceOutput<T> => {
   return resource.outputs as StacktapeResourceOutput<T>;
 };
@@ -16,7 +18,7 @@ export const getResourceTypeSpecificInfoLines = ({
   outputs
 }: {
   resourceType: StackInfoMapResource['resourceType'];
-  outputs: any;
+  outputs: StackInfoMapResource['outputs'] | undefined;
 }) => {
   let linesToPrint: string[] = [];
   // some resources might not have outputs section, because they were deployed in past
@@ -29,7 +31,7 @@ export const getResourceTypeSpecificInfoLines = ({
       typedOutputs.integrations.forEach(({ url, method, resourceName }, index, arr) => {
         const methodPart = `[${tuiManager.colorize('yellow', method)}]`;
         const resourceNamePart = `(${tuiManager.colorize('cyan', resourceName)})`;
-        const urlPart = tuiManager.colorize('green', url.toString());
+        const urlPart = tuiManager.colorize('green', valueText(url));
         const startLineDecorator = `${arr.length - 1 === index ? '└' : '├'}`;
         linesToPrint.push(`  ${startLineDecorator} ${methodPart} ${urlPart} ${resourceNamePart}`);
       });
@@ -147,27 +149,28 @@ export const getResourceInfoLines = ({
   outputs: StackInfoMapResource['outputs'];
   showSensitiveValues: boolean;
 }): { lines: string[]; containsSensitiveValues: boolean } => {
-  const linesToPrint = [];
+  const linesToPrint: string[] = [];
   linesToPrint.push(tuiManager.colorize('cyan', nameChain.join('.')));
   let containsSensitiveValues = false;
   const referencableParamLines = Object.entries(referencableParams)
     .filter(
-      ([paramName, { showDuringPrint }]) =>
-        showDuringPrint &&
+      ([paramName, param]) =>
+        param?.showDuringPrint &&
         !(globalStateManager.command !== 'info:stack' && (paramName.endsWith('Arn') || paramName.endsWith('arn')))
     )
-    .map(([paramName, { value, ssmParameterName }]) => {
+    .map(([paramName, param]) => {
+      const ssmParameterName = param?.ssmParameterName;
       if (ssmParameterName) {
         containsSensitiveValues = true;
       }
       return `${tuiManager.colorize('blue', `${paramName}`)}: ${
         !ssmParameterName || (ssmParameterName && showSensitiveValues)
-          ? value
+          ? valueText(param?.value)
           : tuiManager.colorize('gray', '<<HIDDEN>>')
       }`;
     });
   const linksLines = Object.entries(links).map(
-    ([linkName, link]) => `${tuiManager.colorize('green', `${linkName}`)}: ${link}`
+    ([linkName, link]) => `${tuiManager.colorize('green', `${linkName}`)}: ${valueText(link)}`
   );
 
   referencableParamLines.forEach((line, index, arr) =>

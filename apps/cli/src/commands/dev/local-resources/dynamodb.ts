@@ -163,7 +163,7 @@ const containerStarts = new Map<string, Promise<number>>();
 const ensureDynamoDbLocalContainer = (config: LocalResourceConfig & { containerName: string }): Promise<number> => {
   const { containerName } = config;
   const running = containerStarts.get(containerName);
-  if (running) return running;
+  if (running !== undefined) return running;
   const start = startDynamoDbLocalContainer(config).finally(() => containerStarts.delete(containerName));
   containerStarts.set(containerName, start);
   return start;

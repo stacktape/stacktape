@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
 import type { StpSqsQueue } from '@domain-services/config-manager/resolved-types/sqs-queues';
@@ -54,7 +55,12 @@ export const resolveSqsQueue = ({ resource }: { resource: StpSqsQueue }) => {
         ? {
             deadLetterTargetArn:
               resource.redrivePolicy.targetSqsQueueArn ||
-              getAtt(cfLogicalNames.sqsQueue(resource.redrivePolicy.targetSqsQueueName), 'Arn'),
+              getAtt(
+                cfLogicalNames.sqsQueue(
+                  requirePresent(resource.redrivePolicy.targetSqsQueueName, `redrive target queue of ${resource.name}`)
+                ),
+                'Arn'
+              ),
             maxReceiveCount: resource.redrivePolicy.maxReceiveCount
           }
         : undefined,

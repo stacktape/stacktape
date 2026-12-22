@@ -19,6 +19,7 @@ import type { ClockComparison } from './clock-rate';
 import type { Distribution, HostEnvironment, SourceCheck, SourceIdentity } from './measurement-context';
 import { PHASE_NAMES } from './cli-timing-analysis';
 import { describeSourceIdentity, summarize } from './measurement-context';
+import { round } from '@stacktape/cost/cost-lines';
 
 export type Suite = 'startup' | 'active-startup' | 'package' | 'ci-install' | 'config-only' | 'commands';
 
@@ -167,8 +168,6 @@ export type SampleSummary = {
 };
 
 const MIB = 1024 * 1024;
-
-const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
 
 const count = <T>(values: T[], key: (value: T) => string): Counted[] => {
   const counts = new Map<string, number>();
@@ -800,13 +799,13 @@ const renderCiInstall = (result: CiInstallResult) => {
       groups.map((group) => {
         const all = result.samples.filter(({ manager, state }) => `${manager} ${state}` === group);
         const kept = retained.filter(({ manager, state }) => `${manager} ${state}` === group);
-        const numbers = (values: (number | null)[]) => values.filter((value): value is number => value !== null);
+        const presentNumbers = (values: (number | null)[]) => values.filter((value): value is number => value !== null);
         return [
           group,
           `${all.length} (${kept.length})`,
           formatCounted(count(kept, ({ exitCode }) => String(exitCode))),
           formatDistribution(summarize(kept.map(({ wallMs }) => wallMs))),
-          formatDistribution(summarize(numbers(kept.map(({ installMs }) => installMs)))),
+          formatDistribution(summarize(presentNumbers(kept.map(({ installMs }) => installMs)))),
           formatCounted(count(all, ({ decision }) => decision ?? 'none')),
           formatCounted(count(all, ({ command }) => command ?? 'none')),
           formatCounted(
@@ -832,10 +831,10 @@ const renderCiInstall = (result: CiInstallResult) => {
           ),
           `${all.filter(({ contract }) => contract && contract.problems.length === 0).length}/${all.length}`,
           `${all.filter(({ sentinelMatched }) => sentinelMatched).length}/${all.length}`,
-          formatDistribution(summarize(numbers(all.map(({ preparationMs }) => preparationMs)))),
-          formatDistribution(summarize(numbers(all.map(({ growth }) => growth?.state.bytes ?? null)))) +
+          formatDistribution(summarize(presentNumbers(all.map(({ preparationMs }) => preparationMs)))),
+          formatDistribution(summarize(presentNumbers(all.map(({ growth }) => growth?.state.bytes ?? null)))) +
             ' B state, ' +
-            formatDistribution(summarize(numbers(all.map(({ growth }) => growth?.nodeModules.bytes ?? null)))) +
+            formatDistribution(summarize(presentNumbers(all.map(({ growth }) => growth?.nodeModules.bytes ?? null)))) +
             ' B node_modules',
           `${all.filter(({ problems }) => problems.length > 0).length}/${all.length}`
         ];

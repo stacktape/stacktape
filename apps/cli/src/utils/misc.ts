@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import get from 'lodash/get';
 import micromatch from 'micromatch';
 
-export const isPromise = (obj: any) => {
-  return !!obj && (typeof obj === 'object' || typeof obj === 'function') && typeof obj.then === 'function';
+export const isPromise = (obj: unknown): obj is PromiseLike<unknown> => {
+  return (
+    !!obj && (typeof obj === 'object' || typeof obj === 'function') && 'then' in obj && typeof obj.then === 'function'
+  );
 };
 
 export const getHomeDir = (): string => {
@@ -15,14 +17,19 @@ export const getHomeDir = (): string => {
   if (home) {
     return home;
   }
-  if (typeof homedir === 'function') {
-    return homedir();
-  }
+  return homedir();
 };
 
-export const isNonNullObject = (obj: any) => {
+export const isNonNullObject = (obj: unknown): obj is object => {
   return obj !== null && typeof obj === 'object';
 };
+
+/**
+ * The value under `keys` in an untyped value (a template, a parsed file, an AWS document), or `undefined` where the path
+ * leaves objects. `valueAtPath(resource, 'Properties', 'ApiId', 'Ref')` reads `resource?.Properties?.ApiId?.Ref`.
+ */
+export const valueAtPath = (value: unknown, ...keys: string[]): unknown =>
+  keys.reduce<unknown>((current, key) => (isNonNullObject(current) ? Reflect.get(current, key) : undefined), value);
 
 export const wait = (ms: number) => {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,10 +56,21 @@ export const stringMatchesGlob = (testedString: string, globPattern: string): bo
   return micromatch.isMatch(testedString, globPattern, { windows: true });
 };
 
-export const sortObjectKeys = (obj) => Object.fromEntries(Object.entries(obj).sort());
+/**
+ * A value as text for people to read: an object or a list as JSON rather than "[object Object]", a date and anything
+ * else as `String()` gives it.
+ */
+export const valueText = (value: unknown) =>
+  typeof value === 'object' && value !== null && !(value instanceof Date) ? JSON.stringify(value) : String(value);
 
-export const areStringArraysContentsEqual = (arr1: string[], arr2: string[]) => {
-  if (arr1?.length !== arr2?.length) {
+/** Orders strings by their UTF-16 code units, as `sort()` without a compare function does. */
+export const compareCodeUnits = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+
+export const sortObjectKeys = (obj) =>
+  Object.fromEntries(Object.entries(obj).sort(([left], [right]) => compareCodeUnits(left, right)));
+
+export const areStringArraysContentsEqual = (arr1: string[] | undefined, arr2: string[] | undefined) => {
+  if (!arr1 || !arr2 || arr1.length !== arr2.length) {
     return false;
   }
   arr1.sort();
@@ -65,9 +83,9 @@ export const areStringArraysContentsEqual = (arr1: string[], arr2: string[]) => 
   return true;
 };
 
-export const isJson = (item: any) => {
+export const isJson = (item: unknown) => {
   const stringifiedItem = typeof item !== 'string' ? JSON.stringify(item) : item;
-  let parsedItem: any;
+  let parsedItem: unknown;
   try {
     parsedItem = JSON.parse(stringifiedItem);
   } catch {
@@ -98,19 +116,20 @@ export const isValidJson = (item: string | Record<string, unknown>) => {
   return false;
 };
 
-export const serialize = (item: any) => JSON.parse(JSON.stringify(item));
+/** A deep copy through JSON: values JSON cannot hold, such as `undefined` and functions, are left out. */
+export const serialize = <Value>(item: Value): Value => JSON.parse(JSON.stringify(item));
 
-export const getUniqueDuplicates = (array: any[]): any[] => {
+export const getUniqueDuplicates = <Item>(array: Item[]): Item[] => {
   return Array.from(new Set(array.filter((item, index) => array.indexOf(item) !== index)));
 };
 
-export const hasDuplicates = (array: any[]): boolean => {
+export const hasDuplicates = (array: unknown[]): boolean => {
   return array.length !== new Set(array).size;
 };
 
 export const processAllNodes = async (
-  node: any,
-  processFunction: (...args: any) => any,
+  node: unknown,
+  processFunction: (node: unknown) => any,
   { processNonPrimitiveValues }: { processNonPrimitiveValues: boolean } = { processNonPrimitiveValues: false }
 ) => {
   if (node === null) {
@@ -139,7 +158,7 @@ export const processAllNodes = async (
   return processFunction(node);
 };
 
-export const processAllNodesSync = (node: any, processFunction: (...args: any) => any) => {
+export const processAllNodesSync = (node: unknown, processFunction: (node: unknown) => any) => {
   if (node === null) {
     return processFunction(node);
   }
@@ -158,9 +177,9 @@ export const processAllNodesSync = (node: any, processFunction: (...args: any) =
 };
 
 export const traverseToMaximalExtent = (
-  objectToTraverse: any,
+  objectToTraverse: unknown,
   pathToProp: string
-): { resultValue: any; validPath: string; restPath: string } => {
+): { resultValue: unknown; validPath: string; restPath: string } => {
   const restPath = pathToProp.split('.');
   if (!restPath.length) {
     return {
@@ -170,7 +189,12 @@ export const traverseToMaximalExtent = (
     };
   }
   let value = get(objectToTraverse, restPath[0]);
-  let validPath = value !== undefined && restPath.shift();
+  // Empty when not even the first key resolves. Its users only test whether it is empty.
+  let validPath = '';
+  if (value !== undefined) {
+    validPath = restPath[0];
+    restPath.shift();
+  }
 
   while (value !== undefined && restPath.length) {
     const potentialValue = get(objectToTraverse, `${validPath}.${restPath[0]}`);
@@ -190,9 +214,10 @@ export const traverseToMaximalExtent = (
 
 export const isAlphanumeric = (str: string) => /^[a-z0-9]+$/i.test(str);
 
-export const definedValueOr = (val: any, defaultValue: any) => (val !== undefined ? val : defaultValue);
+export const definedValueOr = <Value, Default>(val: Value | undefined, defaultValue: Default): Value | Default =>
+  val !== undefined ? val : defaultValue;
 
-export const processConcurrently = (jobs: ((...args: any[]) => Promise<any>)[], concurrencyLimit: number) => {
+export const processConcurrently = (jobs: (() => Promise<unknown>)[], concurrencyLimit: number) => {
   return new Promise((resolve, reject) => {
     let isErrored = false;
     let resolvedPromises = 0;
@@ -215,7 +240,7 @@ export const processConcurrently = (jobs: ((...args: any[]) => Promise<any>)[], 
             clearInterval(interval);
           }
           if (!isErrored) {
-            return reject(err);
+            return reject(err instanceof Error ? err : new Error(String(err)));
           }
           isErrored = true;
         });
@@ -246,7 +271,7 @@ export const processConcurrently = (jobs: ((...args: any[]) => Promise<any>)[], 
 };
 
 const streamToBuffer = (stream: Readable): Promise<Buffer> => {
-  const chunks = [];
+  const chunks: Buffer[] = [];
   return new Promise((resolve, reject) => {
     stream.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
     stream.on('error', (err) => reject(err));
@@ -275,7 +300,11 @@ export const getByteSize = (size: number, unit: 'MB' | 'KB', decimals = 2) => {
   return Number(res.toFixed(decimals));
 };
 
-export const propertyFromObjectOrNull = (obj: Record<string, any>, prop: string) => {
+/** `obj[prop]`, or null when reading it throws, as a getter of a half-initialized object can. */
+export const propertyFromObjectOrNull = <Target, Key extends keyof Target>(
+  obj: Target,
+  prop: Key
+): Target[Key] | null => {
   try {
     return obj[prop];
   } catch {
@@ -285,20 +314,23 @@ export const propertyFromObjectOrNull = (obj: Record<string, any>, prop: string)
 
 export const capitalizeFirstLetter = (string: string): string => string.charAt(0).toUpperCase() + string.slice(1);
 
-export const hasProperties = (obj: any) => {
+export const hasProperties = (obj: unknown) => {
   if (!obj) {
     return false;
   }
   return !!Object.keys(obj).length;
 };
 
+/** A job of `Pend`: it calls `done` once, with the error it failed with, if any. */
+type PendJob = (done: (error?: unknown) => void) => void;
+
 // @note this is a "forked" version of 'pend' npm package use in s3Sync
 export class Pend {
   pending: number;
   max: number;
-  listeners: any[];
-  waiting: any[];
-  error = null;
+  listeners: ((error: unknown) => void)[];
+  waiting: PendJob[];
+  error: unknown = null;
 
   constructor({ max }: { max?: number } = {}) {
     this.pending = 0;
@@ -308,7 +340,7 @@ export class Pend {
     this.error = null;
   }
 
-  go = (fn) => {
+  go = (fn: PendJob) => {
     if (this.pending < this.max) {
       this.pendGo(fn);
     } else {
@@ -316,7 +348,7 @@ export class Pend {
     }
   };
 
-  wait = (cb) => {
+  wait = (cb: (error: unknown) => void) => {
     if (this.pending === 0) {
       cb(this.error);
     } else {
@@ -331,7 +363,7 @@ export class Pend {
   pendHold = () => {
     this.pending += 1;
     let called = false;
-    const onCb = (err) => {
+    const onCb = (err?: unknown) => {
       if (called) {
         throw new Error('callback called twice');
       }
@@ -339,21 +371,24 @@ export class Pend {
       this.error = this.error || err;
       this.pending -= 1;
       if (this.waiting.length > 0 && this.pending < this.max) {
-        this.pendGo(this.waiting.shift());
+        const next = this.waiting.shift();
+        if (next) {
+          this.pendGo(next);
+        }
       } else if (this.pending === 0) {
         const listeners = this.listeners;
         this.listeners = [];
         listeners.forEach(cbListener);
       }
     };
-    const cbListener = (listener) => {
+    const cbListener = (listener: (error: unknown) => void) => {
       listener(this.error);
     };
 
     return onCb;
   };
 
-  pendGo = (fn) => {
+  pendGo = (fn: PendJob) => {
     fn(this.pendHold());
   };
 }
@@ -364,7 +399,7 @@ export const getTimeSinceProcessStart = () => {
 
 export const localBuildTsConfigPath = join(process.env.STP_CLI_SOURCE_ROOT || process.cwd(), 'tsconfig.build.json');
 
-export const applyAll = (functionsArray: ((...args: any) => any)[], value: any) => {
+export const applyAll = <Value>(functionsArray: ((value: Value) => Value)[], value: Value) => {
   let res = value;
   for (const fn of functionsArray) {
     res = fn(res);
@@ -390,14 +425,14 @@ export const lowerCaseFirstCharacterOfEveryWord = (sentence: string, wordSeparat
   return sentence.split(wordSeparator).map(lowerCaseFirstCharacter).join(wordSeparator);
 };
 
-export const lowerCaseFirstCharacterOfObjectKeys = (val: any, skipKeyFunction?: (key: string) => boolean): any => {
+export const lowerCaseFirstCharacterOfObjectKeys = (val: unknown, skipKeyFunction?: (key: string) => boolean): any => {
   if (val == null || typeof val !== 'object') {
     return val;
   }
   if (Array.isArray(val)) {
     return val.map((v) => lowerCaseFirstCharacterOfObjectKeys(v, skipKeyFunction));
   }
-  const ret: { [k: string]: any } = {};
+  const ret: { [k: string]: unknown } = {};
   for (const [k, v] of Object.entries(val)) {
     ret[skipKeyFunction && skipKeyFunction(k) ? k : lowerCaseFirstCharacter(k)] = lowerCaseFirstCharacterOfObjectKeys(
       v,
@@ -439,3 +474,8 @@ export const settleAllBeforeThrowing = async <const T extends readonly unknown[]
     return res.value;
   }) as { -readonly [K in keyof T]: Awaited<T[K]> };
 };
+
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+export const isString = (value: unknown): value is string => typeof value === 'string';

@@ -14,7 +14,7 @@ import type { InitAccountScreen } from '@stacktape/analytics/events';
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { AddressInfo, type Socket } from 'node:net';
+import { type AddressInfo, type Socket } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import type { DeployTargetObservation } from '../deploy/stack-expectation';
 import type { PriceEstimate } from '../pricing';
@@ -1267,18 +1267,18 @@ export const startWizardServer = async ({
               return undefined;
             }
           })();
-          const action =
+          const signInAction =
             body === undefined ? undefined : parseSignInAction(url.pathname.slice('/api/sign-in/'.length), body);
-          if (action === undefined) {
+          if (signInAction === undefined) {
             json(response, 400, {
               error: "Couldn't start sign-in. Reload the page and try again."
             });
             return;
           }
           await hooks.onSignIn(
-            action.kind === 'start' && action.window !== undefined
-              ? { ...action, window: { ...action.window, returnAddress: signInReturnAddress(request, port) } }
-              : action
+            signInAction.kind === 'start' && signInAction.window !== undefined
+              ? { ...signInAction, window: { ...signInAction.window, returnAddress: signInReturnAddress(request, port) } }
+              : signInAction
           );
           json(response, 200, state);
         } catch (error) {
@@ -1491,7 +1491,7 @@ export const startWizardServer = async ({
             typescript?: unknown;
             format?: unknown;
           };
-          const edit =
+          const edit: { typescript: string } | { yaml: string } | { format: 'yaml' | 'typescript' } | null | undefined =
             typeof body.typescript === 'string'
               ? { typescript: body.typescript }
               : typeof body.yaml === 'string'

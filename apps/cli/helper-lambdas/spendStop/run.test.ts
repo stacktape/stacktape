@@ -23,6 +23,10 @@ import {
 import type { LeverClients, PhysicalIds } from './levers';
 import { type CallbackAnswer, runSpendStop } from './run';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const HOUR = 3_600_000;
 const RUN_ARN = 'arn:aws:lambda:eu-west-1:1:function:shop-staging-stp_spendStop:1/durable-execution/run-1/x';
@@ -147,13 +151,14 @@ const fakeAws = ({
 } = {}) => {
   const mappings: Record<string, string> = { 'uuid-worker': 'Enabled', 'uuid-other': 'Enabled' };
   const concurrency: Record<string, number | undefined> = { 'shop-api': reservedConcurrency };
-  const schedules: Record<string, Record<string, any>> = {};
+  const schedules: Record<string, Record<string, unknown>> = {};
   const calls: string[] = [];
   const sender = {
-    send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
+    // The parameter an AWS SDK client's `send` takes: a command.
+    send: async (command: { constructor: { name: string }; input: object }) => {
       const name = command.constructor.name.replace(/Command$/, '');
-      const { input } = command;
-      const target = input.UUID ?? input.FunctionName ?? input.QueueUrl ?? input.Name ?? '';
+      const input = isRecord(command.input) ? command.input : {};
+      const target = text(input.UUID) ?? text(input.FunctionName) ?? text(input.QueueUrl) ?? text(input.Name) ?? '';
       calls.push(`${name} ${target}`.trim());
       if (deny.includes(target)) {
         throw Object.assign(new Error('denied'), { name: 'AccessDeniedException', $metadata: { httpStatusCode: 403 } });
@@ -171,17 +176,20 @@ const fakeAws = ({
       return response;
     }
   };
-  const answer = async (name: string, input: Record<string, any>) => {
+  const answer = async (name: string, input: Record<string, unknown>) => {
+    const uuid = text(input.UUID) ?? '';
+    const functionName = text(input.FunctionName) ?? '';
+    const scheduleName = text(input.Name) ?? '';
     switch (name) {
       case 'GetEventSourceMapping':
-        if (!(input.UUID in mappings)) throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
-        return { State: mappings[input.UUID] };
+        if (!(uuid in mappings)) throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
+        return { State: mappings[uuid] };
       case 'UpdateEventSourceMapping':
-        mappings[input.UUID] = input.Enabled ? 'Enabled' : 'Disabled';
+        mappings[uuid] = input.Enabled ? 'Enabled' : 'Disabled';
         return {};
       case 'ListEventSourceMappings':
         return {
-          EventSourceMappings: String(input.FunctionName).endsWith(':stp-live')
+          EventSourceMappings: functionName.endsWith(':stp-live')
             ? []
             : ['uuid-worker', ...extraMappings].map((UUID) => ({
                 UUID,
@@ -194,12 +202,13 @@ const fakeAws = ({
       case 'ListProvisionedConcurrencyConfigs':
         return { ProvisionedConcurrencyConfigs: [] };
       case 'GetFunctionConcurrency':
-        return { ReservedConcurrentExecutions: concurrency[input.FunctionName] };
+        return { ReservedConcurrentExecutions: concurrency[functionName] };
       case 'PutFunctionConcurrency':
-        concurrency[input.FunctionName] = input.ReservedConcurrentExecutions;
+        concurrency[functionName] =
+          typeof input.ReservedConcurrentExecutions === 'number' ? input.ReservedConcurrentExecutions : undefined;
         return {};
       case 'DeleteFunctionConcurrency':
-        delete concurrency[input.FunctionName];
+        delete concurrency[functionName];
         return {};
       case 'GetQueueAttributes':
         return {
@@ -220,12 +229,12 @@ const fakeAws = ({
           ]
         };
       case 'CreateSchedule':
-        if (schedules[input.Name]) throw Object.assign(new Error('exists'), { name: 'ConflictException' });
-        schedules[input.Name] = input;
+        if (schedules[scheduleName]) throw Object.assign(new Error('exists'), { name: 'ConflictException' });
+        schedules[scheduleName] = input;
         return {};
       case 'DeleteSchedule':
-        if (!schedules[input.Name]) throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
-        delete schedules[input.Name];
+        if (!schedules[scheduleName]) throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
+        delete schedules[scheduleName];
         return {};
       default:
         throw new Error(`unexpected ${name}`);
@@ -589,7 +598,7 @@ describe('a disabled queue trigger ends by itself before its messages expire (P0
   test('the stop creates a one-time schedule that turns the trigger back on at its end, and removes it on undo', async () => {
     const aws = fakeAws({ retentionSeconds: 10 * 3600, oldestAgeSeconds: 3600 });
     const stores = stage();
-    let scheduleAtUndo: Record<string, any> | undefined;
+    let scheduleAtUndo: Record<string, unknown> | undefined;
     const { result, data, callbacks } = await run({
       event: checkStarts(proposed()),
       aws,

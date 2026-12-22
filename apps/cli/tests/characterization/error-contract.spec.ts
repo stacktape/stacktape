@@ -44,7 +44,7 @@ describe('CLI error contract', () => {
     expect(() => validateS3BucketName('INVALID')).toThrow(
       expect.objectContaining({ code: 'CONFIG_VALIDATION_BUCKET_NAME_INVALID' })
     );
-    expect(() => validateCommand({ rawCommands: ['not-a-command' as any] })).toThrow(
+    expect(() => validateCommand({ rawCommands: ['not-a-command'] })).toThrow(
       expect.objectContaining({ code: 'CLI_COMMAND_UNKNOWN' })
     );
   });

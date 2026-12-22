@@ -247,7 +247,7 @@ test.each(platforms)(
       const reply = await new Promise<string>((resolve, reject) => {
         let data = '';
         connect({ host: hostname, port: Number(port) })
-          .on('data', (chunk) => (data += chunk))
+          .on('data', (chunk) => (data += chunk.toString()))
           .on('close', () => resolve(data))
           .on('error', reject);
       });

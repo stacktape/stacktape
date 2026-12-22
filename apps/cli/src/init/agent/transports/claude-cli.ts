@@ -15,6 +15,7 @@ import { extname } from 'node:path';
 import { INIT_MCP_SERVER_NAME } from '../../mcp/session-server';
 import { terminateChild } from '../../terminate-child';
 import { looksRateLimited, TransportError, type AgentEvent, type TokenUsage } from '../transport';
+import { isRecord } from '@utils/misc';
 
 export type ClaudeArgsInput = {
   systemPrompt: string;
@@ -69,9 +70,6 @@ export const buildMcpConfig = (server: {
 
 /** Tools reach the model as `mcp__<server>__<tool>`; transcripts keep our own names. */
 const canonicalToolName = (name: string): string => /^mcp__.+?__(.+)$/.exec(name)?.[1] ?? name;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export type ClaudeStreamResult = {
   events: AgentEvent[];
@@ -196,12 +194,14 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
       if (child.pid !== undefined) {
         try {
           process.kill(-child.pid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The process group has already exited.
+        }
       }
     };
 
     const stopChild = () => {
-      if (termination) return termination;
+      if (termination !== undefined) return termination;
       if (process.platform === 'win32') {
         terminateChild(child);
         return Promise.resolve();
@@ -216,7 +216,9 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
         }
         try {
           process.kill(-child.pid, 'SIGTERM');
-        } catch {}
+        } catch {
+          // The process group has already exited.
+        }
         termination = new Promise<void>((resolveTermination) => {
           setTimeout(() => {
             forceStopChild();
@@ -229,7 +231,8 @@ export const spawnProcess: Spawner = async ({ command, args, cwd, stdin, timeout
 
     const timer = setTimeout(() => {
       timedOut = true;
-      stopChild();
+      // Stopping goes on in the background; the child's exit ends the run. The promise never rejects.
+      void stopChild();
     }, timeoutMs);
     timer.unref?.();
 

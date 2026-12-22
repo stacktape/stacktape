@@ -1,6 +1,7 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { EnrichedStackResourceInfo } from './types';
 import { ExpectedError } from '@utils/errors';
+import { refTarget } from '@domain-services/template-manager/database-protection';
 
 export type DeletionProtectedResource = {
   logicalId: string;
@@ -11,9 +12,6 @@ export type DeletionProtectedResource = {
 };
 
 type TemplateResource = { Type?: string; DeletionPolicy?: unknown; Properties?: Record<string, unknown> };
-
-const refTarget = (value: unknown) =>
-  value && typeof value === 'object' && 'Ref' in value && typeof value.Ref === 'string' ? value.Ref : undefined;
 
 const isOn = (value: unknown) => value === true || value === 'true';
 

@@ -37,13 +37,13 @@ const emptyEdgeDeploymentBucket = async (bucketName: string) => {
   console.info('Listing objects in edge deployment bucket...');
   let { Contents, NextContinuationToken } = await s3Api.listObjectsV2({ Bucket: bucketName });
 
-  objects = objects.concat(Contents);
+  objects = objects.concat(Contents ?? []);
   while (NextContinuationToken) {
     ({ Contents, NextContinuationToken } = await s3Api.listObjectsV2({
       Bucket: bucketName,
       ContinuationToken: NextContinuationToken
     }));
-    objects = objects.concat(Contents);
+    objects = objects.concat(Contents ?? []);
   }
   console.info('Listing objects in edge deployment bucket - SUCCESS');
   objects = objects.filter((obj) => obj !== null && obj !== undefined && obj?.Key);

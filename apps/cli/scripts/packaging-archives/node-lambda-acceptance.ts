@@ -29,8 +29,8 @@
  *   bun scripts/packaging-archives/node-lambda-acceptance.ts [--out <new or empty directory>] [--keep]
  *     [--export <new or empty directory> | --import <directory>]
  */
-import { createHash } from 'node:crypto';
 import { SourceMap } from 'node:module';
+import type { Dirent } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -44,9 +44,11 @@ import {
   extractZip,
   invokeInLambdaRuntime,
   listExtractedEntries,
-  listLeftoverContainers
+  listLeftoverContainers,
+  file
 } from './lambda-runtime';
 import { writeInstallMarker } from './split-project-fixture';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 /** `--keep` leaves the fixture, the CLI's invocation directories and the extracted layers for inspection. */
 const keep = process.argv.includes('--keep');
@@ -75,15 +77,10 @@ const RUNTIME_IMAGE: Record<FunctionName, string> = {
   legacy: 'public.ecr.aws/lambda/nodejs:22'
 };
 
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const checks: { check: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail: string) => {
   checks.push({ check: name, ok, detail });
   console.log(`${ok ? 'ok    ' : 'FAILED'}  ${name} — ${detail}`);
-};
-const file = async (path: string, contents: string | Uint8Array) => {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, contents);
 };
 
 /** More than the 1 KiB a shared chunk needs to become a layer, even minified. */
@@ -335,7 +332,7 @@ const packageProject = async ({
   // `<invocation>/build/lambdas/<job>-<digest>.zip`; the layers of the same build are beside them.
   const buildDirectory = dirname(dirname(functions.esm.artifactPath));
   const layersRoot = join(buildDirectory, 'layers');
-  const layerEntries = await readdir(layersRoot, { withFileTypes: true }).catch(() => []);
+  const layerEntries = await readdir(layersRoot, { withFileTypes: true }).catch((): Dirent[] => []);
   const layerNames = layerEntries
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => name)

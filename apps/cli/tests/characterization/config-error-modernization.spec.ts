@@ -109,7 +109,7 @@ describe('modernized config and synthesis error contracts', () => {
     globalStateManager.rawArgs = {
       configPath: '__missing-stacktape-config__.ts',
       currentWorkingDirectory: process.cwd()
-    } as any;
+    };
 
     try {
       expectCliError(() => getConfigPath(), {
@@ -131,7 +131,7 @@ describe('modernized config and synthesis error contracts', () => {
     const originalPersistedState = globalStateManager.persistedState;
     killPythonBridge();
     process.env[pathEnvironmentName] = '';
-    globalStateManager.persistedState = { otherDefaults: {} } as any;
+    globalStateManager.persistedState = { systemId: null, cliArgsDefaults: {}, otherDefaults: {} };
 
     try {
       expectCliError(() => getUserCodeAsFn({ filePath: sourcePath, cache: false, codeType: 'DIRECTIVE', workingDir }), {

@@ -1,15 +1,16 @@
 import type { z } from 'zod';
-import { capitalizeFirstLetter } from '@utils/misc';
+import { capitalizeFirstLetter, valueAtPath } from '@utils/misc';
 import { getIsDirective } from '@utils/directives';
 import { readFileSync } from 'fs-extra';
 import get from 'lodash/get';
 import yaml from 'yaml';
 // yaml v2 exports these from the package root; the /types subpath was a v1 layout.
-import { Scalar, YAMLMap, YAMLSeq } from 'yaml';
+import { isNode, Scalar, YAMLMap, YAMLSeq } from 'yaml';
 import { stacktapeConfigSchema } from '../../../../@generated/schemas/validate-config-zod';
 import { STACKTAPE_RESOURCE_TYPES } from '@stacktape/config/resource-types';
 import { uptimeCheckCredentialChannelHint } from './uptime-checks';
 import { v3PackagingTypeHint, v3PropertyHint } from './v3-config-names';
+import { inlineCode } from '../errors';
 
 type FormattedError = {
   path: string;
@@ -25,8 +26,6 @@ type FormattedError = {
 type ZodIssue = z.core.$ZodIssue;
 
 type SourceMap = Map<string, { line: number; col: number }>;
-
-const inlineCode = (value: unknown) => `\`${String(value)}\``;
 
 // Levenshtein distance for "did you mean?" suggestions
 const levenshteinDistance = (a: string, b: string): number => {
@@ -68,7 +67,13 @@ const findClosestMatch = (value: string, candidates: readonly unknown[], maxDist
 };
 
 // Build source map from YAML file for line numbers
-const buildSourceMap = (configPath: string): SourceMap | null => {
+/** "Did you mean ...?" for the candidate closest to `value`, or undefined when none is close enough. */
+const didYouMean = (value: string, candidates: readonly unknown[]): string | undefined => {
+  const suggestion = findClosestMatch(value, candidates);
+  return suggestion ? `Did you mean ${inlineCode(`"${suggestion}"`)}?` : undefined;
+};
+
+const buildSourceMap = (configPath: string | undefined): SourceMap | null => {
   if (!configPath || configPath.endsWith('.ts') || configPath.endsWith('.js')) {
     return null; // TypeScript configs don't have line numbers we can map
   }
@@ -78,10 +83,10 @@ const buildSourceMap = (configPath: string): SourceMap | null => {
     const doc = yaml.parseDocument(content);
     const sourceMap: SourceMap = new Map();
 
-    const processNode = (node: any, path: string[] = []) => {
+    const processNode = (node: unknown, path: string[] = []) => {
       if (!node) return;
 
-      if (node.range) {
+      if (isNode(node) && node.range) {
         const [start] = node.range;
         // Count newlines to get line number
         let line = 1;
@@ -97,7 +102,7 @@ const buildSourceMap = (configPath: string): SourceMap | null => {
           processNode(item.value, [...path, key]);
         }
       } else if (node instanceof YAMLSeq) {
-        node.items.forEach((item: any, index: number) => {
+        node.items.forEach((item: unknown, index: number) => {
           processNode(item, [...path, String(index)]);
         });
       }
@@ -113,7 +118,11 @@ const buildSourceMap = (configPath: string): SourceMap | null => {
 type SnippetLine = { isHighlighted: boolean; lineNum: string; content: string };
 
 // Get code snippet around line(s) - supports multiple highlighted lines
-const getCodeSnippet = (configPath: string, lineNumbers: number | number[], contextLines = 2): SnippetLine[] | null => {
+const getCodeSnippet = (
+  configPath: string | undefined,
+  lineNumbers: number | number[],
+  contextLines = 2
+): SnippetLine[] | null => {
   if (!configPath || configPath.endsWith('.ts') || configPath.endsWith('.js')) {
     return null;
   }
@@ -176,7 +185,7 @@ type UnionMemberIssue = {
   keys?: string[];
   path: PropertyKey[];
   received?: string;
-  values?: string[];
+  values?: z.core.util.Primitive[];
 };
 
 const findMatchingUnionMemberErrors = (unionErrors: UnionMemberIssue[][]) =>
@@ -219,7 +228,7 @@ const formatUnionMemberIssue = ({
       });
     }
 
-    const unionType = typeof errorValue === 'object' && errorValue !== null ? (errorValue as any).type : undefined;
+    const unionType = valueAtPath(errorValue, 'type');
     if (typeof unionType === 'string') {
       const validTypes = issue.errors.flatMap(
         (memberErrors) =>
@@ -319,8 +328,8 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
   // Enhance messages for common error types
   if (issue.code === 'invalid_type') {
-    const expected = (issue as any).expected;
-    let received = (issue as any).received ?? 'unknown';
+    const { expected } = issue;
+    let received = valueAtPath(issue, 'received') ?? 'unknown';
 
     // If Zod reports "unknown", derive the actual JS type from the value
     if (received === 'unknown' && actualValue !== undefined) {
@@ -355,28 +364,22 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
         message = `Invalid ${thingType} type ${inlineCode(formatActualValue(actualValue))}`;
 
-        if (typeof actualValue === 'string') {
-          const suggestion = findClosestMatch(actualValue, validTypes);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
-        }
+        if (typeof actualValue === 'string') hint = didYouMean(actualValue, validTypes) ?? hint;
       } else {
         message = `Invalid type ${inlineCode(formatActualValue(actualValue))}`;
       }
-    } else if ('errors' in issue && Array.isArray((issue as any).errors)) {
+    } else if ('errors' in issue && Array.isArray(issue.errors)) {
       // Regular union error - try to find the best matching union member
       // The matching member is the one that does NOT have a top-level type mismatch error
-      const unionErrors = (issue as any).errors as UnionMemberIssue[][];
-      const configType =
-        typeof actualValue === 'object' && actualValue !== null ? (actualValue as any).type : undefined;
+      const unionErrors: UnionMemberIssue[][] = issue.errors;
+      const configType = valueAtPath(actualValue, 'type');
 
       // Find the union member that doesn't have a type mismatch at root level
       const matchingMemberErrors = findMatchingUnionMemberErrors(unionErrors);
 
       if (matchingMemberErrors && matchingMemberErrors.length > 0) {
         // Found the matching member - show its specific errors
-        const firstError = matchingMemberErrors[0] as any;
+        const firstError = matchingMemberErrors[0];
         const formattedIssue = formatUnionMemberIssue({ basePath: issue.path, config, issue: firstError });
         message = formattedIssue.message;
         hint = formattedIssue.hint;
@@ -387,41 +390,30 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
         if (isTopLevelResource) {
           message = `Invalid resource type ${inlineCode(`"${configType}"`)}`;
-          const suggestion = findClosestMatch(configType, STACKTAPE_RESOURCE_TYPES);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
+          hint = didYouMean(configType, STACKTAPE_RESOURCE_TYPES) ?? hint;
         } else if (isTopLevelScript) {
           message = `Invalid script type ${inlineCode(`"${configType}"`)}`;
-          const suggestion = findClosestMatch(configType, SCRIPT_TYPES);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
+          hint = didYouMean(configType, SCRIPT_TYPES) ?? hint;
         } else {
           message = `Invalid type ${inlineCode(`"${configType}"`)}`;
         }
       }
     }
   } else if (issue.code === 'invalid_value') {
-    const values = 'values' in issue ? (issue as any).values : [];
+    const values = 'values' in issue ? issue.values : [];
     if (values?.length) {
       // Handle missing required property (undefined value)
       if (actualValue === undefined) {
         message = `Required property is missing. Expected one of: ${values
           .slice(0, 5)
-          .map((value: string) => inlineCode(`"${value}"`))
+          .map((value) => inlineCode(`"${String(value)}"`))
           .join(', ')}${values.length > 5 ? ', ...' : ''}`;
       } else {
         const actualStr = formatActualValue(actualValue);
         message = `Invalid value ${inlineCode(actualStr)}`;
 
         // Try to find a close match for "did you mean?"
-        if (typeof actualValue === 'string') {
-          const suggestion = findClosestMatch(actualValue, values);
-          if (suggestion) {
-            hint = `Did you mean ${inlineCode(`"${suggestion}"`)}?`;
-          }
-        }
+        if (typeof actualValue === 'string') hint = didYouMean(actualValue, values) ?? hint;
       }
     }
   } else if (issue.code === 'unrecognized_keys') {
@@ -431,8 +423,8 @@ const formatZodIssue = (issue: ZodIssue, config: unknown, sourceMap: SourceMap |
 
     hint = joinV3PropertyHints(unknownKeys, config, issue.path);
     // For single unknown property, try to suggest
-    if (!hint && unknownKeys.length === 1 && 'allowedKeys' in (issue as any)) {
-      const allowed = (issue as any).allowedKeys as string[];
+    const allowed = valueAtPath(issue, 'allowedKeys');
+    if (!hint && unknownKeys.length === 1 && Array.isArray(allowed)) {
       const suggestion = findClosestMatch(unknownKeys[0], allowed);
       if (suggestion) {
         hint = `Did you mean ${inlineCode(suggestion)}?`;
@@ -500,7 +492,12 @@ const groupErrorsByResource = (errors: FormattedError[]): Map<string, FormattedE
   return grouped;
 };
 
-const formatErrorGroup = (key: string, errors: FormattedError[], configPath: string, showSnippets: boolean): string => {
+const formatErrorGroup = (
+  key: string,
+  errors: FormattedError[],
+  configPath: string | undefined,
+  showSnippets: boolean
+): string => {
   // Fixed indent for code snippets and hints
   const snippetIndent = '      ';
   const hintPrefix = `${snippetIndent}Hint: `;
@@ -584,7 +581,8 @@ export const validateConfigWithZod = ({
   configPath
 }: {
   config: unknown;
-  configPath: string;
+  /** Absent for a configuration given in code. */
+  configPath: string | undefined;
 }): { valid: true } | { valid: false; errorMessage: string } => {
   const result = stacktapeConfigSchema.safeParse(config);
 
@@ -606,7 +604,7 @@ export const validateConfigWithZod = ({
   }
 
   // Build source map for YAML configs
-  const isYamlConfig = configPath && !configPath.endsWith('.ts') && !configPath.endsWith('.js');
+  const isYamlConfig = !!configPath && !configPath.endsWith('.ts') && !configPath.endsWith('.js');
   const sourceMap = isYamlConfig ? buildSourceMap(configPath) : null;
 
   // Show snippets only for YAML configs and when there aren't too many errors

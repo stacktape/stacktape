@@ -70,17 +70,19 @@ export const stepShapeOf = (path: string, raw: string): StepShape | undefined =>
     for (const name of objectShape(parameter.slice(1, -1)).keys) reads.add(name);
   } else {
     const name = parameter.replace(/\$/g, '\\$');
-    const patterns = [
+    const fieldPatterns = [
       new RegExp(`(?<![\\w$.])${name}\\s*(?:\\?\\.|\\.)\\s*([A-Za-z_$][\\w$]*)`, 'g'),
       new RegExp(`(?<![\\w$.])${name}\\s*\\[\\s*['"]([\\w$-]+)['"]\\s*\\]`, 'g'),
-      new RegExp(`(?<![\\w$.])${name}\\.get\\(\\s*['"]([\\w$-]+)['"]`, 'g'),
-      new RegExp(`(?:const|let|var)\\s*\\{([^}]*)\\}\\s*=\\s*${name}\\b`, 'g')
+      new RegExp(`(?<![\\w$.])${name}\\.get\\(\\s*['"]([\\w$-]+)['"]`, 'g')
     ];
-    for (const [index, pattern] of patterns.entries()) {
+    const destructuring = new RegExp(`(?:const|let|var)\\s*\\{([^}]*)\\}\\s*=\\s*${name}\\b`, 'g');
+    for (const [index, pattern] of fieldPatterns.entries()) {
       for (const match of raw.matchAll(pattern)) {
-        if (index === 3) for (const key of objectShape(match[1]!).keys) reads.add(key);
-        else if (!(python && index === 0 && match[1] === 'get')) reads.add(match[1]!);
+        if (!(python && index === 0 && match[1] === 'get')) reads.add(match[1]!);
       }
+    }
+    for (const match of raw.matchAll(destructuring)) {
+      for (const key of objectShape(match[1]!).keys) reads.add(key);
     }
   }
   if (reads.size === 0) return undefined;

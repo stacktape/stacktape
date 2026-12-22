@@ -65,6 +65,11 @@ pnpm typecheck
 pnpm test
 ```
 
+Lint problems that existed when a rule was switched on are recorded in `eslint-suppressions.json`; never add to it.
+After fixing recorded problems, run `pnpm lint --prune-suppressions` and commit the smaller record
+([Lint](docs/development.md#lint)). Claude Code checks your changed files when you stop; Codex and other agents without
+that hook run `node scripts/workspace/agent-check.ts` before handoff and fix what it reports.
+
 Type checks use `bun check`, Bun's TypeScript 7 checker. Checking a package takes one or two seconds, so run
 `pnpm --filter <package> run typecheck` after each edit instead of batching. Above 50 errors, `bun check` groups
 identical ones; `--all` lists each. Do not run bare `bun check` at the repository root: Bun runs the root `check`

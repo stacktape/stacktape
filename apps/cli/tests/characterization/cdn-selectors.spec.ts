@@ -7,6 +7,8 @@ import { HttpApiGateway, defineConfig } from '@stacktape/config-authoring';
 import { validateConfigStructure } from '../../src/domain/config-manager/utils/validation';
 import { validateConfigWithZod } from '../../src/domain/config-manager/utils/zod-validator';
 import { synthesizeFixture } from './synthesis-fixture';
+import { defined } from '../defined';
+import { at, listAt, recordAt, textAt } from '../../scripts/support/json-path';
 
 /**
  * CDN cookie, header and query-string selectors are exclusive choices. Each sets exactly one option; boolean options
@@ -99,7 +101,7 @@ const synthesizeRewrites = (choices: typeof validChoices) =>
       projectName: 'characterization',
       stage: 'baseline',
       region: 'eu-west-1',
-      cliArgs: {} as any,
+      cliArgs: {},
       command: 'synth',
       awsProfile: '',
       user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -110,12 +112,30 @@ const synthesizeRewrites = (choices: typeof validChoices) =>
 const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kind) => {
   const distribution = Object.values(template.Resources).find(
     (resource) => (resource as { Type: string }).Type === 'AWS::CloudFront::Distribution'
-  ) as { Properties: { DistributionConfig: { CacheBehaviors: Record<string, any>[] } } };
-  const behavior = distribution.Properties.DistributionConfig.CacheBehaviors.find(
-    (cacheBehavior) => cacheBehavior.PathPattern === path
+  ) as {
+    Properties: {
+      DistributionConfig: {
+        CacheBehaviors: {
+          PathPattern: string;
+          CachePolicyId: { Ref: string };
+          OriginRequestPolicyId: { Ref: string };
+        }[];
+      };
+    };
+  };
+  const behavior = defined(
+    distribution.Properties.DistributionConfig.CacheBehaviors.find(
+      (cacheBehavior) => cacheBehavior.PathPattern === path
+    ),
+    `the cache behavior of ${path}`
   );
   const policyId = kind === 'cacheKeyParameters' ? behavior.CachePolicyId : behavior.OriginRequestPolicyId;
-  const policy = template.Resources[policyId.Ref] as { Properties: Record<string, any> };
+  const policy = template.Resources[policyId.Ref] as {
+    Properties: {
+      CachePolicyConfig: { ParametersInCacheKeyAndForwardedToOrigin: Record<string, unknown> };
+      OriginRequestPolicyConfig: Record<string, unknown>;
+    };
+  };
   return kind === 'cacheKeyParameters'
     ? policy.Properties.CachePolicyConfig.ParametersInCacheKeyAndForwardedToOrigin
     : policy.Properties.OriginRequestPolicyConfig;
@@ -135,7 +155,7 @@ describe('CDN selectors are exclusive choices', () => {
   });
 
   test('the JSON schema allows exactly one option per selector, with boolean options fixed to true', () => {
-    const definitions = configSchema.definitions as Record<string, any>;
+    const { definitions } = configSchema;
     for (const name of [
       'CacheKeyCookies',
       'CacheKeyHeaders',
@@ -144,14 +164,14 @@ describe('CDN selectors are exclusive choices', () => {
       'ForwardHeaders',
       'ForwardQueryString'
     ]) {
-      for (const { $ref } of definitions[name].anyOf) {
-        const arm = definitions[$ref.replace('#/definitions/', '')];
-        const keys = Object.keys(arm.properties);
-        expect(keys).toHaveLength(1);
-        expect(arm.required).toEqual(keys);
-        expect(arm.additionalProperties).toBe(false);
-        const option = arm.properties[keys[0]];
-        expect(option.type === 'array' || option.const === true).toBe(true);
+      for (const choice of listAt(definitions, name, 'anyOf')) {
+        const arm = at(definitions, textAt(choice, '$ref').replace('#/definitions/', ''));
+        const options = Object.values(recordAt(arm, 'properties'));
+        expect(options).toHaveLength(1);
+        expect(at(arm, 'required')).toEqual(Object.keys(recordAt(arm, 'properties')));
+        expect(at(arm, 'additionalProperties')).toBe(false);
+        const [option] = options;
+        expect(at(option, 'type') === 'array' || at(option, 'const') === true).toBe(true);
       }
     }
   });

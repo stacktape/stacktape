@@ -43,12 +43,12 @@ const outputRows: Row[] = [
   { name: "$ResourceParam('mainDb', 'port')", mono: true, detail: 'port: 5432' },
   { name: "$ResourceParam('mainDb', 'connectionString')", mono: true, detail: 'connectionString: ••••••••••••', on: true }
 ];
-const stage = {
+const stage: StacktapeConfig = {
   resources: {
     api: {
       type: 'web-service',
       properties: {
-        packaging: { type: 'stacktape-image-buildpack', properties: { entryfilePath: './src/server.ts' } },
+        packaging: { type: 'buildpack', properties: { sourceDirectoryPath: '.' } },
         resources: { cpu: 0.5, memory: 1024 },
         connectTo: ['mainDb', 'uploads']
       }
@@ -63,7 +63,7 @@ const stage = {
       }
     }
   }
-} as unknown as StacktapeConfig;
+};
 // The same stack for a phone, where the Console's drawing has no room.
 const phone = {
   zones: [{ id: 'vpc', kind: 'vpc', name: 'VPC' }],

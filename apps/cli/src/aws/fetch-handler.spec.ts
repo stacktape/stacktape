@@ -117,7 +117,7 @@ test.each([
       });
       expect(stored).toEqual([{ host: example.regionalHost, path: example.path, body: 'Resources: {}\n' }]);
     } finally {
-      server.stop(true);
+      await server.stop(true);
       await rm(directory, { recursive: true, force: true });
     }
   },

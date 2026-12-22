@@ -12,12 +12,20 @@
  *
  * Exit code 0 if every example typechecks, 1 otherwise.
  */
-import { extractFencedExamples } from './code-generation/extract-examples';
+import { extractFencedExamples, type FencedExample } from './code-generation/extract-examples';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { emptyDir, readFile, remove, writeFile } from 'fs-extra';
 import { listConfigSourceFiles } from './code-generation/config-sources';
+
+/** What the compiler printed before it failed: `execFile` attaches its output to the error. */
+const compilerOutputOf = (error: unknown) => {
+  if (typeof error !== 'object' || error === null) return '';
+  const stdout = 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : '';
+  const stderr = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : '';
+  return `${stdout}${stderr}`;
+};
 
 /** The workspace TypeScript 6 compiler, the same one `pnpm typecheck` runs. */
 const WORKSPACE_TSC = join(process.cwd(), '..', '..', 'node_modules', 'typescript', 'bin', 'tsc');
@@ -33,7 +41,7 @@ const main = async () => {
   let files = argv.filter((a) => a !== '--json');
   if (files.length === 0) files = listConfigSourceFiles();
 
-  const examples = [];
+  const examples: FencedExample[] = [];
   for (const file of files) {
     const content = await readFile(file, 'utf-8');
     examples.push(...extractFencedExamples(file, content).filter((e) => e.lang === 'ts'));
@@ -83,9 +91,9 @@ const main = async () => {
     // The workspace-pinned TypeScript, not whatever `bunx` resolves: the examples are checked with the
     // compiler the repository is validated with.
     await execFileAsync(process.execPath, [WORKSPACE_TSC, '-p', 'tsconfig.json'], { cwd: TMP_DIR });
-  } catch (err: any) {
+  } catch (err) {
     ok = false;
-    stdout = `${err.stdout ?? ''}${err.stderr ?? ''}`;
+    stdout = compilerOutputOf(err);
   } finally {
     await remove(TMP_DIR).catch(() => {});
   }
@@ -118,4 +126,7 @@ const main = async () => {
   process.exit(failures.size === 0 && ok ? 0 : 1);
 };
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

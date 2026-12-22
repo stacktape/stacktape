@@ -655,7 +655,7 @@ describe('whenIdle: what the check reads from CloudWatch counts as use', () => {
       });
       return { MetricDataResults };
     };
-    return { asked, cloudWatchIn: () => ({ send }) as unknown as Pick<CloudWatchClient, 'send'> };
+    return { asked, cloudWatchIn: () => ({ send }) satisfies Pick<CloudWatchClient, 'send'> };
   };
 
   const resources = new Map<string, StackResource>([

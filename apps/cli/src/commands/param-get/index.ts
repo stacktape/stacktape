@@ -1,3 +1,4 @@
+import { valueText } from '@utils/misc';
 import type {
   StacktapeResourceReferenceableParam,
   StpResourceType
@@ -7,7 +8,7 @@ import { deployedStackOverviewManager } from '@domain-services/deployed-stack-ov
 import { deployedResourceNotFoundError } from '@domain-services/deployed-stack-overview-manager/errors';
 import type { StackInfoMapResource } from '@domain-services/stack-info/types';
 import { CliError } from '@utils/errors';
-import { initializeStackServicesForWorkingWithDeployedStack } from '../_utils/initialization';
+import { initializeStackServicesForWorkingWithDeployedStack, requiredArg } from '../_utils/initialization';
 
 export const commandParamGet = async () => {
   // we do not need to initialize all services yet
@@ -16,7 +17,8 @@ export const commandParamGet = async () => {
     commandModifiesStack: false,
     commandRequiresConfig: false
   });
-  const { paramName, resourceName } = args;
+  const paramName = requiredArg(args, 'paramName');
+  const resourceName = requiredArg(args, 'resourceName');
   const param = resolveReferenceableParam({
     resource: deployedStackOverviewManager.stackInfoMap.resources[resourceName],
     resourceName,
@@ -32,8 +34,8 @@ export const commandParamGet = async () => {
   if (isSensitive && !shouldShowSensitiveValue) {
     tuiManager.warn('This parameter is sensitive. Re-run with --show-secrets to print the value.');
   }
-  tuiManager.printLines([`${tuiManager.makeBold(`${paramValue}`)}`, '']);
-  return `${paramValue}`;
+  tuiManager.printLines([`${tuiManager.makeBold(valueText(paramValue))}`, '']);
+  return valueText(paramValue);
 };
 
 type ReferenceableParamResource = Pick<StackInfoMapResource, 'referencableParams' | 'resourceType'>;

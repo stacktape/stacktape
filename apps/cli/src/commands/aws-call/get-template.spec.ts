@@ -228,15 +228,15 @@ test('a stack over the limit returns its resources by type, and chosen resources
   expect(logicalIds.length).toBeGreaterThan(100);
 
   const index = await getTemplate('shop-large');
-  const { TemplateIndex, Note } = (index as { data: { TemplateIndex: any; Note: string } }).data;
+  const { TemplateIndex, Note } = (
+    index as {
+      data: { TemplateIndex: { ResourceCount: number; ResourcesByType: Record<string, string[]> }; Note: string };
+    }
+  ).data;
   expect(index).not.toHaveProperty('data.Template');
   expect(TemplateIndex.ResourceCount).toBe(logicalIds.length);
-  expect(
-    Object.values(TemplateIndex.ResourcesByType as Record<string, string[]>)
-      .flat()
-      .sort()
-  ).toEqual([...logicalIds].sort());
-  const functionIds = TemplateIndex.ResourcesByType['AWS::Lambda::Function'] as string[];
+  expect(Object.values(TemplateIndex.ResourcesByType).flat().sort()).toEqual([...logicalIds].sort());
+  const functionIds = TemplateIndex.ResourcesByType['AWS::Lambda::Function'];
   // The 24 functions and the service function Stacktape adds.
   expect(functionIds).toHaveLength(25);
   expect(Note).toContain('"LogicalResourceIds"');
@@ -334,7 +334,7 @@ test('long logical IDs and a large outputs section stay within one MCP result', 
   // With more resources than their IDs fit, the index counts them per type.
   deployed['long-ids-more'] = {
     Resources: Object.fromEntries(
-      Array.from({ length: 130 }, (_, index) => [longId(`M${index}`), { Type: 'AWS::SQS::Queue' }])
+      Array.from({ length: 130 }, (_, position) => [longId(`M${position}`), { Type: 'AWS::SQS::Queue' }])
     )
   };
   const counted = (await getTemplate('long-ids-more')) as { data: { TemplateIndex: Record<string, unknown> } };

@@ -49,7 +49,7 @@ import { GetQueueUrlCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { fromIni } from '@aws-sdk/credential-providers';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import {
   assert,
@@ -72,6 +72,8 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 type Variant = 'a' | 'b';
 type OwnedResources = {
@@ -131,8 +133,6 @@ const EXPECTED: Record<Variant, { access: Record<string, string>; stpPrefixes: s
   }
 };
 const TARGET_PREFIXES = ['STP_TABLE_A_', 'STP_TABLE_B_', 'STP_BUCKET_A_', 'STP_BUCKET_B_', 'STP_QUEUE_A_'];
-
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export const resolveOptions = (env = process.env) =>
   resolveCanaryOptions(env, { prefix: PREFIX, projectPrefix: 'v4scopedcanary-' });
@@ -415,8 +415,8 @@ export const runScopedAccessCanary = async ({ cleanupOnly = false }: { cleanupOn
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let creationAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -513,13 +513,13 @@ export const runScopedAccessCanary = async ({ cleanupOnly = false }: { cleanupOn
     await writeReport();
     assert(extraAfter === EXPECTED.b.extraRoute, `/extra answered ${extraAfter} after it was added.`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && creationAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

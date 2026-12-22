@@ -3,7 +3,7 @@ import { CliError } from '@utils/errors';
 
 type RollbackSettings = {
   autoRollback?: boolean;
-  triggerRollbackOnAlarms?: string[];
+  triggerRollbackOnAlarms?: readonly string[];
   monitoringTimeAfterDeploymentInMinutes?: number;
 };
 

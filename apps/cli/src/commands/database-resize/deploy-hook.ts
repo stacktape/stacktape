@@ -54,7 +54,7 @@ type DeployArgs = { databaseResize?: DatabaseResizeFlag; autoConfirmOperation?: 
 
 const flagName = () => tuiManager.prettyOption('databaseResize');
 
-const describeUtc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+export const describeUtc = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
  * The config, the Console and the name decide, unless the stage's production mark says production: a failed promotion

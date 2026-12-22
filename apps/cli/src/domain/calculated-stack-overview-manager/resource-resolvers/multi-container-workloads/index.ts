@@ -1,3 +1,5 @@
+import { valueText } from '@utils/misc';
+import { requirePresent } from '../_utils/require-present';
 import { CLOUD_MAP_DRAIN_CONTAINER_NAME, needsCloudMapDrain } from './cloud-map-drain';
 import type {
   ContainerDefinition,
@@ -691,12 +693,14 @@ export const getTaskDefinitionTemplateOverrideFns = ({
         ) {
           // we also substitute log group name with actual name; containers without awslogs
           // (disabled logging) have nothing to substitute
-          (containerDef.LogConfiguration as LogConfiguration).Options['awslogs-group'] =
-            awsResourceNames.containerLogGroup({
-              stackName: calculatedStackOverviewManager.context.stackName,
-              stpResourceName: resource.name,
-              containerName: containerDef.Name as string
-            });
+          requirePresent(
+            (containerDef.LogConfiguration as LogConfiguration).Options,
+            `log configuration options of container ${valueText(containerDef.Name)}`
+          )['awslogs-group'] = awsResourceNames.containerLogGroup({
+            stackName: calculatedStackOverviewManager.context.stackName,
+            stpResourceName: resource.name,
+            containerName: containerDef.Name as string
+          });
         }
       });
     },

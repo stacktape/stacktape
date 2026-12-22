@@ -8,7 +8,7 @@ const CONTENT_PREFIX = 'apps/docs/content';
 
 let datesByRepoPath: Map<string, GitDates> | undefined;
 
-const normalize = (value: string) => value.replace(/\\/g, '/');
+export const normalize = (value: string) => value.replace(/\\/g, '/');
 
 /** Monorepo root. `process.cwd()` is `apps/docs` for every Astro dev/build invocation. */
 const repoRoot = () => resolve(process.cwd(), '..', '..');

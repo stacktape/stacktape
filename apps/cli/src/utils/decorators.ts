@@ -15,13 +15,13 @@ export const skipInitIfInitialized = <T extends { init: (...args: never[]) => Pr
   instance.init = ((...args: Parameters<T['init']>) => {
     const registry = serviceInitializations;
     const pendingInitialization = registry.get(instance);
-    if (pendingInitialization) return pendingInitialization;
+    if (pendingInitialization !== undefined) return pendingInitialization;
 
     let initialization: Promise<unknown>;
     try {
       initialization = originalInit(...args);
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
     registry.set(instance, initialization);
     void initialization.catch(() => {

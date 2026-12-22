@@ -1,4 +1,4 @@
-import type { CustomDirective, Directive } from '@domain-services/config-manager/directive-types';
+import type { RegisteredDirective } from '@domain-services/config-manager/directive-types';
 import {
   getConfigSettings,
   isCompiledStacktapeConfig,
@@ -184,8 +184,8 @@ const handleTypescriptConfigError = (error: Error, configPath: string): never =>
   throw configErrors.typescriptExecutionFailed({ configPath, errorMessage, userStackTrace });
 };
 
-const getFilteredRawStack = (error: Error): string | null => {
-  if (!error.stack) return null;
+const getFilteredRawStack = (error: Error): string | undefined => {
+  if (!error.stack) return undefined;
   const lines = error.stack.split('\n');
   const kept = lines.filter((line) => {
     const trimmed = line.trim();
@@ -198,10 +198,10 @@ const getFilteredRawStack = (error: Error): string | null => {
     if (normalized.includes('(native)')) return false;
     return true;
   });
-  return kept.length ? kept.map((l) => `  ${l.trim()}`).join('\n') : null;
+  return kept.length ? kept.map((l) => `  ${l.trim()}`).join('\n') : undefined;
 };
 
-type DirectiveToProcess = Directive & {
+type DirectiveToProcess = RegisteredDirective & {
   pathToProp: string;
   rawDefinition: string;
   params: DirectiveParam[];
@@ -263,8 +263,14 @@ const getDirectiveDependenciesUnresolvedError = (rawDefinitions: string[]) => {
   });
 };
 
+/**
+ * The parameters a config function gets. The first read of the config, which looks for its project name, runs before
+ * the stage is chosen, so the stage can still be missing then, although `ConfigRunParams` declares it.
+ */
+export type ConfigAuthoringParams = Omit<ConfigRunParams, 'stage'> & { stage: string | undefined };
+
 export type ConfigResolverContext = Readonly<{
-  authoringParams: ConfigRunParams;
+  authoringParams: ConfigAuthoringParams;
   builtInDirectives: BuiltInDirectiveContext;
   configPath?: string;
   presetConfig?: StacktapeConfig;
@@ -274,9 +280,9 @@ export type ConfigResolverContext = Readonly<{
 }>;
 
 export class ConfigResolver {
-  registeredDirectives: { [name: string]: Directive } = {};
-  rawConfig: StacktapeConfig = null;
-  resolvedConfig: StacktapeConfig = null;
+  registeredDirectives: { [name: string]: RegisteredDirective } = {};
+  rawConfig: StacktapeConfig | null = null;
+  resolvedConfig: StacktapeConfig | null = null;
   transforms: Record<string, ResourceTransform> = {};
   finalTransform: FinalTransform | null = null;
   #context: ConfigResolverContext | undefined;
@@ -304,7 +310,7 @@ export class ConfigResolver {
    * TypeScript or JavaScript configuration executes again together with the local files it imports, so `dev` can tell
    * whether the configuration changed since its session started.
    */
-  reloadRawConfig = async (): Promise<StacktapeConfig> => {
+  reloadRawConfig = async (): Promise<StacktapeConfig | null> => {
     const { configPath, presetConfig } = this.context;
     if (!presetConfig && configPath) forgetModuleGraph(configPath);
     const resolver = new ConfigResolver();
@@ -379,7 +385,7 @@ export class ConfigResolver {
     projectSettings
   }: {
     filePath: string;
-    authoringParams: ConfigRunParams;
+    authoringParams: ConfigAuthoringParams;
     projectSettings?: ProjectSettings;
   }): Promise<CompiledStacktapeConfig> => {
     let defaultExport: unknown;
@@ -402,7 +408,7 @@ export class ConfigResolver {
     assertSettingsMatchStaticRead({ filePath, staticSettings: projectSettings, defaultExport });
 
     try {
-      const configFn = defaultExport as (params: ConfigRunParams) => unknown;
+      const configFn = defaultExport as (params: ConfigAuthoringParams) => unknown;
       const result = configFn(authoringParams);
       if (!isCompiledStacktapeConfig(result)) {
         assertStacktapePackageCurrent(filePath);
@@ -411,7 +417,7 @@ export class ConfigResolver {
       return result;
     } catch (error) {
       if (error instanceof CliError) throw error;
-      handleTypescriptConfigError(error as Error, filePath);
+      return handleTypescriptConfigError(error as Error, filePath);
     }
   };
 
@@ -532,7 +538,7 @@ export class ConfigResolver {
     directives.forEach(this.registerDirective);
   };
 
-  registerDirective = (directive: Directive | CustomDirective) => {
+  registerDirective = (directive: RegisteredDirective) => {
     if (this.registeredDirectives[directive.name]) {
       throw new CliError({
         category: 'DIRECTIVE',
@@ -542,12 +548,12 @@ export class ConfigResolver {
         }.`
       });
     }
-    this.registeredDirectives[directive.name] = directive as any;
+    this.registeredDirectives[directive.name] = directive;
   };
 
-  #enqueueUnresolvedUsedDirectives = async (resolution: DirectiveResolution, obj: any) => {
+  #enqueueUnresolvedUsedDirectives = async (resolution: DirectiveResolution, obj: unknown) => {
     return processAllNodes(obj, async (node) => {
-      if (getIsDirective(node)) {
+      if (typeof node === 'string' && getIsDirective(node)) {
         this.#enqueueDirective(resolution, node);
       }
     });
@@ -586,7 +592,7 @@ export class ConfigResolver {
       rawDefinition,
       pathToProp: getDirectivePathToProp(rawDefinition).join('.'),
       definitionWithoutPath: getDirectiveWithoutPath(rawDefinition),
-      params: getDirectiveParams(name, rawDefinition).map((param: any) =>
+      params: getDirectiveParams(name, rawDefinition).map((param) =>
         param.isDirective ? { ...param, isRuntime: this.registeredDirectives[param.name]?.isRuntime || false } : param
       )
     };
@@ -612,9 +618,14 @@ export class ConfigResolver {
     return value;
   };
 
-  #getValueFromDirectiveResult = async (directiveResult: any, pathToProp: string, rawDefinition: string) => {
+  #getValueFromDirectiveResult = async (directiveResult: unknown, pathToProp: string, rawDefinition: string) => {
     // @note this is for lazy-loading specific properties
-    if (directiveResult.__getValueFn) {
+    if (
+      typeof directiveResult === 'object' &&
+      directiveResult !== null &&
+      '__getValueFn' in directiveResult &&
+      typeof directiveResult.__getValueFn === 'function'
+    ) {
       return directiveResult.__getValueFn(pathToProp);
     }
     if (pathToProp.length) {
@@ -676,7 +687,8 @@ export class ConfigResolver {
 
     const params = await Promise.all(
       directive.params.map(async (param) => {
-        if (param.value !== null) {
+        // A literal is never null, so only a directive argument is looked up.
+        if (param.value !== null || !param.isDirective) {
           return param.value;
         }
         return this.#getDirectiveValue(resolution, param.definition);
@@ -695,10 +707,10 @@ export class ConfigResolver {
     const resultKey = directive.definitionWithoutPath;
     let pendingResult = cache.pendingResults.get(resultKey);
     const activeDefinitions = this.#activeDirectiveDefinitions.getStore();
-    if (pendingResult && activeDefinitions?.has(resultKey)) {
+    if (pendingResult !== undefined && activeDefinitions?.has(resultKey)) {
       throw getDirectiveDependenciesUnresolvedError([...activeDefinitions, resultKey]);
     }
-    if (!pendingResult) {
+    if (pendingResult === undefined) {
       const fn =
         directive.localResolveFunction && resolution.useLocalResolve
           ? directive.localResolveFunction
@@ -736,6 +748,7 @@ export class ConfigResolver {
 
     while (resolution.queue.length) {
       const directive = resolution.queue.pop();
+      if (!directive) break;
       let outcome: QueuedDirectiveOutcome;
       try {
         outcome = await this.#processQueuedDirective(resolution, directive);
@@ -781,12 +794,14 @@ export class ConfigResolver {
    * argument is never resolved and a deployment-time directive such as `$Secret` works as an argument. Synchronous,
    * because `processAllNodes` reorders keys, and their order reaches the template.
    */
-  #resolveIfProdNodes = (obj: any) =>
-    processAllNodesSync(obj, (node) => (getIsDirective(node) ? resolveIfProd(node, this.isProduction) : node));
+  #resolveIfProdNodes = (obj: unknown) =>
+    processAllNodesSync(obj, (node) =>
+      typeof node === 'string' && getIsDirective(node) ? resolveIfProd(node, this.isProduction) : node
+    );
 
-  #replaceDirectiveNodesWithResults = async (resolution: DirectiveResolution, obj: any) => {
+  #replaceDirectiveNodesWithResults = async (resolution: DirectiveResolution, obj: unknown) => {
     return processAllNodes(obj, async (node) => {
-      if (!getIsDirective(node)) {
+      if (typeof node !== 'string' || !getIsDirective(node)) {
         return node;
       }
       if (!resolution.resolveRuntime && this.getDirectiveInfo(node).isRuntime) {
@@ -810,11 +825,11 @@ export class ConfigResolver {
     });
   };
 
-  collectRemainingDirectives = async ({ obj, resolveRuntime }: { obj: any; resolveRuntime: boolean }) => {
+  collectRemainingDirectives = async ({ obj, resolveRuntime }: { obj: unknown; resolveRuntime: boolean }) => {
     const foundDirectives = new Set<string>();
 
     await processAllNodes(obj, async (node) => {
-      if (getIsDirective(node)) {
+      if (typeof node === 'string' && getIsDirective(node)) {
         const directiveInfo = this.getDirectiveInfo(node);
         if (!directiveInfo.isRuntime || resolveRuntime) {
           foundDirectives.add(node);
@@ -832,7 +847,7 @@ export class ConfigResolver {
     resolveRuntime,
     useLocalResolve
   }: {
-    itemToResolve: any;
+    itemToResolve: unknown;
     resolveRuntime: boolean;
     useLocalResolve?: boolean;
   }): Promise<T> => {

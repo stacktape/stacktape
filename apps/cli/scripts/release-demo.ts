@@ -49,12 +49,14 @@ import { fastDeploySummary } from '../src/commands/deploy/fast-deploy';
 import { resetPublicUrlSession, servePublicUrl, startPublicUrlSession } from '../src/commands/dev/public-urls';
 import { describeDevBoxStatus } from '../src/commands/dev/parallel-runner';
 
-plugin(createStacktapeOpenTuiBuildPlugin());
+// The plugin's `setup` is synchronous, so it is registered when `plugin` returns, and no promise is left to handle.
+void plugin(createStacktapeOpenTuiBuildPlugin());
 
 // Nothing in a scene may reach the network. A call that tries fails instead.
-globalThis.fetch = (async () => {
+const refuseNetwork = (): never => {
   throw new Error('release-demo makes no network requests');
-}) as unknown as typeof fetch;
+};
+globalThis.fetch = Object.assign(async () => refuseNetwork(), { preconnect: refuseNetwork });
 
 /** Pacing multiplier from argv[3]: `release-demo deploy-no-account 2` runs at half speed. */
 const SPEED = Math.max(0.1, Number(process.argv[3]) || 1);
@@ -116,34 +118,33 @@ const ACCOUNT_ID = '123456789012';
 const API_URL = 'https://abcdefghij.execute-api.eu-west-1.amazonaws.com';
 const HEADER = { projectName: PROJECT, stageName: STAGE, region: REGION } as const;
 
-const config = ({ logLevel = 'info' }: { logLevel?: string } = {}) =>
-  ({
-    resources: {
-      api: {
-        type: 'web-service',
-        properties: {
-          packaging: { type: 'buildpack', properties: { sourceDirectoryPath: '.', startCommand: 'npm start' } },
-          resources: { cpu: 0.25, memory: 512 },
-          scaling: { minInstances: 1, maxInstances: 2 },
-          environment: [{ name: 'LOG_LEVEL', value: logLevel }],
-          connectTo: ['db', 'uploads'],
-          releaseCommand: 'npx prisma migrate deploy'
-        }
-      },
-      db: {
-        type: 'relational-database',
-        properties: {
-          credentials: { masterUserPassword: "$Secret('db-password')" },
-          engine: {
-            type: 'postgres',
-            properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.micro' } }
-          },
-          accessibility: { accessibilityMode: 'vpc' }
-        }
-      },
-      uploads: { type: 'bucket', properties: {} }
-    }
-  }) as unknown as StacktapeConfig;
+const config = ({ logLevel = 'info' }: { logLevel?: string } = {}): StacktapeConfig => ({
+  resources: {
+    api: {
+      type: 'web-service',
+      properties: {
+        packaging: { type: 'buildpack', properties: { sourceDirectoryPath: '.', startCommand: 'npm start' } },
+        resources: { cpu: 0.25, memory: 512 },
+        scaling: { minInstances: 1, maxInstances: 2 },
+        environment: [{ name: 'LOG_LEVEL', value: logLevel }],
+        connectTo: ['db', 'uploads'],
+        releaseCommand: 'npx prisma migrate deploy'
+      }
+    },
+    db: {
+      type: 'relational-database',
+      properties: {
+        credentials: { masterUserPassword: "$Secret('db-password')" },
+        engine: {
+          type: 'postgres',
+          properties: { version: '17', primaryInstance: { instanceSize: 'db.t4g.micro' } }
+        },
+        accessibility: { accessibilityMode: 'vpc' }
+      }
+    },
+    uploads: { type: 'bucket', properties: {} }
+  }
+});
 
 /** CloudFormation resources of the stack, by their real logical names. */
 const API_TASK_DEFINITION = cfLogicalNames.ecsTaskDefinition('api');
@@ -640,19 +641,21 @@ const useFakeReleaseTask = ({ exitAfterMs }: { exitAfterMs: number }) => {
 };
 
 /** The web service's release command, as the config manager resolves it. */
-const releaseCommandOfApi = (): ResolvedReleaseCommand =>
-  ({
-    workload: {
-      name: 'api',
-      nameChain: ['api'],
-      configParentResourceType: 'web-service',
-      containers: [{ name: 'service-container', essential: true, packaging: { type: 'buildpack', properties: {} } }]
-    },
-    command: 'npx prisma migrate deploy',
-    runWhenChanged: [],
-    timeoutSeconds: 3300,
-    containerName: 'service-container'
-  }) as unknown as ResolvedReleaseCommand;
+const releaseCommandOfApi = (): ResolvedReleaseCommand => ({
+  workload: {
+    name: 'api',
+    nameChain: ['api'],
+    configParentResourceType: 'web-service',
+    type: 'multi-container-workload',
+    resources: { cpu: 0.25, memory: 512 },
+    scaling: { minInstances: 1, maxInstances: 2 },
+    containers: [{ name: 'service-container', essential: true, packaging: { type: 'buildpack', properties: {} } }]
+  },
+  command: 'npx prisma migrate deploy',
+  runWhenChanged: [],
+  timeoutSeconds: 3300,
+  containerName: 'service-container'
+});
 
 /**
  * A code change with a new migration: a fast deploy, which runs the release command from this machine before it changes

@@ -12,6 +12,7 @@ const CLASSES: Array<[RegExp, number]> = [
 
 export const textWidth = (text: string, size: number, face: 'normal' | 'bold' | 'mono') => {
   if (face === 'mono') return text.length * size * 0.602;
-  const em = [...text].reduce((sum, char) => sum + (CLASSES.find(([match]) => match.test(char))?.[1] ?? 0.57), 0);
+  let em = 0;
+  for (const char of text) em += CLASSES.find(([match]) => match.test(char))?.[1] ?? 0.57;
   return em * size * (face === 'bold' ? 1.06 : 1);
 };

@@ -56,7 +56,7 @@ export const generateStarterProject = async ({
     }
     return { ...metadata, projectDistPath: join(outputDirPath, starterProjectId) };
   } catch (err) {
-    throw new Error(`Failed to prepare starter project ${starterProjectId}. Error:\n${err}`);
+    throw new Error(`Failed to prepare starter project ${starterProjectId}. Error:\n${err}`, { cause: err });
   }
 };
 
@@ -101,8 +101,14 @@ if (import.meta.main) {
       'Use --cl (concurrency limit) to limit max amount of concurrently process starter projects (works only when using --spn all). By default, the limit is Infinity.'
     ]);
   } else if (args.spn === 'all') {
-    generateAllStarterProjects({});
+    generateAllStarterProjects({}).catch((error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    });
   } else {
-    generateStarterProject({ starterProjectId: args.spn, log: true });
+    generateStarterProject({ starterProjectId: args.spn, log: true }).catch((error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    });
   }
 }

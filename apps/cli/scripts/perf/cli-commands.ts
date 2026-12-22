@@ -14,14 +14,13 @@
  * code and refused entries. Only these facts are read from a sample's output; the output itself stays in its log.
  */
 import type { SampleRecord } from './cli-report';
-import type { FixtureRequest } from './external-service-fixture';
 import type { Distribution } from './measurement-context';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { EXPECTED_REQUESTS } from './ci-install';
+import { EXPECTED_REQUESTS, describeRequest } from './ci-install';
 import { refusedEnvironmentEntries } from './config-only';
-import { summarize } from './measurement-context';
+import { summarize, round } from './measurement-context';
 
 const VALIDATE_ARGS = ['validate', '--projectName', 'perfbaseline', '--stage', 'perf', '--region', 'eu-west-1'];
 
@@ -80,9 +79,6 @@ export const readCommandEvidence = async ({
     defaultsReported: output.includes('Configured defaults:') || output.includes('No defaults configured')
   };
 };
-
-const describeRequest = ({ kind, target, status, allowed }: FixtureRequest) =>
-  `${kind} ${target} ${status} ${allowed ? 'allowed' : 'refused'}`;
 
 /**
  * What a command sample must show. Requests beyond the CLI's own are problems, except AWS operations the fixture
@@ -173,7 +169,6 @@ export type CommandsResult = {
 };
 
 const MIB = 1024 * 1024;
-const round = (value: number) => Math.round(value * 10) / 10;
 
 /** Every command sample checked, the installs' behaviors compared per scenario, and paired against the reference. */
 export const evaluateCommands = ({

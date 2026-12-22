@@ -79,6 +79,7 @@ import {
   runDocker,
   write
 } from './e2e-helpers';
+import { sha256 } from '../src/artifact/code-swap';
 
 const PACKAGE_ROOT = resolve(import.meta.dir, '..');
 const NODE_VERSION = 24;
@@ -131,8 +132,6 @@ const fixtureOf = (label: string) => ({
 });
 const dockerEnv = { ...Bun.env, DOCKER_CONFIG: dockerConfig };
 const docker = (args: string[]) => run('docker', args, undefined, dockerEnv);
-
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 
 /** SHA-256 over the fixture's inputs: every file's relative path and bytes, in code-unit order. */
 const hashTree = async (root: string) => {

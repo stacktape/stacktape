@@ -25,6 +25,7 @@ import {
 } from '@stacktape/config-authoring';
 import { existingResourcesOf, synthesizeFixture } from '../characterization/synthesis-fixture';
 import { validateConfigWithZod } from '../../src/domain/config-manager/utils/zod-validator';
+import { defined } from '../defined';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -64,7 +65,8 @@ const onlyResourceOfType = <Type extends KnownCloudFormationResourceType>(
 };
 
 const json = (value: unknown) => JSON.stringify(value);
-const literal = <Value>(value: CloudFormationValue<Value>): Value => {
+const literal = <Value>(value: CloudFormationValue<Value> | undefined): Value => {
+  if (value === undefined) throw new Error('Expected a synthesized property, but it is missing');
   if (isIntrinsic(value)) throw new Error('Expected a literal synthesized property');
   return value as Value;
 };
@@ -201,8 +203,13 @@ describe('Batch and Step Functions family', () => {
     const queue = resourcesOfType(template, 'AWS::Batch::JobQueue').find(
       ([, resource]) => resource.Properties?.JobQueueName === 'characterization-baseline-batch-spot--job-queue'
     )!;
+    const [firstInOrder] = literal(defined(queue[1].Properties, 'the job queue properties').ComputeEnvironmentOrder);
+    const computeEnvironment = literal(firstInOrder).ComputeEnvironment;
+    if (typeof computeEnvironment !== 'object' || !('Ref' in computeEnvironment)) {
+      throw new Error('Expected the job queue to reference its compute environment');
+    }
     const compute = template.Resources[
-      queue[1].Properties?.ComputeEnvironmentOrder[0].ComputeEnvironment.Ref
+      computeEnvironment.Ref
     ] as KnownCloudFormationResource<'AWS::Batch::ComputeEnvironment'>;
     expect(literal(compute.Properties.ComputeResources).Type).toBe('SPOT');
     // AWS Batch refuses new Amazon Linux 2 compute environments (r2gg).
@@ -248,7 +255,9 @@ describe('Batch and Step Functions family', () => {
         actions.includes('states:StartExecution')
       )
     ).toEqual([{ actions: ['states:StartExecution'], resource: json([{ Ref: batch[0] }]) }]);
-    const jobRole = literal(job.resource.Properties.ContainerProperties).JobRoleArn['Fn::GetAtt'][0];
+    const jobRole = defined(literal(job.resource.Properties.ContainerProperties).JobRoleArn, 'the job role')[
+      'Fn::GetAtt'
+    ][0];
     const tableAccess = roleStatements(template, jobRole).filter(({ actions }) =>
       actions.some((action) => action.startsWith('dynamodb:'))
     );
@@ -257,7 +266,10 @@ describe('Batch and Step Functions family', () => {
       tableAccess.every(({ resource }) => resource.includes('ResultsGlobalTable') && !resource.includes('"*"'))
     ).toBe(true);
     // The ECS agent pulls ECR images and writes the awslogs output with the execution role; the job's code never gets it.
-    const executionRole = literal(job.resource.Properties.ContainerProperties).ExecutionRoleArn['Fn::GetAtt'][0];
+    const executionRole = defined(
+      literal(job.resource.Properties.ContainerProperties).ExecutionRoleArn,
+      'the execution role'
+    )['Fn::GetAtt'][0];
     expect(executionRole).not.toBe(jobRole);
     const managedPolicies = (logicalId: string) =>
       (template.Resources[logicalId].Properties as { ManagedPolicyArns?: string[] }).ManagedPolicyArns;

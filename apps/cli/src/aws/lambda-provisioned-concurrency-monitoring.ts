@@ -7,6 +7,7 @@ import { ResourceStatus } from '@aws-sdk/client-cloudformation';
 import { ProvisionedConcurrencyStatusEnum } from '@aws-sdk/client-lambda';
 import { consoleLinks } from '@stacktape/naming/console-links';
 import { wait } from '@utils/misc';
+import { requireAwsField } from './response';
 
 export class LambdaProvisionedConcurrencyPoller {
   #functionName: string;
@@ -19,7 +20,7 @@ export class LambdaProvisionedConcurrencyPoller {
   #pollInProgress = false;
   #printer?: Printer;
   #failureReason?: string;
-  #failedLogs: FilteredLogEvent[] = [];
+  #failedLogs: (FilteredLogEvent & { message: string })[] = [];
   #logStreamName?: string;
   #warnMessagePrinted = false;
   #logGroupName?: string;
@@ -85,7 +86,9 @@ export class LambdaProvisionedConcurrencyPoller {
 
         await this.#fetchLogs();
       }
-    } catch {}
+    } catch {
+      // A failed poll is retried on the next interval.
+    }
 
     this.#pollInProgress = false;
   };
@@ -117,7 +120,7 @@ export class LambdaProvisionedConcurrencyPoller {
         // Fetch logs from these streams
         const logs = await this.#observability.getLogEvents({
           logGroupName: this.#logGroupName,
-          logStreamNames: streamsToUse.map((s) => s.logStreamName),
+          logStreamNames: streamsToUse.map((s) => requireAwsField(s.logStreamName, 'logStreamName')),
           startTime: this.#startTime.getTime()
         });
 
@@ -128,10 +131,11 @@ export class LambdaProvisionedConcurrencyPoller {
     }
   };
 
-  #filterRelevantLogs(logs: FilteredLogEvent[]): FilteredLogEvent[] {
+  #filterRelevantLogs(logs: FilteredLogEvent[]): (FilteredLogEvent & { message: string })[] {
     const noisePatterns = [/DeprecationWarning/i, /ExperimentalWarning/i, /\(Use `node --trace/i];
 
-    return logs.filter(({ message }) => {
+    return logs.filter((event): event is FilteredLogEvent & { message: string } => {
+      const { message } = event;
       if (!message) return false;
       // Always keep error-related messages
       if (/error|exception|fatal|failed|crash|timeout/i.test(message)) return true;
@@ -159,7 +163,7 @@ export class LambdaProvisionedConcurrencyPoller {
       // Limit to last 15 relevant log lines
       const logsToShow = this.#failedLogs.slice(-15);
       for (const { timestamp, message: logMessage } of logsToShow) {
-        const time = new Date(timestamp).toTimeString().split(' ')[0];
+        const time = new Date(requireAwsField(timestamp, 'timestamp')).toTimeString().split(' ')[0];
         const trimmedMessage = logMessage.trim();
         lines.push(`  ${this.#printer.colorize('gray', time)} ${trimmedMessage}`);
       }

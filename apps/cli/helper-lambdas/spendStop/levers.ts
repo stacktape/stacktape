@@ -5,6 +5,7 @@ import {
   GetFunctionConcurrencyCommand,
   GetPolicyCommand,
   LambdaClient,
+  type LambdaClientConfig,
   ListEventSourceMappingsCommand,
   ListProvisionedConcurrencyConfigsCommand,
   PutFunctionConcurrencyCommand,
@@ -37,19 +38,19 @@ import {
  * finishes what the last attempt did not, also after a change whose outcome was unknown.
  */
 
-type Sender = { send: (command: any, options?: any) => Promise<any> };
+/** The AWS SDK clients the levers send their commands with. Tests pass clients that answer locally. */
 export type LeverClients = {
-  lambda: Sender;
-  sqs: Sender;
-  cloudWatch: Sender;
-  scheduler: Sender;
+  lambda: Pick<LambdaClient, 'send'>;
+  sqs: Pick<SQSClient, 'send'>;
+  cloudWatch: Pick<CloudWatchClient, 'send'>;
+  scheduler: Pick<SchedulerClient, 'send'>;
 };
 
-export const createLeverClients = (config: ConstructorParameters<typeof LambdaClient>[0]): LeverClients => ({
+export const createLeverClients = (config: LambdaClientConfig): LeverClients => ({
   lambda: new LambdaClient(config),
-  sqs: new SQSClient(config as any),
-  cloudWatch: new CloudWatchClient(config as any),
-  scheduler: new SchedulerClient(config as any)
+  sqs: new SQSClient(config),
+  cloudWatch: new CloudWatchClient(config),
+  scheduler: new SchedulerClient(config)
 });
 
 /** The physical IDs of the stack's resources by logical ID, from `ListStackResources`. */
@@ -131,8 +132,8 @@ export const directMutate =
   };
 
 /** Sends a command that changes a resource through `mutate`. Throws on a refusal or an unknown outcome. */
-const change = async (sender: Sender, command: unknown, guard: ChangeGuard, description: string) => {
-  const result = await guard.mutate(description, (signal) => sender.send(command, { abortSignal: signal }));
+const change = async <T>(send: (abortSignal: AbortSignal) => Promise<T>, guard: ChangeGuard, description: string) => {
+  const result = await guard.mutate(description, send);
   if (result.outcome === 'unknown') throw new LeverOutcomeUnknownError(description);
   if (result.outcome === 'refused') throw new LeverCallRefusedError(result.code, description);
   return result.value;
@@ -162,9 +163,10 @@ export const otherWaysIn = async ({
     try {
       do {
         const page = await clients.lambda.send(new ListEventSourceMappingsCommand({ FunctionName: name, Marker }));
-        for (const { UUID, EventSourceArn } of page.EventSourceMappings ?? []) {
-          if (!mappingUuids.includes(UUID)) found.add(`another trigger (${EventSourceArn ?? UUID})`);
-        }
+        const otherMappings = (page.EventSourceMappings ?? []).filter(
+          ({ UUID }) => UUID === undefined || !mappingUuids.includes(UUID)
+        );
+        for (const { UUID, EventSourceArn } of otherMappings) found.add(`another trigger (${EventSourceArn ?? UUID})`);
         Marker = page.NextMarker;
       } while (Marker);
     } catch (error) {
@@ -246,8 +248,8 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
   if (before.lever === 'disable-trigger') {
     for (const { uuid } of before.mappings) {
       await change(
-        clients.lambda,
-        new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }),
+        (abortSignal) =>
+          clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: uuid, Enabled: false }), { abortSignal }),
         guard,
         `disable the queue trigger ${uuid}`
       );
@@ -255,8 +257,11 @@ export const applyStop = async (before: SpendStopBefore, clients: LeverClients, 
     return;
   }
   await change(
-    clients.lambda,
-    new PutFunctionConcurrencyCommand({ FunctionName: before.functionName, ReservedConcurrentExecutions: 0 }),
+    (abortSignal) =>
+      clients.lambda.send(
+        new PutFunctionConcurrencyCommand({ FunctionName: before.functionName, ReservedConcurrentExecutions: 0 }),
+        { abortSignal }
+      ),
     guard,
     `set the reserved concurrency of ${before.functionName} to 0`
   );
@@ -298,6 +303,41 @@ export const stopStatus = async (
 };
 
 /**
+ * Sets a function's reserved concurrency back. AWS keeps a minimum of unreserved concurrency in the account, so the old
+ * value can be refused for good: the function is then left unreserved rather than at 0, and the returned note says so.
+ */
+const restoreReservedConcurrency = async ({
+  clients,
+  guard,
+  functionName,
+  reservedConcurrency,
+  unreserve
+}: {
+  clients: LeverClients;
+  guard: ChangeGuard;
+  functionName: string;
+  reservedConcurrency: number;
+  unreserve: () => Promise<unknown>;
+}) => {
+  const restore = new PutFunctionConcurrencyCommand({
+    FunctionName: functionName,
+    ReservedConcurrentExecutions: reservedConcurrency
+  });
+  try {
+    await change(
+      (abortSignal) => clients.lambda.send(restore, { abortSignal }),
+      guard,
+      `restore the reserved concurrency of ${functionName}`
+    );
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
+    await unreserve();
+    return `AWS refused to set the reserved concurrency of ${functionName} back to ${reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
+  }
+};
+
+/**
  * Restores exactly what `before` recorded, item by item, and only where the live value is still the one the stop put
  * there. Returns the updated record and whether every item is done (restored, or no longer the stop's to restore).
  * Throws `LeverBusyError` when an item is changing and must be tried again.
@@ -315,14 +355,16 @@ export const restoreStop = async (
       if (mapping.restored) continue;
       try {
         const live = await clients.lambda.send(new GetEventSourceMappingCommand({ UUID: mapping.uuid }), options);
-        if (TRANSITIONAL_MAPPING_STATES.includes(live.State)) {
+        if (live.State !== undefined && TRANSITIONAL_MAPPING_STATES.includes(live.State)) {
           busy = true;
           continue;
         }
         if (live.State === 'Disabled') {
           await change(
-            clients.lambda,
-            new UpdateEventSourceMappingCommand({ UUID: mapping.uuid, Enabled: true }),
+            (abortSignal) =>
+              clients.lambda.send(new UpdateEventSourceMappingCommand({ UUID: mapping.uuid, Enabled: true }), {
+                abortSignal
+              }),
             guard,
             `enable the queue trigger ${mapping.uuid} again`
           );
@@ -348,31 +390,23 @@ export const restoreStop = async (
     if (ReservedConcurrentExecutions === 0) {
       const unreserve = () =>
         change(
-          clients.lambda,
-          new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName }),
+          (abortSignal) =>
+            clients.lambda.send(new DeleteFunctionConcurrencyCommand({ FunctionName: before.functionName }), {
+              abortSignal
+            }),
           guard,
           `remove the reserved concurrency of ${before.functionName}`
         );
       if (before.reservedConcurrency === null) {
         await unreserve();
       } else {
-        try {
-          await change(
-            clients.lambda,
-            new PutFunctionConcurrencyCommand({
-              FunctionName: before.functionName,
-              ReservedConcurrentExecutions: before.reservedConcurrency
-            }),
-            guard,
-            `restore the reserved concurrency of ${before.functionName}`
-          );
-        } catch (error) {
-          // AWS keeps a minimum of unreserved concurrency in the account, so the old value can be refused for good.
-          // The function is then left unreserved rather than at 0.
-          if (!(error instanceof LeverCallRefusedError) || error.code === 'AccessDeniedException') throw error;
-          await unreserve();
-          fallback = `AWS refused to set the reserved concurrency of ${before.functionName} back to ${before.reservedConcurrency} (${error.code}), so it was removed: the function is unreserved now.`;
-        }
+        fallback = await restoreReservedConcurrency({
+          clients,
+          guard,
+          functionName: before.functionName,
+          reservedConcurrency: before.reservedConcurrency,
+          unreserve
+        });
       }
     }
   } catch (error) {
@@ -485,8 +519,8 @@ export const retentionHeadroomHours = async ({
     );
     const result = MetricDataResults[0];
     const points: { at: number; value: number }[] = (result?.Timestamps ?? [])
-      .map((timestamp: Date, index: number) => ({ at: new Date(timestamp).getTime(), value: result.Values?.[index] }))
-      .filter(({ value }: { value?: number }) => typeof value === 'number');
+      .map((timestamp, index) => ({ at: new Date(timestamp).getTime(), value: result?.Values?.[index] }))
+      .filter((point): point is { at: number; value: number } => typeof point.value === 'number');
     const latest = points.reduce<{ at: number; value: number } | undefined>(
       (newest, point) => (!newest || point.at > newest.at ? point : newest),
       undefined
@@ -553,24 +587,27 @@ export const createExpirySchedule = async ({
   const partition = roleArn.split(':')[1] ?? 'aws';
   const create = () =>
     change(
-      clients.scheduler,
-      new CreateScheduleCommand({
-        Name: name,
-        GroupName: groupName,
-        ScheduleExpression: `at(${new Date(at).toISOString().slice(0, 19)})`,
-        ScheduleExpressionTimezone: 'UTC',
-        FlexibleTimeWindow: { Mode: 'OFF' },
-        ActionAfterCompletion: 'DELETE',
-        Description: 'Spend protection: enables a queue trigger again at the end of its stop.',
-        Target: {
-          Arn: `arn:${partition}:scheduler:::aws-sdk:lambda:updateEventSourceMapping`,
-          RoleArn: roleArn,
-          // The universal target takes the API's fields under the SDK's member names: `Uuid`, not `UUID`. With
-          // `UUID`, CreateSchedule answers "Request payload is missing the following field(s): Uuid" (seen on AWS).
-          Input: JSON.stringify({ Uuid: mappingUuid, Enabled: true }),
-          RetryPolicy: { MaximumEventAgeInSeconds: 86_400, MaximumRetryAttempts: 185 }
-        }
-      }),
+      (abortSignal) =>
+        clients.scheduler.send(
+          new CreateScheduleCommand({
+            Name: name,
+            GroupName: groupName,
+            ScheduleExpression: `at(${new Date(at).toISOString().slice(0, 19)})`,
+            ScheduleExpressionTimezone: 'UTC',
+            FlexibleTimeWindow: { Mode: 'OFF' },
+            ActionAfterCompletion: 'DELETE',
+            Description: 'Spend protection: enables a queue trigger again at the end of its stop.',
+            Target: {
+              Arn: `arn:${partition}:scheduler:::aws-sdk:lambda:updateEventSourceMapping`,
+              RoleArn: roleArn,
+              // The universal target takes the API's fields under the SDK's member names: `Uuid`, not `UUID`. With
+              // `UUID`, CreateSchedule answers "Request payload is missing the following field(s): Uuid" (seen on AWS).
+              Input: JSON.stringify({ Uuid: mappingUuid, Enabled: true }),
+              RetryPolicy: { MaximumEventAgeInSeconds: 86_400, MaximumRetryAttempts: 185 }
+            }
+          }),
+          { abortSignal }
+        ),
       guard,
       `create the schedule ${name} that ends the stop`
     );
@@ -618,8 +655,8 @@ export const deleteExpirySchedule = async ({
 }) => {
   try {
     await change(
-      clients.scheduler,
-      new DeleteScheduleCommand({ Name: name, GroupName: groupName }),
+      (abortSignal) =>
+        clients.scheduler.send(new DeleteScheduleCommand({ Name: name, GroupName: groupName }), { abortSignal }),
       guard,
       `delete the schedule ${name}`
     );

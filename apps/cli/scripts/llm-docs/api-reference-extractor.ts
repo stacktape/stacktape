@@ -33,7 +33,8 @@ type RawSchema = {
   _MdxDesc?: { sd?: string; ld?: string };
 };
 
-type Definitions = Record<string, RawSchema>;
+/** The `definitions` of the generated config JSON schema. */
+export type Definitions = Record<string, RawSchema>;
 
 const refToName = (ref: string) => ref.replace('#/definitions/', '');
 

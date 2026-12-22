@@ -1,7 +1,7 @@
 type FetchOptions = {
-  headers?: Record<string, any>;
+  headers?: Record<string, string>;
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  body?: Record<string, any> | any[] | string;
+  body?: Record<string, unknown> | unknown[] | string;
 };
 
 export const jsonFetch = (url: string, options?: FetchOptions): Promise<any> => {

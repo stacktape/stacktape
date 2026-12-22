@@ -34,7 +34,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack
 } from '@aws-sdk/client-cloudformation';
@@ -51,8 +50,11 @@ import { cp, mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/p
 import { request as httpRequest } from 'node:http';
 import { createConnection, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import stripAnsi from 'strip-ansi';
+import { asError } from './caught-error';
+import { assert, describeStack, isMissing, sleep, writeState } from './source-cli-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type ScenarioName =
@@ -113,13 +115,6 @@ const FIXTURE_DIRECTORY = join(CLI_DIRECTORY, '_test-stacks', 'dev-mode');
 const COMMAND_TIMEOUT_MS = 20 * 60 * 1000;
 const READY_TIMEOUT_MS = 4 * 60 * 1000;
 const STOP_TIMEOUT_MS = 45_000;
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -191,21 +186,7 @@ const hasDevApiKey = async () => {
   return Boolean(value);
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const stackOwner = (stack: Stack) => stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
-
-const writeState = (options: Options, state: State) =>
-  writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 const readState = async (options: Options): Promise<State> => {
   const state = JSON.parse(await readFile(options.stateFile, 'utf8')) as State;
@@ -312,6 +293,32 @@ type AgentReady = {
   databases: { name: string; type: string; port?: number }[];
 };
 
+const optionalString = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+/** The AGENT_READY result, or `undefined` when the daemon printed something else. */
+const readAgentReady = (value: unknown): AgentReady | undefined => {
+  if (!isRecord(value) || typeof value.port !== 'number') return undefined;
+  if (!Array.isArray(value.workloads) || !Array.isArray(value.databases)) return undefined;
+  const named = (entries: unknown[]) =>
+    entries
+      .filter(isRecord)
+      .flatMap((entry) =>
+        typeof entry.name === 'string' && typeof entry.type === 'string'
+          ? [{ name: entry.name, type: entry.type, entry }]
+          : []
+      );
+  return {
+    port: value.port,
+    tokenFile: optionalString(value.tokenFile),
+    workloads: named(value.workloads).map(({ name, type, entry }) => ({ name, type, url: optionalString(entry.url) })),
+    databases: named(value.databases).map(({ name, type, entry }) => ({
+      name,
+      type,
+      port: typeof entry.port === 'number' ? entry.port : undefined
+    }))
+  };
+};
+
 /** `dev --agent`: the launcher returns once the daemon printed AGENT_READY, and the daemon keeps running. */
 const startAgent = async ({
   options,
@@ -341,9 +348,7 @@ const startAgent = async ({
     ]
   });
   const ready =
-    run.result?.ok === true && isRecord(run.result.data) && isRecord(run.result.data.result)
-      ? (run.result.data.result as unknown as AgentReady)
-      : undefined;
+    run.result?.ok === true && isRecord(run.result.data) ? readAgentReady(run.result.data.result) : undefined;
   if (ready?.tokenFile) agentTokenFiles.set(agentPort, ready.tokenFile);
   return { ...run, ready };
 };
@@ -479,7 +484,7 @@ const findOwnedProcesses = async (state: State) => {
   return found;
 };
 
-type DockerRunner = (args: string[]) => { exitCode: number; stdout: string };
+type DockerRunner = (args: string[]) => { exitCode: number | null; stdout: string };
 const docker: DockerRunner = (args) => {
   const result = Bun.spawnSync({ cmd: ['docker', ...args], stdout: 'pipe', stderr: 'pipe' });
   return { exitCode: result.exitCode, stdout: result.stdout.toString().trim() };
@@ -491,7 +496,7 @@ const docker: DockerRunner = (args) => {
  */
 const containerPrefix = (options: Pick<Options, 'projectName' | 'stage'>, state: Pick<State, 'workDirectory'>) =>
   `stp-${options.projectName}-${options.stage}-${createHash('sha256')
-    .update(resolve(projectDirectory(state)))
+    .update(resolvePath(projectDirectory(state)))
     .digest('hex')
     .slice(0, 8)}`;
 export const apiContainerName = (
@@ -668,7 +673,7 @@ const firstRunAgent = async (context: ScenarioContext) => {
   await check('first `dev --agent` deploys the dev stack and reports ready', () => {
     assert(
       run.ready,
-      `dev --agent failed (${run.exitCode}): ${String(run.result?.message ?? run.output.slice(-3000))}`
+      `dev --agent failed (${run.exitCode}): ${typeof run.result?.message === 'string' ? run.result.message : run.output.slice(-3000)}`
     );
     assert(stack?.StackStatus?.endsWith('_COMPLETE'), `The dev stack is ${stack?.StackStatus ?? 'missing'}.`);
   });
@@ -869,7 +874,7 @@ const occupiedPortsSigterm = async (context: ScenarioContext) => {
     await check('`dev --agent` starts while the default ports are taken', () => {
       assert(
         run.ready,
-        `dev --agent failed (${run.exitCode}): ${String(run.result?.message ?? run.output.slice(-3000))}`
+        `dev --agent failed (${run.exitCode}): ${typeof run.result?.message === 'string' ? run.result.message : run.output.slice(-3000)}`
       );
     });
     if (!run.ready) return;
@@ -982,10 +987,6 @@ const SCENARIO_RUNNERS: Record<ScenarioName, (context: ScenarioContext) => Promi
 
 // ─── Cleanup ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error &&
-  (names.includes(error.name) || /not ?found|does not exist|cannot be found/i.test(error.message));
-
 const recordOwnedResources = async (clients: Clients, state: State) => {
   const resources =
     (await clients.cloudFormation.send(new DescribeStackResourcesCommand({ StackName: state.stackName })))
@@ -1007,7 +1008,9 @@ const cleanupLocal = async (options: Options, state: State) => {
   for (const pid of (await findOwnedProcesses(state)).keys()) {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
   for (const { name } of findOwnedContainers(options, state)) docker(['rm', '-f', name]);
   const remaining = findOwnedContainers(options, state);
@@ -1132,8 +1135,8 @@ export const runDevModeCanary = async ({ cleanupOnly = false }: { cleanupOnly?: 
     startedAt: new Date().toISOString(),
     checks
   };
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   let deployAttempted = false;
   const signalHandler = () => {
     for (const child of startedProcesses) child.kill('SIGKILL');
@@ -1220,13 +1223,13 @@ export const runDevModeCanary = async ({ cleanupOnly = false }: { cleanupOnly?: 
     const failed = checks.filter(({ ok }) => !ok);
     if (failed.length) bodyError = new Error(`${failed.length} dev-mode check(s) failed.`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options) };
       }
     }

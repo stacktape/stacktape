@@ -25,6 +25,7 @@ import get from 'lodash/get';
 import type { CloudFormationTemplate, ConfigRunParams } from '@stacktape/config-authoring/tooling';
 import { resolveNodeVersion } from '@stacktape/packaging/bundlers/node-version';
 import { getTypescriptExport } from '@utils/file-loaders';
+import { defined } from '../defined';
 
 const fixturePath = join(process.cwd(), '_test-stacks', 'config-loading-smoke', 'stacktape.ts');
 const executionFixturePath = join(import.meta.dir, 'fixtures', 'config-execution', 'stacktape.ts');
@@ -34,7 +35,7 @@ const fixtureAuthoringParams: ConfigRunParams = {
   projectName: 'explicit-authoring-context',
   stage: 'explicit-stage',
   region: 'us-west-2',
-  cliArgs: {} as any,
+  cliArgs: {},
   command: 'synth',
   awsProfile: '',
   user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
@@ -83,35 +84,35 @@ beforeAll(async () => {
   await cp(fixturePackages, fixtureNodeModules, { recursive: true });
 
   for (const key of stateKeys) {
-    originalState[key] = (globalStateManager as any)[key];
+    originalState[key] = globalStateManager[key];
   }
 
-  (globalStateManager as any).rawCommands = ['synth'];
-  (globalStateManager as any).rawArgs = {
+  globalStateManager.rawCommands = ['synth'];
+  globalStateManager.rawArgs = {
     projectName: 'characterization',
     stage: 'test',
     region: 'eu-west-1',
     configPath: fixturePath,
     currentWorkingDirectory: dirname(fixturePath)
   };
-  (globalStateManager as any).configPath = fixturePath;
-  (globalStateManager as any).persistedState = { cliArgsDefaults: {}, otherDefaults: {} };
-  (globalStateManager as any).awsConfigFileContent = {};
-  (globalStateManager as any).userData = {
+  globalStateManager.configPath = fixturePath;
+  globalStateManager.persistedState = { systemId: null, cliArgsDefaults: {}, otherDefaults: {} };
+  globalStateManager.awsConfigFileContent = {};
+  globalStateManager.userData = {
     id: 'test-user',
     name: 'Test User',
     email: 'test@example.com'
   };
-  (globalStateManager as any).targetStack = {
+  globalStateManager.targetStack = {
     projectName: 'characterization',
-    stage: 'test'
+    stage: 'test',
+    stackName: 'characterization-test',
+    globallyUniqueStackHash: 'xxxxxxxx'
   };
 });
 
 afterAll(async () => {
-  for (const key of stateKeys) {
-    (globalStateManager as any)[key] = originalState[key];
-  }
+  Object.assign(globalStateManager, originalState);
 
   await rm(fixtureNodeModules, { force: true, recursive: true });
 });
@@ -163,7 +164,7 @@ const getInitContext = ({
     projectName: stack.projectName,
     stage,
     region: stack.region,
-    cliArgs: {} as any,
+    cliArgs: {},
     command: stack.command,
     awsProfile: '',
     user: undefined
@@ -326,7 +327,7 @@ describe('configuration runtime contract', () => {
       resourceName: 'second-project-second-secondFunction',
       environment: [{ name: 'INVOCATION_STAGE', value: 'second' }]
     });
-    expect(manager.config.resources).not.toHaveProperty('firstFunction');
+    expect(defined(manager.config, 'the config').resources).not.toHaveProperty('firstFunction');
     expect(manager.transforms).toEqual({});
     expect(manager.finalTransform).toBeNull();
 
@@ -435,7 +436,7 @@ describe('configuration runtime contract', () => {
   });
 
   // r2gg: both passed `validate` and failed only once CloudFormation reached them, 65 s and 202 s into a dev start.
-  test.each([
+  test.each<{ rule: string; resources: Record<string, unknown>; code: string; hint: string }>([
     {
       rule: 'a batch job with a fractional cpu',
       resources: {
@@ -561,7 +562,7 @@ describe('configuration runtime contract', () => {
     expect(manager.functions.map(({ name, resourceName }) => ({ name, resourceName }))).toEqual([
       { name: 'stableFunction', resourceName: 'stable-project-stable-stableFunction' }
     ]);
-    expect(manager.rawConfig.resources).not.toHaveProperty('firstFunction');
+    expect(defined(manager.rawConfig, 'the raw config').resources).not.toHaveProperty('firstFunction');
 
     // The committed resolver still owns the built-in directives, including the runtime ones resolved during synthesis.
     const runtimeResolved = await manager.resolveDirectives<{ value: Record<string, unknown> }>({
@@ -593,7 +594,7 @@ describe('configuration runtime contract', () => {
     try {
       await writeFile(configPath, 'projectName: local-config-project\nresources: {}\n');
 
-      expect((await initOptional({ configPath })).config.projectName).toBe('local-config-project');
+      expect((await initOptional({ configPath })).config?.projectName).toBe('local-config-project');
       // A preset suppresses local-path discovery for optional commands.
       expect((await initOptional({ presetConfig })).config).toBeUndefined();
       expect((await initOptional({ presetConfig, configPath })).config).toBeUndefined();
@@ -624,7 +625,7 @@ describe('configuration runtime contract', () => {
     try {
       await writeFile(configPath, 'projectName: discovered-project\nresources: {}\n');
       await manager.loadRawConfigOnly({ context: discoveredContext.resolver });
-      expect(manager.configResolver.rawConfig.projectName).toBe('discovered-project');
+      expect(manager.configResolver.rawConfig?.projectName).toBe('discovered-project');
 
       await manager.init({
         configRequired: true,
@@ -637,7 +638,7 @@ describe('configuration runtime contract', () => {
         })
       });
 
-      expect(manager.config.projectName).toBe('preset-project');
+      expect(manager.config?.projectName).toBe('preset-project');
       expect(manager.functions).toEqual([]);
     } finally {
       await rm(workingDir, { recursive: true, force: true });
@@ -690,13 +691,13 @@ describe('configuration runtime contract', () => {
       configManager.reset();
       operationSession.reset();
       operationProgress.setSilentMode(true);
-      (globalStateManager as any).rawArgs = {
+      globalStateManager.rawArgs = {
         stage: 'test',
         region: 'eu-west-1',
         configPath: executionFixturePath,
         currentWorkingDirectory: dirname(executionFixturePath)
       };
-      (globalStateManager as any).configPath = executionFixturePath;
+      globalStateManager.configPath = executionFixturePath;
       (globalStateManager as any).targetStack = undefined;
       globalStateManager.localTargetAwsAccount = {
         id: 'execution-account',
@@ -708,13 +709,13 @@ describe('configuration runtime contract', () => {
         primaryRegions: ['eu-west-1'],
         defaultRegion: 'eu-west-1'
       };
-      globalStateManager.presetConfig = null;
+      globalStateManager.presetConfig = undefined;
       resetDomainServiceInitialization();
 
       await configManager.loadRawConfigOnly({ context: getConfigResolverContext() });
-      expect(configManager.configResolver.rawConfig.projectName).toBe('execution-config-project');
+      expect(configManager.configResolver.rawConfig?.projectName).toBe('execution-config-project');
       await globalStateManager.loadLocalTargetStackInfo({
-        configProjectName: configManager.configResolver.rawConfig.projectName
+        configProjectName: defined(configManager.configResolver.rawConfig, 'the raw config').projectName
       });
       const stackContext = getStackContext();
       await configManager.init({
@@ -732,7 +733,7 @@ describe('configuration runtime contract', () => {
       expect(globalStateManager.targetStack.projectName).toBe('execution-config-project');
       expect(Object.keys(configManager.transforms)).toHaveLength(1);
       expect(configManager.finalTransform).toBeFunction();
-      expect(configManager.rawConfig.resources.uploads).not.toHaveProperty('transforms');
+      expect(defined(configManager.rawConfig, 'the raw config').resources.uploads).not.toHaveProperty('transforms');
       expect(configManager.transforms.UploadsBucket({})).toEqual({
         VersioningConfiguration: { Status: 'Enabled' }
       });
@@ -1038,14 +1039,8 @@ describe('configuration runtime contract', () => {
   test('shares an in-flight result between overlapping invocations in the same resolution mode', async () => {
     const resolver = newResolver();
     let calls = 0;
-    let markStarted: () => void;
-    const started = new Promise<void>((resolve) => {
-      markStarted = resolve;
-    });
-    let release: () => void;
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
+    const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
 
     resolver.registerDirective({
       name: 'SharedInFlight',

@@ -5,7 +5,7 @@ import type { DomainConfiguration } from '@stacktape/config/shared';
 import type { WebService } from '@stacktape/config/web-services';
 
 export type StpNetworkLoadBalancer = Omit<NetworkLoadBalancer['properties'], 'customDomains'> & {
-  customDomains?: DomainConfiguration[];
+  customDomains?: DomainConfiguration[] | null;
   name: string;
   type: NetworkLoadBalancer['type'];
   configParentResourceType: WebService['type'] | NetworkLoadBalancer['type'] | PrivateService['type'];

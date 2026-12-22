@@ -1157,7 +1157,7 @@ describe('a rolling update that finishes once the new tasks serve', () => {
   test('fails a deployment another deployment replaces during the routing allowance', async () => {
     const { ecs, polls } = supersededAfter(1, () => 'healthy');
 
-    const error = await ecs.waitForRollingUpdate({ ecsServiceArn: serviceArn }).catch((error: Error) => error);
+    const error = await ecs.waitForRollingUpdate({ ecsServiceArn: serviceArn }).catch((rejection: Error) => rejection);
     expect((error as Error).cause).toEqual(
       new Error(
         `ECS service ${serviceArn} failed to update. Reason: Another deployment (ecs-svc/3) replaced this one before it finished, for example a rollback or another deploy of the same service.`

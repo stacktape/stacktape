@@ -25,6 +25,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listOrEmptyAt, optionalAt, textAt } from '../support/json-path';
 import { TASKS, type Task } from './real-tasks/tasks';
 
 const E2E_DIR = dirname(fileURLToPath(import.meta.url));
@@ -228,64 +229,79 @@ const classify = (name: string): ToolCall['kind'] => {
   return 'builtin';
 };
 
-const parseClaude = (events: any[]) => {
+// Events are lines of the agent CLI's JSON output, read as parsed JSON.
+const textOf = (value: unknown) => (typeof value === 'string' ? value : undefined);
+const numberOf = (value: unknown) => (typeof value === 'number' ? value : undefined);
+
+const parseClaude = (events: unknown[]) => {
   const calls: ToolCall[] = [];
   const texts: string[] = [];
   let usage: Partial<RunResult> = {};
   for (const event of events) {
-    if (event.type === 'assistant') {
-      for (const block of event.message?.content ?? []) {
-        if (block.type === 'tool_use') {
-          calls.push({ kind: classify(block.name), name: block.name, input: block.input });
-        } else if (block.type === 'text') {
-          texts.push(block.text);
+    const type = optionalAt(event, 'type');
+    if (type === 'assistant') {
+      for (const block of listOrEmptyAt(optionalAt(event, 'message', 'content'))) {
+        const blockType = optionalAt(block, 'type');
+        if (blockType === 'tool_use') {
+          const name = textAt(block, 'name');
+          calls.push({ kind: classify(name), name, input: optionalAt(block, 'input') });
+        } else if (blockType === 'text') {
+          texts.push(textOf(optionalAt(block, 'text')) ?? '');
         }
       }
     }
-    if (event.type === 'result') {
-      if (typeof event.result === 'string') texts.push(event.result);
+    if (type === 'result') {
+      const result = optionalAt(event, 'result');
+      if (typeof result === 'string') texts.push(result);
+      const tokens = (key: string) => numberOf(optionalAt(event, 'usage', key));
       usage = {
-        turns: event.num_turns,
-        costUsd: event.total_cost_usd,
+        turns: numberOf(optionalAt(event, 'num_turns')),
+        costUsd: numberOf(optionalAt(event, 'total_cost_usd')),
         inputTokens:
-          (event.usage?.input_tokens ?? 0) +
-          (event.usage?.cache_read_input_tokens ?? 0) +
-          (event.usage?.cache_creation_input_tokens ?? 0),
-        outputTokens: event.usage?.output_tokens
+          (tokens('input_tokens') ?? 0) +
+          (tokens('cache_read_input_tokens') ?? 0) +
+          (tokens('cache_creation_input_tokens') ?? 0),
+        outputTokens: tokens('output_tokens')
       };
     }
   }
   return { calls, finalText: texts.join('\n'), usage };
 };
 
-const parseCodex = (events: any[]) => {
+const parseCodex = (events: unknown[]) => {
   const calls: ToolCall[] = [];
   const texts: string[] = [];
   const usage = { turns: 0, inputTokens: 0, outputTokens: 0 };
   for (const event of events) {
-    const item = event.item;
-    if (event.type === 'item.completed' && item) {
-      if (item.type === 'mcp_tool_call') {
-        const name = `${item.server}.${item.tool}`;
-        calls.push({ kind: classify(name), name, input: item.arguments });
-      } else if (item.type === 'command_execution') {
-        calls.push({ kind: 'shell', name: 'shell', input: { command: item.command } });
-      } else if (item.type === 'agent_message') {
-        texts.push(item.text);
-      } else if (item.type !== 'reasoning') {
-        calls.push({ kind: /search/i.test(item.type) ? 'tool-search' : 'builtin', name: item.type, input: item });
+    const type = optionalAt(event, 'type');
+    const item = optionalAt(event, 'item');
+    if (type === 'item.completed' && item) {
+      const itemType = optionalAt(item, 'type');
+      if (itemType === 'mcp_tool_call') {
+        const name = `${textAt(item, 'server')}.${textAt(item, 'tool')}`;
+        calls.push({ kind: classify(name), name, input: optionalAt(item, 'arguments') });
+      } else if (itemType === 'command_execution') {
+        calls.push({ kind: 'shell', name: 'shell', input: { command: optionalAt(item, 'command') } });
+      } else if (itemType === 'agent_message') {
+        texts.push(textOf(optionalAt(item, 'text')) ?? '');
+      } else if (itemType !== 'reasoning') {
+        const name = textAt(item, 'type');
+        calls.push({ kind: /search/i.test(name) ? 'tool-search' : 'builtin', name, input: item });
       }
     }
-    if (event.type === 'turn.completed') {
+    if (type === 'turn.completed') {
       usage.turns += 1;
-      usage.inputTokens += event.usage?.input_tokens ?? 0;
-      usage.outputTokens += event.usage?.output_tokens ?? 0;
+      usage.inputTokens += numberOf(optionalAt(event, 'usage', 'input_tokens')) ?? 0;
+      usage.outputTokens += numberOf(optionalAt(event, 'usage', 'output_tokens')) ?? 0;
     }
   }
   return { calls, finalText: texts.join('\n'), usage };
 };
 
-const shellCommand = (call: ToolCall) => String((call.input as { command?: unknown })?.command ?? '');
+const shellCommand = (call: ToolCall) => {
+  const command = (call.input as { command?: unknown })?.command;
+  return typeof command === 'string' ? command : '';
+};
 
 const stacktapeCommandsFrom = (calls: ToolCall[], shimCalls: { args: string[] }[]) => {
   const commands: string[] = [];
@@ -435,7 +451,7 @@ const main = async () => {
     })
   );
   // Tasks that change the deployed stack run alone, each followed by a redeploy of the original project.
-  for (const job of jobs.filter((job) => job.task.changesStack)) {
+  for (const job of jobs.filter((candidate) => candidate.task.changesStack)) {
     results.push(await runOne(job.task, job.iteration, outDir, { apiUrl, legacyOrderId }));
     resetStack();
   }

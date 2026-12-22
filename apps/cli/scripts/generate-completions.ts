@@ -4,7 +4,7 @@ import { writeFile } from 'fs-extra';
 
 // Build a schema-like structure from cli-definition for compatibility
 const buildCliSchema = () => {
-  const schema: Record<string, { description: string; args: Record<string, any> }> = {};
+  const schema: Record<string, { description: string; args: Record<string, unknown> }> = {};
   for (const cmd of cliCommands) {
     const info = getCommandInfo(cmd);
     schema[cmd] = {
@@ -64,7 +64,7 @@ export const createBashCompletionScript = ({ scriptTemplate, path }: { scriptTem
       optionsMap[arg] = cliSchema[command].args[arg];
     });
   });
-  const optionsSwitches = [];
+  const optionsSwitches: string[] = [];
   Object.keys(optionsMap).forEach((option) => {
     let optionSwitch;
     if (optionsMap[option].allowedTypes.includes('string')) {
@@ -127,7 +127,7 @@ export const createPowershellCompletionScript = ({
   });
   const optionsForCommands: { [key: string]: string[] } = {};
   commands.forEach((command) => {
-    const options = [];
+    const options: string[] = [];
     Object.keys(cliSchema[command].args).forEach((arg) => {
       options.push(`'--${arg}'`);
       if (optionsMap[arg].alias) {
@@ -174,7 +174,7 @@ const extractDescription = (description) => {
 };
 
 const zshExtractArgumentLines = (args) => {
-  const lines = [];
+  const lines: string[] = [];
   Object.keys(args).forEach((arg) => {
     let argLine = `--${arg}[${extractDescription(args[arg].description)}]`;
     if (args[arg].allowedTypes.includes('string')) {

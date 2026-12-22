@@ -1,3 +1,4 @@
+import { requirePresent } from './require-present';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { injectedParameterEnvVarName } from '@stacktape/naming/injected-parameter-names';
@@ -10,8 +11,8 @@ export const getResolvedConnectToEnvironmentVariables = ({
   connectTo,
   localResolve
 }: {
-  connectTo: string[];
-  localResolve: boolean;
+  connectTo: string[] | undefined;
+  localResolve: boolean | undefined;
 }) => {
   return (connectTo || [])
     .map((stpResourceReference) => {
@@ -24,8 +25,9 @@ export const getResolvedConnectToEnvironmentVariables = ({
         localResolve ? deployedStackOverviewManager : calculatedStackOverviewManager
       ).getStpResource({ nameChain: stpResourceReference });
       if (resourceInfo) {
-        return Object.entries(resourceInfo.referencableParams).map(([paramName, param]) => {
+        return Object.entries(resourceInfo.referencableParams).map(([paramName, presentParam]) => {
           const varName = injectedParameterEnvVarName(stpResourceReference, paramName);
+          const param = requirePresent(presentParam, `parameter ${paramName} of ${stpResourceReference}`);
           return {
             Name: varName,
             Value: (isIntrinsic(param.value) ? param.value : `${param.value}`) as string
@@ -43,15 +45,16 @@ const getDevPublicEndpointEnvironmentVariables = (resourceName: string) => {
   const resourceType = (configManager.findResourceInConfig({ nameChain: resourceName }).resource as { type?: string })
     ?.type;
   if (!resourceType) return [];
-  return getPublicAddressParamNames(resourceType).map((param) => ({
-    Name: injectedParameterEnvVarName(resourceName, param),
-    Value: getDevPublicEndpointParamIntrinsic({
+  // Every name `getPublicAddressParamNames` lists has a value.
+  return getPublicAddressParamNames(resourceType).flatMap((param) => {
+    const value = getDevPublicEndpointParamIntrinsic({
       resourceName,
       resourceType,
       param,
       transport: configManager.getDevPublicEndpointTransport(resourceName)
-    }) as unknown as string
-  }));
+    });
+    return value ? [{ Name: injectedParameterEnvVarName(resourceName, param), Value: value }] : [];
+  });
 };
 
 export const mergeConnectToEnvironmentVariables = <

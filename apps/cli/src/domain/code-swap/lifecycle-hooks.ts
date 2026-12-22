@@ -69,8 +69,9 @@ export const codeSwapOperation = async (operation: 'deploy' | 'rollback' | 'dele
   const { deploymentArtifactManager: artifacts } = await import('../deployment-artifact-manager');
   const bucketName = artifacts.deploymentBucketName;
   // Retrying a delete: the stack is going away and may have lost its bucket and table already.
+  const stackStatus = stack.existingStackDetails?.StackStatus;
   const deleteIsRunning =
-    operation === 'delete' && ['DELETE_IN_PROGRESS', 'DELETE_FAILED'].includes(stack.existingStackDetails.StackStatus);
+    operation === 'delete' && (stackStatus === 'DELETE_IN_PROGRESS' || stackStatus === 'DELETE_FAILED');
   if (deleteIsRunning && !(await aws.s3.bucketExists({ bucketName }))) return;
   const { holdStackLock } = await import('../stack-operation-lock');
   const lock = await holdStackLock({ bucketName, operation, releaseOnExit: false });
@@ -129,7 +130,7 @@ export const codeSwapOperation = async (operation: 'deploy' | 'rollback' | 'dele
 
 export const codeSwapInterrupted = () => interrupted;
 
-let lockLoss: unknown;
+let lockLoss: Error | undefined;
 /**
  * Throws if another operation took over the stack lock. A swap calls it after its waits, right before it changes
  * running tasks: a paused process does not notice by itself that its lease ended.
@@ -137,7 +138,7 @@ let lockLoss: unknown;
 export const codeSwapConfirmLock = async () => {
   if (lockLoss) throw lockLoss;
   await held?.lock.confirm().catch((error: unknown) => {
-    lockLoss = error;
+    lockLoss = error instanceof Error ? error : new Error(String(error));
     throw error;
   });
 };
@@ -290,7 +291,6 @@ export const codeSwapTemplate = async (template: CloudFormationTemplate) => {
     const app = containers[0]!;
     const imageHasSupervisor = codeSwapIntegration.imageHasSupervisor.get(run.service);
     if (imageHasSupervisor !== false) {
-      const { configManager } = await import('../config-manager');
       const workload = configManager.allContainerWorkloads.find((item) => item.name === run.service);
       if (workload) {
         const actualService = template.Resources[cfLogicalNames.ecsService(run.service, false)];
@@ -316,7 +316,6 @@ export const codeSwapTemplate = async (template: CloudFormationTemplate) => {
     }
     // A cached bundle skips the transform; a supervisor command in the image's cached template remains valid.
     if (imageHasSupervisor === false) {
-      const { configManager } = await import('../config-manager');
       const container = configManager.allContainerWorkloads.find((item) => item.name === run.service)?.containers[0];
       if (container && !process.env.STP_CODE_SWAP_BENCH_RUN) {
         delete app.HealthCheck;

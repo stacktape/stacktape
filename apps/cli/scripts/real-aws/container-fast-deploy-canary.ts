@@ -31,7 +31,6 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
   waitUntilStackDeleteComplete,
   type Stack,
   type StackResource
@@ -66,6 +65,10 @@ import { randomBytes } from 'node:crypto';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { asError } from './caught-error';
+import { assert, describeStack, sleep, writeState } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type Environment = Record<string, string | undefined>;
 type Options = {
@@ -126,13 +129,6 @@ const SERVICES = ['albweb', 'apiweb'] as const;
 const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 /** How long the observers keep running after the CLI exits, to see the old tasks drain and stop. */
 const SETTLE_TIMEOUT_MS = 5 * 60 * 1000;
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export const resolveOptions = (env: Environment = process.env): Options => {
   assert(env[`${PREFIX}DEPLOY`] === '1', `Refusing to mutate AWS without explicit opt-in. Set ${PREFIX}DEPLOY=1.`);
@@ -196,25 +192,11 @@ const createClients = ({ profile, region }: Options): Clients => {
   };
 };
 
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const assertOwned = (stack: Stack, options: Options, state?: State) => {
   const owner = stack.Tags?.find(({ Key }) => Key === OWNER_TAG)?.Value;
   assert(owner === options.owner, `Refusing to touch ${stack.StackName}: its owner tag is ${owner ?? 'missing'}.`);
   assert(!state?.stackId || state.stackId === stack.StackId, `Refusing to touch ${stack.StackName}: its id changed.`);
 };
-
-const writeState = (options: Options, state: State) =>
-  writeFile(options.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
 const readState = async (options: Options, stackName: string): Promise<State> => {
   const state = JSON.parse(await readFile(options.stateFile, 'utf8')) as State;
@@ -290,7 +272,9 @@ const runSourceCli = async ({
         try {
           const value: unknown = JSON.parse(line);
           if (isRecord(value) && typeof value.type === 'string') records.push({ ...(value as AgentRecord), at });
-        } catch {}
+        } catch {
+          // Not JSON: not an agent record.
+        }
       }
     }
   };
@@ -537,14 +521,13 @@ const observeService = (
         const taskAt = Date.now();
         for (const task of tasks) {
           if (!task.taskArn) continue;
-          if (observation.deploymentId && task.startedBy === observation.deploymentId) {
-            observation.taskArns.add(task.taskArn);
-            observation.tasks.set(task.taskArn, task);
-            firstTime(observation.firstSeen, `${task.taskArn}:${task.lastStatus}`, taskAt);
-            if (task.healthStatus === 'HEALTHY') firstTime(observation.firstSeen, `${task.taskArn}:HEALTHY`, taskAt);
-          } else if (before.taskArns.has(task.taskArn)) {
-            observation.tasks.set(task.taskArn, task);
-          }
+          const ofDeployment = observation.deploymentId && task.startedBy === observation.deploymentId;
+          if (!ofDeployment && before.taskArns.has(task.taskArn)) observation.tasks.set(task.taskArn, task);
+          if (!ofDeployment) continue;
+          observation.taskArns.add(task.taskArn);
+          observation.tasks.set(task.taskArn, task);
+          firstTime(observation.firstSeen, `${task.taskArn}:${task.lastStatus}`, taskAt);
+          if (task.healthStatus === 'HEALTHY') firstTime(observation.firstSeen, `${task.taskArn}:HEALTHY`, taskAt);
         }
         const oldTasks = [...before.taskArns].map((arn) => observation.tasks.get(arn));
         if (oldTasks.length && oldTasks.every((task) => task?.lastStatus === 'STOPPED')) {
@@ -558,10 +541,11 @@ const observeService = (
           const newIps = new Set(
             [...observation.taskArns].map((arn) => ipOf(observation.tasks.get(arn)!)).filter(Boolean)
           );
-          for (const { Target, TargetHealth } of TargetHealthDescriptions ?? []) {
-            if (Target?.Id && newIps.has(Target.Id)) {
-              firstTime(observation.firstSeen, `target:${Target.Id}:${TargetHealth?.State}`, healthAt);
-            }
+          const newTargets = (TargetHealthDescriptions ?? []).filter(
+            ({ Target }) => Target?.Id && newIps.has(Target.Id)
+          );
+          for (const { Target, TargetHealth } of newTargets) {
+            firstTime(observation.firstSeen, `target:${Target?.Id}:${TargetHealth?.State}`, healthAt);
           }
           const oldStillRegistered = (TargetHealthDescriptions ?? []).some(
             ({ Target, TargetHealth }) => Target?.Id && before.ips.has(Target.Id) && TargetHealth?.State !== 'draining'
@@ -656,7 +640,7 @@ const summarizeService = ({
       (record) =>
         record.eventType === eventType &&
         record.status === status &&
-        (!instance || String(record.instanceId ?? '').includes(instance))
+        (!instance || (typeof record.instanceId === 'string' && record.instanceId.includes(instance)))
     )?.at;
   const tasks = [...observation.taskArns].map((arn) => observation.tasks.get(arn)!);
   const latest = (values: (number | undefined)[]) =>
@@ -749,7 +733,7 @@ const measure = async ({
     const publicReady = () =>
       observers.every(({ observation }) => {
         const recent = observation.probes.slice(-8);
-        return recent.length === 8 && recent.every(({ release, error }) => release && !error);
+        return recent.length === 8 && recent.every(({ release: released, error }) => released && !error);
       });
     const warmupDeadline = Date.now() + 60_000;
     while (!publicReady() && Date.now() < warmupDeadline) await sleep(250);
@@ -805,9 +789,6 @@ const measure = async ({
     await Promise.all(observers.map(({ stop }) => stop()));
   }
 };
-
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
 
 /** Deletes the stack with the CLI (which empties its bucket and image repository), then checks AWS. */
 const cleanup = async (clients: Clients, options: Options, stackName: string) => {
@@ -919,8 +900,8 @@ export const runContainerFastDeployCanary = async ({
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const onSignal = (signal: NodeJS.Signals) => stopActiveChild(signal);
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -994,13 +975,13 @@ export const runContainerFastDeployCanary = async ({
     }
     assert(!violations.length, `The fast deploy broke its promise:\n${violations.join('\n')}`);
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (deployAttempted && !keep) {
       try {
         report.cleanup = await cleanup(clients, options, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
       }
     }
     process.off('SIGINT', onSignal);

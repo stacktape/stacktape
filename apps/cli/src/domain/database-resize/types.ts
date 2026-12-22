@@ -20,6 +20,25 @@ import type {
   Tag
 } from '@aws-sdk/client-rds';
 
+/** A decision to stop: what is in the way and what the person can do. */
+export const stop = (
+  code: string,
+  reason: string,
+  whatToDo: string[] = []
+): { type: 'blocked' } & Omit<Blocked, 'status'> => ({
+  type: 'blocked',
+  code,
+  reason,
+  whatToDo
+});
+
+/** A decision to wait for AWS to finish a step. */
+export const wait = (step: StepName, message: string): { type: 'wait'; step: StepName; message: string } => ({
+  type: 'wait',
+  step,
+  message
+});
+
 /** The RDS calls the steps make. `rds-api.ts` implements it over an `RDSClient`; the tests implement it in memory. */
 export type ResizeRdsApi = {
   describeCluster: (clusterId: string) => Promise<DBCluster | undefined>;

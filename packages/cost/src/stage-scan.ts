@@ -14,7 +14,7 @@ import {
   type CostRulesInput,
   type HistorySkip
 } from './rules-contract';
-import { NAT_INSTANCES_SLEEP_KEY, planSleepOf } from './cost-lines';
+import { NAT_INSTANCES_SLEEP_KEY, planSleepOf, lineCostUsd } from './cost-lines';
 import { stageCost, stageScenario, type StageCost, type StageScenario } from './scenario';
 import { estimateWithSleep, sleepAwakeShare } from './sleep-plan';
 import {
@@ -239,8 +239,6 @@ const NAT_KEY = 'vpc nat';
 const SIZED_PRODUCT = /^(ECS-cpu-|ECS-memory-|EC2-instance-|RDS-|VPC-nat-gateway$)/;
 /** Amounts closer than this are the same: both sides price the same quantities with the same snapshot. */
 const toleranceFor = (amount: number) => 0.01 + amount * 0.001;
-
-const lineCostUsd = (line: CostLine) => line.quantityPerMonth * line.unitPriceUsd;
 
 /** The deploy estimate's resource a scan line belongs to. */
 export const estimateKeyOf = (line: CostLine) =>

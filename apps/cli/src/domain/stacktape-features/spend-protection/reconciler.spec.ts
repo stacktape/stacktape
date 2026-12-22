@@ -148,7 +148,7 @@ const reconcile = async ({
     ? undefined
     : {
         phase: 'stopped',
-        data: { ...emptySpendData(), stops, events } as unknown as Record<string, unknown>,
+        data: { ...emptySpendData(), stops, events } satisfies Record<string, unknown>,
         ...(operationInState ? { operation: operationInState } : {})
       };
   const enabled: string[] = [];
@@ -156,24 +156,27 @@ const reconcile = async ({
   const calls: string[] = [];
   let concurrency: number | undefined = concurrencyRefused ? 0 : reservedConcurrency;
   const sender = {
-    send: async (command: { constructor: { name: string }; input: Record<string, any> }) => {
+    send: async (command: {
+      constructor: { name: string };
+      input: { UUID?: string; Name?: string; ReservedConcurrentExecutions?: number };
+    }) => {
       const name = command.constructor.name.replace(/Command$/, '');
       calls.push(name);
       if (name === 'GetEventSourceMapping') return { State: mappingState };
       if (name === 'UpdateEventSourceMapping') {
         if (failEnable) throw Object.assign(new Error('conflict'), { name: 'ResourceConflictException' });
-        enabled.push(command.input.UUID);
+        enabled.push(String(command.input.UUID));
         mappingState = 'Enabled';
         return {};
       }
       if (name === 'GetSchedule') {
-        const input = schedules[command.input.Name];
+        const input = schedules[String(command.input.Name)];
         if (!input) throw Object.assign(new Error('missing'), { name: 'ResourceNotFoundException' });
         return { Target: { Input: input } };
       }
       if (name === 'DeleteSchedule') {
         if (failScheduleDelete) throw Object.assign(new Error('Rate exceeded'), { name: 'ThrottlingException' });
-        delete schedules[command.input.Name];
+        delete schedules[String(command.input.Name)];
         return {};
       }
       if (name === 'GetFunctionConcurrency') return { ReservedConcurrentExecutions: concurrency };
@@ -641,7 +644,7 @@ describe('before a delete', () => {
     const whilePaused = (state: SpendData, at: number) =>
       warnAboutStopsWhilePaused({
         time: new Date(at),
-        state: { phase: 'stopped', data: state as unknown as Record<string, unknown> }
+        state: { phase: 'stopped', data: state }
       });
     // Said on the first paused tick, before the end time.
     expect(whilePaused(data, NOW + 5 * 60_000)).toBe(

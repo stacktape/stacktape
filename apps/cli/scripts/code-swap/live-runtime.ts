@@ -206,48 +206,49 @@ const main = async () => {
         const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
         const report = (await response.json()) as { state: string };
         if (report.state === 'passed' || report.state === 'failed') reports.normal = report;
-      } catch {}
+      } catch {
+        // The qualifier is not answering yet: check the tasks and poll again.
+      }
       for (const task of state.tasks) {
         const response = await ecs.send(new DescribeTasksCommand({ cluster: task.cluster, tasks: [task.arn] }));
         const found = response.tasks?.[0];
-        if (found?.lastStatus === 'STOPPED' || (task.scenario.startsWith('stop-') && found?.lastStatus === 'RUNNING')) {
-          const stream = `ecs/${container.name}/${task.arn.split('/').at(-1)}`;
-          const events = await logs.send(
-            new FilterLogEventsCommand({
-              logGroupName: container.logConfiguration!.options!['awslogs-group'],
-              logStreamNames: [stream],
-              filterPattern: '"qualification"'
+        const watched =
+          found?.lastStatus === 'STOPPED' || (task.scenario.startsWith('stop-') && found?.lastStatus === 'RUNNING');
+        if (!watched) continue;
+        const stream = `ecs/${container.name}/${task.arn.split('/').at(-1)}`;
+        const events = await logs.send(
+          new FilterLogEventsCommand({
+            logGroupName: container.logConfiguration!.options!['awslogs-group'],
+            logStreamNames: [stream],
+            filterPattern: '"qualification"'
+          })
+        );
+        const parsed = (events.events ?? [])
+          .flatMap((e) => {
+            try {
+              return [JSON.parse(e.message!).qualification];
+            } catch {
+              return [];
+            }
+          })
+          .filter(Boolean);
+        if (parsed.at(-1)?.state === 'stop-ready' && found?.desiredStatus !== 'STOPPED') {
+          await ecs.send(
+            new StopTaskCommand({
+              cluster: task.cluster,
+              task: task.arn,
+              reason: `Phase-2 SIGTERM during ${task.scenario}`
             })
           );
-          const parsed = (events.events ?? [])
-            .flatMap((e) => {
-              try {
-                return [JSON.parse(e.message!).qualification];
-              } catch {
-                return [];
-              }
-            })
-            .filter(Boolean);
-          if (parsed.at(-1)?.state === 'stop-ready' && found?.desiredStatus !== 'STOPPED') {
-            await ecs.send(
-              new StopTaskCommand({
-                cluster: task.cluster,
-                task: task.arn,
-                reason: `Phase-2 SIGTERM during ${task.scenario}`
-              })
-            );
-          }
-          if (found?.lastStatus === 'STOPPED' && parsed.at(-1) && ['passed', 'failed'].includes(parsed.at(-1).state))
-            reports[task.scenario] = {
-              ...parsed.at(-1),
-              state:
-                found.containers?.find((c) => c.name === container.name)?.exitCode === 0
-                  ? parsed.at(-1).state
-                  : 'failed',
-              exitCode: found.containers?.find((c) => c.name === container.name)?.exitCode,
-              stoppedReason: found.stoppedReason
-            };
         }
+        if (found?.lastStatus === 'STOPPED' && parsed.at(-1) && ['passed', 'failed'].includes(parsed.at(-1).state))
+          reports[task.scenario] = {
+            ...parsed.at(-1),
+            state:
+              found.containers?.find((c) => c.name === container.name)?.exitCode === 0 ? parsed.at(-1).state : 'failed',
+            exitCode: found.containers?.find((c) => c.name === container.name)?.exitCode,
+            stoppedReason: found.stoppedReason
+          };
       }
       await save(join(directory, 'reports.json'), reports);
       if (Object.keys(reports).length === scenarios.length + 1) break;

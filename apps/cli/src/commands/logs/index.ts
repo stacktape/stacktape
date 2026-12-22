@@ -1,4 +1,5 @@
 import type { StacktapeCliArgs } from 'src/config/cli/types';
+import { requireAwsField } from 'src/aws/response';
 import { applicationManager } from '@application-services/application-manager';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
@@ -14,7 +15,8 @@ import {
   getConfigManagerContext,
   getStackContext,
   loadTargetStackContext,
-  loadUserCredentials
+  loadUserCredentials,
+  requiredArg
 } from '../_utils/initialization';
 import { buildInfrequentAccessSnapshotQuery, mapInsightsRowsToLogEvents } from './infrequent-access';
 import { parseStackInfoResources, resolveLogGroup } from './log-group';
@@ -71,7 +73,8 @@ export const commandLogs = async () => {
     commandRequiresDeployedStack: true
   });
 
-  const { resourceName, raw, filter, container, query, limit = 100, follow } = args;
+  const { raw, filter, container, query, limit = 100, follow } = args;
+  const resourceName = requiredArg(args, 'resourceName');
 
   // Parse time range
   const endTime = args.endTime ? new Date(args.endTime) : new Date();
@@ -257,7 +260,7 @@ export const commandLogs = async () => {
 
   const events = await awsSdkManager.observability.getLogEvents({
     logGroupName,
-    logStreamNames: logStreams.map((logStream) => logStream.logStreamName),
+    logStreamNames: logStreams.map((logStream) => requireAwsField(logStream.logStreamName, 'logStreamName')),
     filterPattern: filter,
     startTime: startTime.getTime(),
     // Without --endTime the read stays open-ended, so a laptop clock behind CloudWatch's cannot hide the newest lines.

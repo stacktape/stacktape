@@ -24,7 +24,7 @@ import {
   scheduledWakeLeadMinutes,
   unstoppableServiceReason
 } from '@stacktape/cost/sleep-plan';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { parseStageType, stageTypeForAutomaticActions } from '@stacktape/console-api/stages';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
@@ -40,6 +40,7 @@ import {
 } from './role-statements';
 import { REGIONS_WITHOUT_DURABLE_FUNCTIONS } from './names';
 import { resolveWhenIdle, sleepConfigOf } from './stage-power-idle';
+import { configError } from '@domain-services/config-manager/errors';
 
 /**
  * Stage sleep (`stackConfig.sleep`): what a deploy writes for the `stage-power` workflow and the `power` check, and
@@ -62,9 +63,6 @@ const MAX_NAT_ZONES = 3;
 const MIN_WINDOW_MINUTES = 15;
 /** SQS keeps a message for four days unless the queue says otherwise. */
 const DEFAULT_RETENTION_SECONDS = 4 * 24 * 3600;
-
-const configError = (code: string, message: string, hints: string | string[]) =>
-  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
 
 const resolveAwakeHours = (config: ConfigManager): AwakeHours | undefined => {
   const awakeHours = sleepConfigOf(config)?.awakeHours;
@@ -436,8 +434,9 @@ const resolveTargets = (
     [config.openSearchDomains, 'Sleep does not stop OpenSearch. It keeps running.'],
     [config.kafkaClusters, 'Sleep does not stop Kafka. It keeps running.']
   ];
-  for (const [resources, reason] of alwaysOn) {
-    for (const { name, nameChain } of resources) stillBilling.push(billing(displayName(nameChain, name), reason));
+  for (const [alwaysOnResources, reason] of alwaysOn) {
+    for (const { name, nameChain } of alwaysOnResources)
+      stillBilling.push(billing(displayName(nameChain, name), reason));
   }
 
   const queues: WatchedQueue[] = config.sqsQueues.flatMap((queue) => {
@@ -607,7 +606,7 @@ export const resolveStagePowerSettings = (context: FeatureContext): StagePowerSe
  * `whenIdle`: pointing a route at the waker and back, and a load balancer rule at the waker's target group and back.
  * Each statement names the stack's own routes and rules.
  */
-const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+const visitSwapStatements = (settings: StagePowerSettings | undefined): ResolvedIamRoleStatement[] => {
   const swaps = settings?.whenIdle?.swaps ?? [];
   const routes = swaps.flatMap((swap) => (swap.kind === 'http-api-route' ? [swap] : []));
   const rules = swaps.flatMap((swap) => (swap.kind === 'listener-rule' ? [swap] : []));
@@ -642,7 +641,7 @@ const visitSwapStatements = (settings: StagePowerSettings | undefined): StpIamRo
  * queues. `cloudwatch:GetMetricData` and `sqs:GetQueueAttributes` on a queue come once: the retention
  * watch's statements already allow them for its queues.
  */
-const idleCheckStatements = (settings: StagePowerSettings | undefined): StpIamRoleStatement[] => {
+const idleCheckStatements = (settings: StagePowerSettings | undefined): ResolvedIamRoleStatement[] => {
   const whenIdle = settings?.whenIdle;
   if (!whenIdle) return [];
   const watched = new Set((settings.queues ?? []).map(({ resourceName }) => resourceName));
@@ -666,7 +665,7 @@ const rdsArn = (kind: 'cluster' | 'db', logicalId: string) =>
   `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:${kind}:\${${logicalId}}`;
 
 /** Reading the status of the stage's own databases, for the workflow and for the check. */
-const databaseReadStatements = (targets: PowerTarget[]): StpIamRoleStatement[] => {
+const databaseReadStatements = (targets: PowerTarget[]): ResolvedIamRoleStatement[] => {
   const clusters = targets.filter(({ kind }) => kind === 'cluster');
   const instances = targets.filter(({ kind }) => kind === 'instance');
   return [

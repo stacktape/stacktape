@@ -993,35 +993,35 @@ export interface EventBusIntegrationPattern {
   /**
    * #### Filter by event version.
    */
-  version?: any;
+  version?: unknown;
   /**
    * #### Filter by event detail-type (e.g., `["OrderPlaced"]`). This is the primary field for routing custom events.
    */
-  'detail-type'?: any;
+  'detail-type'?: unknown;
   /**
    * #### Filter by event source (e.g., `["my-app"]` or `["aws.ec2"]` for AWS service events).
    */
-  source?: any;
+  source?: unknown;
   /**
    * #### Filter by AWS account ID.
    */
-  account?: any;
+  account?: unknown;
   /**
    * #### Filter by AWS region.
    */
-  region?: any;
+  region?: unknown;
   /**
    * #### Filter by resource ARNs.
    */
-  resources?: any;
+  resources?: unknown;
   /**
    * #### Filter by event payload content. Supports nested matching, prefix/suffix, numeric comparisons.
    */
-  detail?: any;
+  detail?: unknown;
   /**
    * #### Filter by replay name (only present on replayed events).
    */
-  'replay-name'?: any;
+  'replay-name'?: unknown;
 }
 
 

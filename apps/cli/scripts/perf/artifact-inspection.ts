@@ -175,12 +175,19 @@ const hashFile = (path: string) =>
       .on('end', () => resolveHash(hash.digest('hex')));
   });
 
+/** Whether `text` holds a control character. Each is one UTF-16 code unit, so the check reads code units. */
+const hasControlCharacter = (text: string) => {
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+};
+
 /** Why an archive entry's name is unsafe, beyond what `yauzl` itself refuses; null when it is safe. */
 const findUnsafeName = (name: string) => {
   if (name.length === 0) return 'an empty name';
-  if ([...name].some((character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f)) {
-    return 'a control character';
-  }
+  if (hasControlCharacter(name)) return 'a control character';
   if (name.includes('\\')) return 'a backslash';
   if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) return 'an absolute path';
   const segments = (name.endsWith('/') ? name.slice(0, -1) : name).split('/');
@@ -512,7 +519,7 @@ const layoutFields = (layout: ArchiveLayout | null) => ({
   entrywiseNormalizedSha256: layout?.entrywiseNormalizedSha256 ?? null
 });
 
-const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const describeError = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * Inspects everything under `root`, which the harness owns. The root is not followed if it is a link, and nothing

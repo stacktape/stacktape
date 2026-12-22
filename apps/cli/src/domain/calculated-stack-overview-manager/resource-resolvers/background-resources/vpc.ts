@@ -1,5 +1,14 @@
+import { requirePresent } from '../_utils/require-present';
 import { cfnResource } from '@stacktape/cloudformation/resource';
-import { getAtt, getAzs, importValue, join, ref, select } from '@stacktape/cloudformation/intrinsics';
+import {
+  getAtt,
+  getAzs,
+  importValue,
+  join,
+  ref,
+  select,
+  type RefIntrinsic
+} from '@stacktape/cloudformation/intrinsics';
 
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
 import { configManager } from '@domain-services/config-manager';
@@ -141,7 +150,8 @@ const getStageNetworkSecurityGroup = ({ usesNat }: { usesNat: boolean }) =>
   });
 
 const resolveSharedNetworkPlacement = () => {
-  const { usesNat, natPublicIp } = vpcManager.sharedNetwork;
+  // Called only when the stage uses a shared network.
+  const { usesNat, natPublicIp } = requirePresent(vpcManager.sharedNetwork, 'shared network of the stage');
   calculatedStackOverviewManager.addCfChildResource({
     cfLogicalName: cfLogicalNames.stageNetworkSecurityGroup(),
     resource: getStageNetworkSecurityGroup({ usesNat }),
@@ -236,7 +246,7 @@ export const resolveAwsVpcDeployment = async () => {
     const privateCidrs = ['172.16.48.0/20', '172.16.64.0/20', '172.16.80.0/20'];
 
     // Collect EIP references for metadata
-    let natEipRefs: any[] = [];
+    let natEipRefs: RefIntrinsic[] = [];
 
     if (natType === 'instance') {
       natEipRefs = resolveNatInstances({

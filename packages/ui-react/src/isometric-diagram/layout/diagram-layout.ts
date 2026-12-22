@@ -178,7 +178,7 @@ type Group = {
   x: number;
 };
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
+export const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
  * What a node occupies on screen, relative to its center: the extruded body (its hexagonal
@@ -745,6 +745,18 @@ export const layoutDiagram = (input: DiagramLayoutInput): DiagramLayout => {
     Math.max(MIN_GUTTER, 2 * GUTTER_CLEARANCE + Math.max(0, trackOrder[gutter].length - 1) * TRACK_GAP) +
     extraGutter[gutter];
 
+  /** The smallest position at least `x` where item `b`'s shapes clear item `a`'s, `a` being placed at `earlierX`. */
+  const clearedX = ({ x, earlierX, a, b }: { x: number; earlierX: number; a: number; b: number }) => {
+    let cleared = x;
+    const dy = items[b].y - items[a].y;
+    for (const p of shapes[items[a].node as number]) {
+      for (const q of shapes[items[b].node as number]) {
+        cleared = Math.max(cleared, earlierX + clearanceAlongFlow({ p, q, dy }));
+      }
+    }
+    return cleared;
+  };
+
   const placeAlongFlow = () => {
     // Column positions (tile x).
     const columnX = Array.from({ length: columnCount }, () => 0);
@@ -754,14 +766,7 @@ export const layoutDiagram = (input: DiagramLayoutInput): DiagramLayout => {
       // in tile space but close together on screen.
       for (let earlier = column - 1; earlier >= Math.max(0, column - 2); earlier--) {
         for (const a of columnNodes[earlier]) {
-          for (const b of columnNodes[column]) {
-            const dy = items[b].y - items[a].y;
-            for (const p of shapes[items[a].node as number]) {
-              for (const q of shapes[items[b].node as number]) {
-                x = Math.max(x, columnX[earlier] + clearanceAlongFlow({ p, q, dy }));
-              }
-            }
-          }
+          for (const b of columnNodes[column]) x = clearedX({ x, earlierX: columnX[earlier], a, b });
         }
       }
       columnX[column] = x;
@@ -877,9 +882,9 @@ export const layoutDiagram = (input: DiagramLayoutInput): DiagramLayout => {
         for (let cellX = x0; cellX <= x1; cellX++) {
           for (let cellY = y0; cellY <= y1; cellY++) {
             const key = `${cellX},${cellY}`;
-            const cell = segmentCells.get(key);
-            if (cell) cell.push({ chain, start, end });
-            else segmentCells.set(key, [{ chain, start, end }]);
+            const cell = segmentCells.get(key) ?? [];
+            cell.push({ chain, start, end });
+            segmentCells.set(key, cell);
           }
         }
       }

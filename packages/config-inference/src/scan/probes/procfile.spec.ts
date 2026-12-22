@@ -83,10 +83,11 @@ describe('the Procfile probe', () => {
 
     const { facts } = await assembleCandidateFacts({ root, probes: PROBES });
 
-    expect(facts.services.map((service) => service.startCommand).toSorted()).toEqual([
-      'bundle exec resque-pool',
-      'bundle exec thrust bin/start-app'
-    ]);
+    expect(
+      facts.services
+        .map((service) => service.startCommand ?? '')
+        .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    ).toEqual(['bundle exec resque-pool', 'bundle exec thrust bin/start-app']);
   });
 
   it('composes the worker as a worker, not a second web service', async () => {
@@ -415,7 +416,11 @@ describe('the Procfile probe', () => {
 
     const { facts } = await assembleCandidateFacts({ root, probes: [procfileProbe] });
 
-    expect(facts.services.map((service) => [service.name, service.path]).toSorted()).toEqual([
+    expect(
+      facts.services
+        .map((service) => [service.name, service.path])
+        .toSorted(([left = ''], [right = '']) => (left < right ? -1 : left > right ? 1 : 0))
+    ).toEqual([
       ['apps-a-api', 'apps/a/api'],
       ['apps-a-api-worker', 'apps/a/api'],
       ['apps-b-api', 'apps/b/api']

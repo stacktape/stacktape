@@ -48,7 +48,9 @@ const terminateProcessTree = async (child: ReturnType<typeof spawn>, force: bool
   } catch {
     try {
       child.kill(force ? 'SIGKILL' : 'SIGTERM');
-    } catch {}
+    } catch {
+      // The process has already exited.
+    }
   }
 };
 
@@ -161,7 +163,7 @@ export const runProcess = async ({
   ).finally(() => {
     clearTimeout(timeout);
     if (forceTimer !== undefined) clearTimeout(forceTimer);
-    for (const [signal, handler] of signalHandlers) process.off(signal, handler);
+    for (const [signalName, handler] of signalHandlers) process.off(signalName, handler);
   });
 
   return {

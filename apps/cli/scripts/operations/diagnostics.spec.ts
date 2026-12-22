@@ -38,10 +38,11 @@ const run = async (fixture: Awaited<ReturnType<typeof createOperationsFixture>>,
 };
 const payload = (events: ReturnType<typeof parseCliJsonl>['events']) => {
   const event = events.find(
-    (event) => event.type === 'log' && typeof event.message === 'string' && event.message.startsWith('{')
+    (candidate) =>
+      candidate.type === 'log' && typeof candidate.message === 'string' && candidate.message.startsWith('{')
   );
   expect(event).toBeDefined();
-  return JSON.parse(event.message as string) as Record<string, unknown>;
+  return JSON.parse(event?.message as string) as Record<string, unknown>;
 };
 
 test('metrics and alarms include every AWS page, preserve zero values, and report empty results', async () => {
@@ -267,7 +268,7 @@ test('metrics query container services by cluster and service, and HTTP APIs by 
       MetricStat: { Metric: { MetricName: string; Dimensions: { Name: string; Value: string }[] } };
     };
     const lastMetric = () =>
-      (fixture.aws.callsTo('monitoring.GetMetricData').at(-1).input.MetricDataQueries as MetricQuery[])[0].MetricStat
+      (fixture.aws.callsTo('monitoring.GetMetricData').at(-1)?.input.MetricDataQueries as MetricQuery[])[0].MetricStat
         .Metric;
 
     await run(fixture, ['metrics', '--resourceName', 'web', '--metric', 'CPUUtilization']);
@@ -435,24 +436,24 @@ test('info commands return every stack page, retain stack-detail resources, and 
         ...(!input.NextToken ? { NextToken: 'stack-page-2' } : {})
       })
     );
-    const stacks = (await run(fixture, ['info:stacks'])).result.data.result as Array<Record<string, unknown>>;
+    const stacks = (await run(fixture, ['info:stacks'])).result.data?.result as Array<Record<string, unknown>>;
     expect(stacks.map(({ stackName }) => stackName)).toEqual(['j9-first-test', 'j9-second-test']);
     fixture.aws.on('cloudformation.ListStacks', () => xml('ListStacks', { StackSummaries: [] }));
-    expect((await run(fixture, ['info:stacks'])).result.data.result).toEqual([]);
+    expect((await run(fixture, ['info:stacks'])).result.data?.result).toEqual([]);
     fixture.api.on('stackDetails', () => ({
       resources: [{ LogicalResourceId: 'ApiFunction', ResourceType: 'AWS::Lambda::Function' }],
       stackOutput: { endpoint: 'https://example.test' },
       stackInfoMap: {},
       description: 'j9 detail'
     }));
-    const details = (await run(fixture, ['info:stack'])).result.data.result;
+    const details = (await run(fixture, ['info:stack'])).result.data?.result;
     expect(details).toMatchObject({
       schemaVersion: 'stacktape.info-stack.v1',
       stackName: 'j9-operations-test',
       resources: [{ LogicalResourceId: 'ApiFunction', ResourceType: 'AWS::Lambda::Function' }]
     });
     fixture.api.on('stackDetails', () => ({}));
-    expect((await run(fixture, ['info:stack'])).result.data.result).toMatchObject({
+    expect((await run(fixture, ['info:stack'])).result.data?.result).toMatchObject({
       description: null,
       stackOutput: {},
       stackInfoMap: null,
@@ -500,7 +501,7 @@ test('denied AWS reads fail and cancelling a pending diagnostic read ends with a
       ...targetArgs,
       '--agent'
     ]);
-    let deadline: ReturnType<typeof setTimeout>;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
         received,

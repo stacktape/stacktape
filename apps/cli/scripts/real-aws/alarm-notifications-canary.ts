@@ -81,6 +81,7 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 type OwnedResources = {
   buckets?: string[];
@@ -362,8 +363,8 @@ export const runAlarmNotificationsCanary = async ({ cleanupOnly = false }: { cle
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let creationAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -487,12 +488,12 @@ export const runAlarmNotificationsCanary = async ({ cleanupOnly = false }: { cle
     const firedAt = Date.now();
 
     const expectedChannels = ['teams', 'discord', 'webhook'] as const;
-    const delivered = (requests: ReceivedRequest[], state: 'triggered' | 'resolved') =>
+    const delivered = (requests: ReceivedRequest[], alarmState: 'triggered' | 'resolved') =>
       expectedChannels.every((channel) =>
-        requests.some((request) => channelOf(request) === channel && announcedState(request) === state)
+        requests.some((request) => channelOf(request) === channel && announcedState(request) === alarmState)
       ) &&
       consoleReportsOf(requests).some(
-        ({ input }) => input.type === (state === 'triggered' ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED')
+        ({ input }) => input.type === (alarmState === 'triggered' ? 'ALARM_TRIGGERED' : 'ALARM_RESOLVED')
       );
     const firing = await waitFor('the firing notifications', ALARM_TIMEOUT_MS, async () => {
       const requests = await readRequests();
@@ -668,13 +669,13 @@ export const runAlarmNotificationsCanary = async ({ cleanupOnly = false }: { cle
     );
     await writeReport();
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && creationAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

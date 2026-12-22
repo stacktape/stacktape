@@ -67,7 +67,7 @@ const main = async () => {
     await wait(async () => (await (await fetch(url)).text()) === 'old');
     await run(['docker', 'exec', name, 'test', '!', '-e', '/app/stacktape-supervisor']);
     const code = join(root, 'code');
-    await import('node:fs/promises').then(({ mkdir }) => mkdir(code));
+    await mkdir(code);
     await writeFile(join(code, 'index.mjs'), app('new'));
     const bundle = await createCodeSwapBundle(code, { runtime: 'node22', supervisor: 'smoke' });
     await writeFile(join(root, 'bundle.tgz'), bundle.bytes);

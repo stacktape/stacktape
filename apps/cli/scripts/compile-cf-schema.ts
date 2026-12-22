@@ -20,7 +20,7 @@ export const compileCfSchema = async () => {
   await unzip({ zipFilePath: zipPath, outputDir: schemasDirPath });
 
   await remove(zipPath);
-  const allData = [];
+  const allData: { typeName: string }[] = [];
   const referenceableParams: { [resourceType: string]: { Ref: string[]; GetAtt: string[] } } = {};
   for (const resourcePath of readdirSync(join(GENERATED_FILES_FOLDER_PATH, 'cloudformation-resource-schemas'))) {
     const fileContents = await readJson(
@@ -49,5 +49,8 @@ export const compileCfSchema = async () => {
 };
 
 if (import.meta.main) {
-  compileCfSchema();
+  compileCfSchema().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

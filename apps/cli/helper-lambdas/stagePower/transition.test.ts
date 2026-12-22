@@ -698,7 +698,7 @@ describe('a change the CLI makes itself (PR #587 review, finding 10)', () => {
         new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => {
             aborted = true;
-            reject(signal.reason);
+            reject(signal.reason instanceof Error ? signal.reason : new Error('The call was stopped.'));
           });
         })
     );

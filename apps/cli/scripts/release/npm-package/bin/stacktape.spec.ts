@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import * as tar from 'tar';
 import { generateReleaseChecksums } from '../../checksums';
 import { EXPECTED_RELEASE_ARCHIVES } from '../../verify-candidate-assets';
@@ -29,7 +29,7 @@ const launcherPackage = async (root: string, version: string) => {
   await mkdir(join(packageDir, 'bin'), { recursive: true });
   await writeFile(join(packageDir, 'package.json'), JSON.stringify({ version }));
   await copyFile(join(import.meta.dir, 'stacktape.js'), join(packageDir, 'bin', 'stacktape.js'));
-  await symlink(resolve(import.meta.dir, '../../../../node_modules'), join(packageDir, 'node_modules'));
+  await symlink(resolvePath(import.meta.dir, '../../../../node_modules'), join(packageDir, 'node_modules'));
   return packageDir;
 };
 
@@ -68,6 +68,11 @@ const launch = async ({
 };
 
 /** Routes the launcher's GitHub download to a loopback server; every other network use fails. */
+const portOf = (server: { port?: number }) => {
+  if (server.port === undefined) throw new Error('The fixture server does not listen on a TCP port.');
+  return server.port;
+};
+
 const downloadPreload = (port: number) => `
 const http = require('node:http');
 const https = require('node:https');
@@ -135,7 +140,7 @@ test.skipIf(process.platform === 'win32')(
         }
       });
       const preload = join(root, 'download-fixture.cjs');
-      await writeFile(preload, downloadPreload(server.port));
+      await writeFile(preload, downloadPreload(portOf(server)));
       const run = (args?: string[]) => launch({ preload, packageDir, home, args });
 
       for (const invalid of [
@@ -181,14 +186,14 @@ test.skipIf(process.platform === 'win32')(
       expect(JSON.parse(await readFile(join(bin, '.stacktape-install.json'), 'utf8')).version).toBe(versions[1]);
       expect(downloads).toBe(2);
 
-      server.stop(true);
+      await server.stop(true);
       const cached = await run();
       expect(cached.exitCode, cached.stderr).toBe(0);
       expect(cached.stdout).toBe(`Stacktape version: ${versions[1]}.\n`);
       expect(downloads).toBe(2);
       expect((await run(['--fail'])).exitCode).toBe(7);
     } finally {
-      server?.stop(true);
+      await server?.stop(true);
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -252,7 +257,7 @@ test('npm launcher downloads the release archive of each supported host', async 
     const preload = join(root, 'host-fixture.cjs');
     await writeFile(
       preload,
-      `${downloadPreload(server.port)}
+      `${downloadPreload(portOf(server))}
 const os = require('node:os');
 os.platform = () => process.env.HOST_PLATFORM;
 os.arch = () => process.env.HOST_ARCH;
@@ -297,7 +302,7 @@ childProcess.execSync = (command) => {
     // Every host maps to a published archive, and every published archive has a host.
     expect(hosts.map(({ archive }) => archive).sort()).toEqual([...EXPECTED_RELEASE_ARCHIVES]);
   } finally {
-    server.stop(true);
+    await server.stop(true);
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);

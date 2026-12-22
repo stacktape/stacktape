@@ -2,11 +2,14 @@ import { describe, expect, it } from 'bun:test';
 import type { WizardState } from './session';
 import { fileSleepOf, sleepOffReason } from './stage-sleep';
 
-const stateOf = (yaml: string, edited?: string) =>
-  ({
-    composition: { configText: { yaml } },
-    ...(edited === undefined ? {} : { configEdit: { yaml: edited } })
-  }) as unknown as WizardState;
+const stateOf = (yaml: string, edited?: string): WizardState => ({
+  phase: 'reviewing',
+  projectName: 'shop',
+  timeline: [],
+  answers: {},
+  composition: { resources: {}, provenance: {}, gaps: [], unsetSettings: [], deployable: true, configText: { yaml } },
+  ...(edited === undefined ? {} : { configEdit: { yaml: edited } })
+});
 
 const ASLEEP = 'stackConfig:\n  sleep:\n    whenIdle: true\n';
 

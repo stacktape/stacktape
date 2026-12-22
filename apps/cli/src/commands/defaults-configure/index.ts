@@ -15,7 +15,7 @@ const getDefaults = async (
   defaultsInfo: typeof configurableGlobalDefaultCliArgs | typeof configurableGlobalDefaultOtherProps
 ) => {
   const result = {};
-  for await (const [propName, prop] of Object.entries(defaultsInfo)) {
+  for (const [propName, prop] of Object.entries(defaultsInfo)) {
     const currentValue = persistedData[propName] || prop.default;
     const hasValue = currentValue !== undefined && currentValue !== null;
     const currentValueRedacted = prop.isSensitive ? maskString(currentValue) : currentValue;
@@ -63,11 +63,11 @@ export const commandDefaultsConfigure = async () => {
     return;
   }
   const cliArgsDefaults = (await getDefaults(
-    globalStateManager.persistedState?.cliArgsDefaults || ({} as any),
+    globalStateManager.persistedState?.cliArgsDefaults || {},
     configurableGlobalDefaultCliArgs
   )) as ConfigurableCliArgsDefaults;
   const otherDefaults = (await getDefaults(
-    globalStateManager.persistedState?.otherDefaults || ({} as any),
+    globalStateManager.persistedState?.otherDefaults || {},
     configurableGlobalDefaultOtherProps
   )) as ConfigurableOtherDefaults;
   await globalStateManager.saveDefaults({ cliArgsDefaults, otherDefaults });

@@ -14,9 +14,7 @@ import { loadFromJavascript, loadFromTypescript, parseUserCodeFilepath } from '@
 import { readJsonSync } from 'fs-extra';
 import { awsCdkConstructErrors } from './errors';
 
-declare class CDKConstruct extends ImportedCdkStack {
-  constructor(scope: ImportedCdkStack, id: string, props?: any);
-}
+type CDKConstruct = new (scope: ImportedCdkStack, id: string, props?: unknown) => ImportedCdkStack;
 
 export const resolveAwsCdkConstructs = async () => {
   await Promise.all(
@@ -40,7 +38,7 @@ export const resolveAwsCdkConstructs = async () => {
         constructsLib: { Construct }
       } = getCdkLibs({ constructFilePath: entryfilePath });
       // make dynamic require for user's cdk construct
-      let UserConstructClass: typeof CDKConstruct;
+      let UserConstructClass: CDKConstruct | undefined;
       try {
         if (extension === 'js') {
           UserConstructClass = await loadFromJavascript({ filePath, exportName: resource.exportName });
@@ -54,6 +52,14 @@ export const resolveAwsCdkConstructs = async () => {
           exportName: resource.exportName || 'default',
           filePath: entryfilePath,
           cause: err
+        });
+      }
+      // the file has neither a .js nor a .ts extension, or it does not export the requested name
+      if (!UserConstructClass) {
+        throw awsCdkConstructErrors.invalidExport({
+          constructName: resource.name,
+          exportName: resource.exportName || 'default',
+          filePath: entryfilePath
         });
       }
 
@@ -160,7 +166,7 @@ const getUserConstructClassInfo = ({
   StackClass,
   constructResource
 }: {
-  UserConstructClass: typeof CDKConstruct;
+  UserConstructClass: CDKConstruct;
   ConstructClass: typeof ImportedCdkConstruct;
   StackClass: typeof ImportedCdkStack;
   constructResource: StpAwsCdkConstruct;

@@ -76,8 +76,8 @@ const tryAcquireDevBuildLock = async () => {
       })
     );
     return true;
-  } catch (err: any) {
-    if (err?.code !== 'EEXIST') {
+  } catch (err) {
+    if (!(typeof err === 'object' && err !== null && 'code' in err && err.code === 'EEXIST')) {
       throw err;
     }
 
@@ -238,20 +238,29 @@ export const runDev = async () => {
 };
 
 if (import.meta.main) {
-  runDev().finally(async () => {
-    if (process.env.STP_DEBUG_ACTIVE_HANDLES === '1') {
-      const activeResources = (process as any).getActiveResourcesInfo?.() || [];
-      const activeHandles = ((process as any)._getActiveHandles?.() || []).map(
-        (h: any) => h?.constructor?.name || 'Unknown'
-      );
-      const activeRequests = ((process as any)._getActiveRequests?.() || []).map(
-        (r: any) => r?.constructor?.name || 'Unknown'
-      );
-      process.stderr.write(`[DEV EXIT DEBUG] active resources: ${JSON.stringify(activeResources)}\n`);
-      process.stderr.write(`[DEV EXIT DEBUG] active handles: ${JSON.stringify(activeHandles)}\n`);
-      process.stderr.write(`[DEV EXIT DEBUG] active requests: ${JSON.stringify(activeRequests)}\n`);
-    }
+  runDev()
+    .finally(async () => {
+      if (process.env.STP_DEBUG_ACTIVE_HANDLES === '1') {
+        const activeResources = process.getActiveResourcesInfo?.() || [];
+        // `_getActiveHandles` and `_getActiveRequests` are undocumented Node.js internals, so they may be missing.
+        const internalList = (name: string): unknown[] => {
+          const read: unknown = Reflect.get(process, name);
+          const list: unknown = typeof read === 'function' ? Reflect.apply(read, process, []) : [];
+          return Array.isArray(list) ? list : [];
+        };
+        const constructorName = (value: unknown) => (value instanceof Object && value.constructor.name) || 'Unknown';
+        const activeHandles = internalList('_getActiveHandles').map(constructorName);
+        const activeRequests = internalList('_getActiveRequests').map(constructorName);
+        process.stderr.write(`[DEV EXIT DEBUG] active resources: ${JSON.stringify(activeResources)}\n`);
+        process.stderr.write(`[DEV EXIT DEBUG] active handles: ${JSON.stringify(activeHandles)}\n`);
+        process.stderr.write(`[DEV EXIT DEBUG] active requests: ${JSON.stringify(activeRequests)}\n`);
+      }
 
-    await finishProcess();
-  });
+      await finishProcess();
+    })
+    .catch((error: unknown) => {
+      // `runDev` reports its own errors; only ending the process can fail here.
+      console.error(error);
+      process.exit(1);
+    });
 }

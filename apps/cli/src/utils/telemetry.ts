@@ -15,6 +15,8 @@ import {
   sanitizeTelemetryValue
 } from '@stacktape/analytics/privacy';
 import { PostHog } from 'posthog-node';
+import { cliCommands } from 'src/config/cli/commands';
+import { publicCommandName } from 'src/config/cli/public-names';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { IS_DEV, IS_TELEMETRY_DISABLED } from '@config';
 import { getTimeSinceProcessStart } from '@utils/misc';
@@ -56,15 +58,27 @@ const accountFreeInvocationId = randomUUID();
  * `/$bunfs/root/stacktape` into `../../$bunfs/root/stacktape` with one `../` per directory level. Frames without a
  * source map would then differ by the user's directory, and the path would reveal its depth.
  */
-const restoreExecutableFramePaths = (properties: Record<string, any> | undefined) => {
-  for (const exception of properties?.$exception_list ?? []) {
-    for (const frame of exception?.stacktrace?.frames ?? []) {
-      if (typeof frame.filename === 'string') {
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+const restoreExecutableFramePaths = (properties: Record<string, unknown> | undefined) => {
+  for (const exception of listOf(properties?.$exception_list)) {
+    const stacktrace = isObject(exception) && 'stacktrace' in exception ? exception.stacktrace : undefined;
+    for (const frame of listOf(isObject(stacktrace) && 'frames' in stacktrace ? stacktrace.frames : undefined)) {
+      if (isObject(frame) && 'filename' in frame && typeof frame.filename === 'string') {
         frame.filename = frame.filename.replace(/^(?:\.\.\/)+(\$bunfs\/)/, '/$1');
       }
     }
   }
   return properties;
+};
+
+/**
+ * The command as people type it, such as `aws call`. A known command name replaces the masked one, because masking takes
+ * the second word of `secret get` for a secret. Anything else can be what the user typed, so it stays as masked.
+ */
+const getPublicCommandProperty = (command: unknown) => {
+  const id = cliCommands.find((name) => name === command);
+  return id ? { command: publicCommandName(id) } : {};
 };
 
 const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
@@ -83,6 +97,7 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
             ...((event.event === '$exception'
               ? sanitizeExceptionTelemetryValue(restoreExecutableFramePaths(event.properties))
               : sanitizeTelemetryValue(event.properties)) as object),
+            ...getPublicCommandProperty(event.properties?.command),
             // Here rather than where events are built, so that no event can miss it.
             ...(isInternalRun({ rememberedOnMachine: globalStateManager.persistedState?.internalMachine })
               ? { internal: true }
@@ -230,9 +245,10 @@ export const reportTelemetryEvent = async ({
    * thrown, which names the AWS error code, and `phase` the deployment phase it ended.
    */
   error?: { category: string; message: string; thrown?: unknown; phase?: string };
-  args: StacktapeArgs;
-  command: StacktapeCommand;
-  invocationId: string;
+  /** Null when reading it failed, for example when the CLI failed before it read its arguments. */
+  args: StacktapeArgs | null;
+  command: StacktapeCommand | null;
+  invocationId: string | null;
   waitForDelivery?: boolean;
 }) => {
   if (!posthogClient) return;
@@ -361,7 +377,7 @@ export const reportErrorToPostHog = async ({
 }: {
   error: unknown;
   args?: StacktapeArgs | null;
-  command?: StacktapeCommand;
+  command?: StacktapeCommand | null;
   invocationId?: string;
   mechanism: 'command_handler' | 'uncaught_exception' | 'unhandled_rejection';
 }) => {

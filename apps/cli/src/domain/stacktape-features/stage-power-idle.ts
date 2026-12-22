@@ -10,7 +10,7 @@ import {
   type WhenIdleSettings
 } from '@helper-lambdas/stagePower/contract';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
-import { CliError } from '@utils/errors';
+import { configError } from '@domain-services/config-manager/errors';
 
 /**
  * `sleep.whenIdle` in the stage's settings: how long the stage must go unused, the queues of its workers, and the
@@ -20,9 +20,6 @@ import { CliError } from '@utils/errors';
 
 /** The Stacktape resource name of the waker. Its logical IDs come from it, as a user function's would. */
 export const STAGE_WAKER_RESOURCE_NAME = 'stp_stageWaker';
-
-const configError = (code: string, message: string, hints: string | string[]) =>
-  new CliError({ category: 'CONFIG_VALIDATION', code, message, hints });
 
 /**
  * One route or rule to swap, with what synthesis needs besides the logical IDs in the settings. `awsNameIsAddress`: the
@@ -58,7 +55,7 @@ const resolveIdleMinutes = (config: ConfigManager): number | undefined => {
  */
 const awsNameIsAddress = (loadBalancer: {
   interface?: string;
-  customDomains?: unknown[];
+  customDomains?: unknown[] | null;
   listeners?: { customCertificateArns?: unknown[] }[];
 }) =>
   loadBalancer.interface === 'internal' ||

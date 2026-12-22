@@ -130,7 +130,7 @@ export const maskEnvironmentText = (text: string): string => {
 export const maskUrlCredentials = (text: string): string =>
   text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s"'`]*:[^/\s"'`]*@/gi, `$1${MASKED_VALUE}@`);
 
-const isInside = (root: string, candidate: string): boolean => {
+export const isInside = (root: string, candidate: string): boolean => {
   const fromRoot = relative(root, candidate);
   return fromRoot !== '' && !fromRoot.startsWith(`..${sep}`) && fromRoot !== '..' && !isAbsolute(fromRoot);
 };

@@ -40,7 +40,7 @@ describe('public CLI compatibility table', () => {
       for (const spelling of [name.split(' '), [id]])
         expect(parseCliInput(spelling)).toEqual({ commands: [id], options: {}, additionalArgs: {}, warnings: [] });
     });
-    for (const arg of getAllowedArgs(id).filter((arg) => arg !== 'help')) {
+    for (const arg of getAllowedArgs(id).filter((allowed) => allowed !== 'help')) {
       const aliases = argAliases[arg as keyof typeof argAliases];
       const types = getArgInfo(id, arg).allowedTypes;
       const value = types.includes('boolean')
@@ -55,7 +55,7 @@ describe('public CLI compatibility table', () => {
         ...new Set([
           arg,
           publicFlag(arg),
-          ...(aliases ? (Array.isArray(aliases) ? aliases : [aliases]) : []),
+          ...(aliases ? [aliases].flat() : []),
           ...(shortFlags[arg] ? [shortFlags[arg]] : [])
         ])
       ];

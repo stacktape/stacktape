@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { compileFunction } from 'node:vm';
 import {
   fitSsrWebRoutingFunctionCode,
   getSsrWebDefaultCommand,
@@ -36,9 +37,9 @@ const runRoutingFunction = (
 ) => {
   const originGroups: unknown[] = [];
   const cf = { createRequestOriginGroup: (group: unknown) => originGroups.push(group) };
-  const handler = new Function('cf', `${code.replace("import cf from 'cloudfront';", '')}\nreturn handler;`)(cf) as (
-    event: unknown
-  ) => { uri: string; headers: Record<string, { value: string }> };
+  const handler = compileFunction(`${code.replace("import cf from 'cloudfront';", '')}\nreturn handler;`, ['cf'])(
+    cf
+  ) as (event: unknown) => { uri: string; headers: Partial<Record<string, { value: string }>> };
   const headers = Object.fromEntries(
     Object.entries({ host: 'example.com', ...request.headers }).map(([name, value]) => [name, { value }])
   );

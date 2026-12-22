@@ -6,17 +6,24 @@
  * The rules they enforce are in docs/testing/live-aws.md.
  */
 import {
-  CloudFormationClient,
+  type CloudFormationClient,
   DescribeStackResourcesCommand,
   DescribeStacksCommand,
   type Stack
 } from '@aws-sdk/client-cloudformation';
-import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
+import {
+  type CloudWatchLogsClient,
+  DeleteLogGroupCommand,
+  DescribeLogGroupsCommand
+} from '@aws-sdk/client-cloudwatch-logs';
 import { DeleteObjectsCommand, ListObjectVersionsCommand, type S3Client } from '@aws-sdk/client-s3';
 import { randomBytes } from 'node:crypto';
 import { Resolver, resolve4, resolveNs } from 'node:dns/promises';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { request as httpsRequest } from 'node:https';
+import { homedir } from 'node:os';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 export type Environment = Record<string, string | undefined>;
 export type CanaryOptions = {
@@ -49,8 +56,6 @@ const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
 export const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
   if (!condition) throw new Error(message);
 };
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 export const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 /** Reads `<prefix>*` options. Nothing mutates AWS unless `<prefix>DEPLOY=1` and every identity check passes. */
@@ -210,7 +215,7 @@ export const awaitDomainsReleased = async (domains: string[], timeoutMs = 3 * 60
 };
 
 /** The agent-mode records of a CLI run; `pnpm` and `turbo` lines around them are not JSON records and are skipped. */
-const parseAgentOutput = (stdout: string, command: string) => {
+export const parseAgentOutput = (stdout: string, command: string) => {
   const records = stdout.split(/\r?\n/).flatMap((line): AgentRecord[] => {
     if (!line.trim().startsWith('{')) return [];
     try {
@@ -387,3 +392,72 @@ export const cleanupCommand = (options: CanaryOptions, prefix: string, script: s
     `${prefix}STATE_FILE=${options.stateFile}`,
     `pnpm --filter @stacktape/cli run ${script} -- --cleanup-only`
   ].join(' ');
+
+export const withoutConsole = (home: string): Environment => {
+  const developerHome = process.env.HOME ?? homedir();
+  return {
+    HOME: home,
+    USERPROFILE: home,
+    STACKTAPE_CREDENTIAL_STORE: 'file',
+    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
+    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
+  };
+};
+
+export const until = async <T>(
+  what: string,
+  timeoutMs: number,
+  probe: () => Promise<T | undefined | false>,
+  everyMs = 5000
+) => {
+  const startedAt = Date.now();
+  for (;;) {
+    const value = await probe();
+    if (value) return { value, seconds: Math.round((Date.now() - startedAt) / 1000) };
+    assert(
+      Date.now() - startedAt < timeoutMs,
+      `Timed out after ${Math.round(timeoutMs / 1000)} s waiting for: ${what}.`
+    );
+    await sleep(everyMs);
+  }
+};
+
+export const timed = async (url: string, init?: RequestInit) => {
+  const startedAt = performance.now();
+  const response = await fetch(url, { redirect: 'manual', ...init });
+  const body = Buffer.from(await response.arrayBuffer());
+  return { status: response.status, body, headers: response.headers, ms: performance.now() - startedAt };
+};
+
+export const tail = (output: string) => output.slice(-4000);
+
+export const outputTail = (value: string) => value.trim().slice(-4_000);
+
+export const isMissingStackError = (error: unknown) =>
+  error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message);
+
+export const handshakeStatus = (url: string, headers: Record<string, string> = {}) =>
+  new Promise<number>((resolve, reject) => {
+    const target = new URL(`${url}/ws`);
+    const request = httpsRequest({
+      hostname: target.hostname,
+      path: target.pathname,
+      headers: {
+        ...headers,
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': randomBytes(16).toString('base64')
+      }
+    });
+    request.on('upgrade', (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on('response', (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    request.on('error', reject);
+    request.end();
+  });

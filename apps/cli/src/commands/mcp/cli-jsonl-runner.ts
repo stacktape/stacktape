@@ -15,6 +15,7 @@ import type {
   JsonlOutputEvent,
   JsonlResultEvent
 } from '@application-services/tui-manager/output/jsonl-types';
+import { isRecord } from '@utils/misc';
 
 type RunStacktapeResult = {
   ok: boolean;
@@ -50,9 +51,6 @@ const pushBounded = <T>(items: T[], item: T) => {
   items.push(item);
   if (items.length > MAX_RETAINED_EVENTS) items.shift();
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const parseJsonlLine = (line: string): { event?: JsonlEvent; malformedResult: boolean } => {
   try {
@@ -194,7 +192,7 @@ const normalizeCliArgs = (args: Record<string, unknown> = {}): string[] => {
     }
 
     // Inline like array items, so a value that starts with a dash (`--comment` SQL, a `--help` filter) stays a value.
-    cliArgs.push(`${flag}=${typeof value === 'object' ? JSON.stringify(value) : String(value)}`);
+    cliArgs.push(`${flag}=${typeof value === 'string' ? value : JSON.stringify(value)}`);
   }
 
   return cliArgs;
@@ -404,8 +402,8 @@ export const runStacktapeCommandJsonl = async ({
   });
 
   const closePromise = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolveClose) => {
-    child.on('close', (exitCode, signal) => {
-      resolveClose({ exitCode, signal });
+    child.on('close', (exitCode, closeSignal) => {
+      resolveClose({ exitCode, signal: closeSignal });
     });
   });
 

@@ -111,7 +111,7 @@ export const reconcileStageBeforeOperation = async ({
     operation,
     featuresAfterOperation,
     deployedStackInfoMap: deployed,
-    stack: { stackName, region, accountId: globalStateManager.targetAwsAccount.awsAccountId },
+    stack: { stackName, region, accountId: globalStateManager.targetAwsAccountId },
     // The lease is taken the first time something reads the state, which only happens for a stack with a feature.
     stateStore: leased(stageStateStore(bucketName)),
     backupStore: leased(stageStateBackupStore(bucketName)),

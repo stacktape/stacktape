@@ -1,8 +1,9 @@
+import { UnexpectedError } from '@utils/errors';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import type { InputTransformer, RuleProperties, Target } from '@stacktape/cloudformation/resources/aws-events-rule';
 import { getAtt, ref, sub } from '@stacktape/cloudformation/intrinsics';
 import type {
-  AlarmNotificationEventRuleInput,
+  AlarmNotificationEventRuleInputTemplate,
   StpAlarmEnabledResource
 } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StpApplicationLoadBalancer } from '@domain-services/config-manager/resolved-types/application-load-balancers';
@@ -150,6 +151,7 @@ const getCloudwatchAlarmResource = ({ alarm, resource }: { alarm: AlarmDefinitio
     default:
       // @note this is to ensure that we handle all possible types, even when new types are added
       const _alarmTriggerCheck: never = alarm.trigger;
+      throw new UnexpectedError({ customMessage: `Unknown alarm trigger type in alarm ${alarm.name}.` });
   }
 };
 
@@ -158,7 +160,7 @@ const getInputTemplate = ({ alarm, resource }: { alarm: AlarmDefinition; resourc
     calculatedStackOverviewManager.context.stackName,
     alarm.name
   );
-  const inputTemplate: AlarmNotificationEventRuleInput = {
+  const inputTemplate: AlarmNotificationEventRuleInputTemplate = {
     sourceEventId: '<sourceEventId>',
     description: '<description>',
     time: '<time>',
@@ -170,7 +172,7 @@ const getInputTemplate = ({ alarm, resource }: { alarm: AlarmDefinition; resourc
     affectedResource: getAffectedResourceInfo({ alarm, resource }),
     comparisonOperator: getComparisonOperator({ alarm }),
     measuringUnit: measuringUnits[alarm.trigger.type],
-    alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)) as unknown as string,
+    alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)),
     statFunction: getStatFunction({ alarm }),
     ...(isDurableWorkflowRunAlarm(alarm) ? { stateReason: '<stateReason>' } : {})
   };
@@ -188,7 +190,7 @@ const getEventRuleForAlarmNotification = ({ alarm, resource }: { alarm: AlarmDef
   //   affectedResource: getAffectedResourceInfo({ alarm, resource }),
   //   comparisonOperator: getComparisonOperator({ alarm }),
   //   measuringUnit: measuringUnits[alarm.trigger.type],
-  //   alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)) as unknown as string,
+  //   alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)),
   //   statFunction: getStatFunction({ alarm })
   // };
   return cfnResource('AWS::Events::Rule', {

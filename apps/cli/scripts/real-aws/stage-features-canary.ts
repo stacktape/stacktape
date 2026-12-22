@@ -102,7 +102,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -119,14 +119,16 @@ import {
   type Environment,
   gone,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  withoutConsole
 } from './source-cli-canary';
+import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type StageName = 'aa' | 'bb' | 'cc';
 type StackState = {
@@ -309,7 +311,11 @@ const drainRuns = async (clients: Clients, functionName: string) => {
   return runs.length;
 };
 
-const until = async <T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined | false>): Promise<T> => {
+const waitForValue = async <T>(
+  what: string,
+  timeoutMs: number,
+  probe: () => Promise<T | undefined | false>
+): Promise<T> => {
   const startedAt = Date.now();
   for (;;) {
     const value = await probe();
@@ -348,7 +354,7 @@ const invokeCheck = async (clients: Clients, deployed: Deployed) => {
 const tick = async (clients: Clients, deployed: Deployed) => {
   // The example check starts no run while an operation is in flight. The stack's own scheduled tick may have started
   // one a moment ago, so wait for it: the callers expect this tick to start a run.
-  await until('the example operation in flight to end', 5 * 60_000, async () => {
+  await waitForValue('the example operation in flight to end', 5 * 60_000, async () => {
     const operation = (await readStageState(clients, deployed.stack.deploymentBucket))?.features.example?.operation;
     return !operation || Date.parse(operation.dueBy) <= Date.now();
   });
@@ -399,7 +405,7 @@ const startRunDirectly = async (clients: Clients, deployed: Deployed, runId: str
 };
 
 const findRun = (clients: Clients, deployed: Deployed, runId: string) =>
-  until(`run ${runId} to be listed`, 60_000, async () =>
+  waitForValue(`run ${runId} to be listed`, 60_000, async () =>
     (await listRuns(clients, deployed.workflowFunction)).find(
       ({ DurableExecutionName }) => DurableExecutionName === runId
     )
@@ -451,21 +457,6 @@ const featureTraces = (
   ...(stackInfo?.metadata.stageSettingsRevision ? ['stageSettingsRevision metadata'] : []),
   ...Object.keys(stackInfo?.resources ?? {}).filter((name) => name.startsWith('stp_'))
 ];
-
-/**
- * The environment of a CLI that must not find a stored Stacktape login: an empty home, and the developer's AWS profile
- * files. The CLI then works without the Console, on local AWS credentials.
- */
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
 
 const cleanupStack = async ({
   clients,
@@ -767,6 +758,8 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   // For working on one step: `..._SKIP=3,4,5b,5c` leaves out the steps whose numbers are listed. A full run skips none.
   const skipped = new Set((process.env[`${PREFIX}SKIP`] ?? '').split(',').filter(Boolean));
+  /** `optionalStep` skips every step 5 when step 5a, which deploys stage b, is skipped. */
+  const STAGE_B_SKIPPED = 'Step 5a, which deploys stage b, was skipped.';
   const optionalStep = async (name: string, body: () => Promise<unknown>) => {
     // Steps 5b and 5c work on stage b, which step 5a deploys.
     if (skipped.has(name.split(' ')[0]!) || (name.startsWith('5') && skipped.has('5a'))) {
@@ -790,8 +783,8 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     }
   };
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -961,8 +954,8 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
         'The copy of the state record is not in the bucket.'
       );
       // The check may not invoke the stack's service function, which can change resources of any stack.
-      const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
-      const partition = identity.Arn!.split(':')[1];
+      const callerIdentity = await clients.sts.send(new GetCallerIdentityCommand({}));
+      const partition = callerIdentity.Arn!.split(':')[1];
       const functionArn = (name: string) =>
         `arn:${partition}:lambda:${options.region}:${options.expectedAccountId}:function:${name}`;
       const mayInvoke = async (resourceArn: string) => {
@@ -1024,7 +1017,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     // Stage b is deployed now, so the wait for stage a's first scheduled tick overlaps it.
     const skipsStageB = skipped.has('5a');
     const b = skipsStageB
-      ? (undefined as unknown as Deployed)
+      ? undefined
       : await step('5a deploy stage b, told to tag stage a', async () => {
           await cli('deploy', 'bb', {
             fixture: { ...FEATURE_ON, STP_INTERNAL_EXAMPLE_TARGET_FUNCTION: a.targetFunction },
@@ -1046,9 +1039,10 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
 
     // 5. Stage b's workflow is refused on stage a's function, and the check reports it once.
     await optionalStep('5b the role is refused on a function of another stack', async () => {
+      if (!b) throw new Error(STAGE_B_SKIPPED);
       const { runId } = await tick(clients, b);
       const listed = await findRun(clients, b, runId);
-      const ended = await until("stage b's run to end", 2 * 60_000, async () => {
+      const ended = await waitForValue("stage b's run to end", 2 * 60_000, async () => {
         const current = await runResult(clients, listed.DurableExecutionArn!);
         return current.status === 'SUCCEEDED' ? current : undefined;
       });
@@ -1084,7 +1078,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       // there itself; it has no permission to invoke the stack's service function (step 1).
       assert(alerted.reason === 'failed', `Unexpected alert ${JSON.stringify(alerted)}.`);
       const second = await findRun(clients, b, reporting.runId);
-      await until(
+      await waitForValue(
         "stage b's second run to end",
         2 * 60_000,
         async () => (await runResult(clients, second.DurableExecutionArn!)).status === 'SUCCEEDED'
@@ -1104,6 +1098,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
 
     // A rollback restores a template that names an earlier settings revision. Its record must still be there.
     await optionalStep('5c a rollback goes back to the settings of the release it restores', async () => {
+      if (!b) throw new Error(STAGE_B_SKIPPED);
       const revisionOf = async () =>
         ((await stackInfoOf(clients, b.stack.stackName)).metadata.stageSettingsRevision as { value: string }).value;
       const functionRevision = async () =>
@@ -1137,6 +1132,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     // changed. It is stopped at its first write, before it reaches CloudFormation.
     if (mainCheckout) {
       await optionalStep('5d an older Stacktape cannot start a deploy of a stack with a feature', async () => {
+        if (!b) throw new Error(STAGE_B_SKIPPED);
         const describe = async () => {
           const stack = await describeStack(clients.cloudFormation, b.stack.stackName);
           return { status: stack?.StackStatus, updatedAt: stack?.LastUpdatedTime?.toISOString() };
@@ -1170,10 +1166,10 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
 
     // 2. The rule runs the check, which starts a run, which tags the function.
     await step('2 the scheduled check starts a run', async () => {
-      const first = await until('a run started by the scheduled rule', 8 * 60_000, async () =>
+      const first = await waitForValue('a run started by the scheduled rule', 8 * 60_000, async () =>
         (await listRuns(clients, a.workflowFunction)).at(-1)
       );
-      const stateRecord = await until('the run to record its change', 2 * 60_000, async () => {
+      const stateRecord = await waitForValue('the run to record its change', 2 * 60_000, async () => {
         const [failed] = await listRuns(clients, a.workflowFunction, ['FAILED']);
         if (failed) {
           const { Error: runError } = await clients.lambda.send(
@@ -1182,10 +1178,10 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
           throw new Error(`The example run failed: ${runError?.ErrorType}: ${runError?.ErrorMessage}`);
         }
         // A run that ended without making its change says why in its result.
-        const run = await runResult(clients, first.DurableExecutionArn!);
+        const runOutcome = await runResult(clients, first.DurableExecutionArn!);
         assert(
-          run.status !== 'SUCCEEDED' || run.result?.outcome === 'touched',
-          `The scheduled run did not make its change: ${JSON.stringify(run.result)}`
+          runOutcome.status !== 'SUCCEEDED' || runOutcome.result?.outcome === 'touched',
+          `The scheduled run did not make its change: ${JSON.stringify(runOutcome.result)}`
         );
         const record = await readStageState(clients, a.stack.deploymentBucket);
         return record?.features.example?.data?.touches ? record : undefined;
@@ -1222,7 +1218,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const store = leaseStore(clients, a.stack.deploymentBucket);
       const bucket = a.stack.deploymentBucket;
       const before = (await readStageState(clients, bucket))!.features.example!;
-      await until('no example operation in flight', 5 * 60_000, async () => {
+      await waitForValue('no example operation in flight', 5 * 60_000, async () => {
         const operation = (await readStageState(clients, bucket))?.features.example?.operation;
         return !operation || Date.parse(operation.dueBy) <= Date.now();
       });
@@ -1239,7 +1235,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       await droppedTick(clients, a, 'operation-in-progress');
       // A run that is started anyway backs off, and changes nothing.
       const backedOff = await startRunDirectly(clients, a, `canary-${run}-backs-off`);
-      const ended = await until('the run to give up', 3 * 60_000, async () => {
+      const ended = await waitForValue('the run to give up', 3 * 60_000, async () => {
         const current = await runResult(clients, backedOff.DurableExecutionArn!);
         return current.status === 'SUCCEEDED' ? current : undefined;
       });
@@ -1253,7 +1249,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       // The lease of the killed deploy ends. Nothing in the stack takes it over, and the next tick says once that the
       // stage is paused. It runs the checks that work while paused, and starts nothing. Without the Console the alert
       // stays in the state record.
-      await until("the killed deploy's lease to end", 4 * 60_000, async () => Date.now() - killedAt > 125_000);
+      await waitForValue("the killed deploy's lease to end", 4 * 60_000, async () => Date.now() - killedAt > 125_000);
       const abandoned = await pausedTick(clients, a, 'operation-abandoned');
       const paused = (await readStageState(clients, bucket))!.paused;
       assert(
@@ -1274,17 +1270,17 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const heldBriefly = await acquireStackLock({ store, invocationId: `canary-${run}-brief`, operation: 'deploy' });
       const waiting = await startRunDirectly(clients, a, `canary-${run}-waits`);
       // Until the run found the lease taken once. Its next attempt is 20 seconds later.
-      await until('the run to find the lease taken', 60_000, async () =>
+      await waitForValue('the run to find the lease taken', 60_000, async () =>
         (await stepNames(clients, waiting.DurableExecutionArn!)).includes('lease-busy-1')
       );
       await heldBriefly.release();
       // Another run may make its change first (the scheduled tick starts runs too), so this run's own steps are read.
-      const names = await until('the waiting run to make its change', 3 * 60_000, async () => {
-        const steps = await stepNames(clients, waiting.DurableExecutionArn!);
-        return steps.includes('touch') ? steps : undefined;
+      const names = await waitForValue('the waiting run to make its change', 3 * 60_000, async () => {
+        const seenSteps = await stepNames(clients, waiting.DurableExecutionArn!);
+        return seenSteps.includes('touch') ? seenSteps : undefined;
       });
       assert(names.includes('begin-2'), `The run did not take the lease on a later attempt: ${names.join(', ')}`);
-      const waited = await until('the change to be recorded', 60_000, async () => {
+      const waited = await waitForValue('the change to be recorded', 60_000, async () => {
         const record = await readStageState(clients, bucket);
         return (record?.features.example?.data?.touches as number) > (before.data?.touches as number) ? record : false;
       });
@@ -1331,7 +1327,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
     await step('7 a fast deploy after a run was stopped half-way', async () => {
       const { runId } = await tick(clients, a);
       const listed = await findRun(clients, a, runId);
-      await until('the run to record its operation', 60_000, async () =>
+      await waitForValue('the run to record its operation', 60_000, async () =>
         Boolean((await readStageState(clients, a.stack.deploymentBucket))?.features.example?.operation)
       );
       await clients.lambda.send(new StopDurableExecutionCommand({ DurableExecutionArn: listed.DurableExecutionArn }));
@@ -1364,7 +1360,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const { runId } = await tick(clients, a);
       await findRun(clients, a, runId);
       // The run holds the lease for a minute, makes its change, and then stays in progress.
-      await until('a new run to make its change', 3 * 60_000, async () => {
+      await waitForValue('a new run to make its change', 3 * 60_000, async () => {
         const record = await readStageState(clients, a.stack.deploymentBucket);
         return ((record?.features.example?.data?.touches ?? 0) as number) > touchesBefore;
       });
@@ -1490,7 +1486,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
           );
           const { runId } = await tick(clients, deployed);
           await findRun(clients, deployed, runId);
-          await until('the run of the installed artifact to make its change', 2 * 60_000, async () =>
+          await waitForValue('the run of the installed artifact to make its change', 2 * 60_000, async () =>
             Boolean((await readStageState(clients, deployed.stack.deploymentBucket))?.features.example?.data?.touches)
           );
           await runInstalledCli({ binary: installedCli, home, options, args: deployArgs });
@@ -1515,7 +1511,7 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       const again = await describeDeployed('aa');
       const { runId } = await tick(clients, again);
       await findRun(clients, again, runId);
-      await until('the run to make its change', 2 * 60_000, async () =>
+      await waitForValue('the run to make its change', 2 * 60_000, async () =>
         Boolean((await readStageState(clients, again.stack.deploymentBucket))?.features.example?.data?.touches)
       );
       const lingering = await openRuns(clients, again.workflowFunction);
@@ -1533,13 +1529,13 @@ export const runStageFeaturesCanary = async ({ cleanupOnly = false }: { cleanupO
       };
     });
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

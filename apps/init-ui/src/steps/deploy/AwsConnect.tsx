@@ -1,5 +1,6 @@
 import { explainFailure } from '@stacktape/console-api/failure-explanations';
 import { Button } from '@stacktape/ui-react/button';
+import { LinkButton } from '@stacktape/ui-react/link-button';
 import { Spinner } from '@stacktape/ui-react/spinner';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BiChevronRight, BiLinkExternal } from 'react-icons/bi';
@@ -172,9 +173,9 @@ export function AwsConnect({
           {others.map((other, index) => (
             <Fragment key={other.name}>
               {index > 0 && ', '}
-              <button className="w-link" disabled={isLocked} onClick={() => onProfile(other.name)} type="button">
+              <LinkButton disabled={isLocked} onClick={() => onProfile(other.name)}>
                 {other.name}
-              </button>
+              </LinkButton>
             </Fragment>
           ))}
         </p>
@@ -644,11 +645,7 @@ function NoAccount({ onUseBrowser }: { onUseBrowser: () => void }) {
           . AWS asks for a card, but nothing is billed until you deploy.
         </Step>
         <Step>
-          Come back here and choose{' '}
-          <button className="w-link" onClick={onUseBrowser} type="button">
-            Sign in with your browser
-          </button>
-          .
+          Come back here and choose <LinkButton onClick={onUseBrowser}>Sign in with your browser</LinkButton>.
         </Step>
       </ol>
     </Disclosure>

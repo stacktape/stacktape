@@ -1,4 +1,5 @@
-import type { AlarmNotificationEventRuleInput } from '@domain-services/config-manager/resolved-types/alarms';
+import { requirePresent } from '../_utils/require-present';
+import type { AlarmNotificationEventRuleInputTemplate } from '@domain-services/config-manager/resolved-types/alarms';
 import type { StpSyntheticTest } from '@domain-services/config-manager/resolved-types/synthetic-tests';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -126,7 +127,10 @@ const getCanaryExecutionRole = ({ test, canaryName }: { test: StpSyntheticTest; 
 
 const getSuccessPercentAlarm = ({ test, canaryName }: { test: StpSyntheticTest; canaryName: string }) => {
   const { stackName } = calculatedStackOverviewManager.context;
-  const intervalSeconds = getScheduleIntervalSeconds(test.scheduleRate);
+  // config loading fills the default schedule rate
+  const intervalSeconds = getScheduleIntervalSeconds(
+    requirePresent(test.scheduleRate, `schedule rate of ${test.name}`)
+  );
   return cfnResource('AWS::CloudWatch::Alarm', {
     AlarmName: awsResourceNames.cloudwatchAlarm(stackName, syntheticTestAlarmName(test)),
     AlarmDescription: `Synthetic test \`${test.name}\` is failing.`,
@@ -161,7 +165,7 @@ const getAlarmNotificationRule = ({ test, canaryName }: { test: StpSyntheticTest
   const { stackName } = calculatedStackOverviewManager.context;
   const alarmName = syntheticTestAlarmName(test);
   const alarmAwsResourceName = awsResourceNames.cloudwatchAlarm(stackName, alarmName);
-  const inputTemplate: AlarmNotificationEventRuleInput = {
+  const inputTemplate: AlarmNotificationEventRuleInputTemplate = {
     sourceEventId: '<sourceEventId>',
     description: '<description>',
     time: '<time>',
@@ -173,14 +177,14 @@ const getAlarmNotificationRule = ({ test, canaryName }: { test: StpSyntheticTest
       name: alarmName,
       trigger: { type: 'synthetic-test-failure', properties: {} },
       notificationChannels: test.notificationChannels
-    } as unknown as AlarmNotificationEventRuleInput['alarmConfig'],
+    },
     affectedResource: {
       displayName: test.name,
-      link: cfEvaluatedLinks.syntheticsCanary(canaryName) as unknown as string
+      link: cfEvaluatedLinks.syntheticsCanary(canaryName)
     },
     comparisonOperator: 'LessThanThreshold',
     measuringUnit: '%',
-    alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)) as unknown as string,
+    alarmLink: cfEvaluatedLinks.cloudwatchAlarm(encodeURIComponent(alarmAwsResourceName)),
     statFunction: 'avg'
   };
   return cfnResource('AWS::Events::Rule', {
@@ -284,7 +288,7 @@ export const resolveSyntheticTests = async () => {
     calculatedStackOverviewManager.addStacktapeResourceLink({
       linkName: 'runs',
       nameChain: test.nameChain,
-      linkValue: cfEvaluatedLinks.syntheticsCanary(canaryName) as unknown as string
+      linkValue: cfEvaluatedLinks.syntheticsCanary(canaryName)
     });
 
     calculatedStackOverviewManager.addCfChildResource({

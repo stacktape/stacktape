@@ -9,6 +9,7 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { startMiniStack } from '@stacktape/ministack/fixture';
 // oxlint-disable-next-line import/no-unassigned-import
 import './offline-preload';
+import { defined } from '../defined';
 import { STACK_LOCK_S3_KEY } from '../../src/domain/stack-operation-lock/lock';
 import {
   createFamilyProject,
@@ -69,8 +70,8 @@ test('a failed afterDeploy hook fails the deploy command and leaves the finished
         .findLast((record) => record.type === 'result');
       return { ...run, result, tail: `${run.stdout}\n${run.stderr}`.slice(-3000) };
     };
-    const reportedEvents = (project: FamilyProject) =>
-      project.controlPlane.calls
+    const reportedEvents = (familyProject: FamilyProject) =>
+      familyProject.controlPlane.calls
         .filter(({ procedure }) => procedure === 'reportEvent')
         .map(({ input }) => (input as { type: string }).type);
     const stackStatus = async () =>
@@ -235,7 +236,7 @@ test('a deploy that needs confirmation and cannot ask stops before its beforeDep
     const bucketsInStack = async () =>
       ((await describeStackResources(cloudFormation, project.stackName)) ?? [])
         .filter(({ ResourceType }) => ResourceType === 'AWS::S3::Bucket')
-        .map(({ LogicalResourceId }) => LogicalResourceId)
+        .map(({ LogicalResourceId }) => defined(LogicalResourceId, 'the logical ID of a stack resource'))
         .sort();
     let deployed = false;
     try {

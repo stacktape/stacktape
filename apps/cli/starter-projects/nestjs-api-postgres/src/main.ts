@@ -6,4 +6,8 @@ async function bootstrap() {
   await app.listen(process.env.PORT);
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  // A server that cannot start exits, so the container restarts instead of running without listening.
+  console.error(error);
+  process.exit(1);
+});

@@ -112,7 +112,9 @@ const prepareGitCheckout = async ({
       ]);
       checkoutIsReusable =
         remote === repository && checkedOutCommit === commit && trackedFiles.length > 0 && dirtyFiles.length === 0;
-    } catch {}
+    } catch {
+      // A checkout Git cannot read is not reusable: it is quarantined below.
+    }
     if (!checkoutIsReusable) {
       await rename(checkout, `${checkout}.quarantined-${process.pid}-${Date.now()}`);
       cacheHit = false;

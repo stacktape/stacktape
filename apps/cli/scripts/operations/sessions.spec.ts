@@ -141,7 +141,7 @@ test.skipIf(process.platform === 'win32')(
         operation: 'StartSession',
         target: { Target: 'i-j9-current' }
       });
-      child.write('j9-input\n');
+      await child.write('j9-input\n');
       const result = await child.finished;
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('j9-shell-received');
@@ -321,7 +321,7 @@ test.skipIf(process.platform === 'win32')(
       const output = events.find(
         (event) => event.type === 'log' && typeof event.message === 'string' && event.message.startsWith('{')
       );
-      expect(JSON.parse(output.message as string)).toMatchObject({
+      expect(JSON.parse(output?.message as string)).toMatchObject({
         containerName: 'sidecar',
         taskArn: taskArn('second'),
         output: 'j9-exec-result',
@@ -371,7 +371,7 @@ test.skipIf(process.platform === 'win32')(
       ]);
       expect(withoutTaskArn.exitCode, withoutTaskArn.stdout + withoutTaskArn.stderr).toBe(0);
       // Without --taskArn the first task of the service is used, never the release task listed before it.
-      expect(fixture.aws.callsTo('ecs.ExecuteCommand').at(-1).input.task).toBe(taskArn('first'));
+      expect(fixture.aws.callsTo('ecs.ExecuteCommand').at(-1)?.input.task).toBe(taskArn('first'));
       expect(fixture.aws.callsTo('ssm.TerminateSession').map(({ input }) => input.SessionId)).toEqual([
         'exec',
         'exec-fail',
@@ -398,7 +398,7 @@ test.skipIf(process.platform === 'win32')(
       await child.waitFor('j9-shell-ready');
       const state = await record(fixture);
       expect(state.target.Target).toBe('ecs:j9-cluster_first_j9-main-first');
-      child.write('j9-container-input\n');
+      await child.write('j9-container-input\n');
       expect((await child.finished).exitCode).toBe(0);
       expect(await readFile(join(fixture.directory, '.j9-input'), 'utf8')).toBe('j9-container-input\n');
       await expectStopped(state.pid);
@@ -456,7 +456,7 @@ test.skipIf(process.platform === 'win32')(
       );
       await child.waitFor('j9-shell-ready');
       const state = await record(fixture);
-      child.write('\x03');
+      await child.write('\x03');
       const result = await child.finished;
       // Ctrl+C interrupts the session: 128 + SIGINT.
       expect(result.exitCode).toBe(130);
@@ -494,7 +494,7 @@ test.skipIf(process.platform === 'win32')(
       );
       const child = fixture.start(['script:run', '--scriptName', 'input', ...targetArgs], { tty: true });
       await child.waitFor('j9-script-ready');
-      child.write('j9-script-stdin\n');
+      await child.write('j9-script-stdin\n');
       expect((await child.finished).exitCode).toBe(0);
       expect(await readFile(join(fixture.directory, '.j9-script-input'), 'utf8')).toBe('j9-script-stdin');
       assertRequests(fixture);

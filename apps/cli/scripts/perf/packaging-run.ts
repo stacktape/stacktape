@@ -144,7 +144,7 @@ const inspectZip = (zipPath: string): Promise<{ entries: number; modes: Record<s
   new Promise((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (openError, zipFile) => {
       if (openError || !zipFile) {
-        reject(openError ?? new Error(`Could not open ${zipPath}.`));
+        reject(openError instanceof Error ? openError : new Error(`Could not open ${zipPath}.`));
         return;
       }
       const modes: Record<string, number> = {};
@@ -210,10 +210,10 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
   const describeArchiveCalls = () => ({
     archiveFormat: LAMBDA_ARCHIVE_FORMAT,
     archiveCalls: archiveCalls.length,
-    archiveBackends: archiveCalls.reduce<Record<string, number>>(
-      (counts, { backend }) => ({ ...counts, [backend]: (counts[backend] ?? 0) + 1 }),
-      {}
-    )
+    archiveBackends: archiveCalls.reduce<Record<string, number>>((counts, { backend }) => {
+      counts[backend] = (counts[backend] ?? 0) + 1;
+      return counts;
+    }, {})
   });
   const artifactFolder = (jobName: string) => fsPaths.absoluteLambdaArtifactFolderPath({ jobName, invocationId });
 

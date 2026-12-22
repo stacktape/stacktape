@@ -6,6 +6,7 @@ import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { fromUtf8, toUtf8 } from '@smithy/util-utf8';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { consoleLinks } from '@stacktape/naming/console-links';
+import { requireEnv, requireValue } from '../../utils';
 
 // In order to honor the overall maximum timeout set for the target process,
 // the default 2 minutes from AWS SDK has to be overridden
@@ -24,9 +25,8 @@ export const scriptFunction: ServiceLambdaResolver<StpServiceCustomResourcePrope
     });
   }
   if (operation === 'Delete' && currentProps.triggerType === 'before:delete') {
-    const { StackStatus: CurrentStackStatus } = (
-      await cfClient.send(new DescribeStacksCommand({ StackName: process.env.STACK_NAME }))
-    ).Stacks[0];
+    const { Stacks } = await cfClient.send(new DescribeStacksCommand({ StackName: process.env.STACK_NAME }));
+    const { StackStatus: CurrentStackStatus } = requireValue(Stacks, 'the stack CloudFormation described')[0];
     if (CurrentStackStatus === StackStatus.DELETE_IN_PROGRESS) {
       await invokeScriptFunction({
         functionName: currentProps.functionName as string,
@@ -42,7 +42,7 @@ const invokeScriptFunction = async ({
   parameters
 }: {
   functionName: string;
-  parameters: StpServiceCustomResourceProperties['scriptFunction']['parameters'];
+  parameters: NonNullable<StpServiceCustomResourceProperties['scriptFunction']>['parameters'];
 }) => {
   console.info(`executing script function ${functionName} with parameters`, parameters);
   const response = await lambdaClient.send(
@@ -60,7 +60,7 @@ const invokeScriptFunction = async ({
 };
 
 const parseReturnedErrorPayload = (
-  errorPayload: Uint8Array,
+  errorPayload: Uint8Array | undefined,
   functionName: string
 ): { errorType?: string; errorMessage?: string; trace?: string[] } => {
   if (!errorPayload) {
@@ -80,7 +80,7 @@ const parseReturnedErrorPayload = (
 
 const scriptLogGroupReference = (functionName: string) => {
   return `Script logs:\n${consoleLinks.logGroup(
-    process.env.AWS_REGION,
+    requireEnv('AWS_REGION'),
     awsResourceNames.lambdaLogGroup({ lambdaAwsResourceName: functionName })
   )}`;
 };

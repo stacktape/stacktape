@@ -3,6 +3,7 @@ import type { FilteredLogEvent } from '@aws-sdk/client-cloudwatch-logs';
 import { tuiManager } from '@application-services/tui-manager';
 import { IS_DEV } from '@config';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
+import { requireAwsField } from 'src/aws/response';
 import { getErrorFromString } from '@utils/errors';
 import { getAwsSynchronizedTime } from '@utils/time';
 import { formatIsoLocalTime } from '@utils/formatting';
@@ -166,13 +167,17 @@ export class LambdaCloudwatchLogPrinter {
   #printNewEvents = (events: FilteredLogEvent[]) => {
     if (events.length) this.fetchSince = Math.max(this.fetchSince, ...events.map((event) => event.timestamp ?? 0));
     const unhandledEvents = events
-      .filter((event) => (event.timestamp ?? 0) >= this.#notBefore && !this.#handledEvents.has(event.eventId))
+      .filter(
+        (event) =>
+          (event.timestamp ?? 0) >= this.#notBefore &&
+          !this.#handledEvents.has(requireAwsField(event.eventId, 'eventId'))
+      )
       .sort(byTime);
     this.#printLambdaLogEvents(unhandledEvents);
     this.#currentEventTimestamp = undefined;
     for (const event of unhandledEvents) {
-      this.#handledEvents.set(event.eventId, event.timestamp ?? 0);
-      this.#recentlyShown.set(event.eventId, event.timestamp ?? 0);
+      this.#handledEvents.set(requireAwsField(event.eventId, 'eventId'), event.timestamp ?? 0);
+      this.#recentlyShown.set(requireAwsField(event.eventId, 'eventId'), event.timestamp ?? 0);
     }
     for (const [eventId, timestamp] of this.#recentlyShown) {
       if (timestamp < this.fetchSince - SHOWN_EVENT_MEMORY_MS) this.#recentlyShown.delete(eventId);
@@ -259,7 +264,9 @@ export class LambdaCloudwatchLogPrinter {
     this.#printLambdaLogEvents(shown);
     this.#currentEventTimestamp = undefined;
     for (const event of events) {
-      if ((event.timestamp ?? 0) >= this.#notBefore) this.#handledEvents.set(event.eventId, event.timestamp ?? 0);
+      if ((event.timestamp ?? 0) >= this.#notBefore) {
+        this.#handledEvents.set(requireAwsField(event.eventId, 'eventId'), event.timestamp ?? 0);
+      }
     }
     return { found: shown.length, more: false };
   };
@@ -289,7 +296,7 @@ export class LambdaCloudwatchLogPrinter {
   };
 
   #getFormattedTimeStamp = (event: FilteredLogEvent) => {
-    return `${tuiManager.colorize('yellow', formatIsoLocalTime(new Date(event.timestamp)))}`;
+    return `${tuiManager.colorize('yellow', formatIsoLocalTime(new Date(requireAwsField(event.timestamp, 'timestamp'))))}`;
   };
 
   #getFormattedRequestId = (requestId: string) => {
@@ -339,7 +346,7 @@ export class LambdaCloudwatchLogPrinter {
     events.forEach((event) => {
       this.#currentEventTimestamp = event.timestamp;
       try {
-        const line = parseLambdaLogLine(event.message);
+        const line = parseLambdaLogLine(requireAwsField(event.message, 'message'));
         const time = this.#getFormattedTimeStamp(event);
         switch (line.kind) {
           case 'skip':
@@ -425,7 +432,8 @@ export class LambdaCloudwatchLogPrinter {
         if (IS_DEV) {
           console.error('Error pretty-printing lambda log: ', err);
         }
-        this.#output(event.message.trim(), parseLevelSafely(event.message));
+        const message = requireAwsField(event.message, 'message');
+        this.#output(message.trim(), parseLevelSafely(message));
       }
     });
   };
@@ -473,18 +481,18 @@ export class SsmExecuteScriptCloudwatchLogPrinter {
       startTime: this.fetchSince
     });
     if (events.length) {
-      this.fetchSince = events[events.length - 1].timestamp;
-      const unprocessedEvents = events.filter((e) => !this.handledEvents.has(e.eventId)).sort();
+      this.fetchSince = requireAwsField(events[events.length - 1].timestamp, 'timestamp');
+      const unprocessedEvents = events.filter((e) => !this.handledEvents.has(requireAwsField(e.eventId, 'eventId')));
 
       this.#printSsmExecuteScriptLogEvents(unprocessedEvents);
 
-      events.forEach((e) => this.handledEvents.add(e.eventId));
+      events.forEach((e) => this.handledEvents.add(requireAwsField(e.eventId, 'eventId')));
     }
   };
 
   #printSsmExecuteScriptLogEvents = (events: FilteredLogEvent[]) => {
     events.forEach((event) => {
-      let message = event.message.trim();
+      let message = requireAwsField(event.message, 'message').trim();
       const scriptSubstring = `/var/lib/amazon/ssm/${this.instanceId}/document/orchestration/${this.commandId}/awsrunShellScript/0.awsrunShellScript/_script.sh:`;
 
       message = message.replaceAll(scriptSubstring, '');

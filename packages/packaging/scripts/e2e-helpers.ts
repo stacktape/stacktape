@@ -21,6 +21,62 @@ const removeLambdaContainer = async (name: string) => {
   if (remaining.stdout.trim()) throw new Error(`Lambda container ${name} survived cleanup.`);
 };
 
+type RuntimePoll = { answered: true; response: unknown } | { answered: false; portLost: boolean; lastError: unknown };
+
+/**
+ * Polls a started Lambda runtime container until it answers or the deadline passes. When its published port stays
+ * refused for ten seconds and another container may be tried, it reports the port as lost.
+ */
+const pollLambdaRuntime = async ({
+  name,
+  event,
+  deadline,
+  mayReplaceContainer,
+  lastError
+}: {
+  name: string;
+  event: unknown;
+  deadline: number;
+  mayReplaceContainer: boolean;
+  lastError: unknown;
+}): Promise<RuntimePoll> => {
+  let latestError = lastError;
+  let refusedSince: number | undefined;
+  while (Date.now() < deadline) {
+    let refused = false;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- Polls the runtime until it answers.
+      const port = (await run('docker', ['port', name, '8080/tcp'], undefined, undefined, 5_000)).stdout
+        .trim()
+        .match(/:(\d+)$/)?.[1];
+      if (port) {
+        // oxlint-disable-next-line no-await-in-loop -- Polls the runtime until it answers.
+        const response = await fetch(`http://127.0.0.1:${port}/2015-03-31/functions/function/invocations`, {
+          method: 'POST',
+          body: JSON.stringify(event),
+          signal: AbortSignal.timeout(Math.max(1, deadline - Date.now()))
+        });
+        // oxlint-disable-next-line no-await-in-loop -- Reads the response within the invocation deadline.
+        const body = await response.text();
+        if (response.ok) return { answered: true, response: JSON.parse(body) };
+        // The runtime answered: an invocation error is terminal, not a readiness retry.
+        latestError = new Error(`HTTP ${response.status}: ${body}`);
+        break;
+      }
+    } catch (error) {
+      latestError = error;
+      refused = (error as { code?: string }).code === 'ECONNREFUSED';
+    }
+    refusedSince = refused ? (refusedSince ?? Date.now()) : undefined;
+    if (refusedSince !== undefined && Date.now() - refusedSince >= 10_000 && mayReplaceContainer) {
+      return { answered: false, portLost: true, lastError: latestError };
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Polls the runtime until it answers.
+    await Bun.sleep(Math.min(250, Math.max(0, deadline - Date.now())));
+  }
+  return { answered: false, portLost: false, lastError: latestError };
+};
+
 /**
  * Invokes `index.handler` of an extracted function in a local Lambda Node.js image (never pulled; `runtimeImage` and
  * `handler` select another local Lambda image and handler), with the function at
@@ -58,7 +114,6 @@ export const invokeInLambdaImage = async <Response = unknown>({
   // connections rather than refuse them. A refused request never reached the function, so a new container is safe.
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const name = `stp-e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    let portLost = false;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one runtime container per attempt.
       await run('docker', [
@@ -82,41 +137,10 @@ export const invokeInLambdaImage = async <Response = unknown>({
         runtimeImage,
         handler
       ]);
-      let refusedSince: number | undefined;
-      while (Date.now() < deadline) {
-        let refused = false;
-        try {
-          // oxlint-disable-next-line no-await-in-loop -- Polls the runtime until it answers.
-          const port = (await run('docker', ['port', name, '8080/tcp'], undefined, undefined, 5_000)).stdout
-            .trim()
-            .match(/:(\d+)$/)?.[1];
-          if (port) {
-            // oxlint-disable-next-line no-await-in-loop -- Polls the runtime until it answers.
-            const response = await fetch(`http://127.0.0.1:${port}/2015-03-31/functions/function/invocations`, {
-              method: 'POST',
-              body: JSON.stringify(event),
-              signal: AbortSignal.timeout(Math.max(1, deadline - Date.now()))
-            });
-            // oxlint-disable-next-line no-await-in-loop -- Reads the response within the invocation deadline.
-            const body = await response.text();
-            if (response.ok) return JSON.parse(body) as Response;
-            // The runtime answered: an invocation error is terminal, not a readiness retry.
-            lastError = new Error(`HTTP ${response.status}: ${body}`);
-            break;
-          }
-        } catch (error) {
-          lastError = error;
-          refused = (error as { code?: string }).code === 'ECONNREFUSED';
-        }
-        refusedSince = refused ? (refusedSince ?? Date.now()) : undefined;
-        if (refusedSince !== undefined && Date.now() - refusedSince >= 10_000 && attempt < 3) {
-          portLost = true;
-          break;
-        }
-        // oxlint-disable-next-line no-await-in-loop -- Polls the runtime until it answers.
-        await Bun.sleep(Math.min(250, Math.max(0, deadline - Date.now())));
-      }
-      if (portLost) continue;
+      const poll = await pollLambdaRuntime({ name, event, deadline, mayReplaceContainer: attempt < 3, lastError });
+      if (poll.answered) return poll.response as Response;
+      lastError = poll.lastError;
+      if (poll.portLost) continue;
       // oxlint-disable-next-line no-await-in-loop -- the logs of the failed attempt.
       const logs = await run('docker', ['logs', name], undefined, undefined, 5_000);
       throw new Error(`The Lambda runtime did not answer: ${String(lastError)}\n${logs.stdout}${logs.stderr}`);

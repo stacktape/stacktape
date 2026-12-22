@@ -56,7 +56,7 @@ const setUp = (features: StageStateRecord['features'] = { example: { phase: 'idl
   const calls: (Pick<StageReconcilerContext, 'operation' | 'removingFeature'> & { feature: string })[] = [];
   const reconciler = (
     feature: StageReconciler['feature'],
-    body?: StageReconciler['reconcile'],
+    runReconcile?: StageReconciler['reconcile'],
     onFailure: StageReconciler['onFailure'] = { action: 'stop', leftBehind: `What ${feature} changed stays as it is.` }
   ): StageReconciler => ({
     feature,
@@ -64,12 +64,12 @@ const setUp = (features: StageStateRecord['features'] = { example: { phase: 'idl
     onFailure,
     reconcile: async (context) => {
       calls.push({ feature, operation: context.operation, removingFeature: context.removingFeature });
-      await body?.(context);
+      await runReconcile?.(context);
     }
   });
   /** A reconciler whose failure does not stop the command while the feature stays. */
-  const warning = (feature: StageReconciler['feature'], body?: StageReconciler['reconcile']) =>
-    reconciler(feature, body, {
+  const warning = (feature: StageReconciler['feature'], runReconcile?: StageReconciler['reconcile']) =>
+    reconciler(feature, runReconcile, {
       action: 'warn',
       leftBehind: 'A stop may stay in effect.',
       finishedBy: 'The stage check ends it after the command.'

@@ -17,7 +17,7 @@ import { defaultDependencyName, type DependencyFact, type DependencyKind } from 
 import type { ImportGap } from '../../facts/project-facts';
 import type { EnvironmentVariableUse, FunctionTrigger, ServiceFactInput } from '../../facts/service';
 import { parseCloudFormationYaml } from '../cloudformation-yaml';
-import { citeFirstMatchOnly, readText } from '../probe';
+import { citeFirstMatchOnly, readText, isRecord, escapeRegExp } from '../probe';
 import type { Probe, ProbeContext, ProbeOutput } from '../probe';
 import { declaredEnvironmentVariable } from './declared-environment';
 import {
@@ -51,10 +51,6 @@ import {
 } from './declared-keys';
 
 type RecordValue = Record<string, unknown>;
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const RESOURCE_KINDS: Readonly<Record<string, DependencyKind>> = {
   'AWS::DynamoDB::Table': 'dynamodb',
@@ -555,7 +551,8 @@ const triggersFor = (events: unknown, context: TriggerContext): FunctionTrigger[
         if (
           declaredType === 'http' &&
           settings.integration !== undefined &&
-          !['lambda-proxy', 'aws-proxy', 'aws_proxy'].includes(String(settings.integration))
+          (typeof settings.integration !== 'string' ||
+            !['lambda-proxy', 'aws-proxy', 'aws_proxy'].includes(settings.integration))
         ) {
           omitFor(review, `${declaredType}.integration`);
         }

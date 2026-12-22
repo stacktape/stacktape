@@ -9,7 +9,7 @@ boundary for a change and record sufficient evidence.
 
 ## Setup and checks
 
-Install Node 24.15 or newer within the Node 24 release line, pnpm 11.17.0, and Bun 1.4.4. Docker is needed for container
+Install Node 24.15 or newer within the Node 24 release line, pnpm 11.17.0, and Bun 1.5.0. Docker is needed for container
 and native-dependency packaging (including Next.js image optimization), packaging tests, isolated Console database
 tests, and local database emulation. The private `apps/console` submodule is optional for public work. Run
 `pnpm test:doctor` to find a missing or mismatched prerequisite before a long check. When the Console doctor reports a
@@ -30,6 +30,70 @@ Use package filters during development, for example `pnpm --filter @stacktape/cl
 `bun check` (TypeScript 7 semantics); editors still use the workspace TypeScript 6 language service. Run
 `pnpm test:packaging-e2e` before a packaging-sensitive release; it needs Docker and downloads pinned build inputs, but
 does not contact AWS.
+
+## Lint
+
+`pnpm lint` runs `bun lint`, Bun's built-in linter, with the rules under `[lint]` in the root `bunfig.toml`. One rule
+set applies to every folder, and every rule that is on is an error. Typed in a shell, `bun lint` runs the `lint` script
+instead; use `pnpm lint` or `bun lint --no-script`.
+
+`pnpm lint` runs `scripts/workspace/lint.ts`, which:
+
+- creates the ignored generated files that type-aware rules need, such as the Console's Prisma client, when they are
+  missing (the first run in a fresh checkout takes about 20 seconds);
+- lints the public repository, and the private Console from `apps/console` when it is mounted;
+- lints the frontmatter and inline scripts of `.astro` files with `scripts/workspace/lint-astro.ts`, because `bun lint`
+  cannot read `.astro` files. Type-aware rules do not run on these blocks.
+
+### Recorded problems
+
+When a rule was switched on, the problems the code already had were recorded in `eslint-suppressions.json`: one at the
+root for the public repository and one in `apps/console` for the Console. A recorded problem passes; every new one
+fails. Later work fixes the recorded ones, so the record only shrinks.
+
+- After fixing recorded problems, shrink the record and commit it with the fix:
+
+  ```sh
+  pnpm lint --prune-suppressions
+  ```
+
+  `pnpm lint` fails until you do, with "There are suppressions left that do not occur anymore".
+
+- Never add to the record. Fix a new problem instead, and do not switch a rule off with an `eslint-disable` or
+  `@ts-ignore` comment unless the code is right and the rule cannot tell. `pnpm check:lint-record`, part of
+  `pnpm check:static`, fails when a rule has more recorded problems than on `origin/main`, or when the code has more
+  comments that switch a check off (`eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
+  and a rule configured in a block comment that starts with `eslint`, whatever level it sets).
+
+- A new rule, and a change to the compiler settings such as turning on a strictness option, find problems in existing
+  code without adding any. Those are the cases where the record may grow: record again with `pnpm lint --suppress-all`
+  and `pnpm lint --prune-suppressions`, and list the new totals of each repository in `rebaselinedTotals` in
+  `scripts/workspace/check-lint-record.ts`. Remove the entries after the change is merged.
+
+`stacktape/no-reimplemented-helper` reports a top-level function with the name and the body of one that the same
+package, or an export of a workspace package it depends on, already has. Import the existing function instead of copying
+it. Tests, fixtures and starter projects may keep their own copies. It also reports a function that is not exported and
+has the name of a function that another module of the package exports, at least three other files import from there, and
+the file could import itself (product code is not told about a name that only scripts share): import that one if it does
+the same job, or give the new one another name. The rule never points at a module whose import would close a cycle,
+through aliases and other modules too, or would load code where it is not loaded now: a module the package loads with
+`import()`, such as a lazy page, or one that only such modules load, unless everything that loads the file loads it too.
+
+`bun lint` reads the record nearest to its working directory, so lint a Console file from `apps/console`, or use
+`pnpm lint`.
+
+### Hooks
+
+The pre-commit hook runs `bun fmt --staged`, `bun lint --staged --fix` and the `.astro` check on the files being
+committed. Before it lints, it creates missing generated files the same way `pnpm lint` does
+(`scripts/workspace/lint-type-inputs.ts`), so a commit right after `pnpm install` is checked like any other.
+
+Claude Code runs `scripts/workspace/agent-check.ts` when an agent stops: it lints and type checks the files with
+uncommitted changes, `.astro` files included, reports only problems in those files, and sends the agent back once to fix
+them. When the session starts, a hook notes which files already had uncommitted changes; the stop check leaves those out
+unless the session changed them, so an agent in a shared checkout is not sent to fix another session's work. Other
+agents run `node scripts/workspace/agent-check.ts` before they hand off. It checks every uncommitted file, and its
+message tells them to fix only the files they changed.
 
 ## Run an application
 

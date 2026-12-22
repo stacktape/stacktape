@@ -127,7 +127,7 @@ export const buildNextjsWebNestedResources = ({
     releaseCommand: _releaseCommand,
     ...restProps
   } = nextjsWeb;
-  // eslint-disable-next-line
+  // eslint-disable-next-line no-unused-vars -- a type check that every property was handled.
   const propsCheck: Record<string, never> = restProps;
 
   const serverCachingOptions: CdnCachingOptions = {
@@ -192,7 +192,7 @@ export const buildNextjsWebNestedResources = ({
     enabled: true,
     edgeFunctions: {
       onRequest: getAtt(cfLogicalNames.openNextHostHeaderRewriteFunction(name), 'FunctionARN') as unknown as string,
-      onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+      onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
     },
     forwardingOptions: serverForwardingOptions,
     cachingOptions: {
@@ -211,7 +211,7 @@ export const buildNextjsWebNestedResources = ({
       defaultForwardingOptions: serverForwardingOptions,
       defaultEdgeFunctions: {
         onRequest: getAtt(cfLogicalNames.openNextHostHeaderRewriteFunction(name), 'FunctionARN') as unknown as string,
-        onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+        onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
       },
       routeRewrites: [
         {
@@ -221,7 +221,7 @@ export const buildNextjsWebNestedResources = ({
               cfLogicalNames.openNextHostHeaderRewriteFunction(name),
               'FunctionARN'
             ) as unknown as string,
-            onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+            onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
           },
           forwardingOptions: serverForwardingOptions,
           cachingOptions: serverCachingOptions
@@ -233,7 +233,7 @@ export const buildNextjsWebNestedResources = ({
               cfLogicalNames.openNextHostHeaderRewriteFunction(name),
               'FunctionARN'
             ) as unknown as string,
-            onOriginRequest: useEdgeLambda && nestedResourceInfo.serverEdgeFunction.stpReferenceableName
+            onOriginRequest: useEdgeLambda ? nestedResourceInfo.serverEdgeFunction.stpReferenceableName : undefined
           },
           forwardingOptions: serverForwardingOptions,
           cachingOptions: serverCachingOptions
@@ -315,7 +315,7 @@ export const buildNextjsWebNestedResources = ({
           ...(environment || []),
           {
             name: 'CACHE_BUCKET_NAME',
-            value: ref(cfLogicalNames.bucket(nestedResourceInfo.bucket.stpResourceName)) as unknown as string
+            value: ref(cfLogicalNames.bucket(nestedResourceInfo.bucket.stpResourceName))
           },
           {
             name: 'CACHE_BUCKET_KEY_PREFIX',
@@ -327,9 +327,7 @@ export const buildNextjsWebNestedResources = ({
           },
           {
             name: 'REVALIDATION_QUEUE_URL',
-            value: ref(
-              cfLogicalNames.sqsQueue(nestedResourceInfo.revalidationQueue.stpResourceName)
-            ) as unknown as string
+            value: ref(cfLogicalNames.sqsQueue(nestedResourceInfo.revalidationQueue.stpResourceName))
           },
           {
             name: 'REVALIDATION_QUEUE_REGION',
@@ -337,9 +335,7 @@ export const buildNextjsWebNestedResources = ({
           },
           {
             name: 'CACHE_DYNAMO_TABLE',
-            value: ref(
-              cfLogicalNames.dynamoGlobalTable(nestedResourceInfo.revalidationTable.stpResourceName)
-            ) as unknown as string
+            value: ref(cfLogicalNames.dynamoGlobalTable(nestedResourceInfo.revalidationTable.stpResourceName))
           }
         ],
         connectTo: [
@@ -473,7 +469,7 @@ export const buildNextjsWebNestedResources = ({
       environment: [
         {
           name: 'BUCKET_NAME',
-          value: ref(cfLogicalNames.bucket(nestedResourceInfo.bucket.stpResourceName)) as unknown as string
+          value: ref(cfLogicalNames.bucket(nestedResourceInfo.bucket.stpResourceName))
         },
         {
           name: 'BUCKET_KEY_PREFIX',
@@ -585,9 +581,7 @@ export const buildNextjsWebNestedResources = ({
       environment: [
         {
           name: 'CACHE_DYNAMO_TABLE',
-          value: ref(
-            cfLogicalNames.dynamoGlobalTable(nestedResourceInfo.revalidationTable.stpResourceName)
-          ) as unknown as string
+          value: ref(cfLogicalNames.dynamoGlobalTable(nestedResourceInfo.revalidationTable.stpResourceName))
         }
       ],
       logging: {

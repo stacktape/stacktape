@@ -206,14 +206,14 @@ export const exampleWorkflow = async (event: unknown, context: DurableContext): 
         for (const [name, description, call] of calls) {
           // The writer checks that the lease is still this run's, that no deploy reconciled the stack and that
           // CloudFormation is at rest. Then it runs the call, for 15 seconds at most.
-          const result = await writer.mutate(description, call);
+          const mutation = await writer.mutate(description, call);
           // No clear answer: AWS may still apply the call, so looking at the function now settles nothing. The
           // operation stays recorded as in flight, the writer has added that its outcome is unknown, and it lets the
           // lease end instead of giving it back. The next run reads the function first.
-          if (result.outcome === 'unknown') return { outcome: 'unknown', call: name };
-          if (result.outcome === 'refused') {
+          if (mutation.outcome === 'unknown') return { outcome: 'unknown', call: name };
+          if (mutation.outcome === 'refused') {
             refused.push(name);
-            refusal = result.code;
+            refusal = mutation.code;
           }
         }
 

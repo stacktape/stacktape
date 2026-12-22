@@ -1,3 +1,4 @@
+import { requirePresent } from '../_utils/require-present';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type {
   CacheBehavior,
@@ -20,7 +21,7 @@ import {
   EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER,
   SSR_ORIGINAL_URI_HEADER
 } from '@stacktape/packaging/web/constants';
-import { getCfEnvironment, transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
+import { getCfEnvironment, transformIntoCloudformationSubstitutedString, type InTemplate } from '@utils/cloudformation';
 import {
   getResolvedConnectToEnvironmentVariables,
   mergeConnectToEnvironmentVariables
@@ -62,7 +63,7 @@ export const getAssetReplacerResource = (nextjsWeb: StpNextjsWeb) => {
         {
           includeFilesPattern: '**/*.@(*js|json|html)',
           searchString: '{{ CACHE_BUCKET_NAME }}',
-          replaceString: ref(cfLogicalNames.bucket(nextjsWeb._nestedResources.bucket.name)) as unknown as string
+          replaceString: ref(cfLogicalNames.bucket(nextjsWeb._nestedResources.bucket.name))
         },
         {
           includeFilesPattern: '**/*.@(*js|json|html)',
@@ -182,9 +183,23 @@ export const getDistributionRootObjectTemplateOverride =
     }
   };
 
+/**
+ * The asset replacer properties in the final template. A website synthesized without packaging, as in a preview or a
+ * test, has no server code yet: its S3 key stays `null`.
+ */
+type AssetReplacerCustomResourceProperties = {
+  assetReplacer?: InTemplate<Omit<NonNullable<StpServiceCustomResourceProperties['assetReplacer']>, 'zipFileS3Key'>> & {
+    zipFileS3Key: string | null;
+  };
+};
+
 export const getAssetReplacerTemplateOverride =
   (nextjsWeb: StpNextjsWeb) => async (template: CloudFormationTemplate) => {
-    const targetLambda = nextjsWeb._nestedResources.serverFunction || nextjsWeb._nestedResources.serverEdgeFunction;
+    // A Next.js website has either a server function or a server edge function.
+    const targetLambda = requirePresent(
+      nextjsWeb._nestedResources.serverFunction || nextjsWeb._nestedResources.serverEdgeFunction,
+      `server function of ${nextjsWeb.name}`
+    );
     const { s3Key } = deploymentArtifactManager.getLambdaS3UploadInfo({
       artifactName: targetLambda.name,
       packaging: targetLambda.packaging
@@ -192,9 +207,13 @@ export const getAssetReplacerTemplateOverride =
 
     const assetReplacerCfResourceProperties = template.Resources[
       cfLogicalNames.openNextAssetReplacerCustomResource(nextjsWeb.name)
-    ].Properties as StpServiceCustomResourceProperties;
+    ].Properties as AssetReplacerCustomResourceProperties;
 
-    assetReplacerCfResourceProperties.assetReplacer.zipFileS3Key = s3Key;
+    const assetReplacer = requirePresent(
+      assetReplacerCfResourceProperties.assetReplacer,
+      `asset replacer properties of ${nextjsWeb.name}`
+    );
+    assetReplacer.zipFileS3Key = s3Key;
 
     if (nextjsWeb._nestedResources.serverEdgeFunction) {
       const variablesToInject = getResolvedConnectToEnvironmentVariables({
@@ -214,7 +233,7 @@ export const getAssetReplacerTemplateOverride =
         return acc;
       }, {});
 
-      assetReplacerCfResourceProperties.assetReplacer.replacements.push({
+      assetReplacer.replacements.push({
         includeFilesPattern: 'index-wrap.mjs',
         searchString: EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER,
         replaceString: transformIntoCloudformationSubstitutedString({
@@ -225,13 +244,15 @@ export const getAssetReplacerTemplateOverride =
           REVALIDATION_QUEUE_URL: ref(cfLogicalNames.sqsQueue(nextjsWeb._nestedResources.revalidationQueue.name)),
           REVALIDATION_QUEUE_REGION: calculatedStackOverviewManager.context.region,
           CACHE_DYNAMO_TABLE: ref(cfLogicalNames.dynamoGlobalTable(nextjsWeb._nestedResources.revalidationTable.name))
-        }) as unknown as string
+        })
       });
     }
     // adding dependency
     const dependentResourceCfLogicalName = nextjsWeb._nestedResources.serverEdgeFunction
       ? cfLogicalNames.customResourceEdgeLambda(nextjsWeb._nestedResources.serverEdgeFunction.name)
-      : cfLogicalNames.lambda(nextjsWeb._nestedResources.serverFunction.name);
+      : cfLogicalNames.lambda(
+          requirePresent(nextjsWeb._nestedResources.serverFunction, `server function of ${nextjsWeb.name}`).name
+        );
 
     template.Resources[dependentResourceCfLogicalName].DependsOn = (
       (template.Resources[dependentResourceCfLogicalName].DependsOn || []) as string[]

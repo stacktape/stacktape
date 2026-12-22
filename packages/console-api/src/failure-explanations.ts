@@ -196,7 +196,10 @@ export const FAILURE_RULES: FailureRule[] = [
   },
   {
     id: 'aws-access-denied',
-    match: /(?:arn:aws[\w-]*:(?:iam|sts)::\d*:\S+?) is not authorized to perform: ([\w-]+:[\w*]+)/,
+    // Not the session of a stack's read-only debug role (`…/debug-agent-<time>`), which commands such as `aws call` read
+    // through: it is denied by design, and nobody deploys with it.
+    match:
+      /(?:arn:aws[\w-]*:(?:iam|sts)::\d*:(?!\S+\/debug-agent-\d+ )\S+?) is not authorized to perform: ([\w-]+:[\w*]+)/,
     explain: (match, text) => {
       const action = match[1]!;
       const identity = /arn:aws[\w-]*:(?:iam|sts)::\d*:(\S+?) is not authorized/.exec(text)?.[1];

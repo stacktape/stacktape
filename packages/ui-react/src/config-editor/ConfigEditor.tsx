@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useId } from 'react';
 import { Tabs } from '../tabs/Tabs.js';
+import { classes } from '../class-names.js';
 
 export type ConfigEditorViewId = 'source' | 'cloudformation' | 'tree' | 'diagram';
 
@@ -26,8 +27,6 @@ export type ConfigEditorProps = {
   unsaved?: boolean;
   views: readonly ConfigEditorView[];
 };
-
-const classes = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
 /**
  * Shared frame for the Stacktape configuration editor.

@@ -18,6 +18,7 @@
  * (`unionMs`) and the plain sum (`sumMs`).
  */
 import type { TimingDocument, TimingSpan } from './cli-sample';
+import { round } from './measurement-context';
 
 export type PhaseName =
   | 'credentialsAndContext'
@@ -84,8 +85,6 @@ const PHASES: Record<PhaseName, SpanMatcher> = {
 export const PHASE_NAMES = Object.keys(PHASES) as PhaseName[];
 
 const WRAPPER_SPANS = new Set(['subprocess', 'cli:run-command', 'command:execute', 'event:PACKAGE_ARTIFACTS']);
-
-const round = (milliseconds: number) => Math.round(milliseconds * 10) / 10;
 
 /** Total length covered by the intervals, counting overlaps once. */
 const unionLength = (intervals: [number, number][]) => {

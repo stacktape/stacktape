@@ -125,7 +125,7 @@ const commandUi: Record<StacktapeCommand, CommandUi> = {
   'spend:undo': { ui: 'none' }
 };
 
-export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unknown) => {
+export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error) => {
   // Spawned by a coding agent as its MCP server, not invoked by a person. Triggered by environment
   // rather than by a subcommand so it needs no entry in the command registry and cannot be reached
   // by anyone reading `--help`; it speaks MCP on stdout and would be meaningless to a human.
@@ -142,7 +142,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     reserveStdoutForProtocol();
   }
 
-  let commandResult: any = null;
+  let commandResult: unknown = null;
   let completedCommandError: Error | undefined;
   try {
     await applicationManager.init();
@@ -165,7 +165,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     endGlobalState();
     await showTelemetryNoticeOnce();
     await commandLifecycle.init();
-    const command = globalStateManager.command;
+    const command = globalStateManager.runningCommand;
     if (['deploy', 'delete', 'rollback', 'package', 'synth', 'diff', 'validate'].includes(command)) {
       const { installCodeSwap } = await import('./domain/code-swap/install');
       installCodeSwap();
@@ -174,11 +174,11 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     await announcementsManager.init({ enabled: showsNotices });
     const ui = commandUi[command];
     if (ui.ui === 'progress') {
-      tuiDebug('MAIN', 'starting TUI', { command: globalStateManager.command, phases: ui.phases });
+      tuiDebug('MAIN', 'starting TUI', { command, phases: ui.phases });
       tuiManager.start({ phases: ui.phases });
     }
     const endLoadCommand = startTiming('command:load-module', { command });
-    const executor = await getCommandExecutor(globalStateManager.command);
+    const executor = await getCommandExecutor(command);
     endLoadCommand();
     const endExecute = startTiming('command:execute', { command });
     commandResult = await executor();
@@ -227,7 +227,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
         scriptName,
         errorMessage: error instanceof Error ? error.message : `${error}`
       });
-      const errorDetails = (returnableError as any).details || {};
+      const errorDetails = returnableError.details;
       tuiManager.emitJsonlResult({
         ok: false,
         code: errorDetails.code || 'AFTER_DEPLOY_HOOK_FAILED',
@@ -255,7 +255,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     tuiManager.emitJsonlResult({
       ok: true,
       code: 'OK',
-      message: `${publicCommandName(globalStateManager.command)} completed`,
+      message: `${publicCommandName(globalStateManager.runningCommand)} completed`,
       ...((commandResult !== undefined || hookFailures.length) && {
         data: {
           ...(commandResult !== undefined ? { result: commandResult } : {}),
@@ -286,7 +286,7 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: unkno
     await notificationManager.reportError(returnableError.stack || returnableError.message || String(returnableError));
     endReportError();
     // stop() already called (and awaited) inside handleError() — no need to call again
-    const errorDetails = (returnableError as any).details || {};
+    const errorDetails = returnableError.details;
     tuiManager.emitJsonlResult({
       ok: false,
       code: errorDetails.code || 'INTERNAL_ERROR',

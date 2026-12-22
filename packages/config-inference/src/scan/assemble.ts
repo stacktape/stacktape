@@ -422,6 +422,20 @@ const genericMergeTarget = (
   return conventionalWeb.length === 1 ? conventionalWeb[0] : undefined;
 };
 
+/** The one service a development process (`npm run dev`) describes again, so it folds into that one. */
+const developmentProcessTarget = (
+  services: ReadonlyMap<string, ServiceFactInput>,
+  incoming: ServiceFactInput
+): ServiceFactInput | undefined => {
+  const candidates = [...services.values()].filter(
+    (candidate) =>
+      candidate.path === incoming.path &&
+      candidate.processType?.startsWith('compose:') !== true &&
+      (candidate.exposesHttp === incoming.exposesHttp || candidate.servesStaticAssets !== undefined)
+  );
+  return candidates.length === 1 ? candidates[0] : undefined;
+};
+
 const mergeServices = (
   outputs: readonly ProbeOutput[]
 ): { services: ServiceFactInput[]; renames: Map<string, string> } => {
@@ -443,18 +457,10 @@ const mergeServices = (
   for (const output of outputs) {
     for (const service of output.services ?? []) {
       const key = serviceKey(service);
-      if (developmentProcesses.has(key)) {
-        const candidates = [...byPath.values()].filter(
-          (candidate) =>
-            candidate.path === service.path &&
-            candidate.processType?.startsWith('compose:') !== true &&
-            (candidate.exposesHttp === service.exposesHttp || candidate.servesStaticAssets !== undefined)
-        );
-        const target = candidates.length === 1 ? candidates[0] : undefined;
-        if (target !== undefined) {
-          if (target.name !== service.name) renames.set(service.name, target.name);
-          continue;
-        }
+      const developmentTarget = developmentProcesses.has(key) ? developmentProcessTarget(byPath, service) : undefined;
+      if (developmentTarget !== undefined) {
+        if (developmentTarget.name !== service.name) renames.set(service.name, developmentTarget.name);
+        continue;
       }
       if (
         service.dockerfile !== undefined &&
@@ -466,57 +472,57 @@ const mergeServices = (
         continue;
       }
       const existing = byPath.get(key);
-      if (existing === undefined) {
-        const generic = service.processType === undefined ? undefined : byPath.get(service.path);
-        const matchingNameElsewhere = [...byPath.values()].some(
-          (candidate) => candidate !== generic && normalizedServiceName(candidate) === normalizedServiceName(service)
-        );
-        if (
-          generic !== undefined &&
-          generic.processType === undefined &&
-          (!matchingNameElsewhere || normalizedServiceName(generic) === normalizedServiceName(service)) &&
-          ((generic.exposesHttp && service.exposesHttp) ||
-            /(?:^|:)(?:app|web)$/.test(service.processType ?? '') ||
-            (generic.path !== '.' &&
-              service.dockerfile?.startsWith(`${generic.path}/`) === true &&
-              (generic.framework !== undefined ||
-                generic.containerEntrypoint !== undefined ||
-                generic.servesStaticAssets !== undefined)) ||
-            generic.name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() ===
-              service.processType
-                ?.split(':')
-                .at(-1)
-                ?.replace(/[^a-zA-Z0-9]/g, '')
-                .toLowerCase())
-        ) {
-          byPath.delete(service.path);
-          const keepGenericName = service.processType?.startsWith('procfile:') === true;
-          if (generic.name !== service.name) {
-            renames.set(keepGenericName ? service.name : generic.name, keepGenericName ? generic.name : service.name);
-          }
-          // The process declaration is more specific than a package-script convention, so it owns conflicts; the generic
-          // package service still contributes framework, runtime and other missing details.
-          byPath.set(key, {
-            ...mergeService(service, generic),
-            name: keepGenericName ? generic.name : service.name
-          });
-          continue;
+      if (existing !== undefined) {
+        if (service.name !== existing.name) renames.set(service.name, existing.name);
+        byPath.set(key, mergeService(existing, service));
+        continue;
+      }
+      const generic = service.processType === undefined ? undefined : byPath.get(service.path);
+      const matchingNameElsewhere = [...byPath.values()].some(
+        (candidate) => candidate !== generic && normalizedServiceName(candidate) === normalizedServiceName(service)
+      );
+      if (
+        generic !== undefined &&
+        generic.processType === undefined &&
+        (!matchingNameElsewhere || normalizedServiceName(generic) === normalizedServiceName(service)) &&
+        ((generic.exposesHttp && service.exposesHttp) ||
+          /(?:^|:)(?:app|web)$/.test(service.processType ?? '') ||
+          (generic.path !== '.' &&
+            service.dockerfile?.startsWith(`${generic.path}/`) === true &&
+            (generic.framework !== undefined ||
+              generic.containerEntrypoint !== undefined ||
+              generic.servesStaticAssets !== undefined)) ||
+          generic.name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() ===
+            service.processType
+              ?.split(':')
+              .at(-1)
+              ?.replace(/[^a-zA-Z0-9]/g, '')
+              .toLowerCase())
+      ) {
+        byPath.delete(service.path);
+        const keepGenericName = service.processType?.startsWith('procfile:') === true;
+        if (generic.name !== service.name) {
+          renames.set(keepGenericName ? service.name : generic.name, keepGenericName ? generic.name : service.name);
         }
-        const target = genericMergeTarget(byPath, service);
-        if (target !== undefined) {
-          const [targetKey, targetService] = target;
-          if (service.name !== targetService.name) renames.set(service.name, targetService.name);
-          byPath.set(targetKey, mergeService(targetService, service));
-          continue;
-        }
+        // The process declaration is more specific than a package-script convention, so it owns conflicts; the generic
+        // package service still contributes framework, runtime and other missing details.
         byPath.set(key, {
-          ...service,
-          evidence: [...(service.evidence ?? [])]
+          ...mergeService(service, generic),
+          name: keepGenericName ? generic.name : service.name
         });
         continue;
       }
-      if (service.name !== existing.name) renames.set(service.name, existing.name);
-      byPath.set(key, mergeService(existing, service));
+      const target = genericMergeTarget(byPath, service);
+      if (target !== undefined) {
+        const [targetKey, targetService] = target;
+        if (service.name !== targetService.name) renames.set(service.name, targetService.name);
+        byPath.set(targetKey, mergeService(targetService, service));
+        continue;
+      }
+      byPath.set(key, {
+        ...service,
+        evidence: [...(service.evidence ?? [])]
+      });
     }
   }
 

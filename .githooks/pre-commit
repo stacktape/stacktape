@@ -2,6 +2,33 @@
 hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
 public_root=$(CDPATH= cd -- "$hook_dir/.." && pwd) || exit 1
 repository_root=$(git rev-parse --show-toplevel) || exit 1
+cd "$repository_root" || exit 1
 
-pnpm --dir "$public_root" exec lint-staged --cwd "$repository_root" --config "$public_root/package.json" || exit 1
+# Format and lint only what is about to be committed, then stage the fixed files again. A file that also has
+# unstaged changes is checked in its staged version and left alone on disk: if it needs a change, the commit
+# stops and names the file. Both commands read the root bunfig.toml, also for commits inside apps/console.
+bun fmt --no-script --staged || exit 1
+# Type-aware rules need generated files that a fresh checkout does not have yet. This creates the missing ones, so
+# the hook does not report problems that come only from their absence, and returns at once when they are there.
+node "$public_root/scripts/workspace/lint-type-inputs.ts" || exit 1
+bun lint --no-script --staged --fix || exit 1
+# bun lint cannot parse .astro files: this lints the staged frontmatter and inline scripts of each one.
+node "$public_root/scripts/workspace/lint-astro.ts" --staged || exit 1
+
+# bun fmt leaves .astro files to dprint, which has no staged mode of its own that keeps unstaged changes.
+dprint="$public_root/node_modules/.bin/dprint"
+git diff --cached --name-only --diff-filter=ACMR -- '*.astro' | {
+  status=0
+  while IFS= read -r file; do
+    if git diff --quiet -- "$file"; then
+      "$dprint" fmt --config "$public_root/dprint.json" --allow-no-files "$repository_root/$file" || exit 1
+      git add -- "$file" || exit 1
+    elif [ "$(git show ":$file")" != "$(git show ":$file" | "$dprint" fmt --config "$public_root/dprint.json" --stdin "$repository_root/$file")" ]; then
+      echo "$file needs formatting, and it also has unstaged changes. Run pnpm fmt, then stage it again." >&2
+      status=2
+    fi
+  done
+  exit "$status"
+} || exit 1
+
 node "$public_root/scripts/workspace/check-staged-secrets.ts" "$repository_root"

@@ -4,6 +4,7 @@ import type {
 } from '@domain-services/cloudformation-registry-manager/types';
 import type { StacktapeCommand } from 'src/config/cli/types';
 import type { StacktapeResourceDefinition } from '@stacktape/config/shared';
+import type { LambdaRuntime } from '@stacktape/config/primitives';
 
 export const IS_DEV = process.env.STP_DEV_MODE === 'true';
 
@@ -39,7 +40,7 @@ export const possiblySupportedLangExtensions = [
 ] as const;
 
 export const lambdaRuntimesForFileExtension: {
-  [_ext in (typeof possiblySupportedLangExtensions)[number]]: string[];
+  [_ext in (typeof possiblySupportedLangExtensions)[number]]: LambdaRuntime[];
 } = {
   // Node.js 24 stays the default: Node.js 26 reached Lambda in November 2026, and native modules often publish
   // prebuilt binaries for a new major months later.

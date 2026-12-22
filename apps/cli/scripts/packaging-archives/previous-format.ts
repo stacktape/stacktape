@@ -100,7 +100,8 @@ export const getPreviousSplitFunctionDigest = async ({
     chunkLayers.length
       ? chunkLayers
           .map(({ layerNumber }) => layerNumber)
-          .sort()
+          // As that CLI did: the numbers sorted as text, so 10 comes before 9.
+          .sort((left, right) => (String(left) < String(right) ? -1 : String(left) > String(right) ? 1 : 0))
           .map(
             (layerNumber) =>
               `${layerNumber}:${chunkLayers.find((layer) => layer.layerNumber === layerNumber)!.contentHash}`

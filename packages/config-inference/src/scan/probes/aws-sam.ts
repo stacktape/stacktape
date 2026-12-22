@@ -5,7 +5,16 @@ import type { DependencyFact, DependencyKind } from '../../facts/dependency';
 import type { ImportGap } from '../../facts/project-facts';
 import type { EnvironmentVariableUse, FunctionTrigger, ServiceFactInput } from '../../facts/service';
 import { parseCloudFormationYaml } from '../cloudformation-yaml';
-import { citeFirstMatchOnly, citeLine, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import {
+  citeFirstMatchOnly,
+  citeLine,
+  readText,
+  type Probe,
+  type ProbeContext,
+  type ProbeOutput,
+  isRecord,
+  escapeRegExp
+} from '../probe';
 import { declaredEnvironmentVariable } from './declared-environment';
 import {
   ABSENT,
@@ -43,9 +52,6 @@ import {
 
 type RecordValue = Record<string, unknown>;
 
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const resourceTypeToKind: Readonly<Record<string, DependencyKind>> = {
   'AWS::DynamoDB::Table': 'dynamodb',
   'AWS::SQS::Queue': 'queue',
@@ -54,7 +60,6 @@ const resourceTypeToKind: Readonly<Record<string, DependencyKind>> = {
 };
 
 const lowerFirst = (value: string): string => value.slice(0, 1).toLowerCase() + value.slice(1);
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '');
 const blockFor = (raw: string, logicalId: string): { lines: string[]; start: number; end: number } | undefined => {
   const lines = raw.split(/\r?\n/);
@@ -1140,7 +1145,8 @@ export const awsSamProbe: Probe = {
                 'functionEntrypoint'
               );
         const handler = resolveDeclaredValue(declared.Handler, scope);
-        const runtimeName = String(resolveDeclaredValue(declared.Runtime, scope) ?? '');
+        const runtime = resolveDeclaredValue(declared.Runtime, scope);
+        const runtimeName = typeof runtime === 'string' ? runtime : '';
         // .NET's handler names the method; script runtimes' handler names an export of the entry file.
         const functionHandler =
           typeof handler !== 'string'

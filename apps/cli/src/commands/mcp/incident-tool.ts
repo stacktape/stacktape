@@ -3,6 +3,7 @@ import type { StacktapeCommand } from '../../config/cli/commands';
 import type { RunStacktapeResult } from './cli-jsonl-runner';
 import { getCliCommandPolicy, prepareCliRun, type PreparedCliRun } from './cli-command-tools';
 import { buildCliRunOutput, clampInteger, type ToolOutput } from './tool-output';
+import { isRecord } from '@utils/misc';
 
 export type IncidentToolInput = {
   action: 'show' | 'list';
@@ -17,9 +18,6 @@ const INCIDENT_FOLLOW_UP = [
   'Diagnose from this context. Read logs, metrics, alarms, status and reviewed AWS reads (aws call) with stacktape_cli action=run; read-only commands run directly, without a plan or confirmation.',
   'Run the stacktape commands the handoff mentions through stacktape_cli, not a shell. Report the likely cause, its evidence, what is still uncertain and a recommended next action; a deploy, rollback or resolve is for the user to decide.'
 ];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** The CLI command behind each action: the same `incidents:show` and `incidents` a person runs, with their auth. */
 export const prepareIncidentRun = (input: IncidentToolInput): PreparedCliRun => {

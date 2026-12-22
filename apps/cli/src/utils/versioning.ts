@@ -1,5 +1,6 @@
 import { coerce, gt, valid } from 'semver';
 import { jsonFetch } from './http-client';
+import { valueAtPath } from './misc';
 
 const V1 = 'v000001';
 
@@ -12,7 +13,7 @@ const buildStringVersion = (digitsLength: number, numericVersion: number) =>
 
 const getDigitsLength = (numericVersion: number) => numericVersion.toString().length;
 
-export const getNextVersionString = (lastVersion: string) => {
+export const getNextVersionString = (lastVersion: string | null) => {
   if (lastVersion === null) {
     return V1;
   }
@@ -84,9 +85,11 @@ export const getLatestStacktapeRelease = async (
   // A channel that cannot be read leaves the other one; only both failing is an error.
   const results = await Promise.allSettled(
     channels.map(async (installsUrl) => {
-      const { latestVersion } = await jsonFetch(`${installsUrl}/_data.json`, options);
-      if (!valid(latestVersion)) throw new Error(`${installsUrl}/_data.json has no valid latestVersion.`);
-      return { version: latestVersion as string, installsUrl };
+      const latestVersion = valueAtPath(await jsonFetch(`${installsUrl}/_data.json`, options), 'latestVersion');
+      if (typeof latestVersion !== 'string' || !valid(latestVersion)) {
+        throw new Error(`${installsUrl}/_data.json has no valid latestVersion.`);
+      }
+      return { version: latestVersion, installsUrl };
     })
   );
   const releases = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));

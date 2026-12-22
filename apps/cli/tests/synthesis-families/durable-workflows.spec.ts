@@ -14,6 +14,7 @@ import {
 } from '@stacktape/config-authoring';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
 import { calculatedStackOverviewManager } from '@domain-services/calculated-stack-overview-manager';
+import { compareCodeUnits } from '@utils/misc';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
@@ -217,7 +218,7 @@ describe('durable workflow connections', () => {
     };
     expect(workflow.VpcConfig?.SecurityGroupIds.length).toBeGreaterThan(0);
     expect(Object.keys(workflow.Environment.Variables).some((name) => name.startsWith('STP_EVENTS_'))).toBe(true);
-    const actions = roleStatements(template, 'IngestRole').flatMap(({ actions }) => actions);
+    const actions = roleStatements(template, 'IngestRole').flatMap(({ actions: statementActions }) => statementActions);
     expect(actions).toEqual(expect.arrayContaining(['kafka-cluster:Connect', 'kafka-cluster:ReadData']));
   });
 });
@@ -255,7 +256,7 @@ describe('durable workflow alerts', () => {
           .filter(({ MetricStat }) => MetricStat)
           .map(({ MetricStat }) => `${MetricStat!.Metric.Namespace}/${MetricStat!.Metric.MetricName}`)
       )
-      .toSorted();
+      .toSorted((left, right) => compareCodeUnits(left.join(','), right.join(',')));
     expect(watched).toEqual([
       ['AWS/Lambda/DurableExecutionFailed', 'Stacktape/DurableWorkflows/FailedRuns'],
       ['AWS/Lambda/DurableExecutionTimedOut', 'Stacktape/DurableWorkflows/TimedOutRuns']

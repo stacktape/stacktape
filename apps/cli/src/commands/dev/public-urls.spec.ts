@@ -154,7 +154,7 @@ describe('the public URL session', () => {
       if (holder && holder.expiresAt > clock && !options.takeOver) return { started: false, holder };
       taken.push({ table, takeOver: options.takeOver, target: options.port as () => LocalTarget | undefined });
       const lease = { ...options.identity, since: clock, expiresAt: clock + 45_000 };
-      const ended = new Promise<TunnelSessionEnd>((resolve) => endings.set(table, resolve));
+      const ended = new Promise<TunnelSessionEnd>((resolveEnd) => endings.set(table, resolveEnd));
       const client: TunnelClient = {
         lease,
         ended,
@@ -173,7 +173,7 @@ describe('the public URL session', () => {
       const holder = holders[host];
       if (holder && holder.expiresAt > clock && !options.takeOver) return { started: false, holder };
       relayed.push(options);
-      const ended = new Promise<TunnelSessionEnd>((resolve) => endings.set(host, resolve));
+      const ended = new Promise<TunnelSessionEnd>((resolveEnd) => endings.set(host, resolveEnd));
       return {
         started: true,
         client: {

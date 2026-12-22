@@ -1,3 +1,4 @@
+import { isRecord } from '@utils/misc';
 /**
  * Signing in to Stacktape from inside the wizard.
  *
@@ -211,9 +212,6 @@ const MAX_ORGANIZATION_ID_LENGTH = 200;
 const MAX_EMAIL_LENGTH = 254;
 /** Above the API's own limit of 128, which answers with a sentence for the person. */
 const MAX_PASSWORD_LENGTH = 1000;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Reads one sign-in request at the HTTP boundary: the route names the action, the body carries its fields. Returns

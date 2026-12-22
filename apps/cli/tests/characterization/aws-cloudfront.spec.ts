@@ -3,8 +3,8 @@ import type { CloudFrontClient } from '@aws-sdk/client-cloudfront';
 import {
   CreateInvalidationCommand,
   GetDistributionConfigCommand,
-  ListDistributionsCommand,
-  UpdateDistributionCommand
+  type ListDistributionsCommand,
+  type UpdateDistributionCommand
 } from '@aws-sdk/client-cloudfront';
 import { AwsCloudFront } from '../../src/aws/cloudfront';
 

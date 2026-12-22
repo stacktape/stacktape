@@ -20,6 +20,7 @@ import { parse as parseYaml } from 'yaml';
 import { buildOfflineQualificationEnvironment, startOfflineAwsServer } from '../qualification/offline-aws';
 import { runProcess, type ProcessResult } from '../qualification/process';
 import { packageWithSourceCli, isRecord, PACKAGING_STAGE } from '../qualification/source-cli-packaging';
+import { listAt, listOrEmptyAt, optionalAt, textAt } from '../support/json-path';
 import type { AgentLogEntry, AgentScript } from './recorded-agent-cli';
 
 const cliDirectory = join(import.meta.dir, '..', '..');
@@ -232,7 +233,7 @@ export const runSourceInit = async ({
   }
 };
 
-const isAlive = (pid: number) => {
+export const isAlive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -326,7 +327,7 @@ export const interruptSourceInitDuringAnalysis = async ({
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
-    child.once('close', (code, signal) => resolve({ code, signal }))
+    child.once('close', (code, exitSignal) => resolve({ code, signal: exitSignal }))
   );
 
   try {
@@ -357,14 +358,18 @@ export const interruptSourceInitDuringAnalysis = async ({
     for (const pid of remaining) {
       try {
         process.kill(pid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process has already exited.
+      }
     }
     return { exit, output, agentPid: invocation.pid, mcpServerPid: invocation.mcpServerPid!, survivors: remaining };
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       try {
         process.kill(process.platform === 'win32' ? child.pid! : -child.pid!, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The process group has already exited.
+      }
     }
     await api.close();
   }
@@ -397,7 +402,7 @@ export const lockPnpmDependencies = async (sandbox: InitSandbox) => {
 export type PackagedProject = {
   accountId: string;
   templatePath: string;
-  template: Record<string, any>;
+  template: Record<string, unknown>;
   /** `image` is the local image packaging built for the job; its name is per project, stage and job. */
   packagedWorkloads: Array<{ jobName: string; digest: string; image: string }>;
 };
@@ -430,7 +435,7 @@ export const packageOffline = async ({
     return {
       accountId: packaged.accountId,
       templatePath,
-      template: parseYaml(await readFile(templatePath, 'utf8')) as Record<string, any>,
+      template: parseYaml(await readFile(templatePath, 'utf8')) as Record<string, unknown>,
       packagedWorkloads: packaged.details.packagedWorkloads.map((workload) => {
         if (!isRecord(workload) || typeof workload.jobName !== 'string' || typeof workload.digest !== 'string') {
           throw new Error('Packaging did not return a workload name and digest.');
@@ -459,12 +464,35 @@ type ContainerDefinition = {
   PortMappings?: Array<{ ContainerPort: number }>;
 };
 
+const containerDefinitionOf = (container: unknown): ContainerDefinition => {
+  const environment = optionalAt(container, 'Environment');
+  const portMappings = optionalAt(container, 'PortMappings');
+  return {
+    Name: textAt(container, 'Name'),
+    Image: optionalAt(container, 'Image'),
+    Environment:
+      environment === undefined
+        ? undefined
+        : listAt(environment).map((entry) => ({ Name: textAt(entry, 'Name'), Value: optionalAt(entry, 'Value') })),
+    PortMappings:
+      portMappings === undefined
+        ? undefined
+        : listAt(portMappings).map((mapping) => {
+            const port = optionalAt(mapping, 'ContainerPort');
+            if (typeof port !== 'number') throw new Error('A port mapping has no numeric ContainerPort.');
+            return { ContainerPort: port };
+          })
+  };
+};
+
 /** The container definition the deployed service would run for a packaged job, from the synthesized template. */
-export const containerDefinitionFor = (template: Record<string, any>, jobName: string): ContainerDefinition => {
-  for (const resource of Object.values<any>(template.Resources ?? {})) {
-    if (resource?.Type !== 'AWS::ECS::TaskDefinition') continue;
-    for (const container of (resource.Properties?.ContainerDefinitions ?? []) as ContainerDefinition[]) {
-      if (typeof container.Image === 'string' && container.Image.includes(`:${jobName}--`)) return container;
+export const containerDefinitionFor = (template: Record<string, unknown>, jobName: string): ContainerDefinition => {
+  const resources = isRecord(template.Resources) ? Object.values(template.Resources) : [];
+  for (const resource of resources) {
+    if (optionalAt(resource, 'Type') !== 'AWS::ECS::TaskDefinition') continue;
+    for (const container of listOrEmptyAt(optionalAt(resource, 'Properties', 'ContainerDefinitions'))) {
+      const image = optionalAt(container, 'Image');
+      if (typeof image === 'string' && image.includes(`:${jobName}--`)) return containerDefinitionOf(container);
     }
   }
   throw new Error(`The template has no container definition for ${jobName}.`);

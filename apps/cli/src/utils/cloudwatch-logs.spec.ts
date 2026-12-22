@@ -238,7 +238,7 @@ describe('following a log group', () => {
     const group = logGroup({ pageSize: 50 });
     const { printer, printed } = printerFor(group, { since: UNTIL });
     for (let index = 0; index < 120; index++) group.add(UNTIL + 1 + index);
-    const results = [];
+    const results: Awaited<ReturnType<typeof printer.printLogs>>[] = [];
     for (let poll = 0; poll < 4; poll++) results.push(await printer.printLogs());
     expect(group.requests).toHaveLength(4);
     expect(results).toEqual([

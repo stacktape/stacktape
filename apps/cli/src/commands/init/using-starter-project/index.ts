@@ -53,7 +53,7 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
     startersMetadataFilePath: fsPaths.startersMetadataFilePath()
   });
 
-  let projectToUse: (typeof availableStarters)[number];
+  let projectToUse: (typeof availableStarters)[number] | undefined;
   if (globalStateManager.args.starterId) {
     projectToUse = availableStarters.find(
       (s) =>
@@ -69,6 +69,9 @@ export const initUsingStarterProject = async ({ region, regionChoice }: { region
       options: availableStarters.map((s) => ({ label: s.name, value: s.name }))
     });
     projectToUse = availableStarters.find((s) => s.name === selectedName);
+    if (!projectToUse) {
+      throw new Error(`The starter project ${selectedName} is not among the offered ones.`);
+    }
   }
 
   printInitPreflight({ projectName: projectToUse.starterProjectId });
@@ -166,7 +169,7 @@ const downloadArchive = async ({ archiveUrl, archivePath }: { archiveUrl: string
   if (!response.ok || !response.body) {
     throw new Error(`Couldn't download starter from ${archiveUrl}. Check the URL and your internet connection.`);
   }
-  await pipeline((Readable as any).fromWeb(response.body), createWriteStream(archivePath));
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(archivePath));
 };
 
 const parseGithubRepo = (githubLink: string) => {

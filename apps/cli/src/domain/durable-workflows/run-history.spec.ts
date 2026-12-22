@@ -7,13 +7,17 @@ import stepWaitStep from './__fixtures__/history-step-wait-step.json';
 import { buildRunHistory, currentStep, flattenRunSteps, pendingCallbacks } from './run-history';
 
 const events = (history: { Events: unknown[] }) => history.Events as DurableHistoryEvent[];
+const present = <T>(value: T | undefined): T => {
+  if (value === undefined) throw new Error('Expected a value.');
+  return value;
+};
 
 describe('history recorded on AWS', () => {
   test('a run with a step, a 50-second wait and a step', () => {
     const run = buildRunHistory(events(stepWaitStep));
     expect(run.status).toBe('SUCCEEDED');
     expect(run.input).toEqual({ value: '{"order":1}', truncated: false });
-    expect(JSON.parse(run.output.value).second.code).toBe('v1');
+    expect(JSON.parse(present(run.output).value).second.code).toBe('v1');
     expect(run.runTimeoutSeconds).toBe(3600);
     expect(run.invocations.map(({ requestId }) => requestId)).toEqual([
       '5c104512-1fff-46e7-88b3-2879f6e454a9',
@@ -31,7 +35,7 @@ describe('history recorded on AWS', () => {
     expect(first.durationMs).toBe(1008);
     expect(second.durationMs).toBe(39);
     expect(pause).toMatchObject({ waitSeconds: 50, waitUntil: '2026-11-29T23:54:15.426Z', durationMs: 50_000 });
-    expect(JSON.parse(first.output.value)).toMatchObject({ code: 'v1' });
+    expect(JSON.parse(present(first.output).value)).toMatchObject({ code: 'v1' });
     expect(currentStep(run)).toBeUndefined();
   });
 
@@ -49,11 +53,11 @@ describe('history recorded on AWS', () => {
       attempt: 1,
       at: '2026-11-29T23:53:25.857Z'
     });
-    expect(step.durationMs).toBe(Date.parse(step.endedAt) - Date.parse(step.startedAt));
+    expect(step.durationMs).toBe(Date.parse(present(step.endedAt)) - Date.parse(present(step.startedAt)));
   });
 
   test('the same failing run while AWS waits before the third attempt', () => {
-    const partial = events(retriesFailed).filter(({ EventId }) => EventId <= 7);
+    const partial = events(retriesFailed).filter(({ EventId }) => (EventId ?? 0) <= 7);
     const run = buildRunHistory(partial);
     expect(run.status).toBe('RUNNING');
     expect(run.steps[0]).toMatchObject({
@@ -66,7 +70,7 @@ describe('history recorded on AWS', () => {
 
   test('a run that was stopped during its wait', () => {
     const stopped: DurableHistoryEvent[] = [
-      ...events(stepWaitStep).filter(({ EventId }) => EventId <= 5),
+      ...events(stepWaitStep).filter(({ EventId }) => (EventId ?? 0) <= 5),
       {
         EventType: 'ExecutionStopped',
         EventId: 6,
@@ -112,12 +116,12 @@ describe('nested operations recorded on AWS', () => {
   test('a callback that is waiting is listed for an answer', () => {
     const partial = recorded('callback-success');
     expect(partial.steps).toHaveLength(2);
-    const events = (
+    const historyEvents = (
       JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-callback-success.json'), 'utf8')) as {
         Events: DurableHistoryEvent[];
       }
-    ).Events.filter(({ EventId }) => EventId <= 6);
-    const waiting = buildRunHistory(events);
+    ).Events.filter(({ EventId }) => (EventId ?? 0) <= 6);
+    const waiting = buildRunHistory(historyEvents);
     expect(pendingCallbacks(waiting).map(({ displayName }) => displayName)).toEqual(['approval (callback)']);
     expect(currentStep(waiting)?.displayName).toBe('approval (callback)');
   });
@@ -172,12 +176,12 @@ describe('nested operations recorded on AWS', () => {
   test('waitForCondition: each check is an attempt; it is done after the last one', () => {
     const run = recorded('wait-for-condition');
     expect(run.steps[0]).toMatchObject({ subType: 'WaitForCondition', status: 'succeeded', attempts: 3 });
-    const events = (
+    const historyEvents = (
       JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-wait-for-condition.json'), 'utf8')) as {
         Events: DurableHistoryEvent[];
       }
-    ).Events.filter(({ EventId }) => EventId <= 4);
-    expect(buildRunHistory(events).steps[0]).toMatchObject({
+    ).Events.filter(({ EventId }) => (EventId ?? 0) <= 4);
+    expect(buildRunHistory(historyEvents).steps[0]).toMatchObject({
       status: 'waiting',
       output: { value: '1' },
       nextAttemptAt: '2026-11-30T01:21:29.034Z'
@@ -215,12 +219,12 @@ describe('nested operations recorded on AWS', () => {
   });
 
   test('events arrive out of order and are sorted by id', () => {
-    const events = (
+    const historyEvents = (
       JSON.parse(readFileSync(join(import.meta.dir, '__fixtures__', 'history-step-wait-step.json'), 'utf8')) as {
         Events: DurableHistoryEvent[];
       }
     ).Events;
-    expect(buildRunHistory(events.toReversed())).toEqual(buildRunHistory(events));
+    expect(buildRunHistory(historyEvents.toReversed())).toEqual(buildRunHistory(historyEvents));
   });
 });
 

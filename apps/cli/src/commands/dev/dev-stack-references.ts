@@ -242,7 +242,7 @@ export const prepareDevStackReferences = ({
   noTunnel: boolean;
   skippedFunctionNames: ReadonlySet<string>;
 }): string[] => {
-  const resources = configManager.config.resources as Record<string, ConfiguredResource>;
+  const resources = configManager.loadedConfig.resources as Record<string, ConfiguredResource>;
   const streamTables = findStreamTablesToDeploy({
     resources,
     remoteResourceNames: configManager.deploymentContext.remoteResourceNames,
@@ -257,9 +257,9 @@ export const prepareDevStackReferences = ({
     publicEndpointNames: 'any'
   });
   assertNoLocalCfSecretReferences({
-    references: findLocalCfResourceReferences(configManager.config),
+    references: findLocalCfResourceReferences(configManager.loadedConfig),
     resourceTypes: Object.fromEntries(
-      Object.entries(configManager.config.cloudformationResources ?? {}).map(([name, { Type }]) => [name, Type])
+      Object.entries(configManager.loadedConfig.cloudformationResources ?? {}).map(([name, { Type }]) => [name, Type])
     )
   });
   return [...streamTables].map(
@@ -271,7 +271,7 @@ export const prepareDevStackReferences = ({
 
 /** What the dev stack's references are found in: the configuration and what this session deploys instead of running. */
 export const getDevStackReferenceResources = (skippedFunctionNames: ReadonlySet<string>) => ({
-  resources: configManager.config.resources as Record<string, ConfiguredResource>,
+  resources: configManager.loadedConfig.resources as Record<string, ConfiguredResource>,
   remoteResourceNames: configManager.deploymentContext.remoteResourceNames,
   skippedFunctionNames
 });

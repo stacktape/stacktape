@@ -136,9 +136,12 @@ describe('choosing which Lambdas share one build', () => {
   test.each([
     [
       'dependencies excluded from the bundle',
-      (names: string[]) => ({ nodeVersion: 24 as const, dependenciesToExcludeFromBundle: names })
+      (dependencyNames: string[]) => ({ nodeVersion: 24 as const, dependenciesToExcludeFromBundle: dependencyNames })
     ],
-    ['dependencies excluded from the deployment package', (names: string[]) => ({ excludeDependencies: names })]
+    [
+      'dependencies excluded from the deployment package',
+      (dependencyNames: string[]) => ({ excludeDependencies: dependencyNames })
+    ]
   ])('shares a build when two Lambdas list the same %s in a different order', (_description, properties) => {
     const { split, perFunction } = selectSplitBundlingGroup([
       candidate('api', properties(['sharp', 'bcrypt'])),

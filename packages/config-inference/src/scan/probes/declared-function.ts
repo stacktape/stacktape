@@ -1,6 +1,7 @@
 /** Function settings that the Serverless and SAM importers read the same way. */
 
 import type { ServiceFactInput } from '../../facts/service';
+import { isRecord } from '../probe';
 
 type RecordValue = Record<string, unknown>;
 
@@ -77,8 +78,8 @@ const parameterValue = (scope: TemplateScope, name: string): unknown => {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : UNRESOLVED;
 };
 
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 
 /** `${self:custom.jobTimeout}` as the literal the manifest states there; anything with a fallback or another source is not. */
 const serverlessSelfValue = (value: string, scope: TemplateScope): unknown => {
@@ -134,8 +135,7 @@ const evaluateCondition = (
   if (operator === 'Fn::Equals') {
     if (operands.length !== 2) return undefined;
     const [left, right] = operands.map((operand) => resolveDeclaredValue(operand, scope));
-    if (left === UNRESOLVED || right === UNRESOLVED || left === ABSENT || right === ABSENT) return undefined;
-    if (typeof left === 'object' || typeof right === 'object') return undefined;
+    if (!isScalar(left) || !isScalar(right)) return undefined;
     return String(left) === String(right);
   }
   const values = operands.map((operand) => evaluateCondition(operand, scope, seen));

@@ -41,7 +41,8 @@ export const isGlobalAlarmEligibleForStack = ({
   projectName,
   stage
 }: {
-  alarm: AlarmDefinition;
+  /** An organization alarm as the Console sends it, with both lists. */
+  alarm: { forServices: string[]; forStages: string[] };
   projectName: string;
   stage: string;
 }) => {

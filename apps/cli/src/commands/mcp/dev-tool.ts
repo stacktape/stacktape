@@ -6,6 +6,7 @@ import { isAbsolute, posix, resolve, win32 } from 'node:path';
 import { isReadOnlyRedisCommand } from '@domain-services/debug-services/db-client';
 import { isDefinitelyReadOnlySql } from '@domain-services/debug-services/sql-statements';
 import { localStatePaths } from 'src/config/local-state-paths';
+import type { LocalResource } from 'src/app/tui-manager/dev/types';
 import { findStacktapePackageScript, normalizeCliInvocation } from './cli-command-tools';
 import {
   getRequestedLocation,
@@ -20,6 +21,7 @@ import { buildCliRunOutput, keepRawTailInLogFile, toToolText, type ToolOutput } 
 import { type DiscoveredDevAgent, discoverDevAgents, isSameDirectory } from '../dev/agent-daemon';
 import { createEnvironmentMasker } from '../dev/agent-env-masking';
 import { readLineOffset } from '../dev/agent-logger';
+import { isProcessAlive as isProcessRunning } from '@utils/ports';
 
 type DevSession = {
   devSessionId: string;
@@ -237,14 +239,14 @@ export type DevToolAction = (typeof DEV_TOOL_ACTIONS)[number];
 type LocalDatabase = { name: string; type: string };
 
 /** The agent's database routes by local resource type; MariaDB uses the MySQL routes. */
-const DATABASE_ROUTE: Record<string, string> = {
+const DATABASE_ROUTE: Readonly<Record<string, string>> = {
   postgres: 'postgres',
   mysql: 'mysql',
   mariadb: 'mysql',
   redis: 'redis',
   dynamodb: 'dynamodb',
   opensearch: 'opensearch'
-};
+} satisfies Record<LocalResource['type'], string>;
 
 /**
  * Picks the local database a database action addresses: the named one, or the only one the session runs. The agent
@@ -727,15 +729,6 @@ const createSessionRegistry = ({
     /** A start succeeded: the agent chose where it works now, so earlier take-overs no longer answer for it. */
     clearEnded: () => ended.clear()
   };
-};
-
-const isProcessRunning = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
 };
 
 /** Why the session's agent ended itself, when it recorded a reason after this session was known to run. */
@@ -1624,10 +1617,10 @@ export const createDevToolHandler = (dependencies: DevToolDependencies = {}) => 
     if (sessionResult.ok === false) {
       // Without an ID, an aws call reads the stage of the one start that failed in the project and stage it addresses.
       if (action === 'aws' && devSessionId === undefined) {
-        const { failedStart, ambiguous } = await selectFailedStart(toolArgs, getProjectRoots);
+        const { failedStart: selectedStart, ambiguous } = await selectFailedStart(toolArgs, getProjectRoots);
         if (ambiguous) return toToolText(ambiguous);
-        if (failedStart) {
-          return toToolText(await callAwsForFailedStart({ failedStart, toolArgs, signal, clientName }));
+        if (selectedStart) {
+          return toToolText(await callAwsForFailedStart({ failedStart: selectedStart, toolArgs, signal, clientName }));
         }
       }
       return toToolText(sessionResult.output);

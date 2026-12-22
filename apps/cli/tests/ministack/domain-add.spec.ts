@@ -46,7 +46,7 @@ test.skipIf(process.platform === 'win32')(
         return new Response('Unknown discovery request', { status: 500 });
       }
     });
-    let fixture: Awaited<ReturnType<typeof createOperationsFixture>>;
+    let fixture: Awaited<ReturnType<typeof createOperationsFixture>> | undefined;
     try {
       fixture = await createOperationsFixture(cli.path, { J9_RDAP_ENDPOINT: `http://127.0.0.1:${discovery.port}` });
       const response = (name: string, body: string) => ({
@@ -109,7 +109,7 @@ test.skipIf(process.platform === 'win32')(
       });
       const child = fixture.start(['domain:add', '--region', 'eu-west-1'], { tty: true });
       await child.waitFor('Domain name');
-      child.write('J9.TEST\r');
+      await child.write('J9.TEST\r');
       const done = await child.finished;
       expect(done.exitCode, done.stdout).toBe(0);
       expect(done.stdout).toContain('Domain ready to use in eu-west-1');
@@ -127,9 +127,9 @@ test.skipIf(process.platform === 'win32')(
       ownsDomain = false;
       const cancelled = fixture.start(['domain:add', '--region', 'eu-west-1'], { tty: true });
       await cancelled.waitFor('Domain name');
-      cancelled.write('j9.test\r');
+      await cancelled.write('j9.test\r');
       await cancelled.waitFor('Do you wish to manage');
-      cancelled.write('n\r');
+      await cancelled.write('n\r');
       const stopped = await cancelled.finished;
       expect(stopped.exitCode).toBe(0);
       expect(stripAnsi(stopped.stdout)).toContain('Domain add canceled');
@@ -142,7 +142,7 @@ test.skipIf(process.platform === 'win32')(
       noUnexpected(fixture);
     } finally {
       await fixture?.close();
-      discovery.stop(true);
+      await discovery.stop(true);
     }
   },
   60_000

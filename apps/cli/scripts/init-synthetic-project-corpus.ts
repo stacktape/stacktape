@@ -68,6 +68,8 @@ type SyntheticCorpusResult = {
   };
 };
 
+/** Entries in the order of their keys' UTF-16 code units. */
+const byKey = ([left]: [string, unknown], [right]: [string, unknown]) => (left < right ? -1 : left > right ? 1 : 0);
 const sorted = (values: readonly string[]): string[] => [...values].sort((left, right) => left.localeCompare(right));
 
 const exactContractFailures = ({
@@ -96,8 +98,8 @@ const exactContractFailures = ({
   };
   compare(
     'Resource topology',
-    Object.fromEntries(Object.entries(resourceCounts).sort()),
-    Object.fromEntries(Object.entries(expectation.resources).sort())
+    Object.fromEntries(Object.entries(resourceCounts).sort(byKey)),
+    Object.fromEntries(Object.entries(expectation.resources).sort(byKey))
   );
   compare('Dependency protocols', sorted(dependencies.map((entry) => entry.kind)), sorted(expectation.dependencies));
   compare('Deployable services', sorted(services.map((entry) => entry.name)), sorted(expectation.services));

@@ -15,6 +15,7 @@ import { getCloudFormationLogRetentionDays } from '@utils/cloudformation';
 import { ExpectedError } from '@utils/errors';
 import type { CloudWatchLogGroupOptions } from '@stacktape/config/log-forwarding';
 import { getCloudFormationLogGroupClassProperties } from '../_utils/log-groups';
+import { requirePresent } from '../_utils/require-present';
 import { LATEST_VALKEY_SERVERLESS_VERSION, LATEST_VALKEY_VERSION } from './versions';
 
 export type NodeBasedRedisEngine = ValkeyEngine | RedisOssEngine;
@@ -63,7 +64,7 @@ const compareVersions = (a: string, b: string) => {
   return aMajor - bMajor || aMinor - bMinor;
 };
 
-const configError = (resource: StpRedis, message: string, hint?: string) =>
+const redisConfigError = (resource: StpRedis, message: string, hint?: string) =>
   new ExpectedError('CONFIG_VALIDATION', `Error in ${resource.type} "${resource.name}": ${message}`, hint);
 
 /**
@@ -82,7 +83,7 @@ export const validateRedisEngineChange = ({
     // Only a deployment knows whether the cache exists; offline commands such as `synth` see no deployed template.
     const { command } = calculatedStackOverviewManager.context;
     if (engineType === 'redis' && (command === 'deploy' || command === 'dev')) {
-      throw configError(
+      throw redisConfigError(
         resource,
         'New caches cannot use the Redis OSS engine. AWS publishes no Redis OSS versions after 7.1.',
         'Use `engine.type: valkey` (node-based) or `engine.type: valkey-serverless`. Valkey is compatible with Redis clients.'
@@ -91,21 +92,21 @@ export const validateRedisEngineChange = ({
     return;
   }
   if (deployed.kind === 'node-based' && engineType === 'valkey-serverless') {
-    throw configError(
+    throw redisConfigError(
       resource,
       'This cache is deployed as a node-based cache. Switching to `valkey-serverless` would replace it, giving it a new endpoint and deleting its data.',
       'Keep `engine.type` as it is deployed, or delete the cache (or rename the resource) to create a new serverless cache.'
     );
   }
   if (deployed.kind === 'serverless' && engineType !== 'valkey-serverless') {
-    throw configError(
+    throw redisConfigError(
       resource,
       `This cache is deployed as \`valkey-serverless\`. Switching to \`${engineType}\` would replace it, giving it a new endpoint and deleting its data.`,
       'Keep `engine.type: valkey-serverless`, or delete the cache (or rename the resource) to create a new node-based cache.'
     );
   }
   if (deployed.kind === 'node-based' && deployed.engine === 'valkey' && engineType === 'redis') {
-    throw configError(
+    throw redisConfigError(
       resource,
       'This cache already runs Valkey. Switching back to the Redis OSS engine is not supported.',
       'Keep `engine.type: valkey`.'
@@ -113,7 +114,7 @@ export const validateRedisEngineChange = ({
   }
   if (deployed.kind === 'serverless') {
     if (deployed.subnetIds !== undefined && !isSameSubnetSet(deployed.subnetIds, vpcManager.getPublicSubnetIds())) {
-      throw configError(
+      throw redisConfigError(
         resource,
         'The subnets of this serverless cache would change. AWS applies a subnet change by replacing the cache, giving it a new endpoint and deleting its data.',
         'Revert the VPC change that moved the subnets, or delete the cache (or rename the resource) to recreate it.'
@@ -138,7 +139,7 @@ export const resolveRedisEngineVersion = ({
     const deployedVersion = deployed?.kind === 'serverless' ? deployed.majorEngineVersion : undefined;
     const version = engine.properties?.version || deployedVersion || LATEST_VALKEY_SERVERLESS_VERSION;
     if (deployedVersion && compareVersions(version, deployedVersion) < 0) {
-      throw configError(
+      throw redisConfigError(
         resource,
         `The cache runs Valkey ${deployedVersion}; it cannot be downgraded to ${version}.`,
         `Set \`engine.properties.version\` to '${deployedVersion}' or later.`
@@ -148,10 +149,13 @@ export const resolveRedisEngineVersion = ({
   }
   const deployedVersion =
     deployed?.kind === 'node-based' && deployed.engine === engine.type ? deployed.engineVersion : undefined;
-  const version =
-    engine.properties.version || deployedVersion || (engine.type === 'valkey' ? LATEST_VALKEY_VERSION : undefined);
+  // the config schema requires a version for Redis OSS
+  const version = requirePresent(
+    engine.properties.version || deployedVersion || (engine.type === 'valkey' ? LATEST_VALKEY_VERSION : undefined),
+    `engine version of ${resource.name}`
+  );
   if (deployedVersion && compareVersions(version, deployedVersion) < 0) {
-    throw configError(
+    throw redisConfigError(
       resource,
       `The cache runs version ${deployedVersion}; it cannot be downgraded to ${version}.`,
       `Set \`engine.properties.version\` to '${deployedVersion}' or later.`
@@ -303,17 +307,17 @@ export const getRedisServerlessCacheResource = ({
 }) => {
   const { maxDataGb, maxEcpuPerSecond } = resource.engine.properties || {};
   if (maxDataGb !== undefined && (!Number.isInteger(maxDataGb) || maxDataGb < 1 || maxDataGb > 5000)) {
-    throw configError(resource, '`maxDataGb` must be a whole number of GB between 1 and 5000.');
+    throw redisConfigError(resource, '`maxDataGb` must be a whole number of GB between 1 and 5000.');
   }
   if (
     maxEcpuPerSecond !== undefined &&
     (!Number.isInteger(maxEcpuPerSecond) || maxEcpuPerSecond < 1000 || maxEcpuPerSecond > 15_000_000)
   ) {
-    throw configError(resource, '`maxEcpuPerSecond` must be a whole number between 1,000 and 15,000,000.');
+    throw redisConfigError(resource, '`maxEcpuPerSecond` must be a whole number between 1,000 and 15,000,000.');
   }
   const automatedBackupRetentionDays = resource.automatedBackupRetentionDays;
   if (automatedBackupRetentionDays !== undefined && automatedBackupRetentionDays > 35) {
-    throw configError(resource, '`automatedBackupRetentionDays` can be at most 35 for serverless caches.');
+    throw redisConfigError(resource, '`automatedBackupRetentionDays` can be at most 35 for serverless caches.');
   }
   return cfnResource('AWS::ElastiCache::ServerlessCache', {
     ServerlessCacheName: awsResourceNames.redisServerlessCacheName(

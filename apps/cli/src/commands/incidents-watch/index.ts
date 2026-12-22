@@ -2,7 +2,7 @@ import { publicCommandLine } from '../../config/cli/public-names';
 import { tuiManager } from '@application-services/tui-manager';
 import { CliError } from '@utils/errors';
 import { isAgentMode } from '../_utils/agent-mode';
-import { initializeControlPlaneOperation } from '../_utils/initialization';
+import { initializeControlPlaneOperation, requiredArg } from '../_utils/initialization';
 import { IncidentWatchTimeoutError, waitForIncidentResolution, type IncidentWatchObservation } from './watch-incident';
 
 const DEFAULT_TIMEOUT_SECONDS = 15 * 60;
@@ -56,7 +56,7 @@ export const commandIncidentsWatch = async () => {
 
   try {
     const result = await waitForIncidentResolution({
-      fetchIncident: () => apiClient.incidentStatus({ incidentId: args.incidentId }),
+      fetchIncident: () => apiClient.incidentStatus({ incidentId: requiredArg(args, 'incidentId') }),
       timeoutMs: timeoutSeconds * 1_000,
       stabilityMs: stabilitySeconds * 1_000,
       onObservation: reportObservation

@@ -43,7 +43,7 @@ describe('reading the aliases', () => {
 
 describe('the workflows of a template', () => {
   test('functions with a DurableConfig and a literal name', () => {
-    const template = {
+    const template: CloudFormationTemplate = {
       Resources: {
         OnboardingFunction: {
           Type: 'AWS::Lambda::Function',
@@ -52,7 +52,7 @@ describe('the workflows of a template', () => {
         ApiFunction: { Type: 'AWS::Lambda::Function', Properties: { FunctionName: 'shop-api' } },
         Bucket: { Type: 'AWS::S3::Bucket', Properties: {} }
       }
-    } as unknown as CloudFormationTemplate;
+    };
     expect(workflowFunctionNamesOf(template)).toEqual(['shop-onboarding']);
   });
 });

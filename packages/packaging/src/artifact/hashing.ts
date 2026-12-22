@@ -38,7 +38,9 @@ const hashFileContents = ({ sourcePath, size }: Extract<ArchiveEntry, { type: 'f
  * exactly what `listArchiveEntries` gives the archiver.
  */
 export const getArchiveInventoryChecksum = async (entries: ArchiveEntry[]): Promise<string> => {
-  const contents = await Promise.all(entries.map((entry) => (entry.type === 'file' ? hashFileContents(entry) : null)));
+  const contents = await Promise.all(
+    entries.map(async (entry) => (entry.type === 'file' ? await hashFileContents(entry) : null))
+  );
   const hash = createHash('sha256');
   hash.update(`${ARCHIVE_INVENTORY_FORMAT}\n`);
   entries.forEach((entry, index) => {

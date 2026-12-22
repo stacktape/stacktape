@@ -35,9 +35,7 @@ import {
   CloudFormationClient,
   DeleteStackCommand,
   DescribeStackResourcesCommand,
-  DescribeStacksCommand,
-  waitUntilStackDeleteComplete,
-  type Stack
+  waitUntilStackDeleteComplete
 } from '@aws-sdk/client-cloudformation';
 import { CloudWatchLogsClient, DeleteLogGroupCommand, DescribeLogGroupsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { CodeDeployClient, ListDeploymentsCommand } from '@aws-sdk/client-codedeploy';
@@ -53,6 +51,9 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { readStackLockHolder } from '../code-swap/stack-lock-state';
+import { asError } from './caught-error';
+import { assert, describeStack, sleep } from './source-cli-canary';
+import { isMissing } from './cost-command-canary';
 
 type Environment = Record<string, string | undefined>;
 const PREFIX = 'STP_AWS_RELEASE_CANARY_';
@@ -61,11 +62,6 @@ const OWNER_TAG = 'stacktape-canary-owner';
 const CLI_DIRECTORY = join(import.meta.dir, '..', '..');
 const REPO_ROOT = join(CLI_DIRECTORY, '..', '..');
 const COMMAND_TIMEOUT_MS = 45 * 60 * 1000;
-
-const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
-  if (!condition) throw new Error(message);
-};
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const STACK_KINDS = ['database', 'variants', 'extras', 'lock', 'function'] as const;
 type StackKind = (typeof STACK_KINDS)[number];
@@ -265,17 +261,6 @@ const createClients = ({ profile, region }: Options) => {
   };
 };
 type Clients = ReturnType<typeof createClients>;
-
-const describeStack = async (client: CloudFormationClient, stackName: string): Promise<Stack | undefined> => {
-  try {
-    return (await client.send(new DescribeStacksCommand({ StackName: stackName }))).Stacks?.[0];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ValidationError' && /does not exist/i.test(error.message)) {
-      return undefined;
-    }
-    throw error;
-  }
-};
 
 const stackResources = async (clients: Clients, stackName: string) =>
   (await clients.cloudFormation.send(new DescribeStackResourcesCommand({ StackName: stackName }))).StackResources ?? [];
@@ -1418,9 +1403,6 @@ hooks:
   await rm(other, { recursive: true, force: true });
 };
 
-const isMissing = (error: unknown, names: string[]) =>
-  error instanceof Error && (names.includes(error.name) || /not ?found|does not exist/i.test(error.message));
-
 const cleanupStack = async (clients: Clients, options: Options, state: State, stack: StackState) => {
   const canary = new CanaryStack(options, clients, state, stack);
   const existing = await describeStack(clients.cloudFormation, stack.stackName);
@@ -1560,8 +1542,8 @@ export const runReleaseCommandCanary = async ({ cleanupOnly = false }: { cleanup
   };
   await writeState(options, state);
 
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   try {
     const results = await Promise.allSettled(
       stacks.map((stackState) => {
@@ -1576,13 +1558,13 @@ export const runReleaseCommandCanary = async ({ cleanupOnly = false }: { cleanup
     const failures = results.filter((result) => result.status === 'rejected') as PromiseRejectedResult[];
     if (failures.length) throw new Error(failures.map(({ reason }) => String(reason)).join('\n\n'));
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     try {
       await cleanupAll(clients, options, state);
       report.cleanup = 'verified';
     } catch (error) {
-      cleanupError = error;
+      cleanupError = asError(error);
     }
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

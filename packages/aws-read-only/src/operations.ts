@@ -14,8 +14,8 @@
  * `GetParameters`, `GetParametersByPath`, `GetParameterHistory`). Their metadata operations stay. The executor also
  * masks credentials and configuration values in what accepted reads return: environment variable values of Lambda
  * functions, ECS and Batch containers and canaries and a Cognito app client's secret, and a CloudFormation template
- * comes back as its structure without any value. Other accepted reads, such as log events, S3 objects and DynamoDB
- * items, return application data as it is.
+ * comes back as its structure without any value; the deployment bucket's objects, which include the raw template, are
+ * refused. Other accepted reads, such as log events, S3 objects and DynamoDB items, return application data as it is.
  *
  * Reviewed means "returns information and changes nothing an observer would notice". A verb prefix does not decide
  * that, which is why there is no `Get*` rule here: Step Functions `GetActivityTask` claims a task, records

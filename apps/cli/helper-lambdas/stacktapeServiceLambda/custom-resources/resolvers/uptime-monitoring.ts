@@ -22,6 +22,7 @@ import { tagNames } from '@stacktape/naming/tag-names';
 import { getAssumeRolePolicyDocumentForFunctionRole } from 'src/aws/iam';
 import { PERMISSIONS_BOUNDARY_ENV } from 'src/config/constants';
 import { wait } from '@utils/misc';
+import { requireEnv } from '../../utils';
 
 const PROBER_RUNTIME = 'nodejs22.x';
 const PROBER_MEMORY_MB = 192;
@@ -45,9 +46,9 @@ const clientsFor = (region: string) => {
 };
 
 const stackTags = () => ({
-  [tagNames.stackName()]: process.env.STACK_NAME,
-  [tagNames.projectName()]: process.env.PROJECT_NAME,
-  [tagNames.stage()]: process.env.STAGE
+  [tagNames.stackName()]: requireEnv('STACK_NAME'),
+  [tagNames.projectName()]: requireEnv('PROJECT_NAME'),
+  [tagNames.stage()]: requireEnv('STAGE')
 });
 
 export const uptimeMonitoring: ServiceLambdaResolver<StpServiceCustomResourceProperties['uptimeMonitoring']> = async (

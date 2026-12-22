@@ -31,6 +31,7 @@ import { saveSsoSetupProfile, ssoSetupRoles, startSsoSetupSignIn, startWizardBro
 import { browse, startFakeSignIn } from '../../aws/login-sign-in.fixture';
 import { setUpPipelineAccess } from '../cicd/pipeline-access';
 import { fakeIam } from '../cicd/pipeline-access.fixture';
+import { valueAt } from '../../../tests/value-at';
 
 let session: WizardSession | undefined;
 
@@ -789,12 +790,12 @@ describe('startWizardSession', () => {
         'Content-Type': 'application/json',
         'x-csrf-token': csrfToken
       };
-      const post = async (path: string, body: unknown = {}) =>
+      const postJson = async (path: string, body: unknown = {}) =>
         (await (
           await fetch(`${origin}${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
         ).json()) as PageState;
       const state = async () => (await (await fetch(`${origin}/api/state`, { headers })).json()) as PageState;
-      return { post, state };
+      return { postJson, state };
     };
     const until = async (condition: () => Promise<boolean>) => {
       for (let attempt = 0; attempt < 100 && !(await condition()); attempt++) await Bun.sleep(10);
@@ -823,7 +824,7 @@ describe('startWizardSession', () => {
             return { path: '/repo/stacktape.yml', filename: 'stacktape.yml', ...(region ? { region } : {}) };
           }
         });
-        const { post, state } = await connect();
+        const { postJson, state } = await connect();
 
         // Before the identity answers, the machine's region is what the file would declare.
         expect((await state()).region).toBe('eu-central-1');
@@ -833,11 +834,11 @@ describe('startWizardSession', () => {
         await until(async () => (await state()).region === 'us-east-1');
         expect((await state()).composition?.configText?.yaml).toContain('region: us-east-1');
 
-        const rechecked = await post('/api/recheck');
+        const rechecked = await postJson('/api/recheck');
         expect(rechecked.region).toBe('ap-southeast-2');
         expect(rechecked.composition?.configText?.yaml).toContain('region: ap-southeast-2');
 
-        const written = await post('/api/write', { format: 'yaml' });
+        const written = await postJson('/api/write', { format: 'yaml' });
         expect(declared).toEqual(['ap-southeast-2']);
         expect(written.configFile?.region).toBe('ap-southeast-2');
       });
@@ -858,19 +859,19 @@ describe('startWizardSession', () => {
             return { path: '/repo/stacktape.yml', filename: 'stacktape.yml', ...(region ? { region } : {}) };
           }
         });
-        const { post, state } = await connect();
+        const { postJson, state } = await connect();
         await until(async () => (await state()).region === 'us-east-1');
 
-        const picked = await post('/api/region', { region: 'eu-north-1' });
+        const picked = await postJson('/api/region', { region: 'eu-north-1' });
         expect(picked.region).toBe('eu-north-1');
         expect(picked.composition?.configText?.yaml).toContain('region: eu-north-1');
         // A region the CLI cannot deploy to is never written into the file.
-        expect((await post('/api/region', { region: 'xx-nowhere-1' })).region).toBe('eu-north-1');
+        expect((await postJson('/api/region', { region: 'xx-nowhere-1' })).region).toBe('eu-north-1');
 
-        await post('/api/write', { format: 'yaml' });
+        await postJson('/api/write', { format: 'yaml' });
         expect(declared).toEqual(['eu-north-1']);
         // Changing it on the Deploy step drops the written file, which the page then writes again with the new region.
-        const moved = await post('/api/region', { region: 'us-west-2' });
+        const moved = await postJson('/api/region', { region: 'us-west-2' });
         expect(moved.region).toBe('us-west-2');
         expect(moved.configFile).toBeUndefined();
       });
@@ -904,15 +905,15 @@ describe('startWizardSession', () => {
         },
         deploy: async () => ({ ok: true, code: 'OK', message: 'Deployed' })
       });
-      const { post, state } = await connect();
-      await post('/api/write', { format: 'yaml' });
+      const { postJson, state } = await connect();
+      await postJson('/api/write', { format: 'yaml' });
       const where = { stage: 'dev', region: 'eu-west-1' };
-      await post('/api/deploy', { ...where, expected: { kind: 'check' } });
+      await postJson('/api/deploy', { ...where, expected: { kind: 'check' } });
 
       isHeld = true;
-      const looking = post('/api/deploy', { ...where, expected: { kind: 'check' } });
+      const looking = postJson('/api/deploy', { ...where, expected: { kind: 'check' } });
       await until(async () => release !== undefined);
-      const deploying = post('/api/deploy', { ...where, expected: { kind: 'create' } });
+      const deploying = postJson('/api/deploy', { ...where, expected: { kind: 'create' } });
       await new Promise((resolve) => setTimeout(resolve, 50));
       release!();
       await Promise.all([looking, deploying]);
@@ -1064,7 +1065,7 @@ describe('startWizardSession', () => {
       const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
       const { csrfToken } = (await handshake.json()) as { csrfToken: string };
       const headers = { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', 'x-csrf-token': csrfToken };
-      const post = (expected: { kind: string; stackId?: string }) =>
+      const postDeploy = (expected: { kind: string; stackId?: string }) =>
         fetch(`${origin}/api/deploy`, {
           method: 'POST',
           headers,
@@ -1072,16 +1073,16 @@ describe('startWizardSession', () => {
         });
       await fetch(`${origin}/api/write`, { method: 'POST', headers, body: JSON.stringify({ format: 'yaml' }) });
 
-      await post({ kind: 'check' });
+      await postDeploy({ kind: 'check' });
       expect(session.server.current().deployTarget).toMatchObject({ status: 'updateable', stackId });
       expect(deployed).toHaveLength(0);
 
       // Neither a create confirmation nor an update for a different physical stack widens consent.
-      await post({ kind: 'create' });
-      await post({ kind: 'update', stackId: `${stackId}-replacement` });
+      await postDeploy({ kind: 'create' });
+      await postDeploy({ kind: 'update', stackId: `${stackId}-replacement` });
       expect(deployed).toHaveLength(0);
 
-      await post({ kind: 'update', stackId });
+      await postDeploy({ kind: 'update', stackId });
       for (let attempt = 0; attempt < 50 && deployed.length === 0; attempt += 1) {
         await new Promise((wait) => setTimeout(wait, 10));
       }
@@ -1235,7 +1236,7 @@ describe('startWizardSession', () => {
       const cookie = handshake.headers.get('set-cookie')?.split(';')[0] ?? '';
       const { csrfToken } = (await handshake.json()) as { csrfToken: string };
       const headers = { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', 'x-csrf-token': csrfToken };
-      const post = (expected: { kind: string }) =>
+      const postDeploy = (expected: { kind: string }) =>
         fetch(`${origin}/api/deploy`, {
           method: 'POST',
           headers,
@@ -1243,11 +1244,11 @@ describe('startWizardSession', () => {
         });
       await fetch(`${origin}/api/write`, { method: 'POST', headers, body: JSON.stringify({ format: 'yaml' }) });
 
-      const firstCheck = post({ kind: 'check' });
+      const firstCheck = postDeploy({ kind: 'check' });
       await started;
       // A second tab cannot start another probe or turn its click into create consent while the
       // first read-only observation is unresolved.
-      await post({ kind: 'create' });
+      await postDeploy({ kind: 'create' });
       expect(inspections).toBe(1);
       expect(deployed).toEqual([]);
 
@@ -2659,22 +2660,20 @@ describe('what the page sets besides choices', () => {
     };
     session = await startWizardSession({ projectName: 'demo', result: factsFor({ dependencies: [database] }) });
     const { post } = await connect();
-    type Resources = Record<string, { properties: Record<string, any> }>;
-    const resourcesOf = (state: PageState) => (state.composition as unknown as { resources: Resources }).resources;
+    const primaryInstanceOf = (state: PageState) =>
+      valueAt(state.composition, 'resources.mainDatabase.properties.engine.properties.primaryInstance');
 
     const sized = await post('/api/setting', {
       resource: 'mainDatabase',
       setting: 'instanceSize',
       value: 'db.m7g.large'
     });
-    expect(resourcesOf(sized.state).mainDatabase!.properties.engine.properties.primaryInstance.instanceSize).toBe(
-      'db.m7g.large'
-    );
+    expect(primaryInstanceOf(sized.state)).toHaveProperty('instanceSize', 'db.m7g.large');
     // The preview the page shows and saves is the file with the setting in it, not a hand edit.
     expect(sized.state.composition!.configText!.yaml).toContain('instanceSize: db.m7g.large');
     expect(sized.state.configEdit).toBeUndefined();
     const standby = await post('/api/setting', { resource: 'mainDatabase', setting: 'multiAz', value: true });
-    expect(resourcesOf(standby.state).mainDatabase!.properties.engine.properties.primaryInstance.multiAz).toBe(true);
+    expect(primaryInstanceOf(standby.state)).toHaveProperty('multiAz', true);
 
     // Going private recomposes (it adds the access server); the size and the standby picked before stay.
     const privateNetwork = await post('/api/setting', {
@@ -2682,9 +2681,10 @@ describe('what the page sets besides choices', () => {
       setting: 'access',
       value: 'private'
     });
-    const resources = resourcesOf(privateNetwork.state);
-    expect(Object.values(resources).some((resource) => (resource as { type?: string }).type === 'bastion')).toBe(true);
-    expect(resources.mainDatabase!.properties.engine.properties.primaryInstance).toEqual({
+    const resources = valueAt(privateNetwork.state.composition, 'resources');
+    const resourceList = typeof resources === 'object' && resources !== null ? Object.values(resources) : [];
+    expect(resourceList.some((resource) => valueAt(resource, 'type') === 'bastion')).toBe(true);
+    expect(primaryInstanceOf(privateNetwork.state)).toEqual({
       instanceSize: 'db.m7g.large',
       multiAz: true
     });

@@ -108,6 +108,8 @@ const SIZE_PROPERTIES: Record<string, string[]> = {
   'AWS::RDS::DBCluster': ['ServerlessV2ScalingConfiguration']
 };
 
+const sizePropertiesOf = (type: unknown) => (typeof type === 'string' ? SIZE_PROPERTIES[type] : undefined) ?? [];
+
 /**
  * Compares the database's own resources in the deployed and the new template: its instances, replicas, cluster,
  * parameter and option groups, subnet group and security group. A short-pause resize is offered only when nothing but
@@ -140,7 +142,7 @@ export const describeDatabaseTemplateChange = ({
   // The deployed template was parsed from text; the new one is built in memory and can hold `undefined` members. Both
   // are compared as the JSON CloudFormation gets.
   const asDeployed = (resource: unknown) =>
-    resource === undefined ? undefined : (JSON.parse(JSON.stringify(resource)) as Record<string, any>);
+    resource === undefined ? undefined : (JSON.parse(JSON.stringify(resource)) as Record<string, unknown>);
   for (const logicalId of new Set(logicalIds)) {
     const before = asDeployed(oldTemplate?.Resources?.[logicalId]);
     const after = asDeployed(newTemplate.Resources?.[logicalId]);
@@ -149,7 +151,7 @@ export const describeDatabaseTemplateChange = ({
       otherChanges.push(`${logicalId} is ${after ? 'added' : 'removed'}`);
       continue;
     }
-    const sizeProperties = SIZE_PROPERTIES[after.Type] ?? [];
+    const sizeProperties = sizePropertiesOf(after.Type);
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       if (key === 'Properties') continue;
       if (!isDeepStrictEqual(before[key], after[key])) otherChanges.push(`${logicalId}.${key}`);

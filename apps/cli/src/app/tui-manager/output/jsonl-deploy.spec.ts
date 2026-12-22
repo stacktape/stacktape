@@ -241,7 +241,7 @@ const expectWellFormedStream = () => {
     'REGISTER_ECS_TASK_DEFINITION',
     'UPDATE_ECS_SERVICE'
   ]);
-  for (const record of [...events(), ...plans()].filter((record) => resourceWork.has(record.eventType))) {
+  for (const record of [...events(), ...plans()].filter((candidate) => resourceWork.has(candidate.eventType))) {
     expect(record.subject?.resource).toBeDefined();
   }
 
@@ -358,6 +358,8 @@ describe('a deploy on the --agent wire', () => {
     expectWellFormedStream();
 
     const failedBuild = events().find((event) => event.eventType === 'BUILD_CODE' && event.instanceId === 'web')!;
+    const failedBuildId = failedBuild.id;
+    if (!failedBuildId) throw new Error('The failed build was reported without an activity ID.');
     const name = (record: { eventType: string; instanceId?: string }) =>
       `${record.eventType}:${record.instanceId ?? ''}`;
     expect(
@@ -392,7 +394,7 @@ describe('a deploy on the --agent wire', () => {
       expect.objectContaining({ phase: 'INITIALIZE', status: 'success' }),
       expect.objectContaining({ phase: 'BUILD_AND_PACKAGE', status: 'error' })
     ]);
-    expect(operationSession.store.getSnapshot().activities[failedBuild.id]?.status).toBe('error');
+    expect(operationSession.store.getSnapshot().activities[failedBuildId]?.status).toBe('error');
   });
 });
 

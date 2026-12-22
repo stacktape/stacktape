@@ -40,7 +40,7 @@ export const getIniFileContent = async (filePath: string) => {
 
 export const adjustIniFileContent = async (
   filePath: string,
-  adjustFn: (parsedContent: Record<string, any>) => Record<string, any>
+  adjustFn: (parsedContent: Record<string, unknown>) => Record<string, unknown>
 ) => {
   const originalContent = await getIniFileContent(filePath);
   return outputFile(filePath, encode(adjustFn(originalContent || {})));
@@ -160,6 +160,7 @@ export const getRelativePath = (itemPath: string) => {
   return relative(process.cwd(), itemPath);
 };
 
+/** Resolves once every entry is removed, so nothing written to the folder afterwards races a removal. */
 export const deleteDirectoryContent = async (dirPath: string) => {
-  return readdirSync(dirPath).map((entry) => remove(join(dirPath, entry)));
+  await Promise.all(readdirSync(dirPath).map((entry) => remove(join(dirPath, entry))));
 };

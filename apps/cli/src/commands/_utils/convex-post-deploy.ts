@@ -12,8 +12,7 @@ import { awsSdkManager } from '@utils/aws-sdk-manager';
 import { ExpectedError } from '@utils/errors';
 import { runEcsExecCommand } from '@utils/ssm-session';
 import { execa } from 'execa';
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+import { wait } from '@utils/misc';
 
 const parseConvexAdminKey = (output: string) => {
   const candidate = output
@@ -54,7 +53,7 @@ const getBackendEcsTarget = async (convex: StpConvex) => {
   const backendNameChain = [...convex.nameChain, 'backendContainerWorkload'];
   const backendResource = deployedStackOverviewManager.getStpResource({ nameChain: backendNameChain });
   const serviceEntry = Object.entries(backendResource?.cloudformationChildResources || {}).find(
-    ([, { cloudformationResourceType }]: any) =>
+    ([, { cloudformationResourceType }]) =>
       cloudformationResourceType === 'AWS::ECS::Service' ||
       cloudformationResourceType === 'Stacktape::ECSBlueGreenV1::Service'
   );
@@ -67,7 +66,7 @@ const getBackendEcsTarget = async (convex: StpConvex) => {
   }
 
   const ecsServiceCfLogicalName = serviceEntry[0];
-  const ecsServiceResource: any = stackManager.existingStackResources.find(
+  const ecsServiceResource = stackManager.existingStackResources.find(
     ({ LogicalResourceId }) => LogicalResourceId === ecsServiceCfLogicalName
   );
   const clusterArn = ecsServiceResource?.ecsService?.clusterArn;

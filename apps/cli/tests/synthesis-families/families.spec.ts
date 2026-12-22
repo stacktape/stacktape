@@ -60,11 +60,13 @@ import {
   validateFargateCapacityTransitions
 } from '@domain-services/template-manager/fargate-capacity';
 import { checkRollbackCapacity } from '../../src/commands/rollback';
+import { defined } from '../defined';
+import { at, listAt, listOrEmptyAt, recordAt, textAt } from '../../scripts/support/json-path';
 
 const fixturesDir = join(import.meta.dir, 'fixtures');
 const templateOutputDirectory = process.env.STACKTAPE_SYNTHESIS_FAMILY_TEMPLATE_OUTPUT_DIR;
 
-type Resource = { Type: string; Properties?: Record<string, any>; DependsOn?: string[] };
+type Resource = { Type: string; Properties?: Record<string, unknown>; DependsOn?: string[] };
 
 const authoringParams: Parameters<ReturnType<typeof defineConfig>>[0] = {
   projectName: 'characterization',
@@ -129,13 +131,12 @@ const expectReferencesResolve = (template: CloudFormationTemplate) => {
 const roleStatements = (template: CloudFormationTemplate, roleLogicalId: string) => {
   const role = template.Resources[roleLogicalId] as Resource;
   expect(role?.Type).toBe('AWS::IAM::Role');
-  return (role.Properties?.Policies ?? []).flatMap(
-    (policy: { PolicyDocument: { Statement: { Action: string | string[]; Resource: unknown }[] } }) =>
-      policy.PolicyDocument.Statement.map((statement) => ({
-        actions: [statement.Action].flat(),
-        resource: json(statement.Resource)
-      }))
-  ) as { actions: string[]; resource: string }[];
+  return listOrEmptyAt(role, 'Properties', 'Policies').flatMap((policy) =>
+    listAt(policy, 'PolicyDocument', 'Statement').map((statement) => ({
+      actions: [at(statement, 'Action')].flat().map((action) => textAt(action)),
+      resource: json(at(statement, 'Resource'))
+    }))
+  );
 };
 
 describe('AgentCore family', () => {
@@ -215,7 +216,10 @@ describe('AgentCore family', () => {
     });
     expect((template.Resources[defaultEndpointId] as Resource).Properties?.AgentRuntimeVersion).toBe('1');
     expect(
-      calculatedStackOverviewManager.stackInfoMap.resources.supportAgent.referencableParams.endpointArn.value
+      defined(
+        calculatedStackOverviewManager.stackInfoMap.resources.supportAgent.referencableParams.endpointArn,
+        'the endpointArn parameter'
+      ).value
     ).toEqual({
       Ref: defaultEndpointId
     });
@@ -228,7 +232,9 @@ describe('AgentCore family', () => {
       ProtocolType: 'MCP',
       ProtocolConfiguration: { Mcp: { SearchType: 'SEMANTIC' } }
     });
-    expect(target.resource.Properties?.TargetConfiguration.Mcp.Lambda.ToolSchema.InlinePayload).toEqual([
+    expect(
+      at(target.resource.Properties, 'TargetConfiguration', 'Mcp', 'Lambda', 'ToolSchema', 'InlinePayload')
+    ).toEqual([
       {
         Name: 'lookupOrder',
         Description: 'Looks up an order',
@@ -248,7 +254,10 @@ describe('AgentCore family', () => {
       Enabled: true,
       S3Location: { Bucket: bucketName, Prefix: 'sessions/' }
     });
-    const browserStatements = roleStatements(template, browser.resource.Properties?.ExecutionRoleArn['Fn::GetAtt'][0]);
+    const browserStatements = roleStatements(
+      template,
+      textAt(browser.resource.Properties, 'ExecutionRoleArn', 'Fn::GetAtt', 0)
+    );
     expect(browserStatements.find(({ actions }) => actions.includes('s3:ListBucket'))?.resource).toBe(
       json([{ 'Fn::Join': ['', ['arn:aws:s3:::', bucketName]] }])
     );
@@ -279,7 +288,7 @@ describe('AgentCore family', () => {
     expect(json(target.resource.Properties?.TargetConfiguration)).toContain(toolsFunction![0]);
 
     // The runtime role may use memory, the gateway, the browser and the code interpreter.
-    const roleLogicalId = runtime.resource.Properties?.RoleArn['Fn::GetAtt'][0] as string;
+    const roleLogicalId = textAt(runtime.resource.Properties, 'RoleArn', 'Fn::GetAtt', 0);
     const statements = roleStatements(template, roleLogicalId);
     const allActions = statements.flatMap(({ actions }) => actions);
     expect(allActions.some((action) => /^bedrock-agentcore:.*Memory|bedrock-agentcore:\*/.test(action))).toBe(true);
@@ -362,7 +371,10 @@ describe('AgentCore family', () => {
         .sort()
     ).toEqual([previewId, cfLogicalNames.agentCoreRuntimeEndpoint('reviewAgent', 'stable')].sort());
     expect(
-      calculatedStackOverviewManager.stackInfoMap.resources.reviewAgent.referencableParams.endpointArn.value
+      defined(
+        calculatedStackOverviewManager.stackInfoMap.resources.reviewAgent.referencableParams.endpointArn,
+        'the endpointArn parameter'
+      ).value
     ).toEqual({ Ref: previewId });
   });
 });
@@ -381,7 +393,9 @@ describe('Convex family', () => {
     const listenerRules = resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::ListenerRule');
     const targetGroups = resourcesOfType(template, 'AWS::ElasticLoadBalancingV2::TargetGroup');
     // Convex cloud API (3210), site/HTTP actions (3211) and the dashboard enabled by default (6791).
-    expect(targetGroups.map(([, resource]) => resource.Properties?.Port).sort()).toEqual([3210, 3211, 6791]);
+    expect(
+      targetGroups.map(([, resource]) => Number(resource.Properties?.Port)).sort((left, right) => left - right)
+    ).toEqual([3210, 3211, 6791]);
     expect(listenerRules.length).toBeGreaterThanOrEqual(3);
     for (const [, targetGroup] of targetGroups.filter(([, resource]) => resource.Properties?.Port !== 6791)) {
       expect(targetGroup.Properties?.HealthCheckPath).toBe('/');
@@ -563,7 +577,7 @@ describe('raw CloudFormation resources and overrides', () => {
     expect(fn.Properties?.ReservedConcurrentExecutions).toBe(100);
     expect(fn.Properties?.Description).toBe('overridden');
     expect(json(fn.Properties?.Environment)).toContain('SENDER_DOMAIN');
-    const roleLogicalId = fn.Properties?.Role['Fn::GetAtt'][0] as string;
+    const roleLogicalId = textAt(fn.Properties, 'Role', 'Fn::GetAtt', 0);
     const statements = roleStatements(template, roleLogicalId);
     expect(
       statements.some(({ actions }) => actions.includes('ses:SendEmail') && actions.includes('ses:SendRawEmail'))
@@ -711,18 +725,23 @@ describe('container rolling deployment family', () => {
   const earlySuccess = { Enable: true, HealthyPercent: 100, SourceServiceRevisionCleanup: 'DEFERRED' };
   const deploymentConfiguration = (template: CloudFormationTemplate, workloadName: string, blueGreen = false) => {
     const service = template.Resources[cfLogicalNames.ecsService(workloadName, blueGreen)] as Resource;
-    return (blueGreen ? service.Properties?.ECSService : service.Properties)?.DeploymentConfiguration;
+    return at(blueGreen ? at(service.Properties, 'ECSService') : service.Properties, 'DeploymentConfiguration');
   };
   const deregistrationDelays = (template: CloudFormationTemplate, workloadName: string, blueGreen = false) => {
     const service = template.Resources[cfLogicalNames.ecsService(workloadName, blueGreen)] as Resource;
-    const loadBalancers = (blueGreen ? service.Properties?.ECSService : service.Properties)?.LoadBalancers as {
-      TargetGroupArn: { Ref: string };
-    }[];
-    return loadBalancers.map(
-      ({ TargetGroupArn }) =>
-        (template.Resources[TargetGroupArn.Ref] as Resource).Properties?.TargetGroupAttributes.find(
-          ({ Key }: { Key: string }) => Key === 'deregistration_delay.timeout_seconds'
-        ).Value
+    const loadBalancers = listAt(
+      blueGreen ? at(service.Properties, 'ECSService') : service.Properties,
+      'LoadBalancers'
+    );
+    return loadBalancers.map((loadBalancer) =>
+      at(
+        listAt(
+          template.Resources[textAt(loadBalancer, 'TargetGroupArn', 'Ref')],
+          'Properties',
+          'TargetGroupAttributes'
+        ).find((attribute) => at(attribute, 'Key') === 'deregistration_delay.timeout_seconds'),
+        'Value'
+      )
     );
   };
   const stopTimeouts = (template: CloudFormationTemplate, workloadName: string) =>
@@ -771,9 +790,9 @@ describe('container rolling deployment family', () => {
     expect(stopTimeouts(template, 'albWeb')).toEqual([30]);
 
     // Cloud Map and Service Connect count a task healthy once it runs; only a container health check says more.
-    expect(deploymentConfiguration(template, 'apiWeb').EarlySuccessCriteria).toBeUndefined();
-    expect(deploymentConfiguration(template, 'internal').EarlySuccessCriteria).toBeUndefined();
-    expect(deploymentConfiguration(template, 'checkedApiWeb').EarlySuccessCriteria).toEqual(earlySuccess);
+    expect(at(deploymentConfiguration(template, 'apiWeb'), 'EarlySuccessCriteria')).toBeUndefined();
+    expect(at(deploymentConfiguration(template, 'internal'), 'EarlySuccessCriteria')).toBeUndefined();
+    expect(at(deploymentConfiguration(template, 'checkedApiWeb'), 'EarlySuccessCriteria')).toEqual(earlySuccess);
 
     // ECS reverses START dependencies at shutdown. Retiring HTTP API servers stay alive while the managed
     // sidecar waits for API Gateway's cached Cloud Map routes; readiness and application stop timeouts stay separate.
@@ -801,7 +820,7 @@ describe('container rolling deployment family', () => {
     expect(stopTimeouts(template, 'internal')).toEqual([30]);
 
     // A worker receives no traffic, and its configured stop timeout wins over the default.
-    expect(deploymentConfiguration(template, 'worker').EarlySuccessCriteria).toEqual(earlySuccess);
+    expect(at(deploymentConfiguration(template, 'worker'), 'EarlySuccessCriteria')).toEqual(earlySuccess);
     expect(stopTimeouts(template, 'worker')).toEqual([10]);
   });
 
@@ -812,13 +831,13 @@ describe('container rolling deployment family', () => {
       const taskDefinition = structuredClone(
         template.Resources[cfLogicalNames.ecsTaskDefinition('apiWeb')]
       ) as Resource;
-      taskDefinition.Properties!.ContainerDefinitions.push({
+      listAt(taskDefinition, 'Properties', 'ContainerDefinitions').push({
         Name: 'telemetry',
         Essential: false,
         HealthCheck: { Command: ['CMD', 'true'] }
       });
       if (supervisor)
-        taskDefinition.Properties!.ContainerDefinitions[0].HealthCheck = {
+        recordAt(taskDefinition, 'Properties', 'ContainerDefinitions', 0).HealthCheck = {
           Command: ['CMD', '/stacktape-supervisor', 'readiness']
         };
       const original = configManager.allContainerWorkloads.find(({ name }) => name === 'apiWeb')!;
@@ -995,7 +1014,7 @@ describe('container rolling deployment family', () => {
         }
       })
     );
-    expect(deploymentConfiguration(template, 'albWeb').EarlySuccessCriteria).toEqual({
+    expect(at(deploymentConfiguration(template, 'albWeb'), 'EarlySuccessCriteria')).toEqual({
       ...earlySuccess,
       SourceServiceRevisionCleanup: 'BLOCKING'
     });
@@ -1050,7 +1069,7 @@ describe('container rolling deployment family', () => {
         logicalId,
         [
           resource.Properties?.ScalingTargetId,
-          resource.Properties?.TargetTrackingScalingPolicyConfiguration.TargetValue
+          at(resource.Properties, 'TargetTrackingScalingPolicyConfiguration', 'TargetValue')
         ]
       ])
     );
@@ -1064,8 +1083,12 @@ describe('container rolling deployment family', () => {
       [memoryPolicy('tuned')]: [target('tuned'), 80]
     });
     expect(
-      (template.Resources[cpuPolicy('tuned')] as Resource).Properties?.TargetTrackingScalingPolicyConfiguration
-        .ScaleOutCooldown
+      at(
+        template.Resources[cpuPolicy('tuned')],
+        'Properties',
+        'TargetTrackingScalingPolicyConfiguration',
+        'ScaleOutCooldown'
+      )
     ).toBe(120);
   });
 });
@@ -1353,7 +1376,7 @@ describe('Fargate Spot family', () => {
             }
           }
         }
-      } as unknown as CloudFormationTemplate)
+      } satisfies CloudFormationTemplate)
     ).toEqual([]);
     // The config now loaded marks no stage type, so the stage name decides.
     await checkRollback({ v000003: allSpot }, { stageName: 'dev', targetVersion: 'v000003' });
@@ -1857,8 +1880,12 @@ describe('Redis family', () => {
     ]) {
       expect(resourcesOfType(template, nodeOnly)).toEqual([]);
     }
-    expect(json(params().host.value)).toBe(json({ 'Fn::GetAtt': [cache.logicalId, 'Endpoint.Address'] }));
-    expect(json(params().readerPort.value)).toBe(json({ 'Fn::GetAtt': [cache.logicalId, 'ReaderEndpoint.Port'] }));
+    expect(json(defined(params().host, 'the host parameter').value)).toBe(
+      json({ 'Fn::GetAtt': [cache.logicalId, 'Endpoint.Address'] })
+    );
+    expect(json(defined(params().readerPort, 'the readerPort parameter').value)).toBe(
+      json({ 'Fn::GetAtt': [cache.logicalId, 'ReaderEndpoint.Port'] })
+    );
   });
 
   test('a node-based Valkey cache gets the latest version and a matching parameter group', async () => {

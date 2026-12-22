@@ -63,11 +63,11 @@ export const projectSettingsForCommand = (command: StacktapeCommand): readonly P
 };
 
 /**
- * Whether an unreadable settings block stops the command. Commands that load the config (they accept `--config`) fail
- * on it anyway, so they fail early with the precise message. Every other command continues without settings: a broken
- * config must never block a command that does not use it.
+ * Whether the command loads the config: it accepts `--config`. Such a command fails on an unreadable settings block
+ * anyway, so it fails early with the precise message. Every other command continues without settings, and does not load
+ * the config later either: a broken config must never block a command that does not use it.
  */
-export const projectSettingsErrorsAreFatal = (command: StacktapeCommand): boolean =>
+export const commandLoadsConfig = (command: StacktapeCommand): boolean =>
   getAllowedArgs(command).includes('configPath');
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -88,7 +88,7 @@ export const locateConfigFile = ({
   configPath?: string;
   currentWorkingDirectory?: string;
   cwd?: string;
-}): { path?: string; explicit: boolean } => {
+}): { path: string; explicit: true } | { path: string | undefined; explicit: false } => {
   const directory = resolve(cwd, currentWorkingDirectory || '.');
   if (configPath) {
     return { path: isAbsolute(configPath) ? configPath : join(directory, configPath), explicit: true };
@@ -181,7 +181,7 @@ type Node = import('typescript').Node;
 type Expression = import('typescript').Expression;
 type SourceFile = import('typescript').SourceFile;
 
-const unwrap = (ts: Ts, expression: Expression): Expression => {
+export const unwrap = (ts: Ts, expression: Expression): Expression => {
   let current = expression;
   while (
     ts.isParenthesizedExpression(current) ||
@@ -399,7 +399,7 @@ export const readCommandProjectSettings = async ({
       )
     };
   } catch (error) {
-    if (projectSettingsErrorsAreFatal(command) && error instanceof CliError) return { settings: {}, error };
+    if (commandLoadsConfig(command) && error instanceof CliError) return { settings: {}, error };
     return { settings: {} };
   }
 };

@@ -22,7 +22,9 @@ import type { GitHost } from '../../src/init/cicd/detect-host';
 import { startMiniStack } from '@stacktape/ministack/fixture';
 import { buildOfflineQualificationEnvironment } from '../qualification/offline-aws';
 import { runProcess } from '../qualification/process';
+import { at, listAt, optionalAt } from '../support/json-path';
 import { createInitSandbox, packageOffline, runSourceInit, type InitSandbox } from './harness';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 const cliDirectory = join(import.meta.dir, '..', '..');
 const roots: string[] = [];
@@ -38,30 +40,33 @@ type DeployStep = { command: string; environment: Record<string, string> };
 const GITHUB_SECRET = /\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}/g;
 
 /** What a GitHub-hosted runner hands the step that runs `stacktape deploy`. */
-const githubDeployStep = (workflow: any, secrets: Record<string, string>): DeployStep => {
+const githubDeployStep = (workflow: unknown, secrets: Record<string, string>): DeployStep => {
   const resolve = (value: unknown) =>
     String(value).replace(GITHUB_SECRET, (_match, name: string) => secrets[name] ?? '');
+  const entriesOf = (scope: unknown) => (isRecord(scope) ? Object.entries(scope) : []);
   const environment: Record<string, string> = {};
-  for (const scope of [workflow.env, workflow.jobs.deploy.env]) {
-    for (const [name, value] of Object.entries(scope ?? {})) environment[name] = resolve(value);
+  for (const scope of [optionalAt(workflow, 'env'), at(workflow, 'jobs', 'deploy', 'env')]) {
+    for (const [name, value] of entriesOf(scope)) environment[name] = resolve(value);
   }
-  for (const step of workflow.jobs.deploy.steps as Array<Record<string, any>>) {
+  for (const step of listAt(workflow, 'jobs', 'deploy', 'steps')) {
+    const uses = optionalAt(step, 'uses');
+    const run = optionalAt(step, 'run');
     // configure-aws-credentials exports temporary credentials to every later step when the role resolves.
-    if (String(step.uses ?? '').startsWith('aws-actions/configure-aws-credentials@')) {
-      if (resolve(step.with?.['role-to-assume'] ?? '') !== '') {
+    if (typeof uses === 'string' && uses.startsWith('aws-actions/configure-aws-credentials@')) {
+      if (resolve(optionalAt(step, 'with', 'role-to-assume') ?? '') !== '') {
         Object.assign(environment, {
           AWS_ACCESS_KEY_ID: 'ci-temporary-access-key',
           AWS_SECRET_ACCESS_KEY: 'ci-temporary-secret',
           AWS_SESSION_TOKEN: 'ci-temporary-session',
-          AWS_REGION: resolve(step.with['aws-region']),
-          AWS_DEFAULT_REGION: resolve(step.with['aws-region'])
+          AWS_REGION: resolve(at(step, 'with', 'aws-region')),
+          AWS_DEFAULT_REGION: resolve(at(step, 'with', 'aws-region'))
         });
       }
       continue;
     }
-    if (typeof step.run === 'string' && step.run.includes('stacktape deploy')) {
-      for (const [name, value] of Object.entries(step.env ?? {})) environment[name] = resolve(value);
-      return { command: step.run, environment };
+    if (typeof run === 'string' && run.includes('stacktape deploy')) {
+      for (const [name, value] of entriesOf(optionalAt(step, 'env'))) environment[name] = resolve(value);
+      return { command: run, environment };
     }
   }
   throw new Error('The GitHub workflow has no step that runs stacktape deploy.');
@@ -75,10 +80,10 @@ const scriptDeployStep = (script: unknown[], secrets: Record<string, string>): D
 };
 
 const deployStepFor = (host: GitHost, contents: string, secrets: Record<string, string>): DeployStep => {
-  const pipeline = parseYaml(contents) as any;
+  const pipeline: unknown = parseYaml(contents);
   if (host === 'github') return githubDeployStep(pipeline, secrets);
-  if (host === 'gitlab') return scriptDeployStep(pipeline.deploy.script, secrets);
-  return scriptDeployStep(pipeline.pipelines.branches.main[0].step.script, secrets);
+  if (host === 'gitlab') return scriptDeployStep(listAt(pipeline, 'deploy', 'script'), secrets);
+  return scriptDeployStep(listAt(pipeline, 'pipelines', 'branches', 'main', 0, 'step', 'script'), secrets);
 };
 
 const startStacktapeApiRecorder = async () => {
@@ -249,21 +254,22 @@ describe('a fresh clone deployed by the written pipeline', () => {
           cliVersion: '4.0.0'
         }
       });
-      const workflow = parseYaml(await readFile(written.path, 'utf8')) as any;
+      const workflow: unknown = parseYaml(await readFile(written.path, 'utf8'));
       // Every shell step before the deploy runs in the checkout, as the runner would run it. Installing the
       // pinned CLI is skipped: the current source stands in for it.
-      for (const step of workflow.jobs.deploy.steps as Array<Record<string, any>>) {
-        if (typeof step.run !== 'string') continue;
-        if (step.run.includes('stacktape deploy')) break;
-        if (/npm install -g stacktape@/.test(step.run)) continue;
+      for (const step of listAt(workflow, 'jobs', 'deploy', 'steps')) {
+        const run = optionalAt(step, 'run');
+        if (typeof run !== 'string') continue;
+        if (run.includes('stacktape deploy')) break;
+        if (/npm install -g stacktape@/.test(run)) continue;
         const result = await runProcess({
           command: 'sh',
-          args: ['-c', step.run],
+          args: ['-c', run],
           cwd: sandbox.project,
           env: developerEnvironment,
           timeoutMs: 4 * 60_000
         });
-        expect(result.exitCode, `${step.run}\n${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.exitCode, `${run}\n${result.stdout}\n${result.stderr}`).toBe(0);
       }
 
       // What `stacktape deploy` builds before it touches CloudFormation. Today the site's `vite build` runs in a

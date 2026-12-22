@@ -7,7 +7,7 @@ export function permissionResponse(status, result) {
   const cancellationCodes = result.CancellationReasons?.map((item) => item.Code).filter(Boolean) ?? [];
   const code = result.__type?.split('#').at(-1) ?? errors[0];
   const denied = [code, ...cancellationCodes].some(
-    (code) => code === 'AccessDeniedException' || code === 'AccessDenied'
+    (candidate) => candidate === 'AccessDeniedException' || candidate === 'AccessDenied'
   );
   return { status, code, cancellationCodes, denied };
 }

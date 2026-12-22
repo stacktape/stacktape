@@ -38,6 +38,7 @@ import {
   runSourceCli,
   writeProjectFiles
 } from './harness';
+import { compareCodeUnits } from '@utils/misc';
 
 const config = {
   resources: {
@@ -131,8 +132,8 @@ test('code-only deploys update functions directly, record a release and roll bac
     expect(fastReleased.zipEntries.filter((name) => name.endsWith('.map'))).toEqual([]);
     const releaseTemplates = async () =>
       ((await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: 'cf-template/' }))).Contents ?? [])
-        .map(({ Key }) => Key)
-        .toSorted();
+        .map(({ Key }) => Key ?? '')
+        .toSorted(compareCodeUnits);
     expect(await releaseTemplates()).toEqual(['cf-template/v000001.yml', 'cf-template/v000002.yml']);
 
     // Deploying the same code again changes nothing and records no release.
@@ -305,7 +306,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
   const lambda = new LambdaClient(ministack.clientConfig());
   const s3 = new S3Client(ministack.clientConfig());
   const project = await createFamilyProject({ familyName: 'fast-deploy-shared', out, ministack });
-  const config = {
+  const sharedPackageConfig = {
     resources: Object.fromEntries(
       ['first', 'second'].map((name) => [
         name,
@@ -429,12 +430,13 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         for (const zip of [code, ...layers])
           for (const entry of zip.getEntries()) {
             if (!entry.entryName.endsWith('.js')) continue;
-            for (const match of entry
-              .getData()
-              .toString()
-              .matchAll(/["'`](\/opt\/nodejs\/chunks\/chunk-[a-z0-9]+\.js)["'`]/g)) {
-              if (!names.has(match[1]!)) missingImports.push(`${entry.entryName}: ${match[1]}`);
-            }
+            const unresolved = [
+              ...entry
+                .getData()
+                .toString()
+                .matchAll(/["'`](\/opt\/nodejs\/chunks\/chunk-[a-z0-9]+\.js)["'`]/g)
+            ].filter((match) => !names.has(match[1]!));
+            for (const match of unresolved) missingImports.push(`${entry.entryName}: ${match[1]}`);
           }
         const layerFiles = new Map(layers.flatMap((zip) => [...archiveFiles(zip, '/opt')]));
         const functionFiles = archiveFiles(code, '/var/task');
@@ -468,7 +470,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
   try {
     await writeProjectFiles(project, {
       ...sharedPackage('s1'),
-      'stacktape.yml': config,
+      'stacktape.yml': sharedPackageConfig,
       'first.ts': splitHandler('first', 'v1'),
       'second.ts': splitHandler('second', 'v1')
     });
@@ -511,8 +513,8 @@ test('a change to a shared package publishes the layer from its S3 object, and C
       );
     const releaseTemplates = async () =>
       ((await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: 'cf-template/' }))).Contents ?? [])
-        .map(({ Key }) => Key)
-        .toSorted();
+        .map(({ Key }) => Key ?? '')
+        .toSorted(compareCodeUnits);
     const identityOf = (tag: string | undefined) => {
       expect(tag).toMatch(/^1:[a-z0-9]{12}$/);
       return tag!.slice(2);
@@ -776,7 +778,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
     expect((await state())[0]!.layers[0]).not.toBe(cloudFormationAfterHeld);
     await writeProjectFiles(project, {
       [sharedModule]: sharedSource('s3'),
-      'stacktape.yml': { resources: { ...config.resources, files: { type: 'bucket', properties: {} } } }
+      'stacktape.yml': { resources: { ...sharedPackageConfig.resources, files: { type: 'bucket', properties: {} } } }
     });
     const drifted = await runSourceCli({ project, step: 'update', ministack, logName: 'full-deploy-drift' });
     expect(drifted.exitCode, drifted.tail).toBe(0);
@@ -1018,7 +1020,7 @@ test('a change to a shared package publishes the layer from its S3 object, and C
         expect(left).toEqual([]);
       }
     } finally {
-      proxy.stop(true);
+      await proxy.stop(true);
       await project.close();
       await ministack.stop();
       await Promise.all([out, ...extracted].map((path) => rm(path, { recursive: true, force: true })));
@@ -1181,7 +1183,7 @@ test('failed layer tags and release writes remain retryable through deploy, full
         expect(deleted.exitCode, deleted.tail).toBe(0);
       }
     } finally {
-      proxy.stop(true);
+      await proxy.stop(true);
       cloudFormation.destroy();
       lambda.destroy();
       s3.destroy();

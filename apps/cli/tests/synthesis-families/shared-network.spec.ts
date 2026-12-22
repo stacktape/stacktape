@@ -11,8 +11,9 @@ import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource'
 import type { SharedNetwork } from '@domain-services/vpc-manager';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { synthesizeFixture } from '../characterization/synthesis-fixture';
+import { at, listAt, recordAt, textAt } from '../../scripts/support/json-path';
 
-type Resource = { Type: string; Properties?: Record<string, any>; DependsOn?: string | string[] };
+type Resource = { Type: string; Properties?: Record<string, unknown>; DependsOn?: string | string[] };
 
 const network: SharedNetwork = {
   vpcId: 'vpc-0shared',
@@ -149,18 +150,24 @@ describe('a stage in the shared network', () => {
       cfLogicalNames.redisSecurityGroup('cache'),
       cfLogicalNames.loadBalancerSecurityGroup('internalLb')
     ]) {
-      const ingress = resources(template)[logicalId].Properties?.SecurityGroupIngress as Record<string, unknown>[];
+      const ingress = listAt(resources(template)[logicalId], 'Properties', 'SecurityGroupIngress');
       expect(ingress.length).toBeGreaterThan(0);
-      for (const rule of ingress) expect(rule.SourceSecurityGroupId).toEqual(stageGroup);
+      for (const rule of ingress) expect(at(rule, 'SourceSecurityGroupId')).toEqual(stageGroup);
     }
   });
 
   test('every network interface the stage creates carries the stage group', () => {
     const fn = resources(template)[cfLogicalNames.lambda('api')];
-    expect(fn.Properties?.VpcConfig.SecurityGroupIds).toContainEqual(stageGroup);
-    expect(fn.Properties?.VpcConfig.SubnetIds).toEqual(['subnet-private-a', 'subnet-private-b', 'subnet-private-c']);
+    expect(at(fn, 'Properties', 'VpcConfig', 'SecurityGroupIds')).toContainEqual(stageGroup);
+    expect(at(fn, 'Properties', 'VpcConfig', 'SubnetIds')).toEqual([
+      'subnet-private-a',
+      'subnet-private-b',
+      'subnet-private-c'
+    ]);
     const service = resources(template)[cfLogicalNames.ecsService('worker', false)];
-    expect(service.Properties?.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups).toContainEqual(stageGroup);
+    expect(at(service, 'Properties', 'NetworkConfiguration', 'AwsvpcConfiguration', 'SecurityGroups')).toContainEqual(
+      stageGroup
+    );
     const lb = Object.values(resources(template)).find(
       ({ Type }) => Type === 'AWS::ElasticLoadBalancingV2::LoadBalancer'
     );
@@ -170,14 +177,17 @@ describe('a stage in the shared network', () => {
   test('a function that changes connections keeps its previous group for one deploy, next to the stage group', async () => {
     const moved = await synthesize(stage({ apiConnectTo: 'orders' }), template);
     const fn = resources(moved)[cfLogicalNames.lambda('api')];
-    const groups = fn.Properties?.VpcConfig.SecurityGroupIds as { Ref: string }[];
+    const groups = listAt(fn, 'Properties', 'VpcConfig', 'SecurityGroupIds');
     expect(groups).toContainEqual(stageGroup);
-    const previous = (
-      resources(template)[cfLogicalNames.lambda('api')].Properties?.VpcConfig.SecurityGroupIds as {
-        Ref: string;
-      }[]
-    )[0].Ref;
-    expect(groups[0].Ref).not.toBe(previous);
+    const previous = textAt(
+      resources(template)[cfLogicalNames.lambda('api')],
+      'Properties',
+      'VpcConfig',
+      'SecurityGroupIds',
+      0,
+      'Ref'
+    );
+    expect(at(groups, 0, 'Ref')).not.toBe(previous);
     expect(resources(moved)[previous]?.Type).toBe('AWS::EC2::SecurityGroup');
   });
 });
@@ -186,7 +196,7 @@ describe('a function in the no-access group of the shared network', () => {
   const NO_ACCESS = 'sg-0noaccess';
   const withNoAccess: SharedNetwork = { ...network, noAccessSecurityGroupId: NO_ACCESS };
   const groupsOf = (template: CloudFormationTemplate, fn: string) =>
-    resources(template)[cfLogicalNames.lambda(fn)].Properties?.VpcConfig.SecurityGroupIds as unknown[];
+    listAt(resources(template)[cfLogicalNames.lambda(fn)], 'Properties', 'VpcConfig', 'SecurityGroupIds');
   /** A stage whose only private resource admits the functions that connect to it, not the whole stage. */
   const scopedStage = ({ apiConnectTo }: { apiConnectTo?: string } = {}) => `stackConfig:
   nat: ec2
@@ -216,7 +226,11 @@ resources:
   test('replaces both stage groups for a new function that connects to nothing private', () => {
     expect(groupsOf(template, 'api')).toEqual([NO_ACCESS]);
     const fn = resources(template)[cfLogicalNames.lambda('api')];
-    expect(fn.Properties?.VpcConfig.SubnetIds).toEqual(['subnet-private-a', 'subnet-private-b', 'subnet-private-c']);
+    expect(at(fn, 'Properties', 'VpcConfig', 'SubnetIds')).toEqual([
+      'subnet-private-a',
+      'subnet-private-b',
+      'subnet-private-c'
+    ]);
     // No function uses the stage's plain function group, so it is not created. The stage group stays: its import keeps
     // the network from being removed while the stage exists.
     expect(resources(template)[cfLogicalNames.vpcFunctionsSecurityGroup()]).toBeUndefined();
@@ -252,7 +266,7 @@ resources:
     const connected = await synthesize(scopedStage({ apiConnectTo: 'orders' }), undefined, network);
     const moved = await synthesize(scopedStage(), connected, withNoAccess);
     expect(groupsOf(moved, 'api')).toEqual([NO_ACCESS]);
-    const previous = (groupsOf(connected, 'api')[0] as { Ref: string }).Ref;
+    const previous = textAt(groupsOf(connected, 'api'), 0, 'Ref');
     expect(resources(moved)[previous]?.Type).toBe('AWS::EC2::SecurityGroup');
 
     // A function in the no-access group stays there, and leaves it when it starts connecting.
@@ -263,14 +277,14 @@ resources:
 
   test('fails the deploy when a resource admits the stage group next to a function in the no-access group', async () => {
     const { assertNoAccessGroupIsolation } = await import('../../src/domain/shared-network/no-access-group');
-    const admitting = {
+    const admitting: CloudFormationTemplate = {
       Resources: {
         Ingress: {
           Type: 'AWS::EC2::SecurityGroupIngress',
           Properties: { GroupId: 'sg-x', SourceSecurityGroupId: { 'Fn::GetAtt': [stageGroup.Ref, 'GroupId'] } }
         }
       }
-    } as unknown as CloudFormationTemplate;
+    };
     await expect(assertNoAccessGroupIsolation(admitting)).rejects.toThrow('admits the stage group');
   });
 });
@@ -279,17 +293,19 @@ describe('the shared NAT stack', () => {
   test('creates its instance profile through its own function, not the 2-minute AWS::IAM::InstanceProfile', async () => {
     const { buildSharedNatTemplate, SHARED_NAT_CONTRACT_VERSION } =
       await import('../../src/domain/shared-network/template');
-    const nat = buildSharedNatTemplate({ region: 'eu-west-1' }) as unknown as { Resources: Record<string, Resource> };
+    const nat = buildSharedNatTemplate({ region: 'eu-west-1' });
     expect(Object.values(nat.Resources).map(({ Type }) => Type)).not.toContain('AWS::IAM::InstanceProfile');
-    expect(nat.Resources.InstanceProfile.Type).toBe('AWS::CloudFormation::CustomResource');
-    expect(nat.Resources.InstanceProfile.Properties?.ServiceToken).toEqual({
+    expect(at(nat.Resources, 'InstanceProfile', 'Type')).toBe('AWS::CloudFormation::CustomResource');
+    expect(at(nat.Resources, 'InstanceProfile', 'Properties', 'ServiceToken')).toEqual({
       'Fn::GetAtt': ['InstanceProfileFunction', 'Arn']
     });
-    expect(nat.Resources.LaunchTemplate.Properties?.LaunchTemplateData.IamInstanceProfile).toEqual({
+    expect(at(nat, 'Resources', 'LaunchTemplate', 'Properties', 'LaunchTemplateData', 'IamInstanceProfile')).toEqual({
       Arn: { 'Fn::GetAtt': ['InstanceProfile', 'Arn'] }
     });
     // CloudFormation takes at most 4,096 characters of inline code.
-    expect(nat.Resources.InstanceProfileFunction.Properties?.Code.ZipFile.length).toBeLessThanOrEqual(4096);
+    expect(textAt(nat.Resources.InstanceProfileFunction, 'Properties', 'Code', 'ZipFile').length).toBeLessThanOrEqual(
+      4096
+    );
     // NAT stacks deployed with AWS::IAM::InstanceProfile are never updated to this template; see the upgrade below.
     expect(SHARED_NAT_CONTRACT_VERSION).toBe(2);
   });
@@ -306,18 +322,20 @@ describe('the shared NAT stack', () => {
     deployed.Resources.InstanceProfile = {
       Type: 'AWS::IAM::InstanceProfile',
       Properties: { Roles: [{ Ref: 'Role' }] }
-    } as unknown as Resource;
+    } satisfies Resource;
     delete deployed.Resources.InstanceProfileFunction;
-    deployed.Resources.LaunchTemplate.Properties!.LaunchTemplateData.UserData = { 'Fn::Base64': 'old boot script' };
+    recordAt(deployed.Resources.LaunchTemplate, 'Properties', 'LaunchTemplateData').UserData = {
+      'Fn::Base64': 'old boot script'
+    };
     deployed.Outputs.ContractVersion = { Value: '1' };
 
     const upgraded = upgradeSharedNatTemplate(deployed as never, current as never) as unknown as typeof current;
-    expect(upgraded.Resources.LaunchTemplate.Properties?.LaunchTemplateData.UserData).toEqual(
-      current.Resources.LaunchTemplate.Properties?.LaunchTemplateData.UserData
+    expect(at(upgraded, 'Resources', 'LaunchTemplate', 'Properties', 'LaunchTemplateData', 'UserData')).toEqual(
+      at(current, 'Resources', 'LaunchTemplate', 'Properties', 'LaunchTemplateData', 'UserData')
     );
-    expect(JSON.stringify(upgraded.Resources.LaunchTemplate.Properties?.LaunchTemplateData.UserData)).toContain(
-      'swapon /swapfile'
-    );
+    expect(
+      JSON.stringify(at(upgraded, 'Resources', 'LaunchTemplate', 'Properties', 'LaunchTemplateData', 'UserData'))
+    ).toContain('swapon /swapfile');
     expect(upgraded.Outputs.ContractVersion).toEqual({ Value: '2' });
     // Everything else is the deployed template: the instance profile keeps its form.
     const { LaunchTemplate: _upgradedLaunchTemplate, ...upgradedRest } = upgraded.Resources;
@@ -330,12 +348,12 @@ describe('the shared NAT stack', () => {
 describe('the shared network stack', () => {
   test('adds its janitor and the no-access group without touching the resources or exports of version 1', async () => {
     const { buildSharedNetworkTemplate } = await import('../../src/domain/shared-network/template');
-    const network = buildSharedNetworkTemplate() as unknown as {
+    const networkTemplate = buildSharedNetworkTemplate() as unknown as {
       Resources: Record<string, Resource>;
       Outputs: Record<string, { Export?: { Name: string } }>;
     };
     const version3 = ['NoAccessSecurityGroup', 'KeeperRole', 'Keeper'];
-    const janitor = Object.keys(network.Resources).filter((logicalId) => logicalId.startsWith('Janitor'));
+    const janitor = Object.keys(networkTemplate.Resources).filter((logicalId) => logicalId.startsWith('Janitor'));
     expect(janitor.sort()).toEqual([
       'JanitorDeletionBarrier',
       'JanitorFunction',
@@ -344,7 +362,7 @@ describe('the shared network stack', () => {
       'JanitorSchedule'
     ]);
     // Version 1 resources neither reference nor depend on the janitor, so the upgrade only adds resources.
-    const version1 = Object.entries(network.Resources).filter(
+    const version1 = Object.entries(networkTemplate.Resources).filter(
       ([logicalId]) => !logicalId.startsWith('Janitor') && !version3.includes(logicalId)
     );
     expect(version1).toHaveLength(22);
@@ -353,13 +371,13 @@ describe('the shared network stack', () => {
       expect(JSON.stringify(resource)).not.toMatch(/"(Keeper|NoAccess)/);
     }
     // The janitor must not reference the keepers' resources: its barrier waits for them to be deleted first.
-    for (const [logicalId, resource] of Object.entries(network.Resources)) {
+    for (const [logicalId, resource] of Object.entries(networkTemplate.Resources)) {
       if (logicalId.startsWith('Janitor')) expect(JSON.stringify(resource)).not.toMatch(/"(Keeper|NoAccess)/);
     }
-    expect(network.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupIngress).toBeUndefined();
-    expect(network.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupEgress).toBeUndefined();
+    expect(networkTemplate.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupIngress).toBeUndefined();
+    expect(networkTemplate.Resources.NoAccessSecurityGroup.Properties?.SecurityGroupEgress).toBeUndefined();
     expect(
-      Object.values(network.Outputs)
+      Object.values(networkTemplate.Outputs)
         .flatMap(({ Export }) => (Export ? [Export.Name] : []))
         .sort()
     ).toEqual([
@@ -387,10 +405,7 @@ describe('the shared network stack', () => {
     expect(Resources.JanitorFunction.Properties?.Role).toEqual({ 'Fn::GetAtt': ['JanitorRole', 'Arn'] });
     expect(Resources.JanitorLogGroup.DependsOn).toEqual(['JanitorRole']);
     // What deletes resources applies in CloudFormation's session only, never in the function's own.
-    const statements = Resources.JanitorRole.Properties?.Policies[0].PolicyDocument.Statement as Array<{
-      Action: string | string[];
-      Condition?: unknown;
-    }>;
+    const statements = listAt(Resources.JanitorRole, 'Properties', 'Policies', 0, 'PolicyDocument', 'Statement');
     const functionDeletes = new Set([
       'cloudformation:DeleteStack',
       'cloudformation:UpdateTerminationProtection',
@@ -398,16 +413,17 @@ describe('the shared network stack', () => {
       // Only the keepers, which the function creates itself.
       'lambda:DeleteFunction'
     ]);
-    const cloudFormationOnly = statements.filter(({ Condition }) =>
-      JSON.stringify(Condition ?? {}).includes('AWSCloudFormation')
+    const cloudFormationOnly = statements.filter((statement) =>
+      JSON.stringify(at(statement, 'Condition') ?? {}).includes('AWSCloudFormation')
     );
     for (const statement of statements) {
       if (cloudFormationOnly.includes(statement)) continue;
-      const deletes = [statement.Action]
-        .flat()
-        .filter((action) => /:(Delete|Detach|Disassociate|Release|Revoke|Remove|Update)/.test(action));
+      const actions = [at(statement, 'Action')].flat().map((action) => textAt(action));
+      const deletes = actions.filter((action) =>
+        /:(Delete|Detach|Disassociate|Release|Revoke|Remove|Update)/.test(action)
+      );
       expect(deletes.filter((action) => !functionDeletes.has(action))).toEqual([]);
-      if ([statement.Action].flat().includes('lambda:DeleteFunction')) {
+      if (actions.includes('lambda:DeleteFunction')) {
         expect(JSON.stringify(statement)).toContain('stacktape-network-keeper-public');
         expect(JSON.stringify(statement)).not.toContain('*');
       }

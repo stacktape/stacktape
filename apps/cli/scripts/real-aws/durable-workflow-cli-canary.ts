@@ -74,7 +74,6 @@ import {
   emptyBucket,
   gone,
   isMissing,
-  isRecord,
   OWNER_TAG,
   readStackResources,
   readState,
@@ -82,6 +81,8 @@ import {
   sleep,
   writeState
 } from './source-cli-canary';
+import { asError } from './caught-error';
+import { isRecord } from '@stacktape/config-inference/scan/probe';
 
 type State = BaseState & {
   functionNames?: string[];
@@ -204,8 +205,8 @@ const workflowCli = (runner: Runner, options: CanaryOptions, run: string) => {
   const awaitRun = async (runId: string, until: (run: Json) => boolean, what: string) => {
     const startedAt = Date.now();
     for (;;) {
-      const run = await show(runId).catch(() => undefined);
-      if (run && until(run)) return run;
+      const shown = await show(runId).catch(() => undefined);
+      if (shown && until(shown)) return shown;
       assert(Date.now() - startedAt < RUN_TIMEOUT_MS, `Run ${runId} did not reach "${what}" within 3 minutes.`);
       await sleep(3000);
     }
@@ -701,8 +702,8 @@ export const runDurableWorkflowCliCanary = async ({ cleanupOnly = false }: { cle
   const writeReport = () =>
     options.reportFile ? writeFile(options.reportFile, `${JSON.stringify(report, null, 2)}\n`) : Promise.resolve();
   let deployAttempted = false;
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
 
   try {
     const identity = await clients.sts.send(new GetCallerIdentityCommand({}));
@@ -780,13 +781,13 @@ export const runDurableWorkflowCliCanary = async ({ cleanupOnly = false }: { cle
       writeReport
     });
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     if (!cleanupOnly && deployAttempted) {
       try {
         report.cleanup = await cleanup(clients, options, runner, stackName);
       } catch (error) {
-        cleanupError = error;
+        cleanupError = asError(error);
         report.cleanup = { failed: String(error), recoveryCommand: cleanupCommand(options, PREFIX, SCRIPT) };
       }
     }

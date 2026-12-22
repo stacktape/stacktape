@@ -13,7 +13,7 @@ export const uploadReleaseAsset = async ({
   assetName: string;
   sourceFilePath: string;
   releaseId: number;
-}): Promise<Record<string, any>> => {
+}) => {
   try {
     // Read the file as a buffer
     const fileData = await readFile(sourceFilePath);
@@ -22,16 +22,16 @@ export const uploadReleaseAsset = async ({
     const response = await uploadAsset({
       releaseId,
       assetName,
-      data: fileData as any
+      data: fileData
     });
 
-    return response.data as Record<string, any>;
-  } catch (error: any) {
+    return response.data;
+  } catch (error) {
     if (error instanceof GitHubApiError) {
       throw error;
     }
     throw new GitHubApiError(
-      `Failed to upload release asset from file '${sourceFilePath}': ${error.message}`,
+      `Failed to upload release asset from file '${sourceFilePath}': ${error instanceof Error ? error.message : undefined}`,
       undefined,
       error
     );

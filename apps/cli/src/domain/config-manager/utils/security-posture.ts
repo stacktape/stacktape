@@ -18,7 +18,8 @@ import type { StackContext } from '@domain-services/stack-context';
 import { getSecurityRule, SECURITY_RULES, SECURITY_SEVERITY_RANK } from '@stacktape/console-api/security';
 import { classifyStage, type StageClassification, type StageType } from '@stacktape/console-api/stages';
 import type { StacktapeConfig } from '@stacktape/config';
-import type { SecurityScanningConfig, StpIamRoleStatement } from '@stacktape/config/shared';
+import type { SecurityScanningConfig } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import type { ConfigManager } from '../index';
 import type { SecurityScanningAccount } from '../context';
 import { getDeadLetterQueueNames } from './sqs-queues';
@@ -254,7 +255,7 @@ const bucketRules = ({ configManager }: RuleContext): SecurityReportFinding[] =>
  * A statement's identity is what it says, not where it sits in the list: inserting another statement above it must
  * not turn an old, possibly ignored finding into a new one. A short FNV-1a digest of the normalized statement.
  */
-const statementIdentity = (statement: StpIamRoleStatement) => {
+const statementIdentity = (statement: ResolvedIamRoleStatement) => {
   const list = (value: unknown) =>
     Array.isArray(value) ? value.map(String).toSorted() : value === undefined ? [] : [String(value)];
   // Object keys and value lists are sorted, so writing the same condition in another order changes nothing.
@@ -284,7 +285,7 @@ const statementIdentity = (statement: StpIamRoleStatement) => {
   return hash.toString(16).padStart(8, '0');
 };
 
-type WorkloadWithRole = NamedResource & { iamRoleStatements?: StpIamRoleStatement[] };
+type WorkloadWithRole = NamedResource & { iamRoleStatements?: ResolvedIamRoleStatement[] };
 const iamRules = ({ configManager }: RuleContext): SecurityReportFinding[] => {
   const findings: SecurityReportFinding[] = [];
   const workloads = [
@@ -334,6 +335,9 @@ const iamRules = ({ configManager }: RuleContext): SecurityReportFinding[] => {
       if (statement.Effect && statement.Effect !== 'Allow') return;
       const actions = statement.Action || [];
       const resources = statement.Resource || [];
+      // An intrinsic in place of the list names one resource, never every resource.
+      const onEveryResource =
+        typeof resources === 'string' || Array.isArray(resources) ? resources.includes('*') : false;
       const suffix = `statement-${statementIdentity(statement)}`;
       if (actions.includes('*')) {
         findings.push(
@@ -341,7 +345,7 @@ const iamRules = ({ configManager }: RuleContext): SecurityReportFinding[] => {
             resourceName: workload.name,
             resourceType: workload.type,
             fingerprintSuffix: suffix,
-            message: `\`${workload.name}\` has an IAM role statement with \`Action: "*"\`, which allows every AWS action${resources.includes('*') ? ' on every resource' : ''}.`,
+            message: `\`${workload.name}\` has an IAM role statement with \`Action: "*"\`, which allows every AWS action${onEveryResource ? ' on every resource' : ''}.`,
             remediation: `List the specific actions \`${workload.name}\` needs in \`iamRoleStatements\`, or use \`connectTo\` to let Stacktape grant the minimal permissions.`,
             details: { statementIndex: index }
           })
@@ -349,7 +353,7 @@ const iamRules = ({ configManager }: RuleContext): SecurityReportFinding[] => {
         return;
       }
       const wildcardServiceActions = actions.filter((action) => /^[a-z0-9-]+:\*$/i.test(action));
-      if (wildcardServiceActions.length && resources.includes('*')) {
+      if (wildcardServiceActions.length && onEveryResource) {
         findings.push(
           createFinding('iam-statement-wildcard-service-on-any-resource', {
             resourceName: workload.name,

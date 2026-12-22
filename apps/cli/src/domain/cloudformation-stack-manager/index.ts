@@ -57,7 +57,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
-import { wait } from '@utils/misc';
+import { wait, compareCodeUnits } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { EarlyDelete } from './early-deletes';
 import {
@@ -72,6 +72,7 @@ import { planBackgroundDeleteChecks } from './background-delete';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { ExpectedError } from '@utils/errors';
+import { requireAwsField } from 'src/aws/response';
 import { recordFailedStackResources } from '@utils/telemetry-context';
 import { getAwsSynchronizedTime, startAwsClockSync } from '@utils/time';
 import { getNextVersionString, getNumericVersion } from '@utils/versioning';
@@ -95,7 +96,6 @@ import {
   getHintsAfterStackFailureOperation,
   isPreDeploymentValidationFailure
 } from './utils';
-import type { CloudformationTag } from '@stacktape/config/shared';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 
 const EVENT_POLLING_INTERVAL_MS = 1000;
@@ -122,6 +122,16 @@ const oldestFirst = (events: MonitoredStackEvent[]) =>
 const isCancellation = ({ ResourceStatusReason }: Pick<StackEvent, 'ResourceStatusReason'>) =>
   /(?:^|: )Resource \w+ cancelled\.?$/.test(ResourceStatusReason?.trim() ?? '');
 const BACKGROUND_DELETE_CHECK_INTERVAL_MS = 3000;
+/** A resource whose delete has not finished. CloudFormation lists every resource with its logical ID and type. */
+const toPendingDelete = ({
+  LogicalResourceId,
+  ResourceType,
+  PhysicalResourceId
+}: StackResourceSummary): PendingDelete => ({
+  logicalId: requireAwsField(LogicalResourceId, 'LogicalResourceId'),
+  resourceType: requireAwsField(ResourceType, 'ResourceType'),
+  physicalId: PhysicalResourceId
+});
 
 /** Convert CloudFormation stack status to human-readable form */
 const getHumanReadableStackStatus = (status?: string): string => {
@@ -354,9 +364,19 @@ export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | 
   return count;
 };
 
+/**
+ * An event that may explain a failure. The stack's own event carries a stack status in `ResourceStatus`: CloudFormation
+ * reports the stack as one of its resources.
+ */
+type FailureEvent = Omit<StackEvent, 'ResourceStatus'> & {
+  LogicalResourceId: string;
+  ResourceStatus?: ResourceStatus | StackStatus;
+};
+
 class StackManager {
   callerIdentity: AwsCallerIdentity;
-  existingStackDetails: StackDetails;
+  /** Undefined when the stack does not exist yet. */
+  existingStackDetails: StackDetails | undefined;
   /** The stack existed when this command started and was gone once another operation on it had finished. */
   stackDeletedWhileWaiting = false;
   existingStackResources: EnrichedStackResourceInfo[] = [];
@@ -463,7 +483,7 @@ class StackManager {
     if (fetchedDetails.status === 'rejected') {
       throw fetchedDetails.reason;
     }
-    const waitUntilReady = (details: StackDetails) =>
+    const waitUntilReady = (details: StackDetails | null) =>
       this.waitForStackToBeReadyForOperation({
         stackDetails: details,
         commandModifiesStack,
@@ -487,13 +507,13 @@ class StackManager {
         ? listedResources.value
         : await awsSdkManager.cloudFormation.getResources(stackName);
 
-    this.existingStackDetails = stackDetails;
+    this.existingStackDetails = stackDetails ?? undefined;
     this.existingStackResources = this.#filterNonExistentResources(stackResources);
     const [detailedResources, , failedCleanupDeletions] = await Promise.all([
       this.#getDetailOfSelectedResources(this.existingStackResources),
       whileLoadingResourceDetails?.(),
       commandModifiesStack && globalStateManager.command !== 'dev'
-        ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(stackDetails)
+        ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(this.existingStackDetails)
         : ([] as MonitoredStackEvent[])
     ]);
     this.existingStackResources = detailedResources;
@@ -531,6 +551,12 @@ class StackManager {
     return this.#nextVersionAfterRefetch ?? codeSwapIntegration.nextVersion(getNextVersionString(this.lastVersion));
   }
 
+  /** The details of the stack, for an operation that needs the stack to exist. */
+  get deployedStackDetails(): StackDetails {
+    if (!this.existingStackDetails) throw new Error(`Stack ${this.#stackName} does not exist.`);
+    return this.existingStackDetails;
+  }
+
   get lastDeploymentStackOutput(): { [name: string]: string } {
     return this.existingStackDetails?.stackOutput || {};
   }
@@ -545,7 +571,8 @@ class StackManager {
       : deployedVersion;
   }
 
-  get stackActionType(): StackActionType {
+  /** Undefined for a command that does not change the stack. */
+  get stackActionType(): StackActionType | undefined {
     const command = globalStateManager.command;
     if (command === 'delete') {
       return 'delete';
@@ -569,6 +596,7 @@ class StackManager {
     if (command === 'diff') {
       return 'update';
     }
+    return undefined;
   }
 
   /**
@@ -674,17 +702,20 @@ class StackManager {
     const neverDeployed = this.isFirstDeploy;
     this.#isNewSinceLastRelease = (logicalId) =>
       neverDeployed || (!!lastReleaseTemplate && !(logicalId in (lastReleaseTemplate.Resources ?? {})));
-    const existing = new Set(this.existingStackResources.map(({ LogicalResourceId }) => LogicalResourceId));
+    const existing = new Set(
+      this.existingStackResources.flatMap(({ LogicalResourceId }) => (LogicalResourceId ? [LogicalResourceId] : []))
+    );
     const replacements = findReplacements(templateDiff, existing);
     const replaced = new Set(replacements.replaced);
     // A failed stack's template is the one the failed deploy attempted. A resource whose update failed went back to its
     // earlier state, so the template no longer describes it, and continuing may have to replace it. Such resources that
     // the failed deploys created are recreated too (data stores excepted, which CloudFormation then updates in place).
     if (this.continuesFailedStack) {
-      for (const { LogicalResourceId, ResourceStatus, ResourceType } of this.existingStackResources) {
-        const failed = ResourceStatus === 'UPDATE_FAILED' || ResourceStatus === 'UPDATE_ROLLBACK_COMPLETE';
-        if (failed && !DATA_RESOURCE_TYPES.has(ResourceType) && this.#isNewSinceLastRelease(LogicalResourceId)) {
-          replaced.add(LogicalResourceId);
+      for (const { LogicalResourceId, ResourceStatus: status, ResourceType } of this.existingStackResources) {
+        const failed = status === 'UPDATE_FAILED' || status === 'UPDATE_ROLLBACK_COMPLETE';
+        if (failed && !(ResourceType && DATA_RESOURCE_TYPES.has(ResourceType))) {
+          const logicalId = requireAwsField(LogicalResourceId, 'LogicalResourceId');
+          if (this.#isNewSinceLastRelease(logicalId)) replaced.add(logicalId);
         }
       }
     }
@@ -724,7 +755,7 @@ class StackManager {
     const resourcesToReplace = this.#resourcesToReplace;
     if (!this.continuesFailedStack || !resourcesToReplace.length) return undefined;
     const replaced = resourcesToReplace.join(', ');
-    const status = this.existingStackDetails.StackStatus;
+    const status = this.deployedStackDetails.StackStatus;
     const { template, removedResources, removedDataResources } = templateWithoutResources(
       templateManager.template,
       resourcesToReplace
@@ -770,7 +801,7 @@ class StackManager {
    */
   get reasonToContinueFailedStack(): string | undefined {
     return this.continuesFailedStack
-      ? `the last deploy failed and left the stack in ${this.existingStackDetails.StackStatus}; this deploy continues from there`
+      ? `the last deploy failed and left the stack in ${this.deployedStackDetails.StackStatus}; this deploy continues from there`
       : undefined;
   }
 
@@ -789,7 +820,7 @@ class StackManager {
         .then(this.#withoutResourcesBeingCleanedUp)
         .then(this.#getDetailOfSelectedResources)
     ]);
-    this.existingStackDetails = existingStackDetails;
+    this.existingStackDetails = existingStackDetails ?? undefined;
     this.existingStackResources = existingStackResources;
     refetchStackDataActivity.succeed({ message: 'Stack data refreshed' });
   };
@@ -844,7 +875,8 @@ class StackManager {
     } = configManager.deploymentConfig;
     const stackPolicy = []; // configManager.guardrails?.cloudformationStackPolicies
     // `dev` creates and updates the dev stack, which needs the same configured and Stacktape tags as a deployed stack.
-    const operationRequiresTags = ['create', 'update', 'dev'].includes(this.stackActionType);
+    const { stackActionType } = this;
+    const operationRequiresTags = !!stackActionType && ['create', 'update', 'dev'].includes(stackActionType);
     const rollbackAlarmArns = (triggerRollbackOnAlarms || [])
       .map((alarmNameOrArn) => {
         // if alarm is arn we use the arn
@@ -865,7 +897,7 @@ class StackManager {
           )
         ) {
           return arns.cloudwatchAlarm({
-            accountId: globalStateManager.targetAwsAccount.awsAccountId,
+            accountId: globalStateManager.targetAwsAccountId,
             region: globalStateManager.region,
             alarmAwsName: awsResourceNames.cloudwatchAlarm(this.#stackName, alarmFromConfig.name)
           });
@@ -916,13 +948,16 @@ class StackManager {
     // stack policy body includes information about protected resources
     // these are not created during "creation" of the stack, rather at the first update.
     // therefore this policy is not valid during stack creation.
-    // eslint-disable-next-line
+    // eslint-disable-next-line no-unused-vars -- the stack policy is set after the stack is created.
     const { StackPolicyBody, ...onCreateParams } = stackParams;
     const { StackId, OperationId } = await awsSdkManager.cloudFormation.create(template, {
       ...onCreateParams,
       ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
     });
-    await this.monitorStack('create', StackId, activity, { createdTemplate: template, operationId: OperationId });
+    await this.monitorStack('create', requireAwsField(StackId, 'StackId'), activity, {
+      createdTemplate: template,
+      operationId: OperationId
+    });
   };
 
   waitForStackToBeReadyForOperation = async ({
@@ -934,12 +969,12 @@ class StackManager {
     activity: Activity;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
-    stackDetails: StackDetails;
+    stackDetails: StackDetails | null;
   }) => {
     const stackName = this.#stackName;
     const command = globalStateManager.command;
 
-    let stackDetails: StackDetails = currentStackDetails;
+    let stackDetails: StackDetails | null = currentStackDetails;
     if (!stackDetails) {
       if (commandRequiresDeployedStack) {
         throw stpErrors.e32({
@@ -954,13 +989,13 @@ class StackManager {
     if (commandModifiesStack) {
       // wait for stack to be stable
       const announced = new Set<string>();
-      while (STACK_OPERATION_IN_PROGRESS_STATUS.includes(stackDetails?.StackStatus as any)) {
+      while (STACK_OPERATION_IN_PROGRESS_STATUS.some((status) => status === stackDetails?.StackStatus)) {
         const humanStatus = getHumanReadableStackStatus(stackDetails?.StackStatus);
         // `delete` can return while AWS still removes resources that cost nothing.
         const description =
           stackDetails?.StackStatus === StackStatus.DELETE_IN_PROGRESS
-            ? `Waiting for AWS to finish the earlier delete of this stack before ${publicCommandName(globalStateManager.command)}`
-            : `Waiting for stack to be ready for ${publicCommandName(globalStateManager.command)} (current state: ${humanStatus})`;
+            ? `Waiting for AWS to finish the earlier delete of this stack before ${publicCommandName(globalStateManager.runningCommand)}`
+            : `Waiting for stack to be ready for ${publicCommandName(globalStateManager.runningCommand)} (current state: ${humanStatus})`;
         activity.update({ title: description });
         // Only an interactive terminal shows the description. A CI log that shows nothing while it waits looks hung.
         if (!announced.has(description)) {
@@ -972,12 +1007,13 @@ class StackManager {
       }
       // A failed first deploy deletes its stack. Once that finishes, the stack no longer exists.
       if (!stackDetails) return { stackDetails };
+      const settledStatus = stackDetails.StackStatus;
       // check state after stack was stabilized
       const stackIsNotReadyForOperation =
         ((command === 'deploy' || command === 'dev' || command === 'deployment-script:run' || command === 'rollback') &&
-          !STACK_IS_READY_FOR_MODIFYING_OPERATION_STATUS.includes(stackDetails.StackStatus as any)) ||
+          !STACK_IS_READY_FOR_MODIFYING_OPERATION_STATUS.some((status) => status === settledStatus)) ||
         (command === 'cf:rollback' &&
-          !STACK_IS_READY_FOR_ROLLBACK_OPERATION_STATUS.includes(stackDetails.StackStatus as any));
+          !STACK_IS_READY_FOR_ROLLBACK_OPERATION_STATUS.some((status) => status === settledStatus));
       if (stackIsNotReadyForOperation) {
         throw stpErrors.e100({
           command: command as 'deploy' | 'delete' | 'dev' | 'rollback' | 'cf:rollback' | 'deployment-script:run',
@@ -1046,7 +1082,9 @@ class StackManager {
     if (desired.RoleARN && desired.RoleARN !== current.RoleARN) return 'the CloudFormation role changed';
     const rollbackSettings = ({ MonitoringTimeInMinutes = 0, RollbackTriggers = [] }: RollbackConfiguration = {}) => ({
       MonitoringTimeInMinutes,
-      triggers: RollbackTriggers.map(({ Arn }) => Arn).toSorted()
+      triggers: RollbackTriggers.map(({ Arn }) => Arn).toSorted((left, right) =>
+        compareCodeUnits(left ?? '', right ?? '')
+      )
     });
     if (!isEqual(rollbackSettings(desired.RollbackConfiguration), rollbackSettings(current.RollbackConfiguration))) {
       return 'the rollback triggers changed';
@@ -1054,13 +1092,16 @@ class StackManager {
     return undefined;
   };
 
-  getTags = (
-    customTags?: CloudformationTag[]
+  /** A custom tag value is `null` only for a function synthesized without packaging, whose code digest is not known. */
+  getTags = <TagValue extends string | null = string>(
+    customTags?: { name: string; value: TagValue }[]
   ): {
     Key: string;
-    Value: string;
+    Value: string | NoInfer<TagValue>;
   }[] => {
-    const configTags = configManager.config ? configManager.stackConfig.tags || [] : [];
+    const configTags: { name: string; value: string | TagValue }[] = configManager.config
+      ? configManager.stackConfig.tags || []
+      : [];
     return uniqBy(
       configTags
         .concat(customTags || [])
@@ -1093,8 +1134,9 @@ class StackManager {
           ...stackParams,
           ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
         });
-        this.createdStackId = StackId;
-        const result = await this.monitorStack('create', StackId, updateStackActivity, {
+        const stackId = requireAwsField(StackId, 'StackId');
+        this.createdStackId = stackId;
+        const result = await this.monitorStack('create', stackId, updateStackActivity, {
           createdTemplate: templateManager.template,
           operationId: OperationId
         });
@@ -1271,7 +1313,7 @@ class StackManager {
       throw beforeDeleteResult.reason;
     }
 
-    const stackId = this.existingStackDetails.StackId;
+    const stackId = requireAwsField(this.deployedStackDetails.StackId, 'StackId');
     // DeleteStack returns no operation ID. This delete's events are newer than every event the stack has now, such as
     // those of an earlier attempt that failed seconds ago.
     const startedAfter = await this.#eventsFenceBefore(stackId, 'delete');
@@ -1284,7 +1326,7 @@ class StackManager {
       return undefined;
     });
     const retainResources = defaultDomainResourcesToRetain({
-      stackStatus: this.existingStackDetails.StackStatus,
+      stackStatus: this.deployedStackDetails.StackStatus,
       resources: currentResources ?? []
     });
     if (retainResources.length) {
@@ -1323,7 +1365,9 @@ class StackManager {
         throw err;
       }));
     deletingEarly = resourceDeletesStarted
-      .then((started) => started && this.#startEarlyDeletes({ stackId, earlyDeleted, roleArn, getDeletedTemplate }))
+      .then((started) =>
+        started ? this.#startEarlyDeletes({ stackId, earlyDeleted, roleArn, getDeletedTemplate }) : undefined
+      )
       .catch((err) => tuiManager.debug(`Could not start deleting resources early: ${err}`));
     let result: StackMonitoringResult;
     try {
@@ -1386,7 +1430,7 @@ class StackManager {
   }) => {
     // A stack deleted through a CloudFormation service role is deleted with that role's permissions, which may forbid
     // deleting data stores on purpose. The CLI's own credentials must not get around that.
-    if (roleArn || this.existingStackDetails.RoleARN) return;
+    if (roleArn || this.deployedStackDetails.RoleARN) return;
     // Both read once the delete has started, like the template: a deploy before the DeleteStack request may have replaced a
     // resource and kept the old one (UpdateReplacePolicy Retain) under the physical ID loaded before the prompt.
     let template: CloudFormationTemplate;
@@ -1436,11 +1480,7 @@ class StackManager {
     if (remainingResources.some(({ ResourceStatus: status }) => status === ResourceStatus.DELETE_FAILED)) {
       return undefined;
     }
-    const remaining = remainingResources.map(({ LogicalResourceId, ResourceType, PhysicalResourceId }) => ({
-      logicalId: LogicalResourceId,
-      resourceType: ResourceType,
-      physicalId: PhysicalResourceId
-    }));
+    const remaining = remainingResources.map(toPendingDelete);
     if (!remaining.length) return undefined;
     const checks = planBackgroundDeleteChecks({ pending: remaining, template });
     if (!checks) return undefined;
@@ -1485,15 +1525,16 @@ class StackManager {
    * keep working, so the delete leaves it alone. Without the deployed template nothing is known to be deleted.
    */
   #resourcesDeletedWithStack = (resourceTypes: string[]) =>
-    (this.existingStackResources || [])
-      .filter(({ ResourceType, PhysicalResourceId, LogicalResourceId }) => {
-        if (!resourceTypes.includes(ResourceType) || !PhysicalResourceId) return false;
-        const deployed = templateManager.oldTemplate?.Resources?.[LogicalResourceId] as
-          | { DeletionPolicy?: unknown }
-          | undefined;
-        return !!deployed && (deployed.DeletionPolicy === undefined || deployed.DeletionPolicy === 'Delete');
-      })
-      .map(({ PhysicalResourceId }) => PhysicalResourceId);
+    (this.existingStackResources || []).flatMap(({ ResourceType, PhysicalResourceId, LogicalResourceId }) => {
+      if (!ResourceType || !resourceTypes.includes(ResourceType) || !PhysicalResourceId || !LogicalResourceId)
+        return [];
+      const deployed = templateManager.oldTemplate?.Resources?.[LogicalResourceId] as
+        | { DeletionPolicy?: unknown }
+        | undefined;
+      return deployed && (deployed.DeletionPolicy === undefined || deployed.DeletionPolicy === 'Delete')
+        ? [PhysicalResourceId]
+        : [];
+    });
 
   /**
    * Asks ECS to stop every service's tasks, without waiting for them. CloudFormation's own service delete waits for the
@@ -1575,6 +1616,8 @@ class StackManager {
     );
 
   #rollbackStack = async (rollbackStackActivity: Activity) => {
+    const { StackId, StackStatus: stackStatus } = this.deployedStackDetails;
+    const stackId = requireAwsField(StackId, 'StackId');
     const roleArn =
       configManager.deploymentConfig?.cloudformationRoleArn ||
       (deployedStackOverviewManager.getStackMetadata(stackMetadataNames.cloudformationRoleArn()) as string);
@@ -1583,20 +1626,17 @@ class StackManager {
       : undefined;
     let operationId: string | undefined;
     let startedAfter: Date | undefined;
-    if (
-      this.existingStackDetails.StackStatus === StackStatus.UPDATE_FAILED ||
-      this.existingStackDetails.StackStatus === StackStatus.CREATE_FAILED
-    ) {
+    if (stackStatus === StackStatus.UPDATE_FAILED || stackStatus === StackStatus.CREATE_FAILED) {
       ({ OperationId: operationId } = await awsSdkManager.cloudFormation.rollback(this.#stackName, { roleArn }));
-    } else if (this.existingStackDetails.StackStatus === StackStatus.UPDATE_ROLLBACK_FAILED) {
+    } else if (stackStatus === StackStatus.UPDATE_ROLLBACK_FAILED) {
       // The rollback that failed is in the stack's recent events; the one continued here starts after them.
-      startedAfter = await this.#eventsFenceBefore(this.existingStackDetails.StackId, 'rollback');
+      startedAfter = await this.#eventsFenceBefore(stackId, 'rollback');
       await awsSdkManager.cloudFormation.continueRollback(this.#stackName, {
         roleArn,
         resourcesToSkip
       });
     }
-    return this.monitorStack('rollback', this.existingStackDetails.StackId, rollbackStackActivity, {
+    return this.monitorStack('rollback', stackId, rollbackStackActivity, {
       operationId,
       startedAfter
     });
@@ -1652,7 +1692,7 @@ class StackManager {
     } = {}
   ): Promise<StackMonitoringResult> => {
     const handledEvents = new Set<string>();
-    const potentialErrorCausingEvents: { [logicalResourceId: string]: StackEvent } = {};
+    const potentialErrorCausingEvents: { [logicalResourceId: string]: FailureEvent } = {};
     const completeResources = new Set<string>();
     // Resources a delete leaves in place because of their DeletionPolicy.
     const skippedResources = new Set<string>();
@@ -1670,13 +1710,10 @@ class StackManager {
       const pending = this.existingStackResources
         .filter(
           ({ LogicalResourceId }) =>
-            !completeResources.has(LogicalResourceId) && !skippedResources.has(LogicalResourceId)
+            LogicalResourceId === undefined ||
+            (!completeResources.has(LogicalResourceId) && !skippedResources.has(LogicalResourceId))
         )
-        .map(({ LogicalResourceId, ResourceType, PhysicalResourceId }) => ({
-          logicalId: LogicalResourceId,
-          resourceType: ResourceType,
-          physicalId: PhysicalResourceId
-        }));
+        .map(toPendingDelete);
       // Nothing left: CloudFormation reports the end of the delete in a moment.
       if (!pending.length) return undefined;
       try {
@@ -1714,7 +1751,7 @@ class StackManager {
       }))
     );
     const recordResource = (
-      event: StackEvent,
+      event: MonitoredStackEvent,
       status: 'in-progress' | 'complete' | 'failed' | 'cancelled' | 'skipped'
     ) => {
       const owner = ownerOf(event.LogicalResourceId);
@@ -1819,7 +1856,7 @@ class StackManager {
     let latestStackStatusReason: string | undefined;
     let stackStatusRequestInFlight = false;
     let failedStackStatusRequests = 0;
-    let stackStatusError: unknown;
+    let stackStatusError: Error | undefined;
     const refreshStackStatus = () => {
       if (stackStatusRequestInFlight || !lastStackActionTimestamp) return;
       stackStatusRequestInFlight = true;
@@ -1832,7 +1869,7 @@ class StackManager {
         })
         .catch((err) => {
           // A single failure is retried on a later poll; repeated failures stop the monitoring.
-          if (++failedStackStatusRequests >= 3) stackStatusError = err;
+          if (++failedStackStatusRequests >= 3) stackStatusError = err instanceof Error ? err : new Error(String(err));
         })
         .finally(() => {
           stackStatusRequestInFlight = false;
@@ -2005,9 +2042,10 @@ class StackManager {
         );
         // A success seen while polling ends at its event. Anything else ends at the first event that ends the
         // operation: of a failure that is the one with the reason.
+        const knownEndEventId = known.endEvent?.EventId;
         const endIndex =
-          known.endEvent && proposed !== 'failed'
-            ? events.findIndex(({ EventId }) => EventId === known.endEvent.EventId)
+          knownEndEventId && proposed !== 'failed'
+            ? events.findIndex(({ EventId }) => EventId === knownEndEventId)
             : events.findIndex((event) => isStackEvent(event) && endOf(event) !== undefined);
         const end = endIndex === -1 ? undefined : events[endIndex];
         const untilEnd = end ? events.slice(0, endIndex) : events;
@@ -2105,7 +2143,7 @@ class StackManager {
               StackName: this.#stackName,
               LogicalResourceId: this.#stackName,
               ResourceType: 'AWS::CloudFormation::Stack',
-              ResourceStatus: failedStackStatus as unknown as ResourceStatus,
+              ResourceStatus: failedStackStatus,
               ResourceStatusReason: stackStatusReason,
               Timestamp: new Date(),
               EventId: `${this.#stackName}-status`,
@@ -2210,7 +2248,7 @@ class StackManager {
               return;
             }
             cleanupMonitoring();
-            reject(err);
+            reject(err instanceof Error ? err : new Error(String(err)));
             return;
           }
           if (latestStackStatus === stackStatus) latestStackStatus = undefined;
@@ -2272,17 +2310,16 @@ class StackManager {
                 return await finish(end, { endEvent: event });
               }
               // if we are performing update and cleanup is happening after successful update
-              if (startsCleanup(event)) {
-                // When the same batch already holds the end of the cleanup, its failures can still be reported here.
-                const cleanupAlreadyFinished = filteredEvents.some(
-                  (laterEvent) => isStackEvent(laterEvent) && endOf(laterEvent) === 'succeeded'
-                );
-                if (end === 'cleanup-started' && !cleanupAlreadyFinished) {
-                  handleProgress();
-                  return await finish(end, { endEvent: event });
-                }
-                startCleanup();
+              const cleanupStarts = startsCleanup(event);
+              // When the same batch already holds the end of the cleanup, its failures can still be reported here.
+              const cleanupAlreadyFinished =
+                cleanupStarts &&
+                filteredEvents.some((laterEvent) => isStackEvent(laterEvent) && endOf(laterEvent) === 'succeeded');
+              if (cleanupStarts && end === 'cleanup-started' && !cleanupAlreadyFinished) {
+                handleProgress();
+                return await finish(end, { endEvent: event });
               }
+              if (cleanupStarts) startCleanup();
             } else {
               handleResourceEvent(event, { live: true });
             }
@@ -2477,7 +2514,7 @@ class StackManager {
     potentialErrorCausingEvents
   }: {
     // cfStackOperation: 'create' | 'update' | 'remove';
-    potentialErrorCausingEvents: { [logicalResourceId: string]: StackEvent };
+    potentialErrorCausingEvents: { [logicalResourceId: string]: FailureEvent };
   }): Promise<{ errorMessage: string; hints?: string[] }[]> => {
     // not all off the error events are relevant
     // we filter out those which are relevant for the user
@@ -2493,9 +2530,14 @@ class StackManager {
             });
           if (validationErrors.length) return formatPreDeploymentValidationErrors(validationErrors);
         }
-        const { handlerFunction } = cfFailedEventHandlers.find(({ eventMatchFunction }) => eventMatchFunction(event));
+        const failedEvent = {
+          ...event,
+          ResourceStatusReason: requireAwsField(event.ResourceStatusReason, 'ResourceStatusReason')
+        };
+        const handler = cfFailedEventHandlers.find(({ eventMatchFunction }) => eventMatchFunction(failedEvent));
+        if (!handler) throw new Error(`No handler matches the failed event of ${failedEvent.LogicalResourceId}.`);
         return [
-          await handlerFunction(event, {
+          await handler.handlerFunction(failedEvent, {
             ecsDeploymentStatusPollers: this.#ecsDeploymentStatusPoller,
             lambdaProvisionedConcurrencyPollers: this.#lambdaProvisionedConcurrencyPoller
           })
@@ -2527,7 +2569,7 @@ class StackManager {
     if (cfStackAction === 'delete' || cfStackAction === 'rollback') {
       // A rollback's action per resource is known only from its events.
       return this.existingStackResources.map(({ LogicalResourceId, ResourceType }) => ({
-        logicalId: LogicalResourceId,
+        logicalId: requireAwsField(LogicalResourceId, 'LogicalResourceId'),
         ...(ResourceType && { type: ResourceType }),
         action: cfStackAction === 'delete' ? 'DELETE' : 'UPDATE'
       }));
@@ -2572,13 +2614,16 @@ class StackManager {
   #getDetailOfSelectedResources = (resources: StackResourceSummary[]): Promise<EnrichedStackResourceInfo[]> => {
     return Promise.all(
       resources.map(async (resource) => {
+        const physicalId = resource.PhysicalResourceId;
+        // A resource CloudFormation has not created yet has no physical ID, and no details to read.
+        if (!physicalId) return resource;
         try {
           if (
             resource.ResourceType === 'AWS::ECS::Service' ||
             resource.ResourceType === 'Stacktape::ECSBlueGreenV1::Service'
           ) {
             const ecsService = await awsSdkManager.ecs.getService({
-              serviceArn: resource.PhysicalResourceId
+              serviceArn: physicalId
             });
             if (!ecsService) {
               return {
@@ -2596,7 +2641,10 @@ class StackManager {
                 ?.filter(
                   ({ status, rolloutState }) => status === 'ACTIVE' && rolloutState !== DeploymentRolloutState.FAILED
                 )
-                ?.sort(({ createdAt: ca1 }, { createdAt: ca2 }) => new Date(ca2).getTime() - new Date(ca1).getTime())
+                ?.sort(
+                  ({ createdAt: ca1 }, { createdAt: ca2 }) =>
+                    new Date(ca2 ?? Number.NaN).getTime() - new Date(ca1 ?? Number.NaN).getTime()
+                )
                 ?.at(0)?.taskDefinition ||
               ecsService.taskSets?.find(({ status }) => status === 'PRIMARY')?.taskDefinition;
 
@@ -2614,9 +2662,9 @@ class StackManager {
           }
           if (resource.ResourceType === 'AWS::Lambda::Function') {
             const lambdaArn = arns.lambdaFromFullName({
-              accountId: globalStateManager.targetAwsAccount.awsAccountId,
+              accountId: globalStateManager.targetAwsAccountId,
               region: globalStateManager.region,
-              lambdaAwsName: resource.PhysicalResourceId
+              lambdaAwsName: physicalId
             });
             const resourceTags: Tag[] = Object.entries(
               await awsSdkManager.lambda.listTags({
@@ -2627,19 +2675,19 @@ class StackManager {
           }
           if (resource.ResourceType === 'AWS::AutoScaling::AutoScalingGroup') {
             const asgDetail = await awsSdkManager.autoScaling.getGroup({
-              name: resource.PhysicalResourceId
+              name: physicalId
             });
             return { ...resource, asgDetail };
           }
           if (resource.ResourceType === 'AWS::RDS::DBInstance') {
             const rdsInstanceDetail = await awsSdkManager.rds.getInstance({
-              identifier: resource.PhysicalResourceId
+              identifier: physicalId
             });
             return { ...resource, rdsInstanceDetail };
           }
           if (resource.ResourceType === 'AWS::RDS::DBCluster') {
             const auroraClusterDetail = await awsSdkManager.rds.getCluster({
-              identifier: resource.PhysicalResourceId
+              identifier: physicalId
             });
             return { ...resource, auroraClusterDetail };
           }
@@ -2680,7 +2728,7 @@ class StackManager {
   #withoutResourcesBeingCleanedUp = (resources: StackResourceSummary[]) => {
     const removedResources = this.#resourcesRemovedByUpdate;
     if (!removedResources) return resources;
-    return resources.filter(({ LogicalResourceId }) => !removedResources.has(LogicalResourceId));
+    return resources.filter(({ LogicalResourceId }) => !(LogicalResourceId && removedResources.has(LogicalResourceId)));
   };
 
   #filterNonExistentResources = (resources: StackResourceSummary[]) => {

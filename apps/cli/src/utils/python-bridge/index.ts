@@ -1,4 +1,3 @@
-/* eslint-disable */
 // @note from https://github.com/Submersible/node-python-bridge
 import { spawn } from 'node:child_process';
 import { fsPaths } from 'src/config/runtime-paths';
@@ -31,7 +30,7 @@ export const pythonBridge = (opts?: any) => {
       if (reply) {
         try {
           reply({ data: JSON.parse(line) });
-        } catch (error) {
+        } catch {
           reply({ error: new Error(`Python bridge sent an unreadable reply: ${line.slice(0, 200)}`) });
         }
       }
@@ -56,7 +55,7 @@ export const pythonBridge = (opts?: any) => {
       // @ts-expect-error todo
       const code = json.apply(this, arguments);
 
-      // @ts-expect-error
+      // @ts-expect-error -- `this` is whatever the caller bound the bridge function to.
       if (!((this && this.connected) || self.connected)) {
         return Promise.reject(new PythonBridgeNotConnected());
       }
@@ -72,6 +71,7 @@ export const pythonBridge = (opts?: any) => {
               if (error) {
                 reject(error);
               } else if (data && data.type === 'success') {
+                // eslint-disable-next-line no-eval -- the Python side replies with a JavaScript expression.
                 resolve(data.value === undefined ? undefined : eval(`(${data.value})`));
               } else if (data && data.type === 'exception') {
                 reject(new PythonException(data.value));
@@ -162,7 +162,7 @@ class PythonBridgeNotConnected extends Error {
 
 function isPythonException(name, exc) {
   // @ts-expect-error todo
-  const thunk = (exc) => exc instanceof PythonException && exc.exception && exc.exception.type.name === name;
+  const thunk = (error) => error instanceof PythonException && error.exception && error.exception.type.name === name;
   if (exc === undefined) {
     return thunk;
   }
@@ -178,9 +178,12 @@ function singleQueue() {
       done = resolve;
     });
     return new Promise((resolve, reject) => {
-      wait.finally(() => {
-        f().then(resolve).catch(reject);
-      });
+      // The queue only waits for the previous call; this call settles the returned promise.
+      void wait
+        .finally(() => {
+          f().then(resolve).catch(reject);
+        })
+        .catch(reject);
     }).finally(() => done());
   };
 }
@@ -188,7 +191,7 @@ function singleQueue() {
 function dedent(code) {
   // dedent text
   const lines = code.split('\n');
-  let offset = null;
+  let offset: number | null = null;
 
   // remove extra blank starting line
   if (!lines[0].trim()) {
@@ -204,7 +207,7 @@ function dedent(code) {
   if (!offset) {
     return code;
   }
-  const match = new RegExp(`^${new Array(offset).join('\\s?')}`);
+  const match = new RegExp(`^${'\\s?'.repeat(offset - 1)}`);
   return lines.map((line) => line.replace(match, '')).join('\n');
 }
 

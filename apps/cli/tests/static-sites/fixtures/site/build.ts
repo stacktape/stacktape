@@ -5,7 +5,7 @@ const result = await Bun.build({
   target: 'browser',
   naming: 'app.js'
 });
-if (!result.success) throw new Error(result.logs.join('\n'));
+if (!result.success) throw new Error(result.logs.map(({ message }) => message).join('\n'));
 await mkdir('dist/docs/getting-started', { recursive: true });
 // Deploy-time configuration reaches the build through the environment, like `VITE_*` variables do.
 const channel = process.env.STATIC_SITE_CHANNEL ?? 'unset';

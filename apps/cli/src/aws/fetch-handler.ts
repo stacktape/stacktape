@@ -35,11 +35,7 @@ export const createFetchHandler = ({ requestTimeout = 30_000 }: { requestTimeout
     try {
       const result = await originalHandle(request, { ...options, requestTimeout: 0, abortSignal });
       const body = result.response.body;
-      if (
-        body &&
-        typeof (body as ReadableStream).getReader === 'function' &&
-        typeof (body as any).pipe !== 'function'
-      ) {
+      if (body && typeof (body as ReadableStream).getReader === 'function' && typeof body.pipe !== 'function') {
         const reader = (body as ReadableStream<Uint8Array>).getReader();
         const chunks: Uint8Array[] = [];
         for (;;) {

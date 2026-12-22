@@ -131,7 +131,7 @@ export const qualifyLifecycle = async (
       await Bun.sleep(1000);
     }
   };
-  const fullyRouted = async (count: number, excluded: string[] = []) => {
+  const fullyRouted = async (wantedCount: number, excluded: string[] = []) => {
     const tasks = await taskState();
     const healthy = tasks.filter(
       (task) => task.healthStatus === 'HEALTHY' && task.lastStatus === 'RUNNING' && !excluded.includes(task.taskArn!)
@@ -162,7 +162,7 @@ export const qualifyLifecycle = async (
       bootstrapEvidence.set(task.taskArn!, { task: task.taskArn, health: task.healthStatus, ...status });
     }
     return (
-      healthy.length === count &&
+      healthy.length === wantedCount &&
       healthy.every((task) =>
         samples.some(
           (sample) =>
@@ -201,16 +201,16 @@ export const qualifyLifecycle = async (
     }
     phase = 'delayed-healthy-old-rollout';
     const before = (await taskState()).map((task) => task.taskArn!);
-    const release = (
+    const currentRelease = (
       await ddb.send(
         new GetItemCommand({ TableName: owned.table, Key: { pk: { S: 'release#node' } }, ConsistentRead: true })
       )
     ).Item!;
-    const record = JSON.parse(release.data!.S!) as { Committed: Record<string, unknown> };
+    const record = JSON.parse(currentRelease.data!.S!) as { Committed: Record<string, unknown> };
     await ddb.send(
       new PutItemCommand({
         TableName: owned.table,
-        Item: { ...release, data: { S: JSON.stringify({ ...record, BootstrapDelayS: 60 }) } }
+        Item: { ...currentRelease, data: { S: JSON.stringify({ ...record, BootstrapDelayS: 60 }) } }
       })
     );
     await ecs.send(new UpdateServiceCommand({ cluster, service, forceNewDeployment: true }));
@@ -220,14 +220,14 @@ export const qualifyLifecycle = async (
       registrations,
       'Registration ownership changed.'
     );
-    await ddb.send(new PutItemCommand({ TableName: owned.table, Item: release }));
+    await ddb.send(new PutItemCommand({ TableName: owned.table, Item: currentRelease }));
     phase = 'failed-bundle-bootstrap';
     const priorTasks = (await taskState()).map((task) => task.taskArn!);
     await ddb.send(
       new PutItemCommand({
         TableName: owned.table,
         Item: {
-          ...release,
+          ...currentRelease,
           // A new task starts from Committed, so the fault belongs there.
           data: {
             S: JSON.stringify({
@@ -259,7 +259,7 @@ export const qualifyLifecycle = async (
         .map((task) => task.taskArn!);
       return failed.length > 0;
     });
-    await ddb.send(new PutItemCommand({ TableName: owned.table, Item: release }));
+    await ddb.send(new PutItemCommand({ TableName: owned.table, Item: currentRelease }));
     await wait(() => fullyRouted(count, priorTasks));
     qualification.failedBundleBootstrap = { failedTasks: failed, staleSuccessfulResponses: 0 };
     phase = 'replacement-after-cli-exit';

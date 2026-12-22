@@ -326,13 +326,13 @@ test.skipIf(process.platform !== 'linux')(
       }
       const queued = new QueuedAgent({ ca: await readFile(cert), maxSockets: 1 });
       try {
-        const handler = createMeasuredHandler({ secureAgent: queued, requestTimeout: 3000 });
+        const queuedHandler = createMeasuredHandler({ secureAgent: queued, requestTimeout: 3000 });
         const input = { protocol: 'https:', hostname: '127.0.0.1', port: (server.address() as AddressInfo).port };
-        const first = handler.handle(new HttpRequest({ ...input, path: '/queue-gate' }));
+        const first = queuedHandler.handle(new HttpRequest({ ...input, path: '/queue-gate' }));
         const heldResponse = await gateResponse.promise;
         const until = Date.now() + 2000;
         const controller = new AbortController();
-        const result = handler.handle(new HttpRequest(input), { abortSignal: controller.signal }).then(
+        const result = queuedHandler.handle(new HttpRequest(input), { abortSignal: controller.signal }).then(
           () => null,
           (e) => e
         );

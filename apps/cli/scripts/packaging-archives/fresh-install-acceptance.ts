@@ -25,7 +25,7 @@
  */
 import assert from 'node:assert/strict';
 import { startMiniStack, stopMiniStackOnSignals, type MiniStack } from '@stacktape/ministack/fixture';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import yargsParser from 'yargs-parser';
@@ -47,6 +47,7 @@ import {
   listLeftoverContainers,
   removeContainer
 } from './lambda-runtime';
+import { sha256 } from '@stacktape/packaging/artifact/code-swap';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const REPO_ROOT = resolve(CLI_ROOT, '..', '..');
@@ -68,8 +69,6 @@ const check = (name: string, assertion: () => string | void) => {
     console.error(`FAIL  ${name}\n      ${detail}`);
   }
 };
-
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 
 const buildReleaseInstall = async (directory: string) => {
   const child = Bun.spawn([process.execPath, 'scripts/perf/build-release-install.ts', '--out', directory], {

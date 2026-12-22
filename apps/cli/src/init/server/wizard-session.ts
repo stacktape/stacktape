@@ -590,12 +590,13 @@ export const startWizardSession = async ({
     if (tweaks.size === 0) return next;
     const resources = { ...next.config.resources };
     for (const [name, settings] of tweaks) {
-      let resource = resources[name];
-      if (resource === undefined) continue;
+      const composedResource = resources[name];
+      if (composedResource === undefined) continue;
+      // A copy, so the settings never change the composition they were applied to.
+      const resource = { ...composedResource };
       for (const [setting, value] of settings) {
         const outcome = settingWrites(resource, { setting, value }, SETTINGS_CONTEXT);
-        if ('writes' in outcome)
-          resource = { ...resource, properties: applyWrites(resource.properties, outcome.writes) };
+        if ('writes' in outcome) resource.properties = applyWrites(resource.properties, outcome.writes);
       }
       resources[name] = resource;
     }
@@ -819,9 +820,9 @@ export const startWizardSession = async ({
     after: CompositionResult;
     region: string;
   }): Promise<{ isSame: boolean; price?: { before: PriceEstimate; after: PriceEstimate } }> => {
-    const dataOf = (result: CompositionResult) =>
+    const dataOf = (composed: CompositionResult) =>
       JSON.stringify(
-        Object.entries(result.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
+        Object.entries(composed.config.resources).filter(([, resource]) => DATA_RESOURCE_TYPES.has(resource.type))
       );
     const [was, now] = await Promise.all([
       estimateOnce(renderYaml(before), region),
@@ -957,13 +958,15 @@ export const startWizardSession = async ({
    * YAML is rendered inline because it is a string join; the TypeScript rendering runs Prettier, so
    * it arrives a beat later, like the price.
    */
-  const adoptComposition = (adopted: NonNullable<typeof composition>): void => {
+  /** Returns the composition the session now holds. */
+  const adoptComposition = (adopted: NonNullable<typeof composition>): NonNullable<typeof composition> => {
     for (const { secret, variable } of requiredSecretUses(adopted.config.resources)) {
       if (!secretVariables.has(secret)) secretVariables.set(secret, variable);
     }
     // Whatever produced it (an answer, a repair), the secrets the user removed stay removed.
     untweaked = withoutDismissedSecrets(adopted, dismissedSecrets);
-    composition = withTweaks(untweaked);
+    const held = withTweaks(untweaked);
+    composition = held;
     // A different configuration is a different thing to deploy. The file on disk is a derivative: keeping its
     // handle would let a direct mode/answer request show one configuration while deploy reads the previously
     // written one.
@@ -977,6 +980,7 @@ export const startWizardSession = async ({
     publish(buildState());
     repriceInBackground();
     void lookUpSecrets();
+    return held;
   };
   /** The preview shows the file exactly as writing it would produce it, region included. */
   const renderConfigText = (next: NonNullable<typeof composition>): void => {
@@ -1125,7 +1129,7 @@ export const startWizardSession = async ({
     if (awsAccount !== undefined) return { ...profileInput(), awsAccount };
     // With an API key, a command prefers a connected account to a default profile nobody named. So it is named here.
     const namesProfile = environmentAws === undefined && identity?.available === true && deploysThroughConsole();
-    const profile = selectedProfile ?? (namesProfile ? identity.profile : undefined);
+    const profile = selectedProfile ?? (namesProfile ? identity?.profile : undefined);
     return profile === undefined ? {} : { profile };
   };
 
@@ -1427,7 +1431,7 @@ export const startWizardSession = async ({
         error: error instanceof Error ? error.message : String(error),
         isInconclusive: true as const
       }))
-      .then((result) => ({ result, stage, region }));
+      .then((compiledResult) => ({ result: compiledResult, stage, region }));
     templates.set(key, compiled);
     // A handful is plenty: the page asks for the current configuration, and going back to one is common.
     for (const old of [...templates.keys()].slice(0, -6)) templates.delete(old);
@@ -1437,15 +1441,15 @@ export const startWizardSession = async ({
   /** What a deploy would refuse in an edited file. */
   const problemsOfEdit = async (edit: ConfigEdit): Promise<ConfigProblem[]> => {
     if (Object.keys(resourcesOfText(edit.yaml) ?? {}).length === 0) return [await nothingToDeploy(edit)];
-    const { result } = await compileYaml(edit.yaml);
-    if (!('error' in result) || result.isInconclusive === true) return [];
+    const { result: compiled } = await compileYaml(edit.yaml);
+    if (!('error' in compiled) || compiled.isInconclusive === true) return [];
     // A problem the generated file has too is not one the edit made, and the page let that file through.
     const generated = configText?.yaml;
     if (generated !== undefined && generated !== edit.yaml) {
       const { result: unedited } = await compileYaml(generated);
-      if ('error' in unedited && unedited.error === result.error) return [];
+      if ('error' in unedited && unedited.error === compiled.error) return [];
     }
-    return configProblems(result.error, edit);
+    return configProblems(compiled.error, edit);
   };
 
   /** The text of an edited file with the configuration it defines, or why it defines none. */
@@ -1629,21 +1633,24 @@ export const startWizardSession = async ({
   };
 
   /** Sleep turned on or off in an edited file. */
-  const writeSleepIntoEdit = async (choice: StageSleepChoice): Promise<void> => {
+  const writeSleepIntoEdit = async (sleepAnswer: StageSleepChoice): Promise<void> => {
     const edit = configEdit;
     if (edit === undefined || !isWorking(edit) || deploymentInFlight()) return;
     const count = configEditCount;
-    const write = { path: ['stackConfig', 'sleep'], ...(choice === 'on' ? { value: SLEEP_WHEN_UNUSED } : {}) };
+    const sleepWrite = {
+      path: ['stackConfig', 'sleep'],
+      ...(sleepAnswer === 'on' ? { value: SLEEP_WHEN_UNUSED } : {})
+    };
     const source =
       edit.typescript === undefined
-        ? writeIntoText(edit.yaml, [], [write])
-        : writeStackSettingIntoTypescript(await readTypescriptConfig(edit.typescript), [write]);
+        ? writeIntoText(edit.yaml, [], [sleepWrite])
+        : writeStackSettingIntoTypescript(await readTypescriptConfig(edit.typescript), [sleepWrite]);
     const next =
       source === undefined
         ? undefined
         : await readEdit(edit.typescript === undefined ? { yaml: source } : { typescript: source });
     if (count !== configEditCount) return;
-    const expected = applyWrites(configOfText(edit.yaml) ?? {}, [write]);
+    const expected = applyWrites(configOfText(edit.yaml) ?? {}, [sleepWrite]);
     if (next === undefined || next.error !== undefined || !isSameConfig(configOfText(next.yaml), expected)) {
       refuse("Couldn't update this because your code computes it. Edit it in the file.");
       return;
@@ -2532,13 +2539,13 @@ export const startWizardSession = async ({
 
             // Named by diffing what was reviewed against what will deploy now, so the page can say
             // where the configurations differ. Computed here, never taken from the agent's words.
-            const changedResources = changedResourceNames(composition, withTweaks(repaired.composition));
             const reviewedBefore = composition!;
+            const changedResources = changedResourceNames(reviewedBefore, withTweaks(repaired.composition));
             const previousConfigFile = configFile!;
             facts = repaired.facts;
-            adoptComposition(repaired.composition);
+            const adopted = adoptComposition(repaired.composition);
             const written = await write!({
-              composition,
+              composition: adopted,
               format: previousConfigFile.format,
               region: previousConfigFile.region,
               // The file this session wrote is rewritten, not left broken beside a second one.
@@ -2895,10 +2902,10 @@ export const startWizardSession = async ({
               if (yaml === undefined) {
                 return Promise.resolve({ status: 'unavailable', detail: 'There is no configuration yet.' });
               }
-              return compileYaml(yaml).then(({ result, stage, region }): WizardTemplatePreview =>
-                'error' in result
-                  ? { status: 'failed', config: yaml, error: result.error }
-                  : { status: 'ready', config: yaml, text: result.text, owners: result.owners, stage, region }
+              return compileYaml(yaml).then(({ result: preview, stage, region }): WizardTemplatePreview =>
+                'error' in preview
+                  ? { status: 'failed', config: yaml, error: preview.error }
+                  : { status: 'ready', config: yaml, text: preview.text, owners: preview.owners, stage, region }
               );
             }
           }),
@@ -3194,9 +3201,9 @@ export const startWizardSession = async ({
         if (facts === undefined || composition === undefined || deploymentInFlight()) return buildState();
         // A setting of the whole stage, not a question about the code: in an edited file it is edited in place.
         if (decisionId === STAGE_SLEEP_DECISION) {
-          const choice = STAGE_SLEEP_OPTIONS.find((option) => option === value);
-          if (choice === undefined || sleepChoice() === undefined) return buildState();
-          if (configEdit !== undefined) return inTurn(() => writeSleepIntoEdit(choice));
+          const sleepAnswer = STAGE_SLEEP_OPTIONS.find((option) => option === value);
+          if (sleepAnswer === undefined || sleepChoice() === undefined) return buildState();
+          if (configEdit !== undefined) return inTurn(() => writeSleepIntoEdit(sleepAnswer));
         }
         const before = { facts, answer: answers[decisionId] };
         // "Run the migration on each deploy" for a migration nothing runs yet: the same decision an agent raises when it

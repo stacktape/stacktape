@@ -109,14 +109,18 @@ const EDGE_FUNCTION_REGION = 'us-east-1';
  * of their custom resource.
  */
 export const findDeployedEdgeFunctions = (template: Pick<CloudFormationTemplate, 'Resources'> | undefined) =>
-  Object.entries((template?.Resources ?? {}) as Record<string, { Type?: string; Properties?: Record<string, any> }>)
+  Object.entries(template?.Resources ?? {})
     .filter(([, { Type }]) => Type === 'AWS::CloudFormation::CustomResource' || Type?.startsWith('Custom::'))
-    .flatMap(([logicalId, { Properties = {} }]) =>
-      [Properties.edgeLambda, ...(Array.isArray(Properties.edgeFunctions) ? Properties.edgeFunctions : [])]
-        .map((props) => props?.resourceName)
+    .flatMap(([logicalId, { Properties = {} }]) => {
+      const edgeLambda: unknown = Reflect.get(Properties, 'edgeLambda');
+      const edgeFunctions: unknown = Reflect.get(Properties, 'edgeFunctions');
+      return [edgeLambda, ...(Array.isArray(edgeFunctions) ? edgeFunctions : [])]
+        .map((props: unknown) =>
+          typeof props === 'object' && props !== null && 'resourceName' in props ? props.resourceName : undefined
+        )
         .filter((functionName): functionName is string => typeof functionName === 'string')
-        .map((functionName) => ({ logicalId, functionName }))
-    );
+        .map((functionName) => ({ logicalId, functionName }));
+    });
 
 export type RetainedEdgeFunction = {
   functionArn: string;
@@ -201,7 +205,7 @@ type DeleteExecutionOperation = {
       onDeleteRequested: () => Promise<unknown>;
       finishInBackground: boolean;
     }) => Promise<{ deletionContinuesInBackground?: PendingDelete[] } | undefined>;
-    existingStackDetails: { EnableTerminationProtection?: boolean; StackStatus?: string };
+    existingStackDetails: { EnableTerminationProtection?: boolean; StackStatus?: string } | undefined;
     existingStackResources: EnrichedStackResourceInfo[];
   };
   stackName: string;
@@ -293,7 +297,7 @@ export const commandDelete = async () => {
   const retainedSharedResources =
     typeof retainedMetadata === 'string' ? parseRetainedSharedResources(retainedMetadata) : undefined;
   const result = await executeDeleteOperation({
-    awsAccountId: globalStateManager.targetAwsAccount.awsAccountId,
+    awsAccountId: globalStateManager.targetAwsAccountId,
     config,
     deploymentArtifacts,
     deployedTemplate: template.oldTemplate,
@@ -313,7 +317,7 @@ export const commandDelete = async () => {
     prepareDatabaseResizes: () =>
       prepareDatabaseResizesForDelete({
         bucketName: deploymentArtifactManager.deploymentBucketName,
-        stackId: stack.existingStackDetails.StackId!,
+        stackId: stack.deployedStackDetails.StackId!,
         stackResources: stack.existingStackResources
       }),
     lifecycle,
@@ -415,7 +419,9 @@ export const executeDeleteOperation = async ({
 }: DeleteExecutionOperation) => {
   progress.setPhase('DEPLOY');
 
-  if (stack.existingStackDetails.EnableTerminationProtection) {
+  const stackDetails = stack.existingStackDetails;
+  if (!stackDetails) throw new Error(`Stack ${stackName} does not exist.`);
+  if (stackDetails.EnableTerminationProtection) {
     throw new ExpectedError(
       'STACK',
       `Unable to delete stack "${tui.colorize('red', stackName)}". Termination protection is enabled on the stack.`,
@@ -431,13 +437,13 @@ export const executeDeleteOperation = async ({
   const protectedResources = findDeletionProtectedResources({
     resources: stack.existingStackResources,
     template: deployedTemplate,
-    stackStatus: stack.existingStackDetails.StackStatus,
+    stackStatus: stackDetails.StackStatus,
     resourceNameOf
   });
   if (protectedResources.length) {
     throw getDeletionProtectionError({
       stackName,
-      stackStatus: stack.existingStackDetails.StackStatus,
+      stackStatus: stackDetails.StackStatus,
       region,
       awsAccountId,
       resources: protectedResources
@@ -536,7 +542,7 @@ export const executeDeleteOperation = async ({
   if (retainedSharedResources?.length) {
     tui.info(
       `Retained shared resources (used by other projects or stages):\n${retainedSharedResources
-        .map(({ identity, stackName }) => `- ${identity} (${stackName})`)
+        .map(({ identity, stackName: ownerStackName }) => `- ${identity} (${ownerStackName})`)
         .join('\n')}`
     );
   }

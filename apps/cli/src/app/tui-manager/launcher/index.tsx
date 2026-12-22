@@ -521,7 +521,7 @@ const Logo = () => (
   </box>
 );
 
-const Panel = (props: { children: any }) => (
+const Panel = (props: { children: unknown }) => (
   <box flexDirection="column" backgroundColor={PANEL_BG} paddingX={0} paddingY={1}>
     {props.children}
   </box>
@@ -1005,7 +1005,9 @@ export const runInteractiveLauncher = async (): Promise<InteractiveLauncherResul
     try {
       process.stdin.pause();
       process.stdin.unref();
-    } catch {}
+    } catch {
+      // stdin may already be closed.
+    }
   }
   return result;
 };

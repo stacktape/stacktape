@@ -54,7 +54,9 @@ test.skipIf(process.platform === 'win32')(
       if (descendant) {
         try {
           process.kill(descendant.pid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The process has already exited.
+        }
       }
     }
   }

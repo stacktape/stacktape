@@ -48,10 +48,10 @@ export const startApiKeyExchange = async (
   }
 
   const organizations = organizationResult.organizations;
-  const complete = async (organizationId: string): Promise<ApiKeyResult> => {
+  const complete = async (chosenOrganizationId: string): Promise<ApiKeyResult> => {
     const exchangeResult = await client.exchangeTokenForApiKey({
       sessionToken,
-      organizationId,
+      organizationId: chosenOrganizationId,
       machineName: hostname()
     });
 

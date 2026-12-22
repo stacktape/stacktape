@@ -24,38 +24,34 @@ const specialMergeBehaviorProperties: Record<string, ((from: any, to: any) => vo
  * decides what to do per property at runtime.
  */
 const merge = (from: Record<string, any>, to: Record<string, any>) => {
-  if (from) {
-    for (const prop in from) {
-      if (specialMergeBehaviorProperties[prop]) {
-        specialMergeBehaviorProperties[prop](from, to);
-      } else if (to[prop] !== undefined) {
-        if (typeof from[prop] === 'object') {
-          if (typeof to[prop] !== 'object') {
-            throw new Error(`Can't merge defaults. Property ${prop} has different type (${from[prop]}, ${to[prop]})`);
-          }
-          if (Array.isArray(from[prop])) {
-            if (!Array.isArray(to[prop])) {
-              throw new Error(`Can't merge defaults. Property ${prop} has different type (${from[prop]}, ${to[prop]})`);
-            }
-            to[prop] = to[prop].concat(from[prop]);
-          } else {
-            // The normalized resource is a shallow copy of the working configuration. Copy only the branch that
-            // defaults are about to extend so recursive merging cannot write generated leaves back into that config.
-            to[prop] = { ...to[prop] };
-            merge(from[prop], to[prop]);
-          }
+  if (!from) return;
+  for (const prop in from) {
+    if (specialMergeBehaviorProperties[prop]) {
+      specialMergeBehaviorProperties[prop](from, to);
+    } else if (to[prop] !== undefined) {
+      if (typeof from[prop] === 'object') {
+        if (typeof to[prop] !== 'object' || (Array.isArray(from[prop]) && !Array.isArray(to[prop]))) {
+          throw new Error(`Can't merge defaults. Property ${prop} has different type (${from[prop]}, ${to[prop]})`);
         }
-      } else if (typeof from[prop] === 'object') {
         if (Array.isArray(from[prop])) {
-          const emptyArray: unknown[] = [];
-          to[prop] = emptyArray.concat(from[prop]);
+          to[prop] = to[prop].concat(from[prop]);
         } else {
-          to[prop] = {};
+          // The normalized resource is a shallow copy of the working configuration. Copy only the branch that
+          // defaults are about to extend so recursive merging cannot write generated leaves back into that config.
+          to[prop] = { ...to[prop] };
           merge(from[prop], to[prop]);
         }
-      } else {
-        to[prop] = from[prop];
       }
+    } else if (typeof from[prop] === 'object') {
+      if (Array.isArray(from[prop])) {
+        const emptyArray: unknown[] = [];
+        to[prop] = emptyArray.concat(from[prop]);
+      } else {
+        to[prop] = {};
+        merge(from[prop], to[prop]);
+      }
+    } else {
+      to[prop] = from[prop];
     }
   }
 };

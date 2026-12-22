@@ -8,7 +8,7 @@ import { Show } from 'solid-js/web';
  * When `init()` returns an object with a `ready` property, the provider
  * defers rendering children until `ready` is truthy.
  */
-export const createSimpleContext = <T, Props = {}>(input: {
+export const createSimpleContext = <T, Props extends object = {}>(input: {
   name: string;
   init: (props: Props) => T & { ready?: boolean };
 }) => {
@@ -18,7 +18,7 @@ export const createSimpleContext = <T, Props = {}>(input: {
     provider: (props: ParentProps<Props>) => {
       const value = input.init(props);
       return (
-        <Show when={(value as any).ready === undefined || (value as any).ready === true}>
+        <Show when={value.ready === undefined || value.ready === true}>
           <ctx.Provider value={value}>{props.children}</ctx.Provider>
         </Show>
       );

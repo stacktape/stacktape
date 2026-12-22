@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import type { Intrinsic } from '@stacktape/cloudformation/intrinsics';
 import { getAtt, join, ref } from '@stacktape/cloudformation/intrinsics';
 import { cfnResource } from '@stacktape/cloudformation/resource';
@@ -77,7 +78,8 @@ export const resolveWebsocketApiEvents = ({
       }),
       nameChain,
       resource: getWebsocketApiLambdaIntegration({
-        functionTimeout: timeout,
+        // Config loading fills in the default timeout (20 seconds).
+        functionTimeout: requirePresent(timeout, `timeout of ${name}`),
         gatewayName,
         lambdaEndpointArn
       })

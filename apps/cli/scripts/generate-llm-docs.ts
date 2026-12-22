@@ -7,7 +7,9 @@ import { REFERENCEABLE_PARAMS } from '@stacktape/config-authoring/resource-metad
 import { LLM_DOCS_FOLDER_PATH } from 'src/config/project-paths';
 import { generateCommandSchemaInfo } from '../src/config/cli/utils';
 import { buildApiReferenceData, type ApiReferenceGeneratedDefinition } from './llm-docs/build-api-reference-data';
+import type { Definitions, NormalizedTypeInfo } from './llm-docs/api-reference-extractor';
 import { htmlToMarkdownText } from './llm-docs/html-to-markdown';
+import { listAt, optionalAt, recordAt, textAt } from './support/json-path';
 import {
   LEXICAL_INDEX_FILE_NAME,
   buildIndexFromChunks,
@@ -15,6 +17,9 @@ import {
 } from '../src/commands/mcp/lexical-index';
 
 type DocKind = 'docs-page' | 'config-reference';
+
+/** One entry of a `<ProjectStructure>` tree in the docs. */
+type ProjectStructureNode = { name: string; description?: string; children?: ProjectStructureNode[] };
 
 type LlmDocPage = {
   id: string;
@@ -77,13 +82,14 @@ export const compareLlmDocPaths = (left: string, right: string): number => {
 const relativeSourcePath = (filePath: string): string => normalizePath(relative(WORKSPACE_ROOT, filePath));
 
 type EnhancedConfigSchema = {
-  definitions: Record<string, unknown>;
+  definitions: Definitions;
 };
 
 type RenameDirectory = typeof rename;
 
 let apiReferenceData: ReturnType<typeof buildApiReferenceData>;
-let resources: any[];
+/** The resource catalog the docs site builds (`apps/docs/.resources.json`), read as parsed JSON. */
+let resources: unknown[];
 
 const FILENAME_TO_RESOURCE_TYPE: Record<string, string> = {
   functions: 'function',
@@ -229,8 +235,17 @@ const outputPathFromRoute = (route: string): string => {
   return `pages/${normalized}.md`;
 };
 
+/** A value as a table shows it: lists as their items joined with commas, objects as JSON. */
+const cellText = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  if (Array.isArray(value)) return value.join(',');
+  if (typeof value === 'object' && value !== null) return JSON.stringify(value);
+  return '';
+};
+
 const escapeMarkdownTableCell = (value: unknown): string =>
-  String(value ?? '')
+  cellText(value)
     .replaceAll('\\', '\\\\')
     .replaceAll('|', '\\|')
     .replace(/\s*\r?\n+\s*/g, ' ')
@@ -254,13 +269,13 @@ const markdownToTableText = (value = ''): string => {
   return [heading && `${heading} —`, body].filter(Boolean).join(' ');
 };
 
-const typeInfoToMarkdown = (typeInfo: any): string => {
+const typeInfoToMarkdown = (typeInfo: NormalizedTypeInfo | undefined): string => {
   if (!typeInfo) return 'unknown';
   if (typeInfo.kind === 'primitive') {
     const base = typeInfo.types?.join(' | ') || 'primitive';
     if (typeInfo.constValue !== undefined) return `${base} = ${JSON.stringify(typeInfo.constValue)}`;
     if (typeInfo.enumValues?.length) {
-      return `${base}: ${typeInfo.enumValues.map((v: string | number) => JSON.stringify(v)).join(' | ')}`;
+      return `${base}: ${typeInfo.enumValues.map((v) => JSON.stringify(v)).join(' | ')}`;
     }
     return base;
   }
@@ -269,7 +284,7 @@ const typeInfoToMarkdown = (typeInfo: any): string => {
   if (typeInfo.kind === 'union') {
     return (
       typeInfo.branches
-        ?.map((branch: any) => branch.label || branch.typeName)
+        ?.map((branch) => branch.label || branch.typeName)
         .filter(Boolean)
         .join(' | ') || 'union'
     );
@@ -391,8 +406,9 @@ const apiReferenceDefinitionToMarkdown = (definitionName: string): string => {
 };
 
 const referenceableParamsToMarkdown = (resourceType: string): string => {
-  const resource = (resources as any[]).find((item) => item.resourceType === resourceType);
-  const referenceableParams = resource?.referenceableParams || referenceableParamsFromRegistry(resourceType);
+  const resource = resources.find((item) => optionalAt(item, 'resourceType') === resourceType);
+  const fromDocs = optionalAt(resource, 'referenceableParams');
+  const referenceableParams = fromDocs ? recordAt(fromDocs) : referenceableParamsFromRegistry(resourceType);
   if (!referenceableParams) {
     throw new Error(`Referenceable params for "${resourceType}" were not found`);
   }
@@ -406,7 +422,7 @@ const referenceableParamsToMarkdown = (resourceType: string): string => {
   );
   for (const [paramName, description] of Object.entries(referenceableParams)) {
     if (paramName === '_hasCdn') continue;
-    const normalizedDescription = String(description)
+    const normalizedDescription = textAt(description)
       .replaceAll('(#custom-domain-names)', '(/resources/networking/custom-domains/)')
       .replaceAll('(#cdn)', '(/resources/networking/cdn/)')
       .replaceAll('/compute-resources/web-services/', '/resources/compute/web-service/')
@@ -812,9 +828,9 @@ const transformComponents = (body: string): string => {
   }
 
   result = result.replace(/<ProjectStructure\s+(?:structure|files)=\{(\[[\s\S]*?\])\}\s*\/>/g, (_, structureRaw) => {
-    const structure = parseJsLiteral<any[]>(structureRaw);
+    const structure = parseJsLiteral<ProjectStructureNode[]>(structureRaw);
     if (!structure) throw new Error('ProjectStructure could not be parsed');
-    const render = (nodes: any[], depth = 0): string[] =>
+    const render = (nodes: ProjectStructureNode[], depth = 0): string[] =>
       nodes.flatMap((node) => [
         `${'  '.repeat(depth)}- \`${node.name}\`${node.description ? `: ${node.description}` : ''}`,
         ...(node.children ? render(node.children, depth + 1) : [])
@@ -1234,7 +1250,7 @@ export const generateLlmDocs = async ({
     `${JSON.stringify(cliCommandReferenceData, null, 2)}\n`,
     'utf-8'
   );
-  resources = JSON.parse(await readFile(RESOURCES_JSON_PATH, 'utf-8')) as any[];
+  resources = listAt(JSON.parse(await readFile(RESOURCES_JSON_PATH, 'utf-8')));
 
   const docsPages = await buildDocsPages();
   const configReferencePages = await buildConfigReferencePages();
@@ -1258,5 +1274,8 @@ export const generateLlmDocs = async ({
 };
 
 if (import.meta.main) {
-  generateLlmDocs();
+  generateLlmDocs().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

@@ -65,7 +65,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { getGloballyUniqueStackHash } from '@stacktape/naming/stack-identity';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   assert,
@@ -77,14 +77,15 @@ import {
   deleteLogGroups,
   describeStack,
   emptyBucket,
-  type Environment,
   gone,
   isMissing,
   OWNER_TAG,
   readState,
   resolveCanaryOptions,
   sleep,
-  writeState
+  writeState,
+  until,
+  withoutConsole
 } from './source-cli-canary';
 
 const STAGE = 'pr-1';
@@ -176,24 +177,6 @@ export const configFor = ({
     null,
     2
   )}\n`;
-
-const until = async <T>(
-  what: string,
-  timeoutMs: number,
-  probe: () => Promise<T | undefined | false>,
-  everyMs = 5000
-) => {
-  const startedAt = Date.now();
-  for (;;) {
-    const value = await probe();
-    if (value) return { value, seconds: Math.round((Date.now() - startedAt) / 1000) };
-    assert(
-      Date.now() - startedAt < timeoutMs,
-      `Timed out after ${Math.round(timeoutMs / 1000)} s waiting for: ${what}.`
-    );
-    await sleep(everyMs);
-  }
-};
 
 const readObject = async (clients: Clients, bucket: string, key: string) => {
   try {
@@ -371,17 +354,6 @@ const previewLine = (records: Record<string, unknown>[]) =>
   records
     .flatMap((record) => Object.values(record))
     .find((value): value is string => typeof value === 'string' && value.startsWith('Preview deploy'));
-
-const withoutConsole = (home: string): Environment => {
-  const developerHome = process.env.HOME ?? homedir();
-  return {
-    HOME: home,
-    USERPROFILE: home,
-    STACKTAPE_CREDENTIAL_STORE: 'file',
-    AWS_CONFIG_FILE: process.env.AWS_CONFIG_FILE ?? join(developerHome, '.aws', 'config'),
-    AWS_SHARED_CREDENTIALS_FILE: process.env.AWS_SHARED_CREDENTIALS_FILE ?? join(developerHome, '.aws', 'credentials')
-  };
-};
 
 const bucketExists = (clients: Clients, bucket: string) =>
   clients.s3.send(new HeadBucketCommand({ Bucket: bucket })).then(

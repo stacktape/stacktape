@@ -1,8 +1,9 @@
-import type { IsometricDiagramProps } from './IsometricDiagram.js';
+import type { DiagramDeployment, IsometricDiagramProps } from './IsometricDiagram.js';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parse } from 'yaml';
 import { diagramDeploymentFixtures } from './deployment-fixtures.js';
+import privateNetwork from './generated/security-group-templates/private-network.json' with { type: 'json' };
 import { IsometricDiagram, readDiagramDeployment } from './IsometricDiagram.js';
 import { getFixtureById, parseFixtureConfig } from './fixture-scenes.js';
 
@@ -48,7 +49,7 @@ test('multiple diagrams keep their SVG definitions and references isolated', () 
 const quiet = <T,>(render: () => T) => {
   const originalError = console.error;
   console.error = (...args: unknown[]) => {
-    if (String(args[0] ?? '').includes('useLayoutEffect')) return;
+    if (typeof args[0] === 'string' && args[0].includes('useLayoutEffect')) return;
     originalError(...args);
   };
   try {
@@ -165,15 +166,29 @@ describe('layers', () => {
 
   test('gives no all-clear when a rule’s address range is not in the template', () => {
     const closed = diagramDeploymentFixtures.find((fixture) => fixture.id === 'deployed-private-network')!;
-    const deployment = structuredClone(closed.deployment) as { template: { Resources: Record<string, any> } };
-    deployment.template.Resources.CacheSecurityGroup.Properties.SecurityGroupIngress = [
-      { IpProtocol: 'tcp', FromPort: 6379, ToPort: 6379, CidrIp: { Ref: 'AllowedCidr' } }
-    ];
+    const { resources } = privateNetwork;
+    const deployment: DiagramDeployment = {
+      ...closed.deployment,
+      template: {
+        Resources: {
+          ...resources,
+          CacheSecurityGroup: {
+            ...resources.CacheSecurityGroup,
+            Properties: {
+              ...resources.CacheSecurityGroup.Properties,
+              SecurityGroupIngress: [
+                { IpProtocol: 'tcp', FromPort: 6379, ToPort: 6379, CidrIp: { Ref: 'AllowedCidr' } }
+              ]
+            }
+          }
+        }
+      }
+    };
     const markup = quiet(() =>
       renderToStaticMarkup(
         <IsometricDiagram
           config={parse(closed.yaml)}
-          deployment={deployment as never}
+          deployment={deployment}
           defaultLayers={{ infrastructure: false, access: true }}
         />
       )

@@ -12,7 +12,7 @@ import fsExtra from 'fs-extra';
  * wrapping its exports covers the internal packages as well.
  */
 export const addCallerStacksToFileErrors = () => {
-  const exports = fsExtra as unknown as Record<string, unknown>;
+  const exports: Record<string, unknown> = fsExtra;
   for (const [name, original] of Object.entries(exports)) {
     if (typeof original !== 'function' || !/^[a-z]/.test(name) || name.endsWith('Sync') || isWrapped(original)) {
       continue;

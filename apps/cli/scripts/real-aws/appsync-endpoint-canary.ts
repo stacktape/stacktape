@@ -21,6 +21,7 @@ import { SignatureV4 } from '@smithy/signature-v4';
 import { HttpRequest } from '@smithy/protocol-http';
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { synthesizeAppSyncEndpoint } from '../../tests/synthesis-families/endpoint-fixture';
+import { asError } from './caught-error';
 
 type State = {
   accountId: string;
@@ -89,8 +90,8 @@ export const runAppSyncEndpointCanary = async (cleanupOnly = false) => {
   const onSignal = () => interrupted.abort(new Error('Endpoint canary interrupted'));
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
-  let bodyError: unknown;
-  let cleanupError: unknown;
+  let bodyError: Error | undefined;
+  let cleanupError: Error | undefined;
   const save = () => writeFile(stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   const describe = async () => {
     try {
@@ -217,7 +218,7 @@ export const runAppSyncEndpointCanary = async (cleanupOnly = false) => {
     );
     console.log('AppSync request reached the synthesized Lambda; unsigned access was denied');
   } catch (error) {
-    bodyError = error;
+    bodyError = asError(error);
   } finally {
     try {
       if (attempted) {
@@ -225,7 +226,7 @@ export const runAppSyncEndpointCanary = async (cleanupOnly = false) => {
           await cleanup();
         } catch (error) {
           console.error(`Recovery: ${recoverCommand}`);
-          cleanupError = error;
+          cleanupError = asError(error);
         }
       }
     } finally {

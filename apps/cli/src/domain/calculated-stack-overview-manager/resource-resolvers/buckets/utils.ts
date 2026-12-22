@@ -38,7 +38,7 @@ const getPolicyDocumentStatements = ({ bucketConfig }: { bucketConfig: StpBucket
             Effect: 'Allow',
             Principal: { AWS: '*' },
             Action: ['s3:ListBucket'],
-            Resource: getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn') as unknown as string
+            Resource: getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn')
           },
           {
             Sid: 'AllObjectActions',
@@ -51,7 +51,7 @@ const getPolicyDocumentStatements = ({ bucketConfig }: { bucketConfig: StpBucket
               's3:*ObjectVersionTagging',
               's3:*MultipartUpload*'
             ],
-            Resource: join('', [getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn'), '/*']) as unknown as string
+            Resource: join('', [getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn'), '/*'])
           }
         ]
       : accessibility?.accessibilityMode === 'public-read'
@@ -61,14 +61,14 @@ const getPolicyDocumentStatements = ({ bucketConfig }: { bucketConfig: StpBucket
               Effect: 'Allow',
               Principal: { AWS: '*' },
               Action: ['s3:ListBucket'],
-              Resource: getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn') as unknown as string
+              Resource: getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn')
             },
             {
               Sid: 'public-read',
               Effect: 'Allow',
               Principal: { AWS: '*' },
               Action: ['s3:GetObject', 's3:GetObjectVersion'],
-              Resource: join('', [getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn'), '/*']) as unknown as string
+              Resource: join('', [getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn'), '/*'])
             }
           ]
         : [];
@@ -98,7 +98,7 @@ const getPolicyDocumentStatements = ({ bucketConfig }: { bucketConfig: StpBucket
                 )
               },
               Sid: 'CloudfrontAccess',
-              Resource: join('', [getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn'), '/*']) as unknown as string
+              Resource: join('', [getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn'), '/*'])
             },
             {
               Sid: 'CloudfrontAccessList',
@@ -110,7 +110,7 @@ const getPolicyDocumentStatements = ({ bucketConfig }: { bucketConfig: StpBucket
                 )
               },
               Action: ['s3:ListBucket'],
-              Resource: getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn') as unknown as string
+              Resource: getAtt(cfLogicalNames.bucket(stpBucketName), 'Arn')
             }
           ];
         })
@@ -133,7 +133,7 @@ export const getBucketResource = (stpBucketName: string, bucketConfig: StpBucket
     lifecycleRules.push({
       type: 'non-current-version-expiration',
       properties: { daysAfterVersioned: 30 }
-    } as StpBucket['lifecycleRules'][number]);
+    } as NonNullable<StpBucket['lifecycleRules']>[number]);
   }
 
   return cfnResource('AWS::S3::Bucket', {
@@ -169,7 +169,7 @@ export const getBucketResource = (stpBucketName: string, bucketConfig: StpBucket
   });
 };
 
-const getLifecycleRule = (lifecycleRule: StpBucket['lifecycleRules'][number]) => {
+const getLifecycleRule = (lifecycleRule: NonNullable<StpBucket['lifecycleRules']>[number]) => {
   const ruleProps: Rule = {
     Status: 'Enabled',
     Prefix: lifecycleRule.properties.prefix,
@@ -211,7 +211,7 @@ const getLifecycleRule = (lifecycleRule: StpBucket['lifecycleRules'][number]) =>
   return ruleProps;
 };
 
-const getCorsConfiguration = (corsConfig: BucketCorsConfig): CorsConfiguration => {
+const getCorsConfiguration = (corsConfig: BucketCorsConfig): CorsConfiguration | undefined => {
   const defaultCorsRule = getBucketsDefaultCorsRule();
   if (!corsConfig?.enabled) {
     return;

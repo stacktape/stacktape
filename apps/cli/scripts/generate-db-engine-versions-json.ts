@@ -36,10 +36,14 @@ async function fetchRdsEngineVersions() {
       const data = await client.send(command);
 
       // Process the data
+      if (!data.DBEngineVersions) {
+        throw new Error('RDS did not return a list of engine versions.');
+      }
       data.DBEngineVersions.forEach((item) => {
         const engineName = item.Engine;
 
         if (
+          engineName === undefined ||
           item.Status !== 'available' ||
           !ALLOWED_RDS_ENGINES.includes(engineName as StpRelationalDatabase['engine']['type'])
         ) {
@@ -97,5 +101,8 @@ export const generateDbEngineVersionsFile = async () => {
 };
 
 if (import.meta.main) {
-  generateDbEngineVersionsFile();
+  generateDbEngineVersionsFile().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

@@ -137,14 +137,15 @@ test('masks a value after a colon only when a space or a quote follows the colon
 
 /** The Luhn checksum the scrubber applies, used to build long numbers that pass it but are not card numbers. */
 const luhnValid = (digits: string) =>
-  [...digits].reduce((sum, char, index) => {
+  Array.from(digits, Number).reduce((sum, digit, index) => {
     const fromRight = digits.length - 1 - index;
-    const doubled = fromRight % 2 === 1 ? Number(char) * 2 : Number(char);
+    const doubled = fromRight % 2 === 1 ? digit * 2 : digit;
     return sum + (doubled > 9 ? doubled - 9 : doubled);
   }, 0) %
     10 ===
   0;
-const withCheckDigit = (body: string) => [...'0123456789'].map((d) => `${body}${d}`).find(luhnValid) as string;
+const withCheckDigit = (body: string) =>
+  Array.from({ length: 10 }, (_, digit) => `${body}${digit}`).find(luhnValid) as string;
 
 test('masks card numbers of known networks and leaves other long numbers alone', () => {
   assert.equal(scrubSensitiveText('card 4242 4242 4242 4242 declined'), 'card [redacted:card] declined');

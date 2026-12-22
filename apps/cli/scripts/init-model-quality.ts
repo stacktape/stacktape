@@ -35,7 +35,7 @@ const main = async () => {
   const agent = (await detectAgents()).find((candidate) => candidate.id === provider);
   if (!agent) throw new Error(`The requested ${provider} CLI is not installed.`);
   const scores: ModelQualityScore[] = [];
-  const baseline = [];
+  const baseline: Awaited<ReturnType<typeof runEvalCase>>[] = [];
   const cancellation = new AbortController();
   let cancelledSignal: NodeJS.Signals | undefined;
   const cancel = (signal: NodeJS.Signals) => {

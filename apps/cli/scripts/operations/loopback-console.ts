@@ -390,12 +390,18 @@ export const scriptWindowSignIn = (
     };
   });
   api.onAuth('/cli/token', (body) => {
-    const { code, code_verifier: verifier, redirect_uri: redirectUri, grant_type: grantType } = body as typeof asked;
+    const {
+      code,
+      code_verifier: verifier = '',
+      redirect_uri: redirectUri,
+      grant_type: grantType
+    } = body as Record<string, string | undefined>;
     const isRight =
       isCodeValid &&
       code === LOOPBACK_WINDOW_CODE &&
       grantType === 'authorization_code' &&
-      redirectUri === asked?.redirect_uri &&
+      asked !== undefined &&
+      redirectUri === asked.redirect_uri &&
       createHash('sha256').update(verifier).digest('base64url') === asked.code_challenge;
     isCodeValid = false;
     return isRight
@@ -407,7 +413,7 @@ export const scriptWindowSignIn = (
     /** The address the window arrives at. `error` is the reason the Console gives instead of a code. */
     returnAddress: ({ error, state = asked?.state }: { error?: string; state?: string } = {}) => {
       isCodeValid = error === undefined;
-      const result = error === undefined ? { code: LOOPBACK_WINDOW_CODE } : { error };
+      const result: Record<string, string> = error === undefined ? { code: LOOPBACK_WINDOW_CODE } : { error };
       return `${asked?.redirect_uri}?${new URLSearchParams({ ...result, state: state ?? '' })}`;
     }
   };

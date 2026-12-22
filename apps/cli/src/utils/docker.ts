@@ -4,7 +4,7 @@ import type { DockerBuildOutputArchitecture } from '@stacktape/packaging/runtime
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { exec } from '@utils/exec';
+import { capturedOutput, exec } from '@utils/exec';
 import { transformToUnixPath } from '@utils/fs-utils';
 import { getByteSize } from '@utils/misc';
 import { CliError } from '@utils/errors';
@@ -31,6 +31,13 @@ type DockerMount = {
   Mode: string;
   RW: boolean;
   Propagation: string;
+};
+
+/** The fields of `docker image inspect` that Stacktape reads. */
+type DockerImageInspectInfo = {
+  Id: string;
+  Size: number;
+  Created?: string | number;
 };
 
 type DockerContainerInspectInfo = {
@@ -122,20 +129,23 @@ const parseJsonArray = <T>(value: string): T[] => {
   }
 };
 
-const includesErrorMessage = (err: any, patterns: string[]) => {
+/** A property of a thrown value, such as the `stderr` of a failed Docker process. */
+const readErrorProperty = (err: unknown, property: 'stderr' | 'message' | 'shortMessage' | 'code'): unknown =>
+  typeof err === 'object' && err !== null && property in err ? err[property] : undefined;
+
+const includesErrorMessage = (err: unknown, patterns: string[]) => {
   return patterns.some((pattern) => {
-    return (
-      (typeof err?.stderr === 'string' && err.stderr.includes(pattern)) ||
-      (typeof err?.message === 'string' && err.message.includes(pattern)) ||
-      (typeof err?.shortMessage === 'string' && err.shortMessage.includes(pattern))
-    );
+    return (['stderr', 'message', 'shortMessage'] as const).some((property) => {
+      const text = readErrorProperty(err, property);
+      return typeof text === 'string' && text.includes(pattern);
+    });
   });
 };
 
-const isNoSuchImageError = (err: any) =>
+const isNoSuchImageError = (err: unknown) =>
   includesErrorMessage(err, ['No such image', 'no such image', 'No such object']);
 
-const isNoSuchContainerError = (err: any) =>
+const isNoSuchContainerError = (err: unknown) =>
   includesErrorMessage(err, ['No such container', 'no such container', 'No such container: containers']);
 
 const toUnixSeconds = (value?: string | number) => {
@@ -196,8 +206,8 @@ const assertDockerIsInstalled = () => {
  * child was spawned. Both runtimes report that as an `ENOENT` spawn error; Bun's wording is kept as well because it
  * is Bun's own constant string rather than anything the operating system localizes.
  */
-const isDockerNotInstalledError = (err: any) =>
-  err?.code === 'ENOENT' || includesErrorMessage(err, ['Executable not found in $PATH: "docker"']);
+const isDockerNotInstalledError = (err: unknown) =>
+  readErrorProperty(err, 'code') === 'ENOENT' || includesErrorMessage(err, ['Executable not found in $PATH: "docker"']);
 
 const isDockerNotRunningError = (err: Error) => {
   const message = err.message?.toLowerCase() || '';
@@ -317,7 +327,7 @@ const isReservedDockerCliEnvName = (name: string) =>
  * is always the configured value.
  */
 const toDockerEnvPassthrough = (
-  values: Record<string, any>,
+  values: Record<string, unknown>,
   { flag, description }: { flag: '--build-arg' | '-e'; description: string }
 ) => {
   const env: Record<string, string> = {};
@@ -345,7 +355,7 @@ const toDockerEnvPassthrough = (
   return { env, flags };
 };
 
-const toBuildArgsPassthrough = (buildArgs: Record<string, string>) =>
+const toBuildArgsPassthrough = (buildArgs: Record<string, string> | undefined) =>
   toDockerEnvPassthrough(buildArgs || {}, { flag: '--build-arg', description: 'Build argument' });
 
 /**
@@ -357,7 +367,7 @@ const toBuildSecretsPassthrough = (secrets: Record<string, string>) => {
   return { env, flags: Object.keys(secrets || {}).flatMap((name) => ['--secret', `id=${name},env=${name}`]) };
 };
 
-const toContainerEnvironmentPassthrough = (environment: Record<string, any>) => {
+const toContainerEnvironmentPassthrough = (environment: Record<string, unknown>) => {
   Object.entries(environment || {}).forEach(([name, value]) => validateEnvVariableValue(name, value));
   return toDockerEnvPassthrough(environment || {}, { flag: '-e', description: 'Environment variable' });
 };
@@ -387,13 +397,13 @@ export const execDocker = (commands: string[], args?: ExecDockerOptions) => {
     disableStderr: true,
     // Stacktape's own variable is applied last: a configured name that would shadow it is rejected by
     // `toDockerEnvPassthrough`, and this makes sure no other caller can turn BuildKit off by accident either.
-    env: { ...env, DOCKER_BUILDKIT: 1 },
+    env: { ...env, DOCKER_BUILDKIT: '1' },
     cwd: cwd || process.cwd(),
     stdinInput,
     redactedValues,
     safeCommandDescription: describeDockerCommand(commands),
     ...(timeoutMs !== undefined && { rawOptions: { timeout: timeoutMs } })
-  });
+  }).then((result) => ({ ...result, stdout: capturedOutput(result.stdout), stderr: capturedOutput(result.stderr) }));
   return skipHandleError ? promise : promise.catch(handleDockerError);
 };
 
@@ -405,10 +415,10 @@ const listDockerImageReferences = async (): Promise<DockerImageReference[]> => {
   });
 };
 
-const inspectDockerImage = async (reference: string): Promise<any | null> => {
+const inspectDockerImage = async (reference: string): Promise<DockerImageInspectInfo | null> => {
   try {
     const { stdout } = await execDocker(['image', 'inspect', reference], { skipHandleError: true });
-    const [image] = parseJsonArray<any>(stdout);
+    const [image] = parseJsonArray<DockerImageInspectInfo>(stdout);
     return image || null;
   } catch (err) {
     if (isNoSuchImageError(err)) {
@@ -765,12 +775,12 @@ export const dockerRun = async ({
   volumeMapping?: string;
   volumeMounts?: { hostPath: string; containerPath: string }[];
   portMappings?: PortMapping[];
-  environment: Record<string, any>;
+  environment: Record<string, unknown>;
   transformStderrLine?: StdTransformer | StdTransformer[];
   transformStdoutLine?: StdTransformer | StdTransformer[];
   transformStderrPut?: StdTransformer | StdTransformer[];
   transformStdoutPut?: StdTransformer | StdTransformer[];
-  onStart?: (msg: string) => any;
+  onStart?: (msg: string) => void;
 }) => {
   if (command && entryPoint) {
     throw new Error('Only one of command and entryPoint can be specified when running Docker container.');
@@ -822,7 +832,7 @@ export const dockerRun = async ({
     transformStdoutPut,
     // The container's environment — connection strings, resolved secrets — travels here rather than as `-e VAR=value`
     // arguments; `dockerArgs` only names the variables. See `toDockerEnvPassthrough`.
-    env: { ...containerEnvironment.env, DOCKER_BUILDKIT: 1 },
+    env: { ...containerEnvironment.env, DOCKER_BUILDKIT: '1' },
     safeCommandDescription: describeDockerCommand(['run', ...dockerArgs])
   });
 };
@@ -1014,7 +1024,7 @@ const containerdImageStore = new Map<string, Promise<boolean>>();
 const usesContainerdImageStore = () => {
   const key = dockerEndpointKey();
   let answer = containerdImageStore.get(key);
-  if (!answer) {
+  if (answer === undefined) {
     answer = execDocker(['info', '--format', '{{json .DriverStatus}}'], { timeoutMs: 10_000 }).then(
       ({ stdout }) => stdout.includes('io.containerd.snapshotter'),
       () => {
@@ -1043,7 +1053,7 @@ const stacktapeBuilders = new Map<string, Promise<void>>();
 export const ensureStacktapeBuilder = () => {
   const key = dockerEndpointKey();
   const existing = stacktapeBuilders.get(key);
-  if (existing) return existing;
+  if (existing !== undefined) return existing;
   const ensured = (async () => {
     const driverOf = async () => {
       try {

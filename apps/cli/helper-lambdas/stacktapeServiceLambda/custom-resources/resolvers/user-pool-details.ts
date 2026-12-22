@@ -4,6 +4,7 @@ import {
   CognitoIdentityProviderClient,
   DescribeUserPoolClientCommand
 } from '@aws-sdk/client-cognito-identity-provider';
+import { requireValue } from '../../utils';
 
 const client = new CognitoIdentityProviderClient({});
 
@@ -13,7 +14,7 @@ export const userPoolDetails: ServiceLambdaResolver<StpServiceCustomResourceProp
   operation,
   _physicalResourceId
 ) => {
-  let ClientSecret: string;
+  let ClientSecret: string | undefined;
   if (operation !== 'Delete') {
     console.info(`Getting user pool (${currentProps.userPoolId}) client (${currentProps.userPoolClientId}) details...`);
 
@@ -26,7 +27,7 @@ export const userPoolDetails: ServiceLambdaResolver<StpServiceCustomResourceProp
 
     console.info(JSON.stringify(UserPoolClient, null, 2));
 
-    ClientSecret = UserPoolClient.ClientSecret;
+    ClientSecret = requireValue(UserPoolClient, `user pool client ${currentProps.userPoolClientId}`).ClientSecret;
 
     console.info(
       `Getting user pool (${currentProps.userPoolId}) client (${currentProps.userPoolClientId}) details - SUCCESS`

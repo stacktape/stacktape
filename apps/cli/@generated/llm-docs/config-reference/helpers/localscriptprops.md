@@ -140,7 +140,7 @@ Execute Script
 
 The path to a script file to execute. The script can be written in JavaScript, TypeScript, or Python and runs in a separate process.
 
-The executable is determined by `stacktape defaults set` or the system default (`node` for JS/TS, `python` for Python). You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
+JavaScript and TypeScript files run with `bun` when it is on `PATH`, and otherwise with the runtime built into Stacktape, so they need nothing installed. Python files run with `python` or `python3`, or with the executable set by `stacktape defaults set`. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
 
 ## Property: `executeScripts`
 
@@ -151,7 +151,7 @@ Execute Scripts
 
 A list of script files to execute sequentially. Each script runs in a separate process.
 
-The script can be written in JavaScript, TypeScript, or Python. The executable is determined by `stacktape defaults set` or the system default. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
+The scripts can be written in JavaScript, TypeScript, or Python, and run as described for `executeScript`. You can only use one of `executeScript`, `executeScripts`, `executeCommand`, or `executeCommands`.
 
 ## Property: `stdioMode`
 

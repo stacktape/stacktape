@@ -18,10 +18,10 @@
  *   stack frame reads `/var/task/src/lib/shared.ts` for function code and `/opt/nodejs/chunks/src/lib/shared.ts` for
  *   a layered chunk: the original file is always named, and never the build host.
  */
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
+import { sha256 } from '../artifact/code-swap';
 
 const DEBUG_ID_COMMENT = /\/\/# debugId=[0-9A-Fa-f]+/;
 const SOURCE_MAPPING_URL_COMMENT = /\/\/# sourceMappingURL=\S+/;
@@ -34,10 +34,10 @@ const WINDOWS_DRIVE = /^[a-z]:[\\/]/i;
 const pathsFor = (path: string) => (WINDOWS_DRIVE.test(path) ? win32 : posix);
 
 /**
- * The absolute path Bun means by `path`, written relative to `resolveFrom` (its output directory). On Windows, Bun
- * records a file on another drive than its working directory as `..` segments up to the root followed by the file's
- * own absolute path, such as `../../C:/app/src/handler.ts`; resolving that against the output directory would put it
- * under the output directory (`C:/out/../C:/app/…`), so the climb is dropped and the absolute path kept.
+ * The absolute path Bun means by `path`, written relative to `resolveFrom` (its output or working directory). On
+ * Windows, Bun records a file on another drive than its working directory by its own absolute path, such as
+ * `C:/app/src/handler.ts`; Bun 1.4 also put `..` segments up to the root in front of it. Resolving that against
+ * `resolveFrom` would put it under that directory (`D:/out/C:/app/…`), so any climb is dropped and the absolute path kept.
  */
 export const resolveBunOutputPath = (resolveFrom: string, path: string): string => {
   const unix = toPosix(path).replace(/^(?:\.\.\/)+(?=[a-z]:\/)/i, '');
@@ -45,7 +45,6 @@ export const resolveBunOutputPath = (resolveFrom: string, path: string): string 
   if (unix.startsWith('/')) return posix.normalize(unix);
   return pathsFor(resolveFrom).resolve(resolveFrom, path);
 };
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /**
  * `source`, an absolute path, as a map ships it: relative to the project root with `/` separators. A source outside

@@ -26,7 +26,7 @@ import type {
   SecurityRulePeer
 } from './security-groups.js';
 import type { DiagramTopology } from './topology.js';
-import { nodeShapes } from './layout/diagram-layout.js';
+import { nodeShapes, round } from './layout/diagram-layout.js';
 import { boxOverlapArea, createBoxIndex, projectTile, shiftBox } from './layout/projected-box.js';
 import {
   ACCESS_TAG_HEIGHT_PX,
@@ -454,8 +454,6 @@ const boxAround = ({ u, v }: { u: number; v: number }, size: { halfWidth: number
 /** Projected position back to tile space. */
 const toTile = ({ u, v }: { u: number; v: number }): IsoTilePoint => ({ x: (u + v) / 2, y: (v - u) / 2 });
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
-
 /** Half the width of a node's body where a tag sits: a tag wider than this hangs over the node's sides. */
 const BODY_HALF_WIDTH = 0.66;
 
@@ -594,6 +592,24 @@ export const addAccessLayer = ({
     const ranges = new Set<string>();
     const resources = new Set<string>();
     const sources = new Set<string>();
+    /** The nodes drawn for a peer group that connect while the rule applies, `applies` being when it does. */
+    const addPeerSources = (peerGroupId: string, drawn: readonly string[], applies: SecurityModelConditions[]) => {
+      const peerConditions = groupById.get(peerGroupId)?.conditions ?? [];
+      for (const source of drawn) {
+        if (source === nodeId) {
+          if (groupIds.includes(peerGroupId)) inbound.self = true;
+          continue;
+        }
+        const sourceCarries = (attachments.get(`${peerGroupId}|${source}`) ?? []).map((conditions) =>
+          conditions.concat(peerConditions)
+        );
+        const when = holdingTogether(applies, sourceCarries);
+        if (when.length === 0) continue;
+        sources.add(source);
+        resources.add(labelOf(source));
+        inbound.sourceWhen.set(source, [...(inbound.sourceWhen.get(source) ?? []), ...when]);
+      }
+    };
     for (const groupId of groupIds) {
       const groupConditions = groupById.get(groupId)?.conditions ?? [];
       const carried = attachments.get(`${groupId}|${nodeId}`) ?? [];
@@ -630,21 +646,7 @@ export const addAccessLayer = ({
               resources.add(groupById.get(peer.groupId)?.kind === 'external' ? name : name.replace(/ SG$/, ''));
             }
             if (drawn.includes(nodeId) && !groupIds.includes(peer.groupId)) inbound.throughOwnPart = true;
-            const peerConditions = groupById.get(peer.groupId)?.conditions ?? [];
-            for (const source of drawn) {
-              if (source === nodeId) {
-                if (groupIds.includes(peer.groupId)) inbound.self = true;
-                continue;
-              }
-              const sourceCarries = (attachments.get(`${peer.groupId}|${source}`) ?? []).map((conditions) =>
-                conditions.concat(peerConditions)
-              );
-              const when = holdingTogether(applies, sourceCarries);
-              if (when.length === 0) continue;
-              sources.add(source);
-              resources.add(labelOf(source));
-              inbound.sourceWhen.set(source, [...(inbound.sourceWhen.get(source) ?? []), ...when]);
-            }
+            addPeerSources(peer.groupId, drawn, applies);
           }
         }
       }

@@ -23,12 +23,18 @@ import type { Citation } from '../../facts/citation';
 import type { EnvironmentVariableUse, ServiceFactInput } from '../../facts/service';
 import { languageOf } from '../language';
 import { isPlatformEnvironmentVariable } from '../platform-environment';
-import { citeFirstMatchOnly, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import {
+  citeFirstMatchOnly,
+  readText,
+  type Probe,
+  type ProbeContext,
+  type ProbeOutput,
+  isRecord,
+  escapeRegExp
+} from '../probe';
 import { safeDeclaredLiteral } from './declared-environment';
 
 type RecordValue = Record<string, unknown>;
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const asString = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
@@ -40,8 +46,6 @@ const factName = (value: string): string => {
     .replace(/[^a-zA-Z0-9]/g, '');
   return safe.length === 0 ? 'app' : safe;
 };
-
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const renderPath = (value: string): string => {
   const normalized = posix.normalize(value).replace(/^\.\//, '');

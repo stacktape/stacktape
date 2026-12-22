@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '@utils/misc';
 import { describe, expect, test } from 'bun:test';
 import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import type { LambdaClient } from '@aws-sdk/client-lambda';
@@ -74,14 +75,14 @@ describe('a workflow Stacktape added for a feature', () => {
   const template: Template = withResources({ StpStagePowerFunction: fn('stp_stagePower') });
 
   test("never asks for a confirmation: only the user's workflows are counted", async () => {
-    const ended = findWorkflowFunctionsEndedByOperation({
+    const endedWorkflows = findWorkflowFunctionsEndedByOperation({
       operation: 'delete',
       cfTemplateDiff: diffTemplate(template, template),
       templates: { old: template, new: template },
       deployedStackInfoMap: withInternal,
       existingStackResources: resources
     });
-    const { userWorkflows, internalWorkflows } = partitionWorkflowsEnded(ended);
+    const { userWorkflows, internalWorkflows } = partitionWorkflowsEnded(endedWorkflows);
     expect(userWorkflows.map(({ stpResourceName }) => stpResourceName)).toEqual(['onboarding', 'reports']);
     expect(internalWorkflows).toEqual([
       {
@@ -244,7 +245,11 @@ describe('listing the runs in progress of a workflow', () => {
             : []
     }));
     const runs = await lambda.listOpenDurableExecutions({ functionName: 'app-prod-onboarding', maxItems: 50 });
-    expect(requested.toSorted()).toEqual([['PAUSED'], ['PAUSING'], ['RUNNING']]);
+    expect(requested.toSorted((left, right) => compareCodeUnits(left.join(','), right.join(',')))).toEqual([
+      ['PAUSED'],
+      ['PAUSING'],
+      ['RUNNING']
+    ]);
     expect(runs.map(({ DurableExecutionArn }) => DurableExecutionArn)).toEqual(['run-1', 'run-2', 'run-3']);
   });
 

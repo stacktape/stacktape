@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exec, executeGit } from '@utils/exec';
+import { capturedOutput, exec, executeGit } from '@utils/exec';
 
 // An ECR authorization token is short-lived but live, and a build argument or a container environment variable holds
 // whatever the user's configuration resolved into it. These stand-ins are unmistakable, cannot occur by accident and
@@ -20,18 +20,19 @@ const REGISTRY = '123456789012.dkr.ecr.eu-west-1.amazonaws.com';
 const realExec = exec;
 const realExecuteGit = executeGit;
 
-type ExecCall = { command: string; args: string[]; params: Record<string, any> };
+type ExecCall = { command: string; args: string[]; params: Parameters<typeof exec>[2] };
 
-let execStub: ((call: ExecCall) => Promise<any>) | null = null;
+let execStub: ((call: ExecCall) => ReturnType<typeof exec>) | null = null;
 
 // The replacement is a pass-through by default. `mock.module` is process-wide in Bun, so only the tests that install
 // an `execStub` see anything other than the real runner, and no other test file's behavior changes.
 mock.module('@utils/exec', () => ({
-  exec: (command: string, args: string[], params: Record<string, any>) => {
+  exec: (command: string, args: string[], params: ExecCall['params']) => {
     const call = { command, args, params };
     return execStub ? execStub(call) : realExec(command, args, params);
   },
-  executeGit: realExecuteGit
+  executeGit: realExecuteGit,
+  capturedOutput
 }));
 
 // Imported once the runner above is in place, and in `beforeAll` because this file's target has no top-level await.
@@ -113,7 +114,7 @@ const withPath = async <T>(value: string, run: () => Promise<T>): Promise<T> => 
 type FakeDockerBehavior = { exitCode?: number; stderr?: string; readStdin?: boolean; echoStdinToStderr?: boolean };
 
 /** Runs `run()` with a `docker` on PATH and every `docker` invocation redirected to the fake binary above. */
-const withFakeDocker = async (behavior: FakeDockerBehavior, run: () => Promise<any>) => {
+const withFakeDocker = async (behavior: FakeDockerBehavior, run: () => Promise<unknown>) => {
   rmSync(fakeDockerReportPath, { force: true });
   const encodedBehavior = JSON.stringify({ ...behavior, reportPath: fakeDockerReportPath });
   execStub = (call) => realExec(process.execPath, [fakeDockerPath, encodedBehavior, ...call.args], { ...call.params });
@@ -150,7 +151,7 @@ const fakeDockerInvocation = (subcommand: string): FakeDockerInvocation => {
  * Runs `run()` with a PATH that contains no `docker`, so the CLI behaves the way it does on a machine without Docker
  * installed.
  */
-const withDockerMissingFromPath = (run: () => Promise<any>) =>
+const withDockerMissingFromPath = (run: () => Promise<unknown>) =>
   withPath(emptyPathDirectory, () =>
     run().then(
       () => null,
@@ -162,22 +163,25 @@ const withDockerMissingFromPath = (run: () => Promise<any>) =>
  * Every string a thrown error can reach the user through: what the CLI prints, the stack it attaches to its own
  * error, the Execa fields a debug dump would show, and the JSON serialization that ends up in the JSONL result.
  */
-const errorSurfaces = (err: any): string[] => {
-  const hint = Array.isArray(err?.hint) ? err.hint.join('\n') : err?.hint;
+const errorSurfaces = (err: unknown): string[] => {
+  const errorObject = typeof err === 'object' ? err : null;
+  const field = (name: string): unknown => (errorObject ? Reflect.get(errorObject, name) : undefined);
+  const rawHint = field('hint');
+  const hint = Array.isArray(rawHint) ? rawHint.join('\n') : rawHint;
   return [
-    err?.message,
-    err?.stack,
-    err?.shortMessage,
-    err?.command,
-    err?.escapedCommand,
-    err?.stdout,
-    err?.stderr,
+    field('message'),
+    field('stack'),
+    field('shortMessage'),
+    field('command'),
+    field('escapedCommand'),
+    field('stdout'),
+    field('stderr'),
     hint,
-    JSON.stringify({ ...err, message: err?.message, stack: err?.stack, hint })
+    JSON.stringify({ ...errorObject, message: field('message'), stack: field('stack'), hint })
   ].filter((surface): surface is string => typeof surface === 'string');
 };
 
-const expectNoSecretIn = (err: any, secret: string) => {
+const expectNoSecretIn = (err: unknown, secret: string) => {
   const surfaces = errorSurfaces(err);
   expect(surfaces.length).toBeGreaterThan(0);
   for (const surface of surfaces) {
@@ -189,7 +193,7 @@ const expectNoSecretIn = (err: any, secret: string) => {
 const captureConsole = async <T>(run: () => Promise<T>) => {
   const printed: string[] = [];
   const { info, error, warn, log } = console;
-  const record = (...parts: any[]) => printed.push(parts.join(' '));
+  const record = (...parts: unknown[]) => printed.push(parts.join(' '));
   Object.assign(console, { info: record, error: record, warn: record, log: record });
   try {
     return { printed, result: await run() };
@@ -266,9 +270,10 @@ describe('docker login credential handling', () => {
 
   test('still classifies a Docker that disappears between the PATH check and the spawn', async () => {
     // The race the preflight cannot close. Both runtimes report it as an ENOENT spawn error.
-    const enoent: any = new Error('spawn docker ENOENT');
-    enoent.code = 'ENOENT';
-    enoent.command = 'docker login [arguments omitted]';
+    const enoent = Object.assign(new Error('spawn docker ENOENT'), {
+      code: 'ENOENT',
+      command: 'docker login [arguments omitted]'
+    });
 
     execStub = () => Promise.reject(enoent);
     const error = await withPath(dockerOnPathDirectory, () =>
@@ -342,7 +347,7 @@ describe('build arguments and container environment', () => {
 
   const runWithSecretEnvironment = () =>
     dockerRun({
-      args: {} as any,
+      args: {},
       name: 'stacktape-secret-handling-test',
       image: 'stacktape-secret-handling-test:latest',
       environment: { [SENTINEL_CONTAINER_ENV_NAME]: SENTINEL_CONTAINER_ENV_VALUE }
@@ -371,7 +376,7 @@ try {
       { cwd: join(import.meta.dir, '../../..'), disableStdout: true, disableStderr: true }
     );
 
-    const failure = JSON.parse(stdout);
+    const failure = JSON.parse(capturedOutput(stdout));
     expect(failure).toMatchObject({
       code: 'DOCKER_NOT_INSTALLED',
       message: 'Docker is not installed or not found in PATH.'
@@ -432,7 +437,7 @@ try {
 
     const reservedContainerEnv = await withFakeDocker({}, () =>
       dockerRun({
-        args: {} as any,
+        args: {},
         name: 'stacktape-secret-handling-test',
         image: 'stacktape-secret-handling-test:latest',
         environment: { PATH: '/opt/whatever' }

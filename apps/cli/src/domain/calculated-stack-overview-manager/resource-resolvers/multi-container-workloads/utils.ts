@@ -1,3 +1,5 @@
+import type { Policy } from '@stacktape/cloudformation/resources/aws-iam-role';
+import { requirePresent } from '../_utils/require-present';
 import { CliError } from '@utils/errors';
 import { usesSpotCapacityProviders } from '@domain-services/template-manager/fargate-capacity';
 import { templateManager } from '@domain-services/template-manager';
@@ -88,7 +90,7 @@ import type {
   ContainerWorkloadServiceConnectIntegration
 } from '@stacktape/config/events';
 import type { ContainerEfsMount, ContainerWorkloadContainer } from '@stacktape/config/multi-container-workloads';
-import type { StpIamRoleStatement } from '@stacktape/config/shared';
+import type { ResolvedIamRoleStatement } from '@domain-services/config-manager/resolved-types/shared';
 import { DEFAULT_CONTAINER_NODE_VERSION } from '@stacktape/packaging/bundlers/constants';
 import {
   getContainerSecretIamResources,
@@ -112,7 +114,7 @@ export const getEcsCluster = ({ workload }: { workload: StpContainerWorkload }) 
 
 export const getEcsExecutionRole = (credentialSecretArns: string[], containerSecretValueFroms: string[]) => {
   const { secretResources, parameterResources } = getContainerSecretIamResources(containerSecretValueFroms);
-  const policies = [];
+  const policies: Policy[] = [];
   if (credentialSecretArns.length) {
     policies.push({
       PolicyName: 'private-repo-credentials-secrets',
@@ -192,11 +194,11 @@ export const getEcsTaskRole = ({
   devTrustStatement
 }: {
   workloadName: string;
-  iamRoleStatements: StpIamRoleStatement[];
+  iamRoleStatements: ResolvedIamRoleStatement[] | undefined;
   accessToResourcesRequiringRoleChanges: StpResourceScopableByConnectToAffectingRole[];
   accessToAwsServices: never[];
   mountedEfsFilesystems: StpEfsFilesystem[];
-  enableRemoteSessions: boolean;
+  enableRemoteSessions: boolean | undefined;
   /** Dev stacks only: the trust in the developer whose locally running container assumes this role. */
   devTrustStatement?: DeveloperTrustStatement;
 }) => {
@@ -294,7 +296,7 @@ const formatPorts = ({
 };
 
 const formatInternalHealthCheck = (
-  internalHealthCheck: ContainerWorkloadContainer['internalHealthCheck']
+  internalHealthCheck: NonNullable<ContainerWorkloadContainer['internalHealthCheck']>
 ): HealthCheck => ({
   Command: internalHealthCheck.healthCheckCommand,
   Interval: internalHealthCheck.intervalSeconds,
@@ -450,11 +452,11 @@ const getContainerWorkloadContainerDefinitions = (workload: StpContainerWorkload
       ...codeSwapContainerPolicy(
         workload,
         container,
-        ('overrides' in (configManager.config.resources[workload.name] ?? {})
-          ? (configManager.config.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
+        ('overrides' in (configManager.loadedConfig.resources[workload.name] ?? {})
+          ? (configManager.loadedConfig.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
           : undefined)?.[cfLogicalNames.ecsService(workload.name, false)],
-        ('overrides' in (configManager.config.resources[workload.name] ?? {})
-          ? (configManager.config.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
+        ('overrides' in (configManager.loadedConfig.resources[workload.name] ?? {})
+          ? (configManager.loadedConfig.resources[workload.name] as { overrides?: Record<string, unknown> }).overrides
           : undefined)?.[cfLogicalNames.autoScalingTarget(workload.name)],
         configManager.allContainerWorkloads.length
       ),
@@ -479,11 +481,19 @@ const getContainerWorkloadContainerDefinitions = (workload: StpContainerWorkload
 };
 
 export const getEcsEc2InstanceLaunchTemplate = ({ workload }: { workload: StpContainerWorkload }) => {
-  const cpuArchitecture = ec2Manager.ec2InstanceTypes
-    .find((instanceType) => instanceType.InstanceType === workload.resources.instanceTypes[0])
-    ?.ProcessorInfo.SupportedArchitectures.includes('arm64')
-    ? 'ARM64'
-    : 'X86_64';
+  // The EC2 launch template and autoscaling group exist only for workloads that set `instanceTypes`.
+  const instanceTypes = requirePresent(workload.resources.instanceTypes, `EC2 instance types of ${workload.name}`);
+  const firstInstanceTypeInfo = requirePresent(ec2Manager.ec2InstanceTypes, 'EC2 instance type details').find(
+    (instanceType) => instanceType.InstanceType === instanceTypes[0]
+  );
+  const cpuArchitecture =
+    firstInstanceTypeInfo &&
+    requirePresent(
+      firstInstanceTypeInfo.ProcessorInfo?.SupportedArchitectures,
+      `processor architectures of EC2 instance type ${instanceTypes[0]}`
+    ).includes('arm64')
+      ? 'ARM64'
+      : 'X86_64';
   return cfnResource('AWS::EC2::LaunchTemplate', {
     LaunchTemplateData: {
       ImageId:
@@ -507,7 +517,7 @@ export const getEcsEc2InstanceLaunchTemplate = ({ workload }: { workload: StpCon
         )
       ),
       InstanceRequirements:
-        workload.resources.instanceTypes.length > 1
+        instanceTypes.length > 1
           ? {
               VCpuCount: {
                 Min: 0
@@ -517,10 +527,10 @@ export const getEcsEc2InstanceLaunchTemplate = ({ workload }: { workload: StpCon
               },
               BareMetal: 'included',
               BurstablePerformance: 'included',
-              AllowedInstanceTypes: workload.resources.instanceTypes
+              AllowedInstanceTypes: instanceTypes
             }
           : undefined,
-      InstanceType: workload.resources.instanceTypes.length === 1 ? workload.resources.instanceTypes[0] : undefined,
+      InstanceType: instanceTypes.length === 1 ? instanceTypes[0] : undefined,
       SecurityGroupIds: vpcManager.withStageSecurityGroup([ref(cfLogicalNames.workloadSecurityGroup(workload.name))]),
       TagSpecifications: [
         {
@@ -566,6 +576,8 @@ export const getEcsEc2InstanceLaunchTemplate = ({ workload }: { workload: StpCon
 };
 
 export const getEc2AutoscalingGroup = ({ workload }: { workload: StpContainerWorkload }) => {
+  // The EC2 launch template and autoscaling group exist only for workloads that set `instanceTypes`.
+  const instanceTypes = requirePresent(workload.resources.instanceTypes, `EC2 instance types of ${workload.name}`);
   const resource = cfnResource('AWS::AutoScaling::AutoScalingGroup', {
     MinSize: '0',
     // the maximum size of scaling group is maximum number of task instances * 4
@@ -573,14 +585,14 @@ export const getEc2AutoscalingGroup = ({ workload }: { workload: StpContainerWor
     // eventually amount of instances will be stabilized thanks to CAS to the optimal number
     MaxSize: `${workload.scaling.maxInstances * 4}`,
     MixedInstancesPolicy:
-      workload.resources.instanceTypes.length > 1
+      instanceTypes.length > 1
         ? {
             LaunchTemplate: {
               LaunchTemplateSpecification: {
                 LaunchTemplateId: ref(cfLogicalNames.ecsEc2InstanceLaunchTemplate(workload.name)),
                 Version: getAtt(cfLogicalNames.ecsEc2InstanceLaunchTemplate(workload.name), 'LatestVersionNumber')
               },
-              Overrides: workload.resources.instanceTypes.map((instanceType) => ({
+              Overrides: instanceTypes.map((instanceType) => ({
                 InstanceType: instanceType
               }))
             },
@@ -590,7 +602,7 @@ export const getEc2AutoscalingGroup = ({ workload }: { workload: StpContainerWor
           }
         : undefined,
     LaunchTemplate:
-      workload.resources.instanceTypes.length === 1
+      instanceTypes.length === 1
         ? {
             LaunchTemplateId: ref(cfLogicalNames.ecsEc2InstanceLaunchTemplate(workload.name)),
             Version: getAtt(cfLogicalNames.ecsEc2InstanceLaunchTemplate(workload.name), 'LatestVersionNumber')
@@ -1252,13 +1264,13 @@ export const getEcsService = ({ workload, blueGreen }: { workload: StpContainerW
 };
 
 export const getCodeDeployDeploymentGroup = ({ workload }: { workload: StpContainerWorkload }) => {
-  let lbReference: StpResolvedLoadBalancerReference;
+  let resolvedLbReference: StpResolvedLoadBalancerReference | undefined;
   workload.containers.some(({ events }) => {
     if (events) {
       const lbEvent = events.find(
         (event) => event.type === 'application-load-balancer'
       ) as ContainerWorkloadLoadBalancerIntegration;
-      lbReference = resolveReferenceToApplicationLoadBalancer(
+      resolvedLbReference = resolveReferenceToApplicationLoadBalancer(
         lbEvent.properties,
         workload.name,
         workload.type,
@@ -1266,8 +1278,11 @@ export const getCodeDeployDeploymentGroup = ({ workload }: { workload: StpContai
         configManager
       );
     }
-    return lbReference;
+    return resolvedLbReference;
   });
+  // Blue/green deployment requires a load balancer integration, which config validation enforces.
+  const lbReference = requirePresent(resolvedLbReference, `load balancer integration of ${workload.name}`);
+  const deployment = requirePresent(workload.deployment, `deployment settings of ${workload.name}`);
   const resource = cfnResource('AWS::CodeDeploy::DeploymentGroup', {
     ApplicationName: ref(cfLogicalNames.ecsCodeDeployApp()),
     AutoRollbackConfiguration: {
@@ -1313,12 +1328,12 @@ export const getCodeDeployDeploymentGroup = ({ workload }: { workload: StpContai
           ProdTrafficRoute: {
             ListenerArns: [ref(cfLogicalNames.listener(lbReference.listenerPort, lbReference.loadBalancer.name))]
           },
-          TestTrafficRoute: workload.deployment.beforeAllowTrafficFunction
+          TestTrafficRoute: deployment.beforeAllowTrafficFunction
             ? {
                 ListenerArns: [
                   ref(
                     cfLogicalNames.listener(
-                      workload.deployment.testListenerPort || DEFAULT_TEST_LISTENER_PORT,
+                      deployment.testListenerPort || DEFAULT_TEST_LISTENER_PORT,
                       lbReference.loadBalancer.name
                     )
                   )
@@ -1336,7 +1351,7 @@ export const getCodeDeployDeploymentGroup = ({ workload }: { workload: StpContai
       DeploymentType: 'BLUE_GREEN',
       DeploymentOption: 'WITH_TRAFFIC_CONTROL'
     },
-    DeploymentConfigName: `CodeDeployDefault.ECS${workload.deployment.strategy}`,
+    DeploymentConfigName: `CodeDeployDefault.ECS${deployment.strategy}`,
     ECSServices: [
       {
         ClusterName: awsResourceNames.ecsCluster(workload.name, calculatedStackOverviewManager.context.stackName),
@@ -1358,11 +1373,15 @@ export const getCodeDeployDeploymentGroup = ({ workload }: { workload: StpContai
 
 const getTaskMemory = (workload: StpContainerWorkload): number => {
   if (!workload.resources.instanceTypes) {
-    return workload.resources.memory;
+    // Without EC2 instance types the workload runs on Fargate, where config validation requires `memory`.
+    return requirePresent(workload.resources.memory, `memory of ${workload.name}`);
   }
 
   const smallestInstance = ec2Manager.getInstanceWithLowestMemory({ instanceTypes: workload.resources.instanceTypes });
-  const smallestInstanceMemory = smallestInstance.MemoryInfo.SizeInMiB;
+  const smallestInstanceMemory = requirePresent(
+    smallestInstance.MemoryInfo?.SizeInMiB,
+    `memory size of EC2 instance type ${smallestInstance.InstanceType}`
+  );
 
   // the memory that is actually available is smaller that the memory of the instance (since OS and other processes also take memory)
   // based on our experience it is up to 15% of memory of the instance
@@ -1379,7 +1398,7 @@ const getTaskMemory = (workload: StpContainerWorkload): number => {
   if (workload.resources.memory) {
     if (workload.resources.memory > smallestInstanceMemory - backgroundProcessMemory) {
       throw stpErrors.e114({
-        instanceType: smallestInstance.InstanceType,
+        instanceType: requirePresent(smallestInstance.InstanceType, 'smallest EC2 instance type'),
         availableMemory: smallestInstanceMemory - backgroundProcessMemory,
         requestedMemory: workload.resources.memory,
         originalResourceType: workload.configParentResourceType,
@@ -1487,8 +1506,11 @@ export const getEcsLogGroup = ({
   });
 };
 
-const getTargetGroupIdentifier = (loadBalancerName: string, workloadName: string, targetContainerPort?: number) =>
-  `${loadBalancerName}${workloadName}${targetContainerPort || ''}`;
+export const getTargetGroupIdentifier = (
+  loadBalancerName: string,
+  workloadName: string,
+  targetContainerPort?: number
+) => `${loadBalancerName}${workloadName}${targetContainerPort || ''}`;
 
 export const getTargetsForContainerWorkload = ({
   workloadName,

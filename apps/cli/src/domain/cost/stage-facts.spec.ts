@@ -86,12 +86,12 @@ const stack: ScannedStack = {
   createdAt: '2026-06-01T00:00:00.000Z',
   lastUpdatedAt: '2026-11-20T00:00:00.000Z',
   deploymentVersion: 'v000012',
-  stackInfo: stackInfo as unknown as ScannedStack['stackInfo']
+  stackInfo
 };
 
 /** Answers each command by its name, like the real clients do; anything unexpected fails the test. */
-const fakeClient = (answers: Record<string, (input: any) => unknown>) => ({
-  send: async (command: { constructor: { name: string }; input: unknown }) => {
+const fakeClient = (answers: Record<string, (input: Record<string, unknown>) => unknown>) => ({
+  send: async (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
     const answer = answers[command.constructor.name];
     if (!answer) throw Object.assign(new Error(`unexpected ${command.constructor.name}`), { name: 'Unexpected' });
     return answer(command.input);
@@ -268,7 +268,7 @@ const clients = (overrides: Partial<Record<keyof CostScanClients, ReturnType<typ
     autoScaling: fakeClient({}),
     cloudWatch: fakeClient({}),
     ...overrides
-  }) as unknown as CostScanClients;
+  }) satisfies CostScanClients;
 
 const NOT_CONNECTED: ConsoleStageTypes = { state: 'not-connected' };
 
@@ -503,7 +503,7 @@ describe('listStacktapeStacks', () => {
         ]
       })
     });
-    const stacks = await listStacktapeStacks({ cloudFormation: cloudFormation as any }, { stage: 'dev' });
+    const stacks = await listStacktapeStacks(clients({ cloudFormation }), { stage: 'dev' });
     expect(stacks.map((candidate) => candidate.stackName)).toEqual(['shop-dev']);
     expect(stacks[0]?.deploymentVersion).toBe('v000012');
   });
@@ -543,7 +543,7 @@ describe('readMetrics', () => {
       }
     });
     const result = await readMetrics({
-      cloudWatch: cloudWatch as any,
+      cloudWatch: clients({ cloudWatch }).cloudWatch,
       requests: [
         { key: 'service:api|cpuMaxPercent', subject: 'service:api', metric: 'cpuMaxPercent', query: query('m0') },
         { key: 'service:api|memoryMaxPercent', subject: 'service:api', metric: 'memoryMaxPercent', query: query('m1') }
@@ -646,7 +646,7 @@ describe('decideStageType (review P1-2)', () => {
   test("another account's stage of the same name takes no type from this organization (re-check: foreign settings)", () => {
     // Signed into A, which marked its own `staging` non-production; scanning B's production `staging` stack, whose
     // config is not stored. A's setting must not make B's stage non-production.
-    const data = {
+    const data: Parameters<typeof consoleStageTypesFor>[0]['data'] = {
       isProjectScoped: false,
       connectedAwsAccounts: [
         {
@@ -671,7 +671,7 @@ describe('decideStageType (review P1-2)', () => {
           consoleStageTypes: { staging: 'production' }
         }
       ]
-    } as unknown as Parameters<typeof consoleStageTypesFor>[0]['data'];
+    };
     const absent = { state: 'absent' as const, reason: 'the deployed config is no longer stored' };
     const own = consoleStageTypesFor({ data, projectName: 'shop', awsAccountId: '111111111111' });
     const foreign = consoleStageTypesFor({ data, projectName: 'shop', awsAccountId: '222222222222' });
@@ -830,7 +830,7 @@ resources:
             cloudformationChildResources: {}
           }
         }
-      } as unknown as ScannedStack['stackInfo']
+      } satisfies ScannedStack['stackInfo']
     };
     const config = REALISTIC_CONFIG.replace(
       'stackConfig:\n  stageType: non-production\n',
@@ -875,7 +875,7 @@ resources:
             cloudformationChildResources: {}
           }
         }
-      } as unknown as ScannedStack['stackInfo']
+      } satisfies ScannedStack['stackInfo']
     };
     const config = REALISTIC_CONFIG.replace(
       'stackConfig:\n  stageType: non-production\n',

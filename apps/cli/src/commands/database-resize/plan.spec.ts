@@ -133,7 +133,7 @@ describe('what a deploy changes of a database', () => {
         Api: { Type: 'AWS::Lambda::Function', Properties: { MemorySize: 512 } },
         ...more
       }
-    }) as unknown as CloudFormationTemplate;
+    }) satisfies CloudFormationTemplate;
   const change = (oldTemplate: CloudFormationTemplate, newTemplate: CloudFormationTemplate) =>
     describeDatabaseTemplateChange({ databaseName: 'mainDb', oldTemplate, newTemplate });
 
@@ -200,7 +200,7 @@ describe('what a deploy changes of a database', () => {
           },
           [memberId]: { Type: 'AWS::RDS::DBInstance', Properties: { DBInstanceClass: instanceClass } }
         }
-      }) as unknown as CloudFormationTemplate;
+      }) satisfies CloudFormationTemplate;
     const fixed = aurora('db.t4g.medium');
     const serverless = aurora('db.serverless', { MinCapacity: 0.5, MaxCapacity: 4 });
     expect(change(fixed, serverless)).toEqual({ changesSize: true, otherChanges: [] });

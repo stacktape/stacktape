@@ -98,15 +98,15 @@ const attempt = async (rev, commit = true, completeTimeout = 35000) => {
   }, completeTimeout);
 };
 const test = async (name, fn) => {
-  const start = performance.now();
+  const startedAt = performance.now();
   try {
     const evidence = await fn();
-    results.push({ name, pass: true, durationMs: performance.now() - start, evidence });
+    results.push({ name, pass: true, durationMs: performance.now() - startedAt, evidence });
   } catch (error) {
     results.push({
       name,
       pass: false,
-      durationMs: performance.now() - start,
+      durationMs: performance.now() - startedAt,
       error: String(error),
       logs: logs.slice(-8192)
     });
@@ -295,8 +295,12 @@ const main = async () => {
       assert.equal(ws.socket.destroyed, false);
       // They stay on the old process until the drain deadline, then close (WebSocket close 1001).
       try {
-        while (!(await sse.reader.read()).done) {}
-      } catch {}
+        while (!(await sse.reader.read()).done) {
+          // Read the stream to its end.
+        }
+      } catch {
+        // The server ending the stream with an error also ends it.
+      }
       await wait(() => ws.socket.destroyed, swapDrainMs + 10000);
       // Monotonic: the deadline runs from the switch, which precedes the observed completion by the short drain.
       const closedAfterCompleteMs = performance.now() - completedAt;
@@ -395,10 +399,10 @@ const main = async () => {
     await test('B3 clean and nonzero short-lived children allow prepare and swap', async () => {
       await start();
       assert.equal((await attempt('workers', false)).state, 'prepared');
-      const results = [];
+      const childResults = [];
       for (const path of ['/short-child', '/nonzero-child']) {
         const r = await fetch(url + path, { headers: { 'X-Lab-Prepare': '1' } });
-        results.push(await r.json());
+        childResults.push(await r.json());
       }
       await sleep(500);
       assert.equal((await status()).state, 'prepared');
@@ -408,10 +412,10 @@ const main = async () => {
         return s.state === 'complete' && s.revision === 'workers' && s;
       });
       assert.deepEqual(
-        results.map((r) => r.code),
+        childResults.map((r) => r.code),
         [0, 17]
       );
-      return { results, complete };
+      return { results: childResults, complete };
     });
     await stop();
     await test('B3 startup failure with stopped grandchild reaps full tree and preserves baseline', async () => {
@@ -565,7 +569,9 @@ const main = async () => {
       if (held)
         try {
           await held.reader.cancel();
-        } catch {}
+        } catch {
+          // The stream may already be closed.
+        }
       assert.equal((await readdir('/tmp/stp-code-swap')).length, 0);
       return {
         elapsedMs: elapsed,
@@ -592,7 +598,9 @@ main()
     output();
     try {
       await stop();
-    } catch {}
+    } catch {
+      // The check already failed; a failed stop adds nothing to the report.
+    }
     // A failed check can leave streams, sockets and traffic loops open; exit so the container stops now.
     if (process.env.QUAL_SERVE !== '1') process.exit(1);
   });

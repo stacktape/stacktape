@@ -6,7 +6,7 @@ import { execa, execaNode } from 'execa';
 import { jsonlEmitter } from '../app/tui-manager/output/jsonl';
 import { logCollectorStream } from '../../src/utils/log-collector';
 import { isDirAccessible } from './fs-utils';
-import { serialize } from './misc';
+import { isNonNullObject, serialize } from './misc';
 import { CliError } from './errors';
 import { StreamTransformer } from './streams';
 import { stopProcessGroupOnExit, stopProcessTree, type ProcessTreeStopResult } from './process-tree';
@@ -28,6 +28,14 @@ const emitCollectorLine = ({ line, stream }: { line: string; stream: 'stdout' | 
   }
 };
 
+/** A value of a child's environment. The child gets it as a string, as Node passes every value. */
+export type EnvValue = string | number | boolean | undefined;
+
+const asEnvStrings = (env: Record<string, EnvValue> | undefined) =>
+  Object.fromEntries(
+    Object.entries(env ?? {}).map(([name, value]) => [name, value === undefined ? undefined : String(value)])
+  );
+
 type ExecProps = {
   logFailedCommand?: boolean;
   transformStderrLine?: StdTransformer | StdTransformer[];
@@ -36,7 +44,7 @@ type ExecProps = {
   transformStdoutPut?: StdTransformer | StdTransformer[];
   disableStderr?: boolean;
   disableStdout?: boolean;
-  env?: { [key: string]: any };
+  env?: Record<string, EnvValue>;
   cwd?: string;
   rawOptions?: Pick<Options, 'shell' | 'timeout'>;
   logDetails?: boolean;
@@ -100,7 +108,7 @@ const getChildProcess = (
 ) => {
   const inheritedEnv = serialize(process.env);
   inheritEnvVarsExcept.forEach((envName) => delete inheritedEnv[envName]);
-  const childEnv = { ...(!disableExtendEnv && inheritedEnv), FORCE_COLOR: '3', ...env };
+  const childEnv = { ...(!disableExtendEnv && inheritedEnv), FORCE_COLOR: '3', ...asEnvStrings(env) };
   for (const name of Object.keys(childEnv)) {
     if (name.startsWith('STACKTAPE_API_KEY') || name === 'STACKTAPE_GITHUB_ACTIONS_TOKEN') delete childEnv[name];
   }
@@ -199,37 +207,45 @@ const setupLineCallback = (stream: NodeJS.ReadableStream, callback: (line: strin
  * description is what keeps the secret out of all of them at once. The child's own stdout and stderr are left
  * untouched, so the reason the command failed is still there.
  */
-const redactCommandEcho = (err: any, safeCommandDescription: string) => {
-  if (!err || typeof err !== 'object') {
+const redactCommandEcho = (err: unknown, safeCommandDescription: string) => {
+  if (!isNonNullObject(err)) {
     return err;
   }
-  const echoedCommands = [err.command, err.escapedCommand].filter((echo) => typeof echo === 'string' && echo !== '');
+  const echoedCommands = [Reflect.get(err, 'command'), Reflect.get(err, 'escapedCommand')].filter(
+    (echo): echo is string => typeof echo === 'string' && echo !== ''
+  );
   if (echoedCommands.length === 0) {
     return err;
   }
   const redact = (value: string) =>
     echoedCommands.reduce((redacted, echo) => redacted.split(echo).join(safeCommandDescription), value);
   for (const property of ['message', 'shortMessage', 'stack']) {
-    if (typeof err[property] === 'string') {
-      err[property] = redact(err[property]);
+    const value: unknown = Reflect.get(err, property);
+    if (typeof value === 'string') {
+      Reflect.set(err, property, redact(value));
     }
   }
-  err.command = safeCommandDescription;
-  err.escapedCommand = safeCommandDescription;
+  Reflect.set(err, 'command', safeCommandDescription);
+  Reflect.set(err, 'escapedCommand', safeCommandDescription);
   return err;
 };
 
 /** Strings a rejection can carry, in the order a consumer is likely to read them. */
 const ERROR_TEXT_PROPERTIES = ['message', 'shortMessage', 'stack', 'stdout', 'stderr', 'all'];
 
-const redactValuesInError = (err: any, values: string[]) => {
+const redactValuesInError = (err: unknown, values: string[]) => {
   const secrets = values.filter((value) => typeof value === 'string' && value !== '');
-  if (!err || typeof err !== 'object' || !secrets.length) {
+  if (!isNonNullObject(err) || !secrets.length) {
     return err;
   }
   for (const property of ERROR_TEXT_PROPERTIES) {
-    if (typeof err[property] === 'string') {
-      err[property] = secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), err[property]);
+    const value: unknown = Reflect.get(err, property);
+    if (typeof value === 'string') {
+      Reflect.set(
+        err,
+        property,
+        secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), value)
+      );
     }
   }
   return err;
@@ -283,7 +299,7 @@ export const exec = async (command: string, args: string[], params: ExecProps) =
   return childProcess
     .then(async (res) => {
       settle();
-      if (stopOnDeadline) {
+      if (stopOnDeadline !== undefined) {
         // A command that ends cleanly on SIGTERM still did not finish before its deadline.
         const { stopped, survivingPids } = await stopOnDeadline;
         throw Object.assign(new Error(`Command \`${commandDescription}\` timed out after ${timeoutMs} ms.`), {
@@ -298,7 +314,7 @@ export const exec = async (command: string, args: string[], params: ExecProps) =
     })
     .catch(async (err) => {
       settle();
-      if (stopOnDeadline && err && typeof err === 'object' && !err.timedOut) {
+      if (stopOnDeadline !== undefined && err && typeof err === 'object' && !err.timedOut) {
         // Execa reports a signal; the deadline is the reason. Whether every process of the command stopped is known
         // only once the tree is checked.
         const { stopped, survivingPids } = await stopOnDeadline;
@@ -316,6 +332,15 @@ export const exec = async (command: string, args: string[], params: ExecProps) =
       }
       throw err;
     });
+};
+
+/**
+ * Output that `exec` captured. It captures stdout and stderr unless `stdioMode` is `inherit` or `ignore`, but its result
+ * types them as optional either way.
+ */
+export const capturedOutput = (output: string | undefined): string => {
+  if (output === undefined) throw new Error('The output of the command was not captured.');
+  return output;
 };
 
 export const executeGit = (command: string, opts: Pick<Options, 'cwd' | 'env'> = {}) => {

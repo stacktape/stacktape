@@ -3,7 +3,7 @@
 import { posix } from 'node:path';
 import type { Citation } from '../../facts/citation';
 import type { ServiceFactInput } from '../../facts/service';
-import { citeFirstMatch, readText, type Probe, type ProbeContext, type ProbeOutput } from '../probe';
+import { citeFirstMatch, readText, type Probe, type ProbeContext, type ProbeOutput, escapeRegExp } from '../probe';
 
 const HTML = /<html\b|<!doctype\s+html/i;
 /** A README sentence calling something a static site: `docs/ is a static site served from a CDN`. */
@@ -14,8 +14,6 @@ const SERVED = /\b(?:serve[sd]?|host(?:s|ed|ing)?|deploy(?:s|ed)?|publish(?:es|e
 const NOT_PUBLISHED = /\b(?:not|never|fixtures?|tests?|examples?|samples?)\b/i;
 const NOT_SOURCE =
   /(?:^|\/)(?:node_modules|dist|build|out|\.next|\.output|coverage|vendor|\.stacktape|fixtures?|__fixtures__|tests?|__tests__|spec|templates?|examples?|samples?|demos?)(?:\/|$)/i;
-
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Directories the root README says are a static site that is served, and that hold an `index.html` and no package

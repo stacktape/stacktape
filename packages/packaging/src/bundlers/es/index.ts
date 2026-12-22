@@ -27,7 +27,7 @@ import {
 import { getBunMinifyConfig } from '../../es/minify';
 import { takeSourceMapsOutOfPackage, writePackagedSourceMap } from '../../es/packaged-source-map';
 import { writeEditedJavaScript } from '../../es/source-map-edits';
-import { normalizeBundleIdentity } from '../../es/artifact-identity';
+import { normalizeBundleIdentity, resolveBunOutputPath } from '../../es/artifact-identity';
 import {
   classifyBeforeResolution,
   classifyResolvedModule,
@@ -832,7 +832,7 @@ export const createEsBundle = async ({
 
   const absoluteWorkloadSourceFiles = explicitlyIncludedFiles
     .map((path) => ({ path }))
-    .concat(sourceFiles.map(({ path }) => ({ path: join(process.cwd(), path) })))
+    .concat(sourceFiles.map(({ path }) => ({ path: resolveBunOutputPath(process.cwd(), path) })))
     .map(({ path }) => ({ path: isAbsolute(path) ? path : join(cwd, path) }));
 
   const absoluteExplicitlyIncludedFiles = explicitlyIncludedFiles.map((f) => join(cwd, f));

@@ -11,13 +11,10 @@
 import type { ServiceFactInput } from '../../facts/service';
 import { referencedLogicalId } from './cloudformation-resources';
 import { ABSENT, resolveDeclaredValue, selectBranch, type TemplateScope } from './declared-function';
+import { isRecord } from '../probe';
 
-type RecordValue = Record<string, unknown>;
 type Statement = NonNullable<ServiceFactInput['functionIamStatements']>[number];
 type Resource = Statement['resources'][number];
-
-const isRecord = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Managed policies Stacktape's own function role already covers: logging, tracing and network interfaces. */
 const COVERED_MANAGED_POLICIES = new Set([

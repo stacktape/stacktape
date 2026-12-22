@@ -357,10 +357,11 @@ describe('the power check and the review of PR #587', () => {
       { runId: 'wake-20261202T013000Z-1', action: 'wake', subjectId: 'awake-queue-20261202T013000Z' }
     ]);
     // An empty queue without a datapoint, and a queue whose young message CloudWatch already ages, wake nothing.
-    for (const [ages, count] of [
+    const quietCases: [Record<string, number>, number][] = [
       [{}, 0],
       [{ 'shop-staging-jobs': 120 }, 1]
-    ] as const) {
+    ];
+    for (const [ages, count] of quietCases) {
       const quiet = harness({
         state: asleep,
         featureSettings: queues,
@@ -475,7 +476,7 @@ describe('the power check while the stage is paused', () => {
     }).whilePaused!({
       time: new Date('2026-12-01T22:00:00Z'),
       settings: settingsFor(),
-      featureSettings: featureSettings as unknown as Record<string, unknown>,
+      featureSettings: featureSettings,
       state,
       signal: new AbortController().signal,
       deadline: Number.MAX_SAFE_INTEGER,

@@ -43,7 +43,7 @@ export const resolveReferencesToMountedEfsFilesystems = ({
     });
   } else if (resource.type === 'function') {
     // Treat as Lambda Function
-    resource.volumeMounts.forEach((mount) => {
+    (resource.volumeMounts || []).forEach((mount) => {
       if (mount.type === 'efs' && mount.properties?.efsFilesystemName) {
         uniqueFilesystemNames.add(mount.properties.efsFilesystemName);
       }
@@ -68,10 +68,10 @@ export const getMountsForEfsFilesystem = ({
 }: {
   efsFileSystemNameChain: string | string[];
   admittingCfLogicalName: string;
-}): { mountingResource: StpResource; mountingResourceCfLogicalNameOfSecurityGroup?: string }[] => {
+}): { mountingResource: StpResource; mountingResourceCfLogicalNameOfSecurityGroup: string }[] => {
   const resourceReferenceableName =
     typeof efsFileSystemNameChain === 'string' ? efsFileSystemNameChain : efsFileSystemNameChain.join('.');
-  const result: { mountingResource: StpResource; mountingResourceCfLogicalNameOfSecurityGroup?: string }[] = [];
+  const result: { mountingResource: StpResource; mountingResourceCfLogicalNameOfSecurityGroup: string }[] = [];
   [...configManager.allLambdasToUpload, ...configManager.allContainerWorkloads].forEach((mountingResource) => {
     if (mountingResource.type === 'function') {
       if (

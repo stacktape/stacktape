@@ -95,7 +95,7 @@ const allowOnlyArtifactRequests: Pluggable<object, object> = {
   applyToStack: (stack) => {
     stack.add(
       (next, context) => async (args) => {
-        if (!['S3Client', 'CloudFormationClient'].includes(context.clientName)) {
+        if (context.clientName === undefined || !['S3Client', 'CloudFormationClient'].includes(context.clientName)) {
           throw new Error(`Unexpected AWS request (${context.clientName}.${context.commandName}).`);
         }
         return next(args);
@@ -241,7 +241,7 @@ const main = async () => {
   };
   const stackContext: StackContext = {
     accountId: '123456789999',
-    command: globalStateManager.command,
+    command: globalStateManager.runningCommand,
     globallyUniqueStackHash: stackHash,
     invocationId: globalStateManager.invocationId,
     projectName: PROJECT_NAME,
@@ -299,7 +299,9 @@ const main = async () => {
   for (const { type, properties } of resources) {
     const s3Key = s3KeyOf(properties.Code);
     if (type !== 'AWS::Lambda::Function' || !s3Key) continue;
-    const { name } = parseBucketObjectS3Key(s3Key);
+    const artifact = parseBucketObjectS3Key(s3Key);
+    if (!artifact) throw new Error(`Function code key ${s3Key} does not name a deployment artifact.`);
+    const { name } = artifact;
     const layers = Array.isArray(properties.Layers) ? properties.Layers : [];
     functions[name] = {
       s3Key,
@@ -311,8 +313,10 @@ const main = async () => {
       })
     };
   }
+  const { stackActionType } = stackManager;
+  if (!stackActionType) throw new Error('The deploy has no stack action.');
   const result: DeployArtifactsResult = {
-    stackActionType: stackManager.stackActionType,
+    stackActionType,
     version: stackManager.nextVersion,
     jobs: packagedWorkloads.map(({ jobName, digest, skipped }) => ({ jobName, digest, skipped })),
     layers: packagingManager

@@ -47,7 +47,6 @@ import {
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { request as httpsRequest } from 'node:https';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -58,8 +57,11 @@ import {
   describeStack,
   gone,
   resolveCanaryOptions,
-  sleep
+  sleep,
+  handshakeStatus,
+  timed
 } from './source-cli-canary';
+import { asError } from './caught-error';
 
 const PREFIX = 'STP_AWS_TUNNEL_WS_CANARY_';
 const SCRIPT = 'test:real-aws-tunnel-websockets-canary';
@@ -128,6 +130,17 @@ const verifyAccount = async (clients: Clients, options: CanaryOptions) => {
 
 type CliRecord = { ts?: string; type?: string; message?: string; eventType?: string; status?: string };
 
+/** The JSON event a log record carries in its message, if it carries one. */
+const logEventOf = (record: CliRecord) => {
+  if (record.type !== 'log' || !record.message?.startsWith('{')) return undefined;
+  try {
+    return JSON.parse(record.message);
+  } catch {
+    // A log message that is not JSON is kept without an event.
+    return undefined;
+  }
+};
+
 const startCli = (
   options: CanaryOptions,
   home: string,
@@ -170,7 +183,7 @@ const startCli = (
     stdout: 'pipe',
     stderr: 'pipe'
   });
-  const records: Array<CliRecord & { receivedAt: number; event?: Record<string, any> }> = [];
+  const records: Array<CliRecord & { receivedAt: number; event?: Record<string, unknown> }> = [];
   let text = '';
   const waiters = new Set<() => void>();
   const read = async (stream: ReadableStream<Uint8Array>) => {
@@ -185,14 +198,11 @@ const startCli = (
         text += `${line}\n`;
         try {
           const record = JSON.parse(line) as CliRecord;
-          let event: Record<string, any> | undefined;
-          if (record.type === 'log' && record.message?.startsWith('{')) {
-            try {
-              event = JSON.parse(record.message);
-            } catch {}
-          }
+          const event: Record<string, unknown> | undefined = logEventOf(record);
           records.push({ ...record, receivedAt: Date.now(), ...(event ? { event } : {}) });
-        } catch {}
+        } catch {
+          // Not JSON: kept only in the text.
+        }
         for (const waiter of waiters) waiter();
         newline = buffer.indexOf('\n');
       }
@@ -304,13 +314,6 @@ const percentile = (values: number[], fraction: number) => {
   return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]);
 };
 
-const timed = async (url: string, init?: RequestInit) => {
-  const startedAt = performance.now();
-  const response = await fetch(url, { redirect: 'manual', ...init });
-  const body = Buffer.from(await response.arrayBuffer());
-  return { status: response.status, body, headers: response.headers, ms: performance.now() - startedAt };
-};
-
 const latency = async (url: string, count: number) => {
   for (let index = 0; index < 5; index++) await timed(url);
   const samples: number[] = [];
@@ -379,36 +382,9 @@ const exerciseWebSocket = (url: string) =>
         });
         socket.send('close please');
       } catch (error) {
-        reject(error);
+        reject(asError(error));
       }
     });
-  });
-
-/** The status of a WebSocket handshake, without following it: for the password check. */
-const handshakeStatus = (url: string, headers: Record<string, string> = {}) =>
-  new Promise<number>((resolve, reject) => {
-    const target = new URL(`${url}/ws`);
-    const request = httpsRequest({
-      hostname: target.hostname,
-      path: target.pathname,
-      headers: {
-        ...headers,
-        connection: 'Upgrade',
-        upgrade: 'websocket',
-        'sec-websocket-version': '13',
-        'sec-websocket-key': randomBytes(16).toString('base64')
-      }
-    });
-    request.on('upgrade', (response, socket) => {
-      socket.destroy();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('response', (response) => {
-      response.resume();
-      resolve(response.statusCode ?? 0);
-    });
-    request.on('error', reject);
-    request.end();
   });
 
 const throughput = async (url: string) => {
@@ -587,7 +563,8 @@ const main = async () => {
       env
     );
     running.add(cli);
-    cli.exited.then(() => running.delete(cli));
+    // Forgotten whenever it ends; `exited` never rejects.
+    void cli.exited.then(() => running.delete(cli));
     return cli;
   };
   const readBox = async () => {
@@ -596,7 +573,7 @@ const main = async () => {
     assert(instanceId, `${networkName} has no box.`);
     return instanceId;
   };
-  let failure: unknown;
+  let failure: Error | undefined;
   try {
     await step('build the source CLI from the current sources', async () => {
       const build = startCli(options, home, state, ['tunnel', 'list'], { STP_DEV_REUSE_BUILD: '' });
@@ -733,10 +710,10 @@ const main = async () => {
     };
     await session.stop('SIGINT');
   } catch (error) {
-    failure = error;
+    failure = asError(error);
   } finally {
     for (const cli of running) await cli.stop('SIGKILL');
-    app.stop(true);
+    await app.stop(true);
     try {
       const startedAt = Date.now();
       report.cleanup = await cleanup({ clients, options, state, home });

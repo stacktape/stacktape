@@ -3,9 +3,16 @@ export type ConfigurableCliArgsDefaults = Partial<{
   [propName in keyof (typeof import('src/config/random'))['configurableGlobalDefaultCliArgs']]: string;
 }>;
 
-export type ConfigurableOtherDefaults = Partial<{
-  [propName in keyof (typeof import('src/config/random'))['configurableGlobalDefaultOtherProps']]: string;
-}>;
+export type ConfigurableOtherDefaults = Partial<
+  {
+    [
+      propName in Exclude<keyof (typeof import('src/config/random'))['configurableGlobalDefaultOtherProps'], 'apiKey'>
+    ]: string;
+  } & {
+    /** Null after a logout. */
+    apiKey: string | null;
+  }
+>;
 
 export type GlobalStateUser = CurrentUserAndOrgDataResponse['user'];
 export type GlobalStateOrganization = CurrentUserAndOrgDataResponse['organization'];
@@ -13,7 +20,8 @@ export type GlobalStateConnectedAwsAccount = CurrentUserAndOrgDataResponse['conn
 export type GlobalStateProject = CurrentUserAndOrgDataResponse['projects'][number];
 
 export type PersistedState = {
-  systemId: string;
+  /** Null until the first run on this machine saves one. */
+  systemId: string | null;
   cliArgsDefaults: ConfigurableCliArgsDefaults;
   otherDefaults: ConfigurableOtherDefaults;
   authentication?: {

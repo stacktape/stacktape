@@ -1,3 +1,4 @@
+import { requirePresent } from '../../../_utils/require-present';
 import { configManager } from '@domain-services/config-manager';
 import { cfnResource } from '@stacktape/cloudformation/resource';
 import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
@@ -20,7 +21,7 @@ import type { ContainerWorkloadHttpApiIntegration } from '@stacktape/config/even
 
 export const resolveHttpApiEvents = (definition: StpContainerWorkload) => {
   let explicitIntegrationPayloadFormat: StpHttpApiGateway['payloadFormat'];
-  let targetedPort: number;
+  let targetedPort: number | undefined;
   const referencedHttpApiGateways = new Set<string>();
   definition.containers
     .map(({ events }) => (events || []).filter(({ type }) => type === 'http-api-gateway'))
@@ -122,6 +123,8 @@ export const resolveHttpApiEvents = (definition: StpContainerWorkload) => {
   // new integration must be created for each gateway
   // there will be at most one integration per gateway for the given workload, because each compute resource can only have one port as targeted port
   Array.from(referencedHttpApiGateways).forEach((stpHttpApiGatewayReference) => {
+    // Every referenced gateway comes from an event above, which also set the targeted port.
+    const integrationPort = requirePresent(targetedPort, `HTTP API container port of ${definition.name}`);
     const httpApiGatewayInfo = resolveReferenceToHttpApiGateway({
       activeConfig: configManager,
       stpResourceReference: stpHttpApiGatewayReference,
@@ -131,7 +134,7 @@ export const resolveHttpApiEvents = (definition: StpContainerWorkload) => {
     const httpApiContainerWorkloadIntegrationLogicalName = cfLogicalNames.httpApiContainerWorkloadIntegration({
       stpResourceName: definition.name,
       stpHttpApiGatewayName: httpApiGatewayInfo.name,
-      targetContainerPort: targetedPort
+      targetContainerPort: integrationPort
     });
 
     calculatedStackOverviewManager.addCfChildResource({
@@ -143,7 +146,7 @@ export const resolveHttpApiEvents = (definition: StpContainerWorkload) => {
         payloadFormat:
           explicitIntegrationPayloadFormat || (httpApiGatewayInfo as StpHttpApiGateway).payloadFormat || '1.0',
         stpHttpApiGatewayName: httpApiGatewayInfo.name,
-        targetedPort
+        targetedPort: integrationPort
       })
     });
   });
@@ -151,7 +154,10 @@ export const resolveHttpApiEvents = (definition: StpContainerWorkload) => {
   // there cannot be more than one discovery service per compute resource due to AWS limitations.
   if (Array.from(referencedHttpApiGateways).length) {
     calculatedStackOverviewManager.addCfChildResource({
-      cfLogicalName: cfLogicalNames.serviceDiscoveryEcsService(definition.name, targetedPort),
+      cfLogicalName: cfLogicalNames.serviceDiscoveryEcsService(
+        definition.name,
+        requirePresent(targetedPort, `HTTP API container port of ${definition.name}`)
+      ),
       nameChain: definition.nameChain,
       resource: getServiceDiscoveryEcsService()
     });

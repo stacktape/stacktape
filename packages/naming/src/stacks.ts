@@ -8,11 +8,11 @@ export const getStackCfTemplateDescription = (projectName: string, stage: string
   return `${STACKTAPE_CF_TEMPLATE_DESCRIPTION_PREFIX}_${projectName}_${stage}_${globallyUniqueStackHash}`;
 };
 
-export const isStacktapeStackDescription = (templateDescription: string): boolean => {
+export const isStacktapeStackDescription = (templateDescription: string | undefined): templateDescription is string => {
   return !!templateDescription?.startsWith(STACKTAPE_CF_TEMPLATE_DESCRIPTION_PREFIX);
 };
 
-export const getStacktapeStackInfoFromTemplateDescription = (templateDescription: string) => {
+export const getStacktapeStackInfoFromTemplateDescription = (templateDescription: string | undefined) => {
   if (isStacktapeStackDescription(templateDescription)) {
     const [, projectName, stage, globallyUniqueStackHash] = templateDescription.split('_');
     return {
