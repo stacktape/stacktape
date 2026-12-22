@@ -28,11 +28,28 @@ describe('getLockFileData', () => {
     ['bun.lockb', 'bun'],
     ['bun.lock', 'bun'],
     // Deno writes `deno.lock`; it never had a binary lockfile.
-    ['deno.lock', 'deno']
+    ['deno.lock', 'deno'],
+    // npm's other lockfile, which a project has instead of `package-lock.json`.
+    ['npm-shrinkwrap.json', 'npm']
   ] as const)('%s names %s, which then installs native dependencies in Docker', async (lockfile, packageManager) => {
     const root = await project({ 'package.json': '{}', [lockfile]: '' });
     expect(await getLockFileData(root)).toEqual({ lockfilePath: join(root, lockfile), packageManager });
   });
+
+  test.each([
+    ['its lockfile', { 'package.json': '{}', 'pnpm-lock.yaml': '' }, 'pnpm-lock.yaml'],
+    ['its workspace file', { 'package.json': '{}', 'pnpm-workspace.yaml': '' }, null],
+    ['the packageManager field', { 'package.json': JSON.stringify({ packageManager: 'pnpm@10.0.0' }) }, null]
+  ] as const)(
+    'a shrinkwrap left in a project that names pnpm with %s does not make it an npm project',
+    async (_label, files, lockfile) => {
+      const root = await project({ ...files, 'npm-shrinkwrap.json': '' });
+      expect(await getLockFileData(root)).toEqual({
+        lockfilePath: lockfile ? join(root, lockfile) : null,
+        packageManager: 'pnpm'
+      });
+    }
+  );
 
   test('a pnpm workspace without a lockfile is a pnpm project', async () => {
     const root = await project({ 'package.json': '{}', 'pnpm-workspace.yaml': 'packages:\n  - packages/*\n' });

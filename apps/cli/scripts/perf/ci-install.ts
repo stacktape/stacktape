@@ -106,7 +106,7 @@ export const FUNCTION_NAME = 'ciHandler';
 export const INSTALL_MARKER = 'node_modules/.stacktape-install-hash';
 export const INSTALL_LOCK = '.stacktape-install.lock';
 export const LOCKFILE: Record<CiInstallManager, string> = { npm: 'package-lock.json', pnpm: 'pnpm-lock.yaml' };
-/** Every lockfile `getLockFileData` detects, in its order, and npm's shrinkwrap. */
+/** The lockfiles a sample directory may hold. */
 export const KNOWN_LOCKFILES = [
   'package-lock.json',
   'yarn.lock',
