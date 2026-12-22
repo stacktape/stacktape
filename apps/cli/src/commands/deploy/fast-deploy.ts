@@ -245,17 +245,26 @@ export const performFastDeploy = async ({
     // A publication failure can be reported before bridge preparation finishes. Settle every started request before
     // returning, including when no shared consumer reached its first mutation.
     await Promise.all([publication, preparation]);
-    const failed = updates.filter((_, index) => results[index].status === 'rejected');
+    const failed = updates.flatMap(({ name }, index) => {
+      const result = results[index];
+      return result.status === 'rejected' ? [{ name, error: result.reason as unknown }] : [];
+    });
     if (failed.length) {
       // Preserve the identities of successful partial updates for source-map activation. A failed workload still
       // forces the next deploy to retry, so confirming the others cannot hide a missing release.
       await Promise.all(confirmFunctionTags.map((confirm) => confirm()));
       const updated = updates.filter((_, index) => results[index].status === 'fulfilled').map(({ name }) => name);
-      const firstError = (results.find(({ status }) => status === 'rejected') as PromiseRejectedResult).reason;
+      // Numbered like the failures of a CloudFormation deploy, each under the name of the workload that failed.
       throw new ExpectedError(
         'STACK',
-        `Updating ${failed.map(({ name }) => name).join(', ')} failed: ${(firstError as ExpectedErrorType)?.message ?? firstError}`,
+        `Updating ${failed.map(({ name }) => name).join(', ')} failed.\n\n${failed
+          .map(
+            ({ name, error }, index) =>
+              `  ${index + 1}. ${name}\n     ${(error as ExpectedErrorType | undefined)?.message ?? String(error)}`
+          )
+          .join('\n\n')}`,
         [
+          ...new Set(failed.flatMap(({ error }) => (error instanceof CliError ? error.hints : []))),
           updated.length
             ? `${updated.join(', ')} already run${updated.length === 1 ? 's' : ''} the new code.`
             : 'No function or service was changed.',

@@ -8,7 +8,8 @@ import {
   DescribeTasksCommand,
   DesiredStatus,
   ListServiceDeploymentsCommand,
-  ListTasksCommand
+  ListTasksCommand,
+  StopServiceDeploymentCommand
 } from '@aws-sdk/client-ecs';
 import type { ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
 import { DescribeTargetHealthCommand } from '@aws-sdk/client-elastic-load-balancing-v2';
@@ -23,9 +24,12 @@ import {
   API_GATEWAY_ROUTING_ALLOWANCE_MS,
   AwsEcs,
   LOAD_BALANCER_ROUTING_ALLOWANCE_MS,
+  NewTaskExitedError,
   type NewTasksServingPlan,
-  planNewTasksServingChecks
+  planNewTasksServingChecks,
+  UNCHECKED_START_WINDOW_MS
 } from '../../src/aws/ecs';
+import { formatFailedTask, inspectFailedTask, serviceStartFailure } from '../../src/aws/ecs-deployment-monitoring';
 
 type EcsSend = ECSClient['send'];
 type CodeDeploySend = CodeDeployClient['send'];
@@ -385,7 +389,7 @@ describe('which signals show that the new tasks of a rolling deployment serve', 
       expected: { verdict: 'undecidable', reason: 'no health check shows when a new task is ready' }
     },
     {
-      name: 'an unchecked HTTP API waits for discovery of every RUNNING new task',
+      name: 'an unchecked HTTP API waits for discovery of every RUNNING new task, and for its start window',
       plan: {
         deployment,
         service: throughCloudMap,
@@ -399,7 +403,84 @@ describe('which signals show that the new tasks of a rolling deployment serve', 
         instances: [
           { serviceId: 'srv-api', instanceId: 'a' },
           { serviceId: 'srv-api', instanceId: 'b' }
-        ]
+        ],
+        unchecked: true
+      }
+    },
+    // ECS shows the exit seconds after it happened, while it still reports the task RUNNING, or even before RUNNING.
+    ...[
+      { lastStatus: 'RUNNING', containerStatus: 'STOPPED', exitCode: 1 },
+      { lastStatus: 'ACTIVATING', containerStatus: 'STOPPED', exitCode: 1 },
+      { lastStatus: 'RUNNING', containerStatus: 'STOPPED', exitCode: 0 },
+      { lastStatus: 'RUNNING', containerStatus: 'RUNNING', exitCode: 137 }
+    ].map(({ lastStatus, containerStatus, exitCode }) => {
+      const exitedTask = newTask('b', {
+        lastStatus,
+        containers: [{ name: 'api', lastStatus: containerStatus, exitCode }]
+      });
+      return {
+        name: `an unchecked HTTP API fails a ${lastStatus} new task whose essential container shows ${containerStatus} with code ${exitCode}`,
+        plan: {
+          deployment,
+          service: throughCloudMap,
+          containerDefinitions: withoutHealthCheck,
+          tasks: [a, exitedTask],
+          allowUncheckedDiscovery: true
+        },
+        expected: { verdict: 'exited' as const, task: exitedTask }
+      };
+    }),
+    {
+      // ECS stopped the task that exited and started another: only the deployment's failed task count remembers it.
+      name: 'an unchecked HTTP API fails a deployment with a failed task, even when its replacement runs',
+      plan: {
+        deployment: { failedTasks: 1 },
+        service: throughCloudMap,
+        containerDefinitions: withoutHealthCheck,
+        tasks: [a, b],
+        allowUncheckedDiscovery: true
+      },
+      expected: { verdict: 'exited' }
+    },
+    {
+      name: 'an unchecked HTTP API does not fail when a non-essential sidecar exited',
+      plan: {
+        deployment,
+        service: throughCloudMap,
+        containerDefinitions: [
+          { name: 'api', essential: true },
+          { name: 'drain', essential: false }
+        ],
+        tasks: [a, newTask('b', { containers: [{ name: 'drain', lastStatus: 'STOPPED', exitCode: 0 }] })],
+        allowUncheckedDiscovery: true
+      },
+      expected: {
+        verdict: 'check',
+        targets: [],
+        instances: [
+          { serviceId: 'srv-api', instanceId: 'a' },
+          { serviceId: 'srv-api', instanceId: 'b' }
+        ],
+        unchecked: true
+      }
+    },
+    {
+      // Services with a health signal keep their behaviour: ECS and the health checks decide.
+      name: 'an exited container does not fail a service behind a target group',
+      plan: {
+        deployment: { failedTasks: 1 },
+        service: behindTargetGroup,
+        containerDefinitions: withoutHealthCheck,
+        tasks: [a, newTask('b', { containers: [{ name: 'api', lastStatus: 'STOPPED', exitCode: 1 }] })],
+        allowUncheckedDiscovery: true
+      },
+      expected: {
+        verdict: 'check',
+        targets: [
+          { targetGroupArn: TARGET_GROUP, id: ipOfTask(a), port: 3000 },
+          { targetGroupArn: TARGET_GROUP, id: ipOfTask(newTask('b')), port: 3000 }
+        ],
+        instances: []
       }
     },
     ...['PENDING', 'ACTIVATING', 'STOPPED'].map((lastStatus) => ({
@@ -973,6 +1054,89 @@ describe('a rolling update that finishes once the new tasks serve', () => {
     );
   }, 30_000);
 
+  /** An HTTP API service without a health check whose new task `a` is discoverable; `taskAt(read)` is ECS's view of it. */
+  const uncheckedHttpApi = (taskAt: (read: number) => Task) => {
+    const service = { ...describedService.services[0], loadBalancers: [] };
+    const taskReads: number[] = [];
+    const cloudMap = cloudMapWith(() => ['old', 'a']);
+    const ecs = ecsWith({
+      ecsSend: (async (command: unknown) => {
+        if (command instanceof DescribeServicesCommand) return { services: [service] };
+        if (command instanceof DescribeTaskDefinitionCommand)
+          return { taskDefinition: { containerDefinitions: [{ name: 'api', essential: true }] } };
+        if (command instanceof DescribeTasksCommand) {
+          const described = taskAt(taskReads.length);
+          taskReads.push(performance.now());
+          return { tasks: [described] };
+        }
+        return ecsSend(command as never);
+      }) as EcsSend,
+      serviceDiscoverySend: cloudMap.send
+    });
+    const wait = () =>
+      ecs.waitForRollingUpdate({ ecsServiceArn: serviceArn, deploymentId: 'ecs-svc/2', allowUncheckedDiscovery: true });
+    return { wait, taskReads };
+  };
+
+  test('an unchecked HTTP API reports the update only once the new task stayed RUNNING for the start window', async () => {
+    const { wait, taskReads } = uncheckedHttpApi(() => newTask('a'));
+    const startedAt = performance.now();
+
+    expect(await wait()).toEqual({ finishedWhen: 'new-instances-discoverable' });
+    const waited = performance.now() - (taskReads[0] ?? Number.NaN);
+    // The routing allowance alone would have finished after 4 seconds.
+    expect(waited).toBeGreaterThanOrEqual(UNCHECKED_START_WINDOW_MS - 10);
+    expect(performance.now() - startedAt).toBeLessThan(UNCHECKED_START_WINDOW_MS + 2000);
+    expect(taskReads).toHaveLength(2);
+  }, 30_000);
+
+  test('an unchecked HTTP API fails when ECS shows a new task exited during the start window, while still RUNNING and discoverable', async () => {
+    const exitedTask = newTask('a', { containers: [{ name: 'api', lastStatus: 'STOPPED', exitCode: 1 }] });
+    const { wait, taskReads } = uncheckedHttpApi((read) => (read === 0 ? newTask('a') : exitedTask));
+
+    const failure = await wait().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(NewTaskExitedError);
+    expect(failure).toMatchObject({ deploymentId: 'ecs-svc/2', task: exitedTask });
+    expect(taskReads).toHaveLength(2);
+  }, 30_000);
+
+  test('an unchecked HTTP API fails at once when the new task has exited before the waiter saw it RUNNING', async () => {
+    const exitedTask = newTask('a', {
+      lastStatus: 'ACTIVATING',
+      containers: [{ name: 'api', lastStatus: 'STOPPED', exitCode: 1 }]
+    });
+    const { wait } = uncheckedHttpApi(() => exitedTask);
+    const startedAt = performance.now();
+
+    expect(await wait().catch((error: unknown) => error)).toMatchObject({ task: exitedTask });
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  }, 30_000);
+
+  test('rolls a deployment back through the service deployment that rolls it out', async () => {
+    const sent: unknown[] = [];
+    const ecs = ecsWith({
+      ecsSend: (async (command: unknown) => {
+        if (command instanceof ListServiceDeploymentsCommand) {
+          expect(command.input).toEqual({ service: serviceArn, cluster: 'application' });
+          return {
+            serviceDeployments: [
+              { serviceDeploymentArn: 'arn:sd/3', targetServiceRevisionArn: 'arn:service-revision/application/api/3' },
+              { serviceDeploymentArn: 'arn:sd/2', targetServiceRevisionArn: 'arn:service-revision/application/api/2' }
+            ]
+          };
+        }
+        if (command instanceof StopServiceDeploymentCommand) {
+          sent.push(command.input);
+          return { serviceDeploymentArn: 'arn:sd/2' };
+        }
+        throw new Error(`Unexpected ECS call ${(command as object).constructor.name}`);
+      }) as EcsSend
+    });
+
+    await ecs.rollBackDeployment({ ecsServiceArn: serviceArn, deploymentId: 'ecs-svc/2' });
+    expect(sent).toEqual([{ serviceDeploymentArn: 'arn:sd/2', stopType: 'ROLLBACK' }]);
+  });
+
   test('checks an EC2 bridge-network target once ECS reports its host port, a poll after the task', async () => {
     const containerInstanceArn = 'arn:aws:ecs:eu-west-1:123456789999:container-instance/application/ci-1';
     const bridged = {
@@ -1271,4 +1435,62 @@ describe('a rolling update that finishes once the new tasks serve', () => {
     expect(polls).toBe(3);
     expect(targetReads).toBe(1);
   }, 30_000);
+});
+
+describe('a new task that exited, as the failure of a fast deploy shows it', () => {
+  test('names the service, how its essential container ended and its last logs, as a CloudFormation deploy does', async () => {
+    // The task as the waiter saw it exit: ECS still reported it RUNNING.
+    const exitedTask = newTask('5f2c', {
+      containers: [{ name: 'api', lastStatus: 'STOPPED', exitCode: 1, runtimeId: '5f2c-1234' }]
+    });
+    const logReads: unknown[] = [];
+    const details = await inspectFailedTask({
+      failedTask: exitedTask,
+      ecs: {
+        getTaskDefinition: async ({ ecsTaskDefinitionFamily }) => {
+          expect(ecsTaskDefinitionFamily).toBe(TASK_DEFINITION);
+          return {
+            taskDefinition: {
+              containerDefinitions: [
+                {
+                  name: 'api',
+                  essential: true,
+                  logConfiguration: { logDriver: 'awslogs', options: { 'awslogs-group': '/app/api' } }
+                }
+              ]
+            }
+          } as never;
+        }
+      },
+      observability: {
+        getLogEvents: async (input) => {
+          logReads.push(input);
+          return [
+            {
+              timestamp: Date.UTC(2026, 11, 22, 10, 0, 0),
+              message: "Error: ENOENT: no such file or directory, open './config/settings.json'"
+            },
+            { timestamp: Date.UTC(2026, 11, 22, 10, 0, 0), message: '    at Object.readFileSync (node:fs:441:20)' }
+          ];
+        }
+      },
+      region: 'eu-west-1'
+    });
+    const printer = {
+      makeBold: (text: string) => text,
+      colorize: (_color: string, text: string) => text,
+      terminalLink: (label: string, url: string) => `${label}: ${url}`
+    };
+    const message = serviceStartFailure(
+      'api',
+      formatFailedTask({ failedTask: exitedTask, details, printer, region: 'eu-west-1' })
+    );
+
+    expect(logReads).toEqual([{ logGroupName: '/app/api', logStreamNames: ['ecs/api/5f2c'] }]);
+    expect(message).toStartWith('Service api failed to start\n\nExited with code 1\n\nLast logs before exit:\n');
+    expect(message).toContain("Error: ENOENT: no such file or directory, open './config/settings.json'");
+    expect(message).toContain(' at Object.readFileSync (node:fs:441:20)');
+    expect(message).toContain('Task details: https://');
+    expect(serviceStartFailure('api', undefined)).toBe('Service api failed to start. Check ECS task logs for details.');
+  });
 });

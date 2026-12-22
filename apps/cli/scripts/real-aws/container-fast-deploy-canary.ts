@@ -21,10 +21,17 @@ import { createFetchHandler } from '../../src/aws/fetch-handler';
  * verified with AWS; one exact `--cleanup-only` command when cleanup does not finish. `--keep` leaves the stack for a
  * later `--reuse` run (for example to compare two CLI revisions) and prints the cleanup command.
  *
+ * `CRASH_AT_START=1` (with `HTTP_API_ONLY=1`) then deploys a version that throws as it starts. The deploy must fail,
+ * name the service and show the container's last logs, and leave the service on the previous version without starting
+ * the crashing version again; the next code change must deploy normally. `WITHOUT_CONSOLE=1` runs the CLI with an empty
+ * home, so no Stacktape account is involved.
+ *
  *   STP_AWS_CONTAINER_CANARY_DEPLOY=1 STP_AWS_CONTAINER_CANARY_EXPECTED_ACCOUNT_ID=<12 digits>
  *   STP_AWS_CONTAINER_CANARY_PROFILE=<name> STP_AWS_CONTAINER_CANARY_OWNER=<run id>
  *   STP_AWS_CONTAINER_CANARY_STATE_FILE=<absolute path> [STP_AWS_CONTAINER_CANARY_REPORT=<absolute path>]
  *   [STP_AWS_CONTAINER_CANARY_MEASUREMENTS=2] [STP_AWS_CONTAINER_CANARY_LABEL=<label>]
+ *   [STP_AWS_CONTAINER_CANARY_HTTP_API_ONLY=1 [STP_AWS_CONTAINER_CANARY_CRASH_AT_START=1]]
+ *   [STP_AWS_CONTAINER_CANARY_WITHOUT_CONSOLE=1]
  *   pnpm --filter @stacktape/cli run test:real-aws-container-canary [-- --keep | --reuse | --cleanup-only]
  */
 import {
@@ -66,7 +73,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { asError } from './caught-error';
-import { assert, describeStack, sleep, writeState } from './source-cli-canary';
+import { assert, describeStack, sleep, until, withoutConsole, writeState } from './source-cli-canary';
 import { isMissing } from './cost-command-canary';
 import { isRecord } from '@stacktape/config-inference/scan/probe';
 
@@ -82,6 +89,8 @@ type Options = {
   measurements: number;
   label: string;
   httpApiOnly: boolean;
+  crashAtStart: boolean;
+  withoutConsole: boolean;
 };
 type State = {
   accountId: string;
@@ -158,6 +167,9 @@ export const resolveOptions = (env: Environment = process.env): Options => {
   assert(Number.isInteger(measurements) && measurements >= 0 && measurements <= 10, 'MEASUREMENTS must be 0 to 10.');
   const label = env[`${PREFIX}LABEL`]?.trim() || 'run';
   assert(/^[\w.-]{1,40}$/.test(label), `${PREFIX}LABEL must be a short word.`);
+  const httpApiOnly = env[`${PREFIX}HTTP_API_ONLY`] === '1';
+  const crashAtStart = env[`${PREFIX}CRASH_AT_START`] === '1';
+  assert(!crashAtStart || httpApiOnly, `${PREFIX}CRASH_AT_START needs ${PREFIX}HTTP_API_ONLY=1.`);
   return {
     expectedAccountId,
     profile,
@@ -167,7 +179,9 @@ export const resolveOptions = (env: Environment = process.env): Options => {
     stateFile,
     measurements,
     label,
-    httpApiOnly: env[`${PREFIX}HTTP_API_ONLY`] === '1',
+    httpApiOnly,
+    crashAtStart,
+    withoutConsole: env[`${PREFIX}WITHOUT_CONSOLE`] === '1',
     ...(reportFile && { reportFile })
   };
 };
@@ -231,8 +245,11 @@ const sourceCliEnvironment = (options: Options, invocationId: string): Environme
     delete env[name];
   }
   delete env.SKIP_LOADING_ENV;
-  return env;
+  return options.withoutConsole ? { ...env, ...withoutConsole(consoleFreeHome(options)) } : env;
 };
+
+/** The empty home of a run without a Stacktape account. */
+const consoleFreeHome = (options: Options) => join(tmpdir(), `stacktape-container-canary-home-${options.projectName}`);
 
 /**
  * One source-built CLI command, `pnpm dev:cli <args> --agent`. Every agent record is stamped with the time it arrived,
@@ -241,12 +258,16 @@ const sourceCliEnvironment = (options: Options, invocationId: string): Environme
 const runSourceCli = async ({
   options,
   args,
-  invocationId
+  invocationId,
+  allowFailure = false
 }: {
   options: Options;
   args: string[];
   invocationId: string;
+  /** Return a failed command's result instead of throwing. */
+  allowFailure?: boolean;
 }) => {
+  if (options.withoutConsole) await mkdir(consoleFreeHome(options), { recursive: true });
   const cliArgs = ['dev:cli', ...args, '--agent'];
   const child = Bun.spawn({
     cmd: ['pnpm', ...cliArgs],
@@ -292,10 +313,10 @@ const runSourceCli = async ({
     | (TimedRecord & { ok?: unknown; code?: unknown; message?: unknown; data?: unknown })
     | undefined;
   assert(
-    exitCode === 0 && result?.ok === true,
+    allowFailure || (exitCode === 0 && result?.ok === true),
     `CLI ${args[0]} failed (${exitCode}): ${String(result?.code)}: ${String(result?.message)}\n${stderr.trim().slice(-2000)}`
   );
-  return { records, result, exitedAt };
+  return { records, result, exitedAt, ok: exitCode === 0 && result?.ok === true };
 };
 
 /**
@@ -317,10 +338,17 @@ const resolveAwsAccountName = async (options: Options, invocationId: string) => 
   return name;
 };
 
-const runStackCommand = (options: Options, state: State, command: 'deploy' | 'delete', invocationId: string) =>
+const runStackCommand = (
+  options: Options,
+  state: State,
+  command: 'deploy' | 'delete',
+  invocationId: string,
+  allowFailure = false
+) =>
   runSourceCli({
     options,
     invocationId,
+    allowFailure,
     args: [
       command,
       '--configPath',
@@ -335,8 +363,7 @@ const runStackCommand = (options: Options, state: State, command: 'deploy' | 'de
       options.region,
       '--profile',
       options.profile,
-      '--awsAccount',
-      state.awsAccountName,
+      ...(options.withoutConsole ? [] : ['--awsAccount', state.awsAccountName]),
       '--autoConfirmOperation'
     ]
   });
@@ -790,6 +817,97 @@ const measure = async ({
   }
 };
 
+/** The fixture's server, changed to read a file the image does not have before it listens. */
+const setCrashAtStart = async (state: State, release: string) => {
+  const serverPath = join(state.workDirectory, 'src', 'server.ts');
+  const source = await readFile(serverPath, 'utf8');
+  await writeFile(
+    serverPath,
+    `import { readFileSync } from 'node:fs';\n${source.replace(
+      /const RELEASE = '[^']*';/,
+      `const RELEASE = '${release}';\nJSON.parse(readFileSync('./config/settings.json', 'utf8'));`
+    )}`
+  );
+  return async () => writeFile(serverPath, source);
+};
+
+/**
+ * Deploys a version that exits as it starts. The deploy must fail and name the service with the container's last logs,
+ * and ECS must put the service back on the task definition it ran, without starting the crashing version again.
+ */
+const measureStartFailure = async ({
+  clients,
+  options,
+  state,
+  target,
+  previousRelease
+}: {
+  clients: Clients;
+  options: Options;
+  state: State;
+  target: ServiceTarget;
+  previousRelease: string;
+}) => {
+  const release = `crash${state.measurementsDone}`;
+  const restoreSource = await setCrashAtStart(state, release);
+  const describeService = async () =>
+    (await clients.ecs.send(new DescribeServicesCommand({ cluster: target.cluster, services: [target.serviceArn] })))
+      .services?.[0];
+  const previousTaskDefinition = (await describeService())?.taskDefinition;
+  const before = await snapshotService(clients, target);
+  const observer = observeService(clients, target, before, release);
+  try {
+    const cliStartedAt = Date.now();
+    const { ok, result, exitedAt } = await runStackCommand(
+      options,
+      state,
+      'deploy',
+      `container-canary-${release}`,
+      true
+    );
+    const message = typeof result?.message === 'string' ? result.message : '';
+    const restored = await until('ECS to put the service back on the previous version', 5 * 60_000, async () => {
+      const service = await describeService();
+      return (
+        service?.taskDefinition === previousTaskDefinition &&
+        service?.deployments?.length === 1 &&
+        service.deployments[0]?.rolloutState === 'COMPLETED' &&
+        service.runningCount === service.desiredCount
+      );
+    });
+    // Long enough for the restart loop ECS runs for a crashing deployment to have started another task.
+    await sleep(60_000);
+    const crashedDeploymentId = observer.observation.deploymentId;
+    const tasksStartedAfterFailure = [...observer.observation.tasks.values()].filter(
+      ({ startedBy, createdAt }) => startedBy === crashedDeploymentId && (createdAt?.getTime() ?? 0) > exitedAt
+    );
+    const lastProbes = observer.observation.probes.filter(({ at }) => at > Date.now() - 15_000);
+    const violations = [
+      ok && 'the CLI reported a version that crashes at start as deployed',
+      !message.includes(`1. ${target.name}\n     Service ${target.name} failed to start`) &&
+        'the failure does not name the service the way a CloudFormation deploy does',
+      !message.includes("no such file or directory, open './config/settings.json'") &&
+        "the failure does not show the container's last logs",
+      tasksStartedAfterFailure.length > 0 &&
+        `ECS started ${tasksStartedAfterFailure.length} more tasks of the crashing version after the deploy failed`,
+      !(lastProbes.length > 10 && lastProbes.every((probe) => probe.release === previousRelease)) &&
+        `the service does not answer with the previous release ${previousRelease} alone`
+    ].filter((violation): violation is string => Boolean(violation));
+    return {
+      release,
+      crashedDeploymentId,
+      cliSeconds: seconds(cliStartedAt, exitedAt),
+      restoredSecondsAfterCli: restored.seconds,
+      failedProbes: observer.observation.probes.filter((probe) => probe.error && probe.at >= cliStartedAt).length,
+      message: message.slice(0, 4000),
+      violations
+    };
+  } finally {
+    await observer.stop();
+    await restoreSource();
+  }
+};
+
 /** Deletes the stack with the CLI (which empties its bucket and image repository), then checks AWS. */
 const cleanup = async (clients: Clients, options: Options, stackName: string) => {
   const state = await readState(options, stackName);
@@ -924,7 +1042,9 @@ export const runContainerFastDeployCanary = async ({
       deployAttempted = true;
     } else {
       const run = options.owner.replace(/[^\w-]/g, '-');
-      const awsAccountName = await resolveAwsAccountName(options, `container-canary-whoami-${run}`);
+      const awsAccountName = options.withoutConsole
+        ? ''
+        : await resolveAwsAccountName(options, `container-canary-whoami-${run}`);
       assert(
         !(await describeStack(clients.cloudFormation, stackName)),
         `Refusing to mutate existing stack ${stackName}.`
@@ -971,6 +1091,35 @@ export const runContainerFastDeployCanary = async ({
       console.info(
         `[${options.label}] ${measurement.release}: CLI ${measurement.cliSeconds} s, fast path ${measurement.fastPath}`
       );
+      console.table(measurement.services);
+    }
+    const [httpApiTarget] = targets;
+    if (options.crashAtStart && httpApiTarget) {
+      const startFailure = await measureStartFailure({
+        clients,
+        options,
+        state,
+        target: httpApiTarget,
+        previousRelease: state.measurementsDone ? `r${state.measurementsDone}` : 'initial'
+      });
+      report.startFailure = startFailure;
+      violations.push(...startFailure.violations);
+      await writeReport();
+      console.info(
+        `[${options.label}] ${startFailure.release}: CLI failed after ${startFailure.cliSeconds} s; previous version back ${startFailure.restoredSecondsAfterCli} s later`
+      );
+      // The next code change must deploy normally.
+      state.measurementsDone += 1;
+      await writeState(options, state);
+      const measurement = await measure({ clients, options, state, targets, release: `r${state.measurementsDone}` });
+      const measurementViolations = findViolations(measurement);
+      report.measurements.push({
+        label: `${options.label}-after-crash`,
+        ...measurement,
+        violations: measurementViolations
+      });
+      violations.push(...measurementViolations);
+      await writeReport();
       console.table(measurement.services);
     }
     assert(!violations.length, `The fast deploy broke its promise:\n${violations.join('\n')}`);

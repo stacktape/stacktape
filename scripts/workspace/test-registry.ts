@@ -1500,7 +1500,7 @@ export const lanes: readonly Lane[] = [
     requires: ['aws', 'network'],
     release: 'affected-external-contract',
     proves:
-      'A code-only container deploy behind an ALB and an HTTP API finishes once the new release serves, with no failed request during the rollout, reports a per-phase timeline, and deletion leaves nothing.'
+      'A code-only container deploy behind an ALB and an HTTP API finishes once the new release serves, with no failed request during the rollout, reports a per-phase timeline, and deletion leaves nothing. With CRASH_AT_START, a version that exits as it starts fails the deploy with the service named and its last logs, and ECS keeps serving the previous version.'
   },
   {
     id: 'fargate-spot-live',

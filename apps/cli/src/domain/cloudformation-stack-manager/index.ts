@@ -44,6 +44,7 @@ import {
 } from 'src/aws/cloudformation';
 import {
   EcsServiceDeploymentStatusPoller,
+  serviceStartFailure,
   isEcsServiceCreateOrUpdateCloudformationEvent
 } from 'src/aws/ecs-deployment-monitoring';
 import {
@@ -1898,12 +1899,7 @@ class StackManager {
       if (failedEcs) {
         const [logicalId, poller] = failedEcs;
         const name = nameOf(logicalId);
-        const details = poller.getFailureMessage();
-        return `${name}\n     ${
-          details
-            ? `Service ${name} failed to start\n\n${details}`
-            : `Service ${name} failed to start. Check ECS task logs for details.`
-        }`;
+        return `${name}\n     ${serviceStartFailure(name, poller.getFailureMessage())}`;
       }
 
       const failedLambda = Object.entries(this.#lambdaProvisionedConcurrencyPoller).find(

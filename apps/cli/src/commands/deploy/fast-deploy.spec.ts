@@ -6,14 +6,18 @@ import type { FastDeployPlan } from './fast-deploy';
 
 const hints: string[] = [];
 const finishes = new Map<string, RollingUpdateFinish>();
+/** The error a service's update fails with; it succeeds unless a test sets one. */
+const serviceFailures = new Map<string, Error>();
 mock.module('@application-services/tui-manager', () => ({
   tuiManager: { hint: (message: string) => hints.push(message) }
 }));
 mock.module('../_utils/cw-deployment', () => ({
   getECSHotswapInformation: async () => ({}),
-  updateEcsService: async ({ workload }: { workload: StpContainerWorkload }) => ({
-    finishedWhen: finishes.get(workload.name)
-  })
+  updateEcsService: async ({ workload }: { workload: StpContainerWorkload }) => {
+    const failure = serviceFailures.get(workload.name);
+    if (failure) throw failure;
+    return { finishedWhen: finishes.get(workload.name) };
+  }
 }));
 /** What the fast deployment did, in order: layer resolutions, function updates and the final cleanup. */
 const steps: { step: string; layerArns?: Record<number, string> }[] = [];
@@ -352,6 +356,37 @@ describe('the hint after a fast deploy without an application health check', () 
     ]
   ])('is not printed for a service that %s', async (_, workload, finishedWhen) => {
     expect(await deploy([[workload, finishedWhen]])).toEqual([]);
+  });
+});
+
+describe('a fast deploy whose new version does not start', () => {
+  test('names the service in a numbered entry, as a CloudFormation deploy reports a service that fails to start', async () => {
+    const { ExpectedError } = await import('@utils/errors');
+    const { serviceStartFailure } = await import('src/aws/ecs-deployment-monitoring');
+    serviceFailures.set(
+      'api',
+      new ExpectedError(
+        'STACK',
+        serviceStartFailure('api', 'Exited with code 1\n\nLast logs before exit:\n  Error: boom')
+      )
+    );
+    try {
+      const failure = await deploy([
+        [webService('api'), 'new-instances-discoverable'],
+        [webService('admin'), 'new-instances-discoverable']
+      ]).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ExpectedError);
+      expect((failure as Error).message).toBe(
+        'Updating api failed.\n\n  1. api\n     Service api failed to start\n\nExited with code 1\n\nLast logs before exit:\n  Error: boom'
+      );
+      expect((failure as InstanceType<typeof ExpectedError>).hints).toEqual([
+        'admin already runs the new code.',
+        'Fix the problem and deploy again to finish the release.'
+      ]);
+    } finally {
+      serviceFailures.clear();
+    }
   });
 });
 

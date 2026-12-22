@@ -303,6 +303,22 @@ monotonic clock may drift. An HTTP 503 proves a server response, while a client 
 failure. Keep the fixture's immediate SIGTERM close: an application sleep would hide a regression in the platform's
 retirement delay. Cleanup and `--cleanup-only` follow the same owned-state contract as the other container canary mode.
 
+`STP_AWS_CONTAINER_CANARY_CRASH_AT_START=1` adds a version that throws as it starts, after the measurements. This
+service has no health check, so only the fast deploy's start window catches it. The deploy must fail with `1. apiweb` /
+`Service apiweb failed to start` and the container's ENOENT log line, as a CloudFormation deploy words it. ECS must put
+the service back on its previous task definition without starting the crashing version again, and the service must
+answer with the previous release alone. A following code change must then deploy normally.
+`STP_AWS_CONTAINER_CANARY_WITHOUT_CONSOLE=1` runs the CLI with an empty home and the profile's credentials, so no
+Stacktape account is needed:
+
+```sh
+export STP_AWS_CONTAINER_CANARY_HTTP_API_ONLY=1
+export STP_AWS_CONTAINER_CANARY_CRASH_AT_START=1
+export STP_AWS_CONTAINER_CANARY_WITHOUT_CONSOLE=1
+export STP_AWS_CONTAINER_CANARY_MEASUREMENTS=1
+pnpm --filter @stacktape/cli run test:real-aws-container-canary
+```
+
 ## Scoped access canary
 
 This deploys `_test-stacks/scoped-access`: one function behind an HTTP API, two DynamoDB tables, two buckets and a

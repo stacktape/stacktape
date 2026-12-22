@@ -29,6 +29,7 @@ import {
   ListTasksCommand,
   PutAccountSettingDefaultCommand,
   RegisterTaskDefinitionCommand,
+  StopServiceDeploymentCommand,
   UpdateServiceCommand
 } from '@aws-sdk/client-ecs';
 import type { ElasticLoadBalancingV2Client } from '@aws-sdk/client-elastic-load-balancing-v2';
@@ -68,8 +69,13 @@ export type NewTasksServingPlan =
   /** The new tasks cannot be shown to serve from health signals; ECS decides when the deployment is done. */
   | { verdict: 'undecidable'; reason: string }
   | { verdict: 'waiting'; reason: string }
-  /** Configured health checks passed; these targets must be healthy and these instances discoverable. */
-  | { verdict: 'check'; targets: ServingTarget[]; instances: ServingInstance[] };
+  /**
+   * Configured health checks passed; these targets must be healthy and these instances discoverable. `unchecked`: no
+   * health check shows that the tasks serve, so they must also stay RUNNING for `UNCHECKED_START_WINDOW_MS`.
+   */
+  | { verdict: 'check'; targets: ServingTarget[]; instances: ServingInstance[]; unchecked?: true }
+  /** Without a health check, an essential container of a new task exited: the new version does not start. */
+  | { verdict: 'exited'; task?: Task };
 
 const taskIp = (task: Task) =>
   task.attachments
@@ -104,12 +110,12 @@ export const planNewTasksServingChecks = ({
   allowUncheckedDiscovery = false,
   ec2InstanceIdOf = () => undefined
 }: {
-  deployment: Pick<Deployment, 'serviceConnectConfiguration'>;
+  deployment: Pick<Deployment, 'serviceConnectConfiguration' | 'failedTasks'>;
   /** A new deployment starts with no desired task and grows to the service's count, so the service's count is used. */
   service: Pick<Service, 'desiredCount' | 'loadBalancers' | 'serviceRegistries'>;
   /** The deployment's task definition. */
   containerDefinitions: ContainerDefinition[];
-  /** The tasks the deployment started. */
+  /** The tasks the deployment started that ECS has not stopped yet. */
   tasks: Task[];
   /** Only HTTP API web services opt in; registration does not prove application health. */
   allowUncheckedDiscovery?: boolean;
@@ -136,6 +142,20 @@ export const planNewTasksServingChecks = ({
     !deployment.serviceConnectConfiguration?.enabled;
   if (reachedWithoutTargetGroup && !hasHealthCheck && !uncheckedDiscovery) {
     return { verdict: 'undecidable', reason: 'no health check shows when a new task is ready' };
+  }
+  if (uncheckedDiscovery) {
+    // ECS reports an essential container's exit seconds after it happened, while the task still counts as RUNNING and
+    // stays discoverable. A task ECS already stopped and replaced shows only in the deployment's failed task count.
+    const essential = new Set(
+      containerDefinitions.filter(({ essential: isEssential }) => isEssential !== false).map(({ name }) => name)
+    );
+    const exited = tasks.find(({ containers }) =>
+      containers?.some(
+        ({ name, lastStatus, exitCode }) => essential.has(name) && (lastStatus === 'STOPPED' || exitCode !== undefined)
+      )
+    );
+    if (exited) return { verdict: 'exited', task: exited };
+    if (deployment.failedTasks) return { verdict: 'exited' };
   }
   const running = tasks.filter(
     ({ desiredStatus, lastStatus }) => desiredStatus === 'RUNNING' && (!uncheckedDiscovery || lastStatus === 'RUNNING')
@@ -172,7 +192,7 @@ export const planNewTasksServingChecks = ({
       instanceId: task.taskArn!.split('/').at(-1)!
     }))
   );
-  return { verdict: 'check', targets, instances };
+  return { verdict: 'check', targets, instances, ...(uncheckedDiscovery && { unchecked: true as const }) };
 };
 
 /**
@@ -199,6 +219,15 @@ export const LOAD_BALANCER_ROUTING_ALLOWANCE_MS = 4000;
  * allowance starts when the waiter first sees every new task there.
  */
 export const API_GATEWAY_ROUTING_ALLOWANCE_MS = 4000;
+
+/**
+ * How long the waiter keeps seeing every new task RUNNING, with no essential container exited, before a service without
+ * a health check counts as updated. A version that crashes at start must not be reported as deployed. Measured on 22
+ * December 2026 on Fargate behind an HTTP API: the container exited 13 to 18 seconds before ECS reported the task
+ * RUNNING, and `DescribeTasks` showed the exit code from 8 seconds before to 6 seconds after the waiter first saw the
+ * task RUNNING. A container that exits later than this window after the task is RUNNING is not caught.
+ */
+export const UNCHECKED_START_WINDOW_MS = 10_000;
 
 /**
  * What a rolling update waited for. Before the rollout completes, the old tasks still drain and stop in the background.
@@ -239,6 +268,32 @@ const supersession = ({ services }: DescribeServicesCommandOutput, deployment: D
   if (!primary?.createdAt || !deployment.createdAt || primary.id === deployment.id) return undefined;
   if (primary.createdAt.getTime() <= deployment.createdAt.getTime()) return undefined;
   return `Another deployment (${primary.id}) replaced this one before it finished, for example a rollback or another deploy of the same service.`;
+};
+
+/**
+ * A new task of a service without a health check stopped, or is stopping, because an essential container exited: the
+ * new version does not start. `task` is the task the waiter saw exit, when it saw one.
+ */
+export class NewTaskExitedError extends Error {
+  readonly deploymentId: string;
+  readonly task?: Task;
+
+  constructor({ ecsServiceArn, deploymentId, task }: { ecsServiceArn: string; deploymentId: string; task?: Task }) {
+    super(`ECS service ${ecsServiceArn} failed to update. Reason: a new task exited after it started.`);
+    this.deploymentId = deploymentId;
+    this.task = task;
+  }
+}
+
+/** The service deployment (ECS's record of a deployment, with its own ARN) that rolls out a service's deployment. */
+const findServiceDeployment = async (ecsClient: ECSClient, ecsServiceArn: string, deploymentId: string) => {
+  const revisionId = deploymentId.split('/').at(-1);
+  const { serviceDeployments } = await ecsClient.send(
+    new ListServiceDeploymentsCommand({ service: ecsServiceArn, cluster: ecsServiceArn.split('/')[1] })
+  );
+  return serviceDeployments?.find(({ targetServiceRevisionArn }) =>
+    targetServiceRevisionArn?.endsWith(`/${revisionId}`)
+  );
 };
 
 const isAccessDenied = (error: unknown) =>
@@ -400,16 +455,8 @@ export class AwsEcs {
     let canReadServiceDeployments = true;
     const reachedEarlySuccess = async (ecsClient: ECSClient, targetedDeploymentId: string) => {
       if (!canReadServiceDeployments) return false;
-      const revisionId = targetedDeploymentId.split('/').at(-1);
       try {
-        const { serviceDeployments } = await ecsClient.send(
-          new ListServiceDeploymentsCommand({ service: ecsServiceArn, cluster: ecsClusterName })
-        );
-        return (
-          serviceDeployments?.find(({ targetServiceRevisionArn }) =>
-            targetServiceRevisionArn?.endsWith(`/${revisionId}`)
-          )?.status === 'SUCCESSFUL'
-        );
+        return (await findServiceDeployment(ecsClient, ecsServiceArn, targetedDeploymentId))?.status === 'SUCCESSFUL';
       } catch {
         canReadServiceDeployments = false;
         return false;
@@ -439,6 +486,10 @@ export class AwsEcs {
     };
     /** The targets and instances the waiter last saw healthy and discoverable, and since when. */
     let ready: { key: string; since: number } | undefined;
+    /** When the waiter first saw each new task RUNNING, on a monotonic clock, by task ID. */
+    const runningSince = new Map<string, number>();
+    /** Set when a new task of a service without a health check exited. */
+    let exited: { task?: Task } | undefined;
     const newTasksServe = async (
       ecsClient: ECSClient,
       service: Service,
@@ -511,6 +562,16 @@ export class AwsEcs {
           allowUncheckedDiscovery,
           ec2InstanceIdOf: ({ containerInstanceArn }) => ec2InstanceIds.get(containerInstanceArn ?? '')
         });
+        if (plan.verdict === 'exited') {
+          exited = { task: plan.task };
+          return false;
+        }
+        for (const { taskArn, lastStatus } of tasks) {
+          const taskId = taskArn?.split('/').at(-1);
+          if (taskId && lastStatus === 'RUNNING' && !runningSince.has(taskId)) {
+            runningSince.set(taskId, performance.now());
+          }
+        }
         if (plan.verdict !== 'check') {
           // A task that stops passing a check while the allowance runs must start it again once it recovers.
           ready = undefined;
@@ -562,10 +623,15 @@ export class AwsEcs {
         ]
           .sort()
           .join(',');
+        // Without a health check, every new task must also have stayed RUNNING for the start window.
+        const startWindowEnd = plan.unchecked
+          ? Math.max(...plan.instances.map(({ instanceId }) => runningSince.get(instanceId) ?? performance.now())) +
+            UNCHECKED_START_WINDOW_MS
+          : 0;
         // A monotonic clock: the system clock can be stepped while the waiter runs.
         if (ready?.key !== key) ready = { key, since: performance.now() };
         else if (allowanceServed) return true;
-        const allowanceLeft = ready.since + allowance - performance.now();
+        const allowanceLeft = Math.max(ready.since + allowance, startWindowEnd) - performance.now();
         if (allowanceLeft <= 0) return true;
         // Waiting out the allowance here instead of for later polls finishes the deploy as soon as it has passed.
         await wait(allowanceLeft);
@@ -662,8 +728,12 @@ export class AwsEcs {
         }
         // ECS early success counts a task reached through Cloud Map as healthy before API Gateway sends it requests, so
         // it decides only when the waiter cannot read the health signals itself.
+        const serving = await newTasksServe(ecsClient, service, targetedDeployment);
+        if (exited) {
+          return { state: WaiterState.FAILURE, reason: `ECS service ${ecsServiceArn} has a new task that exited.` };
+        }
         if (
-          (await newTasksServe(ecsClient, service, targetedDeployment)) ||
+          serving ||
           (!canCheckServing &&
             !allowUncheckedDiscovery &&
             usesEarlySuccess &&
@@ -688,10 +758,35 @@ export class AwsEcs {
         };
       }
     );
+    if (exited) {
+      throw new NewTaskExitedError({
+        ecsServiceArn,
+        deploymentId: requireAwsField(targetDeploymentId, 'deployment id'),
+        task: exited.task
+      });
+    }
     if (waiterResult.state !== WaiterState.SUCCESS) {
       return errorHandler(new Error(waiterResult.reason));
     }
     return { finishedWhen };
+  };
+
+  /**
+   * Stops a deployment and has ECS roll the service back to the revision it ran before, as its circuit breaker does.
+   * The tasks of that revision keep running.
+   */
+  rollBackDeployment = async ({ ecsServiceArn, deploymentId }: { ecsServiceArn: string; deploymentId: string }) => {
+    const errorHandler = this.#getErrorHandler(`Failed to roll back the update of ECS service ${ecsServiceArn}.`);
+    const ecsClient = this.#createClient();
+    const serviceDeployment = await findServiceDeployment(ecsClient, ecsServiceArn, deploymentId).catch(errorHandler);
+    await ecsClient
+      .send(
+        new StopServiceDeploymentCommand({
+          serviceDeploymentArn: requireAwsField(serviceDeployment?.serviceDeploymentArn, 'serviceDeploymentArn'),
+          stopType: 'ROLLBACK'
+        })
+      )
+      .catch(errorHandler);
   };
 
   startExecSession = async (startSessionInput: ExecuteCommandCommandInput) => {

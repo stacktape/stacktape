@@ -35,8 +35,14 @@ import { configManager } from '@domain-services/config-manager';
 import { compareEcsTaskDefinitions } from '@domain-services/deployed-stack-overview-manager/hotswap-utils';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { applyResourceOverride } from '@domain-services/template-manager/resource-overrides';
-import type { RollingUpdateFinish } from 'src/aws/ecs';
-import { EcsServiceDeploymentStatusPoller } from 'src/aws/ecs-deployment-monitoring';
+import { NewTaskExitedError, type RollingUpdateFinish } from 'src/aws/ecs';
+import {
+  EcsServiceDeploymentStatusPoller,
+  formatFailedTask,
+  inspectFailedTask,
+  serviceStartFailure
+} from 'src/aws/ecs-deployment-monitoring';
+import { ExpectedError } from '@utils/errors';
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { getJobName } from '@stacktape/naming/workload-names';
@@ -296,6 +302,40 @@ const resolveTaskDefinitionLocally = async ({
   return calculatedTaskDefinition;
 };
 
+/**
+ * A new version that exited right after it started, in a service without a health check: ECS rolls the service back to
+ * the version it ran before, whose tasks never stopped. The error names the service and shows how the container ended
+ * and its last logs, as a CloudFormation deploy reports a service that fails to start.
+ */
+const startFailure = async ({
+  error,
+  workload,
+  ecsServiceArn
+}: {
+  error: NewTaskExitedError;
+  workload: StpContainerWorkload;
+  ecsServiceArn: string;
+}) => {
+  const [name = workload.name] = workload.nameChain;
+  const { ecs, observability, printer, region } = awsSdkManager;
+  const { task } = error;
+  const [rollback, details] = await Promise.allSettled([
+    ecs.rollBackDeployment({ ecsServiceArn, deploymentId: error.deploymentId }),
+    task && printer
+      ? inspectFailedTask({ failedTask: task, ecs, observability, region }).then((containers) =>
+          formatFailedTask({ failedTask: task, details: containers, printer, region })
+        )
+      : undefined
+  ]);
+  return new ExpectedError(
+    'STACK',
+    serviceStartFailure(name, details.status === 'fulfilled' ? details.value : undefined),
+    rollback.status === 'rejected'
+      ? `ECS could not roll ${name} back now (${rollback.reason instanceof Error ? rollback.reason.message : String(rollback.reason)}). It rolls it back by itself after more failed starts.`
+      : undefined
+  );
+};
+
 export const getECSHotswapInformation = async ({ workload }: { workload: StpContainerWorkload }) => {
   const {
     ecsServiceArn,
@@ -501,14 +541,20 @@ export const updateEcsService = async ({
         normalizeAndValidateCapacityProviderStrategyForEcsApi(updateServiceInput);
         normalizeAndValidateServiceRegistriesForEcsApi(updateServiceInput);
         const { deploymentId } = await awsSdkManager.ecs.startRollingUpdate(updateServiceInput);
-        ({ finishedWhen } = await awsSdkManager.ecs.waitForRollingUpdate({
-          ecsServiceArn,
-          deploymentId,
-          allowUncheckedDiscovery:
-            workload.configParentResourceType === 'web-service' &&
-            workload.containers.some(({ events }) => (events ?? []).some(({ type }) => type === 'http-api-gateway')) &&
-            !hasEssentialContainerHealthCheck(newCfTaskDefinition.Properties.ContainerDefinitions)
-        }));
+        ({ finishedWhen } = await awsSdkManager.ecs
+          .waitForRollingUpdate({
+            ecsServiceArn,
+            deploymentId,
+            allowUncheckedDiscovery:
+              workload.configParentResourceType === 'web-service' &&
+              workload.containers.some(({ events }) =>
+                (events ?? []).some(({ type }) => type === 'http-api-gateway')
+              ) &&
+              !hasEssentialContainerHealthCheck(newCfTaskDefinition.Properties.ContainerDefinitions)
+          })
+          .catch(async (error: unknown) => {
+            throw error instanceof NewTaskExitedError ? await startFailure({ error, workload, ecsServiceArn }) : error;
+          }));
       }
     } finally {
       statusPoller.stopPolling();
