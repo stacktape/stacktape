@@ -92,7 +92,10 @@ export type MarketingAnalyticsEventMap = {
 export type ProductAnalyticsEventMap = {
   /** Without an account, only the fields in the CLI's `telemetry-allowlist.ts` are sent. */
   [ANALYTICS_EVENTS.cliCommandCompleted]: {
-    /** Null when the command failed before the CLI read its arguments. */
+    /**
+     * As typed, such as `aws call`; CLI 4.2 and older sent `aws:call`. Null when the command failed before the CLI read
+     * its arguments.
+     */
     command: string | null;
     args_keys: string[] | null;
     duration_ms: number;

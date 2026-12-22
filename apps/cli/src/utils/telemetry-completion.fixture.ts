@@ -1,9 +1,11 @@
-import type { StacktapeArgs } from 'src/config/cli/types';
+import type { StacktapeArgs, StacktapeCommand } from 'src/config/cli/types';
 import { reportErrorToPostHog, reportTelemetryEvent } from './telemetry';
 import { recordFailedStackResources } from './telemetry-context';
 
 // Each invocation has fresh import-time opt-out and SDK state.
 const run = async () => {
+  // The command to report, which can be a mistyped one: the CLI stores it before it validates it.
+  const givenCommand: StacktapeCommand | undefined = JSON.parse(process.env.FIXTURE_COMMAND ?? 'null') ?? undefined;
   if (process.argv[2] === 'exception') {
     const error = new Error(
       'Failed for user@example.com in account 123456789012 with token=secret-value at /home/synthetic-user/app'
@@ -11,7 +13,7 @@ const run = async () => {
     // The frames of a compiled executable. The SDK rewrites absolute paths relative to the working directory, which
     // the report must undo so the frames match the uploaded source map from any directory.
     error.stack = `${error.name}: ${error.message}\n    at run (/$bunfs/root/stacktape:10:5)\n    at main (/$bunfs/root/stacktape:20:3)`;
-    const id = await reportErrorToPostHog({ error, mechanism: 'command_handler' });
+    const id = await reportErrorToPostHog({ error, command: 'aws:call', mechanism: 'command_handler' });
     console.log(JSON.stringify({ id }));
   } else if (process.argv[2] === 'hint') {
     const { tuiManager } = await import('@application-services/tui-manager');
@@ -62,7 +64,7 @@ const run = async () => {
             }
           }
         : {}),
-      command: process.argv[2] === 'failure' ? 'deploy' : 'version',
+      command: givenCommand ?? (process.argv[2] === 'failure' ? 'deploy' : 'version'),
       invocationId: 'synthetic-invocation',
       args: {
         apiKey: 'synthetic-api-key-value',
