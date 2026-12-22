@@ -168,6 +168,29 @@ test('command completion sends argument keys without values, while opt-out sends
   }
 });
 
+test('commands are reported as they are typed, and an unknown one stays masked', async () => {
+  const { requests, run, stop } = collector();
+  try {
+    for (const [command, reported] of [
+      ['aws:call', 'aws call'],
+      ['info:stacks', 'stack list'],
+      ['errors:resolve', 'error resolve'],
+      // Masking alone reports `secret [REDACTED]`.
+      ['secret:get', 'secret get'],
+      // A mistyped command is what the user typed.
+      ['secret:synthetic-secret-value', 'secret:[REDACTED]']
+    ]) {
+      requests.length = 0;
+      expect(await run('completion', false, { environment: { FIXTURE_COMMAND: JSON.stringify(command) } })).toBe(
+        'command-completed'
+      );
+      expect(JSON.parse(requests[0]!.body).batch[0].properties.command).toBe(reported);
+    }
+  } finally {
+    await stop();
+  }
+});
+
 test('unexpected CLI errors send a useful exception envelope without user or credential values', async () => {
   const { requests, run, stop } = collector();
   try {
@@ -176,7 +199,12 @@ test('unexpected CLI errors send a useful exception envelope without user or cre
     expect(requests[0]!.pathname).toBe('/batch/');
     const event = JSON.parse(requests[0]!.body).batch[0];
     expect(event.event).toBe('$exception');
-    expect(event.properties).toMatchObject({ app: 'cli', environment: 'test', mechanism: 'command_handler' });
+    expect(event.properties).toMatchObject({
+      app: 'cli',
+      environment: 'test',
+      command: 'aws call',
+      mechanism: 'command_handler'
+    });
     expect(event.properties.$exception_list[0].value).toBe(
       'Failed for [redacted:email]@example.com in account [REDACTED_AWS_ACCOUNT_ID] with token=[REDACTED] at /home/[user]/app'
     );

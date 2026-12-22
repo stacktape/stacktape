@@ -15,6 +15,8 @@ import {
   sanitizeTelemetryValue
 } from '@stacktape/analytics/privacy';
 import { PostHog } from 'posthog-node';
+import { cliCommands } from 'src/config/cli/commands';
+import { publicCommandName } from 'src/config/cli/public-names';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { IS_DEV, IS_TELEMETRY_DISABLED } from '@config';
 import { getTimeSinceProcessStart } from '@utils/misc';
@@ -70,6 +72,15 @@ const restoreExecutableFramePaths = (properties: Record<string, unknown> | undef
   return properties;
 };
 
+/**
+ * The command as people type it, such as `aws call`. A known command name replaces the masked one, because masking takes
+ * the second word of `secret get` for a secret. Anything else can be what the user typed, so it stays as masked.
+ */
+const getPublicCommandProperty = (command: unknown) => {
+  const id = cliCommands.find((name) => name === command);
+  return id ? { command: publicCommandName(id) } : {};
+};
+
 const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
   host: process.env.POSTHOG_HOST || process.env.STP_POSTHOG_HOST || getPostHogIngestionHost(environment),
   flushAt: 1,
@@ -86,6 +97,7 @@ const posthogOptions: ConstructorParameters<typeof PostHog>[1] = {
             ...((event.event === '$exception'
               ? sanitizeExceptionTelemetryValue(restoreExecutableFramePaths(event.properties))
               : sanitizeTelemetryValue(event.properties)) as object),
+            ...getPublicCommandProperty(event.properties?.command),
             // Here rather than where events are built, so that no event can miss it.
             ...(isInternalRun({ rememberedOnMachine: globalStateManager.persistedState?.internalMachine })
               ? { internal: true }
