@@ -57,7 +57,14 @@ export const getLockFileData = async (
       return { lockfilePath, packageManager };
     }
   }
-  return { packageManager: await getDeclaredPackageManager(dirPath), lockfilePath: null };
+  const declared = await getDeclaredPackageManager(dirPath);
+  // npm's other lockfile. Read only here, so a shrinkwrap left behind in a project that moved to another package
+  // manager (its lockfile, its `packageManager` field or a pnpm workspace file) changes nothing.
+  const shrinkwrapPath = join(dirPath, 'npm-shrinkwrap.json');
+  if ((declared === null || declared === 'npm') && isFileAccessible(shrinkwrapPath)) {
+    return { lockfilePath: shrinkwrapPath, packageManager: 'npm' };
+  }
+  return { packageManager: declared, lockfilePath: null };
 };
 const findPrismaSchemaFiles = async ({ workingDir }: { workingDir: string }): Promise<string[]> => {
   const relativeSchemaPaths = await getMatchingFilesByGlob({
