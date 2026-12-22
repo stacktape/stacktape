@@ -55,7 +55,7 @@ catalog:
   zod: 4.6.7
 
 minimumReleaseAgeExclude:
-  - stacktape@4.2.0
+  - stacktape@4.3.0
 
 # Patched versions of packages that another dependency pins to a vulnerable one. Remove an entry when the package in
 # front of it asks for the patched version itself.
