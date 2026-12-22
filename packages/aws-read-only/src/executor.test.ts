@@ -16,6 +16,14 @@ const chunksOf = function* (bytes: Uint8Array) {
 };
 
 let server: Server;
+/** The last request body of an operation that takes a time or binary input, and the response it gets. */
+let lastBody: unknown;
+const RESPONSES: Record<string, unknown> = {
+  GetItem: { Item: { id: { S: '1' }, photo: { B: '/9j/4AA=' }, parts: { L: [{ BS: ['aGVsbG8='] }] } } },
+  GetWebACL: {
+    WebACL: { Rules: [{ Name: 'r', Statement: { ByteMatchStatement: { SearchString: 'aGVsbG8=' } } }] }
+  }
+};
 let endpoint: string;
 const requests: string[] = [];
 
@@ -165,6 +173,12 @@ beforeAll(async () => {
         response.end(payload);
       };
       const target = String(request.headers['x-amz-target'] ?? '');
+      const operation = target.split('.').at(-1)!;
+      const isTimeRead = /^(GetMetric|DescribeAlarmHistory|ListDeployments|FilterLogEvents|StartQuery)/.test(operation);
+      if (isTimeRead || RESPONSES[operation] || request.url === '/TraceSummaries') {
+        lastBody = JSON.parse(body);
+        return answer('application/x-amz-json-1.1', JSON.stringify(RESPONSES[operation] ?? {}));
+      }
       if (target.endsWith('.DescribeUserPoolClient')) {
         requests.push('cognito.DescribeUserPoolClient');
         return answer(
@@ -491,4 +505,77 @@ test("objects of a stack's deployment bucket are refused before a request is sen
     )
   ).toMatchObject({ ok: false, code: 'OPERATION_NOT_ALLOWED', hint: expect.stringContaining('GetTemplate') });
   expect(requests.length).toBe(before);
+});
+
+// CloudWatch refused `"StartTime": "2026-12-08T10:00:00Z"` with "STRING_VALUE cannot be converted to Date": the SDK
+// sends a string as it is.
+test('a time given as a date or as epoch milliseconds reaches AWS as the number it expects', async () => {
+  const seconds = Date.UTC(2026, 11, 8, 10) / 1000;
+  for (const time of [
+    '2026-12-08T10:00:00Z',
+    '2026-12-08T10:00:00.000Z',
+    '2026-12-08T11:00:00+01:00',
+    // Without a zone a time is UTC, whatever the machine's zone.
+    '2026-12-08T10:00:00',
+    '2026-12-08 10:00',
+    String(seconds),
+    seconds,
+    seconds * 1000
+  ]) {
+    for (const [service, operation, input, sent] of [
+      ['cloudwatch', 'GetMetricData', { StartTime: time, EndTime: time }, { StartTime: seconds, EndTime: seconds }],
+      ['cloudwatch', 'DescribeAlarmHistory', { StartDate: time }, { StartDate: seconds }],
+      ['xray', 'GetTraceSummaries', { StartTime: time, EndTime: time }, { StartTime: seconds, EndTime: seconds }],
+      ['codedeploy', 'ListDeployments', { createTimeRange: { start: time } }, { createTimeRange: { start: seconds } }]
+    ] as const) {
+      expect(await executeAwsSdkCommand(service, operation, input, context())).toMatchObject({ ok: true });
+      expect(lastBody).toMatchObject(sent);
+    }
+  }
+  expect(
+    await executeAwsSdkCommand('cloudwatch', 'GetMetricData', { StartTime: '2026-12-08' }, context())
+  ).toMatchObject({ ok: true });
+  expect(lastBody).toEqual({ StartTime: Date.UTC(2026, 11, 8) / 1000 });
+});
+
+test('a log read takes a date too, and keeps the numbers it is given', async () => {
+  const milliseconds = Date.UTC(2026, 11, 8, 10);
+  const time = '2026-12-08T10:00:00Z';
+  await executeAwsSdkCommand('logs', 'FilterLogEvents', { logGroupName: 'app', startTime: time }, context());
+  expect(lastBody).toEqual({ logGroupName: 'app', startTime: milliseconds });
+  // Logs Insights counts in seconds.
+  await executeAwsSdkCommand('logs', 'StartQuery', { startTime: time, endTime: time, queryString: 'x' }, context());
+  expect(lastBody).toMatchObject({ startTime: milliseconds / 1000, endTime: milliseconds / 1000 });
+  await executeAwsSdkCommand('logs', 'FilterLogEvents', { logGroupName: 'app', startTime: milliseconds }, context());
+  expect(lastBody).toEqual({ logGroupName: 'app', startTime: milliseconds });
+});
+
+test('a time that cannot be read is refused with the formats that can', async () => {
+  lastBody = undefined;
+  for (const [service, operation, input] of [
+    ['cloudwatch', 'GetMetricData', { StartTime: '-1h' }],
+    ['logs', 'FilterLogEvents', { logGroupName: 'app', startTime: 'yesterday' }]
+  ] as const) {
+    expect(await executeAwsSdkCommand(service, operation, input, context())).toMatchObject({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      error: expect.stringContaining('2026-12-08T10:00:00Z')
+    });
+  }
+  expect(lastBody).toBeUndefined();
+});
+
+// Bytes printed as JSON were an object with one entry per byte.
+test('binary values are base64 in results and in a DynamoDB key, as in the AWS CLI', async () => {
+  const item = await executeAwsSdkCommand(
+    'dynamodb',
+    'GetItem',
+    { TableName: 'photos', Key: { id: { B: 'aGVsbG8=' }, B: { S: 'text' } } },
+    context()
+  );
+  expect(item).toEqual({ ok: true, data: RESPONSES.GetItem });
+  expect(lastBody).toEqual({ TableName: 'photos', Key: { id: { B: 'aGVsbG8=' }, B: { S: 'text' } } });
+
+  const acl = await executeAwsSdkCommand('wafv2', 'GetWebACL', { Name: 'a', Id: 'b', Scope: 'REGIONAL' }, context());
+  expect(acl).toEqual({ ok: true, data: RESPONSES.GetWebACL });
 });

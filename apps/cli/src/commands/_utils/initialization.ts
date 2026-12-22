@@ -20,6 +20,7 @@ import { cloudformationRegistryManager } from '@domain-services/cloudformation-r
 import { stackManager } from '@domain-services/cloudformation-stack-manager';
 import { cloudfrontManager } from '@domain-services/cloudfront-manager';
 import { configManager } from '@domain-services/config-manager';
+import { commandLoadsConfig } from '@domain-services/config-manager/project-settings';
 import { deployedStackOverviewManager } from '@domain-services/deployed-stack-overview-manager';
 import { deploymentArtifactManager } from '@domain-services/deployment-artifact-manager';
 import { domainManager } from '@domain-services/domain-manager';
@@ -180,15 +181,18 @@ const detectConfigPath = () => {
 
 export const loadTargetStackContext = async ({
   skipRawConfig = false,
+  ignoreConfig = false,
   projectMustExist = false
 }: {
   skipRawConfig?: boolean;
+  /** Neither look for a config file nor load it: the command does not use it and the project is known. */
+  ignoreConfig?: boolean;
   /** The command acts on an existing stage, so a missing Console project is an error, not something to create. */
   projectMustExist?: boolean;
 } = {}) => {
   // Without the Console there is no project to create or choose: the stack is resolved from the arguments and config.
-  if (globalStateManager.isAccountFree) return loadLocalTargetStackContext();
-  detectConfigPath();
+  if (globalStateManager.isAccountFree) return loadLocalTargetStackContext({ ignoreConfig });
+  if (!ignoreConfig) detectConfigPath();
   if (!skipRawConfig) {
     await configManager.loadRawConfigOnly({ context: getConfigResolverContext() });
   }
@@ -200,8 +204,8 @@ export const loadTargetStackContext = async ({
   );
 };
 
-const loadLocalTargetStackContext = async () => {
-  detectConfigPath();
+const loadLocalTargetStackContext = async ({ ignoreConfig = false }: { ignoreConfig?: boolean } = {}) => {
+  if (!ignoreConfig) detectConfigPath();
   await configManager.loadRawConfigOnly({ context: getConfigResolverContext() });
   await timeAsync('context:target-stack', () =>
     globalStateManager.loadLocalTargetStackInfo({
@@ -898,7 +902,15 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   await loadUserCredentials();
   await recordStackOperationStart();
 
-  await loadTargetStackContext({ projectMustExist });
+  // A command that does not use the config runs beside one that is broken. It still loads the config when nothing else
+  // names the project.
+  const ignoresConfig = !commandRequiresConfig && !commandLoadsConfig(globalStateManager.runningCommand);
+  await loadTargetStackContext({
+    projectMustExist,
+    ignoreConfig:
+      ignoresConfig &&
+      Boolean(globalStateManager.args.projectName || globalStateManager.persistedState?.cliArgsDefaults.projectName)
+  });
   if (!globalStateManager.isAccountFree) {
     assertCommandPermissions({
       command: globalStateManager.runningCommand,
@@ -915,7 +927,13 @@ export const initializeStackServicesForWorkingWithDeployedStack = async ({
   });
 
   const stackContext = getStackContext();
-  await configManager.init({ configRequired: commandRequiresConfig, context: getConfigManagerContext(stackContext) });
+  const configContext = getConfigManagerContext(stackContext);
+  await configManager.init({
+    configRequired: commandRequiresConfig,
+    context: ignoresConfig
+      ? { ...configContext, resolver: { ...configContext.resolver, configPath: undefined } }
+      : configContext
+  });
 
   const stackName = globalStateManager.targetStack.stackName;
 

@@ -24,6 +24,9 @@ import { scopeToStackWithoutOutputs, summarizeStackEvents } from './stack-withou
 
 const isMissingStackOverview = (error: unknown) => error instanceof CliError && error.category === 'MISSING_OUTPUT';
 
+const stackRoleDeniedHint = (stackName: string) =>
+  `This command reads AWS through the stack's read-only role, which covers only the stack's own resources. Lists of the whole AWS account and resources of other stacks are refused, whatever your own AWS permissions are. To find the names of this stack's resources, use service cloudformation, command ListStackResources and input {"StackName":"${stackName}"}.`;
+
 export const commandAwsCall = async () => {
   let stackWithoutOutputs = false;
   try {
@@ -162,12 +165,14 @@ export const commandAwsCall = async () => {
   const result = listed ?? (await executeAwsSdkCommand(service, command, inputObj, sdkContext));
 
   if (!result.ok) {
-    const errResult = result as { ok: false; error: string; hint?: string };
     throw new CliError({
       category: 'CLI',
       code: 'CLI_AWS_CALL_FAILED',
-      message: `AWS SDK request failed: ${errResult.error}`,
-      hints: errResult.hint
+      message: `AWS SDK request failed: ${result.error}`,
+      hints:
+        result.code === 'ACCESS_DENIED' && !stackWithoutOutputs
+          ? stackRoleDeniedHint(stackContext.stackName)
+          : result.hint
     });
   }
 
