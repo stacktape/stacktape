@@ -2,14 +2,14 @@
 title: 'aws-profile create'
 order: 145
 seoTitle: 'aws-profile create CLI Command | Stacktape Docs'
-seoDescription: 'Create a local AWS profile with Stacktape. Saves IAM access keys to ~/.aws/credentials for Stacktape deployments and other AWS tools.'
+seoDescription: 'Create a local AWS profile with Stacktape using browser sign-in, IAM Identity Center (SSO), or IAM access keys, without the AWS CLI.'
 ---
 
 # aws-profile create
 
-`stacktape aws-profile create` adds an IAM access-key profile to `~/.aws/credentials` on your machine. Profiles saved here work with Stacktape, the AWS CLI, and AWS SDKs.
+`stacktape aws-profile create` creates a local AWS profile on your machine without needing the AWS CLI (`aws`) installed. It writes standard AWS config and credentials files (`~/.aws/config` and `~/.aws/credentials`, or `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE`), so saved profiles work with Stacktape, the AWS CLI, and AWS SDKs. Nothing is sent to Stacktape.
 
-With a Stacktape account, you normally connect AWS accounts in **Configuration → AWS accounts** instead of managing local IAM keys (see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)). Use local profiles when running commands that require local AWS credentials (such as [`stacktape cost`](/cli/cost)) or when using [Stacktape without an account](/without-an-account/overview).
+With a Stacktape account, you normally connect AWS accounts in **Configuration → AWS accounts** instead of managing local credentials (see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)). Use local profiles when using [Stacktape without an account](/without-an-account/overview) or running commands that need local AWS credentials (such as [`stacktape cost`](/cli/cost)).
 
 ## Usage
 
@@ -17,13 +17,15 @@ With a Stacktape account, you normally connect AWS accounts in **Configuration �
 stacktape aws-profile create
 ```
 
-The command runs interactively and prompts for:
+Without flags in an interactive terminal, the command prompts for a **profile name** (leave blank for `default`, which Stacktape uses when `--profile`, `AWS_PROFILE`, and [`defaults set`](/cli/defaults-configure) aren't set) and lets you choose one of three sign-in methods:
 
-1. **Profile name:** leave blank for `default` (used when `--profile`, `AWS_PROFILE`, and [`defaults set`](/cli/defaults-configure) aren't set).
-2. **AWS_ACCESS_KEY_ID:** your IAM user's access key ID.
-3. **AWS_SECRET_ACCESS_KEY:** your IAM user's secret access key (masked).
+1. **Sign in with your browser (`--browser-sign-in`):** opens AWS's sign-in page for a root user or an IAM user, writes `login_session` to `~/.aws/config`, and caches temporary credentials in `~/.aws/login/cache`. Stacktape renews them automatically for up to 12 hours, then asks you to sign in again when the session ends. An IAM user needs `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` (included in `AdministratorAccess`).
+2. **Through my company (IAM Identity Center):** asks for your organization's access portal URL (`--sso-start-url`) and SSO region (`--sso-region`), signs you in through your browser, and lets you pick an AWS account (`--sso-account-id`) and role (`--sso-role-name`). Writes an `sso-session` profile to `~/.aws/config` and caches the token in `~/.aws/sso/cache`. Stacktape signs in again automatically in a terminal when the session expires.
+3. **With an access key:** prompts for `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (masked) and saves them to `~/.aws/credentials`.
 
-Stacktape rejects a name that already has a `[<name>]` section in `~/.aws/credentials` or `~/.aws/config` (a `[profile <name>]` section in `~/.aws/config` alone does not block creation). To replace keys for an existing profile, run [`aws-profile update`](/cli/aws-profile-update).
+Pass `--region` to save a default AWS region on the profile (for browser sign-in and SSO profiles). Pass `--no-browser` to print the sign-in URL instead of opening a browser; for browser sign-in, Stacktape asks you to paste the code shown on AWS's page.
+
+Stacktape rejects a profile name that already exists in `~/.aws/credentials` or in `~/.aws/config` (as `[<name>]` or `[profile <name>]`). To replace access keys for an existing access-key profile, run [`aws-profile update`](/cli/aws-profile-update).
 
 ## Flags
 
@@ -37,15 +39,28 @@ Create a profile interactively:
 stacktape aws-profile create
 ```
 
-Create a profile with errors-only logging:
+Create a browser sign-in profile for a root or IAM user:
 
 ```bash
-stacktape aws-profile create --log-level error
+stacktape aws-profile create --browser-sign-in --profile my-dev-account --region eu-west-1
+```
+
+Create an IAM Identity Center (SSO) profile without interactive prompts (only browser approval is needed):
+
+```bash
+stacktape aws-profile create \
+  --profile my-dev-account \
+  --sso-start-url https://acme.awsapps.com/start \
+  --sso-region eu-west-1 \
+  --sso-account-id 123456789012 \
+  --sso-role-name AdministratorAccess \
+  --region eu-west-1
 ```
 
 ## Related commands
 
-- [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
+- [`aws login`](/cli/aws-login): sign in or refresh a browser sign-in or IAM Identity Center (SSO) profile.
+- [`aws-profile update`](/cli/aws-profile-update): replace access keys for an existing profile.
 - [`aws-profile delete`](/cli/aws-profile-delete): remove a profile from your machine.
-- [`aws-profile list`](/cli/aws-profile-list): list profiles stored in `~/.aws/credentials`.
+- [`aws-profile list`](/cli/aws-profile-list): list access-key profiles stored in `~/.aws/credentials`.
 - [`login`](/cli/login): sign in to Stacktape Console.

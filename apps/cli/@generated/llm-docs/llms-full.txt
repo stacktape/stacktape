@@ -1626,14 +1626,90 @@ No. A local config file is optional, but a deployed Stacktape stack is required.
 
 ---
 
+# aws login
+
+Source: `apps/docs/content/cli/aws-login.mdx`
+Route: `/cli/aws-login`
+
+`stacktape aws login` signs in to AWS with a local profile that authenticates through your browser, without the AWS CLI (`aws`) installed.
+
+It supports two profile types:
+
+- **IAM Identity Center (SSO) profiles** (`sso_session` or `sso_start_url` in `~/.aws/config`): opens your organization's access portal, shows a verification code, and caches the token in `~/.aws/sso/cache`.
+- **Browser sign-in profiles** (`login_session` in `~/.aws/config`, for a root user or an IAM user): opens AWS's own sign-in page and caches temporary credentials and a refresh token in `~/.aws/login/cache` (or `AWS_LOGIN_CACHE_DIRECTORY`).
+
+If a profile assumes a role through `source_profile`, `aws login` follows the chain and signs in with that source profile. Credentials are saved in the same format that the AWS SDK and the AWS CLI read, so other AWS tools on your machine can use the session too. Nothing is sent to Stacktape.
+
+When the cached session is still valid or can be renewed with its refresh token without a browser, nothing opens and Stacktape confirms you are signed in.
+
+You rarely need to run `aws login` manually in an interactive terminal: when another Stacktape command needs AWS and the session has expired, Stacktape renews it or opens the browser automatically. Run `aws login` ahead of time before non-interactive runs where no one can approve the browser prompt, such as `--agent` mode or scripts without a TTY (those fail with `AWS_SSO_SIGN_IN_REQUIRED` when a session is missing or expired).
+
+## Usage
+
+```bash
+stacktape aws login
+```
+
+Without `--profile`, Stacktape selects the profile from `AWS_PROFILE`, the default saved with [`stacktape defaults set`](/cli/defaults-configure), or `default`.
+
+- **Missing profile:** in an interactive terminal, Stacktape asks whether to set the profile up now and lets you choose browser sign-in, IAM Identity Center (SSO), or an access key. Non-interactively, the command fails with `AWS_PROFILE_NOT_FOUND`.
+- **Access-key or standalone role profiles:** Stacktape reports that the profile needs no browser sign-in and exits without changing it.
+- **Wrong AWS principal:** for a browser sign-in profile (`login_session`), signing in as a different user than the profile is configured for fails with `AWS_LOGIN_OTHER_PRINCIPAL`.
+
+## Flags
+
+
+## CLI Options: `stacktape aws login`
+
+| Option | Required | Type | Description | Values |
+| --- | --- | --- | --- | --- |
+| `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
+| `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
+| `--no-browser` | no | `boolean` | No Browser — Print the URL instead of opening a browser. `init` still starts the wizard, and `login`, `aws login` and `aws-profile create` still wait for sign-in. Useful for a forwarded port, another device, or a different browser. | - |
+| `-p, --profile` | no | `string` | AWS Profile — The AWS profile to use for the command. You can manage profiles using the `aws-profile:*` commands and set a default profile with `defaults set`. For commands that use a connected AWS account, `--profile` (or `AWS_PROFILE`) selects the connected account the profile belongs to, unless `--aws-account` is set. The command fails if that account is not connected. | - |
+| `--quiet` | no | `boolean` | Quiet — Hide progress, banners, success messages and hints. Command output, warnings and errors are still printed. | - |
+
+
+## Examples
+
+Sign in with your default profile:
+
+```bash
+stacktape aws login
+```
+
+Sign in with a named profile:
+
+```bash
+stacktape aws login --profile my-dev-account
+```
+
+Print the sign-in URL instead of opening a local browser (for example, over SSH or to sign in with a different browser profile):
+
+```bash
+stacktape aws login --profile my-dev-account --no-browser
+```
+
+For a browser sign-in profile (`login_session`), `--no-browser` (or running over SSH outside VS Code) prints a URL to open on any computer and asks you to paste the code AWS shows into your terminal.
+
+## Related commands
+
+- [`aws-profile create`](/cli/aws-profile-create): create a local profile using browser sign-in, IAM Identity Center (SSO), or an access key.
+- [`aws-profile list`](/cli/aws-profile-list): list access-key profiles stored in `~/.aws/credentials`.
+- [`aws-profile delete`](/cli/aws-profile-delete): remove a local AWS profile.
+- [`defaults set`](/cli/defaults-configure): save a default `--profile` for Stacktape commands.
+- [`login`](/cli/login): sign in to Stacktape Console.
+
+---
+
 # aws-profile create
 
 Source: `apps/docs/content/cli/aws-profile-create.mdx`
 Route: `/cli/aws-profile-create`
 
-`stacktape aws-profile create` adds an IAM access-key profile to `~/.aws/credentials` on your machine. Profiles saved here work with Stacktape, the AWS CLI, and AWS SDKs.
+`stacktape aws-profile create` creates a local AWS profile on your machine without needing the AWS CLI (`aws`) installed. It writes standard AWS config and credentials files (`~/.aws/config` and `~/.aws/credentials`, or `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE`), so saved profiles work with Stacktape, the AWS CLI, and AWS SDKs. Nothing is sent to Stacktape.
 
-With a Stacktape account, you normally connect AWS accounts in **Configuration → AWS accounts** instead of managing local IAM keys (see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)). Use local profiles when running commands that require local AWS credentials (such as [`stacktape cost`](/cli/cost)) or when using [Stacktape without an account](/without-an-account/overview).
+With a Stacktape account, you normally connect AWS accounts in **Configuration → AWS accounts** instead of managing local credentials (see [Connecting your AWS account](/stacktape-console/connecting-your-aws-account)). Use local profiles when using [Stacktape without an account](/without-an-account/overview) or running commands that need local AWS credentials (such as [`stacktape cost`](/cli/cost)).
 
 ## Usage
 
@@ -1641,13 +1717,15 @@ With a Stacktape account, you normally connect AWS accounts in **Configuration �
 stacktape aws-profile create
 ```
 
-The command runs interactively and prompts for:
+Without flags in an interactive terminal, the command prompts for a **profile name** (leave blank for `default`, which Stacktape uses when `--profile`, `AWS_PROFILE`, and [`defaults set`](/cli/defaults-configure) aren't set) and lets you choose one of three sign-in methods:
 
-1. **Profile name:** leave blank for `default` (used when `--profile`, `AWS_PROFILE`, and [`defaults set`](/cli/defaults-configure) aren't set).
-2. **AWS_ACCESS_KEY_ID:** your IAM user's access key ID.
-3. **AWS_SECRET_ACCESS_KEY:** your IAM user's secret access key (masked).
+1. **Sign in with your browser (`--browser-sign-in`):** opens AWS's sign-in page for a root user or an IAM user, writes `login_session` to `~/.aws/config`, and caches temporary credentials in `~/.aws/login/cache`. Stacktape renews them automatically for up to 12 hours, then asks you to sign in again when the session ends. An IAM user needs `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` (included in `AdministratorAccess`).
+2. **Through my company (IAM Identity Center):** asks for your organization's access portal URL (`--sso-start-url`) and SSO region (`--sso-region`), signs you in through your browser, and lets you pick an AWS account (`--sso-account-id`) and role (`--sso-role-name`). Writes an `sso-session` profile to `~/.aws/config` and caches the token in `~/.aws/sso/cache`. Stacktape signs in again automatically in a terminal when the session expires.
+3. **With an access key:** prompts for `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (masked) and saves them to `~/.aws/credentials`.
 
-Stacktape rejects a name that already has a `[<name>]` section in `~/.aws/credentials` or `~/.aws/config` (a `[profile <name>]` section in `~/.aws/config` alone does not block creation). To replace keys for an existing profile, run [`aws-profile update`](/cli/aws-profile-update).
+Pass `--region` to save a default AWS region on the profile (for browser sign-in and SSO profiles). Pass `--no-browser` to print the sign-in URL instead of opening a browser; for browser sign-in, Stacktape asks you to paste the code shown on AWS's page.
+
+Stacktape rejects a profile name that already exists in `~/.aws/credentials` or in `~/.aws/config` (as `[<name>]` or `[profile <name>]`). To replace access keys for an existing access-key profile, run [`aws-profile update`](/cli/aws-profile-update).
 
 ## Flags
 
@@ -1677,17 +1755,30 @@ Create a profile interactively:
 stacktape aws-profile create
 ```
 
-Create a profile with errors-only logging:
+Create a browser sign-in profile for a root or IAM user:
 
 ```bash
-stacktape aws-profile create --log-level error
+stacktape aws-profile create --browser-sign-in --profile my-dev-account --region eu-west-1
+```
+
+Create an IAM Identity Center (SSO) profile without interactive prompts (only browser approval is needed):
+
+```bash
+stacktape aws-profile create \
+  --profile my-dev-account \
+  --sso-start-url https://acme.awsapps.com/start \
+  --sso-region eu-west-1 \
+  --sso-account-id 123456789012 \
+  --sso-role-name AdministratorAccess \
+  --region eu-west-1
 ```
 
 ## Related commands
 
-- [`aws-profile update`](/cli/aws-profile-update): replace credentials for an existing profile.
+- [`aws login`](/cli/aws-login): sign in or refresh a browser sign-in or IAM Identity Center (SSO) profile.
+- [`aws-profile update`](/cli/aws-profile-update): replace access keys for an existing profile.
 - [`aws-profile delete`](/cli/aws-profile-delete): remove a profile from your machine.
-- [`aws-profile list`](/cli/aws-profile-list): list profiles stored in `~/.aws/credentials`.
+- [`aws-profile list`](/cli/aws-profile-list): list access-key profiles stored in `~/.aws/credentials`.
 - [`login`](/cli/login): sign in to Stacktape Console.
 
 ---
@@ -5122,8 +5213,8 @@ Ctrl+C prints where you left off (saved file, deploy command, or app URL) and ne
 ## What happens, in order
 
 1. **Analyze.** Check the directory and detected tools, then click **Analyze my project**. Stacktape scans Docker Compose, Dockerfiles, Procfiles, Render/Fly.io/Heroku manifests, and supported Serverless Framework, SAM, SST, CDK, and Terraform declarations. If static analysis answers everything, the coding agent is skipped.
-2. **Review.** Inspect the architecture diagram, editable config, and monthly cost estimate. Adjusting settings such as region or database size updates the proposal immediately. Choose YAML or TypeScript and click **Save and continue** (you can stop here).
-3. **Deploy.** The wizard verifies your connected AWS account, region, and target stack and blocks unsafe targets. Pass `stacktape init --aws-account <account-name>` to pick a specific connected account (if running without a Stacktape account, it uses local AWS credentials; see [Using Stacktape without an account](/without-an-account/overview)). Review the target and any secret or migration prompts before clicking **Deploy to dev** or **Update dev**. On certain deploy failures, the wizard can ask the agent to repair the config and retry up to twice.
+2. **Review.** Inspect the architecture diagram, editable config, and monthly cost estimate. You can enter any required secrets here (they are saved to AWS Secrets Manager only when you deploy). Adjusting settings such as region or database size updates the proposal immediately. Choose YAML or TypeScript and click **Save and continue** (you can stop here).
+3. **Deploy.** If you are signed in to Stacktape with a connected AWS account, the wizard can deploy through it without local AWS credentials (pass `stacktape init --aws-account <account-name>` to pick a specific connected account). Otherwise, sign in to AWS directly in the wizard without the AWS CLI — using **Sign in with your browser** (root or IAM user), **Through my company** (IAM Identity Center), or **With an access key** — or select an existing local profile. Your local credentials stay on your computer and are never sent to Stacktape. The wizard checks the AWS account, region, and target stack and blocks unsafe targets. Review the target and any secret or migration prompts, then click **Deploy to dev** or **Update dev**. If you are not signed in to Stacktape, clicking Deploy lets you either sign up or sign in to a free Stacktape account (which can also connect your AWS account and returns to the wizard to deploy) or choose **Deploy without an account** to deploy with your local AWS credentials (see [Using Stacktape without an account](/without-an-account/overview)). On certain deploy failures, the wizard can ask the agent to repair the config and retry up to twice.
 4. **Live.** Open your deployed URLs and see the cost estimate, deploy duration, and commands to redeploy or [delete the test stage](/getting-started/quickstart#delete-the-test-stage).
 
 ## Who reads your code
@@ -5263,7 +5354,7 @@ Stacktape never receives your source code or generated configuration; prices are
 
 ### What about my .env files?
 
-Analysis reads environment variable names (and locally inspects connection-string schemes and hosts to detect databases), stopping citations at `=`. On the **Deploy** step, the secrets form can prefill matching values from `.env` for you to review before saving to AWS Secrets Manager.
+Analysis reads environment variable names (and locally inspects connection-string schemes and hosts to detect databases), stopping citations at `=`. On the **Review** or **Deploy** step, the secrets form can prefill matching values from `.env` for you to review; values are saved to AWS Secrets Manager only when you deploy.
 
 ### How do I run init non-interactively, in CI or from an AI coding agent?
 
@@ -36286,6 +36377,8 @@ Attach hostnames to CloudFront with `customDomains` (omit `https://`). CloudFron
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
+
 
 Example (TypeScript):
 
@@ -36693,6 +36786,8 @@ export default defineConfig(() => {
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
+
 
 Example (TypeScript):
 
@@ -36928,6 +37023,8 @@ Set `serverLambda.joinDefaultVpc: true` when connecting to [Redis](/resources/da
 
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
+
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
 
 
 Example (TypeScript):
@@ -37250,6 +37347,8 @@ Use `fileOptions` for extra headers on static files (Stacktape applies its `Cach
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
 
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
+
 
 Example (TypeScript):
 
@@ -37520,6 +37619,8 @@ export default defineConfig(() => {
 
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
+
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
 
 
 Example (TypeScript):
@@ -37866,7 +37967,7 @@ Attach custom hostnames to CloudFront with `customDomains` (omit `https://`). Cl
 1. **Console (Route 53 or external DNS)**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the setup steps to copy records, switch nameservers at your registrar, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` and enter the hostname to set up the Route 53 zone and request certificates; for external DNS, provide your own `us-east-1` `customCertificateArn` and set `disableDnsRecordCreation: true`.
 
-See [custom domains](/resources/networking/custom-domains) for full DNS and certificate steps.
+See [custom domains](/resources/networking/custom-domains) for full DNS and certificate steps. If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
 
 
 Example (TypeScript):
@@ -38139,6 +38240,8 @@ Attach custom hostnames to CloudFront with `customDomains` (omit `https://`). Cl
 
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
+
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
 
 
 Example (TypeScript):
@@ -38496,6 +38599,8 @@ export default defineConfig(() => {
 
 1. **Console**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the steps to copy records, switch nameservers, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` for Route 53, or pass your own `us-east-1` `customCertificateArn` with `disableDnsRecordCreation: true` for external DNS. See [custom domains](/resources/networking/custom-domains).
+
+If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
 
 
 Example (TypeScript):
@@ -41555,6 +41660,17 @@ For Stacktape-managed DNS, point your domain's nameservers at a Route 53 hosted 
    - **HTTPS certificates**: click **Request certificates**. Stacktape requests free ACM certificates covering `example.com` and `*.example.com` in your AWS account's preferred region and in `us-east-1` (required for CloudFront), and adds their DNS validation records automatically.
 4. Wait until the domain status shows **Ready** (certificates issued in ACM). Once ready, deploy and Stacktape discovers the Route 53 zone and certificates automatically.
 
+
+### Buy a domain
+
+Owners and Admins can buy a domain on **Configuration → Domains** in the Console using a connected AWS account with deploy access.
+
+1. Click **Buy domain**, enter a domain name, and click **Check availability**. Before you pay, the dialog shows the first-year registration price, the yearly renewal price, and the Route 53 hosted zone estimate (about $0.50/month). If the name isn't available, the dialog shows available alternatives when Route 53 offers them.
+2. Click **Continue**, choose whether the domain is registered to a person or a company, and enter the registrant contact details. Contact details are hidden from public WHOIS where the domain ending allows it.
+3. Submit the registration to AWS. AWS registers the domain through Route 53 in your AWS account for one year, bills that AWS account, and renews the domain automatically every year until you turn auto-renewal off in the Route 53 console. Registered domains cannot be refunded.
+4. Watch the email address you entered: the registrar may email a link to confirm it. Open the link before the deadline in that email, or the domain stops working.
+5. Wait for AWS to finish the registration — the domain is not usable the moment you pay. While it is pending, the Domains page shows its status (**Registering**, **Needs your action**, or **Not registered**). Once AWS finishes, Route 53 creates the hosted zone with its nameservers in place and the domain appears in the list.
+6. Open the domain row, click **Request certificates**, and wait until the status shows **Ready** before deploying.
 
 ### Using the CLI
 
@@ -48851,7 +48967,7 @@ From the Console you can:
 - Review [security findings and vulnerable packages](/stacktape-console/security-scanning) from each deployment and set [guardrails](/guardrails/overview) that are enforced on every deployment
 - Create [alert channels](/observability/alert-channels), [notification rules](/observability/notifications) and [budgets](/managing-costs/budgets), and check delivery in [Sent alerts](/observability/alert-history)
 - Manage sensitive values in AWS Secrets Manager and configuration values in AWS Systems Manager Parameter Store
-- Connect [AWS accounts](/stacktape-console/connecting-your-aws-account) and [custom domains](/resources/networking/custom-domains)
+- Connect [AWS accounts](/stacktape-console/connecting-your-aws-account), and add or [buy custom domains](/resources/networking/custom-domains#buy-a-domain)
 - Manage [members](/stacktape-console/team-and-access-control) with role-based access control, connect your identity provider for [single sign-on](/stacktape-console/single-sign-on), and review the [audit log](/stacktape-console/audit-log)
 
 The Console complements the [Stacktape CLI](/cli/deploy), which is open source and also works without the Console; see [Use the CLI without an account](/without-an-account/overview) for what needs the Console and why. If you already deployed without an account, `stacktape connect` adds your existing stacks to the Console without a redeploy. The Console is free while your organization's managed AWS spend is up to $200 a month; see [Billing and subscription](/stacktape-console/billing-and-subscription). You deploy with [`stacktape deploy`](/cli/deploy), and [Git provider connections](/ci-cd-and-gitops/gitops-with-console) can deploy automatically from your repositories. Alarms, uptime checks and synthetic tests are defined in the Stacktape configuration and go live when the stack is deployed. The Activity page lists recorded CLI operations: deploys, deletes, scripts, bucket syncs and other commands.
@@ -48867,7 +48983,7 @@ The sidebar starts with Projects, Incidents and Activity, followed by six groups
 | **Costs** | AWS spend, Savings, Budgets, Billing | [Cost tracking](/managing-costs/dashboards), savings, [budgets](/managing-costs/budgets) and Stacktape billing |
 | **Alerting** | Alarms, Channels, Sent alerts | [Alarm state](/observability/alarms), [alert channels](/observability/alert-channels) and their [notification rules](/observability/notifications), and [sent alerts](/observability/alert-history) |
 | **Security** | Overview, Exposure, Guardrails, Settings | Security score per stack, configuration findings, vulnerable packages, what the internet can reach and [guardrails](/guardrails/overview) |
-| **Configuration** | AWS accounts, Git connections, Runners, Domains, Secrets, Parameters, Third-party providers | [AWS account connections](/stacktape-console/connecting-your-aws-account), Git deploys, the EC2 runners that build them, [custom domains](/resources/networking/custom-domains), [secrets](/configuration/secrets) and SSM parameters |
+| **Configuration** | AWS accounts, Git connections, Runners, Domains, Secrets, Parameters, Third-party providers | [AWS account connections](/stacktape-console/connecting-your-aws-account), Git deploys, the EC2 runners that build them, [custom domains](/resources/networking/custom-domains) (add existing domains or [buy new ones](/resources/networking/custom-domains#buy-a-domain) through Route 53), [secrets](/configuration/secrets) and SSM parameters |
 | **Organization** | Members, API keys, Audit log | [Members and roles](/stacktape-console/team-and-access-control), API keys and the [audit log](/stacktape-console/audit-log) |
 
 The organization menu opens **Organization settings**. Owners can also open its [Single sign-on](/stacktape-console/single-sign-on) section from Members or Find. It does not have a separate sidebar item.
@@ -48964,7 +49080,7 @@ The Console uses role-based access control. Sidebar items are hidden when your r
 | Budgets | `org:manage-budgets` |
 | Secrets | `secrets:view` |
 | Parameters | `ssm-params:view` |
-| Domains | `domains:manage` |
+| Domains | `domains:manage` (Owners and Admins with deploy access can also [buy domains](/resources/networking/custom-domains#buy-a-domain)) |
 
 Projects, Runners, Activity, Logs, Metrics, Traces, Uptime, Synthetics, Channels, Sent alerts and AWS accounts are not filtered by permission in the sidebar. Every role that sees the Security group can read Guardrails; only owners and admins (`org:manage-guardrails`) can change them.
 
@@ -50625,42 +50741,47 @@ The MCP server validates arguments, searches bundled docs offline, caps response
 Source: `apps/docs/content/without-an-account/aws-credentials.mdx`
 Route: `/without-an-account/aws-credentials`
 
-Without a Stacktape account, the CLI authenticates directly to AWS using local credentials on your machine. If `aws sts get-caller-identity` already works in your terminal, you can usually deploy right away.
+Without a Stacktape account, the CLI authenticates directly to AWS using local credentials on your machine. You do not need the AWS CLI (`aws`) installed: Stacktape signs in to AWS itself from the CLI or the `init` wizard. Existing `~/.aws` profiles also work right away.
 
 With a Stacktape account, you connect your AWS account in the Console instead — no local `~/.aws` setup is needed. See [Connecting your AWS account](/stacktape-console/connecting-your-aws-account).
 
-## Check which account you deploy to
+## Set up local credentials
 
-Verify which AWS account and IAM principal a profile points to before deploying:
+Run [`npx stacktape aws-profile create`](/cli/aws-profile-create) in a terminal, or sign in directly on the Deploy step of [`npx stacktape init`](/cli/init). Profiles are saved in `~/.aws/config` and `~/.aws/credentials` (and token caches under `~/.aws`), so other AWS tools can use them too. Credentials stay on your computer and are never sent to Stacktape.
+
+### Browser sign-in (root or IAM user)
+
+Sign in on AWS's own sign-in page without creating long-lived access keys:
 
 ```bash
-aws sts get-caller-identity --profile my-dev-account
+npx stacktape aws-profile create --browser-sign-in --profile my-dev-account
 ```
 
-This prints the 12-digit `Account` ID and IAM `Arn`. (A valid identity still needs IAM permissions to create the resources in your config.)
+Or choose **Sign in with your browser** in the `init` wizard. Stacktape caches temporary credentials in `~/.aws/login/cache` and renews them automatically for up to 12 hours. An IAM user needs `signin:AuthorizeOAuth2Access` and `signin:CreateOAuth2Token` (included in `AdministratorAccess`).
 
-## Set up local credentials
+When the session ends, Stacktape opens the browser to sign in again automatically in an interactive terminal, or you can run [`npx stacktape aws login --profile my-dev-account`](/cli/aws-login).
 
 ### AWS IAM Identity Center (SSO)
 
-Configure a named SSO profile once, then sign in whenever your session expires:
+Create a named SSO profile once (no `aws` command required):
 
 ```bash
-aws configure sso --profile my-dev-account
-aws sso login --profile my-dev-account
+npx stacktape aws-profile create --profile my-dev-account
 ```
 
-Pass `--profile my-dev-account` to Stacktape commands, or click **Sign in to AWS** in the `init` wizard if the AWS CLI is installed.
+Choose **Through my company (IAM Identity Center)**, enter your organization's start URL and SSO region, approve the sign-in in your browser, and pick your AWS account and role. You can also set this up under **Through my company** in the `init` wizard.
+
+Pass `--profile my-dev-account` to Stacktape commands. When the session expires, Stacktape signs in again automatically in an interactive terminal, or you can run [`npx stacktape aws login --profile my-dev-account`](/cli/aws-login) (or click **Sign in to AWS** in the `init` wizard).
 
 ### IAM access keys
 
-Save IAM user keys locally in `~/.aws/credentials` with [`npx stacktape aws-profile create`](/cli/aws-profile-create) (or paste them under **With an access key** in the `init` wizard — keys stay in `~/.aws` and are never sent to Stacktape):
+Save IAM user keys locally in `~/.aws/credentials` with [`npx stacktape aws-profile create`](/cli/aws-profile-create) (choose **With an access key**) or paste them under **With an access key** in the `init` wizard:
 
 ```bash
 npx stacktape aws-profile create
 ```
 
-Run [`npx stacktape aws-profile list`](/cli/aws-profile-list) to inspect saved profiles. Never commit keys to Git or inline them in shell history.
+Run [`npx stacktape aws-profile list`](/cli/aws-profile-list) to inspect saved access-key profiles. Never commit keys to Git or inline them in shell history.
 
 ## How the CLI picks credentials
 
@@ -50670,11 +50791,11 @@ Without a Console login, the CLI checks credentials in this order:
 2. `AWS_PROFILE` environment variable
 3. Environment credentials (`AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`, plus `AWS_SESSION_TOKEN` for temporary keys; `AWS_WEB_IDENTITY_TOKEN_FILE` for OIDC; or `AWS_CONTAINER_CREDENTIALS_*`) — these suppress a saved Stacktape default profile
 4. Default profile saved with [`npx stacktape defaults set`](/cli/defaults-configure)
-5. Standard AWS SDK chain (`default` profile in `~/.aws`, SSO, assumed roles, instance profiles)
+5. Standard AWS SDK chain (`default` profile in `~/.aws`, SSO, browser sign-in, assumed roles, instance profiles)
 
 Stacktape picks the AWS **region** in this order: `--region` (`-r`), `region` in your config, `AWS_DEFAULT_REGION`, the default from `npx stacktape defaults set`, then your AWS profile. During `init`, `AWS_REGION` is also checked, falling back to `eu-west-1`.
 
-`npx stacktape init` has no `--profile` or `--region` flag — set `AWS_PROFILE` beforehand or pick a profile on the wizard's Deploy step.
+`npx stacktape init` has no `--profile` or `--region` flag — set `AWS_PROFILE` beforehand, or sign in and pick a profile on the wizard's Deploy step.
 
 ## Permissions needed
 
@@ -50684,7 +50805,7 @@ Your IAM user or role needs permission to manage CloudFormation stacks and the A
 
 | Error | Cause | Fix |
 | --- | --- | --- |
-| `Could not load AWS credentials from ...` or `Could not find the AWS account of ...` | Missing credentials or profile, or expired SSO / temporary session | Configure a profile above, pass `--profile <name>`, or run `aws sso login --profile <name>` |
+| `AWS_SSO_SIGN_IN_REQUIRED` or `Could not load AWS credentials from ...` / `Could not find the AWS account of ...` | Missing credentials or profile, or expired browser sign-in / SSO session | Create a profile with [`npx stacktape aws-profile create`](/cli/aws-profile-create), pass `--profile <name>`, or run [`npx stacktape aws login --profile <name>`](/cli/aws-login) |
 | `AccessDenied` during deploy | Valid identity, but IAM policy or SCP blocks an action | Check the denied action with your AWS administrator (including organization SCPs) |
 
 ---
@@ -50700,10 +50821,10 @@ When the CLI has no login session (no [`stacktape login`](/cli/login) and no `ST
 
 ## Deploy without an account
 
-Configure [local AWS credentials](/without-an-account/aws-credentials) (SSO, `~/.aws` profile, or environment variables) and deploy with `--profile`:
+Configure [local AWS credentials](/without-an-account/aws-credentials) (browser sign-in, IAM Identity Center SSO, an access-key profile, or environment variables — no AWS CLI required) and deploy with `--profile`:
 
 ```bash
-aws sso login --profile my-dev-account
+npx stacktape aws login --profile my-dev-account
 npx stacktape deploy --project my-app --stage dev --region eu-west-1 --profile my-dev-account
 ```
 

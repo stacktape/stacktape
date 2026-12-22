@@ -133,7 +133,7 @@ Attach custom hostnames to CloudFront with `customDomains` (omit `https://`). Cl
 1. **Console (Route 53 or external DNS)**: open **Configuration → Domains**, click **Add domain**, and choose **Move DNS to Route 53** (follow the setup steps to copy records, switch nameservers at your registrar, and click **Request certificates**) or **Keep DNS where it is**.
 2. **CLI alternative**: run `stacktape domain add --region <your region>` and enter the hostname to set up the Route 53 zone and request certificates; for external DNS, provide your own `us-east-1` `customCertificateArn` and set `disableDnsRecordCreation: true`.
 
-See [custom domains](/resources/networking/custom-domains) for full DNS and certificate steps.
+See [custom domains](/resources/networking/custom-domains) for full DNS and certificate steps. If you don't own a domain yet, you can [buy one through Route 53 in the Console](/resources/networking/custom-domains#buy-a-domain).
 
 
 Example (TypeScript):

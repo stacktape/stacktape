@@ -76,6 +76,17 @@ For Stacktape-managed DNS, point your domain's nameservers at a Route 53 hosted 
 4. Wait until the domain status shows **Ready** (certificates issued in ACM). Once ready, deploy and Stacktape discovers the Route 53 zone and certificates automatically.
 
 
+### Buy a domain
+
+Owners and Admins can buy a domain on **Configuration → Domains** in the Console using a connected AWS account with deploy access.
+
+1. Click **Buy domain**, enter a domain name, and click **Check availability**. Before you pay, the dialog shows the first-year registration price, the yearly renewal price, and the Route 53 hosted zone estimate (about $0.50/month). If the name isn't available, the dialog shows available alternatives when Route 53 offers them.
+2. Click **Continue**, choose whether the domain is registered to a person or a company, and enter the registrant contact details. Contact details are hidden from public WHOIS where the domain ending allows it.
+3. Submit the registration to AWS. AWS registers the domain through Route 53 in your AWS account for one year, bills that AWS account, and renews the domain automatically every year until you turn auto-renewal off in the Route 53 console. Registered domains cannot be refunded.
+4. Watch the email address you entered: the registrar may email a link to confirm it. Open the link before the deadline in that email, or the domain stops working.
+5. Wait for AWS to finish the registration — the domain is not usable the moment you pay. While it is pending, the Domains page shows its status (**Registering**, **Needs your action**, or **Not registered**). Once AWS finishes, Route 53 creates the hosted zone with its nameservers in place and the domain appears in the list.
+6. Open the domain row, click **Request certificates**, and wait until the status shows **Ready** before deploying.
+
 ### Using the CLI
 
 Run [`stacktape domain add --region <region>`](/cli/domain-add) if you prefer the terminal, or whenever you:

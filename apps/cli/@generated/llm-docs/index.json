@@ -13686,6 +13686,27 @@
       ]
     },
     {
+      "id": "page:/cli/aws-login",
+      "title": "aws login",
+      "route": "/cli/aws-login",
+      "sourcePath": "apps/docs/content/cli/aws-login.mdx",
+      "outputPath": "pages/cli/aws-login.md",
+      "docKind": "docs-page",
+      "definitionNames": [],
+      "tags": [
+        "cli",
+        "aws-login"
+      ],
+      "chunks": [
+        "page:/cli/aws-login#aws-login",
+        "page:/cli/aws-login#usage",
+        "page:/cli/aws-login#flags",
+        "page:/cli/aws-login#cli-options-stacktape-aws-login",
+        "page:/cli/aws-login#examples",
+        "page:/cli/aws-login#related-commands"
+      ]
+    },
+    {
       "id": "page:/cli/aws-profile-create",
       "title": "aws-profile create",
       "route": "/cli/aws-profile-create",
@@ -19871,6 +19892,7 @@
         "page:/resources/networking/custom-domains#addresses-under-stacktape-app-com",
         "page:/resources/networking/custom-domains#prerequisites",
         "page:/resources/networking/custom-domains#in-the-console",
+        "page:/resources/networking/custom-domains#buy-a-domain",
         "page:/resources/networking/custom-domains#using-the-cli",
         "page:/resources/networking/custom-domains#basic-example",
         "page:/resources/networking/custom-domains#tls-certificates",
@@ -21173,8 +21195,8 @@
       ],
       "chunks": [
         "page:/without-an-account/aws-credentials#aws-credentials",
-        "page:/without-an-account/aws-credentials#check-which-account-you-deploy-to",
         "page:/without-an-account/aws-credentials#set-up-local-credentials",
+        "page:/without-an-account/aws-credentials#browser-sign-in-root-or-iam-user",
         "page:/without-an-account/aws-credentials#aws-iam-identity-center-sso",
         "page:/without-an-account/aws-credentials#iam-access-keys",
         "page:/without-an-account/aws-credentials#how-the-cli-picks-credentials",
