@@ -304,9 +304,10 @@ export class AwsLambda {
   };
 
   /**
-   * Waits until the function's last update has finished. A code update usually finishes within a second or two, and
-   * the SDK waiter checks only every five seconds, so this checks after 250 ms and then backs off to once a second. It
-   * reads the state with GetFunction, whose request quota is several times that of GetFunctionConfiguration.
+   * Waits until the function's last update has finished. Lambda needs 1.0 to 1.2 seconds for a code or configuration
+   * update, and about 3 seconds for a 12 MB package, so the first check comes after one second and the next ones follow
+   * closely. The SDK waiter checks only every five seconds. It reads the state with GetFunction, whose request quota is
+   * several times that of GetFunctionConfiguration.
    */
   waitUntilUpdated = async ({
     lambdaResourceName,
@@ -319,8 +320,8 @@ export class AwsLambda {
       `Failure when waiting for update of lambda function ${lambdaResourceName}.`
     );
     const deadline = Date.now() + maxWaitTimeMs;
-    for (let delayMs = 250; ; delayMs = Math.min(delayMs * 1.5, 1000)) {
-      await sleep(delayMs);
+    await sleep(1000);
+    for (let delayMs = 150; ; delayMs = Math.min(delayMs * 1.5, 500)) {
       const { Configuration } = await this.#readFunctionStatus(() =>
         this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
       ).catch(errorHandler);
@@ -334,6 +335,7 @@ export class AwsLambda {
       if (Date.now() >= deadline) {
         errorHandler(new Error(`The update did not finish within ${maxWaitTimeMs / 1000} seconds.`));
       }
+      await sleep(delayMs);
     }
   };
 
