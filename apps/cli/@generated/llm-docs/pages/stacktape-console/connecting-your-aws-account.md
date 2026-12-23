@@ -1,6 +1,6 @@
 # Connecting Your AWS Account
 
-Stacktape deploys into your own AWS account through a cross-account IAM role created by one CloudFormation stack in `eu-west-1`. Stacktape assumes temporary STS credentials automatically—no static AWS access keys to store or rotate—and your projects can deploy to any supported AWS region.
+Stacktape deploys into your own AWS account through a cross-account IAM role created by one CloudFormation stack in `eu-west-1`. New connections get **Limited access** (deploy permissions with a deny list and permissions boundary); existing connections keep administrator access until you switch them. Stacktape assumes temporary STS credentials automatically—no static AWS access keys to store or rotate—and your projects can deploy to any supported AWS region.
 
 Connecting an account is free and changes nothing already running in AWS. For the exact resources and IAM policies created, see [AWS permissions](/for-ctos/aws-permissions). For the data the Console stores, see [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account). (Using the CLI without a Stacktape account? See [Without a Stacktape account](/without-an-account/overview).)
 
@@ -21,11 +21,33 @@ Requires **Owner** or **Admin** (`org:manage-aws-accounts`).
 
 If you already have local AWS credentials for the account, run [`stacktape connect`](/cli/connect). It signs you in, connects that AWS account, and brings existing Stacktape stacks in the account into the Console without a redeploy. On an already connected account, you can also run **Find existing stacks** from its row menu on `/aws-accounts`.
 
+## Access modes
+
+Each connected account uses one of three `StacktapeConnectionMode` values in its CloudFormation stack:
+
+- **Can deploy, limited access (`DEPLOY`)**: default for new connections. Stacktape can create, change, and delete the AWS resources your projects need, but its policy (`stacktape-<connectionId>-limits`) denies creating IAM users or access keys, buying reserved instances or savings plans, changing billing or invoices, closing the account, changing account contacts or AWS Organizations, turning off CloudTrail, assuming roles in other AWS accounts, and changing its own permissions. Every IAM role Stacktape creates carries the same policy as its permissions boundary. Deploying through a limited connection needs **Stacktape CLI 4.3.0 or later**.
+- **Can deploy (`PRIVILEGED`)**: existing deploy connections created before Limited access, which keep `AdministratorAccess` until you switch them.
+- **Read-only (`BASIC`)**: uses `ReadOnlyAccess` so Stacktape can show logs, metrics, and costs without deploying. Clicking **Allow deploys** on a read-only account updates it to Limited access (`DEPLOY`).
+
+Stacktape's role can still use IAM roles that already existed in the account before Stacktape, so connect a separate AWS account if you want full separation. Also, a nested CloudFormation stack (`AWS::CloudFormation::Stack` in `cloudformationResources`) whose child template creates IAM roles is refused unless that child template sets `stacktape-<connectionId>-limits` as the `PermissionsBoundary` on those roles. For the full deny list, see [AWS permissions](/for-ctos/aws-permissions).
+
+### Switching an existing connection to Limited access
+
+Requires **Owner** or **Admin** (`org:manage-aws-accounts`). Your running apps keep running during and after the change.
+
+1. Open **AWS accounts** (`/aws-accounts`), open the row menu for an account showing **Can deploy**, and choose **Limit Stacktape's access**.
+2. Click **Open connection stack in AWS**. AWS CloudFormation opens the connection stack's update in `eu-west-1` with the current template filled in. Choose **Next**.
+3. Change one parameter, `StacktapeConnectionMode`, to `DEPLOY` (AWS marks it "Do not edit", but this is the one change to make). Choose **Next** twice.
+4. At the bottom, check the box allowing CloudFormation to create IAM resources, then choose **Submit**.
+5. Return to the Console. About a minute later the dialog shows **Access limited** and the row changes to **Can deploy, limited access**.
+
+Once AWS finishes the update, Stacktape's role loses administrator access. Deploying to that account then requires **Stacktape CLI 4.3.0 or later**, and each stack's IAM roles get the permissions boundary on that stack's next deploy. Switching a connection back to `PRIVILEGED` and then to `DEPLOY` again fails in CloudFormation because the retained `stacktape-<connectionId>-limits` policy already exists; if you ever need Limited access again after switching back, create a new connection instead.
+
 ## Connection states
 
 | Status in Console (API) | Meaning | Next step |
 |---|---|---|
-| **Connected** (`ACTIVE`) | Role is reachable; shows **Can deploy** (`PRIVILEGED`) or **Read-only** (`BASIC`). | None. Click **Update available** to update older stacks for named audit logs, or **Allow deploys** on read-only accounts. |
+| **Connected** (`ACTIVE`) | Role is reachable; shows **Can deploy, limited access**, **Can deploy** (existing connections with `AdministratorAccess`), or **Read-only**. | None. Click **Update available** to update older stacks for named audit logs, **Allow deploys** on read-only accounts, or choose **Limit Stacktape's access** in the row menu on administrator-access accounts. |
 | **Connecting** / **Setup not finished** (`PENDING`) | AWS hasn't confirmed the stack yet (flips to **Setup not finished** after 3 minutes). | Click **Finish setup** to reopen AWS CloudFormation, or **Remove** the attempt from the row menu. |
 | **Could not connect** (`PENDING`) | Stack creation failed or the AWS account is already connected elsewhere. | Check **Status** for the reason; click **Finish setup** or **Remove**. |
 | **No access** (`BLOCKED`) | Stacktape can't assume the role. | Check the role and trust policy in AWS, or click **Disconnect** and reconnect if the role was deleted. |
@@ -51,7 +73,7 @@ If local credentials point to an unconnected account, an expired SSO session, or
 
 ## Revoking access
 
-- **In the Console (recommended)**: open the row menu on **AWS accounts** (`/aws-accounts`) and click **Disconnect account**. Stacktape requests deletion of `stacktape-<connectionId>` in `eu-west-1` and stops all deploys and reads. Deployed apps keep running untouched.
+- **In the Console (recommended)**: open the row menu on **AWS accounts** (`/aws-accounts`) and click **Disconnect account**. Stacktape requests deletion of `stacktape-<connectionId>` in `eu-west-1` and stops all deploys and reads. Deployed apps keep running untouched. On a Limited access connection, the `stacktape-<connectionId>-limits` policy stays in AWS while deployed IAM roles still carry it as their permissions boundary, while Stacktape's own role is deleted.
 - **In AWS CloudFormation**: delete `stacktape-<connectionId>` in `eu-west-1` and confirm it finishes (empty the cost report bucket first if reports remain, because [CloudFormation can't delete a nonempty bucket](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html)).
 
 Disconnecting in the Console is blocked while Git deployments target the account, a build runner job is running, or a runner is still retiring. Turn off those Git deployment rules or wait for the runner first.
@@ -61,6 +83,7 @@ Disconnecting in the Console is blocked while Git deployments target the account
 - **Stuck in Connecting / Setup not finished**: click **Finish setup** to verify you clicked **Create stack** in `eu-west-1`. If you did, inspect `stacktape-<connectionId>`'s **Events** tab in AWS CloudFormation (`eu-west-1`), delete any rolled-back stack, and retry from **Finish setup**.
 - **No access (`BLOCKED`)**: if **Status** says **Role deleted in AWS**, click **Disconnect** and connect the account again; if it says **Cannot reach it**, check the role and trust policy in AWS.
 - **No "Connect an AWS account" button**: only Owners and Admins (`org:manage-aws-accounts`) can connect or disconnect accounts; other roles see a note naming who can.
+- **Deploy refused because the account limits Stacktape's access**: update the Stacktape CLI (and any version pinned in `package.json` or CI) to **4.3.0 or later** and run the command again.
 
 ## FAQ
 

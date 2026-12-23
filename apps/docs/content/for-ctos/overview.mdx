@@ -15,7 +15,7 @@ Your apps run in your AWS account as plain CloudFormation stacks. Stacktape depl
 | --- | --- | --- |
 | Where do our apps and data run? | In your AWS account. Databases, files, full logs, secrets, and builds stay there. | [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account) |
 | What does Stacktape store? | Deploy history, AWS cost reports, uptime results, security findings, incidents, and masked errors. It doesn't store your application data, full logs, or secrets. | [What leaves your AWS account](/for-ctos/what-leaves-your-aws-account) |
-| What can it do in our AWS account? | The Console role has `AdministratorAccess` because a config can contain any AWS service. You can limit it with SCPs and delete it anytime. | [AWS permissions](/for-ctos/aws-permissions) |
+| What can it do in our AWS account? | New connections get Limited access: the role can deploy your resources, but denies IAM users and access keys, reserved instances and savings plans, billing changes, closing the account, Organizations changes, turning off CloudTrail, and changing its own permissions. Existing connections keep `AdministratorAccess` until you switch them. You can add SCPs and delete the role anytime. | [AWS permissions](/for-ctos/aws-permissions) |
 | Are you SOC 2 certified? | No. No ISO 27001 either. SOC 2 doesn't require every vendor to have a report, but expect to include us in your vendor review. | [SOC 2 and compliance](/for-ctos/soc-2-and-compliance) |
 | Can we run the Console ourselves? | By agreement on Enterprise. No customer runs one yet. | [Single-tenant Console](/for-ctos/single-tenant-console) |
 | What if Stacktape is down? | Apps keep running. Deploys through the Console or with an API key fail until it returns. With some preparation, you can deploy with your own AWS credentials. | [If Stacktape is down](/for-ctos/if-stacktape-is-down) |
@@ -39,7 +39,7 @@ Your apps run in your AWS account as plain CloudFormation stacks. Stacktape depl
 
 - You deploy to other clouds or your own servers; Stacktape only deploys to AWS.
 - Your policy accepts only vendors with a SOC 2 or ISO 27001 report.
-- Your policy forbids a vendor role with administrator access, and you don't want to use the CLI alone.
+- Your policy forbids a vendor role with broad deploy access (even with Limited access's deny list), and you don't want to use the CLI alone.
 - You have a platform team that wants to own Terraform or Kubernetes.
 - You need a contractual uptime guarantee for the deployment tool on a standard plan.
 

@@ -23,8 +23,8 @@ import Figure from './kit/Figure.astro';
     <Dialog slot="dialog" title="Connect an AWS account">
       <div class="connect-account">
         <p>
-          Stacktape deploys your projects into your own AWS account, through a role with administrator access that you
-          approve.
+          Stacktape deploys your projects into your own AWS account through a role you approve. It can create and change
+          resources for your apps, but can’t create IAM users or access keys, change billing, or close the account.
         </p>
         <Field label="Account name" value="acme-aws" on />
         <p class="connect-account__hint">
