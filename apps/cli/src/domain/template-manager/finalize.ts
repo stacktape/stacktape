@@ -27,6 +27,7 @@ import { validateDurableConfigTransitions } from './durable-config';
 import { validateFargateCapacityTransitions } from './fargate-capacity';
 import { deriveAuroraInstanceAddressesForNewFunctions } from './aurora-instance-addresses';
 import { keepDeployedBatchComputeEnvironmentImages } from './batch-compute-environment-images';
+import { createNewRolesBesideTheirResources } from './policy-resource-arns';
 import { createNewQueuesAndRulesThroughServiceLambda } from './service-lambda-created-resources';
 import {
   newDistributionInputs,
@@ -382,12 +383,19 @@ export const assertNoUnresolvedPlaceholders = (template: CloudFormationTemplate)
 };
 
 /**
- * New queues, queue policies and rules are created by the service Lambda. This depends on the deployed stack, so it is
- * part of what a deploy sends rather than of the synthesized template that `synth` and `validate` show.
+ * How resources new to the stack are created faster: queues, queue policies and rules by the service Lambda, and roles
+ * beside the tables and buckets they allow. This depends on the deployed stack, so it is part of what a deploy sends
+ * rather than of the synthesized template that `synth` and `validate` show.
  */
-export const createNewResourcesThroughServiceLambda = () => {
+export const speedUpCreationOfNewResources = () => {
   // Dev stacks keep CloudFormation's own resource types; `stacktape dev` manages them separately.
   if (calculatedStackOverviewManager.context.command === 'dev') return;
+  const stacktapeLogicalNames = getStacktapeSynthesizedLogicalNames();
+  createNewRolesBesideTheirResources({
+    template: templateManager.template,
+    deployedTemplate: templateManager.oldTemplate,
+    stacktapeLogicalNames
+  });
   createNewQueuesAndRulesThroughServiceLambda({
     template: templateManager.template,
     deployedTypes: getDeployedResourceTypes(),
@@ -397,7 +405,7 @@ export const createNewResourcesThroughServiceLambda = () => {
         return typeof name === 'string' ? [[logicalId, name] as const] : [];
       })
     ),
-    stacktapeLogicalNames: getStacktapeSynthesizedLogicalNames(),
+    stacktapeLogicalNames,
     stackName: calculatedStackOverviewManager.context.stackName,
     serviceLambdaLogicalName: configManager.stacktapeServiceLambdaProps.cfLogicalName,
     serviceLambdaRoleLogicalName: cfLogicalNames.lambdaRole(configManager.stacktapeServiceLambdaProps.name),
@@ -432,7 +440,7 @@ export const prepareTemplateForDeploy = async ({
   applyDeployDecisions?: (template: CloudFormationTemplate) => void | Promise<void>;
 } = {}) => {
   await finalizeTemplate();
-  createNewResourcesThroughServiceLambda();
+  speedUpCreationOfNewResources();
   await useDistributionInputsPreparedDuringBuild();
   await applyDeployDecisions?.(templateManager.template);
   // Again for anything the steps since finalization added; roles that already have it keep it.

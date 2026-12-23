@@ -11,6 +11,7 @@ import { calculatedStackOverviewManager } from '@domain-services/calculated-stac
 import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { RELEASE_IMAGE_CONTAINER_NAME } from '@stacktape/naming/workload-names';
+import { getTemplateDependencies } from '@domain-services/template-manager/template-dependencies';
 import { CliError } from '@utils/errors';
 import { getStpServiceCustomResource } from '../_utils/custom-resource';
 import { getEcsServiceNetworkConfiguration, getEcsTaskDefinition } from './utils';
@@ -156,35 +157,6 @@ const PREREQUISITE_RESOURCE_TYPES: ReadonlySet<string> = new Set([
   'AWS::AutoScaling::AutoScalingGroup'
 ]);
 
-const dependenciesOf = (resource: object | undefined, logicalIds: ReadonlySet<string>) => {
-  const found = new Set<string>();
-  const addFromSub = (text: string) => {
-    for (const [, name] of text.matchAll(/\$\{([^!}.]+)(?:\.[^}]*)?\}/g)) {
-      if (logicalIds.has(name!)) found.add(name!);
-    }
-  };
-  const visit = (value: unknown) => {
-    if (Array.isArray(value)) {
-      value.forEach(visit);
-      return;
-    }
-    if (!value || typeof value !== 'object') return;
-    for (const [key, item] of Object.entries(value)) {
-      if (key === 'Ref' && typeof item === 'string' && logicalIds.has(item)) found.add(item);
-      if (key === 'Fn::GetAtt') {
-        const name = Array.isArray(item) ? item[0] : String(item).split('.')[0];
-        if (logicalIds.has(name)) found.add(name);
-      }
-      if (key === 'Fn::Sub') addFromSub(Array.isArray(item) ? String(item[0]) : String(item));
-      visit(item);
-    }
-  };
-  const { Properties, DependsOn } = (resource ?? {}) as { Properties?: unknown; DependsOn?: string | string[] };
-  visit(Properties);
-  for (const name of [DependsOn ?? []].flat()) if (logicalIds.has(name)) found.add(name);
-  return found;
-};
-
 /**
  * Makes the release commands run in order, after what they need and before the workloads they prepare. Anything that
  * the command itself refers to has to exist first and therefore can't wait for it; the result names those.
@@ -206,7 +178,7 @@ export const orderReleaseCommands = ({
   const { Resources } = template;
   const logicalIds = new Set(Object.keys(Resources));
   const graph = new Map<string, Set<string>>();
-  for (const logicalId of logicalIds) graph.set(logicalId, dependenciesOf(Resources[logicalId], logicalIds));
+  for (const logicalId of logicalIds) graph.set(logicalId, getTemplateDependencies(Resources[logicalId], logicalIds));
 
   const closureOf = (start: string) => {
     const seen = new Set<string>();
