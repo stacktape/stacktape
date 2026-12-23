@@ -4,9 +4,9 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { BuildDockerImage, PackagingActivity } from '../runtime-contracts';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { buildJsBundleImage } from './js-bundle-image';
 import { createNoopActivity } from '../../scripts/e2e-helpers';
 
@@ -62,8 +62,8 @@ const createProject = async (
   return root;
 };
 
-/** Builds the image of `root` and returns the stage of the Dockerfile Docker was given that the image runs. */
-const buildRuntimeStage = async (
+/** Builds the image of `root` and returns the Dockerfile and the files of the build context Docker was given. */
+const buildImage = async (
   root: string,
   {
     includeFiles,
@@ -75,9 +75,15 @@ const buildRuntimeStage = async (
     existingDigests?: string[];
   } = {}
 ) => {
-  let dockerfile: string | undefined;
+  let build: { dockerfile: string; context: string[] } | undefined;
   const buildDockerImage: BuildDockerImage = async ({ buildContextPath, dockerfilePath }) => {
-    dockerfile = await readFile(join(buildContextPath, dockerfilePath ?? 'Dockerfile'), 'utf8');
+    build = {
+      dockerfile: await readFile(join(buildContextPath, dockerfilePath ?? 'Dockerfile'), 'utf8'),
+      context: (await readdir(buildContextPath, { recursive: true, withFileTypes: true }))
+        .filter((entry) => entry.isFile() && !entry.name.includes('Dockerfile'))
+        .map((entry) => relative(buildContextPath, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+        .sort()
+    };
     return { id: 'sha256:fake', size: 1, dockerOutput: '', duration: 0, created: Date.now() };
   };
   await buildJsBundleImage({
@@ -108,9 +114,17 @@ const buildRuntimeStage = async (
     runtimeTools: { tini: false, curl: false },
     ...(includeFiles && { includeFiles })
   });
-  if (dockerfile === undefined) throw new Error('The buildpack did not build an image.');
+  if (build === undefined) throw new Error('The buildpack did not build an image.');
+  return build;
+};
+
+/** Builds the image of `root` and returns the stage of the Dockerfile that the image runs. */
+const buildRuntimeStage = async (...input: Parameters<typeof buildImage>) => {
+  const { dockerfile } = await buildImage(...input);
   return dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
 };
+
+const copiesOf = (dockerfile: string) => dockerfile.match(/^COPY .+$/gm);
 
 describe('js-bundle image runtime tools', () => {
   test('an Alpine image gets openssl when a package installed beside the bundle depends on Prisma', async () => {
@@ -130,6 +144,35 @@ describe('js-bundle image runtime tools', () => {
     const root = await createProject({ name: 'ms', version: '2.1.3' });
 
     expect(await buildRuntimeStage(root)).not.toContain('apk add');
+  });
+});
+
+describe('js-bundle image layers', () => {
+  test('the install reads only its inputs, and files that are not code get their own layer', async () => {
+    const root = await createProject({ name: 'ms', version: '2.1.3' });
+    await writeFile(join(root, 'schema.prisma'), 'generator client {}\n');
+    await mkdir(join(root, 'data'));
+    await writeFile(join(root, 'data', 'words.txt'), 'included\n');
+
+    const { dockerfile, context } = await buildImage(root, { includeFiles: ['schema.prisma', 'data/**'] });
+
+    expect(copiesOf(dockerfile)).toEqual([
+      'COPY install/ /install-dir/',
+      'COPY --from=deps /install-dir/ /app',
+      'COPY assets/ /app/',
+      'COPY code/ /app/'
+    ]);
+    expect(context).toEqual(['assets/data/words.txt', 'code/index.js', 'code/index.js.map', 'install/schema.prisma']);
+  });
+
+  test('the install keeps running beside the whole bundle when the bundle has a lockfile', async () => {
+    const root = await createProject({ name: 'ms', version: '2.1.3' });
+    await writeJson(join(root, 'package-lock.json'), { name: 'app', lockfileVersion: 3, packages: {} });
+
+    const { dockerfile, context } = await buildImage(root, { includeFiles: ['package-lock.json'] });
+
+    expect(copiesOf(dockerfile)).toEqual(['COPY . /install-dir/', 'COPY --from=deps /install-dir/ /app']);
+    expect(context).toEqual(['index.js', 'index.js.map', 'package-lock.json']);
   });
 });
 

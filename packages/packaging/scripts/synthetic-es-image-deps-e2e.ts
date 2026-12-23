@@ -1,5 +1,5 @@
 /**
- * The JavaScript image's npm, pnpm or Bun install is reused across source edits and repeated when a dependency changes,
+ * The JavaScript image's npm, pnpm, Yarn or Bun install is reused across source edits and repeated when a dependency changes,
  * and the image carries and runs exactly what the conservative layout would.
  *
  * The production `js-bundle` image buildpack generates its own Dockerfile, and real Docker builds it with the default builder,
@@ -10,12 +10,15 @@
  *    must change, and the image must print the edited handler's output;
  * 3. `v3`, after a change to the dependency's version only: the npm install step must run again, installing it;
  * 4. `cjs1` and `cjs2`, CommonJS output, which has no generated manifest, before and after a handler-only edit;
+ *    `inputs1` and `inputs2`, the same for a bundle that brings in a Prisma schema, which the install reads, and another
+ *    file: a handler-only edit must reuse the install and the other file's layer;
  * 5. `pnpm1` to `pnpm-cjs2`, the same sequence for a pnpm project, where every step of the dependency stage (pnpm
  *    itself, the lifecycle policy, `pnpm add` and the explicit lifecycle scripts) must be reused by handler-only edits;
  * 6. `pnpm-nested`, whose bundle brings in a nested manifest with `includeFiles`: pnpm reads it, so the image must keep
  *    the conservative layout;
  * 7. `bun1` to `bun-cjs2`, the same sequence as npm's for a Bun project, where every step of the dependency stage (Bun
  *    itself, the lifecycle policy that replaces the manifest, and `bun add`) must be reused by handler-only edits.
+ *    `yarn1` and `yarn2` do the same for a Yarn project's first build and a handler-only edit.
  * 8. `py1` to `py-nested`, a Python Lambda artifact with a pinned root `requirements.txt`, built by the production
  *    `buildPythonArtifact` as the Python Lambda buildpack calls it (Lambda target, Lambda ZIP digest): a handler-only
  *    edit must reuse uv and the requirements install; a requirements edit must install again; nested requirements keep
@@ -57,7 +60,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { lstat, readlink } from 'node:fs/promises';
@@ -120,15 +123,15 @@ const containerLabel = `stacktape.test=es-image-deps-${runId}`;
 const baseImageOf = (official: string) => `${imagePrefix}-base:${official.split(':')[1]}`;
 const dockerConfig = join(out, 'docker-config');
 const cache = join(out, 'buildkit-cache');
-type PackageManager = 'npm' | 'pnpm' | 'bun';
+type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 /** Each package manager's fixture has its own directory: detection prefers npm's lockfile, then pnpm's, over Bun's. */
 const projectOf = (packageManager: PackageManager) =>
   join(out, packageManager === 'npm' ? 'project' : `project-${packageManager}`);
 /** What a packaging label names: its package manager, output format and the files it brings into the bundle. */
 const fixtureOf = (label: string) => ({
-  packageManager: (label.startsWith('pnpm') ? 'pnpm' : label.startsWith('bun') ? 'bun' : 'npm') as PackageManager,
+  packageManager: (['pnpm', 'yarn', 'bun'] as const).find((name) => label.startsWith(name)) ?? ('npm' as const),
   outputModuleFormat: (label.includes('cjs') ? 'cjs' : 'esm') as 'cjs' | 'esm',
-  includeFiles: label === 'pnpm-nested' ? ['assets/**'] : []
+  includeFiles: label === 'pnpm-nested' ? ['assets/**'] : label.startsWith('inputs') ? ['schema.prisma', 'data/**'] : []
 });
 const dockerEnv = { ...Bun.env, DOCKER_CONFIG: dockerConfig };
 const docker = (args: string[]) => run('docker', args, undefined, dockerEnv);
@@ -147,19 +150,22 @@ const hashTree = async (root: string) => {
 
 /**
  * A project whose handler imports `ms`, kept out of the bundle so the image installs it with the project's package
- * manager. `nestedManifest` adds a manifest below the project for `includeFiles` to bring into the bundle.
+ * manager. `nestedManifest` adds a manifest below the project for `includeFiles` to bring into the bundle, and
+ * `installInputs` a Prisma schema, which an install reads, and a file it does not.
  */
 const writeProject = async ({
   marker,
   msVersion,
   packageManager = 'npm',
   nestedManifest = false,
+  installInputs = false,
   project = projectOf(packageManager)
 }: {
   marker: string;
   msVersion: string;
   packageManager?: PackageManager;
   nestedManifest?: boolean;
+  installInputs?: boolean;
   project?: string;
 }) => {
   await write(
@@ -177,8 +183,15 @@ const writeProject = async ({
           lockfileVersion: 3,
           requires: true,
           packages: {
-            '': { name: 'es-image-deps-fixture', version: '1.0.0', dependencies: { ms: msVersion } },
-            'node_modules/ms': { version: msVersion, resolved: `https://registry.npmjs.org/ms/-/ms-${msVersion}.tgz` }
+            '': {
+              name: 'es-image-deps-fixture',
+              version: '1.0.0',
+              dependencies: { ms: msVersion }
+            },
+            'node_modules/ms': {
+              version: msVersion,
+              resolved: `https://registry.npmjs.org/ms/-/ms-${msVersion}.tgz`
+            }
           }
         },
         null,
@@ -197,6 +210,11 @@ const writeProject = async ({
         null,
         2
       )}\n`
+    );
+  } else if (packageManager === 'yarn') {
+    await write(
+      join(project, 'yarn.lock'),
+      `# yarn lockfile v1\n\n\nms@${msVersion}:\n  version "${msVersion}"\n  resolved "https://registry.yarnpkg.com/ms/-/ms-${msVersion}.tgz"\n`
     );
   } else {
     await write(
@@ -230,6 +248,10 @@ const writeProject = async ({
       `${JSON.stringify({ name: 'es-image-deps-assets', version: '1.0.0', private: true }, null, 2)}\n`
     );
   }
+  if (installInputs) {
+    await write(join(project, 'schema.prisma'), 'generator client {\n  provider = "prisma-client-js"\n}\n');
+    await write(join(project, 'data', 'words.txt'), 'included\n');
+  }
   // What the bundler reads to learn the version; the image installs the real package.
   await write(
     join(project, 'node_modules', 'ms', 'package.json'),
@@ -242,14 +264,18 @@ const writeProject = async ({
   );
 };
 
-type Step = { instruction: string; decision: 'CACHED' | 'DONE' | 'ERROR' | 'unknown'; seconds: number | null };
+type Step = {
+  instruction: string;
+  decision: 'CACHED' | 'DONE' | 'ERROR' | 'unknown';
+  seconds: number | null;
+};
 /** The Python requirements install, in the conservative script or the dependency stage. */
 const PYTHON_INSTALL_STEP = /uv pip install --system --target/;
 const PYTHON_DEPENDENCY_STEP = /pip install uv|uv pip install --system --target/;
 /** What the fixture's handler prints for a marker and an installed `idna` version. */
 const pythonOutput = (marker: string, idna: string) => `python-requirements ${marker} idna=${idna} xn--mnich-kva`;
 /** The step that installs the external dependencies: `npm install --save …`, `pnpm add …` or `bun add …`. */
-const INSTALL_STEP = / RUN (?:npm install --save|pnpm add|bun add) /;
+const INSTALL_STEP = / RUN (?:npm install --save|pnpm add|yarn add|bun add) /;
 
 /** Each Dockerfile step of a plain BuildKit log with its cache decision. */
 const parseSteps = (log: string): Step[] => {
@@ -257,7 +283,11 @@ const parseSteps = (log: string): Step[] => {
   for (const line of log.split('\n')) {
     const started = /^#(\d+) \[([^\]]+)\] (.+)$/.exec(line);
     if (started && !started[2]!.startsWith('internal')) {
-      steps.set(started[1]!, { instruction: `[${started[2]}] ${started[3]}`, decision: 'unknown', seconds: null });
+      steps.set(started[1]!, {
+        instruction: `[${started[2]}] ${started[3]}`,
+        decision: 'unknown',
+        seconds: null
+      });
       continue;
     }
     // BuildKit prints a negative duration when the step's clock ran behind, as it can under WSL.
@@ -296,7 +326,12 @@ type Packaged = {
   fixture: string;
   build: Build;
   app: AppPayload;
-  conservative: { dockerfileSha256: string; installStep: Step | null; app: AppPayload; run: RunOutput };
+  conservative: {
+    dockerfileSha256: string;
+    installStep: Step | null;
+    app: AppPayload;
+    run: RunOutput;
+  };
 };
 
 const getDockerImageDetails = async (imageTag: string) => {
@@ -490,10 +525,24 @@ const packageImage = async (label: string): Promise<Packaged> => {
     distFolderPath: join(out, 'dist', label),
     existingDigests: []
   });
-  // The same bundle in the generator's conservative layout, which installs beside the whole bundle.
-  const dependencies = [...build!.dockerfile.matchAll(/^RUN (?:npm install --save|pnpm add|bun add) (.+)$/gm)]
+  // The same bundle in the generator's conservative layout, which installs beside the whole bundle. The buildpack sorts
+  // the bundle into one directory per layer, so this puts it together again.
+  const dist = join(out, 'dist', label);
+  const wholeBundle = join(out, 'dist', `${label}-whole`);
+  await cp(dist, wholeBundle, { recursive: true });
+  const layersPath = join(wholeBundle, '.image-layers');
+  for (const layer of existsSync(layersPath) ? ['install', 'assets', 'code'] : []) {
+    if (!existsSync(join(layersPath, layer))) continue;
+    // oxlint-disable-next-line no-await-in-loop -- Every copy writes into the same directory.
+    await cp(join(layersPath, layer), wholeBundle, { recursive: true });
+  }
+  await rm(layersPath, { recursive: true, force: true });
+  const dependencies = [...build!.dockerfile.matchAll(/^RUN (?:npm install --save|pnpm add|yarn add|bun add) (.+)$/gm)]
     .flatMap((match) => match[1]!.split(' '))
-    .map((spec) => ({ name: spec.slice(0, spec.lastIndexOf('@')), version: spec.slice(spec.lastIndexOf('@') + 1) }));
+    .map((spec) => ({
+      name: spec.slice(0, spec.lastIndexOf('@')),
+      version: spec.slice(spec.lastIndexOf('@') + 1)
+    }));
   const conservativeDockerfile = buildEsDockerfile({
     dependencies,
     packageManager,
@@ -507,7 +556,7 @@ const packageImage = async (label: string): Promise<Packaged> => {
     buildCommand({
       tag: conservativeTag,
       dockerfile: conservativeDockerfilePath,
-      context: join(out, 'dist', label),
+      context: wholeBundle,
       cacheFlags: []
     })
   );
@@ -716,7 +765,10 @@ const packagePythonArtifact = async (label: string): Promise<PythonPackaged> => 
         `STP_PY_UV_${name}=`
       ])
     ],
-    runDocker: pythonRunDocker({ owned: false, onBuild: (recorded) => (conservativeBuild = recorded) })
+    runDocker: pythonRunDocker({
+      owned: false,
+      onBuild: (recorded) => (conservativeBuild = recorded)
+    })
   });
   // The production bundler takes the build's compile report out of the artifact; so does the conservative layout here.
   await takePythonCompileReport(conservativeDist);
@@ -845,7 +897,12 @@ const packagePythonCheckout = async (
   existingDigests: string[]
 ): Promise<CheckoutPackaged> => {
   const dist = join(out, 'dist', label);
-  const output = await buildPythonProject({ label, project, existingDigests, onBuild: () => undefined });
+  const output = await buildPythonProject({
+    label,
+    project,
+    existingDigests,
+    onBuild: () => undefined
+  });
   const bundled = output.outcome === 'bundled';
   return {
     label,
@@ -1034,7 +1091,11 @@ const packageRailpackImage = async (
       steps = parseRailpackSteps(result.stderr);
       const details = await getDockerImageDetails(imageTag);
       imageId = details.id;
-      return { ...details, dockerOutput: result.stderr, duration: Math.round(performance.now() - started) };
+      return {
+        ...details,
+        dockerOutput: result.stderr,
+        duration: Math.round(performance.now() - started)
+      };
     }
   });
   return {
@@ -1125,15 +1186,27 @@ if (packageLabel) {
       packaged.push(await packageInFreshProcess('cjs1'));
       await writeProject({ marker: 'handler-cjs2', msVersion: '2.1.2' });
       packaged.push(await packageInFreshProcess('cjs2'));
+      await writeProject({ marker: 'handler-inputs1', msVersion: '2.1.2', installInputs: true });
+      packaged.push(await packageInFreshProcess('inputs1'));
+      await writeProject({ marker: 'handler-inputs2', msVersion: '2.1.2', installInputs: true });
+      packaged.push(await packageInFreshProcess('inputs2'));
       await writeProject({ marker: 'handler-pnpm1', msVersion: '2.1.3', packageManager: 'pnpm' });
       packaged.push(await packageInFreshProcess('pnpm1'));
       await writeProject({ marker: 'handler-pnpm2', msVersion: '2.1.3', packageManager: 'pnpm' });
       packaged.push(await packageInFreshProcess('pnpm2'));
       await writeProject({ marker: 'handler-pnpm2', msVersion: '2.1.2', packageManager: 'pnpm' });
       packaged.push(await packageInFreshProcess('pnpm3'));
-      await writeProject({ marker: 'handler-pnpm-cjs1', msVersion: '2.1.2', packageManager: 'pnpm' });
+      await writeProject({
+        marker: 'handler-pnpm-cjs1',
+        msVersion: '2.1.2',
+        packageManager: 'pnpm'
+      });
       packaged.push(await packageInFreshProcess('pnpm-cjs1'));
-      await writeProject({ marker: 'handler-pnpm-cjs2', msVersion: '2.1.2', packageManager: 'pnpm' });
+      await writeProject({
+        marker: 'handler-pnpm-cjs2',
+        msVersion: '2.1.2',
+        packageManager: 'pnpm'
+      });
       packaged.push(await packageInFreshProcess('pnpm-cjs2'));
       await writeProject({
         marker: 'handler-pnpm-nested',
@@ -1142,6 +1215,10 @@ if (packageLabel) {
         nestedManifest: true
       });
       packaged.push(await packageInFreshProcess('pnpm-nested'));
+      await writeProject({ marker: 'handler-yarn1', msVersion: '2.1.3', packageManager: 'yarn' });
+      packaged.push(await packageInFreshProcess('yarn1'));
+      await writeProject({ marker: 'handler-yarn2', msVersion: '2.1.3', packageManager: 'yarn' });
+      packaged.push(await packageInFreshProcess('yarn2'));
       await writeProject({ marker: 'handler-bun1', msVersion: '2.1.3', packageManager: 'bun' });
       packaged.push(await packageInFreshProcess('bun1'));
       await writeProject({ marker: 'handler-bun2', msVersion: '2.1.3', packageManager: 'bun' });
@@ -1170,12 +1247,24 @@ if (packageLabel) {
     if (!only || only === 'python-checkouts') {
       const checkoutOne = join(out, 'checkouts', 'one', 'project');
       const checkoutTwo = join(out, 'elsewhere', 'checkout-two', 'project');
-      await writePythonProject({ marker: 'handler-checkout', idnaVersion: '3.10', project: checkoutOne });
-      await writePythonProject({ marker: 'handler-checkout', idnaVersion: '3.10', project: checkoutTwo });
+      await writePythonProject({
+        marker: 'handler-checkout',
+        idnaVersion: '3.10',
+        project: checkoutOne
+      });
+      await writePythonProject({
+        marker: 'handler-checkout',
+        idnaVersion: '3.10',
+        project: checkoutTwo
+      });
       checkoutPackaged.push(await packagePythonCheckout('pc-a', checkoutOne, []));
       checkoutPackaged.push(await packagePythonCheckout('pc-b', checkoutTwo, []));
       checkoutPackaged.push(await packagePythonCheckout('pc-b-hit', checkoutTwo, [checkoutPackaged[0]!.digest]));
-      await writePythonProject({ marker: 'handler-checkout-edit', idnaVersion: '3.10', project: checkoutTwo });
+      await writePythonProject({
+        marker: 'handler-checkout-edit',
+        idnaVersion: '3.10',
+        project: checkoutTwo
+      });
       checkoutPackaged.push(await packagePythonCheckout('pc-b-edit', checkoutTwo, [checkoutPackaged[0]!.digest]));
     }
     if (!only || only === 'es-image-mode') {
@@ -1209,6 +1298,17 @@ if (packageLabel) {
       const pnpmPackaged = packagedWith('pnpm');
       const bunPackaged = packagedWith('bun');
       const [v1, v2, v3, cjs1, cjs2] = npmPackaged as [Packaged, Packaged, Packaged, Packaged, Packaged];
+      const packagedAs = (label: string) => {
+        const found = packaged.find((candidate) => candidate.label === label);
+        if (!found) throw new Error(`${label} was not packaged.`);
+        return found;
+      };
+      const [inputs1, inputs2, yarn1, yarn2] = [
+        packagedAs('inputs1'),
+        packagedAs('inputs2'),
+        packagedAs('yarn1'),
+        packagedAs('yarn2')
+      ];
       const [pnpm1, pnpm2, pnpm3, pnpmCjs1, pnpmCjs2, pnpmNested] = pnpmPackaged as [
         Packaged,
         Packaged,
@@ -1260,12 +1360,45 @@ if (packageLabel) {
         installStepOf(cjs2).decision === 'CACHED' && cjs2.runOutput === 'es-image-deps handler-cjs2 ms=172800000',
         `${JSON.stringify(installStepOf(cjs2))}; ${cjs2.runOutput}`
       );
-      const differing = npmPackaged.filter(({ app, conservative }) => !sameApp(app, conservative.app));
+      const otherFilesOf = ({ build }: Packaged) =>
+        build.steps.find(({ instruction }) => instruction.includes('COPY assets/ /app/')) ?? null;
       check(
-        "every npm image holds exactly the conservative layout's /app, runtime package.json included",
+        'inputs1: a bundle with a Prisma schema installs beside only the schema and runs its handler',
+        installStepOf(inputs1).decision === 'DONE' &&
+          !inputs1.build.dockerfile.includes('COPY . /install-dir') &&
+          inputs1.app.tree.includes('./schema.prisma') &&
+          inputs1.app.tree.includes('./data/words.txt') &&
+          inputs1.runOutput === 'es-image-deps handler-inputs1 ms=172800000',
+        `${JSON.stringify(installStepOf(inputs1))}; ${inputs1.runOutput}`
+      );
+      check(
+        'inputs2: a handler-only edit beside a Prisma schema reused the install and the included files',
+        installStepOf(inputs2).decision === 'CACHED' &&
+          otherFilesOf(inputs2)?.decision === 'CACHED' &&
+          inputs2.runOutput === 'es-image-deps handler-inputs2 ms=172800000',
+        `${JSON.stringify(installStepOf(inputs2))}; ${JSON.stringify(otherFilesOf(inputs2))}; ${inputs2.runOutput}`
+      );
+      check(
+        'yarn1: the cold build ran the Yarn install, and the image runs its handler with the dependency',
+        installStepOf(yarn1).decision === 'DONE' &&
+          yarn1.runOutput === 'es-image-deps handler-yarn1 ms=172800000' &&
+          yarn1.installedMs === '2.1.3',
+        `${JSON.stringify(installStepOf(yarn1))}; ${yarn1.runOutput}; ms ${yarn1.installedMs}`
+      );
+      check(
+        'yarn2: a handler-only edit reused every step of the Yarn dependency stage',
+        dependencyStepsOf(yarn2).length > 0 &&
+          dependencyStepsOf(yarn2).every(({ decision }) => decision === 'CACHED') &&
+          yarn2.runOutput === 'es-image-deps handler-yarn2 ms=172800000',
+        `${summarize(dependencyStepsOf(yarn2))}; ${yarn2.runOutput}`
+      );
+      const npmAndYarn = [...npmPackaged, yarn1, yarn2];
+      const differing = npmAndYarn.filter(({ app, conservative }) => !sameApp(app, conservative.app));
+      check(
+        "every npm and Yarn image holds exactly the conservative layout's /app, runtime package.json included",
         differing.length === 0,
         differing.length === 0
-          ? npmPackaged.map(({ label, app }) => `${label} ${app.manifest}`).join('; ')
+          ? npmAndYarn.map(({ label, app }) => `${label} ${app.manifest}`).join('; ')
           : differing
               .map(({ label, app, conservative }) => `${label}: ${app.manifest} vs ${conservative.app.manifest}`)
               .join('; ')
@@ -1456,7 +1589,11 @@ if (packageLabel) {
       );
       const [dc1, dc2, dc3] = contextPackaged as [ContextPackaged, ContextPackaged, ContextPackaged];
       const contextOutput = (data: string) =>
-        JSON.stringify({ data, blob: sha256(contextBlob), present: ['notes/keep.md', 'lib/data.txt'] });
+        JSON.stringify({
+          data,
+          blob: sha256(contextBlob),
+          present: ['notes/keep.md', 'lib/data.txt']
+        });
       check(
         "dc1: the Dockerfile's own ignore file wins, and the image holds and runs exactly the selected context",
         dc1.outcome === 'bundled' &&
@@ -1664,7 +1801,11 @@ if (packageLabel) {
       contextPackaged,
       checkoutPackaged,
       modePackaged,
-      railpack: { binary: railpackBinary ?? null, frontendImage: RAILPACK_FRONTEND_IMAGE, skipped: railpackSkipped },
+      railpack: {
+        binary: railpackBinary ?? null,
+        frontendImage: RAILPACK_FRONTEND_IMAGE,
+        skipped: railpackSkipped
+      },
       railpackPackaged,
       cleanup,
       results
