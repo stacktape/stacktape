@@ -20,6 +20,7 @@ import {
 import { buildEsCode } from '@stacktape/packaging/bundlers/es';
 import { getPlatform } from '@utils/bin-executable';
 import { downloadFile } from '@utils/download-file';
+import { errorTrackingChunkIdOf } from '@utils/error-tracking-chunks';
 import { logInfo, logSuccess } from '@scripts/support/logging';
 import { createCliPackagingError } from '@domain-services/packaging-manager/errors';
 import { localBuildTsConfigPath } from '@utils/misc';
@@ -298,12 +299,15 @@ export const getReleaseBundleOptions = ({
   debug?: boolean;
   platform: SupportedPlatform;
   version?: string;
-  /** Identifies the executable's source map in PostHog (`writeErrorTrackingSourceMap`). */
+  /** Identifies the executable's source maps in PostHog (`writeErrorTrackingSourceMaps`). */
   errorTrackingChunkId?: string;
 }) => ({
   entrypoints: [join(process.cwd(), 'src', 'entrypoints', 'compiled-cli.ts')],
-  // Preserve command-level dynamic imports as ESM chunks inside the executable instead of initializing every command.
+  // Every dynamic `import()` becomes a file of its own inside the executable, which reads and decodes only the files a
+  // command loads. As one file, 51 MB of JavaScript with its bytecode was prepared before the first line ran: 47 ms and
+  // 50 MB of memory for every command.
   format: 'esm' as const,
+  splitting: true,
   // A compiled executable can emit a separate `compiled-cli.js.map`. It is useful while debugging, but shipping it
   // added more than 70 MB to every installed release.
   sourcemap: debug ? ('external' as const) : ('none' as const),
@@ -345,60 +349,89 @@ const BYTECODE_PLATFORMS: SupportedPlatform[] = [
   'linux-arm'
 ];
 
+/** The code of every file in an executable: Bun stores each as text that starts with `// @bun` and ends with a NUL. */
+const readEmbeddedCode = async (executablePath: string) => {
+  const executable = await readFile(executablePath);
+  const files: string[] = [];
+  let start = executable.indexOf('// @bun');
+  while (start !== -1) {
+    const end = executable.indexOf(0, start);
+    files.push(executable.toString('utf8', start, end));
+    start = executable.indexOf('// @bun', end);
+  }
+  return files;
+};
+
 /**
- * Writes the executable's code and source map for upload to PostHog error tracking, which then shows CLI exceptions with
- * TypeScript files and lines. The map is never shipped (see `sourcemap` above), and Bun embeds it in any executable
- * built with one, so a second build of the same code produces it. That build may only append its `debugId` comment;
- * any other difference means the map does not describe the released code, and the release fails.
+ * Writes the executable's code files and source maps for upload to PostHog error tracking, which then shows CLI
+ * exceptions with TypeScript files and lines. The maps are never shipped (see `sourcemap` above), and Bun embeds them in
+ * any executable built with them, so a second build of the same code produces them. That build may only append its
+ * `debugId` comment to each file. The code of every map is therefore looked up in the released executable, and the
+ * release fails when it is not there, because the map would describe other code.
  *
- * Both builds define the same `errorTrackingChunkId`. The CLI registers it for its frames at runtime
- * (`utils/telemetry.ts`), and it replaces Bun's own debug ID in the written pair, which `posthog-cli sourcemap upload`
- * uses as the chunk ID.
+ * Both builds define the same `errorTrackingChunkId`. Each file's own ID is derived from it (`errorTrackingChunkIdOf`),
+ * here and by the CLI at runtime (`utils/telemetry.ts`), and replaces Bun's debug ID in the written pair, which
+ * `posthog-cli sourcemap upload` uses as the chunk ID.
  */
-const writeErrorTrackingSourceMap = async ({
+const writeErrorTrackingSourceMaps = async ({
   options,
   compileTarget,
-  releasedCode,
+  releasedExecutablePath,
   chunkId,
   directory
 }: {
   options: ReturnType<typeof getReleaseBundleOptions>;
   compileTarget: Bun.Build.CompileTarget;
-  releasedCode: string;
+  releasedExecutablePath: string;
   chunkId: string;
   directory: string;
 }) => {
   const workDirectory = await mkdtemp(join(tmpdir(), 'stacktape-error-tracking-map-'));
   try {
+    const mappedExecutablePath = join(workDirectory, basename(releasedExecutablePath));
     const result = await Bun.build({
       ...options,
       sourcemap: 'external',
       compile: {
         target: compileTarget,
-        outfile: join(workDirectory, 'stacktape'),
+        outfile: mappedExecutablePath,
         autoloadTsconfig: true,
         autoloadPackageJson: true
       },
       throw: false
     });
-    const code = result.outputs.find(({ kind }) => kind === 'entry-point');
-    const sourceMap = result.outputs.find(({ kind }) => kind === 'sourcemap');
-    if (!result.success || !code || !sourceMap) {
-      throw new Error(`Failed to build the error-tracking source map:\n${result.logs.map(String).join('\n')}`);
+    const sourceMaps = result.outputs.filter(({ kind }) => kind === 'sourcemap');
+    if (!result.success || !sourceMaps.length) {
+      throw new Error(`Failed to build the error-tracking source maps:\n${result.logs.map(String).join('\n')}`);
     }
-    const mappedCode = (await code.text()).replace(/\n\/\/# debugId=[0-9A-F]+\n$/, '');
-    if (mappedCode !== releasedCode) {
-      throw new Error('The error-tracking source map build produced different code than the release executable.');
-    }
-    const map = JSON.parse(await sourceMap.text());
-    map.debugId = chunkId;
-    await ensureDir(directory);
-    await outputFile(
-      join(directory, 'stacktape.js'),
-      `${mappedCode}\n//# debugId=${chunkId}\n//# sourceMappingURL=stacktape.js.map\n`
+    const releasedCode = new Set(await readEmbeddedCode(releasedExecutablePath));
+    const mappedCode = new Map(
+      (await readEmbeddedCode(mappedExecutablePath)).map((file) => {
+        const [code, debugId] = file.split(/\n\/\/# debugId=([0-9A-F]+)\n$/);
+        return [debugId, code];
+      })
     );
-    await outputFile(join(directory, 'stacktape.js.map'), JSON.stringify(map));
-    logSuccess(`Error-tracking source map written to ${directory}.`);
+    await ensureDir(directory);
+    await Promise.all(
+      sourceMaps.map(async (sourceMap) => {
+        const mapFileName = basename(sourceMap.path);
+        const fileName = mapFileName.replace(/\.map$/, '');
+        const map = JSON.parse(await sourceMap.text());
+        const code = mappedCode.get(map.debugId);
+        if (!code || !releasedCode.has(code)) {
+          throw new Error(`The error-tracking source map ${mapFileName} describes code the release does not contain.`);
+        }
+        map.debugId = errorTrackingChunkIdOf({ buildId: chunkId, fileName });
+        await Promise.all([
+          outputFile(
+            join(directory, fileName),
+            `${code}\n//# debugId=${map.debugId}\n//# sourceMappingURL=${mapFileName}\n`
+          ),
+          outputFile(join(directory, mapFileName), JSON.stringify(map))
+        ]);
+      })
+    );
+    logSuccess(`${sourceMaps.length} error-tracking source maps written to ${directory}.`);
   } finally {
     await remove(workDirectory);
   }
@@ -418,7 +451,7 @@ export const buildBinaryFile = async ({
   version?: string;
   /** Overrides the platform's release bytecode, for `qualify-bytecode.ts` only. */
   bytecodeDepth?: number | 'off';
-  /** Where to write the executable's code and source map for PostHog (`writeErrorTrackingSourceMap`). */
+  /** Where to write the executable's code and source maps for PostHog (`writeErrorTrackingSourceMaps`). */
   errorTrackingSourceMapDirectory?: string;
 }) => {
   const binFolderName = BINARY_FOLDER_NAMES[platform];
@@ -463,10 +496,10 @@ export const buildBinaryFile = async ({
   }
 
   if (errorTrackingChunkId) {
-    await writeErrorTrackingSourceMap({
+    await writeErrorTrackingSourceMaps({
       options,
       compileTarget,
-      releasedCode: await result.outputs.find(({ kind }) => kind === 'entry-point')!.text(),
+      releasedExecutablePath: outputPath,
       chunkId: errorTrackingChunkId,
       directory: errorTrackingSourceMapDirectory!
     });

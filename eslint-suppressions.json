@@ -1754,7 +1754,7 @@
   },
   "apps/cli/scripts/release/build-cli-sources.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
