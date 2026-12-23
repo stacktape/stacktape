@@ -16,15 +16,15 @@ import { join, relative } from 'node:path';
 import { buildJsBundleLambda } from '../src/buildpacks/js-bundle-lambda';
 import { buildNativeBinaryLayer, planLambdaDependencies, writeLambdaDependencies } from '../src/es/native-dependencies';
 import type { RunDocker } from '../src/runtime-contracts';
-import { assignChunksToLayers } from '../src/split-bundler/layer-assignment';
 import { buildSplitBundle } from '../src/split-bundler/bundler';
 import { createLayerArtifacts } from '../src/split-bundler/layer-builder';
 import {
+  activity,
   archiveItem,
   assertRunOutput,
   buildSplitProjectWithLayers,
   createPackagingError,
-  activity,
+  layeredSplitBuild,
   run,
   runDocker,
   write
@@ -281,18 +281,7 @@ try {
     })),
     sharedOutdir: join(buildRoot, 'shared'),
     cwd: root,
-    minify: true,
-    sourceMaps: 'external',
-    sourceMapBannerType: 'pre-compiled',
-    assignLayers: ({ chunkAnalysis }) =>
-      assignChunksToLayers(chunkAnalysis, {
-        minUsageCount: 2,
-        minChunkSize: 1,
-        maxLayers: 3,
-        maxLayerSize: 50 * 1024 * 1024
-      }),
-    installDependencies: async () => undefined,
-    createPackagingError
+    ...layeredSplitBuild
   });
 
   const nativeOutput = splitResult.lambdaOutputs.get('native');

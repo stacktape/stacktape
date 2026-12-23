@@ -85,8 +85,7 @@ export const takeSourceMapsOutOfPackage = async ({
           : []
       )
     )
-  )
-    .flat();
+  ).flat();
   const maps = await Promise.all(
     mapPaths.map(async (mapPath) => {
       const map = JSON.parse(await readFile(join(packagePath, mapPath), 'utf8')) as Record<string, unknown>;

@@ -373,7 +373,8 @@ export const classifyResolvedModule = async ({
   const analysis = await remember(
     cache.externalDependencies,
     [moduleName, modulePath, ...dependenciesToExcludeFromBundle].join('\0'),
-    () => analyzeDependency({ dependenciesToExcludeFromBundle, dependency: { name: moduleName, path: modulePath }, cache })
+    () =>
+      analyzeDependency({ dependenciesToExcludeFromBundle, dependency: { name: moduleName, path: modulePath }, cache })
   );
   const externalDependencies = analysis.map((dependency) => ({ ...dependency }));
   const self = externalDependencies.find((dependency) => dependency.path === modulePath);

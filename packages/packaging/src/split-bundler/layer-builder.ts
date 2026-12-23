@@ -1,5 +1,4 @@
 import type { LayerArtifact, SplitBundleResult } from './types';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { emptyDir, ensureDir, outputJSON } from 'fs-extra';
 import { LAYER_CHUNKS_PATH } from './chunk-rewriter';
@@ -7,6 +6,7 @@ import { getArchiveLayoutDigest, listArchiveEntries } from '../artifact/archive-
 import { getArchiveInventoryChecksum, mergeHashes } from '../artifact/hashing';
 import { getFolderSizeBytes } from '../fs/files';
 import { writeSourceMapBundle } from '../es/packaged-source-map';
+import { writeJavaScript } from '../es/source-map-edits';
 
 /**
  * Writes the layers a split build assigned its chunks to, each with its chunks under `nodejs/chunks/`. The functions'
@@ -36,21 +36,26 @@ export const createLayerArtifacts = async ({
       await emptyDir(layerDir);
       await ensureDir(layerChunksDir);
 
-      const sourceMaps = layer.chunks.flatMap((chunkName) => {
-        const sourceMap = chunks.get(chunkName)!.sourceMap;
-        return sourceMap === undefined ? [] : [[chunkName, sourceMap] as const];
+      const layerChunks = layer.chunks.map((name) => {
+        const chunk = chunks.get(name);
+        if (!chunk) throw new Error(`Layer ${layer.layerNumber} names a chunk the build did not produce: ${name}.`);
+        return { name, ...chunk };
       });
       const [sourceMapBundle] = await Promise.all([
         keepSourceMapsInPackage
           ? undefined
           : writeSourceMapBundle(
               layerDir,
-              sourceMaps.map(([chunkName, sourceMap]) => [`${LAYER_CHUNKS_PATH}${chunkName}`, sourceMap])
+              layerChunks.flatMap(({ name, sourceMap }) =>
+                sourceMap === undefined ? [] : [[`${LAYER_CHUNKS_PATH}${name}`, sourceMap]]
+              )
             ),
-        ...layer.chunks.map((chunkName) => writeFile(join(layerChunksDir, chunkName), chunks.get(chunkName)!.code)),
-        ...(keepSourceMapsInPackage
-          ? sourceMaps.map(([chunkName, sourceMap]) => writeFile(join(layerChunksDir, `${chunkName}.map`), sourceMap))
-          : []),
+        ...layerChunks.map(({ name, code, sourceMap }) =>
+          writeJavaScript(join(layerChunksDir, name), {
+            code,
+            sourceMap: keepSourceMapsInPackage ? sourceMap : undefined
+          })
+        ),
         // Create package.json for ESM support in layer
         outputJSON(join(layerDir, 'nodejs', 'package.json'), { type: 'module' })
       ]);

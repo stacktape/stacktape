@@ -94,6 +94,8 @@ export type EmittedJavaScript = {
   sourceMapBytes: number;
 };
 
+const parseSourceMap = (text: string) => JSON.parse(text) as SourceMapJson;
+
 const CONTENT_FIELD = '"sourcesContent": [\n    ';
 const FIELD_AFTER_CONTENT = '\n  ],\n  "mappings":';
 
@@ -106,13 +108,13 @@ const parseWithoutSourcesContent = (text: string): { map: SourceMapJson; content
   const start = text.indexOf(CONTENT_FIELD);
   const end = text.lastIndexOf(FIELD_AFTER_CONTENT);
   if (start !== -1 && end > start) {
-    const map = JSON.parse(text.slice(0, start) + text.slice(end + '\n  ],\n  '.length)) as SourceMapJson;
+    const map = parseSourceMap(text.slice(0, start) + text.slice(end + '\n  ],\n  '.length));
     // Bun puts each source on its own line, indented by four spaces; compact JSON only separates them by commas.
     const separators = ((map.sources?.length ?? 1) - 1) * '\n    '.length;
     const contents = Buffer.byteLength(text.slice(start + CONTENT_FIELD.length, end)) - separators;
     return { map, contentBytes: '"sourcesContent":[],'.length + contents };
   }
-  const { sourcesContent, ...map } = JSON.parse(text) as SourceMapJson;
+  const { sourcesContent, ...map } = parseSourceMap(text);
   return {
     map,
     contentBytes:
@@ -127,7 +129,10 @@ export const readEmittedJavaScript = async (path: string, { withSourcesContent }
     existsSync(`${path}.map`) ? readFile(`${path}.map`, 'utf8') : undefined
   ]);
   if (map === undefined) return { code };
-  return { code, sourceMap: withSourcesContent ? (JSON.parse(map) as SourceMapJson) : parseWithoutSourcesContent(map).map };
+  return {
+    code,
+    sourceMap: withSourcesContent ? parseSourceMap(map) : parseWithoutSourcesContent(map).map
+  };
 };
 
 /** `map` with `sources` relative to the project root instead of `resolveFrom`, and the bundle's own debug ID. */
@@ -276,9 +281,7 @@ export const normalizeBundleIdentity = ({
   /** Bun's output directory, which its path comments and map `sources` are relative to. */
   sourcesResolveFrom: string;
 }) => {
-  const { code, debugId } = stampDebugId(
-    rewritePathComments(original + appendedCode, sourcesResolveFrom, projectRoot)
-  );
+  const { code, debugId } = stampDebugId(rewritePathComments(original + appendedCode, sourcesResolveFrom, projectRoot));
   return {
     code,
     sourceMap: sourceMap && normalizeSourceMap(sourceMap, { projectRoot, resolveFrom: sourcesResolveFrom, debugId })

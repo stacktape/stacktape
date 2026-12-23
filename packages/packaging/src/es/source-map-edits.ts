@@ -50,13 +50,15 @@ const VLQ_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 const VLQ_VALUES = new Uint8Array(128);
 for (let digit = 0; digit < VLQ_DIGITS.length; digit += 1) VLQ_VALUES[VLQ_DIGITS.charCodeAt(digit)] = digit;
 
+const getVlqDigit = (text: string, offset: number) => VLQ_VALUES[text.charCodeAt(offset)] ?? 0;
+
 const encodeVlq = (value: number) => {
   let rest = value < 0 ? -value * 2 + 1 : value * 2;
   let text = '';
   do {
     const digit = rest % 32;
     rest = Math.floor(rest / 32);
-    text += VLQ_DIGITS[rest > 0 ? digit + 32 : digit]!;
+    text += VLQ_DIGITS.charAt(rest > 0 ? digit + 32 : digit);
   } while (rest > 0);
   return text;
 };
@@ -67,7 +69,7 @@ const decodeVlqs = (text: string, start: number, end: number) => {
   let value = 0;
   let factor = 1;
   for (let offset = start; offset < end; offset += 1) {
-    const digit = VLQ_VALUES[text.charCodeAt(offset)]!;
+    const digit = getVlqDigit(text, offset);
     value += (digit & 31) * factor;
     if (digit & 32) {
       factor *= 32;
@@ -105,6 +107,40 @@ const groupEditsByLine = (code: string, edits: TextEdit[]) => {
   return editsByLine;
 };
 
+/** Where a line's sorted edits move its columns, which are asked about in ascending order. */
+const createColumnShift = (lineEdits: LineEdit[]) => {
+  let next = 0;
+  let moved = 0;
+  return (column: number) => {
+    let edit = lineEdits[next];
+    // Text inserted at a segment's column goes before it; replaced text starting there begins where it did.
+    while (edit !== undefined && column >= (edit.start === edit.end ? edit.start : edit.end)) {
+      moved += edit.delta;
+      next += 1;
+      edit = lineEdits[next];
+    }
+    const enclosing = edit !== undefined && column > edit.start ? edit : undefined;
+    return {
+      target: (enclosing?.start ?? column) + moved,
+      isInside: enclosing !== undefined,
+      /** Every later column moves by as much as this one. */
+      isLast: edit === undefined
+    };
+  };
+};
+
+/** The segment of `mappings` that starts at `start`: where its column and the whole segment end, and the column. */
+const readSegment = (mappings: string, start: number, lineEnd: number) => {
+  const comma = mappings.indexOf(',', start);
+  let columnEnd = start + 1;
+  while (getVlqDigit(mappings, columnEnd - 1) & 32) columnEnd += 1;
+  return {
+    end: comma === -1 || comma > lineEnd ? lineEnd : comma,
+    columnEnd,
+    relativeColumn: decodeVlqs(mappings, start, columnEnd)[0] ?? 0
+  };
+};
+
 /**
  * `map` for `code` after `edits`. Each segment keeps its original position and moves with the generated text it
  * starts. A segment inside replaced text (which only ever describes the replaced specifier) moves to the start of the
@@ -121,62 +157,48 @@ const shiftSourceMap = <Map extends SourceMapJson>(map: Map, code: string, edits
   let output = '';
   /** `mappings` up to here is in `output`. */
   let copied = 0;
-  /** What a dropped segment's source, line, column and name add to the next segment that has them. */
-  let dropped: number[] = [];
-  let lineStart = 0;
-  for (let line = 0; line <= lastEditedLine || dropped.some(Boolean); line += 1) {
-    const nextLine = mappings.indexOf(';', lineStart);
-    const lineEnd = nextLine === -1 ? mappings.length : nextLine;
-    const lineEdits = editsByLine.get(line) ?? [];
-    let next = 0;
-    let moved = 0;
-    /** The segments still to come moved by as much as the one before them, so their relative columns stay. */
-    let settled = lineEdits.length === 0;
+  const replace = (start: number, end: number, text: string) => {
+    output += mappings.slice(copied, start) + text;
+    copied = end;
+  };
+  /** What dropped segments' source, line, column and name add to the next segment that has them. */
+  let dropped = [0, 0, 0, 0];
+  const hasDropped = () => dropped.some((value) => value !== 0);
+
+  const shiftLine = (lineStart: number, lineEnd: number, lineEdits: LineEdit[]) => {
+    const shiftColumn = createColumnShift(lineEdits);
+    let isSettled = lineEdits.length === 0;
     let column = 0;
     let shiftedColumn: number | undefined;
-    for (let start = lineStart; start < lineEnd && (!settled || dropped.some(Boolean)); ) {
-      const comma = mappings.indexOf(',', start);
-      const end = comma === -1 || comma > lineEnd ? lineEnd : comma;
-      let columnEnd = start;
-      while (VLQ_VALUES[mappings.charCodeAt(columnEnd)]! & 32) columnEnd += 1;
-      columnEnd += 1;
-      const relativeColumn = decodeVlqs(mappings, start, columnEnd)[0]!;
+    for (let start = lineStart; start < lineEnd && (!isSettled || hasDropped());) {
+      const { end, columnEnd, relativeColumn } = readSegment(mappings, start, lineEnd);
       column += relativeColumn;
-      for (; next < lineEdits.length; next += 1) {
-        const edit = lineEdits[next]!;
-        // Text inserted at a segment's column goes before it; replaced text starting there begins where it did.
-        if (edit.start === edit.end ? column < edit.start : column < edit.end) break;
-        moved += edit.delta;
-      }
-      const enclosing = lineEdits[next];
-      const isInside = enclosing !== undefined && column > enclosing.start;
-      const target = (isInside ? enclosing.start : column) + moved;
+      const { target, isInside, isLast } = shiftColumn(column);
       if (isInside && shiftedColumn === target) {
         const fields = decodeVlqs(mappings, columnEnd, end);
-        dropped = [0, 1, 2, 3].map((index) => (dropped[index] ?? 0) + (fields[index] ?? 0));
-        output += mappings.slice(copied, start - 1);
-        copied = end;
+        dropped = dropped.map((value, index) => value + (fields[index] ?? 0));
+        replace(start - 1, end, '');
       } else {
         const relativeTarget = target - (shiftedColumn ?? 0);
-        if (relativeTarget !== relativeColumn) {
-          output += mappings.slice(copied, start) + encodeVlq(relativeTarget);
-          copied = columnEnd;
-        }
-        if (end > columnEnd && dropped.some(Boolean)) {
+        if (relativeTarget !== relativeColumn) replace(start, columnEnd, encodeVlq(relativeTarget));
+        if (end > columnEnd && hasDropped()) {
           const fields = decodeVlqs(mappings, columnEnd, end);
-          output +=
-            mappings.slice(copied, columnEnd) +
-            fields.map((value, index) => encodeVlq(value + (dropped[index] ?? 0))).join('');
-          copied = end;
+          replace(columnEnd, end, fields.map((value, index) => encodeVlq(value + (dropped[index] ?? 0))).join(''));
           dropped = dropped.map((value, index) => (index < fields.length ? 0 : value));
         }
         shiftedColumn = target;
-        settled = next === lineEdits.length;
+        isSettled = isLast;
       }
       start = end + 1;
     }
-    if (nextLine === -1) break;
-    lineStart = nextLine + 1;
+  };
+
+  let lineStart = 0;
+  for (let line = 0; line <= lastEditedLine || hasDropped(); line += 1) {
+    const lineEnd = mappings.indexOf(';', lineStart);
+    shiftLine(lineStart, lineEnd === -1 ? mappings.length : lineEnd, editsByLine.get(line) ?? []);
+    if (lineEnd === -1) break;
+    lineStart = lineEnd + 1;
   }
   return { ...map, mappings: output + mappings.slice(copied) };
 };

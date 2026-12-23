@@ -117,27 +117,28 @@ export const buildSplitBundle = async ({
   const shouldIgnoreAllDeps = dependenciesToExcludeFromBundle.includes('*');
 
   // Build all entrypoints together with code splitting (with metafile enabled)
-  const { buildResult, outdir, files, metafile, tracker, bunBuildStartedAt, bunBuildFinishedAt } = await executeBunBuild({
-    entrypoints,
-    sharedOutdir,
-    cwd,
-    monorepoRoot,
-    ...(tsConfigPath ? { tsConfigPath } : {}),
-    minify,
-    minifyIdentifiers,
-    sourceMaps,
-    sourceMapBannerType,
-    chunkNaming,
-    excludeDependencies,
-    dependenciesToExcludeFromBundle,
-    bundleAwsSdk,
-    isLambda,
-    nodeTarget,
-    shouldIgnoreAllDeps,
-    aliases,
-    packageAnalysisCache,
-    createPackagingError
-  });
+  const { buildResult, outdir, files, metafile, tracker, bunBuildStartedAt, bunBuildFinishedAt } =
+    await executeBunBuild({
+      entrypoints,
+      sharedOutdir,
+      cwd,
+      monorepoRoot,
+      ...(tsConfigPath ? { tsConfigPath } : {}),
+      minify,
+      minifyIdentifiers,
+      sourceMaps,
+      sourceMapBannerType,
+      chunkNaming,
+      excludeDependencies,
+      dependenciesToExcludeFromBundle,
+      bundleAwsSdk,
+      isLambda,
+      nodeTarget,
+      shouldIgnoreAllDeps,
+      aliases,
+      packageAnalysisCache,
+      createPackagingError
+    });
 
   // Separate entry files from chunk files
   const { chunkFiles, assetFiles } = categorizeOutputFiles(buildResult.outputs);
@@ -198,7 +199,8 @@ type DependencyTracker = {
   externalSpecifiers: Set<string>;
 };
 
-const getImportKey = ({ path, importer, kind }: Pick<Bun.OnResolveArgs, 'path' | 'importer' | 'kind'>) => [path, importer, kind].join('\0');
+const getImportKey = ({ path, importer, kind }: Pick<Bun.OnResolveArgs, 'path' | 'importer' | 'kind'>) =>
+  [path, importer, kind].join('\0');
 
 const createDependencyTracker = (): DependencyTracker => {
   const canonicalPaths = new Map<string, string>();
@@ -355,7 +357,7 @@ const executeBunBuild = async ({
       throw: false
     });
 
-    return { result, outdir };
+    return { result, metafile: result.success ? (result.metafile as BuildMetafile) : undefined, outdir };
   };
 
   let build: Awaited<ReturnType<typeof runBunBuild>>;
@@ -363,7 +365,7 @@ const executeBunBuild = async ({
   try {
     // Keep the first build unless separating application code from installed packages needs another pass.
     build = await runBunBuild({ outdir: sharedOutdir, analyzePlugin: createAnalyzePlugin(analyzeImport) });
-    const plan = build.result.success && entrypoints.length > 1 ? (build.result.metafile as BuildMetafile) : undefined;
+    const plan = entrypoints.length > 1 ? build.metafile : undefined;
     if (plan) {
       const anchor = await createOwnCodeAnchorSource({
         metafile: plan,
@@ -374,24 +376,20 @@ const executeBunBuild = async ({
         const outdir = `${sharedOutdir}-anchored`;
         // The same modules again, so the first pass already decided about their imports.
         let anchored = await runBunBuild({ outdir, analyzePlugin: createReplayPlugin(tracker), anchorSource: anchor });
-        const leavesOutMore =
-          anchored.result.success &&
-          (await leavesOutUnseenImport({
-            metafile: anchored.result.metafile as BuildMetafile,
-            seen: plan.inputs,
-            analyzeImport
-          }));
-        if (leavesOutMore) {
+        if (
+          anchored.metafile &&
+          (await leavesOutUnseenImport({ metafile: anchored.metafile, seen: plan.inputs, analyzeImport }))
+        ) {
           anchored = await runBunBuild({
             outdir,
             analyzePlugin: createAnalyzePlugin(analyzeImport),
             anchorSource: anchor
           });
         }
-        const candidate = anchored.result.metafile as BuildMetafile;
+        const candidate = anchored.metafile;
         // Reject unsafe execution order or additional package code that tree shaking would have removed.
         if (
-          anchored.result.success &&
+          candidate &&
           !hasMixedChunk(candidate) &&
           getPackageBytes(candidate) <= getPackageBytes(plan) * (1 + MAX_ANCHOR_PACKAGE_GROWTH) + 16 * 1024
         ) {
@@ -408,9 +406,9 @@ const executeBunBuild = async ({
     });
   }
   const bunBuildFinishedAt = performance.now();
-  const { result, outdir } = build;
+  const { result, metafile: emittedMetafile, outdir } = build;
 
-  if (!result.success) {
+  if (!emittedMetafile) {
     const errors = formatBuildLogs(result.logs, { cwd });
     throw createPackagingError({
       message: `Split bundle build failed: ${errors}`
@@ -421,9 +419,9 @@ const executeBunBuild = async ({
   await Promise.all(result.outputs.filter(({ path }) => isOwnCodeAnchorOutput(path)).map(({ path }) => remove(path)));
   const builtOutputs = result.outputs.filter(({ path }) => !isOwnCodeAnchorOutput(path));
   const builtMetafile: BuildMetafile = {
-    inputs: result.metafile!.inputs,
+    inputs: emittedMetafile.inputs,
     outputs: Object.fromEntries(
-      Object.entries(result.metafile!.outputs).filter(
+      Object.entries(emittedMetafile.outputs).filter(
         ([path, output]) =>
           !isOwnCodeAnchorOutput(path) && !(output.entryPoint && isOwnCodeAnchorOutput(output.entryPoint))
       )
@@ -591,15 +589,17 @@ const leavesOutUnseenImport = async ({
     Object.entries(metafile.inputs)
       .filter(([path]) => !(path in seen) && !isOwnCodeAnchorOutput(path))
       .flatMap(([path, { imports }]) =>
-        imports
-          .filter(({ original }) => original !== undefined && ANALYZED_IMPORT.test(original))
-          .map(({ original, kind }) =>
-            analyzeImport({
-              path: original!,
-              importer: resolveBunOutputPath(process.cwd(), path),
-              kind: kind as Bun.ImportKind
-            })
-          )
+        imports.flatMap(({ original, kind }) =>
+          original !== undefined && ANALYZED_IMPORT.test(original)
+            ? [
+                analyzeImport({
+                  path: original,
+                  importer: resolveBunOutputPath(process.cwd(), path),
+                  kind: kind as Bun.ImportKind
+                })
+              ]
+            : []
+        )
       )
   );
   return resolutions.some((resolution) => resolution !== undefined);
@@ -793,8 +793,7 @@ export const findAllChunksFromMetafile = (outputPath: string, metafile: BuildMet
   const toProcess = [outputPath];
   const processed = new Set<string>();
 
-  while (toProcess.length > 0) {
-    const current = toProcess.pop()!;
+  for (let current = toProcess.pop(); current !== undefined; current = toProcess.pop()) {
     if (processed.has(current)) continue;
     processed.add(current);
 
@@ -915,10 +914,9 @@ const createAssetAttribution = (assetFiles: string[], javascriptFiles: Map<strin
     for (const [path, { code }] of javascriptFiles) if (code.includes(basename(asset))) users.add(path);
   }
   return (closure: string[]) =>
-    assetFiles.filter((asset) => {
-      const users = referencedBy.get(asset)!;
-      return users.size === 0 || closure.some((file) => users.has(file));
-    });
+    [...referencedBy]
+      .filter(([, users]) => users.size === 0 || closure.some((file) => users.has(file)))
+      .map(([asset]) => asset);
 };
 
 /** One function's part of the build, before its package is written. */
@@ -974,10 +972,7 @@ const analyzeFunctions = async ({
 
       // Track chunk usage for layer analysis
       for (const chunk of allRequiredChunks) {
-        if (!chunkUsageMap.has(chunk)) {
-          chunkUsageMap.set(chunk, new Set());
-        }
-        chunkUsageMap.get(chunk)!.add(name);
+        chunkUsageMap.set(chunk, (chunkUsageMap.get(chunk) ?? new Set()).add(name));
       }
 
       // Convert metafile relative paths to absolute paths for file operations
@@ -1031,6 +1026,13 @@ const toPackagedJavaScript = (file: EmittedJavaScript, edits: TextEdit[]): Packa
   return { code, ...(sourceMap && { sourceMap: JSON.stringify(sourceMap) }) };
 };
 
+/** The file the build emitted as `name`, which its own output names. */
+const getEmitted = <File>(files: Map<string, File>, name: string) => {
+  const file = files.get(name);
+  if (!file) throw new Error(`The split build emitted no ${name}.`);
+  return file;
+};
+
 /** Writes every function's package once: its entry, the chunks that are not in a layer, its assets and Prisma engine. */
 const writeFunctionPackages = async ({
   functions,
@@ -1050,7 +1052,7 @@ const writeFunctionPackages = async ({
   // Every consumer needs the same chunk and map, so both are prepared once per build.
   const chunks = new Map(
     [...new Set(functions.flatMap(({ chunkPaths }) => chunkPaths))].map((path) => {
-      const file = files.get(path)!;
+      const file = getEmitted(files, path);
       return [
         basename(path),
         toPackagedJavaScript(file, getChunkImportEdits(file.code, getChunkPrefixFor(layeredChunkNames, './')))
@@ -1069,7 +1071,7 @@ const writeFunctionPackages = async ({
 
         // The entry imports its chunks from the function's own `chunks/` or the layer mount, exports its handler as
         // default too, and names its map after its new name.
-        const entry = files.get(entryPath)!;
+        const entry = getEmitted(files, entryPath);
         const entryEdits = [
           ...getChunkImportEdits(entry.code, getChunkPrefixFor(layeredChunkNames, './chunks/')),
           ...[getDefaultExportEdit(entry.code), getSourceMappingUrlEdit(entry.code, 'index.js.map')].filter(
@@ -1078,7 +1080,7 @@ const writeFunctionPackages = async ({
         ];
         await Promise.all([
           writeJavaScript(entryFile, toPackagedJavaScript(entry, entryEdits)),
-          ...localChunks.map((name) => writeJavaScript(join(chunksDirectory, name), chunks.get(name)!)),
+          ...localChunks.map((name) => writeJavaScript(join(chunksDirectory, name), getEmitted(chunks, name))),
           ...assetPaths.map((path) => copy(path, join(distFolderPath, basename(path)))),
           // Create package.json for ESM
           outputJSON(join(distFolderPath, 'package.json'), { type: 'module' })

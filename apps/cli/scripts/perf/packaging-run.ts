@@ -318,7 +318,10 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
       nodeTarget: nodeVersion,
       assignLayers: ({ chunkAnalysis }) => {
         const assignmentStartedAt = performance.now();
-        const assignment = assignChunksToLayers(chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, maxLayers: chunkLayerBudget });
+        const assignment = assignChunksToLayers(chunkAnalysis, {
+          ...DEFAULT_LAYER_CONFIG,
+          maxLayers: chunkLayerBudget
+        });
         layerAssignmentMs = performance.now() - assignmentStartedAt;
         return assignment;
       },

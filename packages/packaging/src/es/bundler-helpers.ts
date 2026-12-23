@@ -198,9 +198,7 @@ export const createModuleResolver = ({ cwd, monorepoRoot }: { cwd: string; monor
     if (cached !== undefined) return cached;
     const parent = dirname(directory);
     const result =
-      parent === directory ||
-      existsSync(join(directory, 'package.json')) ||
-      existsSync(join(directory, 'node_modules'))
+      parent === directory || existsSync(join(directory, 'package.json')) || existsSync(join(directory, 'node_modules'))
         ? directory
         : getLookupDirectory(parent);
     lookupDirectoryCache.set(directory, result);
@@ -233,8 +231,7 @@ export const createModuleResolver = ({ cwd, monorepoRoot }: { cwd: string; monor
   };
 
   const findModulePath = (moduleName: string, importer?: string): string | null => {
-    const directory =
-      importer && isAbsolute(importer) ? getLookupDirectory(dirname(toRealPath(importer))) : undefined;
+    const directory = importer && isAbsolute(importer) ? getLookupDirectory(dirname(toRealPath(importer))) : undefined;
     const cacheKey = directory === undefined ? moduleName : `${moduleName}\0${directory}`;
     if (modulePathCache.has(cacheKey)) return modulePathCache.get(cacheKey) ?? null;
     const fromImporter = directory === undefined ? null : findModulePathFromDirectory(moduleName, directory);
