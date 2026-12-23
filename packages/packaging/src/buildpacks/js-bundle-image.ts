@@ -5,6 +5,7 @@ import type {
   DockerImageInspectionActions,
   EsBuildActions,
   ImageBuildActions,
+  ImageCache,
   JsBundleOptions,
   PackagingActivity,
   StpBuildpackInput
@@ -38,6 +39,7 @@ export const buildJsBundleImage = async ({
   dockerBuildOutputArchitecture,
   cacheFromRef,
   cacheToRef,
+  imageCache,
   devMode,
   runtime = 'node',
   runtimeTools,
@@ -71,6 +73,7 @@ export const buildJsBundleImage = async ({
     minify: boolean;
     cacheFromRef?: string | undefined;
     cacheToRef?: string | undefined;
+    imageCache?: ImageCache | undefined;
     devMode?: boolean | undefined;
     /** The image's JavaScript runtime. */
     runtime?: JsBundleImageRuntime | undefined;
@@ -227,8 +230,9 @@ export const buildJsBundleImage = async ({
     imageTag: localImageName,
     buildContextPath,
     dockerBuildOutputArchitecture,
-    cacheFromRef,
-    cacheToRef
+    // The installed dependencies are one layer of the image, so its own cache is enough. An image that runs no command
+    // has nothing to reuse.
+    ...(imageCache && /^RUN /m.test(dockerfileContents) && { imageCache })
   });
 
   buildImageStep.succeed({
