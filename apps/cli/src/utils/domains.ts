@@ -1,9 +1,12 @@
 import type { CertificateDetail } from '@domain-services/domain-manager/types';
-import { parse } from 'tldts';
 import { ExpectedError } from './errors';
 
 /** Null for a name without a registrable domain, such as `localhost` or an IP address. */
-export const getApexDomain = (fullDomainName: string): string | null => parse(fullDomainName).domain;
+export const getApexDomain = (fullDomainName: string): string | null => {
+  // Loaded on first use: every command loads this module for its error messages, and the list of public suffixes is big.
+  const { parse }: typeof import('tldts') = require('tldts');
+  return parse(fullDomainName).domain;
+};
 
 /** The apex domain of a domain a stack uses. Stacktape manages DNS and certificates by apex domain. */
 export const requireApexDomain = (fullDomainName: string): string => {

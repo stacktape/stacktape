@@ -229,7 +229,7 @@ export const synthesizeFixture = async ({
     await configManager.init({
       configRequired: true,
       context: {
-        ...getConfigManagerContext(stackContext),
+        ...(await getConfigManagerContext(stackContext)),
         consoleConnected,
         ...(permissionsBoundaryArn && { permissionsBoundaryArn }),
         ...(preview && { preview }),
