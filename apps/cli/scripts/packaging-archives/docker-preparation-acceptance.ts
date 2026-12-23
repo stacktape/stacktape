@@ -1294,19 +1294,23 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
       files: { 'src/single.ts': HANDLER, ...MULTI_STAGE_IMAGE_FILES },
       check: (run) => {
         expectPackaged(run, ['cached-service-container', 'single']);
-        // The builder check and the ECR login run at the same time, so either may reach Docker first.
+        // Docker's image store decides whether the builder is needed. That question, the builder check after it and the
+        // ECR login run at the same time, so the login may reach Docker at any point among them.
         const [platformCheck, ...rest] = operations(run);
+        const preparation = rest.slice(0, 3);
         expect(
           platformCheck === 'buildx inspect' &&
-            JSON.stringify(rest.slice(0, 2).sort()) === JSON.stringify(['buildx inspect', 'login']) &&
-            JSON.stringify(rest.slice(2)) === JSON.stringify(['buildx build', 'image inspect']),
-          `Docker was asked ${JSON.stringify(operations(run))}, expected the platform check, the builder check and the login, then the cached build.`
+            preparation.includes('login') &&
+            JSON.stringify(preparation.filter((operation) => operation !== 'login')) ===
+              JSON.stringify(['info', 'buildx inspect']) &&
+            JSON.stringify(rest.slice(3)) === JSON.stringify(['buildx build', 'image inspect']),
+          `Docker was asked ${JSON.stringify(operations(run))}, expected the platform check, the image store question, the builder check and the login, then the cached build.`
         );
         expect(
           run.dockerOperations.some(({ reason }) => reason === 'cache builder'),
           'The Stacktape builder was not checked.'
         );
-        const build = run.dockerOperations[3]!;
+        const build = run.dockerOperations[4]!;
         expect(
           build.args.includes('stacktape-builder') &&
             build.args.includes('--cache-from') &&
