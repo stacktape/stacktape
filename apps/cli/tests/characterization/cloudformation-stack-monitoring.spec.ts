@@ -456,6 +456,34 @@ describe('stack deletes', () => {
     );
   });
 
+  test('asks again as soon as another resource is gone, but not on every poll while nothing changes', async () => {
+    const asked: string[][] = [];
+    await withMonitor(
+      async ({ monitoring, settled, poll, events }) => {
+        const start = [deleteEvent('Topic', 'DELETE_IN_PROGRESS', 1), stackEvent('DELETE_IN_PROGRESS')];
+        events.mockResolvedValue(start);
+        await poll(3);
+        expect(asked).toEqual([['Topic', 'Role']]);
+        expect(settled()).toBe('pending');
+        events.mockResolvedValue([deleteEvent('Topic', 'DELETE_COMPLETE', 2), ...start]);
+        await poll();
+        expect(asked).toEqual([['Topic', 'Role'], ['Role']]);
+        await expect(monitoring).resolves.toMatchObject({ deletionContinuesInBackground: [{ logicalId: 'Role' }] });
+      },
+      {
+        action: 'delete',
+        stackResources: [
+          ['Topic', 'AWS::SNS::Topic'],
+          ['Role', 'AWS::IAM::Role']
+        ],
+        canFinishDeleteInBackground: async (pending) => {
+          asked.push(pending.map(({ logicalId }) => logicalId));
+          return pending.some(({ logicalId }) => logicalId === 'Topic') ? undefined : pending;
+        }
+      }
+    );
+  });
+
   test('keeps waiting while a resource has failed to delete, or the caller declines', async () => {
     for (const failed of [true, false]) {
       let asked = 0;
