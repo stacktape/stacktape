@@ -391,7 +391,6 @@ const executeBunBuild = async ({
   const renames = await normalizeSplitBuildIdentity({
     javascriptFiles: builtOutputs.filter(({ path }) => path.endsWith('.js')).map(({ path }) => path),
     projectRoot: monorepoRoot || cwd,
-    sourcesResolveFrom: sharedOutdir,
     chunkNaming,
     chunkKeys: new Map(
       Object.entries(builtMetafile.outputs)

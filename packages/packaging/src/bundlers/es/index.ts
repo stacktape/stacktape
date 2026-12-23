@@ -663,7 +663,7 @@ export const buildEsCode = async ({
         normalizeBundleIdentity({
           javascriptPath,
           projectRoot: monorepoRoot || cwd,
-          sourcesResolveFrom: outdir ?? dirname(javascriptPath)
+          emittedDirectory: dirname((distPath && buildResult.outputs[0]?.path) || javascriptPath)
         })
       )
     );

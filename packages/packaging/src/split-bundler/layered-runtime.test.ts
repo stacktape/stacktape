@@ -127,7 +127,11 @@ test('functions load their shared chunk from the layer mount and only ship the a
         readFile(join(root, 'functions', 'reports', 'chunks', chunk))
       ]);
       expect(orders).toEqual(reports);
-      if (chunk.endsWith('.map')) expect(JSON.parse(orders.toString()).sourcesContent).toBeUndefined();
+      if (chunk.endsWith('.map')) {
+        const map = JSON.parse(orders.toString());
+        expect(map.sourcesContent).toBeUndefined();
+        expect(map.sources).toContain('src/lib/shared.ts');
+      }
     })
   );
   // The shared code is the project's own, which normally stays in the functions; this layers it as large own code is.

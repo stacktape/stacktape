@@ -68,16 +68,15 @@ export const deterministicDebugId = (code: string): string =>
   sha256(code.replace(DEBUG_ID_COMMENT, '').replace(SOURCE_MAPPING_URL_COMMENT, '')).slice(0, 32).toUpperCase();
 
 /**
- * Bun's unminified output precedes each module with `// <path>` relative to its output directory, which lies under
- * the build directory. Such comments are rewritten relative to the project root. A comment line carries no mapping
- * segments, so the map stays correct.
+ * Bun's unminified output precedes each module with `// <path>` relative to its working directory. Such comments are
+ * rewritten relative to the project root. A comment line carries no mapping segments, so the map stays correct.
  */
 const PATH_COMMENT_LINE = /^\/\/ (\.{1,2}\/\S+|\S+\/\S+)$/gm;
-const rewritePathComments = (code: string, resolveFrom: string, projectRoot: string) =>
+const rewritePathComments = (code: string, projectRoot: string) =>
   code.replace(PATH_COMMENT_LINE, (line, path: string) =>
     /^[a-z][a-z\d+.-]*:\/\//i.test(path)
       ? line
-      : `// ${projectRelativeSource(resolveBunOutputPath(resolveFrom, path), projectRoot)}`
+      : `// ${projectRelativeSource(resolveBunOutputPath(process.cwd(), path), projectRoot)}`
   );
 
 /** A chunk's content-derived name: its code with chunk references and the debug ID masked. */
@@ -86,12 +85,15 @@ const contentChunkName = (code: string) =>
 
 const readJson = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
 
-/** Rebase sources and stamp the final code's ID in the same pass that renames the map's file. */
+/**
+ * Rebase sources and stamp the final code's ID in the same pass that renames the map's file. Bun writes a map's
+ * `sources` relative to the folder it puts that file in, which `emittedIn` returns for a file moved since.
+ */
 const normalizeOutputs = async (
   codes: Map<string, string>,
   projectRoot: string,
-  resolveFrom: string,
-  renames: Map<string, string>
+  renames: Map<string, string>,
+  emittedIn: (path: string) => string = dirname
 ) => {
   const rewrite = (text: string) => text.replace(CHUNK_NAME, (name) => renames.get(name) ?? name);
   // A normalized name can be another chunk's original name. Read all inputs before replacing any of them.
@@ -113,7 +115,7 @@ const normalizeOutputs = async (
           map.sources = map.sources.map((source) =>
             typeof source === 'string' && !/^[a-z][a-z\d+.-]*:\/\//i.test(source)
               ? projectRelativeSource(
-                  resolveBunOutputPath(resolveFrom, root ? `${root}/${source}` : source),
+                  resolveBunOutputPath(emittedIn(path), root ? `${root}/${source}` : source),
                   projectRoot
                 )
               : source
@@ -147,14 +149,11 @@ const normalizeOutputs = async (
 export const normalizeSplitBuildIdentity = async ({
   javascriptFiles,
   projectRoot,
-  sourcesResolveFrom,
   chunkKeys = new Map(),
   chunkNaming = 'content'
 }: {
   javascriptFiles: string[];
   projectRoot: string;
-  /** The folder the maps' `sources` are relative to as Bun wrote them (its output directory). */
-  sourcesResolveFrom: string;
   /** Project-relative input-set identities from the metafile, independent of Bun's path-salted filenames. */
   chunkKeys?: Map<string, string>;
   chunkNaming?: 'input-set' | 'content';
@@ -162,8 +161,7 @@ export const normalizeSplitBuildIdentity = async ({
   const codes = new Map(
     await Promise.all(
       javascriptFiles.map(
-        async (path) =>
-          [path, rewritePathComments(await readFile(path, 'utf8'), sourcesResolveFrom, projectRoot)] as const
+        async (path) => [path, rewritePathComments(await readFile(path, 'utf8'), projectRoot)] as const
       )
     )
   );
@@ -224,7 +222,7 @@ export const normalizeSplitBuildIdentity = async ({
     targets.add(next);
     if (next !== name) renames.set(name, next);
   }
-  await normalizeOutputs(codes, projectRoot, sourcesResolveFrom, renames);
+  await normalizeOutputs(codes, projectRoot, renames);
   return renames;
 };
 
@@ -232,14 +230,14 @@ export const normalizeSplitBuildIdentity = async ({
 export const normalizeBundleIdentity = async ({
   javascriptPath,
   projectRoot,
-  sourcesResolveFrom
+  emittedDirectory
 }: {
   javascriptPath: string;
   projectRoot: string;
-  /** Bun's output directory, which its path comments and map `sources` are relative to. */
-  sourcesResolveFrom: string;
+  /** The folder Bun put the bundle in, before it was moved to `javascriptPath`. */
+  emittedDirectory: string;
 }) => {
   const code = await readFile(javascriptPath, 'utf8');
-  const rewritten = rewritePathComments(code, sourcesResolveFrom, projectRoot);
-  await normalizeOutputs(new Map([[javascriptPath, rewritten]]), projectRoot, sourcesResolveFrom, new Map());
+  const rewritten = rewritePathComments(code, projectRoot);
+  await normalizeOutputs(new Map([[javascriptPath, rewritten]]), projectRoot, new Map(), () => emittedDirectory);
 };
