@@ -155,7 +155,7 @@ export const invokeInLambdaImage = async <Response = unknown>({
 /**
  * A production split build of `project`'s `src/<name>.ts` handlers under `directory` (`functions/<name>`, `shared`,
  * `layers`): chunks used by two or more functions go into layers, which are then created. Returns each function's
- * chunk names as the build left them, before layering moved some of them out.
+ * chunk names, those in layers included.
  */
 export const buildSplitProjectWithLayers = async ({
   project,
@@ -178,6 +178,13 @@ export const buildSplitProjectWithLayers = async ({
     minify: true,
     sourceMaps: 'external',
     sourceMapBannerType: 'pre-compiled',
+    assignLayers: ({ chunkAnalysis }) =>
+      assignChunksToLayers(chunkAnalysis, {
+        minUsageCount: 2,
+        minChunkSize: 1,
+        maxLayers: 3,
+        maxLayerSize: 50 * 1024 * 1024
+      }),
     installDependencies: async () => undefined,
     createPackagingError
   });
@@ -185,24 +192,13 @@ export const buildSplitProjectWithLayers = async ({
     names.map((name) => [
       name,
       new Set(
-        split.lambdaOutputs
-          .get(name)!
-          .files.filter((file) => file.includes('/chunks/'))
-          .map((file) => basename(file))
+        split.chunkAnalysis
+          .filter(({ usedByLambdas }) => usedByLambdas.includes(name))
+          .map(({ chunkName }) => chunkName)
       )
     ])
   );
-  const layerAssignment = assignChunksToLayers(split.chunkAnalysis, {
-    minUsageCount: 2,
-    minChunkSize: 1,
-    maxLayers: 3,
-    maxLayerSize: 50 * 1024 * 1024
-  });
-  const { layerArtifacts } = await createLayerArtifacts({
-    lambdaOutputs: split.lambdaOutputs,
-    layerAssignment,
-    layerBasePath: join(directory, 'layers')
-  });
+  const { layerArtifacts } = await createLayerArtifacts({ split, layerBasePath: join(directory, 'layers') });
   return { layerArtifacts, chunksByFunction };
 };
 

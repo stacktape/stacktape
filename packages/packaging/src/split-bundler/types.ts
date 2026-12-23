@@ -93,14 +93,23 @@ export type SplitBundleResult = {
   timings: SplitBundleTimings;
   /** Chunk usage analysis for layer optimization */
   chunkAnalysis: ChunkUsageAnalysis[];
+  /** What `assignLayers` decided; every chunk is in the functions that use it when the option was omitted. */
+  layerAssignment: LayerAssignmentResult;
+  /** The finished chunks by file name. `createLayerArtifacts` writes the layered ones. */
+  chunks: Map<string, PackagedChunk>;
+};
+
+/** A shared chunk as every function or layer that holds it ships it. */
+export type PackagedChunk = {
+  code: string;
+  /** Its source map as compact JSON, without `sourcesContent`. */
+  sourceMap?: string | undefined;
 };
 
 /** Analysis of a single chunk's usage across lambdas */
 export type ChunkUsageAnalysis = {
   /** Chunk filename (e.g., "chunk-abc123.js") */
   chunkName: string;
-  /** Full path to the chunk file in shared outdir */
-  chunkPath: string;
   /** Size in bytes */
   sizeBytes: number;
   /** Lambda names that use this chunk */
@@ -118,7 +127,6 @@ export type ChunkUsageAnalysis = {
 /** Layer assignment for a single chunk */
 export type ChunkLayerAssignment = {
   chunkName: string;
-  chunkPath: string;
   /** Layer number (1-5) or 0 if chunk stays in lambda package */
   layerNumber: number;
 };
@@ -204,6 +212,17 @@ export type BuildSplitBundleOptions = {
   architecture?: 'x64' | 'arm64' | undefined;
   /** Application action run before Bun resolves the entrypoints. */
   installDependencies: () => Promise<void>;
+  /**
+   * Chooses the chunks that go to layers. It runs before any function package is written, so a layered chunk is never
+   * copied into one. Without it, every function carries all its chunks.
+   */
+  assignLayers?:
+    | ((build: {
+        chunkAnalysis: ChunkUsageAnalysis[];
+        /** Whether a function also needs a dependency layer, which takes one of its layer slots. */
+        needsDependencyLayer: boolean;
+      }) => LayerAssignmentResult)
+    | undefined;
   /** Preserves the application's typed PACKAGING error contract without importing application code. */
   createPackagingError: (details: PackagingErrorDetails) => Error;
   /** The build's cache when other functions are packaged beside this split build; a new one otherwise. */

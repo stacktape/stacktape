@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { copy, ensureDir, pathExists, readJson } from 'fs-extra';
 import { isProjectBoundary } from './project-root';
 import type { NativeFiles } from './native-packages';
+import type { ResolvedPackageDependency } from '../runtime-contracts';
 import { lstat, open, readdir, readFile, realpath, stat, symlink } from 'node:fs/promises';
 
 export type PackageManifest = {
@@ -130,6 +131,8 @@ export type PackageAnalysisCache = {
   nativeFiles: Map<string, Promise<NativeFiles>>;
   /** Whether each installed package reads its own files at run time. */
   readsOwnFiles: Map<string, Promise<boolean>>;
+  /** What each imported package needs installed beside the bundle (`analyzeDependency`). */
+  externalDependencies: Map<string, Promise<ResolvedPackageDependency[]>>;
 };
 
 export const createPackageAnalysisCache = (): PackageAnalysisCache => ({
@@ -137,7 +140,8 @@ export const createPackageAnalysisCache = (): PackageAnalysisCache => ({
   packageRoots: new Map(),
   closures: new Map(),
   nativeFiles: new Map(),
-  readsOwnFiles: new Map()
+  readsOwnFiles: new Map(),
+  externalDependencies: new Map()
 });
 
 type PackageRootChain = {

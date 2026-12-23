@@ -18,7 +18,7 @@ import { withoutSourcesContent } from './packaged-source-map';
 export type TextEdit = { start: number; end: number; text: string };
 
 /** A map as read from disk. A map without `mappings` has nothing to move, and is kept. */
-type SourceMapJson = {
+export type SourceMapJson = {
   sources?: (string | null)[] | undefined;
   mappings?: string | undefined;
   [key: string]: unknown;
@@ -48,6 +48,51 @@ export const applyTextEdits = (code: string, edits: TextEdit[]): string => {
   return output + code.slice(position);
 };
 
+const VLQ_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const VLQ_VALUES = new Uint8Array(128);
+for (let digit = 0; digit < VLQ_DIGITS.length; digit += 1) VLQ_VALUES[VLQ_DIGITS.charCodeAt(digit)] = digit;
+
+/**
+ * The offset in `mappings` behind the first segment of generated line `line` that starts at or after `column`, or -1
+ * when the line has none. Every position in a mapping is relative to the segment before it, so text inserted before
+ * that segment changes only its own numbers and the ones before it: everything behind it can be kept as text.
+ */
+const findSettledOffset = (mappings: string, line: number, column: number) => {
+  let offset = 0;
+  for (let current = 0; current < line; current += 1) {
+    offset = mappings.indexOf(';', offset) + 1;
+    if (offset === 0) return -1;
+  }
+  const lineEnd = mappings.indexOf(';', offset);
+  const end = lineEnd === -1 ? mappings.length : lineEnd;
+  let segmentColumn = 0;
+  while (offset < end) {
+    let value = 0;
+    let shift = 0;
+    let digit: number;
+    do {
+      digit = VLQ_VALUES[mappings.charCodeAt(offset)]!;
+      offset += 1;
+      value += (digit & 31) * 2 ** shift;
+      shift += 5;
+    } while (digit & 32);
+    segmentColumn += value % 2 ? -(value - 1) / 2 : value / 2;
+    const comma = mappings.indexOf(',', offset);
+    const segmentEnd = comma === -1 || comma > end ? end : comma;
+    if (segmentColumn >= column) return segmentEnd;
+    offset = segmentEnd + 1;
+  }
+  return -1;
+};
+
+type LineEdits = Map<number, { start: number; end: number; delta: number }[]>;
+
+/** Whether a segment starts inside replaced text, so that shifting may drop it. */
+const hasCollapsingSegment = (lines: SourceMapSegment[][], editsByLine: LineEdits) =>
+  [...editsByLine].some(([line, edits]) =>
+    lines[line]?.some(([column]) => edits.some(({ start, end }) => column > start && column < end))
+  );
+
 /**
  * `map` for `code` after `edits`. Each segment keeps its original position and moves with the generated text it
  * starts. A segment inside replaced text (which only ever describes the replaced specifier) moves to the start of the
@@ -55,8 +100,7 @@ export const applyTextEdits = (code: string, edits: TextEdit[]): string => {
  */
 const shiftSourceMap = <Map extends SourceMapJson>(map: Map, code: string, edits: TextEdit[]): Map => {
   if (edits.length === 0 || typeof map.mappings !== 'string') return map;
-  const lines = decode(map.mappings);
-  const editsByLine = new Map<number, { start: number; end: number; delta: number }[]>();
+  const editsByLine: LineEdits = new Map();
   let line = 0;
   let lineStart = 0;
   let scanned = 0;
@@ -74,6 +118,17 @@ const shiftSourceMap = <Map extends SourceMapJson>(map: Map, code: string, edits
       delta: edit.text.length - (edit.end - edit.start)
     });
     editsByLine.set(line, lineEdits);
+  }
+  // Chunk specifiers are at the top of a file whose map can be megabytes long: read only the part the edits move.
+  const { mappings } = map;
+  const settledOffset = findSettledOffset(mappings, line, editsByLine.get(line)!.at(-1)!.end);
+  let lines = decode(settledOffset === -1 ? mappings : mappings.slice(0, settledOffset));
+  // The text behind the last segment read continues from its source, line, column and name, so it must have them all or
+  // every segment before it must be kept.
+  let rest = settledOffset === -1 ? '' : mappings.slice(settledOffset);
+  if (rest && lines.at(-1)!.at(-1)!.length < 5 && hasCollapsingSegment(lines, editsByLine)) {
+    lines = decode(mappings);
+    rest = '';
   }
   for (const [lineIndex, lineEdits] of editsByLine) {
     const segments = lines[lineIndex];
@@ -97,8 +152,14 @@ const shiftSourceMap = <Map extends SourceMapJson>(map: Map, code: string, edits
     }
     lines[lineIndex] = shifted;
   }
-  return { ...map, mappings: encode(lines) };
+  return { ...map, mappings: encode(lines) + rest };
 };
+
+/** `code` and its map, both with `edits` applied. */
+export const editJavaScript = (
+  { code, sourceMap }: { code: string; sourceMap?: SourceMapJson | undefined },
+  edits: TextEdit[]
+) => ({ code: applyTextEdits(code, edits), sourceMap: sourceMap && shiftSourceMap(sourceMap, code, edits) });
 
 /**
  * Writes the JavaScript at `from` to `to` with `edits` applied, and its map, if it has one, to `<to>.map`, shifted to

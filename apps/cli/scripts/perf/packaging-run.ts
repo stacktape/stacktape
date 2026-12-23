@@ -295,6 +295,13 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
         distFolderPath: artifactFolder(jobName)
       };
     });
+    // The fixture attaches no layers of its own and has no native layer, so nothing else claims a layer slot.
+    const userLayersOnOneLambda = 0;
+    const chunkLayerBudget = Math.max(
+      1,
+      Math.min(DEFAULT_LAYER_CONFIG.maxLayers, LAMBDA_MAX_LAYERS - userLayersOnOneLambda)
+    );
+    let layerAssignmentMs = 0;
     const splitResult = await buildSplitBundle({
       entrypoints,
       sharedOutdir: fsPaths.absoluteSplitBundleOutdir({ invocationId }),
@@ -309,6 +316,12 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
       dependenciesToExcludeFromBundle: [],
       isLambda: true,
       nodeTarget: nodeVersion,
+      assignLayers: ({ chunkAnalysis }) => {
+        const assignmentStartedAt = performance.now();
+        const assignment = assignChunksToLayers(chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, maxLayers: chunkLayerBudget });
+        layerAssignmentMs = performance.now() - assignmentStartedAt;
+        return assignment;
+      },
       installDependencies,
       createPackagingError: ({ message, hint, cause }) =>
         createCliPackagingError({ type: 'PACKAGING', message, hint, cause })
@@ -318,24 +331,13 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
       await refuse(`build native dependency layers (${nativeDependencies.map(({ name }) => name).join(', ')})`)();
     }
 
-    const assignmentStartedAt = performance.now();
-    // The fixture attaches no layers of its own and has no native layer, so nothing else claims a layer slot.
-    const userLayersOnOneLambda = 0;
-    const chunkLayerBudget = Math.max(
-      1,
-      Math.min(DEFAULT_LAYER_CONFIG.maxLayers, LAMBDA_MAX_LAYERS - userLayersOnOneLambda)
-    );
-    const layerAssignment = assignChunksToLayers(splitResult.chunkAnalysis, {
-      ...DEFAULT_LAYER_CONFIG,
-      maxLayers: chunkLayerBudget
-    });
+    const { layerAssignment } = splitResult;
     const layerArtifactsStartedAt = performance.now();
     const layerArtifacts =
       layerAssignment.layeredChunks.length > 0
         ? (
             await createLayerArtifacts({
-              lambdaOutputs: splitResult.lambdaOutputs,
-              layerAssignment,
+              split: splitResult,
               layerBasePath: `${fsPaths.absoluteBuildFolderPath({ invocationId })}/layers`
             })
           ).layerArtifacts.map((layer) => ({
@@ -399,7 +401,7 @@ const run = async (request: RunRequest, readyMs: number): Promise<RunResult> => 
       timings: {
         functions: entrypoints.length,
         bundle: splitResult.timings,
-        layerAssignmentMs: layerArtifactsStartedAt - assignmentStartedAt,
+        layerAssignmentMs,
         layerArtifactsMs: layerArtifactsFinishedAt - layerArtifactsStartedAt,
         finalizeMs: finalizeFinishedAt - finalizeStartedAt,
         hashMs: sumAndMax(hashMs),

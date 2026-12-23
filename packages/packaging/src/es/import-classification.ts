@@ -23,6 +23,7 @@ import {
   findInstalledPackage,
   isOptionalPeer,
   readPackageManifest,
+  remember,
   type PackageAnalysisCache
 } from './installed-packages';
 import { getNativeReason } from './native-packages';
@@ -368,11 +369,13 @@ export const classifyResolvedModule = async ({
     return { outcome: 'bundle', externalDependencies: [] };
   }
 
-  const externalDependencies = await analyzeDependency({
-    dependenciesToExcludeFromBundle,
-    dependency: { name: moduleName, path: modulePath },
-    cache
-  });
+  // A package is imported from many files, and the answer is the same for all of them. Each caller marks its own copy.
+  const analysis = await remember(
+    cache.externalDependencies,
+    [moduleName, modulePath, ...dependenciesToExcludeFromBundle].join('\0'),
+    () => analyzeDependency({ dependenciesToExcludeFromBundle, dependency: { name: moduleName, path: modulePath }, cache })
+  );
+  const externalDependencies = analysis.map((dependency) => ({ ...dependency }));
   const self = externalDependencies.find((dependency) => dependency.path === modulePath);
   if (!self) return { outcome: 'bundle', externalDependencies };
   // cosmiconfig imports TypeScript, its optional peer, to read `.ts` configuration files. A production install has the

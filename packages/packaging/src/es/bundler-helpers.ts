@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { readFile } from 'fs-extra';
@@ -152,6 +152,7 @@ export const createModuleResolver = ({ cwd, monorepoRoot }: { cwd: string; monor
   const projectModulePathCache = new Map<string, string | null>();
   const realPathCache = new Map<string, string>();
   const requireCache = new Map<string, ReturnType<typeof createRequire>>();
+  const lookupDirectoryCache = new Map<string, string>();
 
   const toRealPath = (path: string): string => {
     const cached = realPathCache.get(path);
@@ -188,15 +189,33 @@ export const createModuleResolver = ({ cwd, monorepoRoot }: { cwd: string; monor
     }
   };
 
-  const findModulePathFromImporter = (moduleName: string, importer: string): string | null => {
-    const realImporter = toRealPath(importer);
+  /**
+   * The nearest directory on the way up from `directory` with a `package.json` or a `node_modules`. A package name means
+   * the same in every directory in between, so all files of a package share one lookup.
+   */
+  const getLookupDirectory = (directory: string): string => {
+    const cached = lookupDirectoryCache.get(directory);
+    if (cached !== undefined) return cached;
+    const parent = dirname(directory);
+    const result =
+      parent === directory ||
+      existsSync(join(directory, 'package.json')) ||
+      existsSync(join(directory, 'node_modules'))
+        ? directory
+        : getLookupDirectory(parent);
+    lookupDirectoryCache.set(directory, result);
+    return result;
+  };
+
+  const findModulePathFromDirectory = (moduleName: string, directory: string): string | null => {
     try {
-      const manifestPath = requireFrom(realImporter).resolve(`${moduleName}/package.json`);
+      // `createRequire` resolves relative to a file; the file need not exist.
+      const manifestPath = requireFrom(join(directory, '__stp-resolve-from.js')).resolve(`${moduleName}/package.json`);
       if (isAbsolute(manifestPath)) return dirname(manifestPath);
     } catch {
       // The package may hide package.json behind exports, or be unreachable from this importer.
     }
-    return walkNodeModules(moduleName, dirname(realImporter));
+    return walkNodeModules(moduleName, directory);
   };
 
   const findModulePathFromProject = (moduleName: string): string | null => {
@@ -214,10 +233,11 @@ export const createModuleResolver = ({ cwd, monorepoRoot }: { cwd: string; monor
   };
 
   const findModulePath = (moduleName: string, importer?: string): string | null => {
-    const usableImporter = importer && isAbsolute(importer) ? importer : null;
-    const cacheKey = usableImporter ? `${moduleName}\0${usableImporter}` : moduleName;
+    const directory =
+      importer && isAbsolute(importer) ? getLookupDirectory(dirname(toRealPath(importer))) : undefined;
+    const cacheKey = directory === undefined ? moduleName : `${moduleName}\0${directory}`;
     if (modulePathCache.has(cacheKey)) return modulePathCache.get(cacheKey) ?? null;
-    const fromImporter = usableImporter ? findModulePathFromImporter(moduleName, usableImporter) : null;
+    const fromImporter = directory === undefined ? null : findModulePathFromDirectory(moduleName, directory);
     const result = (fromImporter && toRealPath(fromImporter)) || findModulePathFromProject(moduleName);
     modulePathCache.set(cacheKey, result);
     return result;

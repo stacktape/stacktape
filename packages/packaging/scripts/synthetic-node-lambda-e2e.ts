@@ -284,6 +284,13 @@ try {
     minify: true,
     sourceMaps: 'external',
     sourceMapBannerType: 'pre-compiled',
+    assignLayers: ({ chunkAnalysis }) =>
+      assignChunksToLayers(chunkAnalysis, {
+        minUsageCount: 2,
+        minChunkSize: 1,
+        maxLayers: 3,
+        maxLayerSize: 50 * 1024 * 1024
+      }),
     installDependencies: async () => undefined,
     createPackagingError
   });
@@ -304,18 +311,11 @@ try {
     );
   }
 
-  const assignment = assignChunksToLayers(splitResult.chunkAnalysis, {
-    minUsageCount: 2,
-    minChunkSize: 1,
-    maxLayers: 3,
-    maxLayerSize: 50 * 1024 * 1024
-  });
-  if (assignment.layeredChunks.length === 0) {
+  if (splitResult.layerAssignment.layeredChunks.length === 0) {
     throw new Error('The shared synthetic module was not assigned to a layer.');
   }
   const { layerArtifacts } = await createLayerArtifacts({
-    lambdaOutputs: splitResult.lambdaOutputs,
-    layerAssignment: assignment,
+    split: splitResult,
     layerBasePath: join(buildRoot, 'layers')
   });
   const sharedLayer = layerArtifacts[0];

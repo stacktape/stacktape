@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { normalizeSplitBuildIdentity, projectRelativeSource, resolveBunOutputPath } from './artifact-identity';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 describe('artifact identity', () => {
   test('ambiguous input sets do not rename unrelated shared modules after a source edit', async () => {
@@ -17,7 +17,7 @@ describe('artifact identity', () => {
           'chunk-cccccccc.js': 'export const right = 2;'
         };
         await Promise.all(Object.entries(sources).map(([name, code]) => writeFile(join(directory, name), code)));
-        return normalizeSplitBuildIdentity({
+        const { renames } = await normalizeSplitBuildIdentity({
           javascriptFiles: Object.keys(sources).map((name) => join(directory, name)),
           projectRoot: root,
           sourcesResolveFrom: directory,
@@ -28,6 +28,7 @@ describe('artifact identity', () => {
             ['chunk-cccccccc', 'node_modules/dual/index.js']
           ])
         });
+        return renames;
       };
       const old = await build('old', 'old');
       const next = await build('next', 'new');
@@ -49,7 +50,7 @@ describe('artifact identity', () => {
           'chunk-bbbbbbbb.js': `export const value = "${revision}";`
         };
         await Promise.all(Object.entries(sources).map(([name, code]) => writeFile(join(directory, name), code)));
-        const names = await normalizeSplitBuildIdentity({
+        const { files } = await normalizeSplitBuildIdentity({
           javascriptFiles: (directory.endsWith('elsewhere')
             ? Object.keys(sources).toReversed()
             : Object.keys(sources)
@@ -61,11 +62,9 @@ describe('artifact identity', () => {
             ['chunk-bbbbbbbb', 'src/value.ts']
           ])
         });
-        return Promise.all(
-          [...names.values()]
-            .toSorted()
-            .map(async (name) => [name, await readFile(join(directory, `${name}.js`), 'utf8')])
-        );
+        return [...files]
+          .map(([path, { code }]) => [basename(path), code] as const)
+          .toSorted(([left], [right]) => (left < right ? -1 : 1));
       };
       const first = await build(join(root, 'one'), 'old');
       const second = await build(join(root, 'two'), 'new');
@@ -87,11 +86,12 @@ describe('artifact identity', () => {
           'chunk-cccccccc.js': 'export const independent = 3;'
         };
         await Promise.all(Object.entries(sources).map(([name, code]) => writeFile(join(directory, name), code)));
-        return normalizeSplitBuildIdentity({
+        const { renames } = await normalizeSplitBuildIdentity({
           javascriptFiles: Object.keys(sources).map((name) => join(directory, name)),
           projectRoot: root,
           sourcesResolveFrom: directory
         });
+        return renames;
       };
       const old = await build('old', 'one');
       const next = await build('next', 'two');
@@ -115,7 +115,7 @@ describe('artifact identity', () => {
           chunkKeys: keys
         });
       await writeFile(join(root, `${first}.js`), 'export const value = 1;');
-      const second = (await normalize(new Map([[first, 'one']]))).get(first)!;
+      const second = (await normalize(new Map([[first, 'one']]))).renames.get(first)!;
       const keys = new Map([
         [first, 'one'],
         [second, 'two']
@@ -134,17 +134,18 @@ describe('artifact identity', () => {
           );
         })
       );
-      const names = await normalize(keys);
-      await Promise.all(
-        [...keys].map(async ([name, key]) => {
-          const file = `${names.get(name)}.js`;
-          const code = await readFile(join(root, file), 'utf8');
-          const map = JSON.parse(await readFile(join(root, `${file}.map`), 'utf8'));
-          expect(code).toContain(`value = "${key}"`);
-          expect(map).toEqual({ file, sources: [`src/${key}.ts`], debugId: expect.stringMatching(/^[0-9A-F]{32}$/) });
-          expect(code).toContain(`//# debugId=${map.debugId}`);
-        })
-      );
+      const { files, renames } = await normalize(keys);
+      for (const [name, key] of keys) {
+        const file = `${renames.get(name)}.js`;
+        const { code, sourceMap } = files.get(join(root, file))!;
+        expect(code).toContain(`value = "${key}"`);
+        expect(sourceMap).toEqual({
+          file,
+          sources: [`src/${key}.ts`],
+          debugId: expect.stringMatching(/^[0-9A-F]{32}$/)
+        });
+        expect(code).toContain(`//# debugId=${sourceMap!.debugId}`);
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
