@@ -1801,11 +1801,6 @@
       "count": 1
     }
   },
-  "apps/cli/scripts/support/fs-extra-single-copy-plugin.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/cli/scripts/support/github-api.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
