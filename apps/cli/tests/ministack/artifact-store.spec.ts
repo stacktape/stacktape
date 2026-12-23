@@ -61,8 +61,12 @@ test('a new stack gets its deployment bucket and repository before the stack and
     expect(deploymentArtifactManager.artifactStoreIsStackResource).toBe(false);
 
     // A retry after an interrupted first deploy finds both and completes them.
-    await deploymentArtifactManager.createArtifactStore();
-    await deploymentArtifactManager.createArtifactStore();
+    await deploymentArtifactManager.createArtifactStore().completed;
+    const { usable, completed } = deploymentArtifactManager.createArtifactStore();
+    // The upload may start here, so the policy is in place and the bucket takes objects.
+    await usable;
+    await s3.send(new GetBucketPolicyCommand({ Bucket: bucketName }));
+    await completed;
 
     const policy = JSON.parse((await s3.send(new GetBucketPolicyCommand({ Bucket: bucketName }))).Policy!);
     expect(policy.Statement).toEqual([
