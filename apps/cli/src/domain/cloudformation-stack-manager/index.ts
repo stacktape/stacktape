@@ -2661,16 +2661,8 @@ class StackManager {
             };
           }
           if (resource.ResourceType === 'AWS::Lambda::Function') {
-            const lambdaArn = arns.lambdaFromFullName({
-              accountId: globalStateManager.targetAwsAccountId,
-              region: globalStateManager.region,
-              lambdaAwsName: physicalId
-            });
-            const resourceTags: Tag[] = Object.entries(
-              await awsSdkManager.lambda.listTags({
-                lambdaArn
-              })
-            ).map(([key, value]) => ({ key, value }));
+            const { tags } = await awsSdkManager.lambda.getFunctionWithTags({ lambdaResourceName: physicalId });
+            const resourceTags: Tag[] = Object.entries(tags).map(([key, value]) => ({ key, value }));
             return { ...resource, tags: resourceTags };
           }
           if (resource.ResourceType === 'AWS::AutoScaling::AutoScalingGroup') {

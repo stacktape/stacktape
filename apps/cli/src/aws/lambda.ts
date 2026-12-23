@@ -1,5 +1,5 @@
 import { pRateLimit } from 'p-ratelimit';
-import type { ExecutionStatus, LambdaClient, Runtime } from '@aws-sdk/client-lambda';
+import type { ExecutionStatus, FunctionConfiguration, LambdaClient, Runtime } from '@aws-sdk/client-lambda';
 import {
   DeleteFunctionUrlConfigCommand,
   DeleteLayerVersionCommand,
@@ -14,7 +14,6 @@ import {
   ListDurableExecutionsByFunctionCommand,
   ListFunctionsCommand,
   ListLayerVersionsCommand,
-  ListTagsCommand,
   PublishLayerVersionCommand,
   PublishVersionCommand,
   TagResourceCommand,
@@ -37,10 +36,10 @@ export const OPEN_DURABLE_EXECUTION_STATUSES = ['RUNNING', 'PAUSING', 'PAUSED'] 
 
 export class AwsLambda {
   /**
-   * Status reads of all functions a deployment waits for share one budget, well below Lambda's GetFunction quota of 100
-   * requests per second, so a stack that updates many functions at once is not throttled.
+   * Reads of a deployment's functions share one budget, half of Lambda's GetFunction quota of 100 requests per second,
+   * so a stack with many functions is not throttled.
    */
-  readonly #readFunctionStatus = pRateLimit({ interval: 1000, rate: 25, concurrency: 10 });
+  readonly #readFunctionStatus = pRateLimit({ interval: 1000, rate: 50, concurrency: 10 });
   readonly #createClient: () => LambdaClient;
   readonly #getErrorHandler: ErrorHandlerFactory;
 
@@ -129,6 +128,23 @@ export class AwsLambda {
       this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
     ).catch(errorHandler);
     return (Configuration?.Layers ?? []).flatMap(({ Arn }) => (Arn ? [Arn] : []));
+  };
+
+  /**
+   * One GetFunction call. Reading the configuration and the tags separately takes two calls from the 15 requests per
+   * second that all other Lambda management calls of the account share, CloudFormation's included.
+   */
+  getFunctionWithTags = async ({
+    lambdaResourceName
+  }: {
+    lambdaResourceName: string;
+  }): Promise<{ configuration: FunctionConfiguration; tags: Record<string, string> }> => {
+    const errorHandler = this.#getErrorHandler(`Failed to read function ${lambdaResourceName}.`);
+    const { Configuration, Tags, TagsError } = await this.#readFunctionStatus(() =>
+      this.#createClient().send(new GetFunctionCommand({ FunctionName: lambdaResourceName }))
+    ).catch(errorHandler);
+    if (TagsError) errorHandler(new Error(TagsError.Message ?? 'Failed to read the tags.'));
+    return { configuration: Configuration ?? {}, tags: Tags ?? {} };
   };
 
   /** Download locations stay inside the deployment workflow; never include these signed URLs in diagnostics. */
@@ -259,17 +275,6 @@ export class AwsLambda {
       // An asynchronous invocation returns no payload.
       Payload: response.Payload ? toUtf8(response.Payload) : ''
     };
-  };
-
-  listTags = async ({ lambdaArn }: { lambdaArn: string }) => {
-    const errorHandler = this.#getErrorHandler('Failed to get lambda tags.');
-    return (
-      (
-        await this.#createClient()
-          .send(new ListTagsCommand({ Resource: lambdaArn }))
-          .catch(errorHandler)
-      ).Tags || {}
-    );
   };
 
   getProvisionedConcurrencyConfig = async ({
