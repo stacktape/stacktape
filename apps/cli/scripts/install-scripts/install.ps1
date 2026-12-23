@@ -142,17 +142,30 @@ function Install-Stacktape {
     $WorkPath = Join-Path (Split-Path $BinDirPath) ".install.$([guid]::NewGuid().ToString('N'))"
     New-Item $WorkPath -ItemType Directory | Out-Null
     try {
-        $ZipFilePath = Join-Path $WorkPath $ArchiveName
+        $TarPath = "$env:SystemRoot\System32\tar.exe"
+        if ($ChecksumRequired) {
+            $ChecksumsFilePath = Join-Path $WorkPath 'SHA256SUMS'
+            & {
+                $ProgressPreference = 'SilentlyContinue'
+                Invoke-WebRequest "$ReleasesUrl/download/$Version/SHA256SUMS" -OutFile $ChecksumsFilePath -UseBasicParsing
+            }
+            # The same files compressed with zstd are about a fifth smaller. Releases up to 4.3.0 do not have them, and
+            # the tar.exe of older Windows versions cannot unpack them.
+            $ZstdArchiveName = $ArchiveName -replace '\.zip$', '.tar.zst'
+            if ((Select-String -Path $ChecksumsFilePath -SimpleMatch "  $ZstdArchiveName" -Quiet) -and
+                (Test-Path $TarPath) -and ((& $TarPath --version) -match 'libzstd')) {
+                $ArchiveName = $ZstdArchiveName
+            }
+        }
+
+        $ArchivePath = Join-Path $WorkPath $ArchiveName
         try {
-            Save-Download "$ReleasesUrl/download/$Version/$ArchiveName" $ZipFilePath
+            Save-Download "$ReleasesUrl/download/$Version/$ArchiveName" $ArchivePath
         } catch {
             throw "Could not download Stacktape $Version for $PlatformName. Check that the release exists: $ReleasesUrl/tag/$Version ($($_.Exception.Message))"
         }
 
         if ($ChecksumRequired) {
-            $ChecksumsFilePath = Join-Path $WorkPath 'SHA256SUMS'
-            $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest "$ReleasesUrl/download/$Version/SHA256SUMS" -OutFile $ChecksumsFilePath -UseBasicParsing
             $ChecksumEntry = @(Get-Content $ChecksumsFilePath | Where-Object {
                 $_ -match "^([a-fA-F0-9]{64})\s{2}$([regex]::Escape($ArchiveName))$"
             })
@@ -160,7 +173,7 @@ function Install-Stacktape {
                 throw "Missing or duplicate checksum for $ArchiveName. Nothing was installed."
             }
             $ExpectedChecksum = $ChecksumEntry[0].Substring(0, 64)
-            $ActualChecksum = (Get-FileHash -Path $ZipFilePath -Algorithm SHA256).Hash
+            $ActualChecksum = (Get-FileHash -Path $ArchivePath -Algorithm SHA256).Hash
             if ($ActualChecksum -ne $ExpectedChecksum) {
                 throw "Checksum verification failed for $ArchiveName. Nothing was installed."
             }
@@ -168,10 +181,16 @@ function Install-Stacktape {
 
         # A release archive is a complete installation snapshot. It is unpacked beside the installation first, so a
         # broken download changes nothing. Then each of its top-level entries replaces the installed one.
-        # ZipFile rather than Expand-Archive, which draws its own progress display for every file and is much slower.
         $StagingPath = Join-Path $WorkPath 'staging'
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::ExtractToDirectory($ZipFilePath, $StagingPath)
+        if ($ArchiveName -eq $ZstdArchiveName) {
+            New-Item $StagingPath -ItemType Directory | Out-Null
+            & $TarPath -xf $ArchivePath -C $StagingPath
+            if ($LASTEXITCODE -ne 0) { throw "Could not unpack $ArchiveName. Nothing was installed." }
+        } else {
+            # ZipFile rather than Expand-Archive, which draws its own progress display for every file and is much slower.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($ArchivePath, $StagingPath)
+        }
         if (!(Test-Path (Join-Path $StagingPath 'stacktape.exe'))) {
             throw "$ArchiveName does not contain stacktape.exe. Nothing was installed."
         }

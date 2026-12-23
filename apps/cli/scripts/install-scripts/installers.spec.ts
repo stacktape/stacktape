@@ -186,7 +186,7 @@ done
       existsSync(requests)
         ? (await readFile(requests, 'utf8')).split('\n').filter((name) => name && name !== 'SHA256SUMS')
         : [];
-    return { root, bin, home, downloads, run, downloaded, record: join(root, 'cli-record.txt') };
+    return { root, bin, home, commands, payload, downloads, run, downloaded, record: join(root, 'cli-record.txt') };
   } catch (error) {
     await rm(root, { recursive: true, force: true });
     throw error;
@@ -258,6 +258,38 @@ test.skipIf(process.platform === 'win32').each(archives)(
     }
   },
   30_000
+);
+
+test.skipIf(process.platform === 'win32')(
+  'the installer takes the zstd archive where zstd is installed, and rejects a tampered one',
+  async () => {
+    const { root, bin, commands, payload, downloads, run, downloaded } = await fixture(MACHINES.linux);
+    try {
+      await writeFile(
+        join(commands, 'zstd'),
+        `#!/bin/sh
+[ "$1" = -dcq ] || exit 83
+exec '${process.execPath}' -e 'process.stdout.write(require("node:zlib").zstdDecompressSync(require("node:fs").readFileSync(process.argv.at(-1))))' "$2"
+`,
+        { mode: 0o755 }
+      );
+      await tar.c({ zstd: true, file: join(downloads, 'linux.tar.zst'), cwd: payload }, ['stacktape', 'init-ui']);
+      await generateReleaseChecksums({ directory: downloads });
+      const installed = run();
+      expect(installed.exitCode, installed.output).toBe(0);
+      expect(await downloaded()).toEqual(['linux.tar.zst']);
+      expect(existsSync(join(bin, 'init-ui', 'index.html'))).toBe(true);
+
+      await writeFile(join(bin, 'stacktape'), 'previous installation');
+      await writeFile(join(downloads, 'linux.tar.zst'), 'tampered');
+      const rejected = run();
+      expect(rejected.exitCode).not.toBe(0);
+      expect(rejected.output).toContain('Checksum verification failed for linux.tar.zst. Nothing was installed.');
+      expect(await readFile(join(bin, 'stacktape'), 'utf8')).toBe('previous installation');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
 );
 
 // Every published .sh path serves the same script, so a visitor who copies the command for another platform, or a

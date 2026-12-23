@@ -25,6 +25,8 @@ const {
 const { get: httpsGet } = require('node:https');
 const { platform, arch, homedir } = require('node:os');
 const { dirname, join } = require('node:path');
+const { pipeline } = require('node:stream/promises');
+const { createGunzip, createZstdDecompress } = require('node:zlib');
 
 const PACKAGE_VERSION = require('../package.json').version;
 
@@ -34,11 +36,20 @@ const RELEASE_CHECKSUMS_FILE_NAME = 'SHA256SUMS';
 const PLATFORM_MAP = {
   'win32-x64': { fileName: 'windows.zip', extract: extractZip },
   'win32-arm64': { fileName: 'windows-arm.zip', extract: extractZip },
-  'linux-x64': { fileName: 'linux.tar.gz', extract: extractTarGz },
-  'linux-arm64': { fileName: 'linux-arm.tar.gz', extract: extractTarGz },
-  'darwin-x64': { fileName: 'macos.tar.gz', extract: extractTarGz },
-  'darwin-arm64': { fileName: 'macos-arm.tar.gz', extract: extractTarGz },
-  'linux-x64-musl': { fileName: 'alpine.tar.gz', extract: extractTarGz }
+  'linux-x64': { fileName: 'linux.tar.gz', extract: extractTar },
+  'linux-arm64': { fileName: 'linux-arm.tar.gz', extract: extractTar },
+  'darwin-x64': { fileName: 'macos.tar.gz', extract: extractTar },
+  'darwin-arm64': { fileName: 'macos-arm.tar.gz', extract: extractTar },
+  'linux-x64-musl': { fileName: 'alpine.tar.gz', extract: extractTar }
+};
+
+// Every release also publishes the same files compressed with zstd, about a fifth smaller. Node 22.15 and later
+// decompress it.
+const getArchive = (platformKey) => {
+  const archive = PLATFORM_MAP[platformKey];
+  return createZstdDecompress
+    ? { fileName: archive.fileName.replace(/\.(tar\.gz|zip)$/, '.tar.zst'), extract: extractTar }
+    : archive;
 };
 
 const REQUIRED_HELPER_LAMBDA_PREFIXES = [
@@ -225,15 +236,21 @@ async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
 }
 
 /**
+ * `tar` can decompress the file itself, but in 16 KB pieces, each of which it writes separately. Large pieces make
+ * unpacking two to three times faster. `strict` turns a file that can't be written, for example on a full disk, into
+ * an error; otherwise `tar` skips it.
+ *
  * @param {string} archivePath
  * @param {string} destDir
  */
-async function extractTarGz(archivePath, destDir) {
+async function extractTar(archivePath, destDir) {
   const tar = require('tar');
-  await tar.x({
-    file: archivePath,
-    cwd: destDir
-  });
+  const chunkSize = 1024 * 1024;
+  await pipeline(
+    createReadStream(archivePath, { highWaterMark: chunkSize }),
+    archivePath.endsWith('.zst') ? createZstdDecompress({ chunkSize }) : createGunzip({ chunkSize }),
+    tar.x({ cwd: destDir, strict: true })
+  );
 }
 
 async function extractZip(archivePath, destDir) {
@@ -262,7 +279,7 @@ function setExecutablePermissions(binDir) {
 
 async function ensureBinary() {
   const platformKey = detectPlatform();
-  const platformInfo = PLATFORM_MAP[platformKey];
+  const archive = getArchive(platformKey);
   const version = PACKAGE_VERSION;
 
   const binaryName = platform() === 'win32' ? 'stacktape.exe' : 'stacktape';
@@ -404,20 +421,20 @@ async function ensureBinary() {
 
     mkdirSync(cacheDir, { recursive: true });
 
-    const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${version}/${platformInfo.fileName}`;
-    const archivePath = join(cacheDir, `.download-${Date.now()}-${platformInfo.fileName}`);
+    const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${version}/${archive.fileName}`;
+    const archivePath = join(cacheDir, `.download-${Date.now()}-${archive.fileName}`);
 
     try {
       info(`${colors.dim}Downloading from GitHub releases...${colors.reset}`);
       await downloadFile(downloadUrl, archivePath);
       await verifyFileChecksum({
         filePath: archivePath,
-        fileName: platformInfo.fileName,
+        fileName: archive.fileName,
         manifestPath: join(__dirname, '..', RELEASE_CHECKSUMS_FILE_NAME)
       });
 
       info(`${colors.dim}Extracting...${colors.reset}`);
-      await platformInfo.extract(archivePath, cacheDir);
+      await archive.extract(archivePath, cacheDir);
 
       setExecutablePermissions(cacheDir);
 

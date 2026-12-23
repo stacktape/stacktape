@@ -211,9 +211,22 @@ download() {
     fi
 }
 
-verify_checksum() {
+download_checksums() {
     curl --fail --silent --show-error --location --retry 2 -o "$work_dir/SHA256SUMS" "$RELEASES_URL/download/$version/SHA256SUMS" ||
-        fail "Could not download the checksums of Stacktape $version."
+        fail "Could not download the checksums of Stacktape $version." \
+            "Check that the release exists: $RELEASES_URL/tag/$version"
+}
+
+# The same files compressed with zstd are about a fifth smaller and unpack faster. Releases up to 4.3.0 do not have them.
+prefer_zstd_archive() {
+    command -v zstd >/dev/null 2>&1 || return 0
+    zstd_archive_name="${archive_name%.tar.gz}.tar.zst"
+    if grep -q "  $zstd_archive_name\$" "$work_dir/SHA256SUMS"; then
+        archive_name=$zstd_archive_name
+    fi
+}
+
+verify_checksum() {
     expected_checksum=$(awk -v name="$archive_name" '$2 == name { print $1 }' "$work_dir/SHA256SUMS")
     [ "${#expected_checksum}" -eq 64 ] || fail "Missing or invalid checksum for $archive_name."
     if command -v sha256sum >/dev/null 2>&1; then
@@ -227,13 +240,21 @@ verify_checksum() {
         fail "Checksum verification failed for $archive_name. Nothing was installed."
 }
 
+unpack() {
+    case $1 in
+        # Not `tar --zstd`, which BusyBox does not have.
+        *.tar.zst) zstd -dcq "$1" | tar -xf - -C "$2" ;;
+        *) tar -xzf "$1" -C "$2" ;;
+    esac
+}
+
 # A release archive is a complete installation snapshot. It is unpacked beside the installation first, so a broken
 # download changes nothing. Then each of its top-level entries replaces the installed one by a rename, which also
 # works while an older stacktape is running.
 install_archive() {
     staging_dir="$work_dir/staging"
     mkdir -p "$staging_dir"
-    tar -xzf "$1" -C "$staging_dir" || fail "Could not unpack $archive_name. Nothing was installed."
+    unpack "$1" "$staging_dir" || fail "Could not unpack $archive_name. Nothing was installed."
     [ -f "$staging_dir/stacktape" ] || fail "$archive_name does not contain the stacktape executable."
     chmod +x "$staging_dir/stacktape"
     [ -f "$staging_dir/esbuild/exec" ] && chmod +x "$staging_dir/esbuild/exec"
@@ -368,11 +389,17 @@ main() {
         say "${MUTED}Installing ${NC}stacktape $version${MUTED} for $platform_name${NC}"
     fi
 
+    checksum_required=false
+    if checksum_required_for_version "$version"; then
+        checksum_required=true
+        download_checksums
+        prefer_zstd_archive
+    fi
     archive_path="$work_dir/$archive_name"
     download "$RELEASES_URL/download/$version/$archive_name" "$archive_path" ||
         fail "Could not download Stacktape $version for $platform_name." \
             "Check that the release exists: $RELEASES_URL/tag/$version"
-    if checksum_required_for_version "$version"; then
+    if [ "$checksum_required" = true ]; then
         verify_checksum "$archive_path"
     fi
     install_archive "$archive_path"

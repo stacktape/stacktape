@@ -4,11 +4,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
+import * as tar from 'tar';
 import { prepareInstallAssets } from '../publish-install-scripts';
 import { generateReleaseChecksums } from '../release/checksums';
+import { toZstdArchiveName } from '../release/verify-candidate-assets';
 
 /** The archive the installer must choose here: this machine's build, whichever published name runs. */
 const nativeArchive = process.arch === 'arm64' ? 'windows-arm.zip' : 'windows.zip';
+/** The one it takes instead where Windows' tar.exe unpacks zstd. */
+const nativeZstdArchive = toZstdArchiveName(nativeArchive);
 
 /**
  * A home, a local release whose archive holds `executable` as stacktape.exe, and `run`, which runs the installer as a
@@ -35,6 +39,9 @@ const windowsFixture = async (
     zip.addFile('session-manager-plugin/smp.exe', Buffer.from('bundled plugin bytes'));
     for (const [name, content] of Object.entries(extraFiles)) zip.addFile(name, Buffer.from(content));
     await writeFile(join(downloads, nativeArchive), zip.toBuffer());
+    const payload = join(root, 'payload');
+    zip.extractAllTo(payload, true, true);
+    await tar.c({ zstd: true, file: join(downloads, nativeZstdArchive), cwd: payload }, readdirSync(payload));
     await generateReleaseChecksums({ directory: downloads });
     const installer = join(root, 'windows.ps1');
     const assets = await prepareInstallAssets({ version: '4.0.0-preview.17' });
@@ -59,7 +66,7 @@ class Environment {
 }
 function Invoke-WebRequest {
   param([string] $Uri, [string] $OutFile, [switch] $UseBasicParsing)
-  if ($Uri -notmatch '^https://github.com/stacktape/stacktape/releases/download/4\\.0\\.0-preview\\.17/(${nativeArchive.replace('.', '\\.')}|SHA256SUMS)$') {
+  if ($Uri -notmatch '^https://github.com/stacktape/stacktape/releases/download/4\\.0\\.0-preview\\.17/(${nativeArchive.replace('.', '\\.')}|${nativeZstdArchive.replaceAll('.', '\\.')}|SHA256SUMS)$') {
     throw "Unexpected download: $Uri"
   }
   Copy-Item (Join-Path $env:INSTALLER_DOWNLOADS ($Uri.Split('/')[-1])) $OutFile

@@ -27,6 +27,14 @@ from typing import Dict, Iterator, List, Optional
 
 from ._release import RELEASE_VERSION
 
+try:
+    # Python 3.14 and later decompress zstd.
+    import compression.zstd  # noqa: F401
+
+    CAN_UNPACK_ZSTD = True
+except ImportError:
+    CAN_UNPACK_ZSTD = False
+
 RELEASES_URL = "https://github.com/stacktape/stacktape/releases/download"
 CHECKSUMS_FILE_NAME = "SHA256SUMS"
 INSTALL_MARKER_FILE_NAME = ".stacktape-install.json"
@@ -57,6 +65,12 @@ STALE_LOCK_SECONDS = 120
 
 class LauncherError(Exception):
     pass
+
+
+def archive_name_for(platform_key: str) -> str:
+    """Every release also publishes the same files compressed with zstd, about a fifth smaller."""
+    archive_name = ARCHIVES[platform_key]
+    return f"{archive_name.split('.', 1)[0]}.tar.zst" if CAN_UNPACK_ZSTD else archive_name
 
 
 def info(message: str) -> None:
@@ -178,7 +192,7 @@ def extract(archive_path: Path, destination: Path) -> None:
         with zipfile.ZipFile(archive_path) as archive:
             archive.extractall(destination)
         return
-    with tarfile.open(archive_path, "r:gz") as archive:
+    with tarfile.open(archive_path, "r:zst" if archive_path.name.endswith(".zst") else "r:gz") as archive:
         if hasattr(tarfile, "data_filter"):
             archive.extractall(destination, filter="data")
             return
@@ -227,7 +241,7 @@ def install_directory(platform_key: str) -> Path:
 
 
 def install(directory: Path, platform_key: str) -> None:
-    archive_name = ARCHIVES[platform_key]
+    archive_name = archive_name_for(platform_key)
     checksum = expected_checksum(archive_name)
     directory.parent.mkdir(parents=True, exist_ok=True)
     # Unpack beside the final directory and rename it into place, so a concurrent or interrupted run never sees a
