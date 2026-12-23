@@ -119,6 +119,11 @@ test('code-only deploys update functions directly, record a release and roll bac
     expect(Environment?.Variables?.NODE_OPTIONS ?? '').not.toContain('--enable-source-maps');
 
     await writeProjectFiles(project, { 'handler.ts': handler('second') });
+    // The deploy below does not use CloudFormation, so the preview does not wait for it either.
+    const preview = await runSourceCli({ project, step: 'diff', ministack });
+    expect(preview.exitCode, preview.tail).toBe(0);
+    expect(preview.changeEvidence).toBe('local-template-diff');
+    expect(preview.resourceChanges).toMatchObject([{ resourceName: 'api', action: 'update' }]);
     const fast = await runSourceCli({ project, step: 'update', ministack });
     expect(fast.exitCode, fast.tail).toBe(0);
     // No change plan and an untouched stack: the code went in directly.

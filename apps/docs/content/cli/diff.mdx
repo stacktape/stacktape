@@ -7,7 +7,7 @@ seoDescription: 'Preview what stacktape deploy would change before applying it. 
 
 # diff
 
-Shows what [`deploy`](/cli/deploy) would change in a deployed stack with your current configuration. It packages workloads, uploads a temporary preview template, validates it, and creates a CloudFormation change set to print new, updated, replaced, and removed resources along with a monthly cost estimate when available.
+Shows what [`deploy`](/cli/deploy) would change in a deployed stack with your current configuration. It packages workloads and prints new, updated, replaced, and removed resources along with a monthly cost estimate when available. When infrastructure changed, it uploads a temporary preview template, validates it, and creates a CloudFormation change set. When nothing or only code changed, `deploy` doesn't use CloudFormation, so `diff` skips the change set and finishes sooner.
 
 The change set is never executed, and the temporary template is deleted afterward. However, `diff` can create missing secrets and SSM parameters or restore secrets scheduled for deletion.
 
@@ -125,7 +125,7 @@ No stack resources change because the change set is never executed. However, `di
 
 ### How do I get machine-readable diff output for scripts or PR comments?
 
-Pass `--agent` or `--json` for NDJSON and read `changes`, `resourceChanges`, `changePlan`, and `price` from `data.result` in the final `result` record. Pass `--output-format plain` for plain text without colors or spinners.
+Pass `--agent` or `--json` for NDJSON and read `changes`, `resourceChanges`, `changePlan`, and `price` from `data.result` in the final `result` record. `changes` holds the CloudFormation change set, so it is empty when nothing or only code changed. Pass `--output-format plain` for plain text without colors or spinners.
 
 ### What is the difference between "will replace" and "may replace"?
 
@@ -133,4 +133,4 @@ Pass `--agent` or `--json` for NDJSON and read `changes`, `resourceChanges`, `ch
 
 ### How is diff different from synth?
 
-[`synth`](/cli/synth) compiles your config to a local CloudFormation template without comparing against AWS. `diff` packages workloads, synthesizes the template, and creates a CloudFormation change set against the live stack.
+[`synth`](/cli/synth) compiles your config to a local CloudFormation template without comparing against AWS. `diff` packages workloads, synthesizes the template, and compares it with the live stack, using a CloudFormation change set when infrastructure changed.

@@ -5217,7 +5217,7 @@
   },
   "apps/cli/tests/ministack/harness.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/cli/tests/ministack/split-lambda-family.ts": {
