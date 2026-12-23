@@ -1242,6 +1242,32 @@ describe('finishing a delete in the background', () => {
       expected: [{ kind: 'serverless-cache-gone', serverlessCacheName: 'Cache-id' }]
     },
     { name: 'a queue, billed per request', pending: [['Queue', 'AWS::SQS::Queue']], expected: [] },
+    {
+      name: 'an HTTP API without its stage, which CloudFormation keeps until the roles that name it are gone',
+      pending: [
+        ['Api', 'AWS::ApiGatewayV2::Api'],
+        ['Role', 'AWS::IAM::Role']
+      ],
+      template: { Api: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP' } } },
+      expected: []
+    },
+    {
+      name: 'an HTTP API whose stage still serves requests',
+      pending: [
+        ['Api', 'AWS::ApiGatewayV2::Api'],
+        ['Stage', 'AWS::ApiGatewayV2::Stage']
+      ],
+      template: { Api: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP' } } },
+      expected: undefined
+    },
+    {
+      name: 'an HTTP API whose target gives it a stage outside the template',
+      pending: [['Api', 'AWS::ApiGatewayV2::Api']],
+      template: {
+        Api: { Type: 'AWS::ApiGatewayV2::Api', Properties: { ProtocolType: 'HTTP', Target: 'https://example.com' } }
+      },
+      expected: undefined
+    },
     ...[
       ['Custom::StpSqsQueue', 'sqsQueue', []],
       ['Custom::StpSqsQueuePolicy', 'sqsQueuePolicy', []],
