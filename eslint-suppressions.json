@@ -2331,11 +2331,6 @@
       "count": 3
     }
   },
-  "apps/cli/src/commands/_utils/source-map-manifest.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "apps/cli/src/commands/_utils/stage-features.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
