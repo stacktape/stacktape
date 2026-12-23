@@ -19,6 +19,7 @@ import { cliCommands } from 'src/config/cli/commands';
 import { publicCommandName } from 'src/config/cli/public-names';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { IS_DEV, IS_TELEMETRY_DISABLED } from '@config';
+import { errorTrackingChunkIdOf, executableFilesInStack } from '@utils/error-tracking-chunks';
 import { getTimeSinceProcessStart } from '@utils/misc';
 import { canHandOffTelemetry, handOffTelemetryRequest } from '@utils/telemetry-sender';
 import { getStacktapeVersion } from '@utils/versioning';
@@ -293,17 +294,18 @@ export const reportTelemetryEvent = async ({
 declare const STACKTAPE_ERROR_TRACKING_CHUNK_ID: string | undefined;
 
 /**
- * Tells posthog-node which uploaded source map describes this executable's frames: it attaches the chunk ID registered
- * for a stack to every frame from the same file. Release builds define the ID and upload the map
- * (`writeErrorTrackingSourceMap` in `scripts/release/build-cli-sources.ts`); other builds leave it empty.
+ * Tells posthog-node which uploaded source map describes each of the executable's files in `error`'s stack: it attaches
+ * the chunk ID registered for a stack to every frame from the same file. Release builds define the build's ID and upload
+ * the maps (`writeErrorTrackingSourceMaps` in `scripts/release/build-cli-sources.ts`); other builds leave it empty.
  */
-const registerErrorTrackingChunk = () => {
-  const chunkId = typeof STACKTAPE_ERROR_TRACKING_CHUNK_ID === 'string' ? STACKTAPE_ERROR_TRACKING_CHUNK_ID : '';
-  const stack = new Error().stack;
-  if (!chunkId || !stack) return;
+const registerErrorTrackingChunks = (error: Error) => {
+  const buildId = typeof STACKTAPE_ERROR_TRACKING_CHUNK_ID === 'string' ? STACKTAPE_ERROR_TRACKING_CHUNK_ID : '';
+  if (!buildId) return;
   const registry = globalThis as { _posthogChunkIds?: Record<string, string> };
   registry._posthogChunkIds ??= {};
-  registry._posthogChunkIds[stack] = chunkId;
+  for (const { path, fileName } of executableFilesInStack(error.stack ?? '')) {
+    registry._posthogChunkIds[`Error\n    at file (${path}:1:1)`] = errorTrackingChunkIdOf({ buildId, fileName });
+  }
 };
 
 /**
@@ -384,11 +386,12 @@ export const reportErrorToPostHog = async ({
   // An exception carries its message and stack, which can name the user's files and resources.
   if (!posthogClient || telemetryMode() !== 'signed-in') return null;
 
-  registerErrorTrackingChunk();
   const errorTrackingId = randomUUID();
   const { distinctId, hasIdentifiedUser, groups } = getIdentity();
   try {
-    await posthogClient.captureExceptionImmediate(sanitizeErrorForTelemetry(error), distinctId, {
+    const reported = sanitizeErrorForTelemetry(error);
+    registerErrorTrackingChunks(reported);
+    await posthogClient.captureExceptionImmediate(reported, distinctId, {
       ...getCommonProperties(),
       error_tracking_id: errorTrackingId,
       mechanism,
