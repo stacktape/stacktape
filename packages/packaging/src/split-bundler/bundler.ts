@@ -996,11 +996,15 @@ const analyzeFunctions = async ({
       const sourceFiles = Array.from(inputPaths)
         .filter((inputPath) => !transformToUnixPath(inputPath).includes('/node_modules/'))
         .map((path) => ({ path }));
-      const productionDependencies = await getProductionDependencies({
-        projectRoot,
-        sourcePaths: sourceFiles.map(({ path }) => tracker.canonicalize(path)),
-        cache: packageAnalysisCache
-      });
+      const trackedDependencies = getTrackedDependenciesForInputs(tracker, canonicalInputs);
+      // Only packages beside the bundle depend on what a production install contains.
+      const productionDependencies = trackedDependencies.length
+        ? await getProductionDependencies({
+            projectRoot,
+            sourcePaths: sourceFiles.map(({ path }) => tracker.canonicalize(path)),
+            cache: packageAnalysisCache
+          })
+        : new Set<string>();
       return {
         name,
         distFolderPath,
@@ -1008,7 +1012,7 @@ const analyzeFunctions = async ({
         chunkPaths,
         assetPaths: assetsFor([entryPath, ...chunkPaths]),
         sourceFiles,
-        externalDependencies: getTrackedDependenciesForInputs(tracker, canonicalInputs).filter(
+        externalDependencies: trackedDependencies.filter(
           (dependency) => !dependency.optionalPeer || productionDependencies.has(dependency.name)
         ),
         productionDependencies: [...productionDependencies].toSorted(),

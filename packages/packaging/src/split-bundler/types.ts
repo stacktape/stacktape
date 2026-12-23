@@ -62,7 +62,10 @@ export type LambdaSplitOutput = {
   sourceFiles: { path: string }[];
   /** Packages the bundle leaves out, which the function's dependency layer provides. */
   externalDependencies: ResolvedPackageDependency[];
-  /** What a production install of the project contains for this function's code (`getProductionDependencies`). */
+  /**
+   * What a production install of the project contains for this function's code (`getProductionDependencies`). Empty
+   * when no package can stay outside its bundle.
+   */
   productionDependencies: string[];
   /** All resolved npm modules */
   resolvedModules: string[];

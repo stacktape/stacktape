@@ -796,16 +796,20 @@ export const createEsBundle = async ({
     getDependenciesOfIncludedFiles({ absoluteFilePaths: absoluteExplicitlyIncludedFiles })
   ]);
 
-  // What a production install of the project gives the packages and workspace packages this code comes from.
-  const productionDependencies = await getProductionDependencies({
-    projectRoot,
-    sourcePaths: absoluteWorkloadSourceFiles.map(({ path }) => path),
-    cache: packageAnalysisCache
-  });
-  const externalDependencies = dedupeDependenciesByName([
+  const candidateDependencies = dedupeDependenciesByName([
     ...bundleExternalDependencies,
     ...dependenciesOfIncludedFiles
-  ]).filter(
+  ]);
+  // What a production install of the project gives the packages and workspace packages this code comes from. Only
+  // packages beside the bundle depend on it.
+  const productionDependencies = candidateDependencies.length
+    ? await getProductionDependencies({
+        projectRoot,
+        sourcePaths: absoluteWorkloadSourceFiles.map(({ path }) => path),
+        cache: packageAnalysisCache
+      })
+    : new Set<string>();
+  const externalDependencies = candidateDependencies.filter(
     (dependency) =>
       (!dependency.optionalPeer || productionDependencies.has(dependency.name)) &&
       !dependenciesToExcludeFromDeploymentPackage?.includes('*') &&
