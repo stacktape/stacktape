@@ -151,7 +151,7 @@ export const buildEsCode = async ({
   allowFailedImports?: boolean | undefined;
   /** Shorten local identifiers too; `es/minify` explains why this is off unless asked. */
   minifyIdentifiers?: boolean | undefined;
-  /** Bundle `@aws-sdk/*` from `node_modules` instead of leaving it to the Lambda runtime. */
+  /** Overrides whether a Lambda bundles the AWS SDK (`isRuntimeProvidedLambdaModule`). */
   bundleAwsSdk?: boolean | undefined;
   nodeTarget?: string | undefined;
   /** Bun.build's target: `bun` when the image runs on Bun, otherwise `node` (Deno consumes the Node output). */
@@ -277,6 +277,7 @@ export const buildEsCode = async ({
             const preResolution = classifyBeforeResolution({
               aliases,
               bundleAwsSdk,
+              isInstalled: () => findModulePath(moduleName, args.importer) !== null,
               isLambda,
               moduleName,
               nodeTarget,

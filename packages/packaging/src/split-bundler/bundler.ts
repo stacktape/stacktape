@@ -93,7 +93,7 @@ export const buildSplitBundle = async ({
   chunkNaming = 'input-set',
   excludeDependencies = [],
   dependenciesToExcludeFromBundle = [],
-  bundleAwsSdk = false,
+  bundleAwsSdk,
   isLambda = true,
   nodeTarget,
   architecture = 'x64',
@@ -240,7 +240,7 @@ type AnalyzePluginOptions = {
   monorepoRoot: string | null;
   excludeDependencies: string[];
   dependenciesToExcludeFromBundle: string[];
-  bundleAwsSdk: boolean;
+  bundleAwsSdk: boolean | undefined;
   isLambda: boolean | undefined;
   nodeTarget: number | string | undefined;
   shouldIgnoreAllDeps: boolean;
@@ -518,6 +518,7 @@ const createImportAnalyzer = ({
     const preResolution = classifyBeforeResolution({
       aliases,
       bundleAwsSdk,
+      isInstalled: () => moduleResolver.findModulePath(moduleName, args.importer) !== null,
       isLambda,
       moduleName,
       nodeTarget,

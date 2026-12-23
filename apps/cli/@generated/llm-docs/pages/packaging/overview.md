@@ -11,7 +11,7 @@ Stacktape packaging turns your code into a deployable artifact: a Lambda zip for
 
 | Type | Use when |
 |------|----------|
-| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Bundles your entry file into one minified file, stores source maps in the deployment bucket, uses the Lambda runtime's AWS SDK by default (durable workflows bundle it instead), moves code shared across functions into a shared layer, and installs native-binary dependencies separately. |
+| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Bundles your entry file into one minified file, stores source maps in the deployment bucket, bundles the AWS SDK packages your project has installed, moves code shared across functions into a shared layer, and installs native-binary dependencies separately. |
 | [**`buildpack`**](/packaging/function/buildpack) | Python, Java, Go, Ruby, .NET, or Rust. Installs dependencies and compiles in Docker using the Lambda build image for the function's `runtime`. |
 | [**`custom-artifact`**](/packaging/function/custom-artifact) | You build the package yourself (custom compiler, monorepo tool, or separate CI job). Pass a zip, directory, or file; Stacktape zips directories and non-zip files automatically. Requires `packagePath`, `handler` (`filepath:functionName`, or native format for Java/.NET), and `runtime` on the Lambda resource. |
 

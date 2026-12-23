@@ -335,33 +335,37 @@ describe('a handler the config names by export', () => {
 
 // These are the installed SDK packages, not AWS service fakes. No SDK request is made.
 test('single and split artifacts load their SDK from the promised runtime or from their own bytes', async () => {
-  const root = await createRoot();
+  const [withSdk, withoutSdk] = await Promise.all([createRoot(), createRoot()]);
   const sdkModules = join(import.meta.dir, '../../node_modules');
-  await symlink(sdkModules, join(root, 'node_modules'), 'junction');
-  await mkdir(join(root, 'src'));
+  await symlink(sdkModules, join(withSdk, 'node_modules'), 'junction');
+  await Promise.all([withSdk, withoutSdk].map((root) => mkdir(join(root, 'src'))));
   await Promise.all(
-    ['api', 'worker'].map((name) =>
-      writeFile(
-        join(root, 'src', `${name}.ts`),
-        [
-          "import { DynamoDBClient } from '@aws-sdk/client-dynamodb';",
-          "import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';",
-          'export const handler = () => {',
-          "  const client = new DynamoDBClient({ region: 'eu-west-1', credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });",
-          '  const document = DynamoDBDocumentClient.from(client);',
-          '  const result = { client: client.constructor.name, service: document.constructor.name, environment: process.env.NODE_ENV };',
-          '  document.destroy(); return result;',
-          '};'
-        ].join('\n')
+    [withSdk, withoutSdk].flatMap((root) =>
+      ['api', 'worker'].map((name) =>
+        writeFile(
+          join(root, 'src', `${name}.ts`),
+          [
+            "import { DynamoDBClient } from '@aws-sdk/client-dynamodb';",
+            "import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';",
+            'export const handler = () => {',
+            "  const client = new DynamoDBClient({ region: 'eu-west-1', credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });",
+            '  const document = DynamoDBDocumentClient.from(client);',
+            '  const result = { client: client.constructor.name, service: document.constructor.name, environment: process.env.NODE_ENV };',
+            '  document.destroy(); return result;',
+            '};'
+          ].join('\n')
+        )
       )
     )
   );
 
-  for (const [label, options, provided] of [
-    ['managed', { isLambda: true, nodeTarget: 24 }, true],
-    ['explicit', { isLambda: true, nodeTarget: 24, bundleAwsSdk: true }, false],
-    ['container', { isLambda: false, nodeTarget: 24 }, false],
-    ['older', { isLambda: true, nodeTarget: 16 }, false]
+  for (const [label, root, options, provided] of [
+    ['installed', withSdk, { isLambda: true, nodeTarget: 24 }, false],
+    ['not-installed', withoutSdk, { isLambda: true, nodeTarget: 24 }, true],
+    ['opted-out', withSdk, { isLambda: true, nodeTarget: 24, bundleAwsSdk: false }, true],
+    ['explicit', withSdk, { isLambda: true, nodeTarget: 24, bundleAwsSdk: true }, false],
+    ['container', withSdk, { isLambda: false, nodeTarget: 24 }, false],
+    ['older', withSdk, { isLambda: true, nodeTarget: 16 }, false]
   ] as const) {
     await buildEsCode({
       sourcePath: join(root, 'src/api.ts'),

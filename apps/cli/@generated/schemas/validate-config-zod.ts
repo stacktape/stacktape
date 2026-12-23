@@ -322,7 +322,7 @@ const __stacktapeSharedZod112 = z.union([z.strictObject({
       "outputSourceMapsTo": __stacktapeSharedZod1,
       "minify": __stacktapeSharedZod17,
       "minifyIdentifiers": __stacktapeSharedZod11,
-      "bundleAwsSdk": __stacktapeSharedZod11 }) }), z.strictObject({
+      "bundleAwsSdk": __stacktapeSharedZod10 }) }), z.strictObject({
     "type": __stacktapeSharedZod111,
     "properties": z.strictObject({
       "entryfilePath": __stacktapeSharedZod0,
@@ -617,7 +617,7 @@ const __stacktapeSharedZod160 = z.strictObject({
     "outputSourceMapsTo": __stacktapeSharedZod1,
     "minify": __stacktapeSharedZod17,
     "minifyIdentifiers": __stacktapeSharedZod11,
-    "bundleAwsSdk": __stacktapeSharedZod11 }) })
+    "bundleAwsSdk": __stacktapeSharedZod10 }) })
 const __stacktapeSharedZod161 = z.literal("prebuilt-image")
 const __stacktapeSharedZod162 = z.literal("dockerfile")
 const __stacktapeSharedZod163 = z.array(z.strictObject({

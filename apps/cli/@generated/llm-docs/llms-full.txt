@@ -24626,7 +24626,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | Property | Required | Type | Default |
 | --- | --- | --- | --- |
 | `entryfilePath` | yes | `string` | - |
-| `bundleAwsSdk` | no | `boolean` | `false` |
+| `bundleAwsSdk` | no | `boolean` | - |
 | `customDockerBuildCommands` | no | `Array<string>` | - |
 | `dependenciesToExcludeFromBundle` | no | `Array<string>` | - |
 | `dependenciesToExcludeFromDeploymentPackage` | no | `Array<string>` | - |
@@ -25514,7 +25514,7 @@ export default defineConfig(() => {
 | `emitTsDecoratorMetadata` | Enables decorator metadata for NestJS / TypeORM (`reflect-metadata`). Disables source maps for that artifact. |
 | `dependenciesToExcludeFromBundle` | Installs listed packages in `node_modules` instead of bundling (for example APM agents like `dd-trace`). `['*']` excludes all dependencies. |
 | `dependenciesToExcludeFromDeploymentPackage` | Drops listed non-bundled packages from the final zip (`['*']` drops all). |
-| `bundleAwsSdk` | Bundles `@aws-sdk/*` from your `node_modules` instead of using Lambda's built-in copy (`false` by default). |
+| `bundleAwsSdk` | Bundles `@aws-sdk/*` packages when your project has them installed (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
 | `minify` / `minifyIdentifiers` | Minifies whitespace/syntax (`true` by default) while keeping function names readable. `minifyIdentifiers: true` renames identifiers every build and breaks Console error grouping across deploys. |
 
 ### Source maps
@@ -25563,7 +25563,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | Property | Required | Type | Default |
 | --- | --- | --- | --- |
 | `entryfilePath` | yes | `string` | - |
-| `bundleAwsSdk` | no | `boolean` | `false` |
+| `bundleAwsSdk` | no | `boolean` | - |
 | `dependenciesToExcludeFromBundle` | no | `Array<string>` | - |
 | `dependenciesToExcludeFromDeploymentPackage` | no | `Array<string>` | - |
 | `disableSourceMaps` | no | `boolean` | - |
@@ -25591,9 +25591,9 @@ AWS Lambda allows **250 MB unzipped** across a function and all its layers (the 
 
 Stacktape automatically detects native packages and installs them for Lambda's platform beside the bundle. For Prisma 5 or 6, add `rhel-openssl-3.0.x` (x86_64) or `linux-arm64-openssl-3.0.x` (arm64) to `binaryTargets` in `schema.prisma` (Prisma 7 needs no engine). If a package still fails at runtime, add it to `dependenciesToExcludeFromBundle`.
 
-### Why does my function run an older AWS SDK than my package.json?
+### Which AWS SDK version does my function run?
 
-On Node.js 18+, `js-bundle` excludes `@aws-sdk/client-*` and `@aws-sdk/lib-*` so your function uses Lambda's built-in SDK v3, which can lag behind npm. Set `bundleAwsSdk: true` to bundle the version from your `node_modules`.
+The version in your `node_modules`. `js-bundle` bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed, because a bundled SDK starts faster than Lambda's built-in copy. If a package isn't installed, your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind npm. Set `bundleAwsSdk: false` to always use the built-in copy.
 
 ### How do I debug a function packaged with `js-bundle`?
 
@@ -25617,7 +25617,7 @@ Stacktape packaging turns your code into a deployable artifact: a Lambda zip for
 
 | Type | Use when |
 |------|----------|
-| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Bundles your entry file into one minified file, stores source maps in the deployment bucket, uses the Lambda runtime's AWS SDK by default (durable workflows bundle it instead), moves code shared across functions into a shared layer, and installs native-binary dependencies separately. |
+| [**`js-bundle`**](/packaging/function/js-bundle) | JavaScript or TypeScript. Bundles your entry file into one minified file, stores source maps in the deployment bucket, bundles the AWS SDK packages your project has installed, moves code shared across functions into a shared layer, and installs native-binary dependencies separately. |
 | [**`buildpack`**](/packaging/function/buildpack) | Python, Java, Go, Ruby, .NET, or Rust. Installs dependencies and compiles in Docker using the Lambda build image for the function's `runtime`. |
 | [**`custom-artifact`**](/packaging/function/custom-artifact) | You build the package yourself (custom compiler, monorepo tool, or separate CI job). Pass a zip, directory, or file; Stacktape zips directories and non-zip files automatically. Requires `packagePath`, `handler` (`filepath:functionName`, or native format for Java/.NET), and `runtime` on the Lambda resource. |
 
@@ -59510,7 +59510,7 @@ Bundles a JavaScript or TypeScript entry file and builds a container image from 
 type JsBundleBjImagePackagingProps = {
   /** Path to your app's entry point, relative to the Stacktape config file. */
   entryfilePath: string;
-  /** Bundle the AWS SDK from your `node_modules` instead of using the copy the Lambda runtime provides. */
+  /** Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides. */
   bundleAwsSdk?: boolean;
   /** A list of commands to be executed during the `docker build` process. */
   customDockerBuildCommands?: Array<string>;
@@ -59564,15 +59564,18 @@ installed separately into the artifact.
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
 
-Bundle the AWS SDK from your `node_modules` instead of using the copy the Lambda runtime provides.
+Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides.
 
-The Node.js 18+ Lambda runtimes ship the AWS SDK v3. By default, imports of `@aws-sdk/client-*` and
-`@aws-sdk/lib-*` packages are left out of the deployment package and resolved from the runtime, which keeps the
-package smaller. The runtime's copy can be older than the version in your `package.json`. Enable this when your
-code needs a newer SDK than the runtime ships. Container workloads have no runtime-provided SDK and always
-bundle it.
+By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
+`node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
+A package your project doesn't have installed comes from the runtime, because the Node.js 18+ Lambda runtimes ship
+the AWS SDK v3.
+
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
+`true`: always bundle the SDK. Packaging fails if a package isn't installed.
+
+Container workloads have no runtime-provided SDK and always bundle it.
 
 ## Property: `customDockerBuildCommands`
 
@@ -59776,7 +59779,7 @@ Bundles a JavaScript or TypeScript entry file and builds a container image from 
 type JsBundleCwImagePackagingProps = {
   /** Path to your app's entry point, relative to the Stacktape config file. */
   entryfilePath: string;
-  /** Bundle the AWS SDK from your `node_modules` instead of using the copy the Lambda runtime provides. */
+  /** Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides. */
   bundleAwsSdk?: boolean;
   /** A list of commands to be executed during the `docker build` process. */
   customDockerBuildCommands?: Array<string>;
@@ -59830,15 +59833,18 @@ installed separately into the artifact.
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
 
-Bundle the AWS SDK from your `node_modules` instead of using the copy the Lambda runtime provides.
+Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides.
 
-The Node.js 18+ Lambda runtimes ship the AWS SDK v3. By default, imports of `@aws-sdk/client-*` and
-`@aws-sdk/lib-*` packages are left out of the deployment package and resolved from the runtime, which keeps the
-package smaller. The runtime's copy can be older than the version in your `package.json`. Enable this when your
-code needs a newer SDK than the runtime ships. Container workloads have no runtime-provided SDK and always
-bundle it.
+By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
+`node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
+A package your project doesn't have installed comes from the runtime, because the Node.js 18+ Lambda runtimes ship
+the AWS SDK v3.
+
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
+`true`: always bundle the SDK. Packaging fails if a package isn't installed.
+
+Container workloads have no runtime-provided SDK and always bundle it.
 
 ## Property: `customDockerBuildCommands`
 
@@ -60040,7 +60046,7 @@ Route: `/config-reference/deployment-artifacts`
 type JsBundleLambdaPackagingProps = {
   /** Path to your app's entry point, relative to the Stacktape config file. */
   entryfilePath: string;
-  /** Bundle the AWS SDK from your `node_modules` instead of using the copy the Lambda runtime provides. */
+  /** Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides. */
   bundleAwsSdk?: boolean;
   /** A list of dependencies to exclude from the main bundle. */
   dependenciesToExcludeFromBundle?: Array<string>;
@@ -60092,15 +60098,18 @@ installed separately into the artifact.
 
 - Required: no
 - Type: `boolean`
-- Default: `false`
 
-Bundle the AWS SDK from your `node_modules` instead of using the copy the Lambda runtime provides.
+Whether a Lambda function bundles the AWS SDK or uses the copy the Lambda runtime provides.
 
-The Node.js 18+ Lambda runtimes ship the AWS SDK v3. By default, imports of `@aws-sdk/client-*` and
-`@aws-sdk/lib-*` packages are left out of the deployment package and resolved from the runtime, which keeps the
-package smaller. The runtime's copy can be older than the version in your `package.json`. Enable this when your
-code needs a newer SDK than the runtime ships. Container workloads have no runtime-provided SDK and always
-bundle it.
+By default, a function bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages installed in your
+`node_modules`. It starts faster than with the runtime's copy and runs the SDK version you develop and test with.
+A package your project doesn't have installed comes from the runtime, because the Node.js 18+ Lambda runtimes ship
+the AWS SDK v3.
+
+`false`: always use the runtime's copy. The deployment package is smaller, and AWS updates the SDK for you.
+`true`: always bundle the SDK. Packaging fails if a package isn't installed.
+
+Container workloads have no runtime-provided SDK and always bundle it.
 
 ## Property: `dependenciesToExcludeFromBundle`
 

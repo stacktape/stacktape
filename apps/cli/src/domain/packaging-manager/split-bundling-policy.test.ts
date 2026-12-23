@@ -122,6 +122,10 @@ describe('choosing which Lambdas share one build', () => {
       'AWS SDK bundling',
       [candidate('api', { nodeVersion: 24, bundleAwsSdk: true }), candidate('worker', { nodeVersion: 24 })]
     ],
+    [
+      'choices between the default and the runtime AWS SDK',
+      [candidate('api', { nodeVersion: 24, bundleAwsSdk: false }), candidate('worker', { nodeVersion: 24 })]
+    ],
     ['Node versions', [candidate('api', { nodeVersion: 24 }), candidate('worker', { nodeVersion: 20 })]],
     [
       'excluded dependencies',

@@ -763,7 +763,7 @@ export class PackagingManager {
       ...(tsConfigPath ? { tsConfigPath } : {}),
       minify: languageSpecificConfig?.minify ?? true,
       minifyIdentifiers: languageSpecificConfig?.minifyIdentifiers ?? false,
-      bundleAwsSdk: languageSpecificConfig?.bundleAwsSdk ?? false,
+      bundleAwsSdk: languageSpecificConfig?.bundleAwsSdk,
       sourceMaps: languageSpecificConfig?.disableSourceMaps ? 'disabled' : 'external',
       sourceMapBannerType: 'pre-compiled',
       excludeDependencies: sharedPackagingProperties.excludeDependencies || [],

@@ -182,7 +182,7 @@ export default defineConfig(() => {
 | `emitTsDecoratorMetadata` | Enables decorator metadata for NestJS / TypeORM (`reflect-metadata`). Disables source maps for that artifact. |
 | `dependenciesToExcludeFromBundle` | Installs listed packages in `node_modules` instead of bundling (for example APM agents like `dd-trace`). `['*']` excludes all dependencies. |
 | `dependenciesToExcludeFromDeploymentPackage` | Drops listed non-bundled packages from the final zip (`['*']` drops all). |
-| `bundleAwsSdk` | Bundles `@aws-sdk/*` from your `node_modules` instead of using Lambda's built-in copy (`false` by default). |
+| `bundleAwsSdk` | Bundles `@aws-sdk/*` packages when your project has them installed (default), always (`true`), or never (`false`, which uses Lambda's built-in copy). |
 | `minify` / `minifyIdentifiers` | Minifies whitespace/syntax (`true` by default) while keeping function names readable. `minifyIdentifiers: true` renames identifiers every build and breaks Console error grouping across deploys. |
 
 ### Source maps
@@ -236,9 +236,9 @@ AWS Lambda allows **250 MB unzipped** across a function and all its layers (the 
 
 Stacktape automatically detects native packages and installs them for Lambda's platform beside the bundle. For Prisma 5 or 6, add `rhel-openssl-3.0.x` (x86_64) or `linux-arm64-openssl-3.0.x` (arm64) to `binaryTargets` in `schema.prisma` (Prisma 7 needs no engine). If a package still fails at runtime, add it to `dependenciesToExcludeFromBundle`.
 
-### Why does my function run an older AWS SDK than my package.json?
+### Which AWS SDK version does my function run?
 
-On Node.js 18+, `js-bundle` excludes `@aws-sdk/client-*` and `@aws-sdk/lib-*` so your function uses Lambda's built-in SDK v3, which can lag behind npm. Set `bundleAwsSdk: true` to bundle the version from your `node_modules`.
+The version in your `node_modules`. `js-bundle` bundles the `@aws-sdk/client-*` and `@aws-sdk/lib-*` packages your project has installed, because a bundled SDK starts faster than Lambda's built-in copy. If a package isn't installed, your function uses Lambda's built-in SDK v3 (Node.js 18+), which can lag behind npm. Set `bundleAwsSdk: false` to always use the built-in copy.
 
 ### How do I debug a function packaged with `js-bundle`?
 

@@ -264,7 +264,7 @@ The complete property-level reference is included in `llms-api-reference.txt` an
 | Property | Required | Type | Default |
 | --- | --- | --- | --- |
 | `entryfilePath` | yes | `string` | - |
-| `bundleAwsSdk` | no | `boolean` | `false` |
+| `bundleAwsSdk` | no | `boolean` | - |
 | `customDockerBuildCommands` | no | `Array<string>` | - |
 | `dependenciesToExcludeFromBundle` | no | `Array<string>` | - |
 | `dependenciesToExcludeFromDeploymentPackage` | no | `Array<string>` | - |

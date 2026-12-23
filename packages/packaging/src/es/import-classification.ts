@@ -124,14 +124,11 @@ export const getClassifiedSpecifier = async ({
   return isBareImportSpecifier(packageSpecifier) ? packageSpecifier : undefined;
 };
 
-/**
- * Lambda Node runtimes that ship the AWS SDK v3. Bundling it into the artifact on one of these only
- * makes the upload bigger; the runtime already has it.
- */
+/** Lambda Node runtimes that ship the AWS SDK v3. */
 const NODE_LAMBDA_RUNTIMES_PROVIDING_SDK_V3 = new Set([18, 20, 22, 24, 26]);
 
 /**
- * The SDK families left to those runtimes. The runtime carries far more of `@aws-sdk/*` than this —
+ * The SDK families those runtimes can provide. The runtime carries far more of `@aws-sdk/*` than this —
  * the probe in `scripts/synthetic-node-lambda-e2e.ts` resolves `util-*`, `middleware-*` and the
  * presigners as well — but a sampled probe is not a guarantee, and a family that turns out to be
  * missing fails at load, not at build. Clients and the `lib-*` helpers built on them are what
@@ -150,19 +147,25 @@ const getNodeMajorVersion = (nodeTarget: number | string | undefined): number | 
 };
 
 /**
- * Whether the Lambda runtime already provides this module, so the build should leave it alone.
+ * Whether the build leaves this module to the Lambda runtime.
  *
- * Container workloads get no such runtime, so this answers `false` for them however new their Node
- * version is. `bundleAwsSdk` is the user's way out when the runtime's SDK is older than the one their
- * code needs: the SDK is then treated like any other dependency.
+ * An SDK package the project has installed is bundled, like any other dependency: the runtime's copy is loaded from many
+ * small files with all of their unused code, and bundling it shortened cold starts by 7-18 % on AWS. The runtime's
+ * copy serves code whose project never installed the package. `bundleAwsSdk` overrides the choice: `false` always
+ * leaves the SDK to the runtime, and `true` never does.
+ *
+ * Container workloads get no such runtime, so this answers `false` for them however new their Node version is.
  */
 export const isRuntimeProvidedLambdaModule = ({
   bundleAwsSdk,
+  isInstalled,
   isLambda,
   moduleName,
   nodeTarget
 }: {
   bundleAwsSdk?: boolean | undefined;
+  /** Whether the importing file can load the module from the project's `node_modules`. */
+  isInstalled: () => boolean;
   isLambda: boolean | undefined;
   moduleName: string;
   nodeTarget: number | string | undefined;
@@ -170,7 +173,8 @@ export const isRuntimeProvidedLambdaModule = ({
   if (!isLambda || bundleAwsSdk) return false;
   const major = getNodeMajorVersion(nodeTarget);
   if (major === undefined || !NODE_LAMBDA_RUNTIMES_PROVIDING_SDK_V3.has(major)) return false;
-  return RUNTIME_PROVIDED_AWS_SDK_FAMILIES.some((family) => moduleName.startsWith(family));
+  if (!RUNTIME_PROVIDED_AWS_SDK_FAMILIES.some((family) => moduleName.startsWith(family))) return false;
+  return bundleAwsSdk === false || !isInstalled();
 };
 
 /**
@@ -277,6 +281,7 @@ export type PreResolutionVerdict =
 export const classifyBeforeResolution = ({
   aliases,
   bundleAwsSdk,
+  isInstalled,
   isLambda,
   moduleName,
   nodeTarget,
@@ -284,13 +289,14 @@ export const classifyBeforeResolution = ({
 }: {
   aliases: Record<string, string>;
   bundleAwsSdk?: boolean | undefined;
+  isInstalled: () => boolean;
   isLambda: boolean | undefined;
   moduleName: string;
   nodeTarget: number | string | undefined;
   specifier: string;
 }): PreResolutionVerdict => {
   if (isNodeBuiltinImport(specifier)) return { outcome: 'builtin' };
-  if (isRuntimeProvidedLambdaModule({ bundleAwsSdk, isLambda, moduleName, nodeTarget })) {
+  if (isRuntimeProvidedLambdaModule({ bundleAwsSdk, isInstalled, isLambda, moduleName, nodeTarget })) {
     return { outcome: 'runtime-provided' };
   }
   if (determineIfAlias({ moduleName, aliases })) return { outcome: 'alias' };
