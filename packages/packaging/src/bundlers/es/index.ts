@@ -9,7 +9,7 @@ import { STACKTAPE_BUILDPACK_IMPLEMENTATION_VERSION } from '../constants';
 import { createPackageAnalysisCache, getProductionDependencies } from '../../es/installed-packages';
 import type { PackageAnalysisCache } from '../../es/installed-packages';
 import { findProjectRoot } from '../../es/project-root';
-import { outputJSON, readFile, readFileSync, realpathSync, writeJson } from 'fs-extra';
+import { outputJSON, readFile, readFileSync, realpathSync } from 'fs-extra';
 import objectHash from 'object-hash';
 import { FILES_TO_INCLUDE_IN_DIGEST, IGNORED_MODULES } from '../../es/config';
 import {
@@ -26,8 +26,8 @@ import {
 } from '../../es/bun-plugins';
 import { getBunMinifyConfig } from '../../es/minify';
 import { takeSourceMapsOutOfPackage, writePackagedSourceMap } from '../../es/packaged-source-map';
-import { writeEditedJavaScript } from '../../es/source-map-edits';
-import { normalizeBundleIdentity, resolveBunOutputPath } from '../../es/artifact-identity';
+import { editJavaScript, getSourceMappingUrlEdit, writeJavaScript } from '../../es/source-map-edits';
+import { normalizeBundleIdentity, readEmittedJavaScript, resolveBunOutputPath } from '../../es/artifact-identity';
 import {
   classifyBeforeResolution,
   classifyResolvedModule,
@@ -63,7 +63,7 @@ import {
   UnsupportedArchiveEntryError
 } from '../../artifact/archive-entries';
 import { getArchiveInventoryChecksum, getDirectoryChecksum } from '../../artifact/hashing';
-import { rewriteLambdaAssetReferences } from '../../artifact/lambda-assets';
+import { getLambdaAssetReferenceEdits } from '../../artifact/lambda-assets';
 import { displayPath, formatBuildError, formatBuildLogs } from '../../split-bundler/error-format';
 
 /** One entry per name, in the order first seen. A package needed outright wins over the same one as an optional peer. */
@@ -76,6 +76,38 @@ const dedupeDependenciesByName = <T extends ResolvedPackageDependency>(dependenc
   return [...byName.values()];
 };
 
+/**
+ * CJS Lambda bundles are loaded with import() by modern Lambda runtimes and by the ADOT tracing
+ * wrapper, where a CJS module's namespace `default` is ALWAYS `module.exports` itself — the
+ * getter-defined `default` Bun emits is invisible there and `index.default` resolves to the
+ * exports object, killing the function with Runtime.HandlerNotFound (verified on nodejs24).
+ * Re-pointing module.exports at the handler function, with the named exports and a
+ * self-referencing `default` copied onto it, resolves under require() and import() alike.
+ */
+const CJS_HANDLER_INTEROP = [
+  '',
+  '/* stacktape: make `index.default` resolve under both require() and import() loaders */',
+  '(() => {',
+  '  const exportsObject = module.exports;',
+  '  if (!exportsObject) return;',
+  '  const handlerFn =',
+  "    typeof exportsObject.default === 'function'",
+  '      ? exportsObject.default',
+  "      : typeof exportsObject.handler === 'function'",
+  '        ? exportsObject.handler',
+  '        : undefined;',
+  '  if (!handlerFn) return;',
+  '  for (const key of Object.keys(exportsObject)) {',
+  "    if (key !== 'default') {",
+  '      try { handlerFn[key] = exportsObject[key]; } catch {}',
+  '    }',
+  '  }',
+  '  handlerFn.default = handlerFn;',
+  '  module.exports = handlerFn;',
+  '})();',
+  ''
+].join('\n');
+
 export const buildEsCode = async ({
   sourcePath,
   distPath,
@@ -85,13 +117,12 @@ export const buildEsCode = async ({
   rawCode,
   externals = [],
   sourceMaps,
+  withoutSourcesContent = false,
   tsConfigPath,
   cwd,
   nodeTarget = process.versions.node,
   bundleTarget = 'node',
-  distDir,
   sourcePaths,
-  splitting = false,
   outputModuleFormat = 'cjs',
   emitTsDecoratorMetadata,
   plugins,
@@ -99,7 +130,6 @@ export const buildEsCode = async ({
   dependenciesToExcludeFromBundle = [],
   sourceMapBannerType,
   define,
-  metafile,
   isLambda,
   createPackagingError,
   sourceMapInstallPath,
@@ -108,12 +138,13 @@ export const buildEsCode = async ({
   sourcePath?: string | undefined;
   sourcePaths?: string[] | undefined;
   rawCode?: string | undefined;
-  distPath?: string | undefined;
-  distDir?: string | undefined;
+  /** The bundle's file; its source map is written beside it. */
+  distPath: string;
   minify?: boolean | undefined;
   externals: string[];
-  metafile?: string | undefined;
   sourceMaps: 'inline' | 'external' | 'disabled';
+  /** Leave the original sources out of an external map. */
+  withoutSourcesContent?: boolean | undefined;
   sourceMapBannerType: 'node_modules' | 'pre-compiled' | 'disabled';
   tsConfigPath?: string | undefined;
   cwd: string;
@@ -125,7 +156,6 @@ export const buildEsCode = async ({
   nodeTarget?: string | undefined;
   /** Bun.build's target: `bun` when the image runs on Bun, otherwise `node` (Deno consumes the Node output). */
   bundleTarget?: 'node' | 'bun' | undefined;
-  splitting?: boolean | undefined;
   plugins?: BunPlugin[] | undefined;
   excludeDependencies?: string[] | undefined;
   dependenciesToExcludeFromBundle?: string[] | undefined;
@@ -463,9 +493,7 @@ export const buildEsCode = async ({
     // Determine entry points - convert to Unix paths for Bun on Windows
     const entryPoints = (sourcePath ? [sourcePath] : sourcePaths || []).map(transformToUnixPath);
 
-    // Determine output directory - convert to Unix path
-    const outdir = distDir || (distPath ? dirname(distPath) : undefined);
-    const unixOutdir = outdir ? transformToUnixPath(outdir) : undefined;
+    const outdir = dirname(distPath);
 
     // Handle raw code using Bun's in-memory virtual files (no temp file needed)
     // Path must start with "./" so Bun's onResolve plugins (filter: /^[^.]/) skip it
@@ -504,10 +532,9 @@ export const buildEsCode = async ({
     try {
       buildResult = await Bun.build({
         entrypoints: entryPoints,
-        ...(unixOutdir ? { outdir: unixOutdir } : {}),
+        outdir: transformToUnixPath(outdir),
         target: bundleTarget,
-        format: splitting ? 'esm' : outputModuleFormat,
-        splitting: splitting && outputModuleFormat === 'esm',
+        format: outputModuleFormat,
         minify: minifyConfig,
         sourcemap: sourceMaps === 'disabled' ? 'none' : sourceMaps === 'external' ? 'linked' : 'inline',
         external: ['fsevents', ...externals, ...externalModules.map((m) => m.name)],
@@ -543,103 +570,43 @@ export const buildEsCode = async ({
       });
     }
 
-    if (isLambda) {
-      const assetFiles = buildResult.outputs.filter((output) => output.kind === 'asset').map(({ path }) => path);
-      if (assetFiles.length > 0) {
-        await rewriteLambdaAssetReferences(
-          buildResult.outputs.filter(({ path }) => path.endsWith('.js')).map(({ path }) => path),
-          assetFiles
-        );
-      }
-    }
-
-    // If single output file expected, rename it
-    if (distPath && !distDir && buildResult.outputs.length > 0) {
-      const output = buildResult.outputs[0];
-      if (!output) {
-        throw createPackagingError({
-          type: 'PACKAGING',
-          message: 'Bundler did not produce the expected output file.'
-        });
-      }
-      const outputPath = output.path;
-      if (outputPath !== distPath) {
-        const fs = await import('fs-extra');
-        await fs.move(outputPath, distPath, { overwrite: true });
-
-        // Move source map file alongside the renamed JS file
-        const sourceMapPath = `${outputPath}.map`;
-        if (existsSync(sourceMapPath)) {
-          await fs.move(sourceMapPath, `${distPath}.map`, { overwrite: true });
-        }
-
-        // Fix sourceMappingURL comment inside the JS to point to the renamed map file
-        const oldMapName = `${basename(outputPath)}.map`;
-        const newMapName = `${basename(distPath)}.map`;
-        if (oldMapName !== newMapName) {
-          const jsContent = await readFile(distPath, 'utf-8');
-          const fixedContent = jsContent.replace(
-            `//# sourceMappingURL=${oldMapName}`,
-            `//# sourceMappingURL=${newMapName}`
-          );
-          if (fixedContent !== jsContent) {
-            await Bun.write(distPath, fixedContent);
-          }
-        }
-      }
-    }
-
-    // Plain `.js` ESM output and split chunks need a package boundary. An explicit `.mjs` entrypoint already
-    // carries its module format in the filename; writing package.json beside it can accidentally change unrelated
-    // CommonJS files in the same artifact directory into ESM.
-    if (splitting || (outputModuleFormat === 'esm' && !distPath?.endsWith('.mjs'))) {
-      const outputDir = distDir || (distPath ? dirname(distPath) : cwd);
-      await outputJSON(join(outputDir, 'package.json'), { type: 'module' });
-    }
-
-    // Ensure default export exists for Lambda runtime compatibility
-    // If user exports `handler` but not `default`, append a re-export
-    if (outputModuleFormat === 'esm' && distPath) {
-      await writeEditedJavaScript({
-        from: distPath,
-        to: distPath,
-        edits: (code) => [getDefaultExportEdit(code)].filter((edit) => edit !== null),
-        packaged: false
+    const output = buildResult.outputs[0];
+    if (!output) {
+      throw createPackagingError({
+        type: 'PACKAGING',
+        message: 'Bundler did not produce the expected output file.'
       });
     }
+    // Every change to what Bun emitted is made here in memory, and the bundle is written once.
+    const emitted = await readEmittedJavaScript(output.path, { withSourcesContent: !withoutSourcesContent });
+    const { code, sourceMap } = normalizeBundleIdentity({
+      ...editJavaScript(
+        emitted,
+        [
+          ...getLambdaAssetReferenceEdits(
+            emitted.code,
+            isLambda ? buildResult.outputs.filter(({ kind }) => kind === 'asset').map(({ path }) => path) : []
+          ),
+          // If user exports `handler` but not `default`, append a re-export for Lambda runtime compatibility.
+          outputModuleFormat === 'esm' ? getDefaultExportEdit(emitted.code) : null,
+          getSourceMappingUrlEdit(emitted.code, `${basename(distPath)}.map`)
+        ].filter((edit) => edit !== null)
+      ),
+      appendedCode: outputModuleFormat === 'cjs' && isLambda ? CJS_HANDLER_INTEROP : '',
+      // The bundle's debug ID and its map's sources must not depend on the build directory (`es/artifact-identity`).
+      projectRoot: monorepoRoot || cwd,
+      sourcesResolveFrom: outdir
+    });
+    if (output.path !== distPath) {
+      await Promise.all([rm(output.path), rm(`${output.path}.map`, { force: true })]);
+    }
+    await writeJavaScript(distPath, { code, sourceMap: sourceMap && JSON.stringify(sourceMap) });
 
-    // CJS Lambda bundles are loaded with import() by modern Lambda runtimes and by the ADOT tracing
-    // wrapper, where a CJS module's namespace `default` is ALWAYS `module.exports` itself — the
-    // getter-defined `default` Bun emits is invisible there and `index.default` resolves to the
-    // exports object, killing the function with Runtime.HandlerNotFound (verified on nodejs24).
-    // Re-pointing module.exports at the handler function, with the named exports and a
-    // self-referencing `default` copied onto it, resolves under require() and import() alike.
-    if (outputModuleFormat === 'cjs' && isLambda && distPath) {
-      const interopTail = [
-        '',
-        '/* stacktape: make `index.default` resolve under both require() and import() loaders */',
-        '(() => {',
-        '  const exportsObject = module.exports;',
-        '  if (!exportsObject) return;',
-        '  const handlerFn =',
-        "    typeof exportsObject.default === 'function'",
-        '      ? exportsObject.default',
-        "      : typeof exportsObject.handler === 'function'",
-        '        ? exportsObject.handler',
-        '        : undefined;',
-        '  if (!handlerFn) return;',
-        '  for (const key of Object.keys(exportsObject)) {',
-        "    if (key !== 'default') {",
-        '      try { handlerFn[key] = exportsObject[key]; } catch {}',
-        '    }',
-        '  }',
-        '  handlerFn.default = handlerFn;',
-        '  module.exports = handlerFn;',
-        '})();',
-        ''
-      ].join('\n');
-      const content = await readFile(distPath, 'utf-8');
-      await Bun.write(distPath, content + interopTail);
+    // Plain `.js` ESM output needs a package boundary. An explicit `.mjs` entrypoint already
+    // carries its module format in the filename; writing package.json beside it can accidentally change unrelated
+    // CommonJS files in the same artifact directory into ESM.
+    if (outputModuleFormat === 'esm' && !distPath.endsWith('.mjs')) {
+      await outputJSON(join(outdir, 'package.json'), { type: 'module' });
     }
 
     // Extract source files from metafile (more accurate than onLoad tracking)
@@ -648,25 +615,6 @@ export const buildEsCode = async ({
       .filter((inputPath) => !inputPath.includes('node_modules'))
       .filter(filterDuplicates)
       .map((inputPath) => ({ path: inputPath }));
-
-    // Write metafile if requested (for compatibility with external tools)
-    if (metafile && distPath) {
-      await writeJson(join(dirname(distPath), metafile), buildMetafile);
-    }
-
-    // The bundle's debug ID and its map's sources must not depend on the build directory (`es/artifact-identity`).
-    await Promise.all(
-      (distPath
-        ? [distPath]
-        : buildResult.outputs.filter(({ path }) => path.endsWith('.js')).map(({ path }) => path)
-      ).map((javascriptPath) =>
-        normalizeBundleIdentity({
-          javascriptPath,
-          projectRoot: monorepoRoot || cwd,
-          sourcesResolveFrom: outdir ?? dirname(javascriptPath)
-        })
-      )
-    );
 
     return {
       externalDependencies: dedupeDependenciesByName(externalDependencies),
@@ -786,6 +734,7 @@ export const createEsBundle = async ({
     // TypeScript expands decorators before Bun sees the module. Bun does not compose the transform's source map,
     // so emitting its map would produce incorrect stack-trace line numbers. Prefer no map over a misleading one.
     sourceMaps: emitTsDecoratorMetadata ? 'disabled' : sourceMaps || 'external',
+    withoutSourcesContent: lambdaZip && !outputSourceMapsTo,
     // The CommonJS banner installs `source-map-support`, which only reads maps beside the code. The ESM banner is the
     // `require`/`__dirname` shim, which every ESM bundle needs.
     sourceMapBannerType:
@@ -811,9 +760,7 @@ export const createEsBundle = async ({
   const packagedSourceMapPath = join(distFolderPath, 'index.js.map');
   if (outputSourceMapsTo && existsSync(packagedSourceMapPath)) {
     await saveSourceMapCopy({ outputSourceMapsTo, distFolderPath, workingDir: cwd, name });
-  }
-  if (lambdaZip && existsSync(packagedSourceMapPath)) {
-    await writePackagedSourceMap({ from: packagedSourceMapPath, to: packagedSourceMapPath });
+    if (lambdaZip) await writePackagedSourceMap({ from: packagedSourceMapPath, to: packagedSourceMapPath });
   }
   const sourceMapsOutsidePackage = mapsLeavePackage
     ? await takeSourceMapsOutOfPackage({ packagePath: distFolderPath, runtimeRoot: '/var/task', directories: [''] })

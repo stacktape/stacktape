@@ -60,7 +60,6 @@
   },
   "dependencies": {
     "@balena/dockerignore": "1.0.2",
-    "@jridgewell/sourcemap-codec": "1.5.5",
     "@stacktape/config": "workspace:*",
     "@vercel/nft": "1.10.2",
     "cup-readdir": "^1.1.0",

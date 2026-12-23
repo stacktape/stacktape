@@ -266,7 +266,7 @@ export const getDefaultExportEdit = (content: string): TextEdit | null => {
       if (exportedName !== 'handler' || !localName || match.index === undefined) continue;
 
       const closeBraceIndex = match.index + match[0].lastIndexOf('}');
-      const whitespaceBeforeBrace = content.slice(0, closeBraceIndex).match(/\s*$/)?.[0] ?? '';
+      const whitespaceBeforeBrace = match[0].slice(0, match[0].lastIndexOf('}')).match(/\s*$/)?.[0] ?? '';
       const insertionIndex = closeBraceIndex - whitespaceBeforeBrace.length;
       const separator = match[1]?.trim().length ? ', ' : '';
       return { start: insertionIndex, end: insertionIndex, text: `${separator}${localName} as default` };

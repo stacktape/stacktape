@@ -17,7 +17,6 @@ import type {
 } from './types';
 import type { ResolvedPackageDependency } from '../runtime-contracts';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, win32 } from 'node:path';
 import type { TextEdit } from '../es/source-map-edits';
 import { assertOnlyLayerChunkImportsAbsolute, getChunkImportEdits, getChunkPrefixFor } from './chunk-rewriter';
@@ -59,7 +58,7 @@ import {
   isNodeBuiltinImport
 } from '../es/import-classification';
 import { getBunMinifyConfig } from '../es/minify';
-import { editJavaScript } from '../es/source-map-edits';
+import { editJavaScript, getSourceMappingUrlEdit, writeJavaScript } from '../es/source-map-edits';
 import type { EmittedJavaScript } from '../es/artifact-identity';
 import { normalizeSplitBuildIdentity, projectRelativeSource, resolveBunOutputPath } from '../es/artifact-identity';
 import { resolvePrisma } from '../bundlers/es/utils';
@@ -1021,11 +1020,6 @@ const analyzeFunctions = async ({
   return { functions, chunkUsageMap };
 };
 
-/** Writes `path` and, beside it, the source map. */
-const writeJavaScript = async (path: string, { code, sourceMap }: PackagedChunk) => {
-  await Promise.all([writeFile(path, code), sourceMap !== undefined && writeFile(`${path}.map`, sourceMap)]);
-};
-
 /** `file` with `edits` applied, as a package ships it. */
 const toPackagedJavaScript = (file: EmittedJavaScript, edits: TextEdit[]): PackagedChunk => {
   const { code, sourceMap } = editJavaScript(file, edits);
@@ -1120,12 +1114,6 @@ const writeFunctionPackages = async ({
     )
   );
   return { chunks, lambdaOutputs: new Map(outputs) };
-};
-
-/** The edit that renames the map a file's `sourceMappingURL` comment names. */
-const getSourceMappingUrlEdit = (code: string, mapName: string): TextEdit | null => {
-  const match = /\/\/# sourceMappingURL=.+\.js\.map/.exec(code);
-  return match && { start: match.index, end: match.index + match[0].length, text: `//# sourceMappingURL=${mapName}` };
 };
 
 /** Whose code a chunk holds, by its inputs. */

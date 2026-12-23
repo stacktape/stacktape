@@ -19,7 +19,7 @@
  *   a layered chunk: the original file is always named, and never the build host.
  */
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import { sha256 } from '../artifact/code-swap';
 import type { SourceMapJson } from './source-map-edits';
@@ -118,6 +118,16 @@ const parseWithoutSourcesContent = (text: string): { map: SourceMapJson; content
     contentBytes:
       sourcesContent === undefined ? 0 : Buffer.byteLength(`"sourcesContent":${JSON.stringify(sourcesContent)},`)
   };
+};
+
+/** The JavaScript Bun wrote to `path`, and its source map if it has one beside it. */
+export const readEmittedJavaScript = async (path: string, { withSourcesContent }: { withSourcesContent: boolean }) => {
+  const [code, map] = await Promise.all([
+    readFile(path, 'utf8'),
+    existsSync(`${path}.map`) ? readFile(`${path}.map`, 'utf8') : undefined
+  ]);
+  if (map === undefined) return { code };
+  return { code, sourceMap: withSourcesContent ? (JSON.parse(map) as SourceMapJson) : parseWithoutSourcesContent(map).map };
 };
 
 /** `map` with `sources` relative to the project root instead of `resolveFrom`, and the bundle's own debug ID. */
@@ -251,24 +261,26 @@ export const normalizeSplitBuildIdentity = async ({
 };
 
 /** The identity normalization of one bundle built on its own: project-relative `sources`, then the debug ID. */
-export const normalizeBundleIdentity = async ({
-  javascriptPath,
+export const normalizeBundleIdentity = ({
+  code: original,
+  appendedCode = '',
+  sourceMap,
   projectRoot,
   sourcesResolveFrom
 }: {
-  javascriptPath: string;
+  code: string;
+  /** Code to put behind the bundle, which the debug ID covers. */
+  appendedCode?: string | undefined;
+  sourceMap?: SourceMapJson | undefined;
   projectRoot: string;
   /** Bun's output directory, which its path comments and map `sources` are relative to. */
   sourcesResolveFrom: string;
 }) => {
-  const original = await readFile(javascriptPath, 'utf8');
-  const { code, debugId } = stampDebugId(rewritePathComments(original, sourcesResolveFrom, projectRoot));
-  await writeFile(javascriptPath, code);
-  const mapPath = `${javascriptPath}.map`;
-  if (!existsSync(mapPath)) return;
-  const map = JSON.parse(await readFile(mapPath, 'utf8')) as SourceMapJson;
-  await writeFile(
-    mapPath,
-    JSON.stringify(normalizeSourceMap(map, { projectRoot, resolveFrom: sourcesResolveFrom, debugId }))
+  const { code, debugId } = stampDebugId(
+    rewritePathComments(original + appendedCode, sourcesResolveFrom, projectRoot)
   );
+  return {
+    code,
+    sourceMap: sourceMap && normalizeSourceMap(sourceMap, { projectRoot, resolveFrom: sourcesResolveFrom, debugId })
+  };
 };
