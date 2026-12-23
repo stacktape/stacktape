@@ -531,11 +531,12 @@ const packageImage = async (label: string): Promise<Packaged> => {
   const wholeBundle = join(out, 'dist', `${label}-whole`);
   await cp(dist, wholeBundle, { recursive: true });
   const layersPath = join(wholeBundle, '.image-layers');
-  for (const layer of existsSync(layersPath) ? ['install', 'assets', 'code'] : []) {
-    if (!existsSync(join(layersPath, layer))) continue;
-    // oxlint-disable-next-line no-await-in-loop -- Every copy writes into the same directory.
-    await cp(join(layersPath, layer), wholeBundle, { recursive: true });
-  }
+  await Promise.all(
+    ['install', 'assets', 'code']
+      .map((layer) => join(layersPath, layer))
+      .filter(existsSync)
+      .map((layerPath) => cp(layerPath, wholeBundle, { recursive: true }))
+  );
   await rm(layersPath, { recursive: true, force: true });
   const dependencies = [...build!.dockerfile.matchAll(/^RUN (?:npm install --save|pnpm add|yarn add|bun add) (.+)$/gm)]
     .flatMap((match) => match[1]!.split(' '))

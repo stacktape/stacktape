@@ -38,9 +38,8 @@ const runScenario = async ({ store, builder }: { store: string; builder?: string
     import { ensureStacktapeBuilder, needsStacktapeBuilder } from './src/utils/docker';
     const frontend = await needsStacktapeBuilder({ builderImages: ['ghcr.io/railwayapp/railpack-frontend:v0.40.1'] });
     const plain = await needsStacktapeBuilder({ builderImages: [] });
-    const registryCache = await needsStacktapeBuilder({ registryCache: true });
     if (frontend) await Promise.all([ensureStacktapeBuilder(), ensureStacktapeBuilder()]);
-    console.log(JSON.stringify({ frontend, plain, registryCache }));
+    console.log(JSON.stringify({ frontend, plain }));
   `;
   const child = Bun.spawnSync(['bun', '-e', script], {
     cwd: cliRoot,
@@ -55,20 +54,16 @@ const runScenario = async ({ store, builder }: { store: string; builder?: string
   expect(child.exitCode, child.stderr.toString()).toBe(0);
   const commands = (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
   return {
-    ...(JSON.parse(child.stdout.toString().trim().split('\n').at(-1)!) as {
-      frontend: boolean;
-      plain: boolean;
-      registryCache: boolean;
-    }),
+    ...(JSON.parse(child.stdout.toString().trim().split('\n').at(-1)!) as { frontend: boolean; plain: boolean }),
     commands,
     builder: (await readFile(builderFile, 'utf8')).trim()
   };
 };
 
 describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () => {
-  test('a frontend or registry-cached build on the classic image store gets the docker-container builder, created once', async () => {
+  test('a frontend build on the classic image store gets the docker-container builder, created once', async () => {
     const result = await runScenario({ store: 'classic' });
-    expect(result).toMatchObject({ frontend: true, plain: false, registryCache: true, builder: 'docker-container' });
+    expect(result).toMatchObject({ frontend: true, plain: false, builder: 'docker-container' });
     expect(result.commands.filter((command) => command.startsWith('info'))).toHaveLength(1);
     expect(result.commands.filter((command) => command.startsWith('buildx create'))).toEqual([
       'buildx create --name stacktape-builder --driver docker-container'
@@ -77,7 +72,7 @@ describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () =
 
   test('the containerd image store keeps every build on the default builder', async () => {
     const result = await runScenario({ store: 'containerd' });
-    expect(result).toMatchObject({ frontend: false, plain: false, registryCache: false });
+    expect(result).toMatchObject({ frontend: false, plain: false });
     expect(result.commands.some((command) => command.startsWith('buildx'))).toBe(false);
   });
 

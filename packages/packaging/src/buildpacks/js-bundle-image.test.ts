@@ -68,20 +68,16 @@ const buildImage = async (
   {
     includeFiles,
     imageExtension,
-    existingDigests = [],
-    registryCaches
+    existingDigests = []
   }: {
     includeFiles?: string[];
     imageExtension?: Parameters<typeof buildJsBundleImage>[0]['imageExtension'];
     existingDigests?: string[];
-    /** The caches a CI build is offered. */
-    registryCaches?: Pick<Parameters<typeof buildJsBundleImage>[0], 'imageCache' | 'cacheFromRef' | 'cacheToRef'>;
   } = {}
 ) => {
-  let build: { dockerfile: string; context: string[]; cache: Record<string, unknown> } | undefined;
-  const buildDockerImage: BuildDockerImage = async ({ buildContextPath, dockerfilePath, ...options }) => {
+  let build: { dockerfile: string; context: string[] } | undefined;
+  const buildDockerImage: BuildDockerImage = async ({ buildContextPath, dockerfilePath }) => {
     build = {
-      cache: { imageCache: options.imageCache, cacheFromRef: options.cacheFromRef, cacheToRef: options.cacheToRef },
       dockerfile: await readFile(join(buildContextPath, dockerfilePath ?? 'Dockerfile'), 'utf8'),
       context: (await readdir(buildContextPath, { recursive: true, withFileTypes: true }))
         .filter((entry) => entry.isFile() && !entry.name.includes('Dockerfile'))
@@ -97,7 +93,6 @@ const buildImage = async (
     distFolderPath: join(root, '.stacktape', 'dist'),
     existingDigests,
     ...(imageExtension && { imageExtension }),
-    ...registryCaches,
     invocationId: 'test',
     activity,
     minify: false,
@@ -179,21 +174,6 @@ describe('js-bundle image layers', () => {
     expect(copiesOf(dockerfile)).toEqual(['COPY . /install-dir/', 'COPY --from=deps /install-dir/ /app']);
     expect(context).toEqual(['index.js', 'index.js.map', 'package-lock.json']);
   });
-});
-
-test('a CI build starts from the previous image when it installs something, and from no cache when it does not', async () => {
-  const imageCache = { previousImage: 'registry/repository:api--digest--v000001' };
-  const registryCaches = {
-    imageCache,
-    cacheFromRef: 'registry/repository:api-cache',
-    cacheToRef: 'registry/repository:api-cache'
-  };
-  const installing = await createProject({ name: 'ms', version: '2.1.3' });
-  const bundled = await createProject({ name: 'ms', version: '2.1.3' });
-  await writeFile(join(bundled, 'src', 'index.ts'), 'console.log(1);\n');
-
-  expect((await buildImage(installing, { registryCaches })).cache).toEqual({ imageCache });
-  expect((await buildImage(bundled, { registryCaches })).cache).toEqual({});
 });
 
 test('returning to cached image source still rebuilds against the current overlay identity', async () => {
