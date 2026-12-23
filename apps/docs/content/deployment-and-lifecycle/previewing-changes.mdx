@@ -39,7 +39,7 @@ Save a default stage and region with [`stacktape defaults set`](/cli/defaults-co
 
 ## How diff works
 
-`diff` runs the same validation, packaging, and template generation as [`deploy`](/deployment-and-lifecycle/deploying-stacks), asks CloudFormation for a property-level change set, strips internal deployment-version churn, and stops without executing it.
+`diff` runs the same validation, packaging, and template generation as [`deploy`](/deployment-and-lifecycle/deploying-stacks), asks CloudFormation for a property-level change set, strips internal deployment-version churn, and stops without executing it. When nothing or only code changed, it skips the change set, because `deploy` then updates the code without CloudFormation.
 
 <Sequence
   label="1: the CLI validates the config and packages the code. 2: it uploads a temporary template to the stack's deployment bucket. 3: it asks CloudFormation for a change set. 4: CloudFormation answers with what would change. 5: the CLI deletes the template. The change set is never executed, so the stack stays as it is."
