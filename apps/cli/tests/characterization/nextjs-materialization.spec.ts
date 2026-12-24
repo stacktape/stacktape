@@ -416,8 +416,9 @@ describe('Next.js web materialization', () => {
     });
 
     expect(routeRewrites[2].routeTo).toEqual({ type: 'function', properties: { functionName: 'site.imageFunction' } });
-    // Image requests carry no origin request policy and are not keyed on the Next.js routing headers.
-    expect(routeRewrites[2].cachingOptions?.cacheKeyParameters?.headers).toEqual({ none: true });
+    // Image requests carry no origin request policy. `accept` decides the image format, so it is in the cache key; the
+    // Next.js routing headers are not.
+    expect(routeRewrites[2].cachingOptions?.cacheKeyParameters?.headers).toEqual({ whitelist: ['accept'] });
     expect(asCloudformationValue(routeRewrites[2].forwardingOptions?.originRequestPolicyId)).toEqual({
       Ref: 'AWS::NoValue'
     });

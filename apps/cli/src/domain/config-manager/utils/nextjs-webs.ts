@@ -154,7 +154,8 @@ export const buildNextjsWebNestedResources = ({
     maxTTL: 31536000,
     cacheKeyParameters: {
       headers: {
-        none: true
+        // Next.js picks the image format (AVIF, WebP or the original) by this header.
+        whitelist: ['accept']
       },
       cookies: {
         none: true
