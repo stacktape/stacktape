@@ -82,8 +82,8 @@ export default defineConfig(() => {
 
 | Preset | Caching behavior | Best for |
 |---|---|---|
-| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` and [framework build folders](/resources/frontend/static-hosting#content-presets) immutable for 1 year; other files get no cache header | React, Vue, Angular SPAs |
-| `static-website` | [Framework build folders](/resources/frontend/static-hosting#content-presets) immutable for 1 year; all others CDN-cached / browser-revalidated | Generic static sites |
+| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` immutable for 1 year; other files get no cache header | React, Vue, Angular SPAs |
+| `static-website` | All files (`**/*`) CDN-cached / browser-revalidated | Generic static sites |
 | `astro-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_astro/**/*` immutable for 1 year | Astro static builds |
 | `sveltekit-static-website` | `**/*.html` and other `_app/**/*` files CDN-cached / browser-revalidated; `_app/immutable/**/*` immutable for 1 year | SvelteKit static builds |
 | `nuxt-static-website` | `**/*.html` and `_nuxt/builds/**/*` CDN-cached / browser-revalidated; other `_nuxt/**/*` files immutable for 1 year | Nuxt static builds |

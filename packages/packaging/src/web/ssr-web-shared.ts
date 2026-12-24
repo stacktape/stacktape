@@ -343,13 +343,21 @@ const stpResponseParts = (response, { dropContentEncoding }) => {
 
 /**
  * Every wrapper loads the application once while Lambda initialises the function, where it gets a full CPU, instead of
- * in the first request, where it gets the function's share: about 0.6 of a CPU at 1024 MB. A failed load is left to the
- * request, which loads the application again and reports the error.
+ * in the first request, where it gets the function's share: about 0.6 of a CPU at 1024 MB. The first request reports a
+ * failed load (`stpThrowLoadError`), as it did when it loaded the application itself; later ones load it again.
  */
 const loadDuringInit = (load: string) => `
+let stpLoadFailure;
+const stpThrowLoadError = () => {
+  const failure = stpLoadFailure;
+  stpLoadFailure = undefined;
+  if (failure) throw failure.error;
+};
 try {
   await ${load};
-} catch {}
+} catch (error) {
+  stpLoadFailure = { error };
+}
 `;
 
 /**
@@ -381,6 +389,7 @@ const stpUsePublicHost = (event) => {
     return `${head}
 export const handler = async (event, context) => {
   if (!stpAcceptRequest(event)) return STP_FORBIDDEN;
+  stpThrowLoadError();
   stpUsePublicHost(event);
   const { handler: rawHandler } = await import("./${handlerFileName}");
   return rawHandler(event, context);
@@ -398,6 +407,7 @@ const stpStreamingPassthrough = async (event, responseStream, context) => {
     stream.end();
     return;
   }
+  stpThrowLoadError();
   stpUsePublicHost(event);
   const { handler: rawHandler } = await import("./${handlerFileName}");
   return rawHandler(event, responseStream, context);
@@ -462,6 +472,7 @@ const stpEnsureServer = async () => {
 };
 
 const stpRespond = async (event) => {
+  stpThrowLoadError();
   const baseUrl = await stpEnsureServer();
   const { method, pathWithQuery, headers, firstHeader, body } = stpRequestParts(event);
   // CloudFront's viewer-request function copies the viewer's Host into x-forwarded-host.
@@ -488,6 +499,7 @@ const stpEnsureRequestHandler = async () => {
 };
 
 const stpRespond = async (event) => {
+  stpThrowLoadError();
   await stpEnsureRequestHandler();
   const { method, pathWithQuery, headers, firstHeader, body } = stpRequestParts(event);
   const host = firstHeader("x-forwarded-host") || firstHeader("host") || "localhost";

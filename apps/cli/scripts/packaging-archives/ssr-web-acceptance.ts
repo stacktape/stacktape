@@ -46,6 +46,8 @@ type Adapter = {
   edge?: boolean;
   /** Build with this Next.js version instead of the one in the starter's lockfile. */
   nextVersion?: string;
+  /** Whether an API route redirects a URL that has a slash at the end, as `next start` does. */
+  redirectsApiSlash?: boolean;
   resourceType: string;
   /** A route rendered by server code, not a static file. */
   dynamicRoute?: { path: string; expectedText: string };
@@ -128,6 +130,17 @@ const ADAPTERS: Adapter[] = [
     starter: 'nextjs-serverless',
     name: 'nextjs-opennext-3',
     nextVersion: '15.5.15',
+    frameworkPackage: 'next',
+    resourceType: 'nextjs-web',
+    dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
+    expectsAssets: true
+  },
+  {
+    // The first minor version that OpenNext 3 cannot build.
+    starter: 'nextjs-serverless',
+    name: 'nextjs-16-5',
+    nextVersion: '16.5.3',
+    redirectsApiSlash: true,
     frameworkPackage: 'next',
     resourceType: 'nextjs-web',
     dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
@@ -269,7 +282,7 @@ const lockedVersion = async ({ project, lockfile, name }: { project: string; loc
 };
 
 /** Add probes only to the materialized copy; the shipped starter and its pinned dependencies stay intact. */
-const addRuntimeProbes = async ({ starter, edge }: Adapter, project: string) => {
+const addRuntimeProbes = async ({ starter, edge, nextVersion }: Adapter, project: string) => {
   const write = async (path: string, contents: string | Buffer) => {
     await mkdir(dirname(join(project, path)), { recursive: true });
     await writeFile(join(project, path), contents);
@@ -299,7 +312,9 @@ const addRuntimeProbes = async ({ starter, edge }: Adapter, project: string) => 
     }
     await write(
       'next.config.ts',
-      `export default { images: { remotePatterns: [{ protocol: 'http', hostname: '127.0.0.1' }] } };\n`
+      // The external image of the probe comes from this machine. Next.js 16 refuses that without the second option, and
+      // Next.js 15 does not know the option.
+      `export default { images: { remotePatterns: [{ protocol: 'http', hostname: '127.0.0.1' }]${nextVersion?.startsWith('16.') ? ', dangerouslyAllowLocalIP: true' : ''} } };\n`
     );
     await write(
       'src/app/api/session/route.ts',
@@ -546,6 +561,18 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
         `GET ${adapter.dynamicRoute.path} answers from server code`,
         dynamic.statusCode === 200 && dynamicBody.includes(adapter.dynamicRoute.expectedText),
         `status=${String(dynamic.statusCode)} body=${dynamicBody.slice(0, 120)}`
+      );
+    }
+
+    if (adapter.resourceType === 'nextjs-web' && adapter.dynamicRoute) {
+      const withSlash = await invoke(httpEvent({ path: `${adapter.dynamicRoute.path}/` }));
+      check(
+        starter,
+        `GET ${adapter.dynamicRoute.path}/ ${adapter.redirectsApiSlash ? 'redirects' : 'answers without a redirect'}`,
+        adapter.redirectsApiSlash
+          ? withSlash.statusCode === 308
+          : withSlash.statusCode === 200 && decodeBody(withSlash).includes(adapter.dynamicRoute.expectedText),
+        `status=${String(withSlash.statusCode)} location=${String(headerOf(withSlash, 'location'))}`
       );
     }
 
