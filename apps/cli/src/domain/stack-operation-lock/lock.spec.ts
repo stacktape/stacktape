@@ -90,6 +90,36 @@ describe('stack operation lock', () => {
     await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
   });
 
+  test('stops when one confirmation took too long to prove that the lock is still its own', async () => {
+    const { store } = memoryStore();
+    let nowMs = 0;
+    let slowWrites = 0;
+    const slowStore: StackLockStore = {
+      ...store,
+      replace: async (body, etag) => {
+        slowWrites += 1;
+        nowMs += STACK_LOCK_STALE_MS + 1;
+        return store.replace(body, etag);
+      }
+    };
+    const lock = await acquireStackLock(options(slowStore, 'a', () => nowMs));
+    nowMs = STACK_LOCK_STALE_MS + 1;
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+    expect(slowWrites).toBe(1);
+    expect(lock.isHeld()).toBe(false);
+  });
+
+  test('confirms again after the clock was set back', async () => {
+    const { store, current } = memoryStore();
+    let nowMs = 0;
+    const lock = await acquireStackLock(options(store, 'a', () => nowMs));
+    nowMs += STACK_LOCK_LEASE_MS + 1;
+    await acquireStackLock(options(store, 'b', () => nowMs));
+    nowMs = -15_000;
+    await expect(lock.confirmIfStale()).rejects.toBeInstanceOf(StackLockLostError);
+    expect(JSON.parse(current()!.body).invocationId).toBe('b');
+  });
+
   test('names the stopped operation it took over from', async () => {
     const { store } = memoryStore();
     await acquireStackLock(options(store, 'killed', () => 0));

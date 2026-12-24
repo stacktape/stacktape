@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { ECRClient } from '@aws-sdk/client-ecr';
+import { CreateRepositoryCommand, DeleteRepositoryCommand, ECRClient } from '@aws-sdk/client-ecr';
 import {
   DeleteBucketCommand,
   DeleteObjectCommand,
@@ -32,6 +32,7 @@ mock.module('@utils/time', () => ({ getAwsSynchronizedTime: async () => new Date
 
 let manager: typeof import('./index').deploymentArtifactManager;
 let lockModule: typeof import('@domain-services/stack-operation-lock');
+let configManager: typeof import('@domain-services/config-manager').configManager;
 let stackManager: typeof import('@domain-services/cloudformation-stack-manager').stackManager;
 let applicationManager: typeof import('@application-services/application-manager').applicationManager;
 let globalStateManager: typeof import('@application-services/global-state-manager').globalStateManager;
@@ -41,6 +42,7 @@ let awsSdkManager: typeof import('@utils/aws-sdk-manager').awsSdkManager;
 beforeAll(async () => {
   ({ deploymentArtifactManager: manager } = await import('./index'));
   lockModule = await import('@domain-services/stack-operation-lock');
+  ({ configManager } = await import('@domain-services/config-manager'));
   ({ stackManager } = await import('@domain-services/cloudformation-stack-manager'));
   ({ applicationManager } = await import('@application-services/application-manager'));
   ({ globalStateManager } = await import('@application-services/global-state-manager'));
@@ -132,9 +134,13 @@ const answerS3 = async (command: unknown): Promise<unknown> => {
   throw new Error('Unexpected S3 request.');
 };
 
-/** The cleanup asks ECR only to delete the repository, or the images in it. */
-const answerEcr = async (): Promise<unknown> => {
-  repositoryExists = false;
+let repositoryDeletedUnder: string | undefined;
+const answerEcr = async (command: unknown): Promise<unknown> => {
+  if (command instanceof CreateRepositoryCommand) repositoryExists = true;
+  if (command instanceof DeleteRepositoryCommand) {
+    repositoryExists = false;
+    repositoryDeletedUnder = lockHolder();
+  }
   return {};
 };
 
@@ -232,6 +238,34 @@ test('nothing stays when no other operation uses the stage', async () => {
   await cleanUp();
   expect(objects).toBeUndefined();
   expect(repositoryExists).toBe(false);
+});
+
+test('the repository is deleted while this command still has the lock, however slow the bucket deletion is', async () => {
+  repositoryDeletedUnder = undefined;
+  await lockModule.holdStackLock({ bucketName: 'bucket', operation: 'deploy' });
+  afterRequest = async () => {
+    setSystemTime(Date.now() + 11_000);
+  };
+  await cleanUp();
+  expect(repositoryDeletedUnder === globalStateManager.invocationId).toBe(true);
+  expect(repositoryExists).toBe(false);
+  expect(tuiManager.warn).not.toHaveBeenCalled();
+});
+
+test('a first deploy creates the repository that a cleanup deleted before it failed to delete the bucket', async () => {
+  repositoryExists = false;
+  operationProgress.setSilentMode(true);
+  Object.defineProperty(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion', {
+    configurable: true,
+    value: true
+  });
+  spies.push(
+    { mockRestore: () => Reflect.deleteProperty(configManager, 'isS3TransferAccelerationAvailableInDeploymentRegion') },
+    spyOn(awsSdkManager.s3, 'createBucket').mockResolvedValue(undefined as never),
+    spyOn(awsSdkManager.s3, 'configureNewBucket').mockResolvedValue(undefined as never)
+  );
+  await manager.createArtifactStore().completed;
+  expect(repositoryExists).toBe(true);
 });
 
 test('a deploy that failed before it took the lock cleans up as well', async () => {
@@ -427,9 +461,10 @@ describe('a process that freezes for longer than the lock lasts deletes nothing 
     }, cleanUp);
   });
 
-  test('in a stack delete, and says what it left', async () => {
-    const { executeDeleteOperation } = await import('../../commands/delete');
-    const stackDelete = async () => {
+  describe('in a stack delete', () => {
+    const messages: string[] = [];
+    const stackDelete = async ({ withLock = true } = {}) => {
+      const { executeDeleteOperation } = await import('../../commands/delete');
       const deletedStack = { StackId: 'deleted', StackStatus: 'UPDATE_COMPLETE' } as StackDetails;
       let warning = '';
       await executeDeleteOperation({
@@ -439,7 +474,8 @@ describe('a process that freezes for longer than the lock lasts deletes nothing 
         deploymentArtifacts: manager,
         edgeFunctions: { functionExists: async () => false },
         finishInBackground: true,
-        holdLock: () => lockModule.holdStackLock({ bucketName: 'bucket', operation: 'delete' }),
+        holdLock: async () =>
+          withLock ? lockModule.holdStackLock({ bucketName: 'bucket', operation: 'delete' }) : undefined,
         lifecycle: { registerHooks: async () => {}, processHooks: async () => {} } as never,
         notification: { sendDeploymentNotification: async () => {} } as never,
         progress: { setPhase: () => {} } as never,
@@ -466,18 +502,44 @@ describe('a process that freezes for longer than the lock lasts deletes nothing 
       }).catch((error: Error) => messages.push(error.message));
       if (warning) messages.push(warning);
     };
-    const messages: string[] = [];
-    operationProgress.setSilentMode(true);
-    await freezeAtEveryMoment(async () => {
+    const seedStack = async () => {
+      messages.length = 0;
+      operationProgress.setSilentMode(true);
       put('api/v000001-aaaa.zip', 'code');
       userObjects = new Map([['report.pdf', 'old']]);
       manager.previousImages = [{ name: 'api', version: 'v000001', digest: '', tag: 'api', dockerDigest: 'sha256:a' }];
       stackManager.existingStackResources = [
         { ResourceType: 'AWS::S3::Bucket', LogicalResourceId: 'Files', PhysicalResourceId: 'user-bucket' }
       ] as EnrichedStackResourceInfo[];
-    }, stackDelete);
-    const all = messages.join('\n');
-    expect(all).toContain('the rest stay: user-bucket');
-    expect(all).toContain('what is still in the deployment bucket bucket');
+    };
+
+    test('and says what it left', async () => {
+      const all: string[] = [];
+      await freezeAtEveryMoment(seedStack, async () => {
+        await stackDelete();
+        all.push(...messages);
+      });
+      expect(all.join('\n')).toContain('the rest stay: user-bucket');
+      expect(all.join('\n')).toContain('what is still in the deployment bucket bucket');
+    });
+
+    test('and stops instead of confirming forever when every answer takes a minute', async () => {
+      await seedStack();
+      afterRequest = async () => {
+        setSystemTime(Date.now() + 61_000);
+      };
+      await stackDelete();
+      expect(messages.join('\n')).toContain('the rest stay: user-bucket');
+      expect(userObjects.has('report.pdf')).toBe(true);
+    });
+
+    test('and leaves a deployment bucket that did not exist when the delete started', async () => {
+      await seedStack();
+      const other = await otherDeploy();
+      await stackDelete({ withLock: false });
+      await other!.confirm();
+      expect(messages).toEqual([]);
+      expect(objects!.has('api/v000001-aaaa.zip')).toBe(true);
+    });
   });
 });

@@ -101,7 +101,7 @@ export class StackLockLostError extends Error {
   detail: string;
 
   constructor(detail = 'taken-over') {
-    super('Another operation took over this stack, because this one did not renew its lock in time.');
+    super('This operation did not renew its lock on the stack in time, so another operation may have taken it over.');
     this.detail = detail;
   }
 }
@@ -382,7 +382,11 @@ export const acquireStackLock = async ({
     if (!held) throw new StackLockLostError(lostBecause);
   };
   let confirmingStale: Promise<void> | undefined;
-  const isStale = () => !held || now() - confirmedAtMs > STACK_LOCK_STALE_MS;
+  /** A clock that was set back makes the age negative, which says nothing about how long ago it was. */
+  const isStale = () => {
+    const ageMs = now() - confirmedAtMs;
+    return !held || ageMs < 0 || ageMs > STACK_LOCK_STALE_MS;
+  };
 
   return {
     tenureId,
@@ -391,13 +395,15 @@ export const acquireStackLock = async ({
     isHeld: () => held,
     confirm,
     confirmIfStale: async () => {
-      // Again when the process froze during the confirmation. Requests sent in parallel share one.
-      while (isStale()) {
-        confirmingStale ??= confirm().finally(() => {
-          confirmingStale = undefined;
-        });
-        await confirmingStale;
-      }
+      if (!isStale()) return;
+      // Requests sent in parallel share one.
+      confirmingStale ??= confirm().finally(() => {
+        confirmingStale = undefined;
+      });
+      await confirmingStale;
+      // The process froze during the confirmation, or S3 took that long. Trying on could go on forever.
+      if (isStale()) lose('confirmation-too-old');
+      if (!held) throw new StackLockLostError(lostBecause);
     },
     // Shared, so a caller that empties the bucket right after releasing never races another caller's release write.
     release: () =>

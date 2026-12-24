@@ -2,7 +2,6 @@ import type { DBInstance } from '@aws-sdk/client-rds';
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
-import { OWNERSHIP_WITHOUT_LOCK_MS } from '@domain-services/stack-operation-lock';
 import { refTarget } from '@domain-services/template-manager/database-protection';
 
 /**
@@ -367,6 +366,12 @@ const prepareEarlyDelete = async (item: EarlyDelete): Promise<(() => Promise<unk
   return () => awsSdkManager.elastiCache.deleteReplicationGroup({ replicationGroupId });
 };
 
+/**
+ * How old the list of the stack's resources may be when a resource is deleted by its name. No lock keeps another deploy
+ * from starting by then, but it needs longer than this to create anything under that name.
+ */
+const LISTING_MAX_AGE_MS = 10_000;
+
 /** A stack's resources, and when their listing began. */
 export type StackResourceListing = {
   resources: { LogicalResourceId?: string; ResourceStatus?: string }[];
@@ -379,8 +384,8 @@ export type StackResourceListing = {
  * CloudFormation, which deletes it as before.
  *
  * The requests name a resource, not the stack. While the resource is not deleted in `listing`, the list of the stack's
- * resources by the stack's ID, nobody else can have its name. A process that froze reads the list again first: the
- * stage can exist again by then, with new data under the same name.
+ * resources by the stack's ID, nobody else can have its name. A process that froze reads the list again first, once:
+ * the stage can exist again by then, with new data under the same name.
  */
 export const startEarlyDeletes = async ({
   items,
@@ -396,8 +401,13 @@ export const startEarlyDeletes = async ({
   const started: EarlyDelete[] = [];
   let current = listing;
   let listingAgain: Promise<void> | undefined;
+  const isTooOld = () => {
+    const ageMs = Date.now() - current.readAtMs;
+    // Negative after the clock was set back.
+    return ageMs < 0 || ageMs > LISTING_MAX_AGE_MS;
+  };
   const belongsToStack = async ({ logicalId }: EarlyDelete) => {
-    while (Date.now() - current.readAtMs > OWNERSHIP_WITHOUT_LOCK_MS) {
+    if (isTooOld()) {
       listingAgain ??= listAgain()
         .then((read) => {
           current = read;
@@ -406,6 +416,7 @@ export const startEarlyDeletes = async ({
           listingAgain = undefined;
         });
       await listingAgain;
+      if (isTooOld()) return false;
     }
     const resource = current.resources.find(({ LogicalResourceId }) => LogicalResourceId === logicalId);
     return !!resource && resource.ResourceStatus !== 'DELETE_COMPLETE';
@@ -416,7 +427,7 @@ export const startEarlyDeletes = async ({
       try {
         const startDelete = await prepareEarlyDelete(item);
         if (!startDelete) return leave('its current state does not allow it.');
-        if (!(await belongsToStack(item))) return leave('the stack no longer has it.');
+        if (!(await belongsToStack(item))) return leave('it is not certain that the stack still has it.');
         await startDelete();
         started.push(item);
       } catch (err) {

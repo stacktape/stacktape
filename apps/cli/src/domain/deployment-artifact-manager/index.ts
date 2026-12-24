@@ -3,7 +3,6 @@ import { keepFargateCapacityProvidersForRollback } from '@domain-services/templa
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import {
   cleanUpUnderStackLock,
-  OWNERSHIP_WITHOUT_LOCK_MS,
   type StackLockGuard,
   type StackLockOperation
 } from '@domain-services/stack-operation-lock';
@@ -354,12 +353,7 @@ class DeploymentArtifactManager {
     const tags = stackManager.getTags();
     const usable = Promise.all([
       awsSdkManager.s3.createBucket({ bucketName, region, policy: getDeploymentBucketPolicy({ bucketName, region }) }),
-      awsSdkManager.ecr.createRepository({
-        repositoryName: this.repositoryName,
-        scanOnPush: true,
-        lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
-        tags
-      })
+      this.#createRepository()
     ]).then(
       () => createResourcesForArtifactsActivity.succeed(),
       (error) => {
@@ -381,12 +375,20 @@ class DeploymentArtifactManager {
     return { usable, completed };
   };
 
+  /** Does nothing when the repository exists. */
+  #createRepository = () =>
+    awsSdkManager.ecr.createRepository({
+      repositoryName: this.repositoryName,
+      scanOnPush: true,
+      lifecyclePolicyText: DEPLOYMENT_REPOSITORY_LIFECYCLE_POLICY_TEXT,
+      tags: stackManager.getTags()
+    });
+
   /**
    * Deletes the deployment bucket and image repository with their contents. Their names come from the stage, so a first
    * deploy that starts meanwhile uses the same ones. So objects are deleted only right after the stack's lock was
-   * confirmed, and the repository goes only once the bucket is gone: a deploy that has the lock has both. They stay when
-   * another operation has the lock or `isUnused` answers no, and the next deploy of the stage uses them. Returns false
-   * when somebody else had already deleted the bucket, which leaves the repository.
+   * confirmed. They stay when another operation has the lock or `isUnused` answers no, and the next deploy of the stage
+   * uses them. Returns false when somebody else had already deleted the bucket, which leaves the repository.
    *
    * This process can freeze at any moment for longer than the lock lasts, so every request that deletes by name is sent
    * only right after the proof that this command still owns what has that name.
@@ -400,8 +402,7 @@ class DeploymentArtifactManager {
   }) => {
     const bucketName = this.deploymentBucketName;
     if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
-    let bucketDeleted = false;
-    let ownedAtMs = 0;
+    let onlyRepositoryDeleted = false;
     try {
       const outcome = await cleanUpUnderStackLock({
         bucketName,
@@ -418,31 +419,27 @@ class DeploymentArtifactManager {
             await lock.confirm();
             await awsSdkManager.s3.deleteObjects(bucketName, versions, { beforeBatch: lock.confirmIfStale });
           }
-          ownedAtMs = Date.now();
+          // While the lock is held: without it, another deploy may already push images.
+          await lock.confirmIfStale();
+          await awsSdkManager.ecr.deleteRepository(this.repositoryName);
+          onlyRepositoryDeleted = true;
           await lock.remove();
           // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
           // bucket is deleted makes S3 refuse.
-          bucketDeleted = await awsSdkManager.s3.deleteEmptyBucket({ bucketName });
+          onlyRepositoryDeleted = !(await awsSdkManager.s3.deleteEmptyBucket({ bucketName }));
         }
       });
       if (outcome === 'lost') {
         tuiManager.warn(
-          `Another operation took over this stage while its deployment bucket was being deleted, so this command stopped there. The bucket ${bucketName} and the image repository ${this.repositoryName} stay.`
+          `Another operation may have taken over this stage while its deployment bucket was being deleted, so this command stopped there. The bucket ${bucketName} and the image repository ${this.repositoryName} stay.`
         );
       }
     } catch (error) {
       if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
       return false;
     }
-    if (!bucketDeleted) return true;
-    // The lock went with the bucket, so another first deploy can use the repository from now on.
-    if (Date.now() - ownedAtMs > OWNERSHIP_WITHOUT_LOCK_MS) {
-      tuiManager.warn(
-        `The image repository ${this.repositoryName} of this stage was not deleted, because another deploy may already use it. Delete it in Amazon ECR if you don't deploy this stage again.`
-      );
-      return true;
-    }
-    await awsSdkManager.ecr.deleteRepository(this.repositoryName);
+    // The deploy that has the bucket now may have found the repository before it was deleted, and creates it only once.
+    if (onlyRepositoryDeleted) await this.#createRepository();
     return true;
   };
 
@@ -1604,7 +1601,8 @@ class DeploymentArtifactManager {
     try {
       await Promise.all([
         this.deleteAllImages({ lock }),
-        this.deleteAllObjects({ keepStackLock: true, lock }),
+        // Without a lock the deployment bucket did not exist. One that exists by now belongs to a newer deploy.
+        lock && this.deleteAllObjects({ keepStackLock: true, lock }),
         ...nonEmptyBuckets.map(async ([bucketName, objects]) => {
           await awsSdkManager.s3.deleteObjects(bucketName, objects as ObjectIdentifier[], { beforeBatch });
           // after first delete, we need to list all versions (including delete markers) and delete them
@@ -1619,7 +1617,7 @@ class DeploymentArtifactManager {
       throw new ExpectedError(
         'STACK',
         [
-          'Another operation took over this stack while this delete was emptying its buckets, so the delete stopped. This delete did not delete the stack.',
+          'Another operation may have taken over this stack while this delete was emptying its buckets, so the delete stopped. This delete did not delete the stack.',
           ...(notEmptied.size
             ? [
                 `Some objects may already be deleted from these buckets, and the rest stay: ${[...notEmptied].join(', ')}.`

@@ -866,17 +866,24 @@ describe('early database and cache deletes', () => {
 
   describe('a process that freezes between reading a table and deleting it', () => {
     const ordersTable = resource('AWS::DynamoDB::Table', 'orders', 'OrdersTable');
-    /** Deletes the stack; CloudFormation lists the table with `statusAfterFreeze` once the process runs again. */
-    const deleteWithFreeze = async (statusAfterFreeze: string) => {
+    /**
+     * Deletes the stack; CloudFormation lists the table with `statusAfterFreeze` once the process runs again, with its
+     * clock moved by `clockMs`. Every list takes `listMs`.
+     */
+    const deleteWithFreeze = async (statusAfterFreeze: string, { clockMs = 60_000, listMs = 0 } = {}) => {
       let tableDeletes: string[] = [];
+      let lists = 0;
       await withDeleteFixture([ordersTable], async ({ calls }) => {
         let status = 'DELETE_IN_PROGRESS';
         const spies = [
-          spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(
-            async () => [{ ...ordersTable, ResourceStatus: status }] as never
-          ),
+          spyOn(awsSdkManager.cloudFormation, 'getResources').mockImplementation(async () => {
+            lists += 1;
+            if (listMs) setSystemTime(Date.now() + listMs);
+            return [{ ...ordersTable, ResourceStatus: status }] as never;
+          }),
           spyOn(awsSdkManager.dynamoDb, 'getTable').mockImplementation(async () => {
-            setSystemTime(Date.now() + 60_000);
+            lists = 0;
+            setSystemTime(Date.now() + clockMs);
             status = statusAfterFreeze;
             return { TableStatus: 'ACTIVE' };
           })
@@ -889,15 +896,23 @@ describe('early database and cache deletes', () => {
         }
         tableDeletes = calls.filter((call) => call.startsWith('dynamodb:'));
       });
-      return tableDeletes;
+      return { tableDeletes, lists };
     };
 
     test('leaves the table of a stage that was created again', async () => {
-      expect(await deleteWithFreeze('DELETE_COMPLETE')).toEqual([]);
+      expect((await deleteWithFreeze('DELETE_COMPLETE')).tableDeletes).toEqual([]);
+    });
+
+    test('leaves it also when the clock was set back', async () => {
+      expect((await deleteWithFreeze('DELETE_COMPLETE', { clockMs: -15_000 })).tableDeletes).toEqual([]);
+    });
+
+    test('leaves the table to CloudFormation when one more list is too slow to prove anything', async () => {
+      expect(await deleteWithFreeze('DELETE_IN_PROGRESS', { listMs: 11_000 })).toEqual({ tableDeletes: [], lists: 1 });
     });
 
     test('still deletes the table while the stack has it', async () => {
-      expect(await deleteWithFreeze('DELETE_IN_PROGRESS')).toEqual(['dynamodb:delete orders']);
+      expect((await deleteWithFreeze('DELETE_IN_PROGRESS')).tableDeletes).toEqual(['dynamodb:delete orders']);
     });
   });
 
@@ -1769,6 +1784,7 @@ describe('deletion protection', () => {
     const { error } = await runDelete({
       resources: [],
       calls,
+      holdLock: stackLock(),
       removeStageRecords: async () => {
         calls.push('stage-records:remove');
       }
@@ -1866,6 +1882,13 @@ describe('deletion protection', () => {
     expect(calls).toContain('artifacts:delete');
     expect(calls.some((call) => call.startsWith('stack:delete'))).toBe(false);
     expect(calls).not.toContain('lock:remove');
+  });
+
+  test('a delete that found no deployment bucket leaves one that exists by the time it ends', async () => {
+    const { calls, error } = await runDelete({ resources: [] });
+    expect(error).toBeUndefined();
+    expect(calls).toContain('stack:delete (may finish in background)');
+    expect(calls).not.toContain('objects:delete');
   });
 
   test('a delete whose stack was replaced while it asked or waited changes nothing', async () => {
@@ -2260,6 +2283,7 @@ describe('deletion protection', () => {
         resources: containerResources,
         deployedTemplate: containerTemplate,
         calls,
+        holdLock: stackLock(),
         taskDefinitions: ecsWith({ calls })
       });
       expect(error).toBeUndefined();

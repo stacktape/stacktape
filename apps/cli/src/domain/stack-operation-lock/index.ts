@@ -130,17 +130,11 @@ const acquireForThisCommand = ({
     now,
     onLost: () =>
       tuiManager.warn(
-        'Another operation took over this stack, because this one could not renew its lock. Check the result of both.'
+        'This operation could not renew its lock on the stack in time, so another operation may have taken it over. Check the result of both.'
       )
   });
 
 const awsClockSkewMs = async () => (await getAwsSynchronizedTime()).getTime() - Date.now();
-
-/**
- * Without the lock, how old a proof may be that something still belongs to this command's stack before it is deleted by
- * its name. Nothing keeps another deploy from starting then, but it needs longer than this to create anything there.
- */
-export const OWNERSHIP_WITHOUT_LOCK_MS = 10_000;
 
 /** What code needs that deletes by name under the stack's lock. */
 export type StackLockGuard = Pick<HeldStackLock, 'confirmIfStale' | 'isHeld'>;

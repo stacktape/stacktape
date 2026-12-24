@@ -506,12 +506,14 @@ export const executeDeleteOperation = async ({
           await lock?.confirmIfStale();
           // The stack is going. First the records, so nothing in the stack writes them again while the rest goes.
           await removeStageRecords?.();
+          // Without a lock the bucket did not exist. One that exists by now belongs to a newer deploy.
+          if (!lock) return;
           await deploymentArtifacts.deleteAllObjects({ lock });
-          await lock?.remove();
+          await lock.remove();
         } catch (error) {
           if (!lock || lock.isHeld()) throw error;
           tui.warn(
-            `AWS is deleting the stack, but another operation took over this stage meanwhile. So this delete left what is still in the deployment bucket ${deploymentArtifacts.deploymentBucketName}.`
+            `AWS is deleting the stack, but another operation may have taken over this stage meanwhile. So this delete left what is still in the deployment bucket ${deploymentArtifacts.deploymentBucketName}.`
           );
         }
       },
