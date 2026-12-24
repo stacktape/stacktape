@@ -163,8 +163,11 @@ const ECR_LOGIN_REUSE_MS = 60 * 60 * 1000;
  */
 const NEW_BUCKET_ACCELERATION_DELAY_MS = 30_000;
 
-/** How long the cleanup of a failed first deploy waits for uploads that are on their way. */
-const RUNNING_WRITES_WAIT_MS = 30_000;
+/**
+ * How long the cleanup of a failed first deploy waits for uploads that are on their way. Leaves time to delete the
+ * bucket before `applicationManager.cleanUpAfterCommandMs` is over.
+ */
+const RUNNING_WRITES_WAIT_MS = 20_000;
 /** The configuration copy a rollback makes for the next price comparison waits at most this long. */
 const ROLLBACK_CONFIG_COPY_TIMEOUT_MS = 4000;
 
