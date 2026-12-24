@@ -1529,7 +1529,7 @@
   },
   "apps/cli/scripts/real-aws/lambda-dev-canary.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 34
+      "count": 33
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 15
@@ -2597,11 +2597,6 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/cli/src/commands/dev/dev-stack-deployer.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }

@@ -1,5 +1,5 @@
 import { resolveAllResources } from '@domain-services/calculated-stack-overview-manager/synthesize';
-import { CliError, type ExpectedError } from '@utils/errors';
+import { CliError } from '@utils/errors';
 import {
   decideSkippedFunctionCode,
   findKeptFunctionsWithChangedConfiguration,
@@ -209,6 +209,31 @@ export const addDevPublicEndpoints = () => {
 };
 
 /**
+ * Starts creating the deployment bucket and image repository of a dev stack that does not exist yet. A first start that
+ * fails and leaves no stack deletes them again. One that is interrupted while CloudFormation works leaves the creation
+ * running, and the next start continues with that stack.
+ */
+const createArtifactStoreOfNewStack = () => {
+  const artifactStore = deploymentArtifactManager.createArtifactStore();
+  // A build failure is the error to report; these are reported where the deployment waits for them.
+  artifactStore.usable.catch(() => {});
+  artifactStore.completed.catch(() => {});
+  applicationManager.registerCleanUpHook(async ({ success, interrupted, err }) => {
+    // The hook runs when the session ends, which can be hours after the stack was created.
+    if (success || stackManager.existingStackDetails) return;
+    const endCreation = !interrupted && stackManager.rollsBackOnFailure && !isStackMonitoringError(err);
+    await deploymentArtifactManager.deleteArtifactStoreOfFailedFirstDeploy(globalStateManager.targetStack.stackName, {
+      endCreation
+    });
+  });
+  return artifactStore;
+};
+
+/** Only watching the stack failed, so what CloudFormation did is unknown. */
+const isStackMonitoringError = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'type' in error && error.type === 'STACK_MONITORING';
+
+/**
  * Deploy a stripped-down dev stack.
  * This is similar to the regular deploy but:
  * 1. Excludes locally emulated resources (databases, redis, dynamodb)
@@ -229,6 +254,11 @@ export const deployDevStack = async ({
   tuiManager.info('Deploying dev stack...');
 
   operationProgress.setPhase('BUILD_AND_PACKAGE');
+
+  // As in `deploy`: a new stack's deployment bucket and image repository are created directly while the functions
+  // build, and the stack is then created in one CloudFormation operation.
+  const createsStack = !stackManager.existingStackDetails;
+  const artifactStore = createsStack ? createArtifactStoreOfNewStack() : undefined;
 
   // Set dev stack metadata
   calculatedStackOverviewManager.addStackMetadata({
@@ -365,15 +395,12 @@ export const deployDevStack = async ({
   // Dev stacks leave WebSocket access logs out; this covers logs that `cloudformationResources` turn on.
   await ensureApiGatewayCloudWatchRole(templateManager.getTemplate());
 
-  // In dev mode, stackActionType is 'dev' not 'create', but we still need to create the initial stack
-  // Check existingStackDetails to determine if this is a new stack
-  if (!stackManager.existingStackDetails) {
-    await stackManager.createResourcesForArtifacts();
-  }
+  await artifactStore?.usable;
 
   // Upload artifacts
   operationProgress.setPhase('UPLOAD');
   await deploymentArtifactManager.uploadAllArtifacts({ includeTemplates: true });
+  await artifactStore?.completed;
 
   // Deploy the stack
   operationProgress.setPhase('DEPLOY');
@@ -383,14 +410,17 @@ export const deployDevStack = async ({
       stack: stackManager,
       tui: tuiManager
     });
-    const { warningMessages } = await stackManager.deployStack(deploymentArtifactManager.cloudformationTemplateUrl);
+    const templateUrl = deploymentArtifactManager.cloudformationTemplateUrl;
+    const { warningMessages } = createsStack
+      ? await stackManager.createStack(templateUrl)
+      : await stackManager.deployStack(templateUrl);
     warningMessages?.forEach((msg) => {
       tuiManager.warn(msg);
     });
     await settleStageAfterUpdate({ rolledBack: false });
   } catch (err) {
     // Cleanup in case error happened during deploy
-    if (stackManager.isAutoRollbackEnabled && (err as ExpectedError).type !== 'STACK_MONITORING') {
+    if (stackManager.isAutoRollbackEnabled && !isStackMonitoringError(err)) {
       await deploymentArtifactManager.deleteArtifactsRollbackedDeploy();
       await settleStageAfterUpdate({ rolledBack: true });
     }

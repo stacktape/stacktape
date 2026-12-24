@@ -309,8 +309,8 @@ class DeploymentArtifactManager {
 
   /**
    * Whether the deployment bucket and image repository are resources of the stack. Stacks created before
-   * `createArtifactStore` existed and dev stacks keep them in the template, so no deploy replaces or removes them. A
-   * stack `deploy` creates gets them from the CLI before the stack exists, and `delete` removes them after the stack.
+   * `createArtifactStore` existed keep them in the template, so no deploy replaces or removes them. A new stack gets
+   * them from the CLI before the stack exists, and `delete` removes them after the stack.
    */
   #artifactStoreCreation: Promise<unknown> | undefined;
   /** From when uploads use the bucket's accelerated address. */
@@ -318,12 +318,9 @@ class DeploymentArtifactManager {
 
   get artifactStoreIsStackResource() {
     const { existingStackResources } = stackManager;
-    if (existingStackResources.length) {
-      return existingStackResources.some(
-        ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.deploymentBucket()
-      );
-    }
-    return globalStateManager.command === 'dev';
+    return existingStackResources.some(
+      ({ LogicalResourceId }) => LogicalResourceId === cfLogicalNames.deploymentBucket()
+    );
   }
 
   /**

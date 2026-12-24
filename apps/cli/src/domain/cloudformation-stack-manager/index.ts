@@ -934,32 +934,6 @@ class StackManager {
     };
   };
 
-  /** Creates a dev stack's first version: the deployment bucket, image repository and service log group. */
-  createResourcesForArtifacts = async () => {
-    const template = templateManager.initialTemplate;
-    await operationProgress.run(
-      { kind: 'CREATE_RESOURCES_FOR_ARTIFACTS', title: 'Creating AWS resources for deployment artifacts (S3, ECR...)' },
-      (activity) => this.#createStackForArtifacts(template, activity)
-    );
-  };
-
-  #createStackForArtifacts = async (template: CloudFormationTemplate, activity: Activity) => {
-    const stackParams = this.getStackParams();
-    // stack policy body includes information about protected resources
-    // these are not created during "creation" of the stack, rather at the first update.
-    // therefore this policy is not valid during stack creation.
-    // eslint-disable-next-line no-unused-vars -- the stack policy is set after the stack is created.
-    const { StackPolicyBody, ...onCreateParams } = stackParams;
-    const { StackId, OperationId } = await awsSdkManager.cloudFormation.create(template, {
-      ...onCreateParams,
-      ...(this.rollsBackOnFailure && { OnFailure: OnFailure.DELETE })
-    });
-    await this.monitorStack('create', requireAwsField(StackId, 'StackId'), activity, {
-      createdTemplate: template,
-      operationId: OperationId
-    });
-  };
-
   waitForStackToBeReadyForOperation = async ({
     activity,
     commandModifiesStack,
