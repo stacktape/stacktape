@@ -4,7 +4,8 @@
  * One pinned real build per adapter: the Astro, Nuxt, SolidStart, SvelteKit, TanStack Start, Remix and Next.js
  * starters that ship with the CLI. Each is materialized as `stacktape init` writes it, then its committed manifest and
  * lockfile are put back (materialization drops lockfiles and rewrites the manifest), so the CLI's frozen install
- * resolves exactly the committed versions; the framework version installed must equal the lockfile's. The source CLI
+ * resolves exactly the committed versions; the framework version installed must equal the lockfile's. One Next.js case
+ * pins an older version, which Stacktape builds with OpenNext 3. The source CLI
  * runs `package` as a child process in an isolated home with every AWS and Stacktape request routed to the offline
  * guard; the CLI installs the dependencies and runs the framework's build itself. The server function ZIP is
  * extracted with `unzip` and invoked in the official Lambda Node.js 22 image, the runtime every SSR server function
@@ -23,9 +24,11 @@
  *     [--keep]
  */
 import type { Dirent } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { generateStarterProject } from '../generate-starter-project';
 import { startOfflineAwsServer } from '../qualification/offline-aws';
 import { outputTail } from '../qualification/process';
@@ -41,6 +44,8 @@ type Adapter = {
   name?: string;
   /** Deploy the Next.js server as a CloudFront origin-request function (`useEdgeLambda`). */
   edge?: boolean;
+  /** Build with this Next.js version instead of the one in the starter's lockfile. */
+  nextVersion?: string;
   resourceType: string;
   /** A route rendered by server code, not a static file. */
   dynamicRoute?: { path: string; expectedText: string };
@@ -90,7 +95,7 @@ const ADAPTERS: Adapter[] = [
   },
   {
     starter: 'tanstack-start-serverless',
-    frameworkPackage: '@tanstack/start',
+    frameworkPackage: '@tanstack/react-start',
     resourceType: 'tanstack-web',
     dynamicRoute: { path: '/probe/t13', expectedText: 'TANSTACK_DYNAMIC:t13' },
     expectsAssets: true
@@ -113,6 +118,16 @@ const ADAPTERS: Adapter[] = [
     starter: 'nextjs-serverless',
     name: 'nextjs-edge',
     edge: true,
+    frameworkPackage: 'next',
+    resourceType: 'nextjs-web',
+    dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
+    expectsAssets: true
+  },
+  {
+    // The last 15.5 release that Stacktape builds with OpenNext 3; the starters are on versions that need OpenNext 4.
+    starter: 'nextjs-serverless',
+    name: 'nextjs-opennext-3',
+    nextVersion: '15.5.15',
     frameworkPackage: 'next',
     resourceType: 'nextjs-web',
     dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
@@ -185,6 +200,14 @@ type HttpResponse = {
   body?: string;
   isBase64Encoded?: boolean;
   errorMessage?: string;
+};
+
+/** A function that streams answers with the JSON of its status and headers, eight NUL characters and the body. */
+const parseHttpResponse = (answer: string): HttpResponse => {
+  const separator = '\0'.repeat(8);
+  const start = answer.indexOf(separator);
+  if (start === -1) return JSON.parse(answer);
+  return { ...JSON.parse(answer.slice(0, start)), body: answer.slice(start + separator.length) };
 };
 
 const decodeBody = (response: HttpResponse) =>
@@ -319,7 +342,7 @@ export async function loader({ request }: { request: Request }) {
     );
   } else if (starter === 'tanstack-start-serverless') {
     await write(
-      'app/routes/probe.$value.tsx',
+      'src/routes/probe.$value.tsx',
       `import { createFileRoute } from '@tanstack/react-router';
 export const Route = createFileRoute('/probe/$value')({
   loader: ({ params }) => ({ value: params.value }),
@@ -345,6 +368,13 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
     await replacePlaceholdersInStacktapeConfig({ configPath });
     const lockfile = await restoreCommittedLockfile({ starter: adapter.starter, project });
     report.lockfile = lockfile;
+    if (adapter.nextVersion) {
+      await promisify(execFile)(
+        'npm',
+        ['install', '--package-lock-only', '--ignore-scripts', '--save-exact', `next@${adapter.nextVersion}`],
+        { cwd: project }
+      );
+    }
     await addRuntimeProbes(adapter, project);
     check(starter, 'the starter commits a lockfile to pin its build', lockfile !== undefined, lockfile ?? 'none');
 
@@ -446,7 +476,7 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
         event,
         timeoutMs: 120_000
       });
-      const response = JSON.parse(invocation.body) as HttpResponse;
+      const response = parseHttpResponse(invocation.body);
       if (invocation.status !== 200 || response.errorMessage !== undefined) {
         throw new Error(`Invocation failed: ${invocation.body}\n${invocation.logs.stdout}\n${invocation.logs.stderr}`);
       }
@@ -569,43 +599,56 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
       if (!imageZip) throw new Error('Next did not package its image optimizer ZIP.');
       const imageDirectory = await extractZip(imageZip.artifactPath);
       try {
-        // The original optimizer handles a real HTTP image source on loopback in the same Lambda container.
-        // It exercises the packaged native sharp dependency without any AWS stand-in or external request.
+        // The packaged optimizer handles an external image and one of the site's own, which it reads from the hosting
+        // bucket. One server in the same Lambda container answers for both, without AWS or an external request.
         await writeFile(
           join(imageDirectory, 'probe.mjs'),
           `import { createServer } from 'node:http';
-import { handler as optimize } from './index.mjs';
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 export const handler = async (event, context) => {
-  const server = createServer((_req, res) => { res.setHeader('content-type', 'image/png'); res.end(pixel); });
+  const server = createServer((_req, res) => { res.setHeader('content-type', 'image/png'); res.setHeader('content-length', pixel.length); res.end(pixel); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const query = { url: 'http://127.0.0.1:' + server.address().port + '/pixel.png', w: '64', q: '75' };
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  // A real Lambda always has a region and credentials; the S3 client does not send a request without them.
+  Object.assign(process.env, { AWS_REGION: 'eu-west-1', AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_ENDPOINT_URL_S3: origin, BUCKET_NAME: 'site', BUCKET_KEY_PREFIX: '_assets' });
+  const { handler: optimize } = await import('./index.mjs');
+  const query = { url: event.external ? origin + '/pixel.png' : '/pixel.png', w: '64', q: '75' };
   try { return await optimize({ ...event, rawQueryString: new URLSearchParams(query).toString(), queryStringParameters: query }, context); }
-  finally { await new Promise(resolve => server.close(resolve)); }
+  finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 };
 `
         );
-        const invocation = await invokeInLambdaRuntime({
-          functionDirectory: imageDirectory,
-          handler: 'probe.handler',
-          image: runtimeImage,
-          event: { ...httpEvent({ path: '/_next/image' }), headers: { accept: 'image/webp' } },
-          timeoutMs: 120_000
-        });
-        const response = JSON.parse(invocation.body) as HttpResponse;
-        const bytes = Buffer.from(response.body ?? '', 'base64');
-        check(
-          starter,
-          'the image optimizer ZIP converts PNG to WebP in Lambda',
-          invocation.status === 200 &&
-            response.statusCode === 200 &&
-            response.isBase64Encoded === true &&
-            headerOf(response, 'content-type') === 'image/webp' &&
-            bytes.subarray(0, 4).toString() === 'RIFF' &&
-            bytes.subarray(8, 12).toString() === 'WEBP',
-          JSON.stringify(response)
-        );
-        report.image = response;
+        const optimizeImage = async (source: 'external' | 'local') => {
+          const invocation = await invokeInLambdaRuntime({
+            functionDirectory: imageDirectory,
+            handler: 'probe.handler',
+            image: runtimeImage,
+            event: {
+              ...httpEvent({ path: '/_next/image' }),
+              headers: { accept: 'image/webp' },
+              external: source === 'external'
+            },
+            timeoutMs: 120_000
+          });
+          const response = JSON.parse(invocation.body) as HttpResponse;
+          const bytes = Buffer.from(response.body ?? '', 'base64');
+          check(
+            starter,
+            `the image optimizer ZIP converts ${source === 'external' ? 'an external' : "the site's own"} PNG to WebP in Lambda`,
+            invocation.status === 200 &&
+              response.statusCode === 200 &&
+              response.isBase64Encoded === true &&
+              headerOf(response, 'content-type') === 'image/webp' &&
+              bytes.subarray(0, 4).toString() === 'RIFF' &&
+              bytes.subarray(8, 12).toString() === 'WEBP',
+            // The response only says "Internal server error"; the reason is in the function's log.
+            response.statusCode === 200
+              ? JSON.stringify(response)
+              : outputTail(`${invocation.logs.stdout}\n${invocation.logs.stderr}`)
+          );
+          return response;
+        };
+        report.images = { external: await optimizeImage('external'), local: await optimizeImage('local') };
       } finally {
         await rm(imageDirectory, { recursive: true, force: true });
       }

@@ -55,13 +55,42 @@ type PackagedNextjsWeb = NextjsWeb['properties'] & {
   };
 };
 
+type ImageInstall = { packages: string[]; additionalArgs?: string; os?: string; arch?: string; libc?: string };
+
 type OpenNextConfig = Pick<UpstreamOpenNextConfig, 'buildCommand' | 'default' | 'functions'> & {
   // The pinned AWS builder supports install options absent from the older OpenNext type package.
   imageOptimization?: UpstreamOpenNextConfig['imageOptimization'] & {
-    install?: { packages: string[]; additionalArgs?: string };
+    install?: ImageInstall;
   };
 };
-const OPEN_NEXT_BUILD_PACKAGE = '@opennextjs/aws@3.10.4';
+
+/**
+ * The OpenNext release that builds a Next.js version, with the sharp version that release installs by default and the
+ * platform to install it for.
+ *
+ * OpenNext 3 calls Next.js's own image code with the arguments it took until 15.5.15 and 16.2.4. Next.js 15.5.16 and
+ * 16.2.5 changed them, so every image of the site itself failed, and OpenNext 3 cannot build Next.js 16.5 at all.
+ * OpenNext 4 supports these versions. Every other version stays on OpenNext 3, which it is qualified with.
+ *
+ * sharp 0.35 has one package per platform, so npm can install the one for Lambda on any machine. sharp 0.32 downloads
+ * its binary in an install script; the Lambda build image installs it below.
+ */
+export const selectOpenNextRelease = (nextVersion: string | undefined) => {
+  const [major = 0, minor = 0, patch = 0] = (/^(\d+)\.(\d+)\.(\d+)/.exec(nextVersion ?? '') ?? []).slice(1).map(Number);
+  const needsOpenNext4 =
+    major > 16 ||
+    (major === 16 && (minor > 2 || (minor === 2 && patch >= 5))) ||
+    // Only 15.5: the 15.6 canaries never got the change.
+    (major === 15 && minor === 5 && patch >= 16);
+  return needsOpenNext4
+    ? {
+        package: '@opennextjs/aws@4.3.1',
+        sharpVersion: '0.35.6',
+        sharpPlatform: { os: 'linux', arch: 'x64', libc: 'glibc' }
+      }
+    : { package: '@opennextjs/aws@3.10.4', sharpVersion: '0.32.6', sharpPlatform: {} };
+};
+
 /** Any URL string: `prisma generate` reads it from the config file but does not use it. */
 const PRISMA_GENERATE_PLACEHOLDER_URL = 'postgresql://stacktape:generate@127.0.0.1:5432/generate';
 
@@ -78,7 +107,7 @@ export const describeNextPackagingError = (resourceName: string, error: unknown)
 
 /**
  * Release date of each Next.js major. The Next.js team supports a major for two years from this date. Mirrors
- * `NEXT_RELEASE_DATES` in @opennextjs/aws 3.10.4 (`dist/build/helper.js`), the table its build checks before the
+ * `NEXT_RELEASE_DATES` in @opennextjs/aws (`dist/build/helper.js`), the table its build checks before the
  * `--dangerously-use-unsupported-next-version` flag below lets it continue.
  */
 const NEXT_MAJOR_RELEASE_DATES: Record<number, string> = {
@@ -101,31 +130,35 @@ const isNextMajorSupported = (major: number, now: Date) => {
   return now <= supportEndDate;
 };
 
+/** The installed Next.js version, resolved from the application directory, as OpenNext resolves it. */
+export const readInstalledNextVersion = async (absoluteAppDirectory: string): Promise<string | undefined> => {
+  try {
+    // `createRequire` resolves relative to a file; the file does not have to exist.
+    const nextPackageJsonPath = createRequire(join(absoluteAppDirectory, 'package.json')).resolve('next/package.json');
+    const { version } = await readJson(nextPackageJsonPath);
+    return typeof version === 'string' ? version : undefined;
+  } catch {
+    // Without an installed Next.js the OpenNext build fails with its own error.
+    return undefined;
+  }
+};
+
 /**
  * OpenNext's own warning about an unsupported Next.js major goes to the stdout Stacktape hides, so Stacktape prints its
- * own. The version is resolved from the application directory, as OpenNext resolves it.
+ * own.
  */
-export const warnIfNextVersionUnsupported = async ({
+export const warnIfNextVersionUnsupported = ({
   resourceName,
-  absoluteAppDirectory,
+  nextVersion,
   warn,
   now = new Date()
 }: {
   resourceName: string;
-  absoluteAppDirectory: string;
+  nextVersion: string | undefined;
   warn: (message: string) => void;
   now?: Date;
 }) => {
-  let nextVersion: unknown;
-  try {
-    // `createRequire` resolves relative to a file; the file does not have to exist.
-    const nextPackageJsonPath = createRequire(join(absoluteAppDirectory, 'package.json')).resolve('next/package.json');
-    nextVersion = (await readJson(nextPackageJsonPath)).version;
-  } catch {
-    // Without an installed Next.js the OpenNext build fails with its own error.
-    return;
-  }
-  const major = typeof nextVersion === 'string' ? Number(nextVersion.match(/^\d+/)?.[0]) : Number.NaN;
+  const major = Number(nextVersion?.match(/^\d+/)?.[0]);
   if (!Number.isInteger(major) || isNextMajorSupported(major, now)) {
     return;
   }
@@ -158,7 +191,9 @@ export const createNextjsWebArtifacts = async ({
 }: NextjsWebBundlingProps) => {
   const copyEnv = hostBuildEnvironment(process.env);
   const absoluteAppDirectory = join(cwd, resource.appDirectory || '.');
-  await warnIfNextVersionUnsupported({ resourceName: resource.name, absoluteAppDirectory, warn });
+  const nextVersion = await readInstalledNextVersion(absoluteAppDirectory);
+  warnIfNextVersionUnsupported({ resourceName: resource.name, nextVersion, warn });
+  const openNextRelease = selectOpenNextRelease(nextVersion);
   environmentVars.forEach((env) => {
     copyEnv[env.name] = String(env.value);
   });
@@ -169,7 +204,11 @@ export const createNextjsWebArtifacts = async ({
       const configFileName = await createTemporaryOpenNextConfigFile({
         resource,
         cwd,
-        sharpVersion: copyEnv.SHARP_VERSION,
+        defaultImageInstall: {
+          // OpenNext reads SHARP_VERSION only when it gets no install options.
+          packages: [`sharp@${copyEnv.SHARP_VERSION ?? openNextRelease.sharpVersion}`],
+          ...openNextRelease.sharpPlatform
+        },
         createPackagingError,
         loadModuleExport
       });
@@ -198,7 +237,7 @@ export const createNextjsWebArtifacts = async ({
           'npx',
           [
             '--yes',
-            OPEN_NEXT_BUILD_PACKAGE,
+            openNextRelease.package,
             'build',
             '--config-path',
             configFileName,
@@ -514,20 +553,20 @@ const respondToCf = async ({
 const createTemporaryOpenNextConfigFile = async ({
   resource,
   cwd,
-  sharpVersion,
+  defaultImageInstall,
   createPackagingError,
   loadModuleExport
 }: {
   resource: PackagedNextjsWeb;
   cwd: string;
-  sharpVersion: string | undefined;
+  defaultImageInstall: ImageInstall;
   createPackagingError: CreatePackagingError;
   loadModuleExport: LoadModuleExport;
 }) => {
   const openNextConfig = await getOpenNextConfig({
     resource,
     cwd,
-    sharpVersion,
+    defaultImageInstall,
     createPackagingError,
     loadModuleExport
   });
@@ -547,13 +586,13 @@ export default config;
 const getOpenNextConfig = async ({
   resource,
   cwd,
-  sharpVersion,
+  defaultImageInstall,
   createPackagingError,
   loadModuleExport
 }: {
   resource: PackagedNextjsWeb;
   cwd: string;
-  sharpVersion: string | undefined;
+  defaultImageInstall: ImageInstall;
   createPackagingError: CreatePackagingError;
   loadModuleExport: LoadModuleExport;
 }): Promise<OpenNextConfig> => {
@@ -587,11 +626,8 @@ const getOpenNextConfig = async ({
   const windowsDefaultBuildCommand = getWindowsNextBuildCommand(installedNextVersion);
   const buildCommand = resource.buildCommand || (process.platform === 'win32' ? windowsDefaultBuildCommand : undefined);
   // OpenNext swallows native install failures and then emits no sharp package. Its host install only needs package
-  // metadata: Stacktape installs the native dependencies in the Lambda build image below. Keep user-selected
-  // packages/options and OpenNext 3.10.4's default sharp version (including its SHARP_VERSION override).
-  const imageInstall = userOpenNextConfig.imageOptimization?.install ?? {
-    packages: [`sharp@${sharpVersion ?? '0.32.6'}`]
-  };
+  // metadata: when it leaves no binary for Lambda, Stacktape installs sharp in the Lambda build image afterwards.
+  const imageInstall = userOpenNextConfig.imageOptimization?.install ?? defaultImageInstall;
 
   const finalConfig: OpenNextConfig = {
     ...userOpenNextConfig,
