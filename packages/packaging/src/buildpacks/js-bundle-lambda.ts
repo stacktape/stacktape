@@ -115,6 +115,7 @@ export const buildJsBundleLambda = async ({
     sourceFiles,
     resolvedModules,
     sourceMapsPath,
+    explicitlyIncludedFiles: _explicitlyIncludedFiles,
     ...otherOutputProps
   } = bundlingOutput;
 
