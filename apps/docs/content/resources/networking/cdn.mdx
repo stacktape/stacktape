@@ -221,7 +221,6 @@ export default defineConfig(() => {
 />
 
 - `defaultTTL` applies when the origin omits `Cache-Control` or `Expires`; `minTTL` and `maxTTL` clamp origin headers.
-- `maxTTL: 0` turns CDN caching off for the resource or route rewrite. The cache key then has no effect, compression at the CDN is off, and your origin gets what [`forwardingOptions`](#forwarding) allow. By default, that is everything except `Host` for dynamic origins. If you limit the forwarded headers, `Authorization` no longer reaches your origin.
 - Default `cacheMethods` are `GET`, `HEAD`, and `OPTIONS`.
 - Gzip and Brotli compression are on by default (`disableCompression: true` turns them off). Pass `cachePolicyId` to reuse an existing CloudFront cache policy.
 

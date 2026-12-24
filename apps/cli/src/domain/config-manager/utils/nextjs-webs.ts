@@ -74,6 +74,8 @@ export const validateNextjsWebConfig = ({ resource, workingDir }: { resource: St
 };
 
 const IMAGE_ROUTE_PATH = '_next/image*';
+// AWS managed CloudFront policy.
+const CACHING_DISABLED_POLICY_ID = '4135ea2d-6df8-44a3-9df3-4b5a84be39ad';
 
 /**
  * Builds the nine resources a Next.js web brings with it.
@@ -179,9 +181,17 @@ export const buildNextjsWebNestedResources = ({
   /** Completes the image route's options once the customer's overrides are merged into them. */
   const completeImageRoute = (routeRewrite: CdnRouteRewrite): CdnRouteRewrite => {
     if (routeRewrite.path !== IMAGE_ROUTE_PATH) return routeRewrite;
-    const { minTTL, defaultTTL, maxTTL } = routeRewrite.cachingOptions ?? {};
+    const { cacheMethods, cachePolicyId, disableCompression, minTTL, defaultTTL, maxTTL } =
+      routeRewrite.cachingOptions ?? {};
+    if (cachePolicyId) return routeRewrite;
     // Without caching there is no cache key, which otherwise brings the query string and `accept` to the function.
-    if (maxTTL === 0) return { ...routeRewrite, forwardingOptions: serverForwardingOptions };
+    if (maxTTL === 0) {
+      return {
+        ...routeRewrite,
+        cachingOptions: { cacheMethods, disableCompression, cachePolicyId: CACHING_DISABLED_POLICY_ID },
+        forwardingOptions: serverForwardingOptions
+      };
+    }
     // When only the listed headers differ from the default cache policy, `isCustomCachePolicyNeeded` picks the default
     // one, which ignores `accept`. A maximum one second below a year makes the policy differ.
     if (maxTTL === 31536000 && !minTTL && !defaultTTL) {

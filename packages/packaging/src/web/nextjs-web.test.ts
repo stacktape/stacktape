@@ -47,6 +47,20 @@ describe('OpenNext release for a Next.js version', () => {
       expect(selectOpenNextRelease(nextVersion).package).toBe('@opennextjs/aws@4.3.1');
     }
   });
+
+  test('exempts API routes from slash redirects only for versions OpenNext 3 could build', () => {
+    const exempts = (nextVersion: string) => selectOpenNextRelease(nextVersion).needsApiSlashExemption;
+    for (const nextVersion of ['15.5.16', '15.5.31', '16.2.5', '16.3.0', '16.4.6']) {
+      expect([nextVersion, exempts(nextVersion)]).toEqual([nextVersion, true]);
+    }
+    // OpenNext 3 has the exemption itself.
+    for (const nextVersion of ['15.5.15', '16.2.4']) {
+      expect([nextVersion, exempts(nextVersion)]).toEqual([nextVersion, false]);
+    }
+    for (const nextVersion of ['16.5.0', '16.5.3', '16.10.0', '17.0.0']) {
+      expect([nextVersion, exempts(nextVersion)]).toEqual([nextVersion, false]);
+    }
+  });
 });
 
 describe('Next.js packaging diagnostics', () => {

@@ -9,27 +9,11 @@ export const isS3NativeUploadHeader = (headerName: string) =>
 const REVALIDATE = [{ key: 'cache-control', value: 'public, max-age=0, s-maxage=31536000, must-revalidate' }];
 const IMMUTABLE = [{ key: 'cache-control', value: 'public, max-age=31536000, immutable' }];
 
-const HASHED_FILE_EXTENSIONS = '{js,mjs,css,woff,woff2,ttf,otf,eot}';
-
 /**
- * The scripts, styles and fonts in the folders that hold what a framework built. Their names change with their content.
- *
- * Other files there may keep their name: Astro names an optimized remote image after its URL and size, and a page can
- * have its HTML in the folder. A browser that stored such a file as immutable does not ask for the new one for a year.
- * The same goes for names outside these folders: an ID (`tenant-3f2a1b9c.css`) looks exactly like a hash.
+ * The two generic presets have no rule for framework folders such as `_astro/`, because a site can put files with a
+ * fixed name there. A browser that stored one as immutable does not ask for the new one for a year. Hashed names can't
+ * be recognized either: an ID (`tenant-3f2a1b9c.css`) looks exactly like a hash.
  */
-const hashedFrameworkFiles: DirectoryUploadFilter[] = [
-  { includePattern: `_astro/**/*.${HASHED_FILE_EXTENSIONS}`, headers: IMMUTABLE },
-  {
-    includePattern: `_next/static/**/*.${HASHED_FILE_EXTENSIONS}`,
-    // `_next/static/<build ID>/_buildManifest.js` and the like: a project can give every build the same ID.
-    excludePattern: '_next/static/*/_*Manifest.js',
-    headers: IMMUTABLE
-  },
-  { includePattern: `_app/immutable/**/*.${HASHED_FILE_EXTENSIONS}`, headers: IMMUTABLE },
-  { includePattern: `_nuxt/**/*.${HASHED_FILE_EXTENSIONS}`, headers: IMMUTABLE }
-];
-
 export const automaticUploadFilterPresets: {
   [presetName in NonNullable<DirectoryUpload['headersPreset']>]: DirectoryUploadFilter[];
 } = {
@@ -42,11 +26,10 @@ export const automaticUploadFilterPresets: {
     { includePattern: '**/*.css', headers: IMMUTABLE },
     { includePattern: 'sw.js', headers: REVALIDATE }
   ],
-  'static-website': [{ includePattern: '**/*', headers: REVALIDATE }, ...hashedFrameworkFiles],
+  'static-website': [{ includePattern: '**/*', headers: REVALIDATE }],
   'single-page-app': [
     { includePattern: '**/*.html', headers: REVALIDATE },
-    { includePattern: 'static/**/*', headers: IMMUTABLE },
-    ...hashedFrameworkFiles
+    { includePattern: 'static/**/*', headers: IMMUTABLE }
   ],
   'astro-static-website': [
     { includePattern: '**/*.html', headers: REVALIDATE },

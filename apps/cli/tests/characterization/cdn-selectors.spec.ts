@@ -1,5 +1,5 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
-import type { CdnCacheKey, CdnForwardingOptions } from '@stacktape/config/cdn';
+import type { CdnCacheKey, CdnCachingOptions, CdnForwardingOptions } from '@stacktape/config/cdn';
 import type { NextjsWebProps } from '@stacktape/config/nextjs-web';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -279,37 +279,24 @@ test("only the image route of a Next.js web has the browser's image formats in i
   expect(headersInCacheKey('_next/data/*')).toEqual(['Authorization']);
 });
 
-describe('a cache time of 0 is kept', () => {
-  // CloudFront rejects a policy that turns caching off and still lists cache key parameters or compression.
-  const cachingOff = {
-    DefaultTTL: 0,
-    MinTTL: 0,
-    MaxTTL: 0,
-    ParametersInCacheKeyAndForwardedToOrigin: {
-      CookiesConfig: { CookieBehavior: 'none' },
-      HeadersConfig: { HeaderBehavior: 'none' },
-      QueryStringsConfig: { QueryStringBehavior: 'none' },
-      EnableAcceptEncodingGzip: false,
-      EnableAcceptEncodingBrotli: false
-    }
-  };
-
+describe('a cache time of 0 on the image route of a Next.js web', () => {
   test.each([
     ['all three', { defaultTTL: 0, minTTL: 0, maxTTL: 0 }],
     ['only maxTTL', { maxTTL: 0 }]
-  ])('%s on the image route turn caching off, and the function still gets the image parameters', async (_, ttls) => {
+  ])('%s: nothing is cached, and the function still gets the image parameters', async (_, ttls) => {
     const template: CloudFormationTemplate = await synthesizeNextjsWeb({
       pathCachingOverrides: [{ path: '/_next/image*', cachingOptions: ttls }]
     });
-    expect(cachePolicyForPath(template, '_next/image*')).toMatchObject(cachingOff);
-    // AWS's `AllViewerExceptHostHeader`: the query string and `Accept` are no longer forwarded as cache key parameters.
-    expect(behaviorForPath(template, '_next/image*').OriginRequestPolicyId).toBe(
-      'b689b0a8-53d0-40ab-baf2-68738e2966ac' as never
-    );
+    // AWS's `CachingDisabled` and `AllViewerExceptHostHeader`. The second one forwards the query string and `Accept`,
+    // which otherwise reach the function as cache key parameters.
+    expect(behaviorForPath(template, '_next/image*')).toMatchObject({
+      CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
+      OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac'
+    });
   });
 
-  test.each([{ defaultTTL: 0 }, { defaultTTL: 0, maxTTL: 31536000 }, { minTTL: 0 }])(
-    'the image route keeps `Accept` in its cache key with %o',
+  test.each([{ defaultTTL: 0 }, { defaultTTL: 0, maxTTL: 31536000 }, { minTTL: 0 }, { defaultTTL: 0, maxTTL: 60 }])(
+    '%o keeps `Accept` in the cache key',
     async (cachingOptions) => {
       const template: CloudFormationTemplate = await synthesizeNextjsWeb({
         pathCachingOverrides: [{ path: '_next/image*', cachingOptions }]
@@ -320,24 +307,45 @@ describe('a cache time of 0 is kept', () => {
     }
   );
 
-  test('on APIs, pages and buckets', async () => {
-    const template: CloudFormationTemplate = await synthesizeFixture({
+  test('a cache policy of the customer stays', async () => {
+    const template: CloudFormationTemplate = await synthesizeNextjsWeb({
+      pathCachingOverrides: [{ path: '_next/image*', cachingOptions: { maxTTL: 0, cachePolicyId: 'my-policy' } }]
+    });
+    expect(behaviorForPath(template, '_next/image*')).toMatchObject({
+      CachePolicyId: 'my-policy',
+      OriginRequestPolicyId: { Ref: 'AWS::NoValue' }
+    });
+  });
+});
+
+/**
+ * Customers have these policies deployed. A route that moves to another cache policy can stop keying on `Authorization`
+ * and serve one visitor's response to another, so every expectation here is what Stacktape 4.3.0 synthesizes.
+ */
+describe('a cache time of 0 on any other route selects the same policies as in 4.3.0', () => {
+  const synthesizeApi = (
+    routes: {
+      path: string;
+      toBucket?: boolean;
+      cachingOptions?: CdnCachingOptions;
+      forwarding?: CdnForwardingOptions;
+    }[]
+  ): Promise<CloudFormationTemplate> =>
+    synthesizeFixture({
       compiledConfig: defineConfig(() => {
         const files = new Bucket({});
-        const routeTo = new CdnBucketRoute({ bucketName: files });
         return {
           resources: {
             files,
             api: new HttpApiGateway({
               cdn: {
                 enabled: true,
-                routeRewrites: [
-                  { path: '/api-max/*', cachingOptions: { maxTTL: 0 } },
-                  { path: '/api-default/*', cachingOptions: { defaultTTL: 0 } },
-                  { path: '/files-max/*', routeTo, cachingOptions: { maxTTL: 0 } },
-                  { path: '/files-default/*', routeTo, cachingOptions: { defaultTTL: 0 } },
-                  { path: '/files-short/*', routeTo, cachingOptions: { maxTTL: 60 } }
-                ]
+                routeRewrites: routes.map(({ path, toBucket, cachingOptions, forwarding }) => ({
+                  path,
+                  cachingOptions,
+                  forwardingOptions: forwarding,
+                  ...(toBucket ? { routeTo: new CdnBucketRoute({ bucketName: files }) } : {})
+                }))
               }
             })
           }
@@ -345,14 +353,103 @@ describe('a cache time of 0 is kept', () => {
       })(authoringParams),
       workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
     });
-    expect(cachePolicyForPath(template, '/api-max/*')).toMatchObject(cachingOff);
-    expect(cachePolicyForPath(template, '/files-max/*')).toMatchObject(cachingOff);
-    expect(cachePolicyForPath(template, '/files-default/*')).toMatchObject({ DefaultTTL: 0, MaxTTL: 31536000 });
-    // The default time follows a lower maximum; CloudFront rejects a policy with a default above it.
-    expect(cachePolicyForPath(template, '/files-short/*')).toMatchObject({ DefaultTTL: 60, MaxTTL: 60 });
-    // 0 is already the default of an API, so it needs no policy of its own.
-    expect(behaviorForPath(template, '/api-default/*').CachePolicyId).toEqual({
-      Ref: 'StpCdnDefDynamicCachePolicy'
+
+  const dynamicDefaults = {
+    CachePolicyId: { Ref: 'StpCdnDefDynamicCachePolicy' },
+    OriginRequestPolicyId: { Ref: 'StpCdnDefDynamicOriginRequestPolicy' }
+  };
+  const staticDefaults = {
+    CachePolicyId: { Ref: 'StpCdnDefStaticCachePolicy' },
+    OriginRequestPolicyId: { Ref: 'StpCdnDefStaticOriginRequestPolicy' }
+  };
+
+  test('a 0 alone keeps the shared default policies', async () => {
+    const zeros: CdnCachingOptions[] = [
+      { maxTTL: 0 },
+      { defaultTTL: 0 },
+      { minTTL: 0 },
+      { minTTL: 0, defaultTTL: 0, maxTTL: 0 }
+    ];
+    const template = await synthesizeApi(
+      zeros.flatMap((cachingOptions, index) => [
+        { path: `/api-${index}/*`, cachingOptions },
+        { path: `/files-${index}/*`, toBucket: true, cachingOptions }
+      ])
+    );
+    for (const index of zeros.keys()) {
+      expect(behaviorForPath(template, `/api-${index}/*`)).toMatchObject(dynamicDefaults);
+      expect(behaviorForPath(template, `/files-${index}/*`)).toMatchObject(staticDefaults);
+    }
+    expect(template.Resources.StpCdnDefDynamicCachePolicy).toMatchObject({
+      Properties: {
+        CachePolicyConfig: {
+          DefaultTTL: 0,
+          MinTTL: 0,
+          MaxTTL: 31536000,
+          ParametersInCacheKeyAndForwardedToOrigin: {
+            HeadersConfig: { HeaderBehavior: 'whitelist', Headers: ['Authorization'] },
+            QueryStringsConfig: { QueryStringBehavior: 'all' }
+          }
+        }
+      }
     });
+    expect(template.Resources.StpCdnDefStaticCachePolicy).toMatchObject({
+      Properties: { CachePolicyConfig: { DefaultTTL: 15768000, MinTTL: 0, MaxTTL: 31536000 } }
+    });
+  });
+
+  test.each([
+    ['bucket first', true],
+    ['API first', false]
+  ])('an API and a bucket with the same options, %s: the API keeps `Authorization` in its key', async (_, first) => {
+    const cachingOptions: CdnCachingOptions = {
+      defaultTTL: 0,
+      cacheKeyParameters: { queryString: { none: true } }
+    };
+    const files = { path: '/files/*', toBucket: true, cachingOptions };
+    const api = { path: '/api/*', cachingOptions };
+    const template = await synthesizeApi(first ? [files, api] : [api, files]);
+
+    expect(behaviorForPath(template, '/files/*')).toMatchObject(staticDefaults);
+    expect(behaviorForPath(template, '/api/*').OriginRequestPolicyId).toEqual(dynamicDefaults.OriginRequestPolicyId);
+    expect(cachePolicyForPath(template, '/api/*')).toMatchObject({
+      DefaultTTL: 0,
+      MinTTL: 0,
+      MaxTTL: 31536000,
+      ParametersInCacheKeyAndForwardedToOrigin: {
+        HeadersConfig: { HeaderBehavior: 'whitelist', Headers: ['Authorization'] },
+        QueryStringsConfig: { QueryStringBehavior: 'none' }
+      }
+    });
+  });
+
+  test('an API with `maxTTL: 0` that forwards nothing itself still gets its cache key parameters', async () => {
+    const template = await synthesizeApi([
+      {
+        path: '/api/*',
+        cachingOptions: { maxTTL: 0, cacheKeyParameters: { headers: { whitelist: ['Authorization'] } } },
+        forwarding: { headers: { none: true }, queryString: { none: true } }
+      }
+    ]);
+    expect(behaviorForPath(template, '/api/*').CachePolicyId).toEqual(dynamicDefaults.CachePolicyId);
+    expect(policyForPath(template, '/api/*', 'forwardingOptions')).toMatchObject({
+      HeadersConfig: { HeaderBehavior: 'none' },
+      QueryStringsConfig: { QueryStringBehavior: 'none' }
+    });
+  });
+
+  test('the server routes of a Next.js web', async () => {
+    const template: CloudFormationTemplate = await synthesizeNextjsWeb({
+      pathCachingOverrides: [
+        { path: 'api/*', cachingOptions: { maxTTL: 0 } },
+        { path: 'reports/*', cachingOptions: { defaultTTL: 0, maxTTL: 0 } }
+      ]
+    });
+    for (const path of ['api/*', 'reports/*']) {
+      expect(behaviorForPath(template, path)).toMatchObject({
+        CachePolicyId: dynamicDefaults.CachePolicyId,
+        OriginRequestPolicyId: 'b689b0a8-53d0-40ab-baf2-68738e2966ac'
+      });
+    }
   });
 });

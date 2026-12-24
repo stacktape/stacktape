@@ -56,8 +56,7 @@ export interface HostingBucketProps {
    *   add a `fileOptions` rule for them.
    *
    * - **`static-website`** (default): For multi-page static sites. All files are CDN-cached, and browsers check for a
-   *   new version on each use, so users always see the latest content after a deploy. Only the
-   *   scripts, styles and fonts in framework folders (`_astro/`, `_nuxt/`, `_next/static/`) are browser-cached for a year.
+   *   new version on each use, so users always see the latest content after a deploy.
    *
    * - **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**:
    *   Framework-specific presets that cache hashed build assets (`_astro/`, `_app/immutable/`, `_nuxt/`)

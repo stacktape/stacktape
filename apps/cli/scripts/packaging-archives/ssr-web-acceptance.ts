@@ -46,6 +46,8 @@ type Adapter = {
   edge?: boolean;
   /** Build with this Next.js version instead of the one in the starter's lockfile. */
   nextVersion?: string;
+  /** Whether an API route redirects a URL that has a slash at the end, as `next start` does. */
+  redirectsApiSlash?: boolean;
   resourceType: string;
   /** A route rendered by server code, not a static file. */
   dynamicRoute?: { path: string; expectedText: string };
@@ -128,6 +130,17 @@ const ADAPTERS: Adapter[] = [
     starter: 'nextjs-serverless',
     name: 'nextjs-opennext-3',
     nextVersion: '15.5.15',
+    frameworkPackage: 'next',
+    resourceType: 'nextjs-web',
+    dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
+    expectsAssets: true
+  },
+  {
+    // The first minor version that OpenNext 3 cannot build.
+    starter: 'nextjs-serverless',
+    name: 'nextjs-16-5',
+    nextVersion: '16.5.3',
+    redirectsApiSlash: true,
     frameworkPackage: 'next',
     resourceType: 'nextjs-web',
     dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
@@ -550,12 +563,13 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
     }
 
     if (adapter.resourceType === 'nextjs-web' && adapter.dynamicRoute) {
-      // Webhook senders often don't follow redirects, so an API route answers with and without the slash.
       const withSlash = await invoke(httpEvent({ path: `${adapter.dynamicRoute.path}/` }));
       check(
         starter,
-        `GET ${adapter.dynamicRoute.path}/ answers without a redirect`,
-        withSlash.statusCode === 200 && decodeBody(withSlash).includes(adapter.dynamicRoute.expectedText),
+        `GET ${adapter.dynamicRoute.path}/ ${adapter.redirectsApiSlash ? 'redirects' : 'answers without a redirect'}`,
+        adapter.redirectsApiSlash
+          ? withSlash.statusCode === 308
+          : withSlash.statusCode === 200 && decodeBody(withSlash).includes(adapter.dynamicRoute.expectedText),
         `status=${String(withSlash.statusCode)} location=${String(headerOf(withSlash, 'location'))}`
       );
     }

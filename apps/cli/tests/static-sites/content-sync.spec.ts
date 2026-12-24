@@ -284,7 +284,7 @@ test('each hosting content type stores the cache headers its framework expects',
     '_nuxt/app.js',
     '_nuxt/builds/latest.json',
     '_next/static/app.js',
-    // An ID looks like a content hash, so no preset may trust a name outside the framework folders.
+    // An ID looks like a content hash, so no preset but Gatsby's may trust a name outside the framework folders.
     'assets/tenant-3f2a1b9c.css',
     'page-data/index.json',
     'app-data.json',
@@ -294,8 +294,8 @@ test('each hosting content type stores the cache headers its framework expects',
   const frameworkBuilt = ['_astro/app.js', '_app/immutable/app.js', '_nuxt/app.js', '_next/static/app.js'];
   // HTML must be revalidated so a release shows up; hashed framework assets are safe to cache forever.
   const presets: { preset: SupportedHeaderPreset; immutable: string[]; revalidate: string[] }[] = [
-    { preset: 'static-website', immutable: frameworkBuilt, revalidate: files },
-    { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png', ...frameworkBuilt], revalidate: html },
+    { preset: 'static-website', immutable: [], revalidate: files },
+    { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png'], revalidate: html },
     { preset: 'astro-static-website', immutable: ['_astro/app.js', '_astro/logo.webp'], revalidate: html },
     {
       preset: 'sveltekit-static-website',

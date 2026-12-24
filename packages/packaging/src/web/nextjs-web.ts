@@ -89,9 +89,11 @@ export const selectOpenNextRelease = (nextVersion: string | undefined) => {
         package: '@opennextjs/aws@4.3.1',
         sharpVersion: '0.35.6',
         sharpPlatform: { os: 'linux', arch: 'x64', libc: 'glibc' },
-        redirectsApiRoutes: true
+        // OpenNext 3 could build these versions, so their sites may have webhooks that rely on it. From 16.5 on, API
+        // routes redirect as they do in `next start`.
+        needsApiSlashExemption: major < 16 || (major === 16 && minor < 5)
       }
-    : { package: '@opennextjs/aws@3.10.4', sharpVersion: '0.32.6', sharpPlatform: {}, redirectsApiRoutes: false };
+    : { package: '@opennextjs/aws@3.10.4', sharpVersion: '0.32.6', sharpPlatform: {}, needsApiSlashExemption: false };
 };
 
 /** Any URL string: `prisma generate` reads it from the config file but does not use it. */
@@ -285,7 +287,7 @@ export const createNextjsWebArtifacts = async ({
   });
   // moving /assets and /cache for better bucket upload
   await moveAssetsForUpload({ distFolderPath });
-  if (openNextRelease.redirectsApiRoutes) {
+  if (openNextRelease.needsApiSlashExemption) {
     await keepApiRoutesWithoutSlashRedirect({ distFolderPath, resourceName: resource.name, createPackagingError });
   }
   // create wrapper for index.mjs of server (edge) lambda to allow injecting env variables to edge lambda
@@ -498,6 +500,8 @@ const ROUTING_REDIRECT_CONDITION =
  * Without this, `/api/webhook/` answers 308, and with `trailingSlash: true` so does `/api/webhook`. Many webhook
  * senders don't follow redirects. OpenNext has no option for it, so the condition OpenNext 3 has is added to the built
  * server code. It covers `/api/` at the root only, as in OpenNext 3, which redirected API routes below a `basePath`.
+ *
+ * The cost: middleware sees both URLs, so one that compares exact paths must check both.
  */
 export const exemptApiRoutesFromSlashRedirect = (serverCode: string): string | undefined => {
   let matches = 0;
