@@ -475,15 +475,10 @@ class StackManager {
     this.#nextVersionAfterRefetch = null;
     this.#resourcesRemovedByUpdate = undefined;
 
-    // The resources are listed together with the details. A stack that first had to finish another operation is
-    // listed again once it has.
-    const [fetchedDetails, listedResources] = await Promise.allSettled([
-      awsSdkManager.cloudFormation.getDetails(stackName),
-      awsSdkManager.cloudFormation.getResources(stackName)
-    ]);
-    if (fetchedDetails.status === 'rejected') {
-      throw fetchedDetails.reason;
-    }
+    // The resources are listed together with the details, and while the lock is taken. A stack that first had to finish
+    // another operation, or that one may have changed, is listed again.
+    const listing = Promise.allSettled([awsSdkManager.cloudFormation.getResources(stackName)]);
+    const fetchedDetails = await awsSdkManager.cloudFormation.getDetails(stackName);
     const waitUntilReady = (details: StackDetails | null) =>
       this.waitForStackToBeReadyForOperation({
         stackDetails: details,
@@ -491,7 +486,7 @@ class StackManager {
         commandRequiresDeployedStack,
         activity
       });
-    let { stackDetails } = await waitUntilReady(fetchedDetails.value);
+    let { stackDetails } = await waitUntilReady(fetchedDetails);
     const lock = stackDetails
       ? await takeStackLock?.((description) => activity.update({ title: description }))
       : undefined;
@@ -502,9 +497,10 @@ class StackManager {
       if (!current || current.StackStatus?.startsWith('DELETE_')) lock.abandon();
       ({ stackDetails } = current ? await waitUntilReady(current) : { stackDetails: current });
     }
-    this.stackDeletedWhileWaiting = Boolean(fetchedDetails.value) && !stackDetails;
+    this.stackDeletedWhileWaiting = Boolean(fetchedDetails) && !stackDetails;
+    const [listedResources] = await listing;
     const stackResources =
-      stackDetails === fetchedDetails.value && listedResources.status === 'fulfilled'
+      stackDetails === fetchedDetails && listedResources.status === 'fulfilled'
         ? listedResources.value
         : await awsSdkManager.cloudFormation.getResources(stackName);
 
