@@ -278,23 +278,33 @@ test('each hosting content type stores the cache headers its framework expects',
     // Gatsby's `static/` holds hashed images and fonts too; only its folder rule makes them immutable, not `**/*.js`.
     'static/logo.png',
     '_astro/app.js',
-    '_app/app.js',
+    '_app/immutable/app.js',
+    '_app/version.json',
     '_nuxt/app.js',
+    '_nuxt/builds/latest.json',
+    // What Vite writes to `assets/`, and a file it copied there from `public/assets/`.
+    'assets/index-MH5WYKrg.js',
+    'assets/my-settings.js',
     'page-data/index.json',
     'app-data.json',
     'sw.js',
     'robots.txt'
   ];
+  const contentHashed = ['_astro/app.js', '_app/immutable/app.js', '_nuxt/app.js', 'assets/index-MH5WYKrg.js'];
   // HTML must be revalidated so a release shows up; hashed framework assets are safe to cache forever.
   const presets: { preset: SupportedHeaderPreset; immutable: string[]; revalidate: string[] }[] = [
-    { preset: 'static-website', immutable: [], revalidate: files },
-    { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png'], revalidate: html },
+    { preset: 'static-website', immutable: contentHashed, revalidate: files },
+    { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png', ...contentHashed], revalidate: html },
     { preset: 'astro-static-website', immutable: ['_astro/app.js'], revalidate: html },
-    { preset: 'sveltekit-static-website', immutable: ['_app/app.js'], revalidate: html },
-    { preset: 'nuxt-static-website', immutable: ['_nuxt/app.js'], revalidate: html },
+    {
+      preset: 'sveltekit-static-website',
+      immutable: ['_app/immutable/app.js'],
+      revalidate: [...html, '_app/version.json']
+    },
+    { preset: 'nuxt-static-website', immutable: ['_nuxt/app.js'], revalidate: [...html, '_nuxt/builds/latest.json'] },
     {
       preset: 'gatsby-static-website',
-      immutable: ['static/app.js', 'static/logo.png', '_astro/app.js', '_app/app.js', '_nuxt/app.js'],
+      immutable: ['static/app.js', 'static/logo.png', 'assets/my-settings.js', ...contentHashed],
       revalidate: [...html, 'page-data/index.json', 'app-data.json', 'sw.js']
     }
   ];

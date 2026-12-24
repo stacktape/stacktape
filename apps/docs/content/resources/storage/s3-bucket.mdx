@@ -103,11 +103,11 @@ export default defineConfig(() => {
 
 | Preset | Caching behavior | Best for |
 |---|---|---|
-| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` immutable for 1 year | React, Vue, Angular SPAs |
-| `static-website` | All files (`**/*`) CDN-cached / browser-revalidated | Generic static sites |
+| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` and [content-hashed files](/resources/frontend/static-hosting#content-presets) immutable for 1 year | React, Vue, Angular SPAs |
+| `static-website` | [Content-hashed files](/resources/frontend/static-hosting#content-presets) immutable for 1 year; all others CDN-cached / browser-revalidated | Generic static sites |
 | `astro-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_astro/**/*` immutable for 1 year | Astro static builds |
-| `sveltekit-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_app/**/*` immutable for 1 year | SvelteKit static builds |
-| `nuxt-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_nuxt/**/*` immutable for 1 year | Nuxt static builds |
+| `sveltekit-static-website` | `**/*.html` and other `_app/**/*` files CDN-cached / browser-revalidated; `_app/immutable/**/*` immutable for 1 year | SvelteKit static builds |
+| `nuxt-static-website` | `**/*.html` and `_nuxt/builds/**/*` CDN-cached / browser-revalidated; other `_nuxt/**/*` files immutable for 1 year | Nuxt static builds |
 | `gatsby-static-website` | `**/*.html`, `page-data/**/*`, `app-data.json`, `sw.js` CDN-cached / browser-revalidated; `static/**/*`, `**/*.js` (except `sw.js`), `**/*.css` immutable for 1 year | Gatsby builds |
 
 - Use `fileOptions` for custom headers or tags per glob, and `excludeFilesPatterns` to skip files.

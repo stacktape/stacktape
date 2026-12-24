@@ -38,7 +38,12 @@ import { pascalCase } from 'change-case';
 import fsExtra from 'fs-extra';
 import path from 'node:path';
 import { type S3Sync } from './s3-sync';
-import { automaticUploadFilterPresets, isS3NativeUploadHeader } from './s3-upload-options';
+import {
+  automaticUploadFilterPresets,
+  hasContentHashInName,
+  isS3NativeUploadHeader,
+  type UploadFilter
+} from './s3-upload-options';
 
 type ErrorHandlerFactory = (message: string) => (error: Error) => never;
 
@@ -517,7 +522,10 @@ export class AwsS3 {
       });
     }
 
-    const finalFilters = (headersPreset ? automaticUploadFilterPresets[headersPreset] : []).concat(fileOptions || []);
+    const finalFilters: UploadFilter[] = [
+      ...(headersPreset ? automaticUploadFilterPresets[headersPreset] : []),
+      ...(fileOptions || [])
+    ];
     const syncClient =
       disableS3TransferAcceleration === true ? this.#createSyncClient() : this.#createAcceleratedSyncClient();
     const uploader = syncClient.uploadDir({
@@ -532,10 +540,11 @@ export class AwsS3 {
         const cumulatedMetadataHeaders: Record<string, string> = {};
         const cumulatedTags: string[] = [];
         const nativelySupportedHeaders: Record<string, string> = {};
-        (finalFilters || []).forEach((filter) => {
+        finalFilters.forEach((filter) => {
           if (
             stringMatchesGlob(localFileRelativePath, filter.includePattern) &&
-            !(filter.excludePattern && stringMatchesGlob(localFileRelativePath, filter.excludePattern))
+            !(filter.excludePattern && stringMatchesGlob(localFileRelativePath, filter.excludePattern)) &&
+            (!filter.onlyContentHashedNames || hasContentHashInName(localFileRelativePath))
           ) {
             filter.headers?.forEach(({ key, value }) => {
               if (isS3NativeUploadHeader(key)) {

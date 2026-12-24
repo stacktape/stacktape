@@ -410,12 +410,12 @@ export const headersPreset = z.enum([
 ]).describe(`#### Headers Preset
 ---
 Configures HTTP headers of uploaded files based on a selected preset.
-- \`static-website\`: Caches all content on the CDN but never in the browser.
+- \`static-website\`: Caches all content on the CDN. Browsers revalidate everything except content-hashed files.
 - \`gatsby-static-website\`: Optimized for static websites built with Gatsby.
-- \`single-page-app\`: Optimized for Single-Page Applications. \`index.html\` is never cached, while all other assets are cached indefinitely.
+- \`single-page-app\`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep files with a recognized content hash in their name for a year.
 - \`astro-static-website\`: Optimized for Astro static sites. \`_astro/**\` assets are immutable.
-- \`sveltekit-static-website\`: Optimized for SvelteKit static sites. \`_app/**\` assets are immutable.
-- \`nuxt-static-website\`: Optimized for Nuxt static sites. \`_nuxt/**\` assets are immutable.`);
+- \`sveltekit-static-website\`: Optimized for SvelteKit static sites. \`_app/immutable/**\` assets are immutable.
+- \`nuxt-static-website\`: Optimized for Nuxt static sites. \`_nuxt/**\` assets are immutable, except \`_nuxt/builds/**\`.`);
 
 export const bastionResource = z.string().describe(`#### Bastion Resource Name
 ---

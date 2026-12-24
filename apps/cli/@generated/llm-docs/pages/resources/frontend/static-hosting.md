@@ -88,12 +88,14 @@ export default defineConfig(() => {
 
 | Preset | Best fit | Caching and routing |
 |--------|----------|---------------------|
-| `static-website` | Multi-page static sites | Browsers revalidate on each use; shared caches hold up to 1 year. |
-| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; caches `static/**` immutable for 1 year. |
+| `static-website` | Multi-page static sites | Browsers revalidate on each use, except content-hashed files; shared caches hold up to 1 year. |
+| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; browsers revalidate HTML; caches `static/**` and content-hashed files immutable for 1 year. |
 | `astro-static-website` | Static Astro builds | Caches `_astro/**` immutable for 1 year; browsers revalidate HTML. |
-| `sveltekit-static-website` | Static SvelteKit builds | Caches `_app/**` immutable for 1 year; browsers revalidate HTML. |
-| `nuxt-static-website` | Static Nuxt builds | Caches `_nuxt/**` immutable for 1 year; browsers revalidate HTML. |
+| `sveltekit-static-website` | Static SvelteKit builds | Caches `_app/immutable/**` immutable for 1 year; browsers revalidate HTML and the rest of `_app/`. |
+| `nuxt-static-website` | Static Nuxt builds | Caches `_nuxt/**` immutable for 1 year; browsers revalidate HTML and `_nuxt/builds/**`. |
 | `gatsby-static-website` | Static Gatsby builds | Revalidates HTML, page data, `app-data.json`, and `sw.js`; caches static assets, JS, and CSS immutable for 1 year. |
+
+For `static-website` and `single-page-app`, content-hashed files are everything in `_astro/`, `_next/static/`, `_app/immutable/`, and `_nuxt/` (except `_nuxt/builds/`), plus JS, CSS, font, and WebAssembly files whose name ends in a recognized hash, such as `index-MH5WYKrg.js`. Stacktape only recognizes a hash that can't be confused with an ordinary name like `my-settings.js`, so some hashed files are still revalidated. If a folder only holds hashed files, for example Vite's `assets/` when your project has no `public/assets/`, mark all of it as immutable with `fileOptions`.
 
 Use `fileOptions` to override HTTP headers (such as `Cache-Control`) on matching glob patterns.
 
