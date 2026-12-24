@@ -247,6 +247,33 @@ describe('SSR application loading', () => {
       await expect(handler(httpApiEvent('GET', '/'), new PassThrough())).rejects.toThrow('DATABASE_URL is not set');
     }
   );
+
+  test('a failure that happens only once is reported by the first accepted request, and the next one succeeds', async () => {
+    const root = await createRoot();
+    await writeFile(
+      join(root, 'index-wrap.mjs'),
+      getServerWrapperSource({ handlerFileName: 'server.mjs', wrapperType: 'node-http' })
+    );
+    await writeFile(
+      join(root, 'server.mjs'),
+      `import { Server } from "node:http";
+      const listen = Server.prototype.listen;
+      Server.prototype.listen = function () {
+        Server.prototype.listen = listen;
+        queueMicrotask(() => this.emit("error", new Error("listen EMFILE")));
+        return this;
+      };
+      ${echoApplications['node-http'].files['server.mjs']}`
+    );
+    const { handler } = await importWithEnvironment(join(root, 'index-wrap.mjs'), {
+      [SSR_ORIGIN_SECRET_ENV]: 'expected-secret'
+    });
+    const accepted = () => withHeaders(httpApiEvent('GET', '/'), { [SSR_ORIGIN_VERIFY_HEADER]: 'expected-secret' });
+
+    expect((await handler(httpApiEvent('GET', '/'))).statusCode).toBe(403);
+    await expect(handler(accepted())).rejects.toThrow('listen EMFILE');
+    expect((await handler(accepted())).statusCode).toBe(200);
+  });
 });
 
 describe('SSR origin verification', () => {

@@ -47,8 +47,8 @@ Applies HTTP cache headers to uploaded files (overrides `directoryUpload.headers
 
 | Preset | Behavior |
 |--------|----------|
-| `static-website` | Browsers revalidate every request, except for framework build folders such as `_astro/**` and `_nuxt/**`; shared caches keep files for a year. |
-| `single-page-app` | Browsers revalidate HTML; files under `static/` and framework build folders are immutable for a year. Other files get no cache header. |
+| `static-website` | Browsers revalidate every request; shared caches keep files for a year. |
+| `single-page-app` | Browsers revalidate HTML; files under `static/` are immutable for a year. Other files get no cache header. |
 | `gatsby-static-website` | Browsers revalidate HTML and page data; files under `static/` are immutable for a year. |
 | `astro-static-website` | `_astro/**` assets marked immutable. |
 | `sveltekit-static-website` | `_app/immutable/**` assets marked immutable. |
