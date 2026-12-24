@@ -7,7 +7,8 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localStatePaths } from 'src/config/local-state-paths';
-import { dependencyInstaller, getNpmInstallState, isRunnerCompletedInstall } from './dependency-installer';
+import { dependencyInstaller, getMissingNpmCiCommands, isRunnerCompletedInstall } from './dependency-installer';
+import { NPM_RUN_PACKAGE_SCRIPTS, NPM_RUN_PROJECT_SCRIPTS } from './es-install-scripts';
 
 let root: string;
 /** A completed `npm ci` of an npm workspace, kept read-only; each test works on a copy. */
@@ -50,7 +51,7 @@ const copySeed = async (name: string) => {
 };
 
 const verify = (installDir: string) =>
-  getNpmInstallState({ installDir, lockfilePath: join(installDir, 'package-lock.json') });
+  getMissingNpmCiCommands({ installDir, lockfilePath: join(installDir, 'package-lock.json') });
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'stacktape-dependency-installer-'));
@@ -92,7 +93,7 @@ describe('a completed npm ci in an npm workspace', () => {
     const lockfile = JSON.parse(await readFile(join(seed, 'package-lock.json'), 'utf8'));
     expect(lockfile.packages['node_modules/@shop/util']).toMatchObject({ link: true, resolved: 'packages/util' });
     expect(lockfile.packages['node_modules/fixture-other-platform']).toMatchObject({ optional: true });
-    expect(await verify(await copySeed('complete'))).toBe('complete');
+    expect(await verify(await copySeed('complete'))).toEqual([]);
   });
 
   test('is refused when a workspace manifest changed its dependencies', async () => {
@@ -103,7 +104,7 @@ describe('a completed npm ci in an npm workspace', () => {
       ...manifest,
       dependencies: { ...manifest.dependencies, 'fixture-plain': '1.0.0' }
     });
-    expect(await verify(directory)).toBe('incomplete');
+    expect(await verify(directory)).toBeNull();
   });
 
   test('needs its scripts run again when a workspace declares one npm ci runs', async () => {
@@ -111,21 +112,28 @@ describe('a completed npm ci in an npm workspace', () => {
     const manifestPath = join(directory, 'packages', 'util', 'package.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     await writeJson(manifestPath, { ...manifest, scripts: { prepare: 'node build.js' } });
-    expect(await verify(directory)).toBe('scripts-unproven');
+    expect(await verify(directory)).toEqual([NPM_RUN_PACKAGE_SCRIPTS]);
+  });
+
+  test('is refused when the project has a script npm runs only after it changed the tree', async () => {
+    const directory = await copySeed('dependencies-script');
+    const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+    await writeJson(join(directory, 'package.json'), { ...manifest, scripts: { dependencies: 'node patch.js' } });
+    expect(await verify(directory)).toBeNull();
   });
 
   test('is refused when the workspace patterns changed', async () => {
     const directory = await copySeed('changed-patterns');
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     await writeJson(join(directory, 'package.json'), { ...manifest, workspaces: ['packages/*', 'apps/*'] });
-    expect(await verify(directory)).toBe('incomplete');
+    expect(await verify(directory)).toBeNull();
   });
 
   test('is refused when a workspace link points somewhere else', async () => {
     const directory = await copySeed('moved-link');
     await rm(join(directory, 'node_modules', '@shop', 'util'));
     await symlink('../../packages/functions', join(directory, 'node_modules', '@shop', 'util'));
-    expect(await verify(directory)).toBe('incomplete');
+    expect(await verify(directory)).toBeNull();
   });
 
   test('is refused when a package that is not optional is missing from what npm installed', async () => {
@@ -134,7 +142,7 @@ describe('a completed npm ci in an npm workspace', () => {
     const hidden = JSON.parse(await readFile(hiddenPath, 'utf8'));
     delete hidden.packages['node_modules/fixture-plain'];
     await writeJson(hiddenPath, hidden);
-    expect(await verify(directory)).toBe('incomplete');
+    expect(await verify(directory)).toBeNull();
   });
 
   test('is refused when an optional package this machine supports is missing', async () => {
@@ -144,11 +152,11 @@ describe('a completed npm ci in an npm workspace', () => {
     npm(directory, 'ci', '--omit=optional');
     const hidden = JSON.parse(await readFile(join(directory, 'node_modules', '.package-lock.json'), 'utf8'));
     expect(hidden.packages).not.toHaveProperty(['node_modules/fixture-optional']);
-    expect(await verify(directory)).toBe('incomplete');
+    expect(await verify(directory)).toBeNull();
   });
 });
 
-describe("a pipeline's npm ci of packages with install scripts", () => {
+describe("a pipeline's npm ci with install scripts", () => {
   const { isCI } = ci;
   const environment = {
     npm_config_cache: process.env.npm_config_cache,
@@ -163,37 +171,39 @@ describe("a pipeline's npm ci of packages with install scripts", () => {
     }
   });
 
-  test('is kept and only its scripts run again; it is installed again when one of them fails', async () => {
+  test('is kept and only the scripts run again; it is installed again when one of them fails', async () => {
     const scripted = await packDependency('fixture-scripted', {
       // Works once, like a script that needs the package as it was unpacked.
       installScript: "require('node:fs').writeFileSync('built', '', { flag: 'wx' });\n"
     });
+    const built = 'node_modules/fixture-scripted/built';
     const directory = join(root, 'scripted');
     await mkdir(directory);
     await writeJson(join(directory, 'package.json'), {
       name: 'scripted',
       private: true,
+      scripts: { postinstall: `node -e "require('node:fs').copyFileSync('${built}', 'generated')"` },
       dependencies: { 'fixture-scripted': scripted }
     });
-    npm(directory, 'install', '--package-lock-only');
+    npm(directory, 'install', '--package-lock-only', '--ignore-scripts');
     npm(directory, 'ci', '--ignore-scripts');
-    expect(await verify(directory)).toBe('scripts-unproven');
-    // npm ci deletes this file with the rest of node_modules.
-    await writeFile(join(directory, 'node_modules', 'sentinel'), '');
-    const built = join('node_modules', 'fixture-scripted', 'built');
-
+    expect(await verify(directory)).toEqual([NPM_RUN_PACKAGE_SCRIPTS, NPM_RUN_PROJECT_SCRIPTS]);
+    // Only npm ci, which unpacks the package again, removes this file.
+    const sentinel = 'node_modules/fixture-scripted/sentinel';
+    await writeFile(join(directory, sentinel), '');
     Object.assign(ci, { isCI: true });
     Object.assign(process.env, { npm_config_cache: join(root, 'npm-cache'), npm_config_offline: 'true' });
     await dependencyInstaller.install({ rootProjectDirPath: directory, activity: createDetachedActivity() });
-    expect(existsSync(join(directory, built))).toBe(true);
-    expect(existsSync(join(directory, 'node_modules', 'sentinel'))).toBe(true);
+    // The project's script reads what the package's script wrote, so they ran in npm's order.
+    expect(existsSync(join(directory, 'generated'))).toBe(true);
+    expect(existsSync(join(directory, sentinel))).toBe(true);
 
     const scriptsRanBefore = join(root, 'scripted-again');
     await cp(directory, scriptsRanBefore, { recursive: true, verbatimSymlinks: true });
     await rm(localStatePaths.dependencyInstallHashFile({ installDirectory: scriptsRanBefore }));
     await dependencyInstaller.install({ rootProjectDirPath: scriptsRanBefore, activity: createDetachedActivity() });
     expect(existsSync(join(scriptsRanBefore, built))).toBe(true);
-    expect(existsSync(join(scriptsRanBefore, 'node_modules', 'sentinel'))).toBe(false);
+    expect(existsSync(join(scriptsRanBefore, sentinel))).toBe(false);
   });
 });
 
