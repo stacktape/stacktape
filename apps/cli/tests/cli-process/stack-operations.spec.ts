@@ -617,7 +617,8 @@ describe('delete', () => {
     // stays until CloudFormation accepts the delete, so no deploy can start in between.
     expect(aws.bucketsBeforeDelete).toEqual([{ deployment: [STACK_LOCK_S3_KEY], customer: [] }]);
     expect(aws.mutations.map(({ action }) => action)).toEqual(['DeleteStack']);
-    expect(aws.mutations[0].parameters.StackName).toBe(stackName);
+    // By its ID, so that a delete sent a second time never reaches a new stack with this name.
+    expect(aws.mutations[0].parameters.StackName).toContain(`:stack/${stackName}/`);
     expect(aws.unexpectedRequests).toEqual([]);
     // The proxy only sees the statuses the CLI happened to request, so ask the emulator itself.
     expect(await stackStatusInMiniStack()).toBe('DELETE_COMPLETE');
