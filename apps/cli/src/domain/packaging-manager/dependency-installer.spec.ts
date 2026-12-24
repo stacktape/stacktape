@@ -28,7 +28,14 @@ const npm = (cwd: string, ...args: string[]) => {
 /** A local tarball, so the fixture installs without a registry. */
 const packDependency = async (
   name: string,
-  { installScript, ...manifest }: Record<string, unknown> & { installScript?: string } = {}
+  {
+    installScript,
+    command,
+    ...manifest
+  }: Record<string, unknown> & {
+    installScript?: string;
+    /** What the command named after the package runs. */ command?: string;
+  } = {}
 ) => {
   const directory = join(root, 'packages-src', name);
   await mkdir(directory, { recursive: true });
@@ -36,10 +43,12 @@ const packDependency = async (
     name,
     version: '1.0.0',
     ...manifest,
-    ...(installScript !== undefined && { scripts: { postinstall: 'node install.js' } })
+    ...(installScript !== undefined && { scripts: { postinstall: 'node install.js' } }),
+    ...(command !== undefined && { bin: 'command.js' })
   });
   await writeFile(join(directory, 'index.js'), `module.exports = '${name}';\n`);
   if (installScript !== undefined) await writeFile(join(directory, 'install.js'), installScript);
+  if (command !== undefined) await writeFile(join(directory, 'command.js'), `#!/usr/bin/env node\n${command}`);
   npm(directory, 'pack', '--pack-destination', join(root, 'vendor'));
   return `file:../vendor/${name}-1.0.0.tgz`;
 };
@@ -107,12 +116,20 @@ describe('a completed npm ci in an npm workspace', () => {
     expect(await verify(directory)).toBeNull();
   });
 
-  test('needs its scripts run again when a workspace declares one npm ci runs', async () => {
-    const directory = await copySeed('workspace-script');
-    const manifestPath = join(directory, 'packages', 'util', 'package.json');
-    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-    await writeJson(manifestPath, { ...manifest, scripts: { prepare: 'node build.js' } });
-    expect(await verify(directory)).toEqual([npmRunPackageScripts(['@shop/util'])]);
+  test.each([
+    ['the project', 'package.json', { postinstall: 'prisma generate' }, [NPM_RUN_PROJECT_SCRIPTS]],
+    ['a workspace', 'packages/util/package.json', { prepare: 'husky' }, [npmRunPackageScripts(['@shop/util'])]],
+    // A patch that only adds lines applies twice, and any other script may edit packages too.
+    ['the project', 'package.json', { postinstall: 'patch-package' }, null],
+    ['a workspace', 'packages/util/package.json', { postinstall: 'patch-package' }, null],
+    ['the project', 'package.json', { postinstall: 'prisma generate && patch-package' }, null],
+    ['the project', 'package.json', { prepare: 'husky', postprepare: 'node edit-packages.js' }, null]
+  ])('with a script of %s, %s %j, runs %j', async (_owner, path, scripts, commands) => {
+    const directory = await mkdtemp(join(root, 'own-script-'));
+    await cp(seed, directory, { recursive: true, verbatimSymlinks: true });
+    const manifest = JSON.parse(await readFile(join(directory, path), 'utf8'));
+    await writeJson(join(directory, path), { ...manifest, scripts });
+    expect(await verify(directory)).toEqual(commands);
   });
 
   test('is refused when the project has a script npm runs only after it changed the tree', async () => {
@@ -183,20 +200,27 @@ describe("a pipeline's npm ci with install scripts", () => {
       installScript: "require('node:fs').writeFileSync('built', '', { flag: 'wx' });\n"
     });
     const built = 'node_modules/fixture-scripted/built';
+    // Stand-ins for two commands that are safe to repeat; each records its run.
+    const prisma = await packDependency('prisma', {
+      command: `const fs = require('node:fs');\nfs.copyFileSync('${built}', 'generated');\n`
+    });
+    const husky = await packDependency('husky', {
+      command: "require('node:fs').appendFileSync('prepared', 'once ');\n"
+    });
     const directory = join(root, 'scripted');
     const workspace = join(directory, 'packages', 'tool');
     await mkdir(workspace, { recursive: true });
     await writeJson(join(workspace, 'package.json'), {
       name: '@scripted/tool',
       version: '1.0.0',
-      scripts: { prepare: `node -e "require('node:fs').appendFileSync('prepared', 'once ')"` }
+      scripts: { prepare: 'husky' }
     });
     await writeJson(join(directory, 'package.json'), {
       name: 'scripted',
       private: true,
       workspaces: ['packages/*'],
-      scripts: { postinstall: `node -e "require('node:fs').copyFileSync('${built}', 'generated')"` },
-      dependencies: { 'fixture-scripted': scripted }
+      scripts: { postinstall: 'prisma generate' },
+      dependencies: { 'fixture-scripted': scripted, husky, prisma }
     });
     npm(directory, 'install', '--package-lock-only', '--ignore-scripts');
     npm(directory, 'ci', '--ignore-scripts');
@@ -218,6 +242,34 @@ describe("a pipeline's npm ci with install scripts", () => {
     await runInCi(scriptsRanBefore);
     expect(existsSync(join(scriptsRanBefore, built))).toBe(true);
     expect(existsSync(join(scriptsRanBefore, sentinel))).toBe(false);
+  });
+
+  test.each([
+    ['the project', 'package.json'],
+    ['a workspace', 'packages/tool/package.json']
+  ])('is installed again when %s patches packages, so that no patch is applied twice', async (_owner, path) => {
+    const plain = await packDependency('fixture-plain');
+    const patchPackage = await packDependency('patch-package', {
+      command: "require('node:fs').appendFileSync(require.resolve('fixture-plain'), 'exports.patched;\\n');\n"
+    });
+    const directory = await mkdtemp(join(root, 'patched-'));
+    await mkdir(join(directory, 'packages', 'tool'), { recursive: true });
+    await writeJson(join(directory, 'package.json'), {
+      name: 'patched',
+      private: true,
+      workspaces: ['packages/*'],
+      dependencies: { 'fixture-plain': plain, 'patch-package': patchPackage }
+    });
+    await writeJson(join(directory, 'packages', 'tool', 'package.json'), { name: '@patched/tool', version: '1.0.0' });
+    const manifest = JSON.parse(await readFile(join(directory, path), 'utf8'));
+    await writeJson(join(directory, path), { ...manifest, scripts: { postinstall: 'patch-package' } });
+    npm(directory, 'install', '--package-lock-only', '--ignore-scripts');
+    npm(directory, 'ci');
+    const patched = join(directory, 'node_modules', 'fixture-plain', 'index.js');
+    const once = await readFile(patched, 'utf8');
+    expect(once.match(/patched/g)).toHaveLength(1);
+    await runInCi(directory);
+    expect(await readFile(patched, 'utf8')).toBe(once);
   });
 
   test('is installed again when a cache brought a binary of another CPU, which its script would keep', async () => {

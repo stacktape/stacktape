@@ -307,8 +307,15 @@ const isSkippedForThisPlatform = (entry: NpmLockedPackage) => {
   return libc !== undefined && !platformFieldAllows(entry.libc, libc);
 };
 
-const hasInstallScripts = (manifest: { scripts?: Record<string, unknown> }) =>
-  NPM_CI_ROOT_LIFECYCLE_SCRIPTS.some((script) => manifest.scripts?.[script] !== undefined);
+/** The commands of the project's or a workspace's own scripts that npm runs on every install. */
+const getInstallScripts = (manifest: { scripts?: Record<string, unknown> }) =>
+  NPM_CI_ROOT_LIFECYCLE_SCRIPTS.map((name) => manifest.scripts?.[name]).filter((script) => script !== undefined);
+
+/**
+ * The install scripts that give the same result when they run twice. Any other one may edit installed packages, as
+ * `patch-package` does, and would edit them again. Only the complete script counts, not a command inside a longer one.
+ */
+const REPEATABLE_INSTALL_SCRIPTS = new Set<unknown>(['prisma generate', 'husky', 'husky install']);
 
 /** The workspace patterns of an array or `{ packages }` declaration; `workspaces: []` declares none. */
 const workspaceGlobs = (workspaces: unknown): unknown[] =>
@@ -358,6 +365,8 @@ const getInstallScriptOutputs = async (installDir: string, packagePaths: string[
  *   `libc` excludes this machine may be missing: npm skips those, such as `@esbuild/darwin-arm64` on Linux;
  * - every linked package is a symlink to a workspace in this project, and every other installed `package.json` names
  *   its locked package and version;
+ * - the project and its workspaces have no install script of their own that may not run twice on the same packages
+ *   (`REPEATABLE_INSTALL_SCRIPTS`);
  * - what install scripts compiled or downloaded runs on this machine (`compiledFilesFitThisMachine`), since a script
  *   that finds its binary from a CI cache of another machine keeps it.
  */
@@ -404,7 +413,8 @@ export const getMissingNpmCiCommands = async ({
       hasInstallScript && !isWorkspaceEntry(path) ? [path] : []
     );
     const packagesWithScripts = new Set(pathsWithScripts.map(installedName));
-    const projectHasScripts = hasInstallScripts(manifest);
+    const projectScripts = getInstallScripts(manifest);
+    if (!projectScripts.every((script) => REPEATABLE_INSTALL_SCRIPTS.has(script))) return null;
     const installed = await Promise.all(
       entries.map(async ([path, entry]) => {
         if (entry.link) {
@@ -422,12 +432,15 @@ export const getMissingNpmCiCommands = async ({
         if (isWorkspaceEntry(path)) {
           const workspaceName = workspaceNames.get(path);
           if (workspaceName === undefined) return false;
+          const workspaceScripts = getInstallScripts(installedManifest);
           // The `npm install` that runs the project's scripts runs those of its workspaces first.
-          if (!projectHasScripts && hasInstallScripts(installedManifest)) packagesWithScripts.add(workspaceName);
+          if (projectScripts.length === 0 && workspaceScripts.length > 0) packagesWithScripts.add(workspaceName);
           return (
+            workspaceScripts.every((script) => REPEATABLE_INSTALL_SCRIPTS.has(script)) &&
             NPM_ROOT_DEPENDENCY_FIELDS.every((field) =>
               isDeepStrictEqual(entry[field as keyof NpmLockedPackage] ?? {}, installedManifest[field] ?? {})
-            ) && installedManifest.version === entry.version
+            ) &&
+            installedManifest.version === entry.version
           );
         }
         // `npm install --package-lock-only` rewrites the hidden lockfile without installing, so each installed
@@ -442,7 +455,7 @@ export const getMissingNpmCiCommands = async ({
     if (!(await Promise.all(scriptOutputs.map(compiledFilesFitThisMachine))).every(Boolean)) return null;
     return [
       ...(packagesWithScripts.size > 0 ? [npmRunPackageScripts([...packagesWithScripts])] : []),
-      ...(projectHasScripts ? [NPM_RUN_PROJECT_SCRIPTS] : [])
+      ...(projectScripts.length > 0 ? [NPM_RUN_PROJECT_SCRIPTS] : [])
     ];
   } catch {
     return null;
