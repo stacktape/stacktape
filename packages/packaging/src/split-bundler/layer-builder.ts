@@ -1,46 +1,32 @@
-import type { LambdaSplitOutput, LayerArtifact, LayerAssignmentResult } from './types';
-import { existsSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-import { emptyDir, ensureDir, outputJSON, readdir, remove } from 'fs-extra';
-import { assertOnlyLayerChunkImportsAbsolute, getChunkImportEdits, getChunkPrefixFor } from './chunk-rewriter';
+import type { LayerArtifact, SplitBundleResult } from './types';
+import { join } from 'node:path';
+import { emptyDir, ensureDir, outputJSON } from 'fs-extra';
+import { LAYER_CHUNKS_PATH } from './chunk-rewriter';
 import { getArchiveLayoutDigest, listArchiveEntries } from '../artifact/archive-entries';
 import { getArchiveInventoryChecksum, mergeHashes } from '../artifact/hashing';
 import { getFolderSizeBytes } from '../fs/files';
-import { writeEditedJavaScript } from '../es/source-map-edits';
-import { takeSourceMapsOutOfPackage } from '../es/packaged-source-map';
-
-/** Where a published layer's chunks are mounted inside a Lambda execution environment. */
-const LAYER_CHUNKS_PATH = '/opt/nodejs/chunks/';
+import { writeSourceMapBundle } from '../es/packaged-source-map';
+import { writeJavaScript } from '../es/source-map-edits';
 
 /**
- * Create layer artifacts and update lambda packages to use layers.
- *
- * This function:
- * 1. Creates layer directories with the assigned chunks (nodejs/chunks/ structure)
- * 2. Removes layered chunks from lambda packages
- * 3. Rewrites imports: layered chunks use /opt/nodejs/chunks/, local chunks use ./chunks/
+ * Writes the layers a split build assigned its chunks to, each with its chunks under `nodejs/chunks/`. The functions'
+ * packages already import those chunks from the layer mount and do not contain them.
  */
 export const createLayerArtifacts = async ({
-  lambdaOutputs,
-  layerAssignment,
+  split: { chunks, layerAssignment },
   layerBasePath,
   keepSourceMapsInPackage = false
 }: {
-  /** Lambda outputs from buildSplitBundle */
-  lambdaOutputs: Map<string, LambdaSplitOutput>;
-  /** Layer assignment from assignChunksToLayers */
-  layerAssignment: LayerAssignmentResult;
+  /** The build, made with `assignLayers`. */
+  split: Pick<SplitBundleResult, 'chunks' | 'layerAssignment'>;
   /** Base path for layer directories (e.g., /build/layers/) */
   layerBasePath: string;
-  /** Leave the chunks' maps in the layer instead of a bundle beside it (`takeSourceMapsOutOfPackage`). */
+  /** Leave the chunks' maps in the layer instead of a bundle beside it (`writeSourceMapBundle`). */
   keepSourceMapsInPackage?: boolean;
 }): Promise<{
   /** Layer artifacts with paths and content hashes */
   layerArtifacts: LayerArtifact[];
 }> => {
-  const layeredChunkNames = new Set(layerAssignment.layeredChunks.map((c) => c.chunkName));
-
-  // Create all layers in parallel
   const layerArtifacts = await Promise.all(
     layerAssignment.layers.map(async (layer) => {
       const layerDir = join(layerBasePath, `layer-${layer.layerNumber}`);
@@ -50,36 +36,31 @@ export const createLayerArtifacts = async ({
       await emptyDir(layerDir);
       await ensureDir(layerChunksDir);
 
-      // Copy all chunks to layer in parallel
-      await Promise.all(
-        layer.chunks.map(async (chunkName) => {
-          const chunkAssignment = layerAssignment.layeredChunks.find((c) => c.chunkName === chunkName);
-          if (!chunkAssignment) return;
+      const layerChunks = layer.chunks.map((name) => {
+        const chunk = chunks.get(name);
+        if (!chunk) throw new Error(`Layer ${layer.layerNumber} names a chunk the build did not produce: ${name}.`);
+        return { name, ...chunk };
+      });
+      const [sourceMapBundle] = await Promise.all([
+        keepSourceMapsInPackage
+          ? undefined
+          : writeSourceMapBundle(
+              layerDir,
+              layerChunks.flatMap(({ name, sourceMap }) =>
+                sourceMap === undefined ? [] : [[`${LAYER_CHUNKS_PATH}${name}`, sourceMap]]
+              )
+            ),
+        ...layerChunks.map(({ name, code, sourceMap }) =>
+          writeJavaScript(join(layerChunksDir, name), {
+            code,
+            sourceMap: keepSourceMapsInPackage ? sourceMap : undefined
+          })
+        ),
+        // Create package.json for ESM support in layer
+        outputJSON(join(layerDir, 'nodejs', 'package.json'), { type: 'module' })
+      ]);
 
-          // The layer's copy of the chunk's map moves with the edits and omits `sourcesContent`; the shared outdir
-          // keeps the full map.
-          const content = await writeEditedJavaScript({
-            from: chunkAssignment.chunkPath,
-            to: join(layerChunksDir, chunkName),
-            edits: (code) => getChunkImportEdits(code, getChunkPrefixFor(layeredChunkNames, LAYER_CHUNKS_PATH, './')),
-            packaged: true
-          });
-          assertOnlyLayerChunkImportsAbsolute(content);
-        })
-      );
-
-      // Create package.json for ESM support in layer
-      await outputJSON(join(layerDir, 'nodejs', 'package.json'), { type: 'module' });
-
-      const sourceMaps = keepSourceMapsInPackage
-        ? undefined
-        : await takeSourceMapsOutOfPackage({
-            packagePath: layerDir,
-            runtimeRoot: '/opt',
-            directories: ['nodejs/chunks']
-          });
-
-      // Hash and measure the final publishable tree, including rewritten code, source maps, and package metadata.
+      // Hash and measure the final publishable tree: rewritten code, package metadata and any maps kept inside.
       const [{ entries }, sizeBytes] = await Promise.all([
         listArchiveEntries({ sourcePath: layerDir }),
         getFolderSizeBytes(layerDir)
@@ -97,80 +78,12 @@ export const createLayerArtifacts = async ({
           directoryChecksum,
           getArchiveLayoutDigest(entries),
           // Maps kept outside the layer are part of its identity, so a map-only change publishes a new layer.
-          ...(sourceMaps ? [`source-maps:${sourceMaps.sha256}`] : [])
+          ...(sourceMapBundle ? [`source-maps:${sourceMapBundle.sha256}`] : [])
         ).slice(0, 12),
-        ...(sourceMaps && { sourceMapsPath: sourceMaps.path })
+        ...(sourceMapBundle && { sourceMapsPath: sourceMapBundle.path })
       };
     })
   );
 
-  // Update all lambda packages in parallel
-  await updateLambdaPackages(lambdaOutputs, layeredChunkNames);
-
   return { layerArtifacts };
-};
-
-/**
- * Update lambda packages after layer creation.
- * Removes layered chunks and rewrites imports to point to layer paths.
- */
-const updateLambdaPackages = async (
-  lambdaOutputs: Map<string, LambdaSplitOutput>,
-  layeredChunkNames: Set<string>
-): Promise<void> => {
-  // Process all lambdas in parallel
-  await Promise.all(
-    Array.from(lambdaOutputs.values()).map(async (output) => {
-      const lambdaChunksDir = join(dirname(output.entryFile), 'chunks');
-
-      // Remove layered chunks from lambda's chunks directory in parallel
-      await Promise.all(
-        Array.from(layeredChunkNames).map(async (chunkName) => {
-          const chunkPath = join(lambdaChunksDir, chunkName);
-          if (existsSync(chunkPath)) {
-            await remove(chunkPath);
-            const mapPath = `${chunkPath}.map`;
-            if (existsSync(mapPath)) {
-              await remove(mapPath);
-            }
-          }
-        })
-      );
-
-      // Rewrite imports in entry file, and in its map
-      const entryContent = await writeEditedJavaScript({
-        from: output.entryFile,
-        to: output.entryFile,
-        edits: (code) =>
-          getChunkImportEdits(code, getChunkPrefixFor(layeredChunkNames, LAYER_CHUNKS_PATH, './chunks/')),
-        packaged: true
-      });
-      assertOnlyLayerChunkImportsAbsolute(entryContent);
-
-      // Rewrite imports in remaining (non-layered) chunks in parallel
-      if (existsSync(lambdaChunksDir)) {
-        const remainingFiles = await readdir(lambdaChunksDir).catch(() => [] as string[]);
-        const remainingChunks = remainingFiles.filter((f) => f.endsWith('.js'));
-
-        await Promise.all(
-          remainingChunks.map(async (chunkFile) => {
-            const chunkPath = join(lambdaChunksDir, chunkFile);
-            if (existsSync(chunkPath)) {
-              const content = await writeEditedJavaScript({
-                from: chunkPath,
-                to: chunkPath,
-                edits: (code) =>
-                  getChunkImportEdits(code, getChunkPrefixFor(layeredChunkNames, LAYER_CHUNKS_PATH, './')),
-                packaged: true
-              });
-              assertOnlyLayerChunkImportsAbsolute(content);
-            }
-          })
-        );
-      }
-
-      // Update the files list to remove layered chunks
-      output.files = output.files.filter((f) => !layeredChunkNames.has(basename(f)));
-    })
-  );
 };

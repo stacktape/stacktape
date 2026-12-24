@@ -13,10 +13,11 @@
  * uses its own location with a path that exists in the package, or resolves one of the package's own files with
  * `require.resolve`, as uglify-js does. A few packages give no such sign and are listed by name.
  */
-import { existsSync, statSync, type Dirent } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { readPackageManifest, remember, type PackageAnalysisCache } from './installed-packages';
+import { getPackageFiles } from './native-packages';
 
 /** Packages that read their own files without the sign the check looks for. */
 const PACKAGES_READING_OWN_FILES = new Set([
@@ -27,16 +28,6 @@ const PACKAGES_READING_OWN_FILES = new Set([
 ]);
 
 const SCRIPT_EXTENSIONS = ['.js', '.cjs', '.mjs'];
-/**
- * Code, type, source map, configuration and documentation files: a package that ships only these has no data of its
- * own. JSON counts as code here: literal JSON imports bundle; computed imports are checked in entry points.
- * Counting it would send packages such as es-abstract, which load hundreds of modules and read nothing, through the slower check.
- */
-const CODE_AND_DOCUMENT_EXTENSIONS = new Set(
-  '.js .cjs .mjs .jsx .ts .cts .mts .tsx .json .map .flow .coffee .md .markdown .txt .yml .yaml .lock .gyp .gypi .c .cc .cpp .h .hpp .sh .cmd .ps1 .bat'.split(
-    ' '
-  )
-);
 /** Export conditions whose files a Node.js bundle never loads. */
 const NON_NODE_CONDITIONS = new Set(['browser', 'types', 'typings', 'react-native', 'deno', 'worker', 'workerd']);
 /** A bound on the files followed in one package; a published entry point loads far fewer. */
@@ -143,23 +134,6 @@ const readsPackageFile = (packageRoot: string, script: string, contents: string)
   return false;
 };
 
-const isDataFile = (name: string) => {
-  const extension = extname(name).toLowerCase();
-  return extension !== '' && !CODE_AND_DOCUMENT_EXTENSIONS.has(extension);
-};
-
-/** Whether a directory of the package holds a file other than code and documentation, outside `node_modules`. */
-const shipsDataFiles = async (directory: string): Promise<boolean> => {
-  const entries = await readdir(directory, { withFileTypes: true }).catch((): Dirent[] => []);
-  if (entries.some((entry) => entry.isFile() && isDataFile(entry.name))) return true;
-  const found = await Promise.all(
-    entries
-      .filter((entry) => entry.isDirectory() && entry.name !== 'node_modules')
-      .map((entry) => shipsDataFiles(join(directory, entry.name)))
-  );
-  return found.includes(true);
-};
-
 /**
  * Reads the entry scripts, and the scripts they import when `followImports` is set, breadth-first, one level at a
  * time, read in parallel.
@@ -195,6 +169,6 @@ export const readsOwnFilesAtRunTime = (packageRoot: string, cache: PackageAnalys
       const { name } = await readPackageManifest(packageRoot);
       if (PACKAGES_READING_OWN_FILES.has(name ?? '')) return true;
       // A package that ships only code can still read its own scripts; its entry points are checked for that.
-      return findOwnFileRead(packageRoot, await shipsDataFiles(packageRoot));
+      return findOwnFileRead(packageRoot, (await getPackageFiles(packageRoot, cache)).shipsDataFiles);
     })().catch(() => false)
   );

@@ -98,7 +98,7 @@ import { CliError } from '@utils/errors';
 import { exec } from '@utils/exec';
 import { getFileExtension } from '@utils/fs-utils';
 import { runRailpackPrepare } from '@domain-services/packaging-manager/railpack-command';
-import { RAILPACK_FRONTEND_IMAGE } from 'src/config/railpack';
+import { RAILPACK_FRONTEND_IMAGE, RAILPACK_PLAN_IMAGES } from 'src/config/railpack';
 import { archiveItem } from './timed-archive';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
@@ -735,6 +735,23 @@ export class PackagingManager {
     const defaultTsConfigPath = join(globalStateManager.workingDir, 'tsconfig.json');
     const tsConfigPath = explicitTsConfigPath ?? (existsSync(defaultTsConfigPath) ? defaultTsConfigPath : undefined);
 
+    /*
+     * AWS attaches at most 5 layers to a function, and shared chunks are not the only claimants: the
+     * user's own layers and this build's native-dependency layer are counted too. Taking the default
+     * three chunk layers regardless means a function with two layers of its own and a native dependency
+     * asks for six, and synthesis rejects the whole deployment after packaging has already run — telling
+     * the user to remove layers Stacktape chose for them. Packing into fewer layers instead leaves more
+     * code in each package, which is the lesser cost.
+     */
+    const mostUserLayersOnOneLambda = Math.max(
+      0,
+      ...nodeLambdas.map(({ name }) => {
+        const resource = configManager.allUserCodeLambdas.find((lambda) => lambda.name === name);
+        // Edge functions carry no layers and never reach a split build, but the union type admits them.
+        return (resource as { layers?: unknown[] } | undefined)?.layers?.length ?? 0;
+      })
+    );
+
     const endSplitBuild = startTiming('split:build', { functions: entrypoints.length });
     // Every function in a split build has the same architecture.
     const architecture = nodeLambdas[0]?.architecture === 'arm64' ? 'arm64' : 'x64';
@@ -755,6 +772,24 @@ export class PackagingManager {
       nodeTarget: nodeVersion,
       architecture,
       packageAnalysisCache,
+      ...(!globalStateManager.args.disableLayerOptimization && {
+        assignLayers: ({ chunkAnalysis, needsDependencyLayer }) => {
+          const chunkLayerBudget = Math.max(
+            1,
+            Math.min(
+              DEFAULT_LAYER_CONFIG.maxLayers,
+              LAMBDA_MAX_LAYERS - mostUserLayersOnOneLambda - (needsDependencyLayer ? 1 : 0)
+            )
+          );
+          const endAssignLayers = startTiming('split:assign-layers');
+          const assignment = assignChunksToLayers(chunkAnalysis, {
+            ...DEFAULT_LAYER_CONFIG,
+            maxLayers: chunkLayerBudget
+          });
+          endAssignLayers({ layeredChunks: assignment.layeredChunks.length });
+          return assignment;
+        }
+      }),
       installDependencies: async () => {
         // Each entry file resolves against its own package; the installer joins repeated roots.
         for (const rootProjectDirPath of new Set(entrypoints.map(({ entryfilePath }) => dirname(entryfilePath)))) {
@@ -767,6 +802,7 @@ export class PackagingManager {
       createPackagingError: ({ message, hint, cause }) =>
         createCliPackagingError({ type: 'PACKAGING', message, hint, cause })
     });
+    const { layerAssignment } = splitResult;
     endSplitBuild({ ...splitResult.timings, sharedChunks: splitResult.sharedChunkCount });
 
     // Packages the bundle leaves out (native ones, and any the configuration excludes from it) go to a dependency
@@ -840,41 +876,11 @@ export class PackagingManager {
       return nativeLayers;
     };
 
-    const skipLayers = globalStateManager.args.disableLayerOptimization;
-    /*
-     * AWS attaches at most 5 layers to a function, and shared chunks are not the only claimants: the
-     * user's own layers and this build's native-dependency layer are counted too. Taking the default
-     * three chunk layers regardless means a function with two layers of its own and a native dependency
-     * asks for six, and synthesis rejects the whole deployment after packaging has already run — telling
-     * the user to remove layers Stacktape chose for them. Packing into fewer layers instead leaves more
-     * code in each package, which is the lesser cost.
-     */
-    const mostUserLayersOnOneLambda = Math.max(
-      0,
-      ...nodeLambdas.map(({ name }) => {
-        const resource = configManager.allUserCodeLambdas.find((lambda) => lambda.name === name);
-        // Edge functions carry no layers and never reach a split build, but the union type admits them.
-        return (resource as { layers?: unknown[] } | undefined)?.layers?.length ?? 0;
-      })
-    );
-    const chunkLayerBudget = Math.max(
-      1,
-      Math.min(
-        DEFAULT_LAYER_CONFIG.maxLayers,
-        LAMBDA_MAX_LAYERS - mostUserLayersOnOneLambda - (lambdasWithExternalDependencies.length > 0 ? 1 : 0)
-      )
-    );
-    const endAssignLayers = startTiming('split:assign-layers');
-    const layerAssignment = skipLayers
-      ? { layeredChunks: [], unLayeredChunks: [], layers: [], totalBytesSaved: 0 }
-      : assignChunksToLayers(splitResult.chunkAnalysis, { ...DEFAULT_LAYER_CONFIG, maxLayers: chunkLayerBudget });
-    endAssignLayers({ layeredChunks: layerAssignment.layeredChunks.length });
     const buildChunkLayers = async () => {
       if (!layerAssignment.layeredChunks.length) return [];
       const layerResult = await timeAsync('split:create-layer-artifacts', () =>
         createLayerArtifacts({
-          lambdaOutputs: splitResult.lambdaOutputs,
-          layerAssignment,
+          split: splitResult,
           layerBasePath: `${fsPaths.absoluteBuildFolderPath({ invocationId: globalStateManager.invocationId })}/layers`,
           keepSourceMapsInPackage: languageSpecificConfig.keepSourceMapsInPackage
         })
@@ -917,7 +923,7 @@ export class PackagingManager {
 
     // Finish the shared layer build with clear summary
     let finalMessage: string;
-    if (skipLayers) {
+    if (globalStateManager.args.disableLayerOptimization) {
       finalMessage = `Shared layers disabled (--no-layer-optimization)`;
     } else if (layerArtifactsWithS3Keys.length > 0) {
       const totalLayerBytes = layerArtifactsWithS3Keys.reduce((sum, l) => sum + l.sizeBytes, 0);
@@ -1872,6 +1878,7 @@ export class PackagingManager {
         ...(packaging.properties as BuildpackCwImagePackagingProps),
         localImageName,
         railpackFrontendImage: RAILPACK_FRONTEND_IMAGE,
+        railpackPlanImages: RAILPACK_PLAN_IMAGES,
         // A release image has nothing to swap, and code swap would otherwise take it for the service's own image.
         imageExtension:
           devMode || jobName.endsWith(`-${RELEASE_IMAGE_CONTAINER_NAME}`)

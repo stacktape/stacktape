@@ -152,15 +152,19 @@ describe('the source maps of a Lambda ZIP', () => {
   type Bundle = { files: Record<string, { sources: string[]; sourcesContent?: unknown }> };
 
   test('stay outside the package, under the runtime path of their code, without its text', async () => {
-    const cwd = await createProject({ 'handler.ts': handlerSource });
+    const cwd = await createProject({
+      'src/orders/handler.ts': "import { reject } from '../lib/reject';\nexport default async () => reject();\n",
+      'src/lib/reject.ts': "export const reject = () => {\n  throw new Error('bad order');\n};\n"
+    });
 
-    const result = await bundle(cwd, { minify: true });
+    const result = await bundle(cwd, { minify: true, entryfilePath: join(cwd, 'src/orders/handler.ts') });
 
     expect(existsSync(`${result.distIndexFilePath}.map`)).toBe(false);
     expect(result.sourceMapsPath!.endsWith('.source-maps.json.gz')).toBe(true);
     const sourceMaps = (await readSourceMapBundle(result.sourceMapsPath!)) as Bundle;
     expect(Object.keys(sourceMaps.files)).toEqual(['/var/task/index.js']);
-    expect(sourceMaps.files['/var/task/index.js']!.sources).toContain('handler.ts');
+    // Error tracking shows these paths, so they name each file by its place in the project.
+    expect(sourceMaps.files['/var/task/index.js']!.sources).toEqual(['src/lib/reject.ts', 'src/orders/handler.ts']);
     expect(JSON.stringify(sourceMaps)).not.toContain('bad order');
   });
 
@@ -178,16 +182,18 @@ describe('the source maps of a Lambda ZIP', () => {
   });
 
   test('stay in the package, without the source text, when the configuration keeps them there', async () => {
-    const cwd = await createProject({ 'handler.ts': handlerSource });
+    const cwd = await createProject({ 'src/handler.ts': handlerSource });
 
-    const result = await bundle(cwd, { keepSourceMapsInPackage: true });
+    const result = await bundle(cwd, { keepSourceMapsInPackage: true, entryfilePath: join(cwd, 'src/handler.ts') });
     const map = JSON.parse(await Bun.file(`${result.distIndexFilePath}.map`).text()) as {
       sources: string[];
       sourcesContent?: unknown;
     };
 
     expect(result.sourceMapsPath).toBeUndefined();
-    expect(map.sources).toContain('handler.ts');
+    expect(map.sources).toContain('src/handler.ts');
+    // The bundle is not minified, so it names each module in a comment as well.
+    expect(await Bun.file(result.distIndexFilePath).text()).toContain('\n// src/handler.ts\n');
     expect(map).not.toHaveProperty('sourcesContent');
   });
 });

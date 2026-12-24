@@ -1,5 +1,5 @@
 import { isWindowsPlatform, type SupportedPlatform } from '@utils/platform';
-import type { BunPlugin } from 'bun';
+import { type BunPlugin, Glob } from 'bun';
 import { randomUUID } from 'node:crypto';
 import { arch, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -26,7 +26,7 @@ import { createCliPackagingError } from '@domain-services/packaging-manager/erro
 import { localBuildTsConfigPath } from '@utils/misc';
 import { createStacktapeOpenTuiBuildPlugin } from '@scripts/support/opentui-loader';
 import { createCloudFormationSpecBuildPlugin } from '@scripts/support/cloudformation-spec-loader';
-import { createFsExtraSingleCopyPlugin } from '@scripts/support/fs-extra-single-copy-plugin';
+import { createSingleCopyPlugin } from '@scripts/support/single-copy-plugin';
 import { archiveItem, extractTgzArchive } from '@utils/zip';
 import {
   chmod,
@@ -156,16 +156,16 @@ export const generateSourceMapInstall = async ({ distFolderPath }: { distFolderP
   logSuccess('Source map install file generated successfully.');
 };
 
-// The Linux runtime selects glibc or musl after startup, so a cross-compiled Linux binary must bundle both native
-// variants. Other targets have one native package per OS/architecture pair.
+// Every target embeds one native library. The Linux targets name their libc because OpenTUI picks the library with
+// `OPENTUI_LIBC`, which the build sets to a constant (`getReleaseBundleOptions`), so the other libc's library is left out.
 export const OPENTUI_PLATFORM_IDENTIFIERS: { [_platform in SupportedPlatform]: string[] } = {
   win: ['win32-x64'],
   'win-arm': ['win32-arm64'],
   macos: ['darwin-x64'],
   'macos-arm': ['darwin-arm64'],
-  linux: ['linux-x64', 'linux-x64-musl'],
-  alpine: ['linux-x64', 'linux-x64-musl'],
-  'linux-arm': ['linux-arm64', 'linux-arm64-musl']
+  linux: ['linux-x64'],
+  alpine: ['linux-x64-musl'],
+  'linux-arm': ['linux-arm64']
 };
 
 export const BUN_COMPILE_TARGETS: { [_platform in SupportedPlatform]: Bun.Build.CompileTarget } = {
@@ -249,40 +249,66 @@ const ensureOpenTuiPlatformPackages = async (platform: SupportedPlatform) => {
   await Promise.all(OPENTUI_PLATFORM_IDENTIFIERS[platform].map(ensureOpenTuiPlatformPackage));
 };
 
-// OpenTUI's Linux libraries are 26 MB each, three quarters of it debug information. The Linux and Alpine executables
-// embed copies without it: `strip --strip-debug` leaves the dynamic symbols the runtime binds unchanged. The files in
-// node_modules are not modified, and the lockfile-pinned packages keep the debug information for native crash
-// diagnosis. Alpine was qualified in an `alpine:3.22` container (Wave 1H): the interactive launcher drew, redrew for
-// input and quit on Ctrl+C while mapping exactly the stripped musl copy. Other targets embed their libraries unchanged
-// until they are qualified separately.
-const OPENTUI_DEBUG_STRIPPED_PLATFORMS: SupportedPlatform[] = ['linux', 'alpine'];
+const ELF_LOADED_SEGMENT = 1;
 
-const stripDebugInformation = async (libraryPath: string) => {
-  if (!Bun.which('strip')) {
-    throw new Error(
-      `Linux and Alpine builds need strip from GNU binutils to remove debug information from ${libraryPath}.`
-    );
+/**
+ * Drops everything the dynamic loader does not read from a 64-bit little-endian ELF library: the debug information, the
+ * full symbol table and the section headers that describe them. The loader finds code, data and exported symbols
+ * through the program headers, so the file can end where the last loaded segment ends. Works for every architecture,
+ * unlike the build host's own `strip`.
+ */
+export const keepLoadedElfSegments = (library: Buffer) => {
+  if (library.toString('latin1', 0, 6) !== '\x7fELF\x02\x01') {
+    throw new Error('Expected a 64-bit little-endian ELF library.');
   }
-  const directory = await mkdtemp(join(tmpdir(), 'stacktape-opentui-'));
-  try {
-    const strippedPath = join(directory, basename(libraryPath));
-    const strip = Bun.spawnSync({ cmd: ['strip', '--strip-debug', '-o', strippedPath, libraryPath], stderr: 'pipe' });
-    if (!strip.success) {
-      throw new Error(`strip could not remove debug information from ${libraryPath}:\n${strip.stderr.toString()}`);
+  const programHeadersOffset = Number(library.readBigUInt64LE(0x20));
+  const programHeaderSize = library.readUInt16LE(0x36);
+  const programHeaderCount = library.readUInt16LE(0x38);
+  let end = programHeadersOffset + programHeaderSize * programHeaderCount;
+  for (let index = 0; index < programHeaderCount; index += 1) {
+    const header = programHeadersOffset + programHeaderSize * index;
+    if (library.readUInt32LE(header) === ELF_LOADED_SEGMENT) {
+      end = Math.max(end, Number(library.readBigUInt64LE(header + 0x08) + library.readBigUInt64LE(header + 0x20)));
     }
-    return await readFile(strippedPath);
-  } finally {
-    await remove(directory);
   }
+  const loaded = Buffer.from(library.subarray(0, end));
+  // The section header table is gone, so its offset, entry count and name index become zero.
+  loaded.fill(0, 0x28, 0x30);
+  loaded.writeUInt16LE(0, 0x3c);
+  loaded.writeUInt16LE(0, 0x3e);
+  return loaded;
 };
 
+/**
+ * OpenTUI's Linux libraries are 26 MB each, three quarters of it debug information. The executables embed copies
+ * without it. The files in node_modules are not modified, and the lockfile-pinned packages keep the debug information
+ * for native crash diagnosis. The macOS and Windows libraries carry none.
+ */
 const createOpenTuiDebugStripPlugin = (): BunPlugin => ({
   name: 'stacktape-opentui-strip-debug',
   setup(build) {
-    build.onLoad({ filter: /[\\/]@opentui[\\/]core-linux-x64(-musl)?[\\/]libopentui\.so$/ }, async ({ path }) => ({
-      contents: await stripDebugInformation(path),
+    build.onLoad({ filter: /[\\/]@opentui[\\/]core-linux-[^\\/]+[\\/]libopentui\.so$/ }, async ({ path }) => ({
+      contents: keepLoadedElfSegments(await readFile(path)),
       loader: 'file'
     }));
+  }
+});
+
+/**
+ * Leaves out OpenTUI's syntax highlighting: its Tree-sitter grammars and highlighting queries, the Tree-sitter runtime
+ * and its worker, 3.7 MB together. OpenTUI loads them only for its `<code>`, `<markdown>` and `<diff>` elements, which
+ * the CLI does not use. Its modules still import the files at startup, so each becomes an empty one.
+ */
+const createOpenTuiParserRemovalPlugin = (): BunPlugin => ({
+  name: 'stacktape-opentui-parser-removal',
+  setup(build) {
+    build.onLoad(
+      {
+        filter:
+          /[\\/](?:@opentui[\\/]core[\\/](?:assets[\\/].+\.(?:wasm|scm)|parser\.worker\.js)|web-tree-sitter[\\/]tree-sitter\.wasm)$/
+      },
+      () => ({ contents: '', loader: 'file' })
+    );
   }
 });
 
@@ -317,15 +343,24 @@ export const getReleaseBundleOptions = ({
   plugins: [
     createStacktapeOpenTuiBuildPlugin(),
     createCloudFormationSpecBuildPlugin(),
-    createFsExtraSingleCopyPlugin(),
-    ...(OPENTUI_DEBUG_STRIPPED_PLATFORMS.includes(platform) ? [createOpenTuiDebugStripPlugin()] : [])
+    createSingleCopyPlugin(),
+    createOpenTuiParserRemovalPlugin(),
+    createOpenTuiDebugStripPlugin()
   ],
   tsconfig: localBuildTsConfigPath,
   define: {
     STACKTAPE_VERSION: JSON.stringify(version || 'dev'),
-    STACKTAPE_ERROR_TRACKING_CHUNK_ID: JSON.stringify(errorTrackingChunkId || '')
+    STACKTAPE_ERROR_TRACKING_CHUNK_ID: JSON.stringify(errorTrackingChunkId || ''),
+    'process.env.OPENTUI_LIBC': JSON.stringify(platform === 'alpine' ? 'musl' : 'glibc')
   }
 });
+
+/**
+ * Parts of Bun left out of the executable, about 1 MB of each archive: its test runner and the opt-in HTTP/3 client.
+ * Customers' configurations and hook scripts run inside the executable (`script-file-runner.ts`) and a call into a
+ * removed part throws, so everything else a script could call stays, such as `node:sqlite` and `node:inspector`.
+ */
+const UNUSED_BUN_FEATURES: Bun.Build.TrimFeature[] = ['http3', 'test'];
 
 /**
  * Release targets whose executable carries Bun bytecode, at nesting depth 1. Bun generates it on the build host, and
@@ -481,9 +516,9 @@ export const buildBinaryFile = async ({
     compile: {
       target: compileTarget,
       outfile: outputPath,
-      // Leaves Bun's own command line out of the executable. Without it every archive exceeds its size limit
+      // Also leaves Bun's own command line out of the executable. Without it every archive exceeds its size limit
       // (`verify-candidate-assets.ts`), because the Bun 1.5 runtime is about 50 MiB larger than 1.4's.
-      trim: true,
+      trim: { remove: UNUSED_BUN_FEATURES },
       autoloadTsconfig: true,
       autoloadPackageJson: true
     },
@@ -669,7 +704,16 @@ export const copyInitWizardBundle = async ({ distFolderPath }: { distFolderPath:
       hint: 'Run `turbo run build --filter=@stacktape/init-ui` before building a release.'
     });
   }
-  await copy(sourcePath, join(distFolderPath, 'init-ui'));
+  const destinationPath = join(distFolderPath, 'init-ui');
+  await copy(sourcePath, destinationPath);
+  // The wizard's server decompresses them (`readInterfaceFile`). `index.html` stays a plain file: `findWizardBundle`
+  // looks for it.
+  for (const file of new Glob('**/*.{js,css,ts,ttf}').scanSync(destinationPath)) {
+    const filePath = join(destinationPath, file);
+    // The default is Brotli's maximum quality, about 2 s for the whole interface.
+    await outputFile(`${filePath}.br`, brotliCompressSync(await readFile(filePath)));
+    await remove(filePath);
+  }
   logSuccess('Init wizard interface copied successfully.');
 };
 

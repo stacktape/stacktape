@@ -35,17 +35,7 @@ export const getChunkImportEdits = (content: string, prefixFor: (chunkFile: stri
     };
   });
 
-/** Refuses root-absolute `/chunks/` specifiers after a rewrite: they would fail to resolve in a Lambda. */
-export const assertNoRootChunkImports = (result: string) => {
-  if (result.includes('"/chunks/') || result.includes("'/chunks/") || result.includes('`/chunks/')) {
-    const matches = result.match(/["'`]\/chunks\/chunk-[a-z0-9]+\.js["'`]/g);
-    throw new Error(
-      `Failed to rewrite chunk imports. Found unrewritten absolute paths: ${matches?.join(', ') || 'unknown'}`
-    );
-  }
-};
-
-/** Refuses root-absolute `/chunks/` specifiers after a selective rewrite: only the layer mount may be absolute. */
+/** Refuses root-absolute `/chunks/` specifiers after a rewrite: only the layer mount may be absolute. */
 export const assertOnlyLayerChunkImportsAbsolute = (result: string) => {
   const badMatches = result.match(/["'`]\/chunks\/chunk-[a-z0-9]+\.js["'`]/g);
   if (badMatches && badMatches.length > 0) {
@@ -55,7 +45,9 @@ export const assertOnlyLayerChunkImportsAbsolute = (result: string) => {
   }
 };
 
+/** Where a published layer's chunks are mounted inside a Lambda execution environment. */
+export const LAYER_CHUNKS_PATH = '/opt/nodejs/chunks/';
+
 /** Where a layered or a local chunk is imported from: the layer mount, or `localPrefix`. */
-export const getChunkPrefixFor =
-  (layeredChunkNames: Set<string>, layerPrefix: string, localPrefix: string) => (chunkFile: string) =>
-    layeredChunkNames.has(chunkFile) ? layerPrefix : localPrefix;
+export const getChunkPrefixFor = (layeredChunkNames: ReadonlySet<string>, localPrefix: string) => (chunkFile: string) =>
+  layeredChunkNames.has(chunkFile) ? LAYER_CHUNKS_PATH : localPrefix;
