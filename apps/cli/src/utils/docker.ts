@@ -1043,12 +1043,12 @@ const dockerEndpointKey = () =>
     .map((value) => value ?? '')
     .join('|');
 
-const containerdImageStore = new Map<string, Promise<boolean>>();
+const containerdImageStore = new Map<string, Promise<boolean | undefined>>();
 
 /**
  * Whether Docker keeps images in containerd. It is the default for new installs from Docker Engine 29 and Docker
- * Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store. Asked once per endpoint. An
- * unanswered question counts as containerd, so the build runs as before and reports Docker's own error.
+ * Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store. Asked once per endpoint;
+ * `undefined` when Docker gave no answer.
  */
 const usesContainerdImageStore = () => {
   const key = dockerEndpointKey();
@@ -1059,7 +1059,7 @@ const usesContainerdImageStore = () => {
       () => {
         // A Docker that is still starting is asked again by the next build.
         containerdImageStore.delete(key);
-        return true;
+        return undefined;
       }
     );
     containerdImageStore.set(key, answer);
@@ -1073,6 +1073,9 @@ const usesContainerdImageStore = () => {
  * (Railpack's) uses: "requested experimental feature mergeop has been disabled on the build server". On the containerd
  * store it does both, and saves starting the other builder and copying the image out of it. Stacktape's builder cannot
  * read the local image store, so the caller should not prepare base images there.
+ *
+ * When Docker does not say which store it has, a registry cache takes Stacktape's builder, which works on both. Any
+ * other build stays on the default builder and reports Docker's own error.
  */
 export const needsStacktapeBuilder = async ({
   builderImages,
@@ -1081,7 +1084,10 @@ export const needsStacktapeBuilder = async ({
   builderImages?: string[] | undefined;
   /** The build imports or exports a cache in a registry. */
   registryCache?: boolean;
-}) => (registryCache || Boolean(builderImages?.length)) && !(await usesContainerdImageStore());
+}) => {
+  if (registryCache) return (await usesContainerdImageStore()) !== true;
+  return Boolean(builderImages?.length) && (await usesContainerdImageStore()) === false;
+};
 
 const stacktapeBuilders = new Map<string, Promise<void>>();
 

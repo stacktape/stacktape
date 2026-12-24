@@ -134,9 +134,18 @@ describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () =
       `buildx build --builder stacktape-builder --load ${registryCache}`
     ]);
     expect(await buildsWith('containerd')).toEqual([...ownBuilder, `buildx build --load --pull ${registryCache}`]);
+    // Without an answer the store may be the classic one, whose default builder cannot export a registry cache.
+    expect(await buildsWith('unreachable')).toEqual([
+      ...ownBuilder,
+      `buildx build --builder stacktape-builder --load ${registryCache}`
+    ]);
   });
 
-  test('an unanswered `docker info` keeps the default builder, as before', async () => {
-    expect(await runScenario({ store: 'unreachable' })).toMatchObject({ frontend: false, plain: false });
+  test("an unanswered `docker info` keeps the default builder, except for a registry cache, which gets Stacktape's", async () => {
+    expect(await runScenario({ store: 'unreachable' })).toMatchObject({
+      frontend: false,
+      plain: false,
+      registryCache: true
+    });
   });
 });
