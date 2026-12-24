@@ -70,7 +70,8 @@ export const commandLogs = async () => {
   await stackManager.init({
     stackName: stackContext.stackName,
     commandModifiesStack: false,
-    commandRequiresDeployedStack: true
+    commandRequiresDeployedStack: true,
+    loadsResourceDetails: false
   });
 
   const { raw, filter, container, query, limit = 100, follow } = args;
@@ -144,7 +145,15 @@ export const commandLogs = async () => {
     return null;
   }
 
-  const logGroup = await awsSdkManager.observability.getLogGroup({ logGroupName });
+  // A terminal follows by default. Piped or redirected output, CI and agents get the events once, so
+  // `stacktape logs ... | grep` ends, unless `--follow` asks to keep going.
+  const shouldFollow = follow ?? (tuiManager.mode === 'tty' && !raw);
+
+  const [logGroup, logStreams] = await Promise.all([
+    awsSdkManager.observability.getLogGroup({ logGroupName }),
+    // Only the one-shot read below lists the streams.
+    shouldFollow ? [] : awsSdkManager.observability.listLogStreams({ logGroupName })
+  ]);
   if (logGroup?.logGroupClass === 'INFREQUENT_ACCESS') {
     if (filter) {
       throw new CliError({
@@ -175,9 +184,6 @@ export const commandLogs = async () => {
     return null;
   }
 
-  // A terminal follows by default. Piped or redirected output, CI and agents get the events once, so
-  // `stacktape logs ... | grep` ends, unless `--follow` asks to keep going.
-  const shouldFollow = follow ?? (tuiManager.mode === 'tty' && !raw);
   if (shouldFollow && raw) {
     throw new CliError({
       category: 'CLI',
@@ -247,8 +253,6 @@ export const commandLogs = async () => {
   }
 
   // Standard one-shot log fetching
-  const logStreams = await awsSdkManager.observability.listLogStreams({ logGroupName });
-
   if (!logStreams.length) {
     if (isAgentMode()) {
       tuiManager.info(JSON.stringify({ logGroup: logGroupName, events: [] }, null, 2));

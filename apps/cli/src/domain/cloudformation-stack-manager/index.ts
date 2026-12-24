@@ -413,6 +413,7 @@ class StackManager {
     commandModifiesStack,
     commandRequiresDeployedStack,
     parent,
+    loadsResourceDetails = true,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
@@ -421,6 +422,8 @@ class StackManager {
     commandRequiresDeployedStack: boolean;
     /** The activity this one belongs to, such as loading the stack's metadata. */
     parent?: Activity;
+    /** False for a command that needs only the names of the resources, not their function tags or ECS services. */
+    loadsResourceDetails?: boolean;
     /**
      * Work that needs the stack's details and resource list but not the resources' details, such as function tags.
      * It runs while those load.
@@ -443,6 +446,7 @@ class StackManager {
           stackName,
           commandModifiesStack,
           commandRequiresDeployedStack,
+          loadsResourceDetails,
           whileLoadingResourceDetails,
           takeStackLock
         }),
@@ -455,6 +459,7 @@ class StackManager {
     stackName,
     commandModifiesStack,
     commandRequiresDeployedStack,
+    loadsResourceDetails,
     whileLoadingResourceDetails,
     takeStackLock
   }: {
@@ -462,6 +467,7 @@ class StackManager {
     stackName: string;
     commandModifiesStack: boolean;
     commandRequiresDeployedStack: boolean;
+    loadsResourceDetails: boolean;
     whileLoadingResourceDetails?: () => Promise<unknown>;
     takeStackLock?: (
       onWaiting: (message: string) => void
@@ -507,7 +513,9 @@ class StackManager {
     this.existingStackDetails = stackDetails ?? undefined;
     this.existingStackResources = this.#filterNonExistentResources(stackResources);
     const [detailedResources, , failedCleanupDeletions] = await Promise.all([
-      this.#getDetailOfSelectedResources(this.existingStackResources),
+      loadsResourceDetails
+        ? this.#getDetailOfSelectedResources(this.existingStackResources)
+        : this.existingStackResources,
       whileLoadingResourceDetails?.(),
       commandModifiesStack && globalStateManager.command !== 'dev'
         ? this.#getUnreportedFailedCleanupDeletionsOfLastUpdate(this.existingStackDetails)
@@ -1250,10 +1258,55 @@ class StackManager {
    * With `finishInBackground`, it returns once only resources that cost nothing remain (see `background-delete.ts`);
    * the result then lists them in `deletionContinuesInBackground`.
    */
-  deleteStack = async (options: DeleteStackOptions = {}) =>
-    operationProgress.run({ kind: 'DELETE_STACK', title: 'Deleting infrastructure resources' }, (activity) =>
-      this.#deleteStack(activity, options)
-    );
+  deleteStack = async (options: DeleteStackOptions = {}) => {
+    const run = (runOptions: DeleteStackOptions) =>
+      operationProgress.run({ kind: 'DELETE_STACK', title: 'Deleting infrastructure resources' }, (activity) =>
+        this.#deleteStack(activity, runOptions)
+      );
+    let requested = false;
+    try {
+      return await run({
+        ...options,
+        onDeleteRequested: async () => {
+          requested = true;
+          await options.onDeleteRequested?.();
+        }
+      });
+    } catch (error) {
+      // Before this run's own request, the failures on AWS are those of an earlier delete, and the work around the
+      // request may not be done.
+      if (!requested || !(await this.#deleteFailedOnlyOnLockedFunctions())) throw error;
+      tuiManager.info('AWS had locked a Lambda function for a few minutes. Deleting the remaining resources again.');
+      // The work around the request is done: the buckets are empty, and the stack's lock and records are gone.
+      return run({ finishInBackground: options.finishInBackground });
+    }
+  };
+
+  /**
+   * Whether every resource that could not be deleted belongs to a function Lambda refused to change. Lambda can keep a
+   * function locked although nothing else changes it: in one delete it refused both permissions of a function for 145
+   * seconds, longer than CloudFormation retries. The same delete worked half a minute later.
+   */
+  #deleteFailedOnlyOnLockedFunctions = async (): Promise<boolean> => {
+    const stackId = this.existingStackDetails?.StackId;
+    if (!stackId) return false;
+    try {
+      const details = await awsSdkManager.cloudFormation.getDetails(stackId);
+      if (details?.StackStatus !== StackStatus.DELETE_FAILED) return false;
+      const failed = (await awsSdkManager.cloudFormation.getResources(stackId)).filter(
+        ({ ResourceStatus: status }) => status === ResourceStatus.DELETE_FAILED
+      );
+      return (
+        failed.length > 0 &&
+        failed.every(({ ResourceStatusReason: reason }) =>
+          reason?.includes('The function could not be updated due to a concurrent update operation')
+        )
+      );
+    } catch (err) {
+      tuiManager.debug(`Could not check why the delete failed: ${err}`);
+      return false;
+    }
+  };
 
   #deleteStack = async (
     deleteStackActivity: Activity,

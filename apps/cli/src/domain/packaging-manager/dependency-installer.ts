@@ -2,19 +2,25 @@ import type { DeploymentPhase } from '@application-services/operation-manager';
 import { operationProgress } from '@application-services/operation-manager';
 import type { PackagingActivity } from '@stacktape/packaging/runtime-contracts';
 import type { SupportedEsPackageManager } from '@stacktape/packaging/runtime-contracts';
-import type { Result } from 'execa';
 import { getLockFileData } from '@stacktape/packaging/bundlers/es/utils';
 import ci from 'ci-info';
 import { pathExists, readFile, realpath, remove, stat, writeFile } from 'fs-extra';
 import { createHash } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readPackageUp } from 'read-package-up';
 import { checkExecutableInPath } from '@utils/bin-executable';
-import { declaredPnpmVersion, getProjectDependencyInstallScript } from './es-install-scripts';
+import {
+  declaredPnpmVersion,
+  getProjectDependencyInstallScript,
+  NPM_RUN_PROJECT_SCRIPTS,
+  npmRunPackageScripts
+} from './es-install-scripts';
 import { parseYaml } from '@utils/yaml';
 import { exec } from '@utils/exec';
 import { CliError } from '@utils/errors';
+import { compiledFilesFitThisMachine } from '@stacktape/packaging/es/native-packages';
 import { findProjectRoot } from '@stacktape/packaging/es/project-root';
 import { localStatePaths } from 'src/config/local-state-paths';
 import { startTiming } from '@utils/timings';
@@ -301,6 +307,16 @@ const isSkippedForThisPlatform = (entry: NpmLockedPackage) => {
   return libc !== undefined && !platformFieldAllows(entry.libc, libc);
 };
 
+/** The commands of the project's or a workspace's own scripts that npm runs on every install. */
+const getInstallScripts = (manifest: { scripts?: Record<string, unknown> }) =>
+  NPM_CI_ROOT_LIFECYCLE_SCRIPTS.map((name) => manifest.scripts?.[name]).filter((script) => script !== undefined);
+
+/**
+ * The install scripts that give the same result when they run twice. Any other one may edit installed packages, as
+ * `patch-package` does, and would edit them again. Only the complete script counts, not a command inside a longer one.
+ */
+const REPEATABLE_INSTALL_SCRIPTS = new Set<unknown>(['prisma generate', 'husky', 'husky install']);
+
 /** The workspace patterns of an array or `{ packages }` declaration; `workspaces: []` declares none. */
 const workspaceGlobs = (workspaces: unknown): unknown[] =>
   Array.isArray(workspaces) ? workspaces : ((workspaces as { packages?: unknown[] } | undefined)?.packages ?? []);
@@ -308,31 +324,62 @@ const workspaceGlobs = (workspaces: unknown): unknown[] =>
 /** A workspace's own entry, `packages/api`, rather than an installed `node_modules/...` package. */
 const isWorkspaceEntry = (path: string) => !path.split('/').includes('node_modules');
 
+/** The name of an installed package's folder, `@scope/name` for `node_modules/a/node_modules/@scope/name`. */
+const installedName = (path: string) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length);
+
+/** `node_modules` directories npm or build tools own, which hold no code that a package's install script generated. */
+const NODE_MODULES_TOOL_DIRECTORIES = new Set(['.bin', '.cache']);
+
 /**
- * Whether a markerless npm tree is a completed `npm ci` of exactly this lockfile, so that repeating it would change
- * nothing. Every condition is read from content, never from mtimes, and anything unexpected keeps `npm ci`:
+ * Where install scripts write inside `node_modules`: the packages that have them, and directories without a package
+ * next to those, such as the `.prisma` client Prisma generates.
+ */
+const getInstallScriptOutputs = async (installDir: string, packagePaths: string[]) => {
+  const nodeModules = new Set([
+    'node_modules',
+    ...packagePaths.map((path) => path.slice(0, -installedName(path).length))
+  ]);
+  const generated = await Promise.all(
+    [...nodeModules].map(async (directory) =>
+      (await readdir(join(installDir, directory), { withFileTypes: true }))
+        .filter(
+          (entry) => entry.isDirectory() && entry.name.startsWith('.') && !NODE_MODULES_TOOL_DIRECTORIES.has(entry.name)
+        )
+        .map(({ name }) => join(directory, name))
+    )
+  );
+  return [...packagePaths, ...generated.flat()].map((path) => join(installDir, path));
+};
+
+/**
+ * The commands that make a markerless npm tree a completed `npm ci` of exactly this lockfile, without deleting and
+ * unpacking the packages again: none, or those that run install scripts, since npm does not record whether scripts ran.
+ * Null when the tree is not this lockfile's install. Every condition is read from content, never from mtimes, and
+ * anything unexpected keeps `npm ci`:
  * - the lockfile is `package-lock.json` (version 2 or 3) with no `npm-shrinkwrap.json`;
- * - neither `package.json` nor a workspace's manifest declares a lifecycle script that `npm ci` runs, since a pipeline
- *   may have skipped them;
+ * - `package.json` declares no `dependencies` script, which npm runs only after it changed the tree;
  * - the root entry and each workspace entry declare exactly their manifest's dependencies, so a changed manifest still
  *   reaches `npm ci`;
  * - npm's hidden lockfile `node_modules/.package-lock.json`, which records what npm installed, holds the lockfile's
  *   packages, so an interrupted, stale or `--omit` install is refused. Only an optional package whose `os`, `cpu` or
  *   `libc` excludes this machine may be missing: npm skips those, such as `@esbuild/darwin-arm64` on Linux;
- * - no locked package has an install script, since npm does not record whether scripts ran;
  * - every linked package is a symlink to a workspace in this project, and every other installed `package.json` names
- *   its locked package and version.
+ *   its locked package and version;
+ * - the project and its workspaces have no install script of their own that may not run twice on the same packages
+ *   (`REPEATABLE_INSTALL_SCRIPTS`);
+ * - what install scripts compiled or downloaded runs on this machine (`compiledFilesFitThisMachine`), since a script
+ *   that finds its binary from a CI cache of another machine keeps it.
  */
-export const isCompletedNpmInstall = async ({
+export const getMissingNpmCiCommands = async ({
   installDir,
   lockfilePath
 }: {
   installDir: string;
   lockfilePath: string;
-}) => {
+}): Promise<string[][] | null> => {
   try {
     if (!lockfilePath.endsWith('package-lock.json') || (await pathExists(join(installDir, 'npm-shrinkwrap.json')))) {
-      return false;
+      return null;
     }
     const [manifestText, lockfileText, hiddenText] = await Promise.all([
       readFile(join(installDir, 'package.json'), 'utf8'),
@@ -349,17 +396,25 @@ export const isCompletedNpmInstall = async ({
       ![2, 3].includes(lockfile.lockfileVersion) ||
       hidden.lockfileVersion !== lockfile.lockfileVersion ||
       !root ||
-      NPM_CI_ROOT_LIFECYCLE_SCRIPTS.some((script) => manifest.scripts?.[script] !== undefined) ||
+      manifest.scripts?.dependencies !== undefined ||
       NPM_ROOT_DEPENDENCY_FIELDS.some((field) => !isDeepStrictEqual(root[field] ?? {}, manifest[field] ?? {})) ||
       !isDeepStrictEqual(workspaceGlobs(root.workspaces), workspaceGlobs(manifest.workspaces)) ||
       Object.keys(hiddenPackages).some((path) => !(path in lockedPackages)) ||
       Object.entries(lockedPackages).some(([path, entry]) =>
         path in hiddenPackages ? !isDeepStrictEqual(hiddenPackages[path], entry) : !isSkippedForThisPlatform(entry)
-      ) ||
-      entries.some(([, entry]) => entry.hasInstallScript)
+      )
     ) {
-      return false;
+      return null;
     }
+    const workspaceNames = new Map(
+      entries.flatMap(([path, { link, resolved }]) => (link && resolved ? [[resolved, installedName(path)]] : []))
+    );
+    const pathsWithScripts = entries.flatMap(([path, { hasInstallScript }]) =>
+      hasInstallScript && !isWorkspaceEntry(path) ? [path] : []
+    );
+    const packagesWithScripts = new Set(pathsWithScripts.map(installedName));
+    const projectScripts = getInstallScripts(manifest);
+    if (!projectScripts.every((script) => REPEATABLE_INSTALL_SCRIPTS.has(script))) return null;
     const installed = await Promise.all(
       entries.map(async ([path, entry]) => {
         if (entry.link) {
@@ -375,8 +430,13 @@ export const isCompletedNpmInstall = async ({
         }
         const installedManifest = JSON.parse(await readFile(join(installDir, path, 'package.json'), 'utf8'));
         if (isWorkspaceEntry(path)) {
+          const workspaceName = workspaceNames.get(path);
+          if (workspaceName === undefined) return false;
+          const workspaceScripts = getInstallScripts(installedManifest);
+          // The `npm install` that runs the project's scripts runs those of its workspaces first.
+          if (projectScripts.length === 0 && workspaceScripts.length > 0) packagesWithScripts.add(workspaceName);
           return (
-            !NPM_CI_ROOT_LIFECYCLE_SCRIPTS.some((script) => installedManifest.scripts?.[script] !== undefined) &&
+            workspaceScripts.every((script) => REPEATABLE_INSTALL_SCRIPTS.has(script)) &&
             NPM_ROOT_DEPENDENCY_FIELDS.every((field) =>
               isDeepStrictEqual(entry[field as keyof NpmLockedPackage] ?? {}, installedManifest[field] ?? {})
             ) &&
@@ -385,13 +445,20 @@ export const isCompletedNpmInstall = async ({
         }
         // `npm install --package-lock-only` rewrites the hidden lockfile without installing, so each installed
         // manifest must still name the locked package and version.
-        const lockedName = entry.name ?? path.slice(path.lastIndexOf('node_modules/') + 13);
-        return installedManifest.name === lockedName && installedManifest.version === entry.version;
+        return (
+          installedManifest.name === (entry.name ?? installedName(path)) && installedManifest.version === entry.version
+        );
       })
     );
-    return installed.every(Boolean);
+    if (!installed.every(Boolean)) return null;
+    const scriptOutputs = await getInstallScriptOutputs(installDir, pathsWithScripts);
+    if (!(await Promise.all(scriptOutputs.map(compiledFilesFitThisMachine))).every(Boolean)) return null;
+    return [
+      ...(packagesWithScripts.size > 0 ? [npmRunPackageScripts([...packagesWithScripts])] : []),
+      ...(projectScripts.length > 0 ? [NPM_RUN_PROJECT_SCRIPTS] : [])
+    ];
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -475,8 +542,8 @@ const withInstallLock = async ({
 }: {
   installDir: string;
   lockfilePath: string | null;
-  installFn: () => Promise<Result>;
-}): Promise<Result | null> => {
+  installFn: () => Promise<unknown>;
+}): Promise<'installed' | 'installed-by-another-process'> => {
   const lockPath = localStatePaths.dependencyInstallLockFile({ installDirectory: installDir });
   const startedAt = Date.now();
   const staleLockAfterMs = 5 * 60 * 1000;
@@ -520,11 +587,11 @@ const withInstallLock = async ({
   try {
     // Re-check after acquiring lock — another process may have already installed
     if (!(await isDepsInstallNeeded({ installDir, lockfilePath }))) {
-      return null;
+      return 'installed-by-another-process';
     }
-    const result = await installFn();
+    await installFn();
     await saveInstallHash({ installDir, lockfilePath });
-    return result;
+    return 'installed';
   } finally {
     await remove(lockPath).catch(() => {});
   }
@@ -539,7 +606,7 @@ const withInstallLock = async ({
 const HOST_INSTALL_ENVIRONMENT = { pnpm_config_strict_dep_builds: 'false' };
 
 class DependencyInstaller {
-  pendingInstalls: Record<string, Promise<Result | void> | undefined> = {};
+  pendingInstalls: Record<string, Promise<void> | undefined> = {};
 
   /** `activity` is the work the install belongs to; without one, the install is its own activity in `phase`. */
   install = async ({
@@ -566,7 +633,8 @@ class DependencyInstaller {
 
     const lockFileInfo = await getLockFileData(installDir);
     const packageManager = lockFileInfo.packageManager || 'npm';
-    const useCiInstall = !!(ci.isCI && lockFileInfo.lockfilePath);
+    /** Set when CI installs exactly what this lockfile lists. */
+    const ciLockfilePath = ci.isCI ? lockFileInfo.lockfilePath : null;
     const installKey = `${installDir}:${packageManager}`;
 
     if (this.pendingInstalls[installKey] !== undefined) {
@@ -602,12 +670,15 @@ class DependencyInstaller {
 
     // A pipeline's own completed frozen pnpm or npm install has no marker. Proving it from the manager's recorded state
     // avoids repeating it; the proof writes nothing, so the next run proves it again.
-    const isCompletedInstall =
-      packageManager === 'pnpm' ? isCompletedPnpmInstall : packageManager === 'npm' ? isCompletedNpmInstall : null;
+    const missingNpmCommands =
+      ciLockfilePath && packageManager === 'npm'
+        ? await getMissingNpmCiCommands({ installDir, lockfilePath: ciLockfilePath })
+        : null;
     if (
-      useCiInstall &&
-      isCompletedInstall &&
-      (await isCompletedInstall({ installDir, lockfilePath: lockFileInfo.lockfilePath! }))
+      missingNpmCommands?.length === 0 ||
+      (ciLockfilePath &&
+        packageManager === 'pnpm' &&
+        (await isCompletedPnpmInstall({ installDir, lockfilePath: ciLockfilePath })))
     ) {
       this.pendingInstalls[installKey] = Promise.resolve();
       endTiming({ decision: `${packageManager}-install-verified`, packageManager, ciDetected: ci.isCI });
@@ -628,31 +699,45 @@ class DependencyInstaller {
     const lockfile = lockFileInfo.lockfilePath ? await readFile(lockFileInfo.lockfilePath, 'utf8') : undefined;
     const installScript = getProjectDependencyInstallScript({
       packageManager,
-      installType: useCiInstall ? 'CI' : 'normal',
+      installType: ciLockfilePath ? 'CI' : 'normal',
       ...(packageManagerDeclaration === undefined ? {} : { packageManagerDeclaration }),
       ...(lockfile === undefined ? {} : { lockfile })
     });
-    // The install command comes from Stacktape's own table and the declared package manager version.
-    const timingDetail = { packageManager, ciDetected: ci.isCI, command: installScript.join(' ') };
-    const spec = { kind: 'INSTALL_DEPENDENCIES', title: 'Installing dependencies' } as const;
-    const runInstall = (work: () => Promise<void>) =>
-      activity ? activity.run(spec, work) : operationProgress.run({ ...spec, phase }, work);
-    this.pendingInstalls[installKey] = runInstall(async () => {
-      try {
-        const result = await withInstallLock({
-          installDir,
-          lockfilePath: lockFileInfo.lockfilePath,
-          installFn: async () =>
-            exec(installScript[0], installScript.slice(1), {
+    // One after another: the project's own scripts run after those of its packages.
+    const run = (commands: string[][]) =>
+      commands.reduce<Promise<unknown>>(
+        (previous, [executable, ...args]) =>
+          previous.then(() =>
+            exec(executable, args, {
               inheritEnvVarsExcept: [],
               env: HOST_INSTALL_ENVIRONMENT,
               disableStderr: true,
               disableStdout: true,
               cwd: installDir
             })
+          ),
+        Promise.resolve()
+      );
+    // The install commands come from Stacktape's own table and the declared package manager version.
+    const commands = missingNpmCommands ?? [installScript];
+    const timingDetail = {
+      packageManager,
+      ciDetected: ci.isCI,
+      command: commands.map((command) => command.join(' ')).join(' && ')
+    };
+    const spec = { kind: 'INSTALL_DEPENDENCIES', title: 'Installing dependencies' } as const;
+    const runInstall = (work: () => Promise<void>) =>
+      activity ? activity.run(spec, work) : operationProgress.run({ ...spec, phase }, work);
+    this.pendingInstalls[installKey] = runInstall(async () => {
+      try {
+        const decision = await withInstallLock({
+          installDir,
+          lockfilePath: lockFileInfo.lockfilePath,
+          // A script that fails on the installed tree gets the full `npm ci`, which unpacks the packages first.
+          installFn: () => (missingNpmCommands ? run(commands).catch(() => run([installScript])) : run(commands))
         });
         refreshResolverView([installDir, process.cwd()]);
-        endTiming({ ...timingDetail, decision: result === null ? 'installed-by-another-process' : 'installed' });
+        endTiming({ ...timingDetail, decision });
       } catch (err) {
         endTiming({ ...timingDetail, decision: 'install-failed' });
         throw new CliError({
