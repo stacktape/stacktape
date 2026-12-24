@@ -94,7 +94,9 @@ const createProject = async (files: Record<string, string> = {}) => {
   await mkdir(join(home, '.aws'), { recursive: true });
   await mkdir(join(project, 'src'), { recursive: true });
   await writeFile(join(home, '.aws', 'config'), '');
-  await writeFile(join(project, 'stacktape.yml'), await readFile(join(STARTER, 'stacktape.yml'), 'utf8'));
+  if (!files['stacktape.ts']) {
+    await writeFile(join(project, 'stacktape.yml'), await readFile(join(STARTER, 'stacktape.yml'), 'utf8'));
+  }
   await writeFile(join(project, 'package.json'), '{ "name": "starter", "private": true }');
   await writeFile(join(project, 'src', 'index.ts'), 'export const handler = async () => ({ statusCode: 200 });\n');
   for (const [name, content] of Object.entries(files)) {
@@ -283,6 +285,57 @@ test('synth installs dependencies for a synthetic test, whose script it bundles 
   expect(installedDependencies).toBe(true);
   expect(JSON.stringify(template)).toContain('hello from an installed package');
 });
+
+const TRANSFORMED_CONFIG = `import { readFileSync } from 'node:fs';
+import { defineConfig, Bucket } from 'stacktape';
+
+export default defineConfig(() => ({
+  scripts: { check: { type: 'local-script', properties: { executeCommand: 'true' } } },
+  resources: { files: new Bucket() },
+  finalTransform: (template) => ({
+    ...template,
+    Description: readFileSync('node_modules/greeting/index.js', 'utf8')
+  })
+}));
+`;
+
+const DIRECTIVE_CONFIG = `directives:
+  - name: Greeting
+    filePath: ./src/greeting.ts:readGreeting
+scripts:
+  check:
+    type: local-script
+    properties:
+      executeCommand: 'true'
+resources:
+  files:
+    type: bucket
+    properties: {}
+stackConfig:
+  outputs:
+    - name: greeting
+      value: $CfFormat('{}', $Greeting())
+`;
+
+// Both run while the template is finished, after the install.
+for (const [name, files] of [
+  ['a template transform', { 'stacktape.ts': TRANSFORMED_CONFIG }],
+  [
+    'a custom directive used by one that resolves late',
+    {
+      'stacktape.yml': DIRECTIVE_CONFIG,
+      'src/greeting.ts': `import { readFileSync } from 'node:fs';
+export const readGreeting = () => readFileSync('node_modules/greeting/index.js', 'utf8');
+`
+    }
+  ]
+] as const) {
+  test(`synth installs the dependencies that ${name} reads`, async () => {
+    const { template, installedDependencies } = await synthesize({ files });
+    expect(installedDependencies).toBe(true);
+    expect(JSON.stringify(template)).toContain('hello from an installed package');
+  });
+}
 
 test('a Console-only config feature fails account-free validation with the fix', async () => {
   const aws = await startAwsFake();

@@ -115,14 +115,8 @@ function Install-Stacktape {
         }
     }
 
-    # Downloads a release archive into $WorkPath and checks it.
-    function Save-Archive([string]$Name) {
-        $Path = Join-Path $WorkPath $Name
-        try {
-            Save-Download "$ReleasesUrl/download/$Version/$Name" $Path
-        } catch {
-            throw "Could not download Stacktape $Version for $PlatformName. Check that the release exists: $ReleasesUrl/tag/$Version ($($_.Exception.Message))"
-        }
+    # Checks a release archive that was downloaded into $WorkPath.
+    function Assert-Checksum([string]$Name) {
         if (-not $ChecksumRequired) { return }
         $ChecksumEntry = @(Get-Content $ChecksumsFilePath | Where-Object {
             $_ -match "^([a-fA-F0-9]{64})\s{2}$([regex]::Escape($Name))$"
@@ -131,7 +125,7 @@ function Install-Stacktape {
             throw "Missing or duplicate checksum for $Name. Nothing was installed."
         }
         $ExpectedChecksum = $ChecksumEntry[0].Substring(0, 64)
-        $ActualChecksum = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
+        $ActualChecksum = (Get-FileHash -Path (Join-Path $WorkPath $Name) -Algorithm SHA256).Hash
         if ($ActualChecksum -ne $ExpectedChecksum) {
             throw "Checksum verification failed for $Name. Nothing was installed."
         }
@@ -169,14 +163,23 @@ function Install-Stacktape {
         $ZstdArchiveName = $ArchiveName -replace '\.zip$', '.tar.zst'
         if ($ChecksumRequired) {
             $ChecksumsFilePath = Join-Path $WorkPath 'SHA256SUMS'
-            & {
-                $ProgressPreference = 'SilentlyContinue'
-                Invoke-WebRequest "$ReleasesUrl/download/$Version/SHA256SUMS" -OutFile $ChecksumsFilePath -UseBasicParsing
+            try {
+                & {
+                    $ProgressPreference = 'SilentlyContinue'
+                    Invoke-WebRequest "$ReleasesUrl/download/$Version/SHA256SUMS" -OutFile $ChecksumsFilePath -UseBasicParsing
+                }
+            } catch {
+                throw "Could not download the checksums of Stacktape $Version. Check that the release exists: $ReleasesUrl/tag/$Version ($($_.Exception.Message))"
             }
             # The same files compressed with zstd are about a fifth smaller. Releases up to 4.3.0 do not have them, and
             # the tar.exe of older Windows versions cannot unpack them.
-            $UseZstd = (Select-String -Path $ChecksumsFilePath -SimpleMatch "  $ZstdArchiveName" -Quiet) -and
-                (Test-Path $TarPath) -and ((& $TarPath --version) -match 'libzstd')
+            if (Select-String -Path $ChecksumsFilePath -SimpleMatch "  $ZstdArchiveName" -Quiet) {
+                try {
+                    $UseZstd = (Test-Path $TarPath) -and ((& $TarPath --version) -match 'libzstd')
+                } catch {
+                    # tar.exe did not start. The ZIP needs no other program.
+                }
+            }
         }
 
         # A release archive is a complete installation snapshot. It is unpacked beside the installation first, so a
@@ -184,26 +187,40 @@ function Install-Stacktape {
         $StagingPath = Join-Path $WorkPath 'staging'
         $Unpacked = $false
         if ($UseZstd) {
-            Save-Archive $ZstdArchiveName
             New-Item $StagingPath -ItemType Directory | Out-Null
-            # Relative paths, because tar.exe cannot open a path with characters outside the system's code page, and the
-            # user folder's name may have them.
-            Push-Location -LiteralPath $WorkPath
+            $Problem = 'download'
             try {
-                & $TarPath -xf $ZstdArchiveName -C staging
-                $Unpacked = $LASTEXITCODE -eq 0
+                Save-Download "$ReleasesUrl/download/$Version/$ZstdArchiveName" (Join-Path $WorkPath $ZstdArchiveName)
+                $Problem = 'unpack'
             } catch {
-                # tar.exe did not start. The ZIP needs no other program.
-            } finally {
-                Pop-Location
+                # The ZIP below may still download.
+            }
+            if ($Problem -eq 'unpack') {
+                Assert-Checksum $ZstdArchiveName
+                # Relative paths, because tar.exe cannot open a path with characters outside the system's code page, and
+                # the user folder's name may have them.
+                Push-Location -LiteralPath $WorkPath
+                try {
+                    & $TarPath -xf $ZstdArchiveName -C staging
+                    $Unpacked = $LASTEXITCODE -eq 0
+                } catch {
+                    # tar.exe did not start. The ZIP needs no other program.
+                } finally {
+                    Pop-Location
+                }
             }
             if (-not $Unpacked) {
-                Write-Host "${Muted}Could not unpack $ZstdArchiveName. Downloading ${Reset}$ArchiveName${Muted} instead.${Reset}"
+                Write-Host "${Muted}Could not $Problem $ZstdArchiveName. Downloading ${Reset}$ArchiveName${Muted} instead.${Reset}"
                 Remove-Item $StagingPath -Recurse -Force
             }
         }
         if (-not $Unpacked) {
-            Save-Archive $ArchiveName
+            try {
+                Save-Download "$ReleasesUrl/download/$Version/$ArchiveName" (Join-Path $WorkPath $ArchiveName)
+            } catch {
+                throw "Could not download Stacktape $Version for $PlatformName. Check that the release exists: $ReleasesUrl/tag/$Version ($($_.Exception.Message))"
+            }
+            Assert-Checksum $ArchiveName
             # ZipFile rather than Expand-Archive, which draws its own progress display for every file and is much slower.
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $WorkPath $ArchiveName), $StagingPath)

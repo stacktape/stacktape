@@ -78,6 +78,10 @@ describe('reading project settings from TypeScript and JavaScript without runnin
   test.each([
     documented("{ projectName: 'shop', region: 'eu-west-1' }, ({ stage, isProd }) => {"),
     documented('{ projectName: "shop", region: "eu-west-1" }, ({ stage }) => {'),
+    documented("{ projectName: 'shop', region: 'eu-west-1' }, () => {").replace(
+      'resources: {}',
+      "url: 'https://{a}', // don't {\n    name: `x-${stage}-{`,\n    list: [{ a: 1 }, {\n  b: 2\n}]"
+    ),
     documented("{\n  projectName: 'shop',\n  region: 'eu-west-1',\n}, () => {").replaceAll('\n', '\r\n'),
     "import { defineConfig } from 'stacktape';\nexport default defineConfig(\n  { projectName: 'shop', region: 'eu-west-1' },\n  () => ({\n    resources: {}\n  })\n);\n"
   ])('reads the documented form without the TypeScript parser: %j', async (source) => {
@@ -99,7 +103,31 @@ describe('reading project settings from TypeScript and JavaScript without runnin
       'a third argument on several lines',
       "export default defineConfig({ region: 'eu-west-1' }, () => ({\n  resources: {}\n}), {\n});\n"
     ],
-    ['another default export', `${documented("{ projectName: 'shop' }, () => {", 'export { x as default };\n')}`]
+    ['another default export', `${documented("{ projectName: 'shop' }, () => {", 'export { x as default };\n')}`],
+    [
+      'a third argument after a function that ends on its return line',
+      "import { defineConfig } from 'stacktape';\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} }; }, {\n  region: 'eu-west-1'\n});\n"
+    ],
+    [
+      'a second call inside the function',
+      "const stp = require('stacktape');\nexport default defineConfig({ projectName: 'shop' }, () => {\n  stp.defineConfig({ projectName: 'other' }, () => ({}));\n  return { resources: {} };\n});\n"
+    ],
+    [
+      'a second call before it',
+      "const other = stp.defineConfig({ projectName: 'other' }, () => ({}));\nexport default defineConfig({ projectName: 'shop' }, () => {\n  return { resources: {} };\n});\n"
+    ],
+    [
+      'a call inside a comment',
+      "import { defineConfig } from 'stacktape';\n/*\nexport default defineConfig({ projectName: 'shop' }, () => {\n*/\nexport const build = wrap(() => {\n  return {};\n});\n"
+    ],
+    [
+      'a call inside a template literal',
+      "import { defineConfig } from 'stacktape';\nconst example = `\nexport default defineConfig({ projectName: 'shop' }, () => {\n`;\nexport const build = wrap(() => {\n  return {};\n});\n"
+    ],
+    [
+      'braces it cannot count',
+      documented("{ projectName: 'shop' }, () => {").replace('resources: {}', 'pattern: /["{]/')
+    ]
   ])('leaves %s to the TypeScript parser', (_name, source) => {
     expect(readPlainSettings(source)).toBeUndefined();
   });

@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import AdmZip from 'adm-zip';
 import * as tar from 'tar';
 import { prepareInstallAssets } from '../publish-install-scripts';
@@ -70,6 +71,7 @@ function Invoke-WebRequest {
   if ($Uri -notmatch '^https://github.com/stacktape/stacktape/releases/download/4\\.0\\.0-preview\\.17/(${nativeArchive.replace('.', '\\.')}|${nativeZstdArchive.replaceAll('.', '\\.')}|SHA256SUMS)$') {
     throw "Unexpected download: $Uri"
   }
+  Add-Content (Join-Path $env:INSTALLER_HOME 'requests.log') $Uri.Split('/')[-1]
   Copy-Item (Join-Path $env:INSTALLER_DOWNLOADS ($Uri.Split('/')[-1])) $OutFile
 }
 # PowerShell outside Windows reports Unrestricted; the test can ask for Windows' default.
@@ -115,7 +117,22 @@ if ($env:INSTALLER_MODE -eq 'iex') {
         stderr: 'pipe',
         timeout: 20_000
       });
-    return { root, home, bin, downloads, run };
+    /** The files the installer asked for since the last call. */
+    const requested = async () => {
+      const log = join(home, 'requests.log');
+      const names = (await readFile(log, 'utf8')).trim().split(/\r?\n/);
+      await rm(log);
+      return names;
+    };
+    /** Gives the installer a tar.exe that runs `script`, on a machine that is not Windows. */
+    const fakeTar = async (script: string) => {
+      const systemRoot = join(root, 'windows');
+      // The installer's `$env:SystemRoot\\System32\\tar.exe`: PowerShell outside Windows turns it into this path.
+      await mkdir(join(systemRoot, 'System32'), { recursive: true });
+      await writeFile(join(systemRoot, 'System32', 'tar.exe'), script, { mode: 0o755 });
+      return { SystemRoot: systemRoot };
+    };
+    return { root, home, bin, downloads, run, requested, fakeTar };
   } catch (error) {
     await rm(root, { recursive: true, force: true });
     throw error;
@@ -179,6 +196,70 @@ test('the installer takes the ZIP when the zstd archive cannot be unpacked', asy
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('a release that does not exist is reported with its link', async () => {
+  const { root, bin, downloads, run } = await windowsFixture({ content: 'candidate binary bytes' });
+  try {
+    await rm(join(downloads, 'SHA256SUMS'));
+    const missing = run();
+    expect(missing.exitCode).not.toBe(0);
+    // PowerShell wraps its error output at the console's width.
+    expect(stripVTControlCharacters(missing.stderr.toString()).replace(/[\s|]/g, '')).toContain(
+      'releaseexists:https://github.com/stacktape/stacktape/releases/tag/4.0.0-preview.17'
+    );
+    expect(readdirSync(bin)).toEqual([]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// The fake tar.exe is a shell script, so this runs only where PowerShell runs outside Windows.
+test.skipIf(process.platform === 'win32')(
+  'the installer takes the ZIP when tar.exe does not start or the zstd archive is missing, never after a wrong checksum',
+  async () => {
+    const { root, bin, downloads, run, requested, fakeTar } = await windowsFixture({
+      content: 'candidate binary bytes'
+    });
+    const libarchive = '#!/bin/sh\n[ "$1" = --version ] && echo "bsdtar 3.7.7 - libzstd/1.5.5" && exit 0\n';
+    try {
+      const env = await fakeTar(`${libarchive}echo unpacked > staging/stacktape.exe\n`);
+      expect(run({ env }).exitCode).toBe(0);
+      expect(await requested()).toEqual(['SHA256SUMS', nativeZstdArchive]);
+      expect(await readFile(join(bin, 'stacktape.exe'), 'utf8')).toBe('unpacked\n');
+
+      const manifest = await readFile(join(downloads, 'SHA256SUMS'), 'utf8');
+      await writeFile(
+        join(downloads, 'SHA256SUMS'),
+        manifest.replace(new RegExp(`^\\w{64}(?=  ${nativeZstdArchive}$)`, 'm'), '0'.repeat(64))
+      );
+      const tampered = run({ env });
+      expect(tampered.exitCode).not.toBe(0);
+      expect(tampered.stderr.toString()).toContain('Checksum verification failed');
+      expect(await requested()).toEqual(['SHA256SUMS', nativeZstdArchive]);
+      await writeFile(join(downloads, 'SHA256SUMS'), manifest);
+
+      await fakeTar(`${libarchive}touch staging/left-over.txt\nexit 1\n`);
+      expect(run({ env }).exitCode).toBe(0);
+      expect(await requested()).toEqual(['SHA256SUMS', nativeZstdArchive, nativeArchive]);
+      expect(await readFile(join(bin, 'stacktape.exe'), 'utf8')).toBe('candidate binary bytes');
+      expect(existsSync(join(bin, 'left-over.txt'))).toBe(false);
+
+      await rm(join(downloads, nativeZstdArchive));
+      const refused = run({ env });
+      expect(refused.exitCode, refused.stderr.toString()).toBe(0);
+      expect(refused.stdout.toString()).toContain(`Could not download ${nativeZstdArchive}.`);
+      expect(await requested()).toEqual(['SHA256SUMS', nativeZstdArchive, nativeArchive]);
+
+      await fakeTar('#!/no/such/interpreter\n');
+      const blocked = run({ env });
+      expect(blocked.exitCode, blocked.stderr.toString()).toBe(0);
+      expect(await requested()).toEqual(['SHA256SUMS', nativeArchive]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  90_000
+);
 
 // `stacktape upgrade` typed in PowerShell 7 starts Windows PowerShell 5.1, which inherits PowerShell 7's module path.
 test.skipIf(process.platform !== 'win32')(

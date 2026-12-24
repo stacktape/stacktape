@@ -216,13 +216,18 @@ async function calculateFileSha256(filePath) {
   return hash.digest('hex');
 }
 
-async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
-  // The manifest ships through npm and independently binds the GitHub archive bytes to this package version.
+/** The manifest ships through npm and independently binds the GitHub archive bytes to this package version. */
+function readChecksumManifest(manifestPath) {
   if (!existsSync(manifestPath)) {
     throw new Error(`The Stacktape package is missing ${RELEASE_CHECKSUMS_FILE_NAME}, so nothing was installed.`);
   }
-  const checksums = parseChecksumManifest(readFileSync(manifestPath, 'utf8'));
-  const expected = checksums.get(fileName);
+  return parseChecksumManifest(readFileSync(manifestPath, 'utf8'));
+}
+
+class ChecksumMismatchError extends Error {}
+
+async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
+  const expected = readChecksumManifest(manifestPath).get(fileName);
   if (!expected) {
     throw new Error(`${RELEASE_CHECKSUMS_FILE_NAME} has no checksum for ${fileName}, so nothing was installed.`);
   }
@@ -230,7 +235,9 @@ async function verifyFileChecksum({ filePath, fileName, manifestPath }) {
   const expectedBytes = Buffer.from(expected, 'hex');
   const actualBytes = Buffer.from(actual, 'hex');
   if (expectedBytes.length !== actualBytes.length || !timingSafeEqual(expectedBytes, actualBytes)) {
-    throw new Error(`${fileName} didn't match its checksum, so nothing was installed. Run the command again.`);
+    throw new ChecksumMismatchError(
+      `${fileName} didn't match its checksum, so nothing was installed. Run the command again.`
+    );
   }
 }
 
@@ -278,7 +285,7 @@ function setExecutablePermissions(binDir) {
 
 async function ensureBinary() {
   const platformKey = detectPlatform();
-  const archive = getArchive(platformKey);
+  const manifestPath = join(__dirname, '..', RELEASE_CHECKSUMS_FILE_NAME);
   const version = PACKAGE_VERSION;
 
   const binaryName = platform() === 'win32' ? 'stacktape.exe' : 'stacktape';
@@ -415,32 +422,37 @@ async function ensureBinary() {
     }
   };
 
-  /** Downloads and checks an archive, then unpacks it. A zstd archive that can't be unpacked is replaced by the other one. */
+  /** Downloads and checks an archive, then unpacks it. */
   const installArchive = async ({ fileName, extract }) => {
     const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${version}/${fileName}`;
     const archivePath = join(cacheDir, `.download-${Date.now()}-${fileName}`);
-    const fallback = PLATFORM_MAP[platformKey];
     try {
       info(`${colors.dim}Downloading from GitHub releases...${colors.reset}`);
       await downloadFile(downloadUrl, archivePath);
-      await verifyFileChecksum({
-        filePath: archivePath,
-        fileName,
-        manifestPath: join(__dirname, '..', RELEASE_CHECKSUMS_FILE_NAME)
-      });
+      await verifyFileChecksum({ filePath: archivePath, fileName, manifestPath });
 
       info(`${colors.dim}Extracting...${colors.reset}`);
-      try {
-        await extract(archivePath, cacheDir);
-        return;
-      } catch (error) {
-        if (fileName === fallback.fileName) throw error;
-        info(
-          `${colors.dim}Couldn't unpack ${fileName} (${error.message}). Trying ${fallback.fileName} instead.${colors.reset}`
-        );
-      }
+      await extract(archivePath, cacheDir);
     } finally {
       rmSync(archivePath, { force: true });
+    }
+  };
+
+  /** A zstd archive that is missing, or can't be downloaded or unpacked, is replaced by the other one. */
+  const installPreferredArchive = async () => {
+    const archive = getArchive(platformKey);
+    const fallback = PLATFORM_MAP[platformKey];
+    if (archive !== fallback && readChecksumManifest(manifestPath).has(archive.fileName)) {
+      try {
+        await installArchive(archive);
+        return;
+      } catch (error) {
+        if (error instanceof ChecksumMismatchError) throw error;
+        info(
+          `${colors.dim}Couldn't use ${archive.fileName} (${error.message}). Trying ${fallback.fileName} instead.${colors.reset}`
+        );
+        cleanupExtractedCache();
+      }
     }
     await installArchive(fallback);
   };
@@ -450,7 +462,7 @@ async function ensureBinary() {
 
     mkdirSync(cacheDir, { recursive: true });
 
-    await installArchive(archive);
+    await installPreferredArchive();
 
     setExecutablePermissions(cacheDir);
 

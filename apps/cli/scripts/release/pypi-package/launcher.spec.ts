@@ -167,6 +167,61 @@ test.skipIf(process.platform === 'win32' || !PYTHON)(
       expect(recovered.stdout).toBe(`Stacktape version: ${version}.\n`);
       expect(downloads).toBe(4);
 
+      // So is one that is cut off after some of its files, which must not stay behind. Python before 3.14 can't read
+      // zstd, so there the test unpacks a plain tar instead.
+      const reinstall = async (packageManifest: string, readTar = '') => {
+        await writeFile(manifestPath, packageManifest);
+        await rm(join(installDir, 'helper-lambdas'), { recursive: true });
+        downloads = 0;
+        return launch({ packageRoot, home, releasesUrl, code: `${readTar}${code}` });
+      };
+      await writeFile(join(root, 'left-over.txt'), 'x');
+      const wholeTar = join(root, 'partial.tar');
+      await tar.c({ file: wholeTar, cwd: root }, ['left-over.txt']);
+      await writeFile(join(releaseDir, ZSTD_ARCHIVE_NAME), (await readFile(wholeTar)).subarray(0, 1024));
+      await generateReleaseChecksums({ directory: releaseDir });
+      const candidateManifest = await readFile(join(releaseDir, 'SHA256SUMS'), 'utf8');
+      const partial = await reinstall(
+        candidateManifest,
+        `
+import tarfile
+extract = _launcher.extract
+def extract_plain_tar(archive_path, destination):
+    if not archive_path.name.endswith(".zst"):
+        return extract(archive_path, destination)
+    with tarfile.open(archive_path, "r:") as archive:
+        archive.extractall(destination)
+    raise EOFError("cut off")
+_launcher.extract = extract_plain_tar
+`
+      );
+      expect(partial.exitCode, partial.stderr).toBe(0);
+      expect(partial.stderr).toContain('cut off');
+      expect(downloads).toBe(2);
+      expect(existsSync(join(installDir, 'left-over.txt'))).toBe(false);
+
+      // A zstd archive that doesn't match its checksum stops the install, although the gzip one would match.
+      const tampered = await reinstall(
+        candidateManifest.replace(new RegExp(`^\\w{64}(?=  ${ZSTD_ARCHIVE_NAME}$)`, 'm'), '0'.repeat(64))
+      );
+      expect(tampered.exitCode).not.toBe(0);
+      expect(tampered.stderr).toContain(`${ZSTD_ARCHIVE_NAME} didn't match its checksum`);
+      expect(downloads).toBe(1);
+      await writeFile(manifestPath, candidateManifest);
+      expect((await run()).exitCode).toBe(0);
+
+      // A release without the zstd archive, or a network that refuses it, still installs from the gzip one.
+      await rm(join(releaseDir, ZSTD_ARCHIVE_NAME));
+      const refused = await reinstall(candidateManifest);
+      expect(refused.exitCode, refused.stderr).toBe(0);
+      expect(refused.stderr).toContain(`Trying ${ARCHIVE_NAME} instead.`);
+      expect(downloads).toBe(1);
+      await writeFile(join(releaseDir, ZSTD_ARCHIVE_NAME), 'unlisted');
+      const gzipOnly = candidateManifest.split('\n').filter((line) => !line.endsWith(ZSTD_ARCHIVE_NAME));
+      const unlisted = await reinstall(gzipOnly.join('\n'));
+      expect(unlisted.exitCode, unlisted.stderr).toBe(0);
+      expect(downloads).toBe(1);
+
       // Concurrent runs repairing the same broken directory all start the CLI, and none deletes another's install.
       await rm(join(installDir, 'helper-lambdas'), { recursive: true });
       const concurrent = await Promise.all(Array.from({ length: 6 }, () => run()));

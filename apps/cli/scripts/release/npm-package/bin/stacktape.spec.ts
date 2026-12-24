@@ -24,6 +24,9 @@ const HELPER_LAMBDAS = [
   'batchJobTriggerLambda'
 ];
 
+const withWrongZstdChecksum = (manifest: string) =>
+  manifest.replace(new RegExp(`^\\w{64}(?=  ${ZSTD_ARCHIVE_NAME}$)`, 'm'), '0'.repeat(64));
+
 /** An npm package directory holding the real launcher, its dependencies and `version` in package.json. */
 const launcherPackage = async (root: string, version: string) => {
   const packageDir = join(root, 'package');
@@ -162,6 +165,13 @@ test.skipIf(process.platform === 'win32')(
         expect(existsSync(join(bin, 'stacktape'))).toBe(false);
         expect(existsSync(join(bin, '.stacktape-install.json'))).toBe(false);
       }
+      // A zstd archive that doesn't match its checksum stops the install, although the gzip one would match.
+      await writeFile(join(packageDir, 'SHA256SUMS'), withWrongZstdChecksum(manifest));
+      downloads.length = 0;
+      const tampered = await run();
+      expect(tampered.exitCode).not.toBe(0);
+      expect(tampered.stderr).toContain(`${ZSTD_ARCHIVE_NAME} didn't match its checksum`);
+      expect(new Set(downloads)).toEqual(new Set([ZSTD_ARCHIVE_NAME]));
       await writeFile(join(packageDir, 'SHA256SUMS'), manifest);
       // Rejected manifests still downloaded their archive; count from the healthy install on.
       downloads.length = 0;
@@ -201,11 +211,46 @@ test.skipIf(process.platform === 'win32')(
       expect(downloads).toEqual([ZSTD_ARCHIVE_NAME, ARCHIVE_NAME]);
       expect((await readdir(bin)).filter((name) => name.startsWith('.download-'))).toEqual([]);
 
+      // So is one that is cut off after some of its files, which must not stay behind.
+      const partial = join(root, 'partial');
+      await mkdir(partial);
+      await writeFile(join(partial, 'left-over.txt'), 'x');
+      // Large, so that the first file is on disk before the archive ends.
+      await writeFile(join(partial, 'stacktape'), Buffer.alloc(32 * 1024 * 1024));
+      const wholeTar = join(root, 'partial.tar');
+      await tar.c({ file: wholeTar, cwd: partial }, ['left-over.txt', 'stacktape']);
+      const cutOff = (await readFile(wholeTar)).subarray(0, 32 * 1024 * 1024);
+      await writeFile(join(root, versions[1], ZSTD_ARCHIVE_NAME), Bun.zstdCompressSync(cutOff));
+      await generateReleaseChecksums({ directory: join(root, versions[1]) });
+      const candidateManifest = await readFile(join(root, versions[1], 'SHA256SUMS'), 'utf8');
+      const reinstall = async (packageManifest: string) => {
+        await writeFile(join(packageDir, 'SHA256SUMS'), packageManifest);
+        await rm(join(bin, 'helper-lambdas'), { recursive: true });
+        downloads.length = 0;
+        const result = await run();
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain(`Stacktape version: ${versions[1]}.`);
+        return result;
+      };
+      await reinstall(candidateManifest);
+      expect(downloads).toEqual([ZSTD_ARCHIVE_NAME, ARCHIVE_NAME]);
+      expect(existsSync(join(bin, 'left-over.txt'))).toBe(false);
+
+      // A release without the zstd archive, or a network that refuses it, still installs from the gzip one.
+      await rm(join(root, versions[1], ZSTD_ARCHIVE_NAME));
+      const refused = await reinstall(candidateManifest);
+      expect(refused.stdout).toContain(`Trying ${ARCHIVE_NAME} instead.`);
+      expect(downloads).toEqual([ARCHIVE_NAME]);
+      await writeFile(join(root, versions[1], ZSTD_ARCHIVE_NAME), 'unlisted');
+      const gzipOnly = candidateManifest.split('\n').filter((line) => !line.endsWith(ZSTD_ARCHIVE_NAME));
+      await reinstall(gzipOnly.join('\n'));
+      expect(downloads).toEqual([ARCHIVE_NAME]);
+
       await server.stop(true);
       const cached = await run();
       expect(cached.exitCode, cached.stderr).toBe(0);
       expect(cached.stdout).toBe(`Stacktape version: ${versions[1]}.\n`);
-      expect(downloads).toHaveLength(2);
+      expect(downloads).toHaveLength(1);
       expect((await run(['--fail'])).exitCode).toBe(7);
     } finally {
       await server?.stop(true);
@@ -267,6 +312,10 @@ test('npm launcher downloads the release archive of each supported host', async 
   try {
     const version = '4.0.0-preview.17';
     const packageDir = await launcherPackage(root, version);
+    await writeFile(
+      join(packageDir, 'SHA256SUMS'),
+      PUBLISHED_RELEASE_ARCHIVES.map((archive) => `${'0'.repeat(64)}  ${archive}\n`).join('')
+    );
     const home = join(root, 'home');
     await mkdir(home);
     const preload = join(root, 'host-fixture.cjs');
@@ -308,9 +357,10 @@ childProcess.execSync = (command) => {
         });
         expect(result.exitCode, result.stderr).not.toBe(0);
         expect(result.stderr).toContain('HTTP 404');
-        const archive = withoutZstd ? host.archive : toZstdArchiveName(host.archive);
-        expect(new Set(requested), `${host.platform}-${host.arch} ${host.ldd}`).toEqual(
-          new Set([`/stacktape/stacktape/releases/download/${version}/${archive}`])
+        // The zstd archive can't be downloaded here, so the launcher asks for the same host's other one too.
+        const expected = withoutZstd ? [host.archive] : [toZstdArchiveName(host.archive), host.archive];
+        expect([...new Set(requested)], `${host.platform}-${host.arch} ${host.ldd}`).toEqual(
+          expected.map((archive) => `/stacktape/stacktape/releases/download/${version}/${archive}`)
         );
       }
     }

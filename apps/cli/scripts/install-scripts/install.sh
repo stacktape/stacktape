@@ -226,12 +226,11 @@ prefer_zstd_archive() {
     fi
 }
 
-# Downloads `archive_name` to `archive_path` and checks it.
+# Downloads `archive_name` to `archive_path` and checks it. Fails when the download does; a wrong checksum ends the
+# installer.
 download_archive() {
     archive_path="$work_dir/$archive_name"
-    download "$RELEASES_URL/download/$version/$archive_name" "$archive_path" ||
-        fail "Could not download Stacktape $version for $platform_name." \
-            "Check that the release exists: $RELEASES_URL/tag/$version"
+    download "$RELEASES_URL/download/$version/$archive_name" "$archive_path" || return 1
     if [ "$checksum_required" = true ]; then
         verify_checksum "$archive_path"
     fi
@@ -251,13 +250,35 @@ verify_checksum() {
         fail "Checksum verification failed for $archive_name. Nothing was installed."
 }
 
-unpack() {
-    case $1 in
-        # Not `tar --zstd`, which BusyBox does not have. The pipe hides a failed zstd, and some versions of tar accept
-        # its empty output, so look for the executable too.
-        *.tar.zst) zstd -dcq "$1" | tar -xf - -C "$2" && [ -f "$2/stacktape" ] ;;
-        *) tar -xzf "$1" -C "$2" ;;
-    esac
+# Not `tar --zstd`, which BusyBox does not have. The pipe hides a failed zstd, and tar accepts output that ends early
+# between two files, so a finished zstd leaves a file. `cat` reads what tar leaves unread, or zstd could not finish.
+unpack_zstd() {
+    rm -f "$work_dir/decoded"
+    { zstd -dcq "$1" && : >"$work_dir/decoded"; } | (tar -xf - -C "$2" && cat >/dev/null) && [ -f "$work_dir/decoded" ]
+}
+
+# Unpacks the zstd archive into `staging_dir`, or explains why not and leaves the directory empty.
+stage_zstd_archive() {
+    problem=''
+    if ! download_archive; then
+        problem=download
+    elif ! unpack_zstd "$archive_path" "$staging_dir"; then
+        problem=unpack
+    fi
+    [ -n "$problem" ] || return 0
+    gzip_archive_name="${archive_name%.tar.zst}.tar.gz"
+    say "${MUTED}Could not $problem $archive_name. Downloading ${NC}$gzip_archive_name${MUTED} instead.${NC}"
+    archive_name=$gzip_archive_name
+    rm -rf "$staging_dir" "$archive_path"
+    mkdir -p "$staging_dir"
+    return 1
+}
+
+stage_gzip_archive() {
+    download_archive ||
+        fail "Could not download Stacktape $version for $platform_name." \
+            "Check that the release exists: $RELEASES_URL/tag/$version"
+    tar -xzf "$archive_path" -C "$staging_dir" || fail "Could not unpack $archive_name. Nothing was installed."
 }
 
 # A release archive is a complete installation snapshot. It is unpacked beside the installation first, so a broken
@@ -266,18 +287,10 @@ unpack() {
 install_archive() {
     staging_dir="$work_dir/staging"
     mkdir -p "$staging_dir"
-    download_archive
-    if ! unpack "$archive_path" "$staging_dir"; then
-        case $archive_name in
-            *.tar.zst) ;;
-            *) fail "Could not unpack $archive_name. Nothing was installed." ;;
-        esac
-        gzip_archive_name="${archive_name%.tar.zst}.tar.gz"
-        say "${MUTED}Could not unpack $archive_name. Downloading ${NC}$gzip_archive_name${MUTED} instead.${NC}"
-        archive_name=$gzip_archive_name
-        download_archive
-        unpack "$archive_path" "$staging_dir" || fail "Could not unpack $archive_name. Nothing was installed."
-    fi
+    case $archive_name in
+        *.tar.zst) stage_zstd_archive || stage_gzip_archive ;;
+        *) stage_gzip_archive ;;
+    esac
     [ -f "$staging_dir/stacktape" ] || fail "$archive_name does not contain the stacktape executable."
     chmod +x "$staging_dir/stacktape"
     [ -f "$staging_dir/esbuild/exec" ] && chmod +x "$staging_dir/esbuild/exec"

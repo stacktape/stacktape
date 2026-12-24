@@ -67,8 +67,8 @@ class LauncherError(Exception):
     pass
 
 
-class UnpackError(LauncherError):
-    pass
+class UnusableArchiveError(LauncherError):
+    """An archive that can't be downloaded or unpacked here. Another archive of the release may still work."""
 
 
 def archive_name_for(platform_key: str) -> str:
@@ -141,11 +141,15 @@ def parse_checksums(content: str) -> Dict[str, str]:
     return checksums
 
 
-def expected_checksum(file_name: str) -> str:
+def release_checksums() -> Dict[str, str]:
     manifest_path = Path(__file__).with_name(CHECKSUMS_FILE_NAME)
     if not manifest_path.is_file():
         raise LauncherError(f"The Stacktape package is missing {CHECKSUMS_FILE_NAME}, so nothing was installed.")
-    checksum = parse_checksums(manifest_path.read_text(encoding="utf-8")).get(file_name)
+    return parse_checksums(manifest_path.read_text(encoding="utf-8"))
+
+
+def expected_checksum(file_name: str) -> str:
+    checksum = release_checksums().get(file_name)
     if not checksum:
         raise LauncherError(f"{CHECKSUMS_FILE_NAME} has no checksum for {file_name}, so nothing was installed.")
     return checksum
@@ -188,7 +192,7 @@ def download(url: str, destination: Path) -> str:
             if attempt < DOWNLOAD_ATTEMPTS:
                 info(f"Retrying download ({attempt + 1}/{DOWNLOAD_ATTEMPTS})...")
                 time.sleep(attempt)
-    raise LauncherError(f"The download from {url} didn't finish ({last_error}). Run the command again.")
+    raise UnusableArchiveError(f"The download from {url} didn't finish ({last_error}). Run the command again.")
 
 
 def extract(archive_path: Path, destination: Path) -> None:
@@ -254,13 +258,15 @@ def install_archive(archive_name: str, destination: Path) -> None:
     try:
         extract(archive_path, destination)
     except Exception as error:
-        raise UnpackError(f"Couldn't unpack {archive_name} ({error}).") from error
+        raise UnusableArchiveError(f"Couldn't unpack {archive_name} ({error}).") from error
     finally:
         archive_path.unlink()
 
 
 def install(directory: Path, platform_key: str) -> None:
     archive_name = archive_name_for(platform_key)
+    if archive_name not in release_checksums():
+        archive_name = ARCHIVES[platform_key]
     directory.parent.mkdir(parents=True, exist_ok=True)
     # Unpack beside the final directory and rename it into place, so a concurrent or interrupted run never sees a
     # half-installed release.
@@ -269,11 +275,13 @@ def install(directory: Path, platform_key: str) -> None:
         info(f"Installing Stacktape CLI {RELEASE_VERSION} for {platform_key}...")
         try:
             install_archive(archive_name, staging)
-        except UnpackError as error:
+        except UnusableArchiveError as error:
             if archive_name == ARCHIVES[platform_key]:
                 raise
             archive_name = ARCHIVES[platform_key]
             info(f"{error} Trying {archive_name} instead.")
+            shutil.rmtree(staging)
+            staging.mkdir()
             install_archive(archive_name, staging)
         make_executable(staging)
         (staging / INSTALL_MARKER_FILE_NAME).write_text(

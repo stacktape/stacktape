@@ -1841,16 +1841,25 @@ export class ConfigManager {
       this.tanstackWebs.length > 0 ||
       this.remixWebs.length > 0 ||
       this.convexes.length > 0 ||
-      this.synthesisLoadsNodeDependencies
+      this.syntheticTests.length > 0 ||
+      this.awsCdkConstructs.length > 0
     );
   }
 
   /**
-   * Whether building the template alone reads the project's installed packages: a synthetic test's script is bundled into
-   * the template, and an AWS CDK construct runs with the project's `aws-cdk-lib`.
+   * Whether building the template alone may read the project's installed packages: a synthetic test's script is bundled
+   * into the template, and an AWS CDK construct runs with the project's `aws-cdk-lib`. Transforms and custom directives
+   * are project code that runs while the template is built and can read anything, so a project with one installs as it
+   * does for a deployment.
    */
-  get synthesisLoadsNodeDependencies(): boolean {
-    return this.syntheticTests.length > 0 || this.awsCdkConstructs.length > 0;
+  get synthesisNodeDependenciesRequired(): boolean {
+    const runsProjectCode =
+      Object.keys(this.transforms).length > 0 ||
+      this.finalTransform !== null ||
+      (this.rawConfig?.directives?.length ?? 0) > 0;
+    return runsProjectCode
+      ? this.hostNodeDependenciesRequired
+      : this.syntheticTests.length > 0 || this.awsCdkConstructs.length > 0;
   }
 
   get hooks() {
