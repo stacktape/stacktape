@@ -47,6 +47,8 @@ export type StackLockOperation = 'deploy' | 'rollback' | 'delete' | 'database re
 export type CommandStackLock = HeldStackLock & { remove: () => Promise<void> };
 
 let heldLock: CommandStackLock | undefined;
+/** The request with which `holdStackLock` takes the lock, while it runs and after it. */
+let acquisition: Promise<HeldStackLock> | undefined;
 /** Set when a later step, such as a code swap, settles the operation at exit and releases the lock only then. */
 let releasedOnlyAtExit = false;
 
@@ -71,6 +73,7 @@ export const releaseHeldStackLock = async () => {
 export const abandonHeldStackLock = () => {
   heldLock?.detach();
   heldLock = undefined;
+  acquisition = undefined;
   releasedOnlyAtExit = false;
 };
 
@@ -162,7 +165,10 @@ export const cleanUpUnderStackLock = async ({
   /** `remove` deletes the lock itself. */
   cleanUp: (lock: Pick<HeldStackLock, 'confirm' | 'confirmIfStale'> & { remove: () => Promise<void> }) => Promise<void>;
 }): Promise<'finished' | 'locked' | 'lost'> => {
-  let lock: HeldStackLock | undefined = heldLock?.isHeld() ? heldLock : undefined;
+  // Ctrl+C can come while the command takes the lock. Without waiting for that request, the cleanup would take the
+  // command's own lock for another operation's, or both would use it.
+  const commandLock = heldLock ?? (await acquisition?.catch(() => undefined));
+  let lock: HeldStackLock | undefined = commandLock?.isHeld() ? commandLock : undefined;
   if (!lock) {
     const clockSkewMs = await awsClockSkewMs();
     try {
@@ -194,7 +200,7 @@ export const cleanUpUnderStackLock = async ({
     return 'lost';
   } finally {
     // The lock the command held before stays until the command ends.
-    if (held !== heldLock) await held.release();
+    if (held !== commandLock) await held.release();
   }
 };
 
@@ -236,7 +242,13 @@ export const holdStackLock = async ({
   const announced = new Set<string>();
   const ancestorHolders = (process.env[STACK_LOCK_HOLDERS_ENV] ?? '').split(',').filter(Boolean);
   const lock = await waitForStackLock({
-    acquire: () => acquireForThisCommand({ bucketName, operation, bucketIsNew, now }),
+    acquire: async () => {
+      // After Ctrl+C the cleanup may delete the bucket, so the command's own steps end here, as in
+      // `stackManager.createStack`: this never returns, and the exit ends the process.
+      if (applicationManager.isInterrupted) await new Promise<never>(() => {});
+      acquisition = acquireForThisCommand({ bucketName, operation, bucketIsNew, now });
+      return acquisition;
+    },
     onWaiting: (busy) => {
       if (ancestorHolders.includes(busy.holder.invocationId)) {
         throw new ExpectedError(

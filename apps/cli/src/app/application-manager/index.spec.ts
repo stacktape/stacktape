@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type CliError, ExpectedError } from '@utils/errors';
 import { normalizeCliError } from './index';
 
@@ -38,3 +41,33 @@ test('an error without a message is reported by what else it carries, never as a
   );
   expect(normalizeCliError(new Error('plain')).message).toBe('plain');
 });
+
+// Ctrl+C during the first start of a dev stack left its bucket and lock behind: the cleanup made a step of the command
+// fail, the command ended, and the process exited with the cleanup half done.
+test('a command that fails while its interruption is cleaned up waits for the cleanup', () => {
+  const home = mkdtempSync(join(tmpdir(), 'stp-interruption-'));
+  const cli = join(import.meta.dir, '../../..');
+  const source = (path: string) => JSON.stringify(join(cli, 'src', path));
+  const script = `
+    import { applicationManager } from ${source('app/application-manager/index.ts')};
+    import { runCommand } from ${source('index.ts')};
+    await applicationManager.init();
+    applicationManager.registerCleanUpHook(async () => {
+      await Bun.sleep(500);
+      console.log('cleaned up');
+    });
+    process.emit('SIGINT');
+    await runCommand({ commands: [], args: {} }, new Error('a step failed'));
+    process.exit();
+  `;
+  try {
+    const { stdout, exitCode } = Bun.spawnSync(
+      [process.execPath, '--no-env-file', '--preload', join(cli, 'scripts/test-preload.ts'), '-e', script],
+      { cwd: cli, env: { PATH: process.env.PATH, HOME: home, SKIP_LOADING_ENV: '1', STP_DISABLE_TELEMETRY: '1' } }
+    );
+    expect(stdout.toString()).toContain('cleaned up');
+    expect(exitCode).toBe(130);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);

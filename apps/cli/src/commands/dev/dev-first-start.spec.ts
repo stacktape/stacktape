@@ -49,6 +49,7 @@ beforeEach(() => {
   stackManager.stackCreationRequested = false;
   applicationManager.cleanUpHooks.length = 0;
   applicationManager.finalCleanUpHooks.length = 0;
+  applicationManager.isInterrupted = false;
   delete process.env.STP_STACK_LOCK_HOLDERS;
   bucketExists = true;
   lock = undefined;
@@ -94,6 +95,8 @@ beforeEach(() => {
       record('upload');
     }),
     spyOn(stackManager, 'createStack').mockImplementation(async () => {
+      // As the real one, which never submits anything after Ctrl+C.
+      if (applicationManager.isInterrupted) await new Promise<never>(() => {});
       record('create stack');
       return { warningMessages: [] } as Awaited<ReturnType<typeof stackManager.createStack>>;
     })
@@ -104,6 +107,7 @@ afterEach(() => {
   spies.splice(0).forEach((spy) => spy.mockRestore());
   applicationManager.cleanUpHooks.length = 0;
   applicationManager.finalCleanUpHooks.length = 0;
+  applicationManager.isInterrupted = false;
   globalStateManager.invocationId = invocationId;
   delete process.env.STP_STACK_LOCK_HOLDERS;
 });
@@ -209,6 +213,41 @@ describe('the first start of a dev stack', () => {
     stackManager.stackCreationRequested = false;
     await endCommand({ interrupted: true });
     expect(calls).toEqual(deleted());
+  });
+
+  test('leaves neither the bucket nor its lock when Ctrl+C comes before it takes the lock', async () => {
+    createArtifactStoreOfNewStack();
+    applicationManager.isInterrupted = true;
+    // The interrupted command goes on next to its cleanup.
+    void uploadAndDeployStack(artifactStore);
+    await endCommand({ interrupted: true });
+    await Bun.sleep(10);
+    expect(calls).toEqual(deleted());
+    expect(lock).toBeUndefined();
+  });
+
+  test('leaves neither the bucket nor its lock when Ctrl+C comes while it takes the lock', async () => {
+    const written = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    spies.push(
+      spyOn(awsSdkManager.s3, 'putObjectConditionally').mockImplementationOnce(async ({ body }) => {
+        const etag = writeLock(body as string);
+        written.resolve();
+        await answer.promise;
+        return etag;
+      })
+    );
+    createArtifactStoreOfNewStack();
+    void uploadAndDeployStack(artifactStore).catch(() => {});
+    await written.promise;
+    applicationManager.isInterrupted = true;
+    const ended = endCommand({ interrupted: true });
+    await Bun.sleep(10);
+    expect(calls).toEqual([]);
+    answer.resolve();
+    await ended;
+    expect(calls.filter((call) => !call.startsWith('upload'))).toEqual(deleted());
+    expect(lock).toBeUndefined();
   });
 
   test('keeps them when the session ends after the stack was created', async () => {

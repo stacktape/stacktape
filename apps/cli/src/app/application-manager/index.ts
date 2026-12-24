@@ -179,12 +179,23 @@ class ApplicationManager {
       ? { ok: true, code: 'STOPPED', message: 'Stopped on request' }
       : { ok: false, code: 'USER_INTERRUPTION', message: 'Operation interrupted by user' };
 
+  /**
+   * Resolves once the interruption has been handled, which normally ends the process. A command that fails because it was
+   * interrupted waits for it: the process exits when the command ends, and would cut the cleanup off.
+   */
+  interruptionHandled: Promise<void> | undefined;
+
   handleExitSignal = async (signal: ExitSignal) => {
     tuiDebug('APP', 'handleExitSignal()', { signal, alreadyInterrupted: this.isInterrupted });
     if (this.isInterrupted) {
       return;
     }
     this.isInterrupted = true;
+    this.interruptionHandled = this.endInterruptedCommand(signal);
+    await this.interruptionHandled;
+  };
+
+  private endInterruptedCommand = async (signal: ExitSignal) => {
     const ending = this.interruptionEnding?.();
     if (ending?.finished) this.stopRequested = true;
     const stopped = this.stopRequested;

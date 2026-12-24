@@ -272,12 +272,13 @@ export const runCommand = async (opts: RunCommandOptions, bootstrapError?: Error
       message: (err as Error)?.message?.slice(0, 200)
     });
     if (applicationManager.isInterrupted) {
-      tuiManager.emitJsonlResult(applicationManager.interruptionResult());
+      // It writes the result. Without waiting, the process would exit in the middle of the cleanup.
+      await applicationManager.interruptionHandled;
       return;
     }
     const returnableError = await applicationManager.handleError(err);
     if (applicationManager.isInterrupted || !returnableError) {
-      tuiManager.emitJsonlResult(applicationManager.interruptionResult());
+      await applicationManager.interruptionHandled;
       return;
     }
     const endReportError = startTiming('notifications:report-error');
