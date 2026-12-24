@@ -3,7 +3,7 @@ import type { CdnCacheKey, CdnForwardingOptions } from '@stacktape/config/cdn';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import configSchema from '@stacktape/config/config-schema.json';
-import { HttpApiGateway, defineConfig } from '@stacktape/config-authoring';
+import { HttpApiGateway, NextjsWeb, defineConfig } from '@stacktape/config-authoring';
 import { validateConfigStructure } from '../../src/domain/config-manager/utils/validation';
 import { validateConfigWithZod } from '../../src/domain/config-manager/utils/zod-validator';
 import { synthesizeFixture } from './synthesis-fixture';
@@ -79,6 +79,16 @@ const policyFieldNames = {
   }
 } as const;
 
+const authoringParams = {
+  projectName: 'characterization',
+  stage: 'baseline',
+  region: 'eu-west-1',
+  cliArgs: {},
+  command: 'synth',
+  awsProfile: '',
+  user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
+};
+
 const synthesizeRewrites = (choices: typeof validChoices) =>
   synthesizeFixture({
     compiledConfig: defineConfig(() => {
@@ -97,15 +107,7 @@ const synthesizeRewrites = (choices: typeof validChoices) =>
         }
       });
       return { resources: { api } };
-    })({
-      projectName: 'characterization',
-      stage: 'baseline',
-      region: 'eu-west-1',
-      cliArgs: {},
-      command: 'synth',
-      awsProfile: '',
-      user: { id: 'test-user', name: 'Test User', email: 'test@example.com' }
-    }),
+    })(authoringParams),
     workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
   });
 
@@ -249,4 +251,19 @@ describe('CDN selectors are exclusive choices', () => {
       );
     });
   });
+});
+
+test("only the image route of a Next.js web has the browser's image formats in its cache key", async () => {
+  const template: CloudFormationTemplate = await synthesizeFixture({
+    compiledConfig: defineConfig(() => ({ resources: { web: new NextjsWeb({ appDirectory: './web' }) } }))(
+      authoringParams
+    ),
+    workingDir: join(import.meta.dir, '../synthesis-families/fixtures')
+  });
+  const headersInCacheKey = (path: string) =>
+    at(policyForPath(template, path, 'cacheKeyParameters'), 'HeadersConfig', 'Headers');
+
+  expect(headersInCacheKey('_next/image*')).toEqual(['accept']);
+  expect(headersInCacheKey('api/*')).toEqual(['Authorization']);
+  expect(headersInCacheKey('_next/data/*')).toEqual(['Authorization']);
 });

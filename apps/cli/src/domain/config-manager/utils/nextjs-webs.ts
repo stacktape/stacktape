@@ -149,7 +149,9 @@ export const buildNextjsWebNestedResources = ({
   };
   const imageLambdaCachingOptions: CdnCachingOptions = {
     cacheMethods: ['GET', 'HEAD', 'OPTIONS'],
-    defaultTTL: 0,
+    // Not 0: when only the listed headers differ from the default cache policy, `isCustomCachePolicyNeeded` picks the
+    // default one, which ignores `accept`. It has no other effect, because the image function always sends `max-age`.
+    defaultTTL: 1,
     minTTL: 0,
     maxTTL: 31536000,
     cacheKeyParameters: {
