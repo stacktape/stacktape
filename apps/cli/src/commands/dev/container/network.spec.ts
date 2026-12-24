@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { Agent, createServer as createHttpServer, get } from 'node:http';
+import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import {
   createRunRoute,
@@ -103,44 +103,30 @@ test('a port switch passes connections to the current run and switches to the ne
   expect(await read('127.0.0.2', stablePort)).toBe('');
 });
 
-// The previous container runs for another 2 s after the switch. A browser that keeps its connection must not get its
-// answers from there.
-test('after a switch, a kept connection reaches the next run, and a request in progress is still answered', async () => {
-  const httpServer = async (build: string) => {
-    const server = createHttpServer((request, response) => {
-      setTimeout(() => response.end(build), request.url === '/slow' ? 300 : 0);
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    servers.push({ close: () => server.closeAllConnections() }, server);
-    return (server.address() as AddressInfo).port;
-  };
-  const previous = await httpServer('previous build');
-  const next = await httpServer('next build');
+// Streamed pages, server-sent events and AI answers arrive in parts: the first part does not mean the response is over.
+test('a switch does not cut a response that the previous run is still sending', async () => {
+  const previous = createHttpServer((_request, response) => {
+    response.write('one ');
+    setTimeout(() => response.end('two'), 200);
+  });
+  await new Promise<void>((resolve) => previous.listen(0, '127.0.0.1', resolve));
+  servers.push(previous);
   const stablePort = await findSpareLoopbackPort();
-  const portSwitch = await startPortSwitch({ port: stablePort, targetPort: previous });
+  const portSwitch = await startPortSwitch({
+    port: stablePort,
+    targetPort: (previous.address() as AddressInfo).port
+  });
   servers.push(portSwitch);
-  const browser = () => {
-    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
-    servers.push({ close: () => agent.destroy() });
-    return (path: string) =>
-      new Promise<string>((resolve, reject) => {
-        get({ host: '127.0.0.1', port: stablePort, path, agent }, (response) => {
-          let body = '';
-          response.on('data', (chunk) => (body += chunk));
-          response.on('end', () => resolve(body));
-        }).on('error', reject);
-      });
-  };
-  const idle = browser();
-  const busy = browser();
-  expect(await idle('/')).toBe('previous build');
-  const inProgress = busy('/slow');
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  const next = await loopbackServer('next build');
 
+  const response = await fetch(`http://127.0.0.1:${stablePort}/`);
+  const reader = response.body!.getReader();
+  let body = new TextDecoder().decode((await reader.read()).value);
   portSwitch.setTarget(next);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(await idle('/')).toBe('next build');
-  expect(await inProgress).toBe('previous build');
+  for (let part = await reader.read(); !part.done; part = await reader.read())
+    body += new TextDecoder().decode(part.value);
+
+  expect(body).toBe('one two');
 });
 
 // A crashed run's published port is free, and another program can take it: the stable port and the public URL must

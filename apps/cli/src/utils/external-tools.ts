@@ -43,8 +43,6 @@ type ExternalToolRelease = {
   assets: Partial<Record<SupportedPlatform, ExternalToolAsset>>;
   /** A container image of the same release, pinned by the digest of its multi-platform index (Railpack's frontend). */
   image?: string;
-  /** The images the release's build plans name by tag (Railpack's builder and runtime), pinned the same way. */
-  planImages?: string[];
 };
 
 export type ExternalToolManifest = Record<ExternalTool, ExternalToolRelease>;

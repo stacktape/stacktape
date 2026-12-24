@@ -13,8 +13,8 @@ import type {
 import { pickJsBundleOptions } from '../runtime-contracts';
 import type { LanguageSpecificBundleOutput, PackagingOutput, ResolvedPackageDependency } from '../runtime-contracts';
 
-import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, normalize, sep } from 'node:path';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import {
   buildEsDevDockerfile,
   buildEsDockerfile,
@@ -257,7 +257,10 @@ export const buildJsBundleImage = async ({
     dockerBuildOutputArchitecture,
     // The installed dependencies are one layer of the image, so its own cache is enough. An image that runs no command
     // has nothing to reuse.
-    ...(imageCache && { imageCache: /^RUN /m.test(dockerfileContents) ? imageCache : { previousImage: undefined } })
+    ...(imageCache && { imageCache: /^RUN /m.test(dockerfileContents) ? imageCache : { previousImage: undefined } }),
+    ...(otherProps.customDockerBuildCommands?.length && { cacheFromRef, cacheToRef })
+  }).finally(async () => {
+    if (buildContextPath !== bundlePath) await rm(buildContextPath, { recursive: true, force: true });
   });
 
   buildImageStep.succeed({
@@ -485,7 +488,9 @@ const isBundledCode = (entry: string) => entry === 'package.json' || CODE_EXTENS
  * where in the project its browser goes. Yarn's installs, the Bun runtime's and those beside a Prisma schema have those
  * files; npm's, pnpm's and Bun's for Node run without them.
  *
- * `keepWhole` leaves the bundle in one piece, for code swap, which replaces all of it.
+ * `keepWhole` leaves the bundle in one piece, for code swap, which replaces all of it. A bundle with a `.dockerignore`
+ * stays in one piece too: Docker reads that file only at the root of the context, and its patterns name paths from there.
+ * Sorted into directories, it excluded nothing, and files the project keeps out of its image got into it.
  */
 const arrangeImageFiles = async ({
   bundlePath,
@@ -511,7 +516,7 @@ const arrangeImageFiles = async ({
   const installsBesideIncludedFiles =
     packageManager !== undefined &&
     (packageManager === 'yarn' || runtime !== 'node' || knownInputs.some((entry) => entry !== 'package.json'));
-  if (keepWhole) {
+  if (keepWhole || entries.includes('.dockerignore')) {
     if (packageManager === undefined) return { buildContextPath: bundlePath, files: { app: ['.'] } };
     // Copying the whole bundle over the install would put back the inputs the install extended.
     return installsBesideIncludedFiles
@@ -529,8 +534,8 @@ const arrangeImageFiles = async ({
   const installInputs = entries.filter(
     (entry) => knownInputs.includes(entry) || (installsBesideIncludedFiles && includedEntries.has(entry))
   );
-  const buildContextPath = join(bundlePath, '.image-layers');
-  await rm(buildContextPath, { recursive: true, force: true });
+  // Beside the bundle, where no file the project includes can have its name.
+  const buildContextPath = await mkdtemp(join(dirname(bundlePath), 'stp-image-layers-'));
   const rest = entries.filter((entry) => !installInputs.includes(entry));
   const layers = {
     install: installInputs,

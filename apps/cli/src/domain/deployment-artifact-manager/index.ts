@@ -1161,12 +1161,15 @@ class DeploymentArtifactManager {
         reusedImageTags: this.previouslyUploadedImageTagsUsedInDeployment,
         versionsToKeepPerName: this.maxArtifactVersionsToKeep,
         // The jobs whose build can export a registry cache (`getCacheRef` in the packaging manager). A JavaScript image
-        // starts from its previous version instead.
+        // starts from its previous version instead, unless it runs the customer's Docker commands on an older engine.
         registryCacheTags: [
           ...configManager.allContainersRequiringPackaging,
           ...configManager.agentCoreRuntimesRequiringPackaging
         ]
-          .filter(({ packaging }) => packaging.type !== 'js-bundle')
+          .filter(
+            ({ packaging }) =>
+              packaging.type !== 'js-bundle' || Boolean(packaging.properties.customDockerBuildCommands?.length)
+          )
           .map(({ jobName }) => getEcrCacheImageTag(jobName))
       }
     });
