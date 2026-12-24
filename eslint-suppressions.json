@@ -3486,7 +3486,7 @@
   },
   "apps/cli/src/domain/calculated-stack-overview-manager/resource-resolvers/multi-container-workloads/release-command.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 11
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
@@ -4467,7 +4467,7 @@
   },
   "apps/cli/src/domain/template-manager/service-lambda-created-resources.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 13
+      "count": 10
     },
     "complexity": {
       "count": 1

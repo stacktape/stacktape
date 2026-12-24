@@ -14,6 +14,7 @@ import { awsResourceNames } from '@stacktape/naming/aws-resource-names';
 import { CliError } from '@utils/errors';
 import { transformIntoCloudformationSubstitutedString } from '@utils/cloudformation';
 import { isRecord as isObject } from '@utils/misc';
+import { replaceArnsInPolicyStatements } from './policy-resource-arns';
 
 type TemplateResource = CloudFormationTemplate['Resources'][string];
 
@@ -168,17 +169,6 @@ const getQueuePolicyProps = (
   return { PolicyDocument: policyDocument, Queues: queues };
 };
 
-const isQueueArnOf = (value: unknown, queueLogicalNames: Set<string>): string | undefined => {
-  if (!isObject(value)) return undefined;
-  const attribute = value['Fn::GetAtt'];
-  const [logicalName, name] = Array.isArray(attribute)
-    ? attribute
-    : typeof attribute === 'string'
-      ? attribute.split('.')
-      : [];
-  return name === 'Arn' && queueLogicalNames.has(logicalName as string) ? (logicalName as string) : undefined;
-};
-
 /**
  * IAM statements that name a queue the service Lambda creates use the queue's ARN, built from its name, instead of
  * `Fn::GetAtt`. The ARN is the same, but a role no longer waits for the queue: on a first deploy the function's role
@@ -186,29 +176,11 @@ const isQueueArnOf = (value: unknown, queueLogicalNames: Set<string>): string | 
  * URL, and event source mappings still reference the queue.
  */
 const nameQueuesByArnInPolicies = (template: CloudFormationTemplate, queueNames: Map<string, string>) => {
-  const queueLogicalNames = new Set(queueNames.keys());
-  const replaceInResource = (value: unknown): unknown => {
-    const queueLogicalName = isQueueArnOf(value, queueLogicalNames);
-    if (queueLogicalName) {
-      return sub(`arn:\${AWS::Partition}:sqs:\${AWS::Region}:\${AWS::AccountId}:${queueNames.get(queueLogicalName)}`);
-    }
-    return Array.isArray(value) ? value.map(replaceInResource) : value;
-  };
-  const replaceInDocument = (document: unknown) => {
-    if (!isObject(document) || !Array.isArray(document.Statement)) return;
-    for (const statement of document.Statement) {
-      if (isObject(statement) && 'Resource' in statement) statement.Resource = replaceInResource(statement.Resource);
-    }
-  };
   for (const resource of Object.values(template.Resources)) {
-    const properties = resource.Properties as Record<string, unknown> | undefined;
-    if (!properties) continue;
-    if (resource.Type === 'AWS::IAM::Role' && Array.isArray(properties.Policies)) {
-      for (const policy of properties.Policies) if (isObject(policy)) replaceInDocument(policy.PolicyDocument);
-    }
-    if (resource.Type === 'AWS::IAM::Policy' || resource.Type === 'AWS::IAM::ManagedPolicy') {
-      replaceInDocument(properties.PolicyDocument);
-    }
+    replaceArnsInPolicyStatements(resource, (logicalName) => {
+      const queueName = queueNames.get(logicalName);
+      return queueName ? sub(`arn:\${AWS::Partition}:sqs:\${AWS::Region}:\${AWS::AccountId}:${queueName}`) : undefined;
+    });
   }
 };
 
