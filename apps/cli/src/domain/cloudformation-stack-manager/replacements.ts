@@ -1,5 +1,5 @@
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
-import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
+import { cloudformationDiff } from '@utils/cloudformation-diff';
 
 /** An existing resource whose changed properties CloudFormation updates in place when it can, and otherwise replaces. */
 export type ConditionalReplacement = { logicalId: string; properties: string[] };
@@ -11,6 +11,7 @@ export type ConditionalReplacement = { logicalId: string; properties: string[] }
  * instance) is updated in place, and the resource is replaced only when AWS cannot make the change.
  */
 export const findReplacements = (templateDiff: TemplateDiff, existingResources: Set<string>) => {
+  const { ResourceImpact } = cloudformationDiff();
   const replaced: string[] = [];
   const conditional: ConditionalReplacement[] = [];
   templateDiff.resources?.forEachDifference((logicalId, diff) => {

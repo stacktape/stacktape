@@ -2,7 +2,19 @@
 import { spawn } from 'node:child_process';
 import { fsPaths } from 'src/config/runtime-paths';
 
-export const pythonBridge = (opts?: any) => {
+let running: ReturnType<typeof pythonBridge> | undefined;
+
+/** The Python process every directive call shares. The next call starts a new one if it has exited. */
+export const runningPythonBridge = (getPythonExecutable: () => string) => {
+  if (!running?.connected) running = pythonBridge({ pythonExecutable: getPythonExecutable() });
+  return running;
+};
+
+export const killPythonBridge = () => {
+  running?.kill();
+};
+
+const pythonBridge = (opts?: any) => {
   const pythonExecutable = opts.pythonExecutable;
   // The channel is the child's stdin and stdout, newline-delimited JSON in both directions. The script moves the user
   // code's `print` output to stderr. Node IPC is not used: Bun closes an IPC channel to a non-JavaScript child after

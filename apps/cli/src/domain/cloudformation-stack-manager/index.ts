@@ -1,4 +1,3 @@
-import { diffTemplate } from '@aws-cdk/cloudformation-diff';
 import { publicCommandName } from '../../config/cli/public-names';
 import { codeSwapIntegration } from '@domain-services/code-swap/integration';
 import type { IamRoleStatement } from '@domain-services/cloudformation-stack-manager/types';
@@ -22,7 +21,6 @@ import type {
 } from '@aws-sdk/client-cloudformation';
 import type { MonitoredStackEvent } from 'src/aws/cloudformation-stacks';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
-import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import type { Tag } from '@aws-sdk/client-ecs';
 import { operationProgress, operationSession, selectStackProgress } from '@application-services/operation-manager';
 import { maskChangeSetSecrets } from './mask-change-set-secrets';
@@ -57,6 +55,7 @@ import { cfLogicalNames } from '@stacktape/naming/cloudformation-logical-names';
 import { stackMetadataNames } from '@stacktape/naming/stack-metadata-names';
 import { outputNames } from '@stacktape/naming/stack-output-names';
 import { tagNames } from '@stacktape/naming/tag-names';
+import { cloudformationDiff } from '@utils/cloudformation-diff';
 import { wait, compareCodeUnits } from '@utils/misc';
 import { awsSdkManager } from '@utils/aws-sdk-manager';
 import type { EarlyDelete } from './early-deletes';
@@ -350,8 +349,10 @@ type StackMonitoringResult = {
 
 /** Resources CloudFormation deletes in the cleanup after an update: those removed from the template and replaced ones. */
 export const countResourcesDeletedDuringCleanup = (templateDiff: TemplateDiff | undefined) => {
+  if (!templateDiff) return 0;
+  const { ResourceImpact } = cloudformationDiff();
   let count = 0;
-  templateDiff?.resources?.forEachDifference((_logicalId, diff) => {
+  templateDiff.resources?.forEachDifference((_logicalId, diff) => {
     // A removed resource with a Retain policy is only orphaned.
     if (
       diff.changeImpact === ResourceImpact.WILL_DESTROY ||
@@ -1780,7 +1781,9 @@ class StackManager {
       }
     };
     const templateDiff =
-      cfStackAction === 'update' ? diffTemplate(templateManager.oldTemplate, updatedTemplate) : undefined;
+      cfStackAction === 'update'
+        ? cloudformationDiff().diffTemplate(templateManager.oldTemplate, updatedTemplate)
+        : undefined;
     const changeLists = formatChangeSummary({ cfStackAction, templateDiff }).lists;
     const { totalSeconds, resourceEstimatesSeconds } = getStackDeploymentEstimate({
       cfStackAction,

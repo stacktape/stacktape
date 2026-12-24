@@ -489,12 +489,9 @@
   },
   "apps/cli/scripts/analyze-bundle.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    },
-    "complexity": {
       "count": 1
     }
   },

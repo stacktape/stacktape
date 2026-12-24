@@ -1,7 +1,9 @@
 import { tuiManager } from '@application-services/tui-manager';
 import { ApiKeyProtectedClient, type ApiKeyRequestExecutor } from '@stacktape-api/api-key-protected';
-import { API_KEY_SCOPE_REFUSAL_REASON } from '@stacktape/console-api/api-key-scopes';
-import { STACKTAPE_APP_NAME_REFUSAL_REASON } from '@stacktape/console-api/api-key';
+import {
+  API_KEY_SCOPE_REFUSAL_REASON,
+  STACKTAPE_APP_NAME_REFUSAL_REASON
+} from '@stacktape/console-api/refusal-reasons';
 import { TRPCClientError } from '@trpc/client';
 import { CliError } from '@utils/errors';
 import { timeAsync } from '@utils/timings';
