@@ -98,7 +98,6 @@ const runScenario = async ({
       plain: boolean;
       registryCache: boolean;
       currentDockerfiles: boolean;
-      built?: boolean;
       message?: string;
     }),
     commands,
@@ -188,69 +187,29 @@ describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () =
     ]);
   });
 
-  describe('a CI build that starts from the previous image', () => {
-    const script = `
+  // Telling a layer of the previous image that the registry refuses from the customer's own failures is not reliable, so
+  // no failed build is repeated.
+  test.each([
+    'ERROR: failed to solve: httpReadSeeker: failed open: unexpected status from GET request to https://registry/v2/repo/blobs/sha256:aaaa: 403 Forbidden',
+    'ERROR: failed to solve: process "/bin/sh -c npm run build" did not complete successfully: exit code: 1'
+  ])(
+    "a CI build that starts from the previous image fails with Docker's message, after one build: %s",
+    async (buildError) => {
+      const script = `
       import { buildDockerImage } from './src/utils/docker';
-      const result = await buildDockerImage({
+      const message = await buildDockerImage({
         buildContextPath: '/context',
         imageTag: 'web',
         imageCache: { previousImage: 'registry/repo:previous' }
-      }).then(() => ({ built: true }), ({ message }) => ({ built: false, message }));
-      console.log(JSON.stringify(result));
+      }).then(() => 'built', ({ message }) => message);
+      console.log(JSON.stringify({ message }));
       process.exit(0);
     `;
-    const build = async (buildError: string) => {
-      const { commands, built, message } = await runScenario({ store: 'classic', script, buildError });
-      return { built, message, builds: commands.filter((command) => command.startsWith('buildx build')) };
-    };
-    const blob = `blobs/sha256:${'a'.repeat(64)}`;
-
-    test.each([
-      [
-        'refuses a layer',
-        `ERROR: failed to build: failed to solve: failed to compute cache key: httpReadSeeker: failed open: unexpected status from GET request to https://registry/v2/repo/${blob}: 403 Forbidden`
-      ],
-      [
-        "refuses a layer in ECR's own storage",
-        'ERROR: failed to solve: httpReadSeeker: failed open: unexpected status from GET request to https://prod-eu-west-1-starport-layer-bucket.s3.eu-west-1.amazonaws.com/abc: 403 Forbidden'
-      ],
-      [
-        'no longer has a layer',
-        `error: failed to solve: could not fetch content sha256:${'a'.repeat(64)} from remote: not found`
-      ]
-    ])('is built once more without it when the registry %s', async (_name, buildError) => {
-      const { built, builds } = await build(buildError);
-      expect(built).toBe(true);
-      expect(builds).toHaveLength(2);
-      expect(builds[1]).toContain('--no-cache');
-      expect(builds[1]).toContain('--cache-to type=inline');
-      expect(builds[1]).not.toContain('--cache-from');
-    });
-
-    test.each([
-      [
-        'a failing command, whatever it prints',
-        `#9 0.2 curl: https://registry/v2/repo/${blob}: 403\nERROR: failed to solve: process "/bin/sh -c curl -f https://registry/v2/repo/${blob}" did not complete successfully: exit code: 22`
-      ],
-      [
-        'a missing file',
-        'ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref a::b: "/missing": not found'
-      ],
-      [
-        'a Dockerfile it cannot parse',
-        'ERROR: failed to solve: dockerfile parse error on line 3: unknown flag: --paths'
-      ],
-      [
-        'a base image it may not read',
-        `ERROR: failed to solve: httpReadSeeker: failed open: unexpected status from GET request to https://ghcr.io/v2/acme/base/${blob}: 403 Forbidden`
-      ]
-    ])('reports %s after one attempt', async (_name, buildError) => {
-      const { built, message, builds } = await build(buildError);
-      expect(built).toBe(false);
-      expect(message).toContain(buildError.split('\n').at(-1)!);
-      expect(builds).toHaveLength(1);
-    });
-  });
+      const { commands, message } = await runScenario({ store: 'classic', script, buildError });
+      expect(message).toContain(buildError);
+      expect(commands.filter((command) => command.startsWith('buildx build'))).toHaveLength(1);
+    }
+  );
 
   test("an unanswered `docker info` keeps the default builder, except for a registry cache, which gets Stacktape's", async () => {
     expect(await runScenario({ store: 'unreachable' })).toMatchObject({

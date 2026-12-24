@@ -871,23 +871,6 @@ const toCacheFlags = ({
   ...(imageCache ? ['--cache-to', 'type=inline'] : [])
 ];
 
-/**
- * Whether a build failed because BuildKit could not read a layer of the previous image. BuildKit takes the image's
- * manifest as proof that a layer exists and downloads the layer only when a later step needs it, so a layer the registry
- * then refuses fails the build instead of counting as not cached. A command of the build that fails is never one of
- * these errors, whatever it printed.
- */
-const isPreviousImageUnreadable = (error: unknown, previousImage: string) => {
-  if (!(error instanceof CliError) || error.code !== 'DOCKER_COMMAND_FAILED') return false;
-  const solveError = error.message.split('failed to solve').slice(1).join(' ');
-  if (/did not complete successfully|executor failed running|dockerfile parse error/i.test(solveError)) return false;
-  if (!/httpReadSeeker|could not fetch content|failed to extract layer|\/blobs\/sha256:/.test(solveError)) return false;
-  // Another registry or repository in the error belongs to an image the build itself starts from.
-  const [registry, ...repository] = previousImage.replace(/(@[^/]+|:[^/:]+)$/, '').split('/');
-  const named = [...solveError.matchAll(/https?:\/\/([^/\s"]+)\/v2\/([^\s"]+?)\/(?:blobs|manifests)\//g)];
-  return named.every(([, host, path]) => host === registry && path === repository.join('/'));
-};
-
 export const buildDockerImage = async ({
   buildContextPath,
   buildArgs,
@@ -950,20 +933,14 @@ export const buildDockerImage = async ({
   // the tag where it was, and another build with the same tag can move it before this image is pushed.
   const iidDirectory = await mkdtemp(join(tmpdir(), 'stp-image-id-'));
   const iidFilePath = join(iidDirectory, 'id');
-  const toCommand = (reusesPreviousImage: boolean) => [
+  const command = [
     ...toBuildCommand({ useStacktapeBuilder, dockerBuilder }),
-    // Docker may have kept records of the layers it could not read.
-    ...(reusesPreviousImage ? [] : ['--no-cache']),
     '--iidfile',
     iidFilePath,
     ...(dockerBuildOutputArchitecture ? ['--platform', dockerBuildOutputArchitecture] : []),
     '-t',
     imageTag,
-    ...toCacheFlags({
-      cacheFromRef,
-      cacheToRef,
-      imageCache: reusesPreviousImage ? imageCache : { previousImage: undefined }
-    }),
+    ...toCacheFlags({ cacheFromRef, cacheToRef, imageCache }),
     // A generated build file may live on another Windows drive than the context; `relative` is absolute then.
     ...(dockerfilePath
       ? ['-f', isAbsolute(dockerfilePath) ? dockerfilePath : join(buildContextPath, dockerfilePath)]
@@ -975,8 +952,8 @@ export const buildDockerImage = async ({
 
   let stderr: string | undefined;
   let imageId = '';
-  const build = (reusesPreviousImage: boolean) =>
-    execDocker(toCommand(reusesPreviousImage), {
+  try {
+    ({ stderr } = await execDocker(command, {
       env: {
         // With the containerd image store, a build also stores a provenance attestation, and the image becomes an
         // index of two manifests. Nothing that runs the image reads it, and pushing it costs about 0.3 s per image.
@@ -986,11 +963,6 @@ export const buildDockerImage = async ({
       },
       // A failing install or build step can echo a secret; the rejection this call turns into a CliError must not.
       redactedValues: Object.values(secretsPassthrough.env)
-    });
-  try {
-    ({ stderr } = await build(true).catch((error: unknown) => {
-      if (!imageCache?.previousImage || !isPreviousImageUnreadable(error, imageCache.previousImage)) throw error;
-      return build(false);
     }));
     imageId = (await readFile(iidFilePath, 'utf8').catch(() => '')).trim();
   } catch (err) {
@@ -1103,8 +1075,8 @@ const toComparableVersion = (match: RegExpExecArray | null) => (match ? Number(m
 
 /**
  * Docker's release, the name of its own builder, which is the name of the Docker context, and whether it keeps images in
- * containerd. That store is the default for new installs from Docker
- * Engine 29 and Docker Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store.
+ * containerd. That store is the default for new installs from Docker Engine 29 and Docker Desktop 4.34; upgraded
+ * installs and GitHub's hosted runners keep the classic store.
  */
 const getDockerEngine = askDockerOnce(
   ['info', '--format', '{{json .ServerVersion}} {{json .ClientInfo.Context}} {{json .DriverStatus}}'],

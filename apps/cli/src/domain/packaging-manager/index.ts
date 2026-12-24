@@ -416,7 +416,25 @@ export class PackagingManager {
    * runs in a container, that container is the host's own platform.
    */
   #dockerRunners = {
-    buildDockerImage: async ({ baseImages, builderImages, ...options }: Parameters<BuildDockerImage>[0]) => {
+    buildDockerImage: async ({
+      baseImages,
+      builderImages,
+      cacheFromRef,
+      cacheToRef,
+      imageCache,
+      ...buildOptions
+    }: Parameters<BuildDockerImage>[0]) => {
+      // The image's own cache works on Docker's default builder, which may be too old for a customer's Dockerfile
+      // commands; a build that contains them names the registry cache too. Docker is asked here, not earlier: an
+      // unchanged image needs no Docker.
+      const usesImageCache =
+        imageCache !== undefined && (!(cacheFromRef || cacheToRef) || (await defaultBuilderReadsCurrentDockerfiles()));
+      const options = {
+        ...buildOptions,
+        ...(usesImageCache
+          ? { imageCache, cacheFromRef: undefined, cacheToRef: undefined }
+          : { imageCache: undefined, cacheFromRef, cacheToRef })
+      };
       const usesRemoteCache = Boolean(options.cacheFromRef || options.cacheToRef);
       // Stacktape's builder runs in its own container and never reads the local image store. A build that starts from a
       // cache in the registry may need only some of its base images, so it pulls them itself.
@@ -1877,9 +1895,7 @@ export class PackagingManager {
       const result = await buildUsingDockerfile({
         ...sharedProps,
         ...packaging.properties,
-        localImageName,
-        // The image's own cache works on Docker's default builder, which may be too old for the project's Dockerfile.
-        imageCache: imageCache && (await defaultBuilderReadsCurrentDockerfiles()) ? imageCache : undefined
+        localImageName
       });
       this.#recordPackagedJob(result);
       return result;

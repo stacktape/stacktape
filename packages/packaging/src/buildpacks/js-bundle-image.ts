@@ -257,7 +257,8 @@ export const buildJsBundleImage = async ({
     dockerBuildOutputArchitecture,
     // The installed dependencies are one layer of the image, so its own cache is enough. An image that runs no command
     // has nothing to reuse.
-    ...(imageCache && { imageCache: /^RUN /m.test(dockerfileContents) ? imageCache : { previousImage: undefined } })
+    ...(imageCache && { imageCache: /^RUN /m.test(dockerfileContents) ? imageCache : { previousImage: undefined } }),
+    ...(otherProps.customDockerBuildCommands?.length && { cacheFromRef, cacheToRef })
   }).finally(async () => {
     if (buildContextPath !== bundlePath) await rm(buildContextPath, { recursive: true, force: true });
   });
