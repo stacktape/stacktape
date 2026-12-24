@@ -24,7 +24,6 @@ import * as time from '../../src/utils/time';
 import * as misc from '../../src/utils/misc';
 import { withCredentiallessSynthesisBoundary } from './synthesis-fixture';
 import { compareCodeUnits } from '@utils/misc';
-import { resetDomainServiceInitialization } from '../../src/utils/decorators';
 
 const stackName = 'monitor-test';
 const started = new Date('2026-10-10T10:00:00Z');
