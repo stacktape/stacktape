@@ -8,6 +8,7 @@
  * text they describe. A map's `sources` are relative to the project root (`es/artifact-identity`) and travel
  * unchanged with every copy.
  */
+import { decode, encode, type SourceMapSegment } from '@jridgewell/sourcemap-codec';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { withoutSourcesContent } from './packaged-source-map';
