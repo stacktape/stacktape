@@ -26,6 +26,11 @@ supportedArchitectures:
 savePrefix: ''
 sharedWorkspaceLockfile: false
 strictPeerDependencies: true
+peerDependencyRules:
+  allowedVersions:
+    # It needs TypeScript only for its type declarations, and those check with TypeScript 6. The CLI bundles the compiler,
+    # and this keeps it on the version the packages use, so a release does not carry two compilers.
+    bun-ffi-structs>typescript: 6.0.3
 
 catalog:
   '@ast-grep/cli': 0.44.1

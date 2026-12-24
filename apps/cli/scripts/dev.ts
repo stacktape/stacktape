@@ -8,7 +8,7 @@ import { dynamicRequire } from '@utils/fs-utils';
 import { isMcpServerInvocation } from './support/mcp-server-invocation';
 import { logError, logInfo, logWarn } from '@scripts/support/logging';
 import { localBuildTsConfigPath } from '@utils/misc';
-import { createFsExtraSingleCopyPlugin } from '@scripts/support/fs-extra-single-copy-plugin';
+import { createSingleCopyPlugin } from '@scripts/support/single-copy-plugin';
 import { createStacktapeOpenTuiBuildPlugin } from '@scripts/support/opentui-loader';
 import packageJson from '../package.json';
 import { config } from 'dotenv';
@@ -168,7 +168,7 @@ const bundleCli = async (outdir: string) => {
     minify: false,
     sourcemap: 'inline',
     bytecode: false,
-    plugins: [openTuiBuildPlugin, createFsExtraSingleCopyPlugin()],
+    plugins: [openTuiBuildPlugin, createSingleCopyPlugin()],
     // @opentui/core dynamically imports a native package per platform (@opentui/core-darwin-x64, etc.).
     // Only the current platform's package is installed, so externalize them all — the matching one
     // resolves from node_modules at runtime, the rest are never imported.

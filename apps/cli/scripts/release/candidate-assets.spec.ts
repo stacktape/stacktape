@@ -14,10 +14,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 describe('native candidate compatibility', () => {
-  test('bundles both Linux libc variants for cross-compiled candidates', () => {
-    expect(OPENTUI_PLATFORM_IDENTIFIERS.linux).toEqual(['linux-x64', 'linux-x64-musl']);
-    expect(OPENTUI_PLATFORM_IDENTIFIERS.alpine).toEqual(['linux-x64', 'linux-x64-musl']);
-    expect(OPENTUI_PLATFORM_IDENTIFIERS['linux-arm']).toEqual(['linux-arm64', 'linux-arm64-musl']);
+  test('gives each Linux candidate the native library and tools of its own libc', () => {
+    expect(OPENTUI_PLATFORM_IDENTIFIERS.linux).toEqual(['linux-x64']);
+    expect(OPENTUI_PLATFORM_IDENTIFIERS.alpine).toEqual(['linux-x64-musl']);
+    expect(OPENTUI_PLATFORM_IDENTIFIERS['linux-arm']).toEqual(['linux-arm64']);
     expect(BUN_COMPILE_TARGETS.alpine).toBe('bun-linux-x64-baseline-musl');
     expect(EXTERNAL_TOOL_MANIFEST.railpack.assets.alpine?.url).toEndWith('-x86_64-unknown-linux-musl.tar.gz');
   });
