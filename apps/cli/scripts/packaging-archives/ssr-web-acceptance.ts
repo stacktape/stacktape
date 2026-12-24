@@ -609,8 +609,8 @@ export const handler = async (event, context) => {
   const server = createServer((_req, res) => { res.setHeader('content-type', 'image/png'); res.setHeader('content-length', pixel.length); res.end(pixel); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  // A real Lambda always has credentials; the S3 client does not send a request without them.
-  Object.assign(process.env, { AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_ENDPOINT_URL_S3: origin, BUCKET_NAME: 'site', BUCKET_KEY_PREFIX: '_assets' });
+  // A real Lambda always has a region and credentials; the S3 client does not send a request without them.
+  Object.assign(process.env, { AWS_REGION: 'eu-west-1', AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_ENDPOINT_URL_S3: origin, BUCKET_NAME: 'site', BUCKET_KEY_PREFIX: '_assets' });
   const { handler: optimize } = await import('./index.mjs');
   const query = { url: event.external ? origin + '/pixel.png' : '/pixel.png', w: '64', q: '75' };
   try { return await optimize({ ...event, rawQueryString: new URLSearchParams(query).toString(), queryStringParameters: query }, context); }
@@ -641,7 +641,10 @@ export const handler = async (event, context) => {
               headerOf(response, 'content-type') === 'image/webp' &&
               bytes.subarray(0, 4).toString() === 'RIFF' &&
               bytes.subarray(8, 12).toString() === 'WEBP',
-            JSON.stringify(response)
+            // The response only says "Internal server error"; the reason is in the function's log.
+            response.statusCode === 200
+              ? JSON.stringify(response)
+              : outputTail(`${invocation.logs.stdout}\n${invocation.logs.stderr}`)
           );
           return response;
         };
