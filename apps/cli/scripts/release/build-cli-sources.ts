@@ -1,5 +1,5 @@
 import { isWindowsPlatform, type SupportedPlatform } from '@utils/platform';
-import type { BunPlugin } from 'bun';
+import { type BunPlugin, Glob } from 'bun';
 import { randomUUID } from 'node:crypto';
 import { arch, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -704,7 +704,16 @@ export const copyInitWizardBundle = async ({ distFolderPath }: { distFolderPath:
       hint: 'Run `turbo run build --filter=@stacktape/init-ui` before building a release.'
     });
   }
-  await copy(sourcePath, join(distFolderPath, 'init-ui'));
+  const destinationPath = join(distFolderPath, 'init-ui');
+  await copy(sourcePath, destinationPath);
+  // The wizard's server decompresses them (`readInterfaceFile`). `index.html` stays a plain file: `findWizardBundle`
+  // looks for it.
+  for (const file of new Glob('**/*.{js,css,ts,ttf}').scanSync(destinationPath)) {
+    const filePath = join(destinationPath, file);
+    // The default is Brotli's maximum quality, about 2 s for the whole interface.
+    await outputFile(`${filePath}.br`, brotliCompressSync(await readFile(filePath)));
+    await remove(filePath);
+  }
   logSuccess('Init wizard interface copied successfully.');
 };
 
