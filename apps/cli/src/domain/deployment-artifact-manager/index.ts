@@ -402,7 +402,6 @@ class DeploymentArtifactManager {
   }) => {
     const bucketName = this.deploymentBucketName;
     if (!(await awsSdkManager.s3.bucketExists({ bucketName }))) return false;
-    let onlyRepositoryDeleted = false;
     try {
       const outcome = await cleanUpUnderStackLock({
         bucketName,
@@ -422,11 +421,10 @@ class DeploymentArtifactManager {
           // While the lock is held: without it, another deploy may already push images.
           await lock.confirmIfStale();
           await awsSdkManager.ecr.deleteRepository(this.repositoryName);
-          onlyRepositoryDeleted = true;
           await lock.remove();
           // S3 deletes only an empty bucket, so the lock goes last. A deploy that takes the lock in the moment before the
           // bucket is deleted makes S3 refuse.
-          onlyRepositoryDeleted = !(await awsSdkManager.s3.deleteEmptyBucket({ bucketName }));
+          await awsSdkManager.s3.deleteEmptyBucket({ bucketName });
         }
       });
       if (outcome === 'lost') {
@@ -438,13 +436,14 @@ class DeploymentArtifactManager {
       if (await awsSdkManager.s3.bucketExists({ bucketName }).catch(() => true)) throw error;
       return false;
     }
-    // The deploy that has the bucket now may have found the repository before it was deleted, and creates it only once.
-    if (onlyRepositoryDeleted) await this.#createRepository();
     return true;
   };
 
-  /** After a stack delete: deletes the bucket and repository, unless a deploy is creating the stage again. */
-  deleteArtifactStore = async () => {
+  /**
+   * After a stack delete: deletes the bucket and repository, unless a deploy is creating the stage again. With
+   * `bucketExisted: false`, the delete found no bucket when it started, so one that exists by now is another deploy's.
+   */
+  deleteArtifactStore = async ({ bucketExisted = true }: { bucketExisted?: boolean } = {}) => {
     const { stackName } = globalStateManager.targetStack;
     const deletedStackId = stackManager.existingStackDetails?.StackId;
     const isUnused = async () => {
@@ -468,7 +467,7 @@ class DeploymentArtifactManager {
       }
       return isStackGone(stack);
     };
-    if (await this.#deleteArtifactStoreIfUnused({ operation: 'delete', isUnused })) return;
+    if (bucketExisted && (await this.#deleteArtifactStoreIfUnused({ operation: 'delete', isUnused }))) return;
     // Without the bucket nothing says whether a new deploy of the stage already uses the repository.
     if (await isUnused()) {
       tuiManager.warn(
@@ -1442,9 +1441,17 @@ class DeploymentArtifactManager {
     }
   ) => {
     const jobs: (() => Promise<unknown>)[] = [];
+    // The cleanup of another first deploy or of a stack delete may have deleted the repository after this deploy
+    // created it or found it. This deploy has the stack's lock by now, so from here on it stays. Only images wait for it.
+    const repositoryReady = stackManager.stackActionType === 'create' ? this.#createRepository() : undefined;
+    if (repositoryReady) {
+      repositoryReady.catch(() => {});
+      jobs.push(() => repositoryReady);
+    }
 
     if (configManager.allContainerWorkloads.some(needsCloudMapDrain)) {
       jobs.push(async () => {
+        await repositoryReady;
         for (const digest of Object.values(CLOUD_MAP_DRAIN_IMAGES)) {
           await awsSdkManager.ecr.copyPublicImage({
             repositoryName: this.repositoryName,
@@ -1489,6 +1496,7 @@ class DeploymentArtifactManager {
     }
     imagesToUpload.forEach(({ jobName, tag, imageTagWithUrl, copyFromTag }) => {
       jobs.push(async () => {
+        await repositoryReady;
         if (!copyFromTag) {
           return this.uploadImage({ tag, jobName, imageTagWithUrl, activity: uploads.get(jobName) });
         }

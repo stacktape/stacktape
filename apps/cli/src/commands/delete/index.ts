@@ -193,7 +193,7 @@ type DeleteExecutionOperation = {
     deploymentBucketName: string;
     deleteAllArtifacts: (options: { lock?: StackLockGuard }) => Promise<unknown>;
     deleteAllObjects: (options: { lock?: StackLockGuard }) => Promise<unknown>;
-    deleteArtifactStore: () => Promise<unknown>;
+    deleteArtifactStore: (options: { bucketExisted: boolean }) => Promise<unknown>;
   };
   /** The template CloudFormation would delete. */
   deployedTemplate: Pick<CloudFormationTemplate, 'Resources'> | undefined;
@@ -531,7 +531,7 @@ export const executeDeleteOperation = async ({
     });
   await databaseResizes?.afterDelete();
   // The deployment bucket and image repository of a stack `deploy` created are not stack resources.
-  if (!artifactStoreIsStackResource) await deploymentArtifacts.deleteArtifactStore();
+  if (!artifactStoreIsStackResource) await deploymentArtifacts.deleteArtifactStore({ bucketExisted: !!lock });
   // CloudFormation deregisters only its own revisions, also when it finishes the delete in the background.
   if (taskDefinitions && ownTaskDefinitions.families.length) {
     const { left } = await deregisterTaskDefinitionsOfStack({
