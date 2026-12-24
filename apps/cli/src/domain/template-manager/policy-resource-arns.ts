@@ -91,7 +91,8 @@ export const createNewRolesBesideTheirResources = ({
     const replaced = replaceArnsInPolicyStatements(role, (logicalName) => {
       const target = template.Resources[logicalName];
       const arn = target && getArnFromName(target);
-      return arn && (!deployedText || deployedText.includes(JSON.stringify(arn).slice(1, -1))) ? sub(arn) : undefined;
+      // The quotes count: the deployed role may name another resource whose name starts with this one.
+      return arn && (!deployedText || deployedText.includes(JSON.stringify(arn))) ? sub(arn) : undefined;
     });
     if (!replaced.size) continue;
     for (const [logicalName, resource] of Object.entries(template.Resources)) {

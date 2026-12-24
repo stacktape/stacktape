@@ -98,6 +98,12 @@ describe('createNewRolesBesideTheirResources', () => {
     expect(convert(buildTemplate(role(tableArn, bucketArn)), deployed)).toEqual(deployed);
   });
 
+  test('a deployed role keeps waiting for a table whose name only starts the name of the one it had', () => {
+    const deployed = convert(buildTemplate(role(tableArn), 'app-prod-orders-v1'));
+    const renamed = convert(buildTemplate(role(tableArn), 'app-prod-orders'), deployed);
+    expect(allowedResources(renamed)).toEqual([tableArn]);
+  });
+
   test('user resources, other attributes and names that are not plain text stay as written', () => {
     const streamArn = { 'Fn::GetAtt': ['OrdersGlobalTable', 'StreamArn'] };
     expect(allowedResources(convert(buildTemplate(role(streamArn))))).toEqual([streamArn]);
