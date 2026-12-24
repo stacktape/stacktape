@@ -19,6 +19,7 @@ export const getLambdaAssetReferenceEdits = (contents: string, assetPaths: strin
 
 /** Point built Lambda code at its packaged assets, shifting source maps with each reference edit. */
 export const rewriteLambdaAssetReferences = async (javascriptPaths: string[], assetPaths: string[]) => {
+  if (!assetPaths.length) return;
   await Promise.all(
     javascriptPaths.map((path) =>
       writeEditedJavaScript({

@@ -50,7 +50,8 @@ type CompiledFormat = 'linux-x64' | 'linux-arm64' | 'linux-musl' | 'linux-other'
 
 type CompiledFile = { path: string; format: CompiledFormat };
 
-export type NativeFiles = {
+/** What one walk through an installed package's files, outside its own `node_modules`, finds. */
+export type PackageFiles = {
   /** Compiled addons (`*.node`), relative to the package directory. */
   addons: string[];
   /** Every compiled file, addons included, such as an `ffmpeg` an install script downloaded, outside `prebuilds/`. */
@@ -58,6 +59,8 @@ export type NativeFiles = {
   hasBindingGyp: boolean;
   /** Platform directories under `prebuilds/`, such as `linux-x64`. */
   prebuildPlatforms: string[];
+  /** Whether it ships a file other than code and documentation (`isDataFile`). */
+  shipsDataFiles: boolean;
 };
 
 /** Source, text and asset files, whose headers are not worth reading. Every other file may be compiled. */
@@ -96,8 +99,22 @@ const readCompiledFormat = async (path: string): Promise<CompiledFormat | undefi
   return header.length >= 20 ? (ELF_MACHINES[header.readUInt16LE(18)] ?? 'linux-other') : 'linux-other';
 };
 
-/** Addons, `binding.gyp` and prebuilds in the package itself, not in its own `node_modules`. */
-const scanNativeFiles = async (packageRoot: string): Promise<NativeFiles> => {
+/**
+ * Code, type, source map, configuration and documentation files: a package that ships only these has no data of its
+ * own. JSON counts as code here: literal JSON imports bundle; computed imports are checked in entry points.
+ * Counting it would send packages such as es-abstract, which load hundreds of modules and read nothing, through the
+ * slower check in `readsOwnFilesAtRunTime`.
+ */
+const CODE_AND_DOCUMENT_EXTENSIONS = new Set(
+  '.js .cjs .mjs .jsx .ts .cts .mts .tsx .json .map .flow .coffee .md .markdown .txt .yml .yaml .lock .gyp .gypi .c .cc .cpp .h .hpp .sh .cmd .ps1 .bat'.split(
+    ' '
+  )
+);
+
+const isDataFile = (extension: string) => extension !== '' && !CODE_AND_DOCUMENT_EXTENSIONS.has(extension);
+
+const scanPackageFiles = async (packageRoot: string): Promise<PackageFiles> => {
+  let shipsDataFiles = false;
   const addons: string[] = [];
   const compiled: CompiledFile[] = [];
   const prebuildPlatforms: string[] = [];
@@ -119,21 +136,29 @@ const scanNativeFiles = async (packageRoot: string): Promise<NativeFiles> => {
           }
           return visit(path);
         }
+        const extension = extname(entry.name).toLowerCase();
+        if (entry.isFile() && isDataFile(extension)) shipsDataFiles = true;
+        if (entry.name.endsWith('.node')) addons.push(relative(packageRoot, path));
+        if (!entry.isFile() || TEXT_EXTENSIONS.has(extension)) return;
         const relativePath = relative(packageRoot, path);
-        if (entry.name.endsWith('.node')) addons.push(relativePath);
-        if (!entry.isFile() || TEXT_EXTENSIONS.has(extname(entry.name).toLowerCase())) return;
         const format = await readCompiledFormat(path);
         if (format && relativePath.split(sep)[0] !== 'prebuilds') compiled.push({ path: relativePath, format });
       })
     );
   };
   await visit(packageRoot);
-  return { addons, compiled, hasBindingGyp: existsSync(join(packageRoot, 'binding.gyp')), prebuildPlatforms };
+  return {
+    addons,
+    compiled,
+    hasBindingGyp: existsSync(join(packageRoot, 'binding.gyp')),
+    prebuildPlatforms,
+    shipsDataFiles
+  };
 };
 
-/** `scanNativeFiles`, done once per package in a build (`PackageAnalysisCache`). */
-const findNativeFiles = (packageRoot: string, cache: PackageAnalysisCache): Promise<NativeFiles> =>
-  remember(cache.nativeFiles, packageRoot, () => scanNativeFiles(packageRoot));
+/** `scanPackageFiles`, done once per package in a build (`PackageAnalysisCache`). */
+export const getPackageFiles = (packageRoot: string, cache: PackageAnalysisCache): Promise<PackageFiles> =>
+  remember(cache.packageFiles, packageRoot, () => scanPackageFiles(packageRoot));
 
 /**
  * The installed optional dependencies that are builds for one platform, as napi-rs and esbuild publish their binaries:
@@ -165,7 +190,7 @@ export const getNativeReason = async (
   if (declaresPlatform(manifest)) return 'built for one platform';
   if (manifest.gypfile || manifest.binary?.module_path) return 'native addon';
   if ((await findPlatformPackages(packageRoot, manifest)).length > 0) return 'platform-specific binaries';
-  const { addons, compiled, hasBindingGyp, prebuildPlatforms } = await findNativeFiles(packageRoot, cache);
+  const { addons, compiled, hasBindingGyp, prebuildPlatforms } = await getPackageFiles(packageRoot, cache);
   if (addons.length > 0 || hasBindingGyp || prebuildPlatforms.length > 0) return 'native addon';
   if (compiled.length > 0) return 'contains compiled programs';
   return undefined;
@@ -192,7 +217,7 @@ export const isInstalledForLambda = async (
   const platformPackages = await findPlatformPackages(packageRoot, manifest);
   if (platformPackages.length > 0) return platformPackages.some((installed) => runsOnLambda(installed, architecture));
 
-  const { addons, compiled, hasBindingGyp, prebuildPlatforms } = await findNativeFiles(packageRoot, cache);
+  const { addons, compiled, hasBindingGyp, prebuildPlatforms } = await getPackageFiles(packageRoot, cache);
   if (addons.some((addon) => addon.split(sep)[0] === 'build')) return false;
   if ((manifest.gypfile || hasBindingGyp) && addons.length === 0) return false;
   if (prebuildPlatforms.length > 0) return prebuildPlatforms.includes(`linux-${architecture}`);

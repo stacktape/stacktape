@@ -19,9 +19,10 @@
  *   a layered chunk: the original file is always named, and never the build host.
  */
 import { existsSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import { sha256 } from '../artifact/code-swap';
+import type { SourceMapJson } from './source-map-edits';
 
 const DEBUG_ID_COMMENT = /\/\/# debugId=[0-9A-Fa-f]+/;
 const SOURCE_MAPPING_URL_COMMENT = /\/\/# sourceMappingURL=\S+/;
@@ -68,102 +69,118 @@ export const deterministicDebugId = (code: string): string =>
   sha256(code.replace(DEBUG_ID_COMMENT, '').replace(SOURCE_MAPPING_URL_COMMENT, '')).slice(0, 32).toUpperCase();
 
 /**
- * Bun's unminified output precedes each module with `// <path>` relative to its output directory, which lies under
- * the build directory. Such comments are rewritten relative to the project root. A comment line carries no mapping
- * segments, so the map stays correct.
+ * Bun's unminified output precedes each module with `// <path>` relative to its working directory. Such comments are
+ * rewritten relative to the project root. A comment line carries no mapping segments, so the map stays correct.
  */
 const PATH_COMMENT_LINE = /^\/\/ (\.{1,2}\/\S+|\S+\/\S+)$/gm;
-const rewritePathComments = (code: string, resolveFrom: string, projectRoot: string) =>
+const rewritePathComments = (code: string, projectRoot: string) =>
   code.replace(PATH_COMMENT_LINE, (line, path: string) =>
     /^[a-z][a-z\d+.-]*:\/\//i.test(path)
       ? line
-      : `// ${projectRelativeSource(resolveBunOutputPath(resolveFrom, path), projectRoot)}`
+      : `// ${projectRelativeSource(resolveBunOutputPath(process.cwd(), path), projectRoot)}`
   );
 
 /** A chunk's content-derived name: its code with chunk references and the debug ID masked. */
 const contentChunkName = (code: string) =>
   `chunk-${sha256(code.replace(CHUNK_NAME, 'chunk-xxxxxxxx').replace(DEBUG_ID_COMMENT, '')).slice(0, 8)}`;
 
-const readJson = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+/** A JavaScript file of a split build, held in memory until it is written into the packages that need it. */
+export type EmittedJavaScript = {
+  code: string;
+  /** Its source map without `sourcesContent`, which no package ships. */
+  sourceMap?: SourceMapJson | undefined;
+  /** The map's size with `sourcesContent`; layer assignment weighs a chunk by its code and its complete map. */
+  sourceMapBytes: number;
+};
 
-/** Rebase sources and stamp the final code's ID in the same pass that renames the map's file. */
-const normalizeOutputs = async (
-  codes: Map<string, string>,
-  projectRoot: string,
-  resolveFrom: string,
-  renames: Map<string, string>
+const parseSourceMap = (text: string) => JSON.parse(text) as SourceMapJson;
+
+const CONTENT_FIELD = '"sourcesContent": [\n    ';
+const FIELD_AFTER_CONTENT = '\n  ],\n  "mappings":';
+
+/**
+ * A map Bun wrote, without `sourcesContent`, and the bytes that field takes in compact JSON. The sources are most of a
+ * map's size, so the field is cut from Bun's text instead of parsed. A quote inside a JSON string is escaped, so
+ * neither marker can appear in a source. A map in any other layout is parsed whole.
+ */
+const parseWithoutSourcesContent = (text: string): { map: SourceMapJson; contentBytes: number } => {
+  const start = text.indexOf(CONTENT_FIELD);
+  const end = text.lastIndexOf(FIELD_AFTER_CONTENT);
+  if (start !== -1 && end > start) {
+    const map = parseSourceMap(text.slice(0, start) + text.slice(end + '\n  ],\n  '.length));
+    // Bun puts each source on its own line, indented by four spaces; compact JSON only separates them by commas.
+    const separators = ((map.sources?.length ?? 1) - 1) * '\n    '.length;
+    const contents = Buffer.byteLength(text.slice(start + CONTENT_FIELD.length, end)) - separators;
+    return { map, contentBytes: '"sourcesContent":[],'.length + contents };
+  }
+  const { sourcesContent, ...map } = parseSourceMap(text);
+  return {
+    map,
+    contentBytes:
+      sourcesContent === undefined ? 0 : Buffer.byteLength(`"sourcesContent":${JSON.stringify(sourcesContent)},`)
+  };
+};
+
+/** The JavaScript Bun wrote to `path`, and its source map if it has one beside it. */
+export const readEmittedJavaScript = async (path: string, { withSourcesContent }: { withSourcesContent: boolean }) => {
+  const [code, map] = await Promise.all([
+    readFile(path, 'utf8'),
+    existsSync(`${path}.map`) ? readFile(`${path}.map`, 'utf8') : undefined
+  ]);
+  if (map === undefined) return { code };
+  return {
+    code,
+    sourceMap: withSourcesContent ? parseSourceMap(map) : parseWithoutSourcesContent(map).map
+  };
+};
+
+/** `map` with `sources` relative to the project root instead of `resolveFrom`, and the bundle's own debug ID. */
+const normalizeSourceMap = <Map extends SourceMapJson>(
+  { sourceRoot, ...map }: Map,
+  { projectRoot, resolveFrom, debugId }: { projectRoot: string; resolveFrom: string; debugId: string | undefined }
 ) => {
-  const rewrite = (text: string) => text.replace(CHUNK_NAME, (name) => renames.get(name) ?? name);
-  // A normalized name can be another chunk's original name. Read all inputs before replacing any of them.
-  const outputs = await Promise.all(
-    [...codes].map(async ([path, original]) => {
-      const nextName = renames.get(basename(path, '.js'));
-      const destination = nextName ? join(dirname(path), `${nextName}.js`) : path;
-      const code = rewrite(original);
-      const debugId = DEBUG_ID_COMMENT.test(code) ? deterministicDebugId(code) : undefined;
-      const javascript = debugId ? code.replace(DEBUG_ID_COMMENT, `//# debugId=${debugId}`) : code;
-      let sourceMap: string | undefined;
-      if (existsSync(`${path}.map`)) {
-        const map = await readJson(`${path}.map`);
-        if (typeof map.file === 'string') map.file = rewrite(map.file);
-        if (debugId && typeof map.debugId === 'string') map.debugId = debugId;
-        if (Array.isArray(map.sources)) {
-          const root = typeof map.sourceRoot === 'string' ? map.sourceRoot : '';
-          delete map.sourceRoot;
-          map.sources = map.sources.map((source) =>
-            typeof source === 'string' && !/^[a-z][a-z\d+.-]*:\/\//i.test(source)
-              ? projectRelativeSource(
-                  resolveBunOutputPath(resolveFrom, root ? `${root}/${source}` : source),
-                  projectRoot
-                )
-              : source
-          );
-        }
-        sourceMap = JSON.stringify(map);
-      }
-      return { path, destination, javascript, sourceMap };
+  const root = typeof sourceRoot === 'string' && sourceRoot ? `${sourceRoot}/` : '';
+  return {
+    ...map,
+    ...(debugId && typeof map.debugId === 'string' && { debugId }),
+    ...(Array.isArray(map.sources) && {
+      sources: map.sources.map((source) =>
+        typeof source === 'string' && !/^[a-z][a-z\d+.-]*:\/\//i.test(source)
+          ? projectRelativeSource(resolveBunOutputPath(resolveFrom, root + source), projectRoot)
+          : source
+      )
     })
-  );
-  await Promise.all(
-    outputs.map(async ({ path, destination, sourceMap }) => {
-      if (path === destination) return;
-      await rm(path);
-      if (sourceMap !== undefined) await rm(`${path}.map`);
-    })
-  );
-  await Promise.all(
-    outputs.map(async ({ destination, javascript, sourceMap }) => {
-      await writeFile(destination, javascript);
-      if (sourceMap !== undefined) await writeFile(`${destination}.map`, sourceMap);
-    })
-  );
+  };
+};
+
+/** `code` with its debug-ID comment, if it has one, naming the ID derived from the code itself. */
+const stampDebugId = (code: string) => {
+  const debugId = DEBUG_ID_COMMENT.test(code) ? deterministicDebugId(code) : undefined;
+  return { debugId, code: debugId ? code.replace(DEBUG_ID_COMMENT, `//# debugId=${debugId}`) : code };
 };
 
 /**
- * Gives every chunk among `javascriptFiles` its input-set or graph/content name: files and their maps are renamed, every
- * reference in the JavaScript files and in the maps' `file` fields is rewritten, and each bundle is then stamped with
- * its debug ID. Returns the renames (old base name to new base name, without extension) for callers holding paths.
+ * Reads `javascriptFiles` and gives every chunk among them its input-set or graph/content name: every reference in the
+ * JavaScript files and in the maps' `file` fields is rewritten, and each bundle is then stamped with its debug ID.
+ * Returns the files by their new paths and the renames (old base name to new base name, without extension). The files
+ * on disk are left as Bun wrote them.
  */
 export const normalizeSplitBuildIdentity = async ({
   javascriptFiles,
   projectRoot,
-  sourcesResolveFrom,
   chunkKeys = new Map(),
   chunkNaming = 'content'
 }: {
   javascriptFiles: string[];
   projectRoot: string;
-  /** The folder the maps' `sources` are relative to as Bun wrote them (its output directory). */
-  sourcesResolveFrom: string;
   /** Project-relative input-set identities from the metafile, independent of Bun's path-salted filenames. */
   chunkKeys?: Map<string, string>;
   chunkNaming?: 'input-set' | 'content';
-}): Promise<Map<string, string>> => {
+}): Promise<{ files: Map<string, EmittedJavaScript>; renames: Map<string, string> }> => {
   const codes = new Map(
     await Promise.all(
       javascriptFiles.map(
-        async (path) =>
-          [path, rewritePathComments(await readFile(path, 'utf8'), sourcesResolveFrom, projectRoot)] as const
+        async (path) => [path, rewritePathComments(await readFile(path, 'utf8'), projectRoot)] as const
       )
     )
   );
@@ -224,22 +241,44 @@ export const normalizeSplitBuildIdentity = async ({
     targets.add(next);
     if (next !== name) renames.set(name, next);
   }
-  await normalizeOutputs(codes, projectRoot, sourcesResolveFrom, renames);
-  return renames;
+  const rewrite = (text: string) => text.replace(CHUNK_NAME, (name) => renames.get(name) ?? name);
+  const files = await Promise.all(
+    [...codes].map(async ([path, original]): Promise<[string, EmittedJavaScript]> => {
+      const nextName = renames.get(basename(path, '.js'));
+      const { code, debugId } = stampDebugId(rewrite(original));
+      const finalPath = nextName ? join(dirname(path), `${nextName}.js`) : path;
+      if (!existsSync(`${path}.map`)) return [finalPath, { code, sourceMapBytes: 0 }];
+      const { map, contentBytes } = parseWithoutSourcesContent(await readFile(`${path}.map`, 'utf8'));
+      const sourceMap = normalizeSourceMap(map, { projectRoot, resolveFrom: dirname(path), debugId });
+      if (typeof sourceMap.file === 'string') sourceMap.file = rewrite(sourceMap.file);
+      return [
+        finalPath,
+        { code, sourceMap, sourceMapBytes: Buffer.byteLength(JSON.stringify(sourceMap)) + contentBytes }
+      ];
+    })
+  );
+  return { files: new Map(files), renames };
 };
 
 /** The identity normalization of one bundle built on its own: project-relative `sources`, then the debug ID. */
-export const normalizeBundleIdentity = async ({
-  javascriptPath,
+export const normalizeBundleIdentity = ({
+  code: original,
+  appendedCode = '',
+  sourceMap,
   projectRoot,
-  sourcesResolveFrom
+  emittedDirectory
 }: {
-  javascriptPath: string;
+  code: string;
+  /** Code to put behind the bundle, which the debug ID covers. */
+  appendedCode?: string | undefined;
+  sourceMap?: SourceMapJson | undefined;
   projectRoot: string;
-  /** Bun's output directory, which its path comments and map `sources` are relative to. */
-  sourcesResolveFrom: string;
+  /** The folder Bun put the bundle in, which its map's `sources` are relative to. */
+  emittedDirectory: string;
 }) => {
-  const code = await readFile(javascriptPath, 'utf8');
-  const rewritten = rewritePathComments(code, sourcesResolveFrom, projectRoot);
-  await normalizeOutputs(new Map([[javascriptPath, rewritten]]), projectRoot, sourcesResolveFrom, new Map());
+  const { code, debugId } = stampDebugId(rewritePathComments(original + appendedCode, projectRoot));
+  return {
+    code,
+    sourceMap: sourceMap && normalizeSourceMap(sourceMap, { projectRoot, resolveFrom: emittedDirectory, debugId })
+  };
 };
