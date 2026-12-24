@@ -110,7 +110,7 @@ export class GlobalStateManager {
   persistedState: PersistedState;
   awsConfigFileContent: Awaited<ReturnType<typeof loadAwsConfigFileContent>>;
   availableAwsProfiles: Awaited<ReturnType<typeof listAwsProfiles>>;
-  helperLambdaDetails: HelperLambdaDetails;
+  helperLambdaDetails?: HelperLambdaDetails;
   rawCommands: StacktapeCommand[];
   rawArgs: StacktapeArgs;
   /** The arguments as the user gave them, before project settings from the config were added. */
@@ -198,13 +198,12 @@ export class GlobalStateManager {
       cliArgsDefaults: {},
       otherDefaults: {}
     };
-    [this.persistedState, this.awsConfigFileContent, this.availableAwsProfiles, this.helperLambdaDetails] =
-      await Promise.all([
-        loadPersistedState(),
-        loadAwsConfigFileContent(),
-        listAwsProfiles(),
-        loadHelperLambdaDetails({ invocationId: this.invocationId })
-      ]);
+    this.helperLambdaDetails = undefined;
+    [this.persistedState, this.awsConfigFileContent, this.availableAwsProfiles] = await Promise.all([
+      loadPersistedState(),
+      loadAwsConfigFileContent(),
+      listAwsProfiles()
+    ]);
     this.presetConfig = config;
     this.explicitArgs = Object.freeze({ ...this.rawArgs });
 
@@ -291,6 +290,15 @@ export class GlobalStateManager {
       await this.saveApiKey({ apiKey: authResult.apiKey });
     }
     this.isInitialized = true;
+  };
+
+  /**
+   * The installed helper Lambdas, copied to this invocation's temp folder on first use, so an upgrade of the CLI during
+   * the command cannot change them. Only commands that resolve the config need them.
+   */
+  loadHelperLambdas = async (): Promise<HelperLambdaDetails> => {
+    this.helperLambdaDetails ??= await loadHelperLambdaDetails({ invocationId: this.invocationId });
+    return this.helperLambdaDetails;
   };
 
   /**

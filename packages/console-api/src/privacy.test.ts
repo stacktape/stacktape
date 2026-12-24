@@ -60,6 +60,7 @@ test('the package publishes only the reviewed external contracts', () => {
     'failure-explanations.ts',
     'guardrails.ts',
     'permissions.ts',
+    'refusal-reasons.ts',
     'security.ts',
     'sensitive-text.ts',
     'source-maps.ts',

@@ -7,10 +7,8 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getPlatform } from '@utils/bin-executable';
 import { CliError } from '@utils/errors';
-import AdmZip from 'adm-zip';
 import { localStatePaths } from 'src/config/local-state-paths';
 import manifestJson from 'src/config/external-tools.json' with { type: 'json' };
-import * as tar from 'tar';
 
 /**
  * railpack and the Session Manager plugin are not in the installer. The first command that needs one downloads it
@@ -291,6 +289,7 @@ export const extractExecutable = async ({
   const target = join(directory, 'executable');
   const missing = () => new Error(`${asset.url} does not contain ${asset.executable}.`);
   if (asset.archive === 'zip') {
+    const { default: AdmZip } = await import('adm-zip');
     const entry = new AdmZip(archivePath).getEntry(asset.executable);
     if (!entry || entry.isDirectory) throw missing();
     // Unix ZIP attributes may describe a symlink (whose data is its target), not executable bytes.
@@ -303,6 +302,7 @@ export const extractExecutable = async ({
   const tarPath = asset.archive === 'deb' ? await extractDebData({ debPath: archivePath, directory }) : archivePath;
   const extracted = join(directory, 'entry');
   await mkdir(extracted);
+  const tar = await import('tar');
   await tar.x({
     file: tarPath,
     cwd: extracted,

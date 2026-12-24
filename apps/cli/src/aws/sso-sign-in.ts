@@ -17,7 +17,6 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { errorMessage, getHomeDir, waitUnlessAborted } from '@utils/misc';
 import { z } from 'zod';
-import { createFetchHandler } from './fetch-handler';
 
 type Environment = Record<string, string | undefined>;
 
@@ -210,7 +209,10 @@ const isFresh = (token: CachedSsoToken | undefined, now = Date.now()) =>
 export type SsoEndpoints = { oidc?: string; portal?: string };
 
 const oidcClient = async (region: string, endpoints: SsoEndpoints | undefined) => {
-  const { SSOOIDCClient } = await import('@aws-sdk/client-sso-oidc');
+  const [{ SSOOIDCClient }, { createFetchHandler }] = await Promise.all([
+    import('@aws-sdk/client-sso-oidc'),
+    import('./fetch-handler')
+  ]);
   const config: SSOOIDCClientConfig = {
     region,
     requestHandler: createFetchHandler({ requestTimeout: 15_000 }),
@@ -221,7 +223,10 @@ const oidcClient = async (region: string, endpoints: SsoEndpoints | undefined) =
 };
 
 const portalClient = async (region: string, endpoints: SsoEndpoints | undefined) => {
-  const { SSOClient } = await import('@aws-sdk/client-sso');
+  const [{ SSOClient }, { createFetchHandler }] = await Promise.all([
+    import('@aws-sdk/client-sso'),
+    import('./fetch-handler')
+  ]);
   const config: SSOClientConfig = {
     region,
     requestHandler: createFetchHandler({ requestTimeout: 15_000 }),

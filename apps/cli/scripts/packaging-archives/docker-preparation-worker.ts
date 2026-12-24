@@ -254,7 +254,7 @@ const main = async () => {
 
   await configManager.init({
     configRequired: true,
-    context: { ...getConfigManagerContext(stackContext), consoleConnected: true }
+    context: { ...(await getConfigManagerContext(stackContext)), consoleConnected: true }
   });
   if (request.command === 'deploy') {
     await stackManager.init({ stackName: STACK_NAME, commandModifiesStack: true, commandRequiresDeployedStack: false });

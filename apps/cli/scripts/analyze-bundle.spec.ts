@@ -3,11 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { attributeBundle, getModuleGroup } from './analyze-bundle';
+import { getPlatform } from '@utils/bin-executable';
+import { attributeBundle, bundleRelease, getModuleGroup } from './analyze-bundle';
 
 const CLI_ROOT = resolve(import.meta.dir, '..');
 
-const input = (imports: { path: string; kind: string; external?: boolean }[] = []) => ({ bytes: 0, imports });
+const input = (imports: { path: string; kind: string; external?: boolean; entryPoint?: string }[] = []) => ({
+  bytes: 0,
+  imports
+});
 
 /**
  * entry → dispatcher (dynamic) → config (static) → validator (static)
@@ -15,7 +19,10 @@ const input = (imports: { path: string; kind: string; external?: boolean }[] = [
  */
 const metafile = {
   inputs: {
-    'src/entry.ts': input([{ path: 'src/dispatcher.ts', kind: 'dynamic-import' }]),
+    // As Bun reports it with code splitting: the chunk, marked external, and the module it starts with.
+    'src/entry.ts': input([
+      { path: './chunk-1.js', kind: 'dynamic-import', external: true, entryPoint: 'src/dispatcher.ts' }
+    ]),
     'src/dispatcher.ts': input([
       { path: 'src/config.ts', kind: 'import-statement' },
       { path: 'src/command.ts', kind: 'dynamic-import' },
@@ -27,7 +34,7 @@ const metafile = {
       { path: 'src/config.ts', kind: 'import-statement' },
       {
         path: 'node_modules/.pnpm/@aws-sdk+client-ec2@3.0.0/node_modules/@aws-sdk/client-ec2/index.js',
-        kind: 'require-call'
+        kind: 'import-statement'
       }
     ]),
     'node_modules/.pnpm/@aws-sdk+client-ec2@3.0.0/node_modules/@aws-sdk/client-ec2/index.js': input()
@@ -75,6 +82,36 @@ describe('release bundle attribution', () => {
       { path: 'apps/cli/src/config.ts', dynamic: false },
       { path: 'apps/cli/@generated/validator.ts', dynamic: false }
     ]);
+  });
+
+  test('counts a `require()` as a deferred load in our own source and as a static one inside a package', () => {
+    const { boundaries, modules } = attributeBundle({
+      metafile: {
+        inputs: {
+          'src/entry.ts': input([{ path: 'node_modules/library/index.js', kind: 'require-call' }]),
+          'node_modules/library/index.js': input([{ path: 'node_modules/library/part.js', kind: 'require-call' }]),
+          'node_modules/library/part.js': input()
+        },
+        outputs: {
+          './entry.js': {
+            bytes: 111,
+            entryPoint: 'src/entry.ts',
+            inputs: {
+              'src/entry.ts': { bytesInOutput: 1 },
+              'node_modules/library/index.js': { bytesInOutput: 10 },
+              'node_modules/library/part.js': { bytesInOutput: 100 }
+            }
+          }
+        }
+      },
+      toRepoPath: (path) => path
+    });
+
+    expect(boundaries.map(({ target, addedBytes }) => ({ target, addedBytes }))).toEqual([
+      { target: 'node_modules/library/index.js', addedBytes: 110 },
+      { target: 'src/entry.ts', addedBytes: 1 }
+    ]);
+    expect(modules.find(({ path }) => path.endsWith('part.js'))?.loadedBy).toBe('node_modules/library/index.js');
   });
 
   test('converts whole paths with spaces in an import chain and keeps each hop’s kind', () => {
@@ -126,6 +163,18 @@ describe('release bundle attribution', () => {
   ])('groups %s under %s', (path, group) => {
     expect(getModuleGroup(path)).toBe(group);
   });
+});
+
+describe('release bundle', () => {
+  test('loads little code before a command runs', async () => {
+    const release = await bundleRelease({ platform: getPlatform() });
+    const dispatcher = release.attribution.boundaries.find(({ target }) => target === 'apps/cli/src/index.ts');
+
+    // Every command waits for this code. When a new static import crosses the limit, load it where it is used instead;
+    // `pnpm --filter @stacktape/cli run analyze:bundle` lists what brings each module in.
+    expect(dispatcher?.addedBytes).toBeGreaterThan(0);
+    expect(dispatcher?.addedBytes).toBeLessThan(1_250_000);
+  }, 60_000);
 });
 
 describe('analyze:bundle output directory', () => {

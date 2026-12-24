@@ -3,7 +3,6 @@ import { scrubSensitiveText } from '@stacktape/console-api/sensitive-text';
 import { globalStateManager } from '@application-services/global-state-manager';
 import { tuiManager } from '@application-services/tui-manager';
 import { stacktapeTrpcApiManager } from '@application-services/stacktape-trpc-api-manager';
-import { awsSdkManager } from '@utils/aws-sdk-manager';
 import compose from '@utils/compose';
 import { cancelablePublicMethods, skipInitIfInitialized } from '@utils/decorators';
 import { resolveOperationNotificationEventType, type NotificationMessageType } from './events';
@@ -86,6 +85,8 @@ class NotificationManager {
     const stackName = globalStateManager.targetStack?.stackName;
     if (!stackName) return undefined;
     try {
+      // Loaded only here: every failed command loads this module, and few of them have a stack.
+      const { awsSdkManager } = await import('@utils/aws-sdk-manager');
       const details = await withTimeout({
         promise: awsSdkManager.cloudFormation.getDetails(stackName),
         timeoutMs: 4000
