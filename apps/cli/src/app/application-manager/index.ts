@@ -25,6 +25,7 @@ import { tuiDebug } from '@application-services/tui-manager/debug';
 import { shouldWriteTerminalControlSequences } from '@application-services/tui-manager/output/mode';
 import { explainFailure, failureExplanationText } from '@stacktape/console-api/failure-explanations';
 import stripAnsi from 'strip-ansi';
+import kill from 'tree-kill';
 
 /** The start of a thrown value's message, for debug logs. */
 const messagePreview = (err: unknown) =>
@@ -246,8 +247,14 @@ class ApplicationManager {
 
   private endOutputAndChildProcesses = async () => {
     // `dev` stops its workloads in its cleanup, and `dev --agent` leaves its daemon running.
-    if (globalStateManager.command !== 'dev') await stopChildProcesses({ waitMs: CHILD_PROCESSES_STOP_MS });
+    const stopsChildProcesses = globalStateManager.command !== 'dev';
+    if (stopsChildProcesses) await stopChildProcesses({ waitMs: CHILD_PROCESSES_STOP_MS });
     await drainOutput();
+    // On Windows, `taskkill` ends the whole tree, this process included, so the exit code is 1. Finding only the child
+    // processes takes PowerShell, which needed more than 5 seconds on GitHub's machines.
+    if (stopsChildProcesses && process.platform === 'win32') {
+      await new Promise<void>((resolve) => kill(process.pid, () => resolve()));
+    }
   };
 
   private endInterruptedCommand = async (signal: ExitSignal) => {
