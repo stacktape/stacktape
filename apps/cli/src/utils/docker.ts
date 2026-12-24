@@ -837,6 +837,37 @@ export const dockerRun = async ({
   });
 };
 
+/** The build command up to its own options. Every build loads its image into the local image store. */
+const toBuildCommand = ({
+  useStacktapeBuilder,
+  startsWithoutLayers
+}: {
+  useStacktapeBuilder: boolean;
+  /** A CI build, which uses a cache from the registry. */
+  startsWithoutLayers: boolean;
+}) => {
+  if (useStacktapeBuilder) return ['buildx', 'build', '--builder', STACKTAPE_BUILDER_NAME, '--load'];
+  // `docker build` of a Docker client before version 23, which a CI machine may have, knows no `--load` or `--cache-to`.
+  // Docker's own builder uses a base image from the local image store however old it is, and nothing refreshed it before
+  // a CI build. Stacktape's builder always asks the registry.
+  return startsWithoutLayers ? ['buildx', 'build', '--load', '--pull'] : ['build', '--load'];
+};
+
+const toCacheFlags = ({
+  cacheFromRef,
+  cacheToRef,
+  imageCache
+}: {
+  cacheFromRef: string | undefined;
+  cacheToRef: string | undefined;
+  imageCache: ImageCache | undefined;
+}) => [
+  ...(cacheFromRef ? ['--cache-from', `type=registry,ref=${cacheFromRef}`] : []),
+  ...(cacheToRef ? ['--cache-to', `type=registry,ref=${cacheToRef},image-manifest=true,mode=max`] : []),
+  ...(imageCache?.previousImage ? ['--cache-from', `type=registry,ref=${imageCache.previousImage}`] : []),
+  ...(imageCache ? ['--cache-to', 'type=inline'] : [])
+];
+
 export const buildDockerImage = async ({
   buildContextPath,
   buildArgs,
@@ -873,7 +904,6 @@ export const buildDockerImage = async ({
 
   const usesRegistryCache = Boolean(cacheFromRef || cacheToRef);
   const useStacktapeBuilder = await needsStacktapeBuilder({ builderImages, registryCache: usesRegistryCache });
-  const startsWithoutLayers = usesRegistryCache || Boolean(imageCache);
   if (useStacktapeBuilder) await ensureStacktapeBuilder();
 
   // Only the names go on the command line; Docker reads the values out of its own environment. See
@@ -898,23 +928,13 @@ export const buildDockerImage = async ({
   const iidDirectory = await mkdtemp(join(tmpdir(), 'stp-image-id-'));
   const iidFilePath = join(iidDirectory, 'id');
   const command = [
-    // Every build loads its image into the local image store, whichever builder runs it.
-    // `docker build` of a Docker client before version 23, which a CI machine may have, knows no `--load` or `--cache-to`.
-    ...(useStacktapeBuilder || startsWithoutLayers ? ['buildx', 'build'] : ['build']),
-    ...(useStacktapeBuilder ? ['--builder', STACKTAPE_BUILDER_NAME] : []),
-    '--load',
-    // Docker's own builder uses a base image from the local image store however old it is, and nothing refreshed it
-    // before this build. Stacktape's builder always asks the registry.
-    ...(startsWithoutLayers && !useStacktapeBuilder ? ['--pull'] : []),
+    ...toBuildCommand({ useStacktapeBuilder, startsWithoutLayers: usesRegistryCache || Boolean(imageCache) }),
     '--iidfile',
     iidFilePath,
     ...(dockerBuildOutputArchitecture ? ['--platform', dockerBuildOutputArchitecture] : []),
     '-t',
     imageTag,
-    ...(cacheFromRef ? ['--cache-from', `type=registry,ref=${cacheFromRef}`] : []),
-    ...(cacheToRef ? ['--cache-to', `type=registry,ref=${cacheToRef},image-manifest=true,mode=max`] : []),
-    ...(imageCache?.previousImage ? ['--cache-from', `type=registry,ref=${imageCache.previousImage}`] : []),
-    ...(imageCache ? ['--cache-to', 'type=inline'] : []),
+    ...toCacheFlags({ cacheFromRef, cacheToRef, imageCache }),
     // A generated build file may live on another Windows drive than the context; `relative` is absolute then.
     ...(dockerfilePath
       ? ['-f', isAbsolute(dockerfilePath) ? dockerfilePath : join(buildContextPath, dockerfilePath)]
