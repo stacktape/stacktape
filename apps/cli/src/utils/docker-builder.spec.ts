@@ -23,10 +23,34 @@ case "$1 $2" in
     printf 'Name:   stacktape-builder\\nDriver: %s\\n' "$(cat "$BUILDER_FILE")" ;;
   "buildx rm") : > "$BUILDER_FILE" ;;
   "buildx create") echo docker-container > "$BUILDER_FILE" ;;
+  "image inspect") echo '[{"Id":"sha256:built","Size":1,"Created":"2026-01-01T00:00:00Z"}]' ;;
 esac
+previous=
+for argument in "$@"; do
+  [ "$previous" = --iidfile ] && printf 'sha256:built' > "$argument"
+  previous=$argument
+done
+exit 0
 `;
 
-const runScenario = async ({ store, builder }: { store: string; builder?: string }) => {
+const BUILDER_CHOICE = `
+    import { ensureStacktapeBuilder, needsStacktapeBuilder } from './src/utils/docker';
+    const frontend = await needsStacktapeBuilder({ builderImages: ['ghcr.io/railwayapp/railpack-frontend:v0.40.1'] });
+    const plain = await needsStacktapeBuilder({ builderImages: [] });
+    const registryCache = await needsStacktapeBuilder({ registryCache: true });
+    if (frontend) await Promise.all([ensureStacktapeBuilder(), ensureStacktapeBuilder()]);
+    console.log(JSON.stringify({ frontend, plain, registryCache }));
+  `;
+
+const runScenario = async ({
+  store,
+  builder,
+  script = BUILDER_CHOICE
+}: {
+  store: string;
+  builder?: string;
+  script?: string;
+}) => {
   const directory = await mkdtemp(join(tmpdir(), 'stacktape-docker-builder-'));
   temporaryDirectories.push(directory);
   await writeFile(join(directory, 'docker'), FAKE_DOCKER);
@@ -34,13 +58,6 @@ const runScenario = async ({ store, builder }: { store: string; builder?: string
   const log = join(directory, 'docker.log');
   const builderFile = join(directory, 'builder');
   await writeFile(builderFile, builder ?? '');
-  const script = `
-    import { ensureStacktapeBuilder, needsStacktapeBuilder } from './src/utils/docker';
-    const frontend = await needsStacktapeBuilder({ builderImages: ['ghcr.io/railwayapp/railpack-frontend:v0.40.1'] });
-    const plain = await needsStacktapeBuilder({ builderImages: [] });
-    if (frontend) await Promise.all([ensureStacktapeBuilder(), ensureStacktapeBuilder()]);
-    console.log(JSON.stringify({ frontend, plain }));
-  `;
   const child = Bun.spawnSync(['bun', '-e', script], {
     cwd: cliRoot,
     env: {
@@ -54,16 +71,20 @@ const runScenario = async ({ store, builder }: { store: string; builder?: string
   expect(child.exitCode, child.stderr.toString()).toBe(0);
   const commands = (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
   return {
-    ...(JSON.parse(child.stdout.toString().trim().split('\n').at(-1)!) as { frontend: boolean; plain: boolean }),
+    ...(JSON.parse(child.stdout.toString().trim().split('\n').at(-1)!) as {
+      frontend: boolean;
+      plain: boolean;
+      registryCache: boolean;
+    }),
     commands,
     builder: (await readFile(builderFile, 'utf8')).trim()
   };
 };
 
 describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () => {
-  test('a frontend build on the classic image store gets the docker-container builder, created once', async () => {
+  test('a frontend or registry-cached build on the classic image store gets the docker-container builder, created once', async () => {
     const result = await runScenario({ store: 'classic' });
-    expect(result).toMatchObject({ frontend: true, plain: false, builder: 'docker-container' });
+    expect(result).toMatchObject({ frontend: true, plain: false, registryCache: true, builder: 'docker-container' });
     expect(result.commands.filter((command) => command.startsWith('info'))).toHaveLength(1);
     expect(result.commands.filter((command) => command.startsWith('buildx create'))).toEqual([
       'buildx create --name stacktape-builder --driver docker-container'
@@ -72,7 +93,7 @@ describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () =
 
   test('the containerd image store keeps every build on the default builder', async () => {
     const result = await runScenario({ store: 'containerd' });
-    expect(result).toMatchObject({ frontend: false, plain: false });
+    expect(result).toMatchObject({ frontend: false, plain: false, registryCache: false });
     expect(result.commands.some((command) => command.startsWith('buildx'))).toBe(false);
   });
 
@@ -84,7 +105,47 @@ describe.skipIf(process.platform === 'win32')("Stacktape's buildx builder", () =
     expect(kept.commands.some((command) => command.startsWith('buildx create'))).toBe(false);
   });
 
-  test('an unanswered `docker info` keeps the default builder, as before', async () => {
-    expect(await runScenario({ store: 'unreachable' })).toMatchObject({ frontend: false, plain: false });
+  // Before version 23, `docker build` knows no `--load`. A CI machine that keeps its images must not build on the base
+  // image of its first build, and Stacktape's own builder always asks the registry.
+  test('a CI build uses buildx and takes its base images from the registry; a local build does neither', async () => {
+    const script = `
+      import { buildDockerImage } from './src/utils/docker';
+      const build = (imageTag, cache) => buildDockerImage({ buildContextPath: '/context', imageTag, ...cache });
+      await build('local', {});
+      await build('own-cache', { imageCache: { previousImage: 'registry/repo:previous' } });
+      await build('no-cache', { imageCache: { previousImage: undefined } });
+      await build('registry-cache', { cacheFromRef: 'registry/repo:cache', cacheToRef: 'registry/repo:cache' });
+      console.log('{}');
+      process.exit(0);
+    `;
+    const buildsWith = async (store: string) =>
+      (await runScenario({ store, script })).commands
+        .filter((command) => command.includes(' --load '))
+        .map((command) => command.replace(/ --iidfile .*? -t /, ' -t ').replace(/ \S*context$/, ''));
+    const ownBuilder = [
+      'build --load -t local',
+      'buildx build --load --pull -t own-cache --cache-from type=registry,ref=registry/repo:previous --cache-to type=inline',
+      'buildx build --load --pull -t no-cache --cache-to type=inline'
+    ];
+    const registryCache =
+      '-t registry-cache --cache-from type=registry,ref=registry/repo:cache --cache-to type=registry,ref=registry/repo:cache,image-manifest=true,mode=max';
+    expect(await buildsWith('classic')).toEqual([
+      ...ownBuilder,
+      `buildx build --builder stacktape-builder --load ${registryCache}`
+    ]);
+    expect(await buildsWith('containerd')).toEqual([...ownBuilder, `buildx build --load --pull ${registryCache}`]);
+    // Without an answer the store may be the classic one, whose default builder cannot export a registry cache.
+    expect(await buildsWith('unreachable')).toEqual([
+      ...ownBuilder,
+      `buildx build --builder stacktape-builder --load ${registryCache}`
+    ]);
+  });
+
+  test("an unanswered `docker info` keeps the default builder, except for a registry cache, which gets Stacktape's", async () => {
+    expect(await runScenario({ store: 'unreachable' })).toMatchObject({
+      frontend: false,
+      plain: false,
+      registryCache: true
+    });
   });
 });

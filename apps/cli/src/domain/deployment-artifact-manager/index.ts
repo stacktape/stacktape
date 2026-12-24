@@ -1051,11 +1051,14 @@ class DeploymentArtifactManager {
         // Images in use are kept by tag and by digest afterwards, in #withoutImagesInUse.
         reusedImageTags: this.previouslyUploadedImageTagsUsedInDeployment,
         versionsToKeepPerName: this.maxArtifactVersionsToKeep,
-        // Every job that builds an image can export a registry cache (`getCacheRef` in the packaging manager).
+        // The jobs whose build can export a registry cache (`getCacheRef` in the packaging manager). A JavaScript image
+        // starts from its previous version instead.
         registryCacheTags: [
           ...configManager.allContainersRequiringPackaging,
           ...configManager.agentCoreRuntimesRequiringPackaging
-        ].map(({ jobName }) => getEcrCacheImageTag(jobName))
+        ]
+          .filter(({ packaging }) => packaging.type !== 'js-bundle')
+          .map(({ jobName }) => getEcrCacheImageTag(jobName))
       }
     });
 
@@ -1951,6 +1954,16 @@ class DeploymentArtifactManager {
         })
     );
     return objectsToRemove;
+  };
+
+  /** The newest image version of the job in the registry when this operation started. */
+  getLatestImageUrlForJob = (jobName: string) => {
+    const latest = this.previousImages
+      .filter(({ name }) => name === jobName)
+      .filter(hasVersion)
+      .toSorted((a, b) => b.version.localeCompare(a.version))
+      .at(0);
+    return latest?.tag ? this.getImageUrlForJob({ tag: latest.tag }) : undefined;
   };
 
   getExistingDigestsForJob = (jobName: string) => {
