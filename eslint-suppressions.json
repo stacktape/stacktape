@@ -4219,7 +4219,7 @@
   },
   "apps/cli/src/domain/packaging-manager/dependency-installer.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 5
