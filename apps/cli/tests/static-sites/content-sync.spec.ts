@@ -278,23 +278,33 @@ test('each hosting content type stores the cache headers its framework expects',
     // Gatsby's `static/` holds hashed images and fonts too; only its folder rule makes them immutable, not `**/*.js`.
     'static/logo.png',
     '_astro/app.js',
-    '_app/app.js',
+    '_app/immutable/app.js',
+    '_app/version.json',
     '_nuxt/app.js',
+    '_nuxt/builds/latest.json',
+    '_next/static/app.js',
+    // An ID looks like a content hash, so no preset may trust a name outside the framework folders.
+    'assets/tenant-3f2a1b9c.css',
     'page-data/index.json',
     'app-data.json',
     'sw.js',
     'robots.txt'
   ];
+  const frameworkBuilt = ['_astro/app.js', '_app/immutable/app.js', '_nuxt/app.js', '_next/static/app.js'];
   // HTML must be revalidated so a release shows up; hashed framework assets are safe to cache forever.
   const presets: { preset: SupportedHeaderPreset; immutable: string[]; revalidate: string[] }[] = [
-    { preset: 'static-website', immutable: [], revalidate: files },
-    { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png'], revalidate: html },
+    { preset: 'static-website', immutable: frameworkBuilt, revalidate: files },
+    { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png', ...frameworkBuilt], revalidate: html },
     { preset: 'astro-static-website', immutable: ['_astro/app.js'], revalidate: html },
-    { preset: 'sveltekit-static-website', immutable: ['_app/app.js'], revalidate: html },
-    { preset: 'nuxt-static-website', immutable: ['_nuxt/app.js'], revalidate: html },
+    {
+      preset: 'sveltekit-static-website',
+      immutable: ['_app/immutable/app.js'],
+      revalidate: [...html, '_app/version.json']
+    },
+    { preset: 'nuxt-static-website', immutable: ['_nuxt/app.js'], revalidate: [...html, '_nuxt/builds/latest.json'] },
     {
       preset: 'gatsby-static-website',
-      immutable: ['static/app.js', 'static/logo.png', '_astro/app.js', '_app/app.js', '_nuxt/app.js'],
+      immutable: ['static/app.js', 'static/logo.png', 'assets/tenant-3f2a1b9c.css', ...frameworkBuilt],
       revalidate: [...html, 'page-data/index.json', 'app-data.json', 'sw.js']
     }
   ];

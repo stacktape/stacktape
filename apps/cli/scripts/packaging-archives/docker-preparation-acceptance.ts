@@ -21,6 +21,8 @@
  *   never installs emulation, and a missing platform leads to one refused binfmt request for that platform only, with
  *   the pinned helper. Other jobs are still packaged.
  * - The registry cache builder and ECR login are prepared only for a build that uses the cache, and before it runs.
+ *   Only a Dockerfile with several stages needs that cache: a single-stage image starts from its previous version in
+ *   the registry, on the local builder.
  *   Only a CI job uses the cache; on a developer machine an existing stack's image builds with the local builder.
  * - A job that needs Docker still fails with `DOCKER_NOT_RUNNING` or `DOCKER_NOT_INSTALLED`.
  * - Across a series of deployments against one image registry, each image job's registry cache tag survives while the
@@ -266,11 +268,13 @@ if [ "$daemon" = stuck ]; then
 fi
 
 platform=
+builder=
 iidfile=
 load=no
 previous=
 for argument in "$@"; do
   [ "$previous" = --platform ] && platform=$argument
+  [ "$previous" = --builder ] && builder=$argument
   [ "$previous" = --iidfile ] && iidfile=$argument
   [ "$argument" = --load ] && load=yes
   previous=$argument
@@ -301,7 +305,9 @@ registry_ref() {
   shift
   ref_previous=
   for argument in "$@"; do
-    [ "$ref_previous" = "$flag" ] && printf '%s' "$argument" | sed -e 's/^type=registry,ref=//' -e 's/,.*$//'
+    if [ "$ref_previous" = "$flag" ]; then
+      case "$argument" in type=registry,ref=*) printf '%s' "$argument" | sed -e 's/^type=registry,ref=//' -e 's/,.*$//' ;; esac
+    fi
     ref_previous=$argument
   done
 }
@@ -355,12 +361,12 @@ case "$1" in
         echo 'default* docker running v0.32.2'
         exit 0 ;;
       build)
-        if [ "$cache_builder" != yes ]; then
+        if [ "$builder" = stacktape-builder ] && [ "$cache_builder" != yes ]; then
           record answered 1 'no cache builder' "$@"
           echo 'ERROR: no builder "stacktape-builder" found' >&2
           exit 1
         fi
-        if [ ! -f "$state/logged-in" ]; then
+        if [ -n "$(registry_ref --cache-from "$@")$(registry_ref --cache-to "$@")" ] && [ ! -f "$state/logged-in" ]; then
           record answered 1 'registry cache without login' "$@"
           echo 'ERROR: failed to solve: failed to fetch cache: unexpected status: 403 Forbidden' >&2
           exit 1
@@ -519,6 +525,12 @@ const NATIVE_HANDLER =
 const IMAGE_FILES = {
   'image/Dockerfile': 'FROM scratch\nCOPY hello.txt /hello.txt\n',
   'image/hello.txt': 'Docker preparation acceptance\n'
+};
+/** A stage that is in no image, so only the registry cache of every step can keep its result. */
+const MULTI_STAGE_IMAGE_FILES = {
+  ...IMAGE_FILES,
+  'image/Dockerfile':
+    'FROM scratch AS files\nCOPY hello.txt /hello.txt\nFROM scratch\nCOPY --from=files /hello.txt /hello.txt\n'
 };
 const ARTIFACT_FILES = { 'artifact/index.js': 'exports.handler = async () => ({ ok: true });\n' };
 
@@ -1280,22 +1292,26 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
         state: { daemon: 'running', platforms: ALL_PLATFORMS, cacheBuilderExists: true }
       },
       resources: { cached: workerService('x86_64'), single: lambda('./src/single.ts') },
-      files: { 'src/single.ts': HANDLER, ...IMAGE_FILES },
+      files: { 'src/single.ts': HANDLER, ...MULTI_STAGE_IMAGE_FILES },
       check: (run) => {
         expectPackaged(run, ['cached-service-container', 'single']);
-        // The builder check and the ECR login run at the same time, so either may reach Docker first.
+        // Docker's image store decides whether the builder is needed. That question, the builder check after it and the
+        // ECR login run at the same time, so the login may reach Docker at any point among them.
         const [platformCheck, ...rest] = operations(run);
+        const preparation = rest.slice(0, 3);
         expect(
           platformCheck === 'buildx inspect' &&
-            JSON.stringify(rest.slice(0, 2).sort()) === JSON.stringify(['buildx inspect', 'login']) &&
-            JSON.stringify(rest.slice(2)) === JSON.stringify(['buildx build', 'image inspect']),
-          `Docker was asked ${JSON.stringify(operations(run))}, expected the platform check, the builder check and the login, then the cached build.`
+            preparation.includes('login') &&
+            JSON.stringify(preparation.filter((operation) => operation !== 'login')) ===
+              JSON.stringify(['info', 'buildx inspect']) &&
+            JSON.stringify(rest.slice(3)) === JSON.stringify(['buildx build', 'image inspect']),
+          `Docker was asked ${JSON.stringify(operations(run))}, expected the platform check, the image store question, the builder check and the login, then the cached build.`
         );
         expect(
           run.dockerOperations.some(({ reason }) => reason === 'cache builder'),
           'The Stacktape builder was not checked.'
         );
-        const build = run.dockerOperations[3]!;
+        const build = run.dockerOperations[4]!;
         expect(
           build.args.includes('stacktape-builder') &&
             build.args.includes('--cache-from') &&
@@ -1304,6 +1320,75 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
         );
         expect(run.result!.ecrAuthorizations === 1, `ECR authorization ran ${run.result!.ecrAuthorizations} times.`);
         return 'builder check and ECR login once, just before the cached amd64 build';
+      }
+    },
+    {
+      name: 'images that need no registry cache in CI',
+      command: 'deploy',
+      ci: true,
+      docker: { kind: 'stand-in', state: { daemon: 'running', platforms: HOST_PLATFORMS, cacheBuilderExists: true } },
+      resources: {
+        web: workerService('x86_64'),
+        bundled: {
+          type: 'worker-service',
+          properties: {
+            packaging: { type: 'js-bundle', properties: { entryfilePath: './src/worker.ts' } },
+            resources: { cpu: 0.25, memory: 512, architecture: 'x86_64' }
+          }
+        }
+      },
+      files: { 'src/worker.ts': 'setInterval(() => {}, 60_000);\n', ...IMAGE_FILES },
+      deployments: [
+        { files: { 'image/hello.txt': 'deployment 1\n' } },
+        { files: { 'image/hello.txt': 'deployment 2\n' } }
+      ],
+      check: (run) => {
+        const deployments = run.deployments ?? [];
+        expect(deployments.length === 2, `${deployments.length} deployments ran.`);
+        const buildsOf = (job: string) =>
+          deployments.flatMap(({ dockerOperations }) =>
+            dockerOperations
+              .filter(({ operation, args }) => operation === 'buildx build' && valueAfter(args, '-t')?.includes(job))
+              .map(({ args }) => args)
+          );
+        deployments.forEach((deployment, index) => {
+          expect(
+            deployment.exitCode === 0 && deployment.result?.outcome === 'packaged',
+            `Deployment ${index + 1} failed: ${deployment.result?.error?.message ?? 'no result'}`
+          );
+          expect(
+            !deployment.dockerOperations.some(
+              ({ args, reason }) => args.includes('--builder') || reason === 'cache builder'
+            ),
+            `Deployment ${index + 1} used the separate builder.`
+          );
+        });
+        // A CI machine that keeps its images must not build on a base image from its first build.
+        expect(
+          [...buildsOf('web'), ...buildsOf('bundled')].every((args) => args.includes('--pull')),
+          'A build can use an outdated base image from the local image store.'
+        );
+        const web = buildsOf('web');
+        expect(
+          web.length === 2 && web.every((args) => valueAfter(args, '--cache-to') === 'type=inline'),
+          `The single-stage image does not carry its cache: ${web.map((args) => args.join(' ')).join('; ')}.`
+        );
+        const pushed =
+          deployments[0]?.dockerOperations
+            .filter(({ operation }) => operation === 'push')
+            .map(({ args }) => args[1] ?? '')
+            .find((reference) => tagOf(reference).startsWith('web')) ?? 'no pushed image';
+        const starts = web.map((args) => valueAfter(args, '--cache-from'));
+        expect(
+          starts[0] === undefined && starts[1] === `type=registry,ref=${pushed}`,
+          `The builds started from ${starts}, not from nothing and then ${pushed}.`
+        );
+        const bundled = buildsOf('bundled');
+        expect(
+          bundled.length === 1 && !bundled.some((args) => args.includes('--cache-from')),
+          `The bundled image, which runs no command, started from a cache: ${bundled.map((args) => args.join(' ')).join('; ')}.`
+        );
+        return `the local builder, starting from ${tagOf(pushed)}`;
       }
     },
     {
@@ -1350,7 +1435,7 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
       ci: true,
       docker: { kind: 'stand-in', state: { daemon: 'running', platforms: HOST_PLATFORMS, cacheBuilderExists: true } },
       resources: { web: workerService('x86_64'), worker: workerService('x86_64') },
-      files: IMAGE_FILES,
+      files: MULTI_STAGE_IMAGE_FILES,
       previousVersionsToKeep: 1,
       deployments: [
         { files: { 'image/hello.txt': 'deployment 1\n' } },

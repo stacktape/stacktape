@@ -1,6 +1,6 @@
 import type { StdTransformer } from '@utils/streams';
 import type { StacktapeArgs } from 'src/config/cli/types';
-import type { DockerBuildOutputArchitecture } from '@stacktape/packaging/runtime-contracts';
+import type { DockerBuildOutputArchitecture, ImageCache } from '@stacktape/packaging/runtime-contracts';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -837,6 +837,37 @@ export const dockerRun = async ({
   });
 };
 
+/** The build command up to its own options. Every build loads its image into the local image store. */
+const toBuildCommand = ({
+  useStacktapeBuilder,
+  startsWithoutLayers
+}: {
+  useStacktapeBuilder: boolean;
+  /** A CI build, which uses a cache from the registry. */
+  startsWithoutLayers: boolean;
+}) => {
+  if (useStacktapeBuilder) return ['buildx', 'build', '--builder', STACKTAPE_BUILDER_NAME, '--load'];
+  // `docker build` of a Docker client before version 23, which a CI machine may have, knows no `--load` or `--cache-to`.
+  // Docker's own builder uses a base image from the local image store however old it is, and nothing refreshed it before
+  // a CI build. Stacktape's builder always asks the registry.
+  return startsWithoutLayers ? ['buildx', 'build', '--load', '--pull'] : ['build', '--load'];
+};
+
+const toCacheFlags = ({
+  cacheFromRef,
+  cacheToRef,
+  imageCache
+}: {
+  cacheFromRef: string | undefined;
+  cacheToRef: string | undefined;
+  imageCache: ImageCache | undefined;
+}) => [
+  ...(cacheFromRef ? ['--cache-from', `type=registry,ref=${cacheFromRef}`] : []),
+  ...(cacheToRef ? ['--cache-to', `type=registry,ref=${cacheToRef},image-manifest=true,mode=max`] : []),
+  ...(imageCache?.previousImage ? ['--cache-from', `type=registry,ref=${imageCache.previousImage}`] : []),
+  ...(imageCache ? ['--cache-to', 'type=inline'] : [])
+];
+
 export const buildDockerImage = async ({
   buildContextPath,
   buildArgs,
@@ -845,6 +876,7 @@ export const buildDockerImage = async ({
   dockerBuildOutputArchitecture,
   cacheFromRef,
   cacheToRef,
+  imageCache,
   secrets,
   builderImages
 }: {
@@ -857,6 +889,7 @@ export const buildDockerImage = async ({
   cacheFromRef?: string;
   /** ECR image ref for pushing cache layers */
   cacheToRef?: string;
+  imageCache?: ImageCache;
   /** BuildKit secrets by id; see `toBuildSecretsPassthrough`. */
   secrets?: Record<string, string>;
   /** The build's own frontend, such as Railpack's; see `needsStacktapeBuilder`. */
@@ -869,8 +902,8 @@ export const buildDockerImage = async ({
       : join(process.cwd(), buildContextPath)
     : process.cwd();
 
-  const useRemoteCache = Boolean(cacheFromRef || cacheToRef);
-  const useStacktapeBuilder = useRemoteCache || (await needsStacktapeBuilder({ builderImages }));
+  const usesRegistryCache = Boolean(cacheFromRef || cacheToRef);
+  const useStacktapeBuilder = await needsStacktapeBuilder({ builderImages, registryCache: usesRegistryCache });
   if (useStacktapeBuilder) await ensureStacktapeBuilder();
 
   // Only the names go on the command line; Docker reads the values out of its own environment. See
@@ -895,17 +928,13 @@ export const buildDockerImage = async ({
   const iidDirectory = await mkdtemp(join(tmpdir(), 'stp-image-id-'));
   const iidFilePath = join(iidDirectory, 'id');
   const command = [
-    // The registry cache and a frontend on the classic image store need the docker-container builder. Every build
-    // loads its image into the local image store, whichever builder runs it.
-    ...(useStacktapeBuilder ? ['buildx', 'build', '--builder', STACKTAPE_BUILDER_NAME] : ['build']),
-    '--load',
+    ...toBuildCommand({ useStacktapeBuilder, startsWithoutLayers: usesRegistryCache || Boolean(imageCache) }),
     '--iidfile',
     iidFilePath,
     ...(dockerBuildOutputArchitecture ? ['--platform', dockerBuildOutputArchitecture] : []),
     '-t',
     imageTag,
-    ...(cacheFromRef ? ['--cache-from', `type=registry,ref=${cacheFromRef}`] : []),
-    ...(cacheToRef ? ['--cache-to', `type=registry,ref=${cacheToRef},image-manifest=true,mode=max`] : []),
+    ...toCacheFlags({ cacheFromRef, cacheToRef, imageCache }),
     // A generated build file may live on another Windows drive than the context; `relative` is absolute then.
     ...(dockerfilePath
       ? ['-f', isAbsolute(dockerfilePath) ? dockerfilePath : join(buildContextPath, dockerfilePath)]
@@ -1014,12 +1043,12 @@ const dockerEndpointKey = () =>
     .map((value) => value ?? '')
     .join('|');
 
-const containerdImageStore = new Map<string, Promise<boolean>>();
+const containerdImageStore = new Map<string, Promise<boolean | undefined>>();
 
 /**
  * Whether Docker keeps images in containerd. It is the default for new installs from Docker Engine 29 and Docker
- * Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store. Asked once per endpoint. An
- * unanswered question counts as containerd, so the build runs as before and reports Docker's own error.
+ * Desktop 4.34; upgraded installs and GitHub's hosted runners keep the classic store. Asked once per endpoint;
+ * `undefined` when Docker gave no answer.
  */
 const usesContainerdImageStore = () => {
   const key = dockerEndpointKey();
@@ -1030,7 +1059,7 @@ const usesContainerdImageStore = () => {
       () => {
         // A Docker that is still starting is asked again by the next build.
         containerdImageStore.delete(key);
-        return true;
+        return undefined;
       }
     );
     containerdImageStore.set(key, answer);
@@ -1039,13 +1068,26 @@ const usesContainerdImageStore = () => {
 };
 
 /**
- * Whether a build has to run on Stacktape's docker-container builder although it uses no registry cache. A build with
- * its own BuildKit frontend (Railpack's) uses BuildKit's merge operation, which Docker's default builder refuses on the
- * classic image store: "requested experimental feature mergeop has been disabled on the build server". That builder
- * cannot read the local image store, so the caller should not prepare base images there.
+ * Whether a build has to run on Stacktape's docker-container builder. On the classic image store, Docker's default
+ * builder cannot export a registry cache, and it refuses BuildKit's merge operation, which a build with its own frontend
+ * (Railpack's) uses: "requested experimental feature mergeop has been disabled on the build server". On the containerd
+ * store it does both, and saves starting the other builder and copying the image out of it. Stacktape's builder cannot
+ * read the local image store, so the caller should not prepare base images there.
+ *
+ * When Docker does not say which store it has, a registry cache takes Stacktape's builder, which works on both. Any
+ * other build stays on the default builder and reports Docker's own error.
  */
-export const needsStacktapeBuilder = async ({ builderImages }: { builderImages?: string[] | undefined }) =>
-  Boolean(builderImages?.length) && !(await usesContainerdImageStore());
+export const needsStacktapeBuilder = async ({
+  builderImages,
+  registryCache = false
+}: {
+  builderImages?: string[] | undefined;
+  /** The build imports or exports a cache in a registry. */
+  registryCache?: boolean;
+}) => {
+  if (registryCache) return (await usesContainerdImageStore()) !== true;
+  return Boolean(builderImages?.length) && (await usesContainerdImageStore()) === false;
+};
 
 const stacktapeBuilders = new Map<string, Promise<void>>();
 
