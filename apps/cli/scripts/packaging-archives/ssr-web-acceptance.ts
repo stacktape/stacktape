@@ -549,6 +549,17 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
       );
     }
 
+    if (adapter.resourceType === 'nextjs-web' && adapter.dynamicRoute) {
+      // Webhook senders often don't follow redirects, so an API route answers with and without the slash.
+      const withSlash = await invoke(httpEvent({ path: `${adapter.dynamicRoute.path}/` }));
+      check(
+        starter,
+        `GET ${adapter.dynamicRoute.path}/ answers without a redirect`,
+        withSlash.statusCode === 200 && decodeBody(withSlash).includes(adapter.dynamicRoute.expectedText),
+        `status=${String(withSlash.statusCode)} location=${String(headerOf(withSlash, 'location'))}`
+      );
+    }
+
     if (starter === 'tanstack-start-serverless') {
       const alternate = await invoke(httpEvent({ path: '/probe/t42' }));
       check(

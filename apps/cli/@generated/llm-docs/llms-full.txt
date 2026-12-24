@@ -2148,7 +2148,7 @@ stacktape bucket sync --bucket-id my-app-assets-bucket --source-path ./dist --re
 | `--bucket-id` | no | `string` | Bucket ID — The identifier of the destination bucket (either the AWS physical resource ID or the bucket name). | - |
 | `-c, --config` | no | `string` | Config File Path — The path to your Stacktape configuration file, relative to the current working directory. Without it, Stacktape uses the one `stacktape.ts`, `stacktape.yml`, `stacktape.yaml` or `stacktape.js` in the working directory. When there are several, the command stops and asks you to choose one with this option. | - |
 | `--cwd` | no | `string` | Current Working Directory — The working directory for the operation. All file paths in your configuration will be resolved relative to this directory. By default, this is the directory containing the configuration file. | - |
-| `--headers-preset` | no | `string` | Headers Preset — Configures HTTP headers of uploaded files based on a selected preset. • `static-website`: Caches all content on the CDN. Browsers revalidate everything except framework build folders such as `_astro/**` and `_nuxt/**`. • `gatsby-static-website`: Optimized for static websites built with Gatsby. • `single-page-app`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep `static/**` and framework build folders for a year. Other files get no cache header. • `astro-static-website`: Optimized for Astro static sites. `_astro/**` assets are immutable. • `sveltekit-static-website`: Optimized for SvelteKit static sites. `_app/immutable/**` assets are immutable. • `nuxt-static-website`: Optimized for Nuxt static sites. `_nuxt/**` assets are immutable, except `_nuxt/builds/**`. | `static-website`, `gatsby-static-website`, `single-page-app`, `astro-static-website`, `sveltekit-static-website`, `nuxt-static-website` |
+| `--headers-preset` | no | `string` | Headers Preset — Configures HTTP headers of uploaded files based on a selected preset. • `static-website`: Caches all content on the CDN. Browsers revalidate everything except scripts, styles and fonts in framework folders such as `_astro/` and `_nuxt/`. • `gatsby-static-website`: Optimized for static websites built with Gatsby. • `single-page-app`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep `static/**` and scripts, styles and fonts in framework folders for a year. Other files get no cache header. • `astro-static-website`: Optimized for Astro static sites. `_astro/**` assets are immutable. • `sveltekit-static-website`: Optimized for SvelteKit static sites. `_app/immutable/**` assets are immutable. • `nuxt-static-website`: Optimized for Nuxt static sites. `_nuxt/**` assets are immutable, except `_nuxt/builds/**`. | `static-website`, `gatsby-static-website`, `single-page-app`, `astro-static-website`, `sveltekit-static-website`, `nuxt-static-website` |
 | `-h, --help` | no | `string` | Show Help — If provided, the command will not execute and will instead print help information. | - |
 | `--invalidate-cdn-cache` | no | `boolean` | Invalidate CDN Cache — If `true`, invalidates the cache of the CDN connected to the bucket. | - |
 | `--log-level` | no | `string` | Log Level — The level of logs to print to the console. • `info`: Basic information about the operation. • `error`: Only errors. • `debug`: Detailed information for debugging. | `info`, `debug`, `error` |
@@ -2176,8 +2176,8 @@ Applies HTTP cache headers to uploaded files (overrides `directoryUpload.headers
 
 | Preset | Behavior |
 |--------|----------|
-| `static-website` | Browsers revalidate every request, except for framework build folders such as `_astro/**` and `_nuxt/**`; shared caches keep files for a year. |
-| `single-page-app` | Browsers revalidate HTML; files under `static/` and framework build folders are immutable for a year. Other files get no cache header. |
+| `static-website` | Browsers revalidate every request, except for scripts, styles, and fonts in framework folders such as `_astro/` and `_nuxt/`; shared caches keep files for a year. |
+| `single-page-app` | Browsers revalidate HTML; files under `static/` and scripts, styles, and fonts in framework folders are immutable for a year. Other files get no cache header. |
 | `gatsby-static-website` | Browsers revalidate HTML and page data; files under `static/` are immutable for a year. |
 | `astro-static-website` | `_astro/**` assets marked immutable. |
 | `sveltekit-static-website` | `_app/immutable/**` assets marked immutable. |
@@ -37943,14 +37943,14 @@ export default defineConfig(() => {
 
 | Preset | Best fit | Caching and routing |
 |--------|----------|---------------------|
-| `static-website` | Multi-page static sites | Browsers revalidate on each use, except framework build folders; shared caches hold up to 1 year. |
-| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; browsers revalidate HTML; caches `static/**` and framework build folders immutable for 1 year; other files get no cache header. |
+| `static-website` | Multi-page static sites | Browsers revalidate on each use, except framework scripts, styles, and fonts, which they keep for 1 year; shared caches hold up to 1 year. |
+| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; browsers revalidate HTML; caches `static/**` and framework scripts, styles, and fonts immutable for 1 year; other files get no cache header. |
 | `astro-static-website` | Static Astro builds | Caches `_astro/**` immutable for 1 year; browsers revalidate HTML. |
 | `sveltekit-static-website` | Static SvelteKit builds | Caches `_app/immutable/**` immutable for 1 year; browsers revalidate HTML and the rest of `_app/`. |
 | `nuxt-static-website` | Static Nuxt builds | Caches `_nuxt/**` immutable for 1 year; browsers revalidate HTML and `_nuxt/builds/**`. |
 | `gatsby-static-website` | Static Gatsby builds | Revalidates HTML, page data, `app-data.json`, and `sw.js`; caches static assets, JS, and CSS immutable for 1 year. |
 
-Framework build folders are `_astro/`, `_next/static/`, `_app/immutable/`, and `_nuxt/` (except `_nuxt/builds/`). Their file names change when the content changes, with one exception: Astro names an optimized remote image after its URL and size. If you replace such a picture, give it a new URL, or returning visitors keep the old one.
+Framework scripts, styles, and fonts are the JS, CSS, and font files in `_astro/`, `_next/static/`, `_app/immutable/`, and `_nuxt/`. Their file names change when the content changes. Images and HTML in these folders can keep their name, so the two generic presets leave them out: Astro, for example, names an optimized remote image after its URL and size. `astro-static-website` caches those images for a year too. If you use it and replace such a picture, give it a new URL, or returning visitors keep the old one.
 
 Stacktape doesn't recognize hashed names in other folders, so the JS and CSS that Vite and Angular build get no cache header by default. For Vite, add one `fileOptions` rule for `assets/`:
 
@@ -41258,6 +41258,7 @@ export default defineConfig(() => {
 
 
 - `defaultTTL` applies when the origin omits `Cache-Control` or `Expires`; `minTTL` and `maxTTL` clamp origin headers.
+- `maxTTL: 0` turns CDN caching off for the resource or route rewrite. The cache key then has no effect, compression at the CDN is off, and your origin gets what [`forwardingOptions`](#forwarding) allow. By default, that is everything except `Host` for dynamic origins. If you limit the forwarded headers, `Authorization` no longer reaches your origin.
 - Default `cacheMethods` are `GET`, `HEAD`, and `OPTIONS`.
 - Gzip and Brotli compression are on by default (`disableCompression: true` turns them off). Pass `cachePolicyId` to reuse an existing CloudFront cache policy.
 
@@ -45125,8 +45126,8 @@ export default defineConfig(() => {
 
 | Preset | Caching behavior | Best for |
 |---|---|---|
-| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` and [framework build folders](/resources/frontend/static-hosting#content-presets) immutable for 1 year; other files get no cache header | React, Vue, Angular SPAs |
-| `static-website` | [Framework build folders](/resources/frontend/static-hosting#content-presets) immutable for 1 year; all others CDN-cached / browser-revalidated | Generic static sites |
+| `single-page-app` | `**/*.html` CDN-cached / browser-revalidated; `static/**/*` and [framework scripts, styles, and fonts](/resources/frontend/static-hosting#content-presets) immutable for 1 year; other files get no cache header | React, Vue, Angular SPAs |
+| `static-website` | [Framework scripts, styles, and fonts](/resources/frontend/static-hosting#content-presets) immutable for 1 year; all others CDN-cached / browser-revalidated | Generic static sites |
 | `astro-static-website` | `**/*.html` CDN-cached / browser-revalidated; `_astro/**/*` immutable for 1 year | Astro static builds |
 | `sveltekit-static-website` | `**/*.html` and other `_app/**/*` files CDN-cached / browser-revalidated; `_app/immutable/**/*` immutable for 1 year | SvelteKit static builds |
 | `nuxt-static-website` | `**/*.html` and `_nuxt/builds/**/*` CDN-cached / browser-revalidated; other `_nuxt/**/*` files immutable for 1 year | Nuxt static builds |
@@ -56171,10 +56172,10 @@ Set HTTP headers or tags on files matching specific patterns.
 
 Preset for HTTP caching headers, optimized for your frontend framework.
 
-**`single-page-app`**: Browsers check HTML on each use and keep `static/` and framework build folders for a year.
-Other files, such as Vite's `assets/`, get no cache header. For React/Vue/Angular SPAs.
-**`static-website`**: CDN-cached; browsers check everything on each use except framework build folders (`_astro/`,
-`_nuxt/`, `_next/static/`). For generic static sites.
+**`single-page-app`**: Browsers check HTML on each use and keep `static/` and framework scripts, styles and
+fonts for a year. Other files, such as Vite's `assets/`, get no cache header. For React/Vue/Angular SPAs.
+**`static-website`**: CDN-cached; browsers check everything on each use except the scripts, styles and fonts in
+framework folders (`_astro/`, `_nuxt/`, `_next/static/`). For generic static sites.
 **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**: Framework-specific
 caching (hashed build assets cached forever, HTML always fresh).
 
@@ -67886,8 +67887,8 @@ use and keep `static/` for a year. Files in other folders, such as Vite's `asset
 add a `fileOptions` rule for them.
 
 **`static-website`** (default): For multi-page static sites. All files are CDN-cached, and browsers check for a
-new version on each use, so users always see the latest content after a deploy. Only framework
-build folders (`_astro/`, `_nuxt/`, `_next/static/`) are browser-cached for a year.
+new version on each use, so users always see the latest content after a deploy. Only the
+scripts, styles and fonts in framework folders (`_astro/`, `_nuxt/`, `_next/static/`) are browser-cached for a year.
 
 **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**:
 Framework-specific presets that cache hashed build assets (`_astro/`, `_app/immutable/`, `_nuxt/`)

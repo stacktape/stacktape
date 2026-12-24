@@ -278,6 +278,7 @@ test('each hosting content type stores the cache headers its framework expects',
     // Gatsby's `static/` holds hashed images and fonts too; only its folder rule makes them immutable, not `**/*.js`.
     'static/logo.png',
     '_astro/app.js',
+    '_astro/logo.webp',
     '_app/immutable/app.js',
     '_app/version.json',
     '_nuxt/app.js',
@@ -295,7 +296,7 @@ test('each hosting content type stores the cache headers its framework expects',
   const presets: { preset: SupportedHeaderPreset; immutable: string[]; revalidate: string[] }[] = [
     { preset: 'static-website', immutable: frameworkBuilt, revalidate: files },
     { preset: 'single-page-app', immutable: ['static/app.js', 'static/logo.png', ...frameworkBuilt], revalidate: html },
-    { preset: 'astro-static-website', immutable: ['_astro/app.js'], revalidate: html },
+    { preset: 'astro-static-website', immutable: ['_astro/app.js', '_astro/logo.webp'], revalidate: html },
     {
       preset: 'sveltekit-static-website',
       immutable: ['_app/immutable/app.js'],

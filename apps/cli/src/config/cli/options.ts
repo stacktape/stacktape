@@ -410,9 +410,9 @@ export const headersPreset = z.enum([
 ]).describe(`#### Headers Preset
 ---
 Configures HTTP headers of uploaded files based on a selected preset.
-- \`static-website\`: Caches all content on the CDN. Browsers revalidate everything except framework build folders such as \`_astro/**\` and \`_nuxt/**\`.
+- \`static-website\`: Caches all content on the CDN. Browsers revalidate everything except scripts, styles and fonts in framework folders such as \`_astro/\` and \`_nuxt/\`.
 - \`gatsby-static-website\`: Optimized for static websites built with Gatsby.
-- \`single-page-app\`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep \`static/**\` and framework build folders for a year. Other files get no cache header.
+- \`single-page-app\`: Optimized for Single-Page Applications. Browsers revalidate HTML and keep \`static/**\` and scripts, styles and fonts in framework folders for a year. Other files get no cache header.
 - \`astro-static-website\`: Optimized for Astro static sites. \`_astro/**\` assets are immutable.
 - \`sveltekit-static-website\`: Optimized for SvelteKit static sites. \`_app/immutable/**\` assets are immutable.
 - \`nuxt-static-website\`: Optimized for Nuxt static sites. \`_nuxt/**\` assets are immutable, except \`_nuxt/builds/**\`.`);

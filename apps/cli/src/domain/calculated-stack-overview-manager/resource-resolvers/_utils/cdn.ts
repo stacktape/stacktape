@@ -130,7 +130,7 @@ export const getCloudfrontCustomizedCachePolicyResource = ({
           Math.max(
             ...[defaultOptions.DefaultTTL as number, cachingOptions?.minTTL].filter((value) => value !== undefined)
           ),
-          defaultOptions.MaxTTL as number
+          cachingOptions?.maxTTL ?? (defaultOptions.MaxTTL as number)
         );
   const minTTL =
     cachingOptions?.minTTL !== undefined
@@ -148,6 +148,9 @@ export const getCloudfrontCustomizedCachePolicyResource = ({
             (value) => value !== undefined
           )
         );
+  // With a maximum of 0 CloudFront caches nothing. It then rejects cache key parameters and compression in the policy,
+  // so the origin gets only what the origin request policy forwards.
+  const isCachingOff = maxTTL === 0;
   return cfnResource('AWS::CloudFront::CachePolicy', {
     CachePolicyConfig: {
       DefaultTTL: defaultTTL,
@@ -158,19 +161,27 @@ export const getCloudfrontCustomizedCachePolicyResource = ({
         stackName,
         getCachePolicyHash({ cachingOptions })
       ),
-      ParametersInCacheKeyAndForwardedToOrigin: {
-        CookiesConfig: cachingOptions?.cacheKeyParameters?.cookies
-          ? formatCacheCookiesConfig(cachingOptions?.cacheKeyParameters?.cookies, stpResourceNameName)
-          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.CookiesConfig,
-        EnableAcceptEncodingGzip: !cachingOptions.disableCompression,
-        EnableAcceptEncodingBrotli: !cachingOptions.disableCompression,
-        HeadersConfig: cachingOptions?.cacheKeyParameters?.headers
-          ? formatCacheHeadersConfig(cachingOptions?.cacheKeyParameters?.headers, stpResourceNameName)
-          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig,
-        QueryStringsConfig: cachingOptions?.cacheKeyParameters?.queryString
-          ? formatCacheQueryStringConfig(cachingOptions?.cacheKeyParameters?.queryString, stpResourceNameName)
-          : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig
-      }
+      ParametersInCacheKeyAndForwardedToOrigin: isCachingOff
+        ? {
+            CookiesConfig: { CookieBehavior: 'none' },
+            EnableAcceptEncodingGzip: false,
+            EnableAcceptEncodingBrotli: false,
+            HeadersConfig: { HeaderBehavior: 'none' },
+            QueryStringsConfig: { QueryStringBehavior: 'none' }
+          }
+        : {
+            CookiesConfig: cachingOptions?.cacheKeyParameters?.cookies
+              ? formatCacheCookiesConfig(cachingOptions?.cacheKeyParameters?.cookies, stpResourceNameName)
+              : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.CookiesConfig,
+            EnableAcceptEncodingGzip: !cachingOptions.disableCompression,
+            EnableAcceptEncodingBrotli: !cachingOptions.disableCompression,
+            HeadersConfig: cachingOptions?.cacheKeyParameters?.headers
+              ? formatCacheHeadersConfig(cachingOptions?.cacheKeyParameters?.headers, stpResourceNameName)
+              : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig,
+            QueryStringsConfig: cachingOptions?.cacheKeyParameters?.queryString
+              ? formatCacheQueryStringConfig(cachingOptions?.cacheKeyParameters?.queryString, stpResourceNameName)
+              : defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig
+          }
     }
   });
 };
@@ -201,9 +212,9 @@ export const isCustomCachePolicyNeeded = ({
     (cachingOptions?.cacheKeyParameters?.queryString &&
       getConfigBehaviour(cachingOptions.cacheKeyParameters.queryString) !==
         defaultOptions.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig.QueryStringBehavior) ||
-    (cachingOptions?.defaultTTL && cachingOptions.defaultTTL !== defaultOptions.DefaultTTL) ||
-    (cachingOptions?.maxTTL && cachingOptions.maxTTL !== defaultOptions.MaxTTL) ||
-    (cachingOptions?.minTTL && cachingOptions.minTTL !== defaultOptions.MinTTL)
+    (cachingOptions?.defaultTTL !== undefined && cachingOptions.defaultTTL !== defaultOptions.DefaultTTL) ||
+    (cachingOptions?.maxTTL !== undefined && cachingOptions.maxTTL !== defaultOptions.MaxTTL) ||
+    (cachingOptions?.minTTL !== undefined && cachingOptions.minTTL !== defaultOptions.MinTTL)
   );
 };
 

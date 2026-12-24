@@ -106,14 +106,14 @@ export default defineConfig(() => {
 
 | Preset | Best fit | Caching and routing |
 |--------|----------|---------------------|
-| `static-website` | Multi-page static sites | Browsers revalidate on each use, except framework build folders; shared caches hold up to 1 year. |
-| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; browsers revalidate HTML; caches `static/**` and framework build folders immutable for 1 year; other files get no cache header. |
+| `static-website` | Multi-page static sites | Browsers revalidate on each use, except framework scripts, styles, and fonts, which they keep for 1 year; shared caches hold up to 1 year. |
+| `single-page-app` | React, Vue, Angular, Vite, Webpack SPAs | Serves `index.html` for client-side routes; browsers revalidate HTML; caches `static/**` and framework scripts, styles, and fonts immutable for 1 year; other files get no cache header. |
 | `astro-static-website` | Static Astro builds | Caches `_astro/**` immutable for 1 year; browsers revalidate HTML. |
 | `sveltekit-static-website` | Static SvelteKit builds | Caches `_app/immutable/**` immutable for 1 year; browsers revalidate HTML and the rest of `_app/`. |
 | `nuxt-static-website` | Static Nuxt builds | Caches `_nuxt/**` immutable for 1 year; browsers revalidate HTML and `_nuxt/builds/**`. |
 | `gatsby-static-website` | Static Gatsby builds | Revalidates HTML, page data, `app-data.json`, and `sw.js`; caches static assets, JS, and CSS immutable for 1 year. |
 
-Framework build folders are `_astro/`, `_next/static/`, `_app/immutable/`, and `_nuxt/` (except `_nuxt/builds/`). Their file names change when the content changes, with one exception: Astro names an optimized remote image after its URL and size. If you replace such a picture, give it a new URL, or returning visitors keep the old one.
+Framework scripts, styles, and fonts are the JS, CSS, and font files in `_astro/`, `_next/static/`, `_app/immutable/`, and `_nuxt/`. Their file names change when the content changes. Images and HTML in these folders can keep their name, so the two generic presets leave them out: Astro, for example, names an optimized remote image after its URL and size. `astro-static-website` caches those images for a year too. If you use it and replace such a picture, give it a new URL, or returning visitors keep the old one.
 
 Stacktape doesn't recognize hashed names in other folders, so the JS and CSS that Vite and Angular build get no cache header by default. For Vite, add one `fileOptions` rule for `assets/`:
 

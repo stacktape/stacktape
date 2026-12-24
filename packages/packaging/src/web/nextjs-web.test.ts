@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import {
   describeNextPackagingError,
+  ensureLambdaSharp,
+  exemptApiRoutesFromSlashRedirect,
   getWindowsNextBuildCommand,
   hasDefaultPrismaSchema,
   readInstalledNextVersion,
@@ -112,5 +116,142 @@ describe('Next.js support policy warning', () => {
       []
     );
     expect(await warningsFor({ installedVersion: '15.0.0', now: new Date('2026-10-21T00:00:01Z') })).toHaveLength(1);
+  });
+});
+
+describe('sharp in the image function', () => {
+  // The start of a Linux x64 program or library; byte 18 is the processor.
+  const linuxX64Binary = Buffer.alloc(64);
+  linuxX64Binary.write('7f454c46', 'hex');
+  linuxX64Binary[18] = 0x3e;
+  const linuxMuslBinary = Buffer.concat([linuxX64Binary, Buffer.from('\0libc.musl-x86_64.so.1\0')]);
+  const macBinary = Buffer.from('cffaedfe', 'hex');
+
+  const platformPackages = (platform: string, manifest: object, binary: Buffer) => ({
+    [`@img/sharp-${platform}/package.json`]: JSON.stringify({ name: `@img/sharp-${platform}`, ...manifest }),
+    [`@img/sharp-${platform}/lib/sharp-${platform}-0.35.6.node`]: binary,
+    [`@img/sharp-libvips-${platform}/package.json`]: JSON.stringify({
+      name: `@img/sharp-libvips-${platform}`,
+      ...manifest
+    }),
+    [`@img/sharp-libvips-${platform}/lib/libvips-cpp.so.8.18.8`]: binary
+  });
+  const javaScript = {
+    'sharp/package.json': JSON.stringify({ name: 'sharp', version: '0.35.6' }),
+    'sharp/dist/index.cjs': '',
+    '@img/colour/package.json': JSON.stringify({ name: '@img/colour', version: '1.1.0' })
+  };
+  const linux = platformPackages('linux-x64', { os: ['linux'], cpu: ['x64'], libc: ['glibc'] }, linuxX64Binary);
+  const musl = platformPackages('linuxmusl-x64', { os: ['linux'], cpu: ['x64'], libc: ['musl'] }, linuxMuslBinary);
+  const mac = platformPackages('darwin-arm64', { os: ['darwin'], cpu: ['arm64'] }, macBinary);
+  const without = (files: Record<string, string | Buffer>, name: string) =>
+    Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith(name)));
+
+  /** Prepares an image function OpenNext left with `installed`, where the Lambda build image would install `fromLambdaImage`. */
+  const prepare = async (
+    installed: Record<string, string | Buffer>,
+    fromLambdaImage: Record<string, string | Buffer> = {}
+  ) => {
+    const imageFunctionPath = await mkdtemp(join(tmpdir(), 'stacktape-next-sharp-'));
+    const nodeModulesPath = join(imageFunctionPath, 'node_modules');
+    const write = async (files: Record<string, string | Buffer>) => {
+      for (const [path, contents] of Object.entries(files)) {
+        await mkdir(dirname(join(nodeModulesPath, path)), { recursive: true });
+        await writeFile(join(nodeModulesPath, path), contents);
+      }
+    };
+    const reinstalled: string[] = [];
+    try {
+      await write(installed);
+      await ensureLambdaSharp({
+        resourceName: 'web',
+        imageFunctionPath,
+        installSharpForLambda: async ({ name, version }) => {
+          reinstalled.push(`${name}@${version}`);
+          await write(fromLambdaImage);
+        },
+        createPackagingError: ({ message }) => new Error(message)
+      });
+      const packages = existsSync(join(nodeModulesPath, '@img')) ? await readdir(join(nodeModulesPath, '@img')) : [];
+      return { reinstalled, packages: packages.toSorted() };
+    } finally {
+      await rm(imageFunctionPath, { recursive: true, force: true });
+    }
+  };
+  const lambdaPackages = ['colour', 'sharp-libvips-linux-x64', 'sharp-linux-x64'];
+
+  test('is used as installed when it has the binaries Lambda loads, without those of other platforms', async () => {
+    const expected = { reinstalled: [], packages: lambdaPackages };
+    expect(await prepare({ ...javaScript, ...linux })).toEqual(expected);
+    expect(await prepare({ ...javaScript, ...linux, ...musl, ...mac })).toEqual(expected);
+  });
+
+  test.each([
+    ['no binary, as with `omit=optional`', {}],
+    ['only the binaries of this machine', mac],
+    ['only the binaries for Alpine', musl],
+    ['no libvips', without(linux, '@img/sharp-libvips')],
+    ['no addon', without(linux, '@img/sharp-linux-x64')]
+  ])('is installed again for Lambda when npm left %s', async (_, binaries) => {
+    expect(await prepare({ ...javaScript, ...binaries }, { ...javaScript, ...linux })).toEqual({
+      reinstalled: ['sharp@0.35.6'],
+      packages: lambdaPackages
+    });
+  });
+
+  test('fails the packaging when the binaries are still missing', async () => {
+    await expect(prepare(javaScript, javaScript)).rejects.toThrow(
+      'The image function of nextjs-web "web" has no sharp 0.35.6 binary for Linux x64'
+    );
+    await expect(prepare(javaScript, { ...javaScript, ...without(linux, '@img/sharp-libvips') })).rejects.toThrow(
+      '@img/sharp-libvips-linux-x64'
+    );
+  });
+
+  test('accepts sharp 0.32, which keeps its binaries in its own directory', async () => {
+    const sharp = { 'sharp/package.json': JSON.stringify({ name: 'sharp', version: '0.32.6' }) };
+    const binaries = {
+      'sharp/build/Release/sharp-linux-x64.node': linuxX64Binary,
+      'sharp/vendor/8.14.5/linux-x64/lib/libvips-cpp.so.42': linuxX64Binary
+    };
+    expect(await prepare(sharp, { ...sharp, ...binaries })).toEqual({ reinstalled: ['sharp@0.32.6'], packages: [] });
+    expect(await prepare({ ...sharp, ...binaries })).toEqual({ reinstalled: [], packages: [] });
+  });
+});
+
+describe('trailing slash redirects of OpenNext 4', () => {
+  // The start of `handleTrailingSlashRedirect` as OpenNext 4.3.1 builds it, minified and with OPEN_NEXT_DEBUG=true.
+  // `test:ssr-web` checks the code of a real build.
+  const builds = {
+    minified:
+      'function xue(t){if(new URL(t.rawPath,"http://localhost").host!=="localhost"||be.skipTrailingSlashRedirect)return!1;return!0}',
+    debug: `function xue(event) {
+  const url = new URL(event.rawPath, "http://localhost");
+  if (
+    // Someone is trying to redirect to a different origin, let's not do that
+    url.host !== "localhost" || be.skipTrailingSlashRedirect
+  ) {
+    return false;
+  }
+  return true;
+}`
+  };
+
+  test.each(Object.entries(builds))('leave API routes alone in a %s build', (_, code) => {
+    const load = (source: string, skipTrailingSlashRedirect = false): ((rawPath: string) => boolean) =>
+      runInNewContext(`${source}; (rawPath) => xue({ rawPath })`, { URL, be: { skipTrailingSlashRedirect } });
+    const patched = exemptApiRoutesFromSlashRedirect(code)!;
+
+    expect(load(code)('/api/webhook/')).toBe(true);
+    for (const path of ['/api/webhook', '/api/webhook/']) expect([path, load(patched)(path)]).toEqual([path, false]);
+    for (const path of ['/about', '/about/', '/api', '/apiary/']) {
+      expect([path, load(patched)(path)]).toEqual([path, true]);
+    }
+    expect(load(patched, true)('/about/')).toBe(false);
+  });
+
+  test('are not changed when the code is not the expected one', () => {
+    expect(exemptApiRoutesFromSlashRedirect('if(be.skipTrailingSlashRedirect)return!1')).toBeUndefined();
+    expect(exemptApiRoutesFromSlashRedirect(builds.minified + builds.minified)).toBeUndefined();
   });
 });

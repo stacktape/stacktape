@@ -10,12 +10,12 @@ import type {
 import { runPartActivity } from '../runtime-contracts';
 import type { NextjsWeb } from '@stacktape/config/nextjs-web';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { dirExists, isFileAccessible } from '../fs/files';
 import { hostBuildEnvironment } from '../runtime-helpers';
 import { EDGE_LAMBDA_ENV_ASSET_REPLACER_PLACEHOLDER } from './constants';
 import { getPassthroughWrapperSource } from './ssr-web-shared';
-import { copy, emptyDir, move, outputFile, readJson, readdir, remove, writeFile } from 'fs-extra';
+import { copy, emptyDir, move, outputFile, readFile, readJson, readdir, remove, writeFile } from 'fs-extra';
 import kleur from 'kleur';
 import { buildUsingCustomArtifact } from '../artifact/custom-artifact';
 import type { EnvironmentVar } from '@stacktape/config/shared';
@@ -23,7 +23,9 @@ import type { OpenNextConfig as UpstreamOpenNextConfig } from 'open-next/types/o
 import { createTemporaryBuildFile } from '../fs/temporary-file';
 import { runWebBuildExclusive } from './build-coordinator';
 import { resolveInstalledNodePackage } from './node-runtime-files';
-import { copyDockerInstalledModulesForLambda, planLambdaDependencies } from '../es/native-dependencies';
+import { createPackageAnalysisCache, readPackageManifest } from '../es/installed-packages';
+import { copyDockerInstalledModulesForLambda } from '../es/native-dependencies';
+import { getPackageFiles, runsOnLambda } from '../es/native-packages';
 import { resolveNodeVersion } from '../bundlers/node-version';
 
 type NextjsWebBundlingProps = {
@@ -86,9 +88,10 @@ export const selectOpenNextRelease = (nextVersion: string | undefined) => {
     ? {
         package: '@opennextjs/aws@4.3.1',
         sharpVersion: '0.35.6',
-        sharpPlatform: { os: 'linux', arch: 'x64', libc: 'glibc' }
+        sharpPlatform: { os: 'linux', arch: 'x64', libc: 'glibc' },
+        redirectsApiRoutes: true
       }
-    : { package: '@opennextjs/aws@3.10.4', sharpVersion: '0.32.6', sharpPlatform: {} };
+    : { package: '@opennextjs/aws@3.10.4', sharpVersion: '0.32.6', sharpPlatform: {}, redirectsApiRoutes: false };
 };
 
 /** Any URL string: `prisma generate` reads it from the config file but does not use it. */
@@ -282,6 +285,9 @@ export const createNextjsWebArtifacts = async ({
   });
   // moving /assets and /cache for better bucket upload
   await moveAssetsForUpload({ distFolderPath });
+  if (openNextRelease.redirectsApiRoutes) {
+    await keepApiRoutesWithoutSlashRedirect({ distFolderPath, resourceName: resource.name, createPackagingError });
+  }
   // create wrapper for index.mjs of server (edge) lambda to allow injecting env variables to edge lambda
   // also this helps some nextjs middleware bullshit which needs to be further studied
   // also preparation for streaming which is now not enabled due to being experimental
@@ -289,44 +295,23 @@ export const createNextjsWebArtifacts = async ({
   // create custom resource wrapper to use open-next built dynamo inserter resource
   await createDynamoInsertWrapper({ distFolderPath });
 
-  // OpenNext installs sharp without running its install scripts. When that left no binary Lambda can load, the exact
-  // emitted version is installed again in the Lambda build image before the ZIP is hashed.
-  const imageFunctionPath = join(distFolderPath, 'image-optimization-function');
-  const sharp = await resolveInstalledNodePackage({
-    applicationRoot: imageFunctionPath,
-    packageName: 'sharp',
-    traceBasePath: imageFunctionPath
-  });
-  if (!sharp) {
-    throw createPackagingError({
-      type: 'PACKAGING',
-      message: `Could not resolve the sharp runtime package for nextjs-web "${resource.name}" image optimization.`
-    });
-  }
-  // The plan only decides whether sharp is installed again; sharp has no optional peers for the project to provide.
-  const sharpPlan = await planLambdaDependencies({
-    dependencies: [sharp],
-    productionDependencies: new Set(),
-    architecture: 'x64'
-  });
-  if (sharpPlan.packagesToInstallForLambda.length > 0) {
-    // Replace host binaries and command links instead of overlaying them with the Docker installation's symlinks.
-    await Promise.all([
-      remove(join(imageFunctionPath, 'node_modules', 'sharp')),
-      remove(join(imageFunctionPath, 'node_modules', '.bin'))
-    ]);
-    await copyDockerInstalledModulesForLambda({
-      dependencies: [sharp],
-      installationRootPath: nativeDependencyInstallationRootPath,
-      distFolderPath: imageFunctionPath,
-      lambdaRuntimeVersion: resolveNodeVersion({
-        runtime: resource._nestedResources.imageFunction.runtime,
-        target: 'lambda'
+  await ensureLambdaSharp({
+    resourceName: resource.name,
+    imageFunctionPath: join(distFolderPath, 'image-optimization-function'),
+    installSharpForLambda: (sharp, imageFunctionPath) =>
+      copyDockerInstalledModulesForLambda({
+        dependencies: [sharp],
+        installationRootPath: nativeDependencyInstallationRootPath,
+        distFolderPath: imageFunctionPath,
+        lambdaRuntimeVersion: resolveNodeVersion({
+          runtime: resource._nestedResources.imageFunction.runtime,
+          target: 'lambda'
+        }),
+        dockerBuildOutputArchitecture: 'linux/amd64',
+        runDocker
       }),
-      dockerBuildOutputArchitecture: 'linux/amd64',
-      runDocker
-    });
-  }
+    createPackagingError
+  });
 
   const {
     serverEdgeFunction: nestedServerEdgeFunction,
@@ -433,6 +418,122 @@ export const createNextjsWebArtifacts = async ({
     serverFunction,
     warmerFunction
   ].filter(Boolean);
+};
+
+/** Whether the Linux x64 builds of sharp's addon and of libvips, the library it loads, are installed. */
+const hasLambdaSharp = async (nodeModulesPath: string) => {
+  // sharp keeps both in its own directory up to 0.32, and in `@img/*` packages since 0.33.
+  const directories = [join(nodeModulesPath, 'sharp'), ...(await listImgPackages(nodeModulesPath))];
+  const cache = createPackageAnalysisCache();
+  const files = await Promise.all(directories.map((directory) => getPackageFiles(directory, cache)));
+  const lambdaFiles = files
+    .flatMap(({ compiled }) => compiled)
+    .filter(({ format }) => format === 'linux-x64')
+    .map(({ path }) => basename(path));
+  return (
+    lambdaFiles.some((name) => name.startsWith('sharp') && name.endsWith('.node')) &&
+    lambdaFiles.some((name) => name.startsWith('libvips'))
+  );
+};
+
+const listImgPackages = async (nodeModulesPath: string) => {
+  const scopePath = join(nodeModulesPath, '@img');
+  return dirExists(scopePath) ? (await readdir(scopePath)).map((name) => join(scopePath, name)) : [];
+};
+
+/**
+ * Leaves the image function with the sharp binaries Lambda loads, and no others.
+ *
+ * OpenNext installs sharp without its install scripts and reports success when the binaries are missing. The exact
+ * version it installed is then installed again in the Lambda build image, before the ZIP is hashed.
+ */
+export const ensureLambdaSharp = async ({
+  resourceName,
+  imageFunctionPath,
+  installSharpForLambda,
+  createPackagingError
+}: {
+  resourceName: string;
+  imageFunctionPath: string;
+  installSharpForLambda: (sharp: { name: string; version: string }, imageFunctionPath: string) => Promise<void>;
+  createPackagingError: CreatePackagingError;
+}) => {
+  const sharp = await resolveInstalledNodePackage({
+    applicationRoot: imageFunctionPath,
+    packageName: 'sharp',
+    traceBasePath: imageFunctionPath
+  });
+  if (!sharp) {
+    throw createPackagingError({
+      type: 'PACKAGING',
+      message: `Could not resolve the sharp runtime package for nextjs-web "${resourceName}" image optimization.`
+    });
+  }
+  const nodeModulesPath = join(imageFunctionPath, 'node_modules');
+  if (!(await hasLambdaSharp(nodeModulesPath))) {
+    // Replace host binaries and command links instead of overlaying them with the Docker installation's symlinks.
+    await Promise.all(['sharp', '@img', '.bin'].map((name) => remove(join(nodeModulesPath, name))));
+    await installSharpForLambda(sharp, imageFunctionPath);
+    if (!(await hasLambdaSharp(nodeModulesPath))) {
+      throw createPackagingError({
+        type: 'PACKAGING',
+        message: `The image function of nextjs-web "${resourceName}" has no sharp ${sharp.version} binary for Linux x64, so it could not resize images. Stacktape also tried to install sharp in the Lambda build image. Check that the npm registry you use has the optional packages of sharp, such as @img/sharp-linux-x64 and @img/sharp-libvips-linux-x64.`
+      });
+    }
+  }
+  // npm before 10.4 also installs builds for musl (Alpine), and npm 8 and 9 the ones for this machine.
+  await Promise.all(
+    (await listImgPackages(nodeModulesPath)).map(async (packagePath) => {
+      if (!runsOnLambda(await readPackageManifest(packagePath), 'x64')) await remove(packagePath);
+    })
+  );
+};
+
+const ROUTING_REDIRECT_CONDITION =
+  /(new URL\(([\w$]+)\.rawPath,\s*["'`]http:\/\/localhost["'`]\)[^{}]{0,400}?\|\|\s*[\w$]+\.skipTrailingSlashRedirect)(?=\s*\))/g;
+
+/**
+ * Keeps OpenNext 4 from redirecting API routes because of a slash at the end of the URL, as OpenNext 3 never did.
+ *
+ * Without this, `/api/webhook/` answers 308, and with `trailingSlash: true` so does `/api/webhook`. Many webhook
+ * senders don't follow redirects. OpenNext has no option for it, so the condition OpenNext 3 has is added to the built
+ * server code. It covers `/api/` at the root only, as in OpenNext 3, which redirected API routes below a `basePath`.
+ */
+export const exemptApiRoutesFromSlashRedirect = (serverCode: string): string | undefined => {
+  let matches = 0;
+  const patched = serverCode.replace(ROUTING_REDIRECT_CONDITION, (condition: string, _all, event: string) => {
+    matches += 1;
+    return `${condition}||${event}.rawPath.startsWith("/api/")`;
+  });
+  return matches === 1 ? patched : undefined;
+};
+
+const keepApiRoutesWithoutSlashRedirect = async ({
+  distFolderPath,
+  resourceName,
+  createPackagingError
+}: {
+  distFolderPath: string;
+  resourceName: string;
+  createPackagingError: CreatePackagingError;
+}) => {
+  const functionPath = join(distFolderPath, 'server-functions', 'default');
+  const entryPath = join(functionPath, 'index.mjs');
+  const entry = await readFile(entryPath, 'utf8');
+  // In a monorepo the entry only re-exports the handler from the application's directory.
+  const applicationEntry = /^export \{ handler \} from "(.+)";$/.exec(entry.trim())?.[1];
+  const serverPath = applicationEntry ? join(functionPath, applicationEntry) : entryPath;
+  const serverCode = applicationEntry ? await readFile(serverPath, 'utf8') : entry;
+  // With an external middleware the routing, and with it the redirect, is not in the server function.
+  if (!serverCode.includes('skipTrailingSlashRedirect')) return;
+  const patched = exemptApiRoutesFromSlashRedirect(serverCode);
+  if (patched === undefined) {
+    throw createPackagingError({
+      type: 'PACKAGING',
+      message: `Could not prepare the server function of nextjs-web "${resourceName}": the code OpenNext built for redirects is not the expected one, so API routes could answer webhooks with a redirect.`
+    });
+  }
+  await writeFile(serverPath, patched);
 };
 
 const ensureNextConfig = async (absoluteAppDirectory: string): Promise<string | undefined> => {
@@ -627,6 +728,7 @@ const getOpenNextConfig = async ({
   const buildCommand = resource.buildCommand || (process.platform === 'win32' ? windowsDefaultBuildCommand : undefined);
   // OpenNext swallows native install failures and then emits no sharp package. Its host install only needs package
   // metadata: when it leaves no binary for Lambda, Stacktape installs sharp in the Lambda build image afterwards.
+  // sharp's binaries are optional packages, which the project's npm settings may leave out.
   const imageInstall = userOpenNextConfig.imageOptimization?.install ?? defaultImageInstall;
 
   const finalConfig: OpenNextConfig = {
@@ -635,7 +737,7 @@ const getOpenNextConfig = async ({
       ...userOpenNextConfig.imageOptimization,
       install: {
         ...imageInstall,
-        additionalArgs: `${imageInstall.additionalArgs ?? ''} --ignore-scripts`.trim()
+        additionalArgs: `${imageInstall.additionalArgs ?? ''} --include=optional --ignore-scripts`.trim()
       }
     },
     ...(buildCommand ? { buildCommand } : {})

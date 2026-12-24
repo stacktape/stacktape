@@ -1,9 +1,10 @@
 import type { CloudFormationTemplate } from '@stacktape/cloudformation/resource';
 import type { CdnCacheKey, CdnForwardingOptions } from '@stacktape/config/cdn';
+import type { NextjsWebProps } from '@stacktape/config/nextjs-web';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import configSchema from '@stacktape/config/config-schema.json';
-import { HttpApiGateway, NextjsWeb, defineConfig } from '@stacktape/config-authoring';
+import { Bucket, CdnBucketRoute, HttpApiGateway, NextjsWeb, defineConfig } from '@stacktape/config-authoring';
 import { validateConfigStructure } from '../../src/domain/config-manager/utils/validation';
 import { validateConfigWithZod } from '../../src/domain/config-manager/utils/zod-validator';
 import { synthesizeFixture } from './synthesis-fixture';
@@ -111,7 +112,7 @@ const synthesizeRewrites = (choices: typeof validChoices) =>
     workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
   });
 
-const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kind) => {
+const behaviorForPath = (template: CloudFormationTemplate, path: string) => {
   const distribution = Object.values(template.Resources).find(
     (resource) => (resource as { Type: string }).Type === 'AWS::CloudFront::Distribution'
   ) as {
@@ -125,12 +126,19 @@ const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kin
       };
     };
   };
-  const behavior = defined(
+  return defined(
     distribution.Properties.DistributionConfig.CacheBehaviors.find(
       (cacheBehavior) => cacheBehavior.PathPattern === path
     ),
     `the cache behavior of ${path}`
   );
+};
+
+const cachePolicyForPath = (template: CloudFormationTemplate, path: string) =>
+  recordAt(template.Resources[behaviorForPath(template, path).CachePolicyId.Ref], 'Properties', 'CachePolicyConfig');
+
+const policyForPath = (template: CloudFormationTemplate, path: string, kind: Kind) => {
+  const behavior = behaviorForPath(template, path);
   const policyId = kind === 'cacheKeyParameters' ? behavior.CachePolicyId : behavior.OriginRequestPolicyId;
   const policy = template.Resources[policyId.Ref] as {
     Properties: {
@@ -253,17 +261,98 @@ describe('CDN selectors are exclusive choices', () => {
   });
 });
 
-test("only the image route of a Next.js web has the browser's image formats in its cache key", async () => {
-  const template: CloudFormationTemplate = await synthesizeFixture({
-    compiledConfig: defineConfig(() => ({ resources: { web: new NextjsWeb({ appDirectory: './web' }) } }))(
+const synthesizeNextjsWeb = (cdn?: NextjsWebProps['cdn']) =>
+  synthesizeFixture({
+    compiledConfig: defineConfig(() => ({ resources: { web: new NextjsWeb({ appDirectory: './web', cdn }) } }))(
       authoringParams
     ),
     workingDir: join(import.meta.dir, '../synthesis-families/fixtures')
   });
+
+test("only the image route of a Next.js web has the browser's image formats in its cache key", async () => {
+  const template: CloudFormationTemplate = await synthesizeNextjsWeb();
   const headersInCacheKey = (path: string) =>
     at(policyForPath(template, path, 'cacheKeyParameters'), 'HeadersConfig', 'Headers');
 
   expect(headersInCacheKey('_next/image*')).toEqual(['accept']);
   expect(headersInCacheKey('api/*')).toEqual(['Authorization']);
   expect(headersInCacheKey('_next/data/*')).toEqual(['Authorization']);
+});
+
+describe('a cache time of 0 is kept', () => {
+  // CloudFront rejects a policy that turns caching off and still lists cache key parameters or compression.
+  const cachingOff = {
+    DefaultTTL: 0,
+    MinTTL: 0,
+    MaxTTL: 0,
+    ParametersInCacheKeyAndForwardedToOrigin: {
+      CookiesConfig: { CookieBehavior: 'none' },
+      HeadersConfig: { HeaderBehavior: 'none' },
+      QueryStringsConfig: { QueryStringBehavior: 'none' },
+      EnableAcceptEncodingGzip: false,
+      EnableAcceptEncodingBrotli: false
+    }
+  };
+
+  test.each([
+    ['all three', { defaultTTL: 0, minTTL: 0, maxTTL: 0 }],
+    ['only maxTTL', { maxTTL: 0 }]
+  ])('%s on the image route turn caching off, and the function still gets the image parameters', async (_, ttls) => {
+    const template: CloudFormationTemplate = await synthesizeNextjsWeb({
+      pathCachingOverrides: [{ path: '/_next/image*', cachingOptions: ttls }]
+    });
+    expect(cachePolicyForPath(template, '_next/image*')).toMatchObject(cachingOff);
+    // AWS's `AllViewerExceptHostHeader`: the query string and `Accept` are no longer forwarded as cache key parameters.
+    expect(behaviorForPath(template, '_next/image*').OriginRequestPolicyId).toBe(
+      'b689b0a8-53d0-40ab-baf2-68738e2966ac' as never
+    );
+  });
+
+  test.each([{ defaultTTL: 0 }, { defaultTTL: 0, maxTTL: 31536000 }, { minTTL: 0 }])(
+    'the image route keeps `Accept` in its cache key with %o',
+    async (cachingOptions) => {
+      const template: CloudFormationTemplate = await synthesizeNextjsWeb({
+        pathCachingOverrides: [{ path: '_next/image*', cachingOptions }]
+      });
+      const policy = cachePolicyForPath(template, '_next/image*');
+      expect(policy).toMatchObject({ DefaultTTL: 0, MinTTL: 0 });
+      expect(at(policy, 'ParametersInCacheKeyAndForwardedToOrigin', 'HeadersConfig', 'Headers')).toEqual(['accept']);
+    }
+  );
+
+  test('on APIs, pages and buckets', async () => {
+    const template: CloudFormationTemplate = await synthesizeFixture({
+      compiledConfig: defineConfig(() => {
+        const files = new Bucket({});
+        const routeTo = new CdnBucketRoute({ bucketName: files });
+        return {
+          resources: {
+            files,
+            api: new HttpApiGateway({
+              cdn: {
+                enabled: true,
+                routeRewrites: [
+                  { path: '/api-max/*', cachingOptions: { maxTTL: 0 } },
+                  { path: '/api-default/*', cachingOptions: { defaultTTL: 0 } },
+                  { path: '/files-max/*', routeTo, cachingOptions: { maxTTL: 0 } },
+                  { path: '/files-default/*', routeTo, cachingOptions: { defaultTTL: 0 } },
+                  { path: '/files-short/*', routeTo, cachingOptions: { maxTTL: 60 } }
+                ]
+              }
+            })
+          }
+        };
+      })(authoringParams),
+      workingDir: join(import.meta.dir, 'fixtures', 'dense-application')
+    });
+    expect(cachePolicyForPath(template, '/api-max/*')).toMatchObject(cachingOff);
+    expect(cachePolicyForPath(template, '/files-max/*')).toMatchObject(cachingOff);
+    expect(cachePolicyForPath(template, '/files-default/*')).toMatchObject({ DefaultTTL: 0, MaxTTL: 31536000 });
+    // The default time follows a lower maximum; CloudFront rejects a policy with a default above it.
+    expect(cachePolicyForPath(template, '/files-short/*')).toMatchObject({ DefaultTTL: 60, MaxTTL: 60 });
+    // 0 is already the default of an API, so it needs no policy of its own.
+    expect(behaviorForPath(template, '/api-default/*').CachePolicyId).toEqual({
+      Ref: 'StpCdnDefDynamicCachePolicy'
+    });
+  });
 });

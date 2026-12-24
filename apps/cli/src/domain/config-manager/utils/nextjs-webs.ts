@@ -2,7 +2,7 @@ import { getAtt, ref } from '@stacktape/cloudformation/intrinsics';
 import type { StpLambdaFunction } from '@domain-services/config-manager/resolved-types/functions';
 import type { StpNextjsWeb } from '@domain-services/config-manager/resolved-types/nextjs-web';
 import type { StackContext } from '@domain-services/stack-context';
-import type { CdnCachingOptions, CdnConfiguration, CdnForwardingOptions } from '@stacktape/config/cdn';
+import type { CdnCachingOptions, CdnConfiguration, CdnForwardingOptions, CdnRouteRewrite } from '@stacktape/config/cdn';
 import type { CustomArtifactLambdaPackaging } from '@stacktape/config/deployment-artifacts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -72,6 +72,8 @@ export const validateNextjsWebConfig = ({ resource, workingDir }: { resource: St
     throw configErrors.responseHeadersPolicyConflict({ stpResourceName: resource.name });
   }
 };
+
+const IMAGE_ROUTE_PATH = '_next/image*';
 
 /**
  * Builds the nine resources a Next.js web brings with it.
@@ -149,9 +151,7 @@ export const buildNextjsWebNestedResources = ({
   };
   const imageLambdaCachingOptions: CdnCachingOptions = {
     cacheMethods: ['GET', 'HEAD', 'OPTIONS'],
-    // Not 0: when only the listed headers differ from the default cache policy, `isCustomCachePolicyNeeded` picks the
-    // default one, which ignores `accept`. It has no other effect, because the image function always sends `max-age`.
-    defaultTTL: 1,
+    defaultTTL: 0,
     minTTL: 0,
     maxTTL: 31536000,
     cacheKeyParameters: {
@@ -174,6 +174,20 @@ export const buildNextjsWebNestedResources = ({
   const imageLambdaForwardingOptions: CdnForwardingOptions = {
     allowedMethods: ['GET', 'HEAD', 'POST', 'OPTIONS', 'PATCH', 'PUT', 'DELETE'],
     originRequestPolicyId: ref('AWS::NoValue') as unknown as string
+  };
+
+  /** Completes the image route's options once the customer's overrides are merged into them. */
+  const completeImageRoute = (routeRewrite: CdnRouteRewrite): CdnRouteRewrite => {
+    if (routeRewrite.path !== IMAGE_ROUTE_PATH) return routeRewrite;
+    const { minTTL, defaultTTL, maxTTL } = routeRewrite.cachingOptions ?? {};
+    // Without caching there is no cache key, which otherwise brings the query string and `accept` to the function.
+    if (maxTTL === 0) return { ...routeRewrite, forwardingOptions: serverForwardingOptions };
+    // When only the listed headers differ from the default cache policy, `isCustomCachePolicyNeeded` picks the default
+    // one, which ignores `accept`. A maximum one second below a year makes the policy differ.
+    if (maxTTL === 31536000 && !minTTL && !defaultTTL) {
+      return { ...routeRewrite, cachingOptions: { ...routeRewrite.cachingOptions, maxTTL: 31535999 } };
+    }
+    return routeRewrite;
   };
 
   const staticBucketDataForwardingOptions: CdnForwardingOptions = {
@@ -242,7 +256,7 @@ export const buildNextjsWebNestedResources = ({
           cachingOptions: serverCachingOptions
         },
         {
-          path: '_next/image*',
+          path: IMAGE_ROUTE_PATH,
           forwardingOptions: imageLambdaForwardingOptions,
           cachingOptions: imageLambdaCachingOptions,
           routeTo: {
@@ -296,7 +310,7 @@ export const buildNextjsWebNestedResources = ({
         //     : undefined
         // }))
       ]
-    })
+    }).map(completeImageRoute)
   };
 
   // The two children carrying a legacy field are bound here rather than written straight into the returned record:
