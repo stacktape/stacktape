@@ -14,6 +14,7 @@
     "./failure-explanations": "./src/failure-explanations.ts",
     "./guardrails": "./src/guardrails.ts",
     "./permissions": "./src/permissions.ts",
+    "./refusal-reasons": "./src/refusal-reasons.ts",
     "./security": "./src/security.ts",
     "./sensitive-text": "./src/sensitive-text.ts",
     "./source-maps": "./src/source-maps.ts",

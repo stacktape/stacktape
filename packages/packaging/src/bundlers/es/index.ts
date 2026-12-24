@@ -922,6 +922,7 @@ export const createEsBundle = async ({
       es: { externalDependencies, packageManager, productionDependencies: [...productionDependencies].toSorted() }
     },
     resolvedModules: allModules,
+    explicitlyIncludedFiles,
     sourceMapsPath: sourceMapsOutsidePackage?.path
   };
 };

@@ -2,7 +2,6 @@ import type { GlobalStateConnectedAwsAccount } from './types';
 import type { fromIni } from '@aws-sdk/credential-providers';
 import type { AwsCredentialIdentity } from '@aws-sdk/types';
 import { CliError } from '@utils/errors';
-import { createFetchHandler } from 'src/aws/fetch-handler';
 import { awsLoginCommand } from './aws-sign-in';
 import { isString } from '@utils/misc';
 
@@ -106,9 +105,10 @@ export const createProfileCredentialsProvider = async ({
   region,
   clientPlugins
 }: ProfileCredentialsOptions): Promise<() => Promise<AwsCredentialIdentity>> => {
-  const [{ fromIni }, { memoize }] = await Promise.all([
+  const [{ fromIni }, { memoize }, { createFetchHandler }] = await Promise.all([
     import('@aws-sdk/credential-providers'),
-    import('@smithy/core/config')
+    import('@smithy/core/config'),
+    import('src/aws/fetch-handler')
   ]);
   const provider = fromIni({
     profile,

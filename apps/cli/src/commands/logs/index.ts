@@ -65,7 +65,7 @@ export const commandLogs = async () => {
   await loadUserCredentials();
   await loadTargetStackContext();
   const stackContext = getStackContext();
-  await configManager.init({ configRequired: true, context: getConfigManagerContext(stackContext) });
+  await configManager.init({ configRequired: true, context: await getConfigManagerContext(stackContext) });
 
   await stackManager.init({
     stackName: stackContext.stackName,
