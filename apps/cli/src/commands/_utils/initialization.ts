@@ -706,7 +706,9 @@ export const initializeStackServicesForLocalResolve = async () => {
     stackManager.init({
       stackName: stackContext.stackName,
       commandModifiesStack: false,
-      commandRequiresDeployedStack: false
+      commandRequiresDeployedStack: false,
+      whileLoadingResourceDetails: () =>
+        templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName })
     }),
     vpcManager.init({
       reuseVpc: configManager.reuseVpcConfig,
@@ -715,7 +717,6 @@ export const initializeStackServicesForLocalResolve = async () => {
   ]);
   await notificationManager.init({ consoleApiAccess: !globalStateManager.isAccountFree });
   await Promise.all([
-    templateManager.init({ stackDetails: stackManager.existingStackDetails, stackName: stackContext.stackName }),
     deployedStackOverviewManager.init({
       stackDetails: stackManager.existingStackDetails,
       stackResources: stackManager.existingStackResources
