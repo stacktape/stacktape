@@ -125,12 +125,13 @@ Set HTTP headers (e.g., `Cache-Control`) for files matching specific patterns.
 Optimizes caching and routing for your type of frontend app.
 
 **`single-page-app`**: For React, Vue, Angular, or any SPA built with Vite/Webpack.
-Enables client-side routing (e.g., `/about` serves `index.html`). HTML is never browser-cached.
-JS, CSS, and font files with a recognized content hash in their name (`index-MH5WYKrg.js`) are cached for a year.
+Enables client-side routing (e.g., `/about` serves `index.html`). Browsers check HTML on each
+use and keep `static/` for a year. Files in other folders, such as Vite's `assets/`, get no cache header:
+add a `fileOptions` rule for them.
 
 **`static-website`** (default): For multi-page static sites. All files are CDN-cached, and browsers check for a
-new version on each use, so users always see the latest content after a deploy. Only files with a content hash
-in their name and framework build folders (`_astro/`, `_nuxt/`, `_next/static/`) are browser-cached for a year.
+new version on each use, so users always see the latest content after a deploy. Only framework
+build folders (`_astro/`, `_nuxt/`, `_next/static/`) are browser-cached for a year.
 
 **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**:
 Framework-specific presets that cache hashed build assets (`_astro/`, `_app/immutable/`, `_nuxt/`)
@@ -138,8 +139,8 @@ indefinitely while keeping HTML fresh.
 
 **`gatsby-static-website`**: Gatsby-specific caching following their recommendations.
 
-You can override any preset's behavior using `fileOptions`. If a folder only holds content-hashed files,
-mark all of it as `immutable` there.
+You can override any preset's behavior using `fileOptions`. If every file in a folder gets a new name when its
+content changes, mark the folder as `immutable` there.
 
 ## Property: `indexDocument`
 

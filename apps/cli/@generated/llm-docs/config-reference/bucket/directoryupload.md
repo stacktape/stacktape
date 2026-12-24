@@ -59,10 +59,10 @@ Set HTTP headers or tags on files matching specific patterns.
 
 Preset for HTTP caching headers, optimized for your frontend framework.
 
-**`single-page-app`**: HTML never browser-cached, JS, CSS, and fonts with a recognized content hash in their name
-cached for a year. For React/Vue/Angular SPAs.
-**`static-website`**: CDN-cached; browsers revalidate everything except content-hashed files. For generic static
-sites.
+**`single-page-app`**: Browsers check HTML on each use and keep `static/` and framework build folders for a year.
+Other files, such as Vite's `assets/`, get no cache header. For React/Vue/Angular SPAs.
+**`static-website`**: CDN-cached; browsers check everything on each use except framework build folders (`_astro/`,
+`_nuxt/`, `_next/static/`). For generic static sites.
 **`astro-static-website`** / **`sveltekit-static-website`** / **`nuxt-static-website`**: Framework-specific
 caching (hashed build assets cached forever, HTML always fresh).
 
