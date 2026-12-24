@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdir, stat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,6 +19,26 @@ const requiredHelperLambdas = [
   'stp_stageWaker',
   'stp_spendStop'
 ] as const;
+
+/**
+ * The service Lambda loads the code and the AWS clients of an event when that event arrives. One static import of a
+ * client brings back a cold start of over a second for every custom resource, so starting it must load none.
+ */
+const assertStartsWithoutAwsClients = (bundle: string) => {
+  const start = `
+    const Module = require('node:module');
+    const load = Module._load;
+    Module._load = function (request) {
+      if (request.startsWith('@aws-sdk/client-')) throw new Error('Loaded ' + request + ' at start');
+      return load.apply(this, arguments);
+    };
+    const bundle = new Module(process.cwd() + '/index.js');
+    bundle.paths = Module._nodeModulePaths(process.cwd());
+    bundle._compile(require('node:fs').readFileSync(0, 'utf8'), bundle.id);
+    if (typeof bundle.exports.default !== 'function') throw new Error('No handler');`;
+  const { status, stderr } = spawnSync('node', ['-e', start], { input: bundle, encoding: 'utf8' });
+  assert.equal(status, 0, `stacktapeServiceLambda must start without AWS clients:\n${stderr}`);
+};
 
 export const verifyHelperLambdaArtifacts = async ({
   helperLambdasDir = join(CLI_BUILD_DIST_FOLDER_PATH, HELPER_LAMBDAS_FOLDER_NAME)
@@ -47,9 +68,11 @@ export const verifyHelperLambdaArtifacts = async ({
     assert.equal(artifact.handler, 'index.default');
     assert.ok((await stat(artifact.artifactPath)).size > 0, `${name} artifact must not be empty`);
 
-    const zipEntries = new Set(new AdmZip(artifact.artifactPath).getEntries().map(({ entryName }) => entryName));
+    const archive = new AdmZip(artifact.artifactPath);
+    const zipEntries = new Set(archive.getEntries().map(({ entryName }) => entryName));
     assert.ok(zipEntries.has('index.js'), `${name} artifact must contain its runtime entrypoint`);
     assert.ok(zipEntries.has('index.js.map'), `${name} artifact must contain its source map`);
+    if (name === 'stacktapeServiceLambda') assertStartsWithoutAwsClients(archive.readAsText('index.js'));
   }
 
   return requiredHelperLambdas.length;
