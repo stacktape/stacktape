@@ -201,6 +201,13 @@ test('code that an interrupted deployment already uploaded is deployed from ther
   expect(manager.previouslyUploadedS3KeysUsedInDeployment).toContain(uploaded);
 });
 
+test('other code that an interrupted deployment uploaded under the same version is not used', async () => {
+  const other = 'api/v000003-cccc.zip';
+  manager.previousObjects.push({ name: 'api', version: 'v000003', digest: 'cccc', type: 'user-lambda', s3Key: other });
+  await readStack();
+  expect(uploadInfo()).toMatchObject({ s3Key: 'api/v000003-aaaa.zip', copyFromS3Key: STORED_A });
+});
+
 test('a function deleted outside CloudFormation has no unknown code', async () => {
   refused = { getFunction: 'missing' };
   expect(await readStack()).toBeUndefined();
