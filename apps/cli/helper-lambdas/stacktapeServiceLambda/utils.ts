@@ -2,7 +2,6 @@ import { defaultProvider } from '@aws-sdk/credential-provider-node';
 import type { AwsClientContextInput } from 'src/aws/context';
 import type { AwsCredentials } from 'src/aws/credentials';
 import type { SupportedAWSRegion as AWSRegion } from '@stacktape/config/aws-regions';
-import { AwsSdkManager } from 'src/aws/sdk-manager';
 import { retryPlugin } from 'src/aws/client-middleware';
 
 export const getAwsSdkManager = async (input?: {
@@ -10,6 +9,8 @@ export const getAwsSdkManager = async (input?: {
   credentials?: AwsCredentials;
   plugins?: AwsClientContextInput['plugins'];
 }) => {
+  // It brings in every AWS client Stacktape has, which take over a second to load in Lambda, and few events need it.
+  const { AwsSdkManager } = await import('src/aws/sdk-manager');
   const awsSdkManager = new AwsSdkManager();
   awsSdkManager.init({
     credentials: input?.credentials || (await defaultProvider()()),
