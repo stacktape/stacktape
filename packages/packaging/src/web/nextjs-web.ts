@@ -77,9 +77,11 @@ type OpenNextConfig = Pick<UpstreamOpenNextConfig, 'buildCommand' | 'default' | 
  */
 export const selectOpenNextRelease = (nextVersion: string | undefined) => {
   const [major = 0, minor = 0, patch = 0] = (/^(\d+)\.(\d+)\.(\d+)/.exec(nextVersion ?? '') ?? []).slice(1).map(Number);
-  const isAtLeast = (minimumMinor: number, minimumPatch: number) =>
-    minor > minimumMinor || (minor === minimumMinor && patch >= minimumPatch);
-  const needsOpenNext4 = major > 16 || (major === 16 && isAtLeast(2, 5)) || (major === 15 && isAtLeast(5, 16));
+  const needsOpenNext4 =
+    major > 16 ||
+    (major === 16 && (minor > 2 || (minor === 2 && patch >= 5))) ||
+    // Only 15.5: the 15.6 canaries never got the change.
+    (major === 15 && minor === 5 && patch >= 16);
   return needsOpenNext4
     ? {
         package: '@opennextjs/aws@4.3.1',

@@ -4,7 +4,8 @@
  * One pinned real build per adapter: the Astro, Nuxt, SolidStart, SvelteKit, TanStack Start, Remix and Next.js
  * starters that ship with the CLI. Each is materialized as `stacktape init` writes it, then its committed manifest and
  * lockfile are put back (materialization drops lockfiles and rewrites the manifest), so the CLI's frozen install
- * resolves exactly the committed versions; the framework version installed must equal the lockfile's. The source CLI
+ * resolves exactly the committed versions; the framework version installed must equal the lockfile's. One Next.js case
+ * pins an older version, which Stacktape builds with OpenNext 3. The source CLI
  * runs `package` as a child process in an isolated home with every AWS and Stacktape request routed to the offline
  * guard; the CLI installs the dependencies and runs the framework's build itself. The server function ZIP is
  * extracted with `unzip` and invoked in the official Lambda Node.js 22 image, the runtime every SSR server function
@@ -23,9 +24,11 @@
  *     [--keep]
  */
 import type { Dirent } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { generateStarterProject } from '../generate-starter-project';
 import { startOfflineAwsServer } from '../qualification/offline-aws';
 import { outputTail } from '../qualification/process';
@@ -41,6 +44,8 @@ type Adapter = {
   name?: string;
   /** Deploy the Next.js server as a CloudFront origin-request function (`useEdgeLambda`). */
   edge?: boolean;
+  /** Build with this Next.js version instead of the one in the starter's lockfile. */
+  nextVersion?: string;
   resourceType: string;
   /** A route rendered by server code, not a static file. */
   dynamicRoute?: { path: string; expectedText: string };
@@ -113,6 +118,16 @@ const ADAPTERS: Adapter[] = [
     starter: 'nextjs-serverless',
     name: 'nextjs-edge',
     edge: true,
+    frameworkPackage: 'next',
+    resourceType: 'nextjs-web',
+    dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
+    expectsAssets: true
+  },
+  {
+    // The last 15.5 release that Stacktape builds with OpenNext 3; the starters are on versions that need OpenNext 4.
+    starter: 'nextjs-serverless',
+    name: 'nextjs-opennext-3',
+    nextVersion: '15.5.15',
     frameworkPackage: 'next',
     resourceType: 'nextjs-web',
     dynamicRoute: { path: '/api/hello', expectedText: 'Hello from Next.js API route on Lambda!' },
@@ -353,6 +368,13 @@ const runAdapter = async ({ adapter, work }: { adapter: Adapter; work: string })
     await replacePlaceholdersInStacktapeConfig({ configPath });
     const lockfile = await restoreCommittedLockfile({ starter: adapter.starter, project });
     report.lockfile = lockfile;
+    if (adapter.nextVersion) {
+      await promisify(execFile)(
+        'npm',
+        ['install', '--package-lock-only', '--ignore-scripts', '--save-exact', `next@${adapter.nextVersion}`],
+        { cwd: project }
+      );
+    }
     await addRuntimeProbes(adapter, project);
     check(starter, 'the starter commits a lockfile to pin its build', lockfile !== undefined, lockfile ?? 'none');
 

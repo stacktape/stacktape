@@ -26,7 +26,17 @@ describe('Windows Next.js build command', () => {
 
 describe('OpenNext release for a Next.js version', () => {
   test('moves to OpenNext 4 exactly where Next.js changed its image code', () => {
-    for (const nextVersion of [undefined, '14.2.35', '15.0.8', '15.4.11', '15.5.15', '16.0.11', '16.1.7', '16.2.4']) {
+    for (const nextVersion of [
+      undefined,
+      '14.2.35',
+      '15.0.8',
+      '15.4.11',
+      '15.5.15',
+      '15.6.0-canary.60',
+      '16.0.11',
+      '16.1.7',
+      '16.2.4'
+    ]) {
       expect(selectOpenNextRelease(nextVersion).package).toBe('@opennextjs/aws@3.10.4');
     }
     for (const nextVersion of ['15.5.16', '15.5.31', '16.2.5', '16.3.0-canary.7', '16.5.3', '17.0.0']) {
