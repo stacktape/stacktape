@@ -104,6 +104,7 @@ import {
 import type { KeptFunctionCode } from './kept-function-code';
 import type { KeptImage } from './kept-image';
 import { templateManager } from '@domain-services/template-manager';
+import { keepOriginalUriInSharedCachePolicy } from '@domain-services/template-manager/shared-cache-policy';
 import { keepServiceLambdaCodeForRollback } from '@domain-services/template-manager/service-lambda-created-resources';
 import { getStacktapeServiceLambdaPermissionsBoundaryStatements } from '@domain-services/config-manager/utils/lambdas';
 import { applyPermissionsBoundaryToRollback } from 'src/aws/permissions-boundary';
@@ -2172,6 +2173,7 @@ class DeploymentArtifactManager {
       });
       keepFargateCapacityProvidersForRollback({ rollbackTemplate: template, deployedTemplate });
     }
+    keepOriginalUriInSharedCachePolicy({ template, deployedTemplate: templateManager.oldTemplate });
     // An older release can be one deployed before its database was protected. Rolling back keeps the protection.
     keepDatabaseProtectionForCommand({ template, deployedTemplate: templateManager.oldTemplate });
     // An older release can also predate the limits of Stacktape's access to the account: it gets the current boundary.

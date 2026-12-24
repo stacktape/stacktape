@@ -407,11 +407,8 @@ export const applyWebDistributionSettings = ({
 export const getResponseHeadersPolicyId = (cdn: { securityHeaders?: boolean; responseHeadersPolicyId?: string } = {}) =>
   cdn.responseHeadersPolicyId ?? (cdn.securityHeaders ? SECURITY_HEADERS_RESPONSE_POLICY_ID : undefined);
 
-/**
- * Adds a header to the cache key of a cache policy this template defines. Managed policies are left as they are.
- * Returns whether the policy keys on the header.
- */
-const addHeaderToCachePolicy = ({
+/** Whether a cache policy this template defines has the header in its cache key. Managed policies count as without it. */
+const isHeaderInCacheKey = ({
   template,
   cachePolicyId,
   headerName
@@ -424,24 +421,14 @@ const addHeaderToCachePolicy = ({
   const policy = policyLogicalName
     ? (template.Resources[policyLogicalName] as KnownCloudFormationResource<'AWS::CloudFront::CachePolicy'> | undefined)
     : undefined;
-  if (policy?.Type !== 'AWS::CloudFront::CachePolicy') {
-    return false;
-  }
-  const parameters = (policy.Properties.CachePolicyConfig as CachePolicyConfig)
+  if (policy?.Type !== 'AWS::CloudFront::CachePolicy') return false;
+  const { HeadersConfig } = (policy.Properties.CachePolicyConfig as CachePolicyConfig)
     .ParametersInCacheKeyAndForwardedToOrigin as ParametersInCacheKeyAndForwardedToOrigin;
-  const headersConfig = parameters.HeadersConfig as { HeaderBehavior: string; Headers?: string[] };
-  if (headersConfig.HeaderBehavior === 'none') {
-    parameters.HeadersConfig = { HeaderBehavior: 'whitelist', Headers: [headerName] };
-  } else if (headersConfig.HeaderBehavior === 'whitelist' && !headersConfig.Headers?.includes(headerName)) {
-    headersConfig.Headers = [...(headersConfig.Headers ?? []), headerName];
-  }
-  return true;
+  return ((HeadersConfig as { Headers?: string[] }).Headers ?? []).includes(headerName);
 };
 
 /**
- * Finishes the CDN of an SSR web: the routing function's code, the original-path header in the cache key of the
- * behaviors it routes (so `/about` and `/about/`, which share a bucket key, don't share a server response), the origin
- * secret and the response headers policy.
+ * Finishes the CDN of an SSR web: the routing function's code, the origin secret and the response headers policy.
  */
 export const getSsrWebDistributionTemplateOverride =
   ({
@@ -479,7 +466,7 @@ export const getSsrWebDistributionTemplateOverride =
         );
         if (
           routesThroughFunction &&
-          !addHeaderToCachePolicy({
+          !isHeaderInCacheKey({
             template,
             cachePolicyId: behavior.CachePolicyId,
             headerName: SSR_ORIGINAL_URI_HEADER
