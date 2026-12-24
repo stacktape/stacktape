@@ -541,11 +541,15 @@ const packageImage = async (label: string): Promise<Packaged> => {
   // the bundle into one directory per layer, so this puts it together again.
   const context = contextCopyOf(label);
   const wholeBundle = join(out, 'dist', `${label}-whole`);
-  const layerPaths = ['install', 'assets', 'code'].map((layer) => join(context, layer)).filter(existsSync);
-  await Promise.all(
-    (layerPaths.length ? layerPaths : [context]).map((path) => cp(path, wholeBundle, { recursive: true }))
-  );
-  const dependencies = [...build!.dockerfile.matchAll(/^RUN (?:npm install --save|pnpm add|yarn add|bun add) (.+)$/gm)]
+  await mkdir(wholeBundle);
+  // A bundle that stayed whole may have a directory of its own named `assets`.
+  const { dockerfile } = build!;
+  const isSorted = /^COPY .*\bcode\/ /m.test(dockerfile);
+  const layerPaths = isSorted
+    ? ['install', 'assets', 'code'].map((layer) => join(context, layer)).filter(existsSync)
+    : [context];
+  await Promise.all(layerPaths.map((path) => cp(path, wholeBundle, { recursive: true })));
+  const dependencies = [...dockerfile.matchAll(/^RUN (?:npm install --save|pnpm add|yarn add|bun add) (.+)$/gm)]
     .flatMap((match) => match[1]!.split(' '))
     .map((spec) => ({
       name: spec.slice(0, spec.lastIndexOf('@')),

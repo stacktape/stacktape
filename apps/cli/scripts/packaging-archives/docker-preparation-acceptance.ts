@@ -329,7 +329,8 @@ publish() {
 case "$1" in
   info)
     record answered 0 'daemon running' "$@"
-    echo 'Server Version: acceptance stand-in'
+    # The release, the context and the classic image store, as getDockerEngine (utils/docker.ts) asks for them.
+    echo '"29.3.0" "default" [["Backing Filesystem","extfs"]]'
     exit 0 ;;
   buildx)
     case "$2" in
@@ -1357,10 +1358,12 @@ const createScenarios = ({ realDocker }: { realDocker: string | null }): Scenari
             `Deployment ${index + 1} failed: ${deployment.result?.error?.message ?? 'no result'}`
           );
           expect(
-            !deployment.dockerOperations.some(
-              ({ args, reason }) => args.includes('--builder') || reason === 'cache builder'
+            deployment.dockerOperations.every(
+              ({ operation, args, reason }) =>
+                reason !== 'cache builder' &&
+                (operation !== 'buildx build' || valueAfter(args, '--builder') === 'default')
             ),
-            `Deployment ${index + 1} used the separate builder.`
+            `Deployment ${index + 1} did not name Docker's own builder.`
           );
         });
         // A CI machine that keeps its images must not build on a base image from its first build.
